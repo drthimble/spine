@@ -1624,10 +1624,13 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
     wait_until(lambda: "waiting" in job.tail(100))
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?unchecked=enrich#enrich"
+    # The home wiki is not set up beside the job either (HOME_LATER).
+    assert response.headers["Location"] \
+        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     assert runner.current() is job
-    assert _ok(_card(_page(client, "?unchecked=enrich"), "enrich")) == [UNCHECKED]
+    page = _page(client, "?unchecked=enrich&error=homelater")
+    assert notes(_card(page, "enrich")) == [("ok", UNCHECKED), ("warn", HOME_LATER)]
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
@@ -1638,7 +1641,8 @@ def test_a_held_runner_says_unchecked(client, inst, runner):
     assert _areas(client, AREAS).status_code == 303
     with runner.hold("backup"):
         response = _enrich(client)
-    assert response.headers["Location"] == "/settings/verarbeitung?unchecked=enrich#enrich"
+    assert response.headers["Location"] \
+        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     assert runner.current() is None
 
@@ -3337,6 +3341,44 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
     assert notes(_card(page, "enrich")) == [("ok", CHECKING), ("warn", HOME_FAILED)]
     assert page.text.count(HOME_FAILED) == 1             # not at the top of the page as well
     assert runner.current().wait(TIMEOUT)
+
+
+HOME_LATER = ("Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere "
+              "Aktion läuft. Die App legt sie beim nächsten Start an, oder später hier noch "
+              "einmal speichern.")
+
+
+def test_the_home_wiki_is_set_up_under_a_hold(client, inst, runner, monkeypatch):
+    """Its set-up (`spine wiki init`) holds the runner: a job started meanwhile (from another
+    tab) is refused, and it does not run beside another short action, which leaves it to a
+    later save or the next start."""
+    from spine_app.web.settings import verarbeitung
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    with runner.hold("backup"):
+        response = _enrich(client)
+    assert response.headers["Location"] \
+        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"            # saved all the same
+    assert "home" not in load_config(inst.config_path).sinks
+    assert not (inst.home / "wikis").exists()
+    page = _page(client, "?unchecked=enrich&error=homelater")
+    assert notes(_card(page, "enrich")) == [("ok", UNCHECKED), ("warn", HOME_LATER)]
+    assert page.text.count(HOME_LATER) == 1
+    # Saved again: set up now, and "Jetzt aktualisieren" pressed meanwhile is refused.
+    real, pressed = verarbeitung.ensure_home_wiki, []
+
+    def ensure(config_path):
+        pressed.append(client.post(f"{BASE}/update", headers=OWN))
+        return real(config_path)
+
+    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", ensure)
+    assert _enrich(client).headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
+    [response] = pressed
+    assert response.headers["Location"] == "/?error=held"
+    assert runner.current() is None
+    assert load_config(inst.config_path).sinks["home"].home is True
+    assert (inst.home / "wikis" / "home" / ".git").is_dir()
 
 
 def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(

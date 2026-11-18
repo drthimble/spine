@@ -11,7 +11,9 @@ base_url or model) takes the old model's ways to turn thinking off out of extra_
 its "Prüfen" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs or a short
 action holds the runner, Runner.hold). Every save of the language model sets up the home wiki as
 well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
-goes into the log, the card says so (`&error=home`)."""
+goes into the log, the card says so (`&error=home`). Its set-up holds the runner too: while a
+job runs or another short action holds it, the card says the wiki comes later
+(`&error=homelater`)."""
 from __future__ import annotations
 
 import logging
@@ -25,6 +27,7 @@ import flask
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
+from spine_app.actions import Busy
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
@@ -279,10 +282,15 @@ def _areas_missing(config_dir: Path) -> str | None:
 
 def _set_up_home_wiki(config_path: Path) -> str:
     """Set up the home wiki, as at the start: with [enrich] there are summaries, and that is
-    their home. "" once done, else the ERRORS code "home": its message (or an unforeseen error)
-    goes into the log, as the address carries only a code; the model is saved all the same."""
+    their home. "" once done, else an ERRORS code: "home" when it cannot be set up, its message
+    (or an unforeseen error) in the log, as the address carries only a code; "homelater" while
+    a job runs or another short action holds the runner, as its `spine wiki init` holds it
+    (Runner.hold), left to the next save or start. The model is saved all the same."""
     try:
-        home = ensure_home_wiki(config_path)
+        with app_state().runner.hold("home wiki"):
+            home = ensure_home_wiki(config_path)
+    except Busy:
+        return "homelater"
     except Exception:
         log.exception("cannot set up the home wiki")
         return "home"

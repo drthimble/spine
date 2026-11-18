@@ -14,17 +14,20 @@ page of its own (restore.html), whose "Endgültig wiederherstellen" starts `spin
 stands at the card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
 included: the job, a refusal and the preview's "Abbrechen" (cancel_restore, which also takes the
 file a cancelled job left) remove it, and the app's start removes restore_dir (a preview left
-without either button). Upload, confirmation and "Abbrechen" are refused while a job runs (it may
-be the restore reading the file); a confirmation so refused removes the file (its preview may be
-stale by then), not when that job is the restore or another action holds the runner (it may be
-the upload of a new preview). An upload above MAX_CONTENT_LENGTH says so at this card
-(settings.too_large).
+without either button). The confirmation restores the upload its preview showed alone: the
+form carries its fingerprint (upload_fingerprint), and another tab's upload since is refused as
+STALE_PREVIEW, kept for its own preview. Upload, confirmation and "Abbrechen" are refused while a
+job runs (it may be the restore reading the file); a confirmation so refused removes the file
+(its preview may be stale by then) under a hold beside the job, not when that job is the restore
+or another action holds the runner (it may be the upload of a new preview). An upload above
+MAX_CONTENT_LENGTH says so at this card (settings.too_large).
 
 The backup, the upload with its preview and "Abbrechen" are no jobs: each holds the runner
 (Runner.hold) while it runs, so it is refused while a job runs or another such action holds it
 (JOB_ERRORS, busy_code), and no job starts from another tab meanwhile."""
 from __future__ import annotations
 
+import logging
 import shutil
 import uuid
 from datetime import date
@@ -41,6 +44,8 @@ from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("daten", __name__)
+
+log = logging.getLogger(__name__)
 
 
 @bp.get("/settings/daten")
@@ -67,6 +72,9 @@ RESTORE_TIMEOUT = 120
 RESTORE_TITLE = "Wiederherstellen"
 NO_UPLOAD = ("Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen "
              "und die Vorschau prüfen.")
+STALE_PREVIEW = ("Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine "
+                 "andere Sicherung hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch "
+                 "einmal hochladen.")
 
 
 @bp.post("/settings/backup")
@@ -135,26 +143,48 @@ def _restore():
     if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
         path.unlink(missing_ok=True)
         return render(422, "backup", output.strip() or f"spine restore ended with rc {rc}")
-    return flask.render_template("restore.html", preview=lines[:-1])
+    return flask.render_template("restore.html", preview=lines[:-1],
+                                 fingerprint=upload_fingerprint(path))
 
 
 @bp.post("/settings/restore/confirm")
 def confirm_restore():
     """Start `spine restore <upload> --yes` as a job (restore_plan, which removes the upload
-    after it). Without an upload the card says so; refused to start, the upload goes too, unless
-    the running job is a restore (a second click of the button), which reads it, or another
-    action holds the runner (it may be the upload of a new preview, which writes it)."""
+    after it), for the upload the page previewed alone: the form's `fingerprint` must be the
+    upload's (upload_fingerprint), else another tab replaced it since, and the card says the
+    preview is out of date (STALE_PREVIEW), the new upload kept for its own preview. Without an
+    upload the card says so. Refused to start, the upload goes too (_discard_upload), unless
+    another action holds the runner (it may be the upload of a new preview, which writes it)."""
     path = _upload()
     if not path.is_file():
         return render(422, "backup", NO_UPLOAD)
+    previewed = flask.request.form.get("fingerprint", "")
+    if not previewed or previewed != upload_fingerprint(path):
+        return render(422, "backup", STALE_PREVIEW)
     code = start_job(RESTORE_TITLE, restore_plan(path))
     if code is None:        # to the run panel (the form's anchor is the card's)
         return flask.redirect(flask.url_for("daten.page", _anchor="run"), code=303)
-    job = app_state().runner.current()
-    if code == "held" or (code == "busy" and job is not None and job.title == RESTORE_TITLE):
-        return render(422, "backup", JOB_ERRORS[code])
-    path.unlink(missing_ok=True)
+    if code != "held":
+        _discard_upload(path)
     return render(422, "backup", JOB_ERRORS[code])
+
+
+def _discard_upload(path: Path) -> None:
+    """Remove the upload of a refused confirmation (its preview may be stale by the time a
+    job that refused it ends), under a hold beside the job (Runner.hold): left when another
+    action holds the runner (the upload of a new preview may be writing it) or the running job
+    is a restore (a second click of the button), which reads it. A file that cannot be removed
+    (Windows: open elsewhere) is logged; the app's start removes it."""
+    runner = app_state().runner
+    try:
+        with runner.hold("restore discard", beside_job=True):
+            job = runner.current()
+            if job is None or job.state != "running" or job.title != RESTORE_TITLE:
+                path.unlink(missing_ok=True)
+    except Busy:
+        pass
+    except OSError as exc:
+        log.warning("cannot remove the upload %s: %s", path, os_reason(exc))
 
 
 @bp.post("/settings/restore/cancel")
@@ -177,3 +207,14 @@ def cancel_restore():
 def _upload() -> Path:
     """Where the backup to restore lands: RESTORE_FILE in the instance's restore_dir."""
     return app_state().instance.restore_dir / RESTORE_FILE
+
+
+def upload_fingerprint(path: Path) -> str:
+    """The upload at `path` as a preview saw it: its size and mtime in ns ("" without a file).
+    Another upload replaces the file in place and so changes it: a new mtime, at a file
+    system's resolution (ns on APFS, ext4 and NTFS, 100 ns), and mostly a new size too."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    return f"{stat.st_size}-{stat.st_mtime_ns}"

@@ -19,6 +19,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
+from spine_app.web.settings.daten import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                runner, secret, wait_until)
@@ -27,8 +28,8 @@ from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-HELD = ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern einer "
-        "Zusammenfassung); bitte gleich noch einmal versuchen.")
+HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
+        "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. "
               "Nicht dabei: spine.toml, Schlüssel und die Wikis.")
 
@@ -170,6 +171,25 @@ def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runne
     assert runner.current().wait(TIMEOUT)
 
 
+def test_a_job_started_while_the_restore_preview_is_made_is_refused(client, inst, runner,
+                                                                    monkeypatch):
+    """The upload of a backup holds the runner up to its preview: a job started meanwhile is
+    refused (it could be a restore of the file being written)."""
+    from spine_app.web.settings import daten
+    backup = _download(client)
+    real, refused = daten.run_spine, []
+
+    def run_spine(*args, **kwargs):
+        refused.append(client.post(f"{BASE}/update", headers=OWN))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(daten, "run_spine", run_spine)
+    assert _upload(client, backup).status_code == 200
+    [response] = refused
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=held"
+    assert runner.current() is None
+
+
 def test_backup_and_restore_refused_while_another_action_holds_the_runner(client, inst, runner):
     upload = inst.home / "restore" / "upload.db"
     upload.parent.mkdir()
@@ -181,7 +201,7 @@ def test_backup_and_restore_refused_while_another_action_holds_the_runner(client
         assert not (inst.home / "backup-tmp").exists()
         # The upload of a preview being shown in another tab is neither replaced nor removed.
         for response in (_upload(client, b"other"),
-                         client.post(f"{BASE}/settings/restore/confirm", headers=OWN),
+                         _confirm(client, upload),
                          client.post(f"{BASE}/settings/restore/cancel", headers=OWN)):
             assert response.status_code == 422
             assert _warnings(_card(response.get_data(as_text=True))) == [HELD]
@@ -234,6 +254,12 @@ def _upload(client, content: bytes, name: str = "spine-2026-11-17.db"):
                        content_type="multipart/form-data", headers=OWN)
 
 
+def _confirm(client, upload: Path):
+    """"Endgültig wiederherstellen" of a preview of `upload` as it is now."""
+    return client.post(f"{BASE}/settings/restore/confirm",
+                       data={"fingerprint": upload_fingerprint(upload)}, headers=OWN)
+
+
 def _download(client) -> bytes:
     response = client.post(f"{BASE}/settings/backup", headers=OWN)
     assert response.status_code == 200
@@ -270,15 +296,17 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert f"only in the current database: 1 chats ({new})" in preview
     assert "re-run with --yes" not in page.text
     assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
-    # The button sends nothing but itself: the upload is the one in restore/.
+    # The button sends the fingerprint of the upload it previewed, the one in restore/.
     confirm = form(page, "/settings/restore/confirm")
-    assert confirm["method"] == "post" and fields(confirm) == {}
-    assert confirm.one("button").text == "Endgültig wiederherstellen"
     upload = inst.home / "restore" / "upload.db"
+    assert confirm["method"] == "post"
+    assert fields(confirm) == {"fingerprint": upload_fingerprint(upload)}
+    assert confirm.one("button").text == "Endgültig wiederherstellen"
     assert upload.read_bytes() == backup
     assert _chats(db) == before | {new}         # the preview changes nothing
 
-    response = core_client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    response = core_client.post(f"{BASE}/settings/restore/confirm", data=fields(confirm),
+                                headers=OWN)
     assert response.status_code == 303
     job = core_runner.current()
     assert job.title == "Wiederherstellen"
@@ -288,6 +316,30 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert _chats(db) == before
     assert new in _chats(inst.home / "spine.db.vor-wiederherstellung")
     assert not upload.exists()
+
+
+STALE_PREVIEW = ("Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine "
+                 "andere Sicherung hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch "
+                 "einmal hochladen.")
+
+
+def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runner):
+    """Tab A shows the preview of one upload, tab B uploads another (the same file, replaced):
+    A's "Endgültig wiederherstellen" is refused and leaves B's upload for B's preview. So is a
+    confirmation without the fingerprint of its preview."""
+    response = _upload(client, _download(client))
+    assert response.status_code == 200
+    previewed = fields(form(parse(response.get_data(as_text=True)), "/settings/restore/confirm"))
+    upload = inst.home / "restore" / "upload.db"
+    upload.write_bytes(b"SQLite format 3\x00 of tab B")
+    for data in (previewed, {}, {"fingerprint": ""}):
+        response = client.post(f"{BASE}/settings/restore/confirm", data=data, headers=OWN)
+        assert response.status_code == 422
+        card = _card(response.get_data(as_text=True))
+        assert _opened(card) and _warnings(card) == [STALE_PREVIEW]
+        assert upload.read_bytes() == b"SQLite format 3\x00 of tab B"
+    assert runner.current() is None
+    assert len(_chats(inst.home / "spine.db")) == 2
 
 
 def test_restore_refusal_is_shown_on_the_card(client, inst):
@@ -341,11 +393,50 @@ def test_restore_locked_while_a_job_runs(client, inst, running_job):
     upload = inst.home / "restore" / "upload.db"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
-    response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    response = _confirm(client, upload)
     assert response.status_code == 422
     assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert not upload.exists()
     assert running_job.title == "Prüfen: Quellen"
+
+
+def test_a_refused_confirmation_leaves_an_upload_another_action_writes(client, inst, runner,
+                                                                       monkeypatch):
+    """Refused as a job runs, the confirmation removes its upload under a hold: when the job
+    ended meanwhile and another tab's upload holds the runner (it writes that file now), the
+    file stays."""
+    from spine_app.web.settings import daten
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    with runner.hold("restore preview"):
+        response = _confirm(client, upload)
+    assert response.status_code == 422
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
+    assert upload.read_bytes() == b"SQLite format 3\x00"
+
+
+def test_an_upload_a_refused_confirmation_cannot_remove_is_no_error(client, inst, runner,
+                                                                    monkeypatch):
+    # Windows: a file another process has open cannot be removed. The refusal stands, no 500.
+    from spine_app.web.settings import daten
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    real = Path.unlink
+
+    def unlink(path, missing_ok=False):
+        if path == upload:
+            raise PermissionError(13, "in use")
+        real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    response = _confirm(client, upload)
+    assert response.status_code == 422
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
+    assert upload.exists()
 
 
 def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, inst, runner):
@@ -355,11 +446,11 @@ def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, ins
     upload = inst.home / "restore" / "upload.db"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
-    assert client.post(f"{BASE}/settings/restore/confirm", headers=OWN).status_code == 303
+    assert _confirm(client, upload).status_code == 303
     job = runner.current()
     assert job.title == "Wiederherstellen"
     wait_until(lambda: "waiting" in job.tail(100))
-    response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    response = _confirm(client, upload)
     assert response.status_code == 422
     assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert upload.exists()

@@ -148,6 +148,30 @@ def test_a_running_job_refuses_a_hold(make_runner, instance):
         pass
 
 
+def test_a_hold_beside_a_job_is_refused_by_another_hold_alone(make_runner, instance):
+    """beside_job: granted while a job runs (it holds nothing the job touches), refused while
+    another hold is active; while it holds, no other hold is granted and no job starts."""
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("first", _steps(["run"]))
+    wait_until(lambda: "waiting" in job.tail(100))
+    with runner.hold("restore discard", beside_job=True):
+        with pytest.raises(Held, match="restore discard"):
+            with runner.hold("backup", beside_job=True):
+                pytest.fail("two holds at once")
+        (instance.parent / "go").touch()
+        _finished(job)
+        with pytest.raises(Held, match="restore discard"):
+            runner.start("second", _steps(["run"]))
+        with pytest.raises(Held, match="restore discard"):
+            with runner.hold("backup"):
+                pytest.fail("two holds at once")
+    with runner.hold("backup"):
+        with pytest.raises(Held, match="backup"):
+            with runner.hold("restore discard", beside_job=True):
+                pytest.fail("two holds at once")
+    _finished(runner.start("second", _steps(["ingest"])))
+
+
 def test_plan_runs_steps_until_none(make_runner):
     seen = []
 

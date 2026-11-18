@@ -28,8 +28,8 @@ bp = flask.Blueprint("run", __name__)
 # also refuse a short action that holds the runner (Runner.hold): "held" while another one does.
 JOB_ERRORS = {
     "busy": "Es läuft schon ein Lauf.",
-    "held": ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern "
-             "einer Zusammenfassung); bitte gleich noch einmal versuchen."),
+    "held": ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; "
+             "bitte gleich noch einmal versuchen."),
     "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
     "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
     "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",

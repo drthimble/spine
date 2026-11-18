@@ -203,15 +203,20 @@ class Runner:
         return job
 
     @contextmanager
-    def hold(self, what: str) -> Iterator[None]:
+    def hold(self, what: str, *, beside_job: bool = False) -> Iterator[None]:
         """Hold the runner while a short action runs in a request beside it (a backup, a preview,
         saving a summary): Busy while a job runs, Held while another hold is active (`what`
         names it in the message); else, until the block ends (by an exception too), start()
         raises Held and no other hold is granted. The check and the action are one step: no job
         starts from another tab between them. A hold is not a job: `busy` and current() do not
-        see it, so no page shows a run that is none."""
+        see it, so no page shows a run that is none. `beside_job` is granted while a job runs,
+        for an action that touches nothing a job does but what another short action may (a
+        refused restore confirmation removing its upload): only Held refuses it."""
         with self._lock:
-            self._refuse_if_taken()
+            if beside_job:
+                self._refuse_if_held()
+            else:
+                self._refuse_if_taken()
             self._hold = what
         try:
             yield
@@ -223,6 +228,10 @@ class Runner:
         """Busy while a job runs, Held while a hold is active; called under the lock."""
         if self._job is not None and self._job.state == "running":
             raise Busy(f"a job is running: {self._job.title}")
+        self._refuse_if_held()
+
+    def _refuse_if_held(self) -> None:
+        """Held while a hold is active; called under the lock."""
         if self._hold is not None:
             raise Held(f"the runner is held: {self._hold}")
 

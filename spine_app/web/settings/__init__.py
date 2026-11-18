@@ -68,11 +68,14 @@ DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "E
         "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
                      "oder eine andere Aktion läuft; drück später auf Prüfen."}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
-# wiki cannot be set up (verarbeitung.save_enrich; why stands in the log). A saved card shows it,
-# else the top.
+# wiki cannot be set up (verarbeitung.save_enrich; why stands in the log) or not now, as the
+# runner is taken. A saved card shows it, else the top.
 ERRORS = {**JOB_ERRORS,
           "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
-                  "Die App versucht es beim nächsten Start wieder."}
+                  "Die App versucht es beim nächsten Start wieder.",
+          "homelater": "Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine "
+                       "andere Aktion läuft. Die App legt sie beim nächsten Start an, oder "
+                       "später hier noch einmal speichern."}
 # The cards of the settings, in the order of their pages; `?open=<card>` opens one of these.
 CARDS = tuple(PART_OF)
 

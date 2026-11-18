@@ -530,8 +530,12 @@ does (see [Starting](#starting)): with `[enrich]` there are summaries, and the h
 their home. When that cannot be done, the model is saved all the same, the card says so below
 its confirmation (**Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. Die App versucht es
 beim nächsten Start wieder.**, by the code `&error=home` of the address) and the reason goes into
-`logs/app.log`. Such a message of a save (also that its **Prüfen** could not start) stands at the
-card of the save; one without a card at the top of the page.
+`logs/app.log`. The set-up holds the app's runner like a short action (see
+[Sicherung](#sicherung)): while a job runs or another short action holds it, it is left for later,
+and the card says **Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere
+Aktion läuft. Die App legt sie beim nächsten Start an, oder später hier noch einmal speichern.**
+(`&error=homelater`). Such a message of a save (also that its **Prüfen** could not start) stands
+at the card of the save; one without a card at the top of the page.
 **Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay. The
 home wiki stays too, and every run then skips it (a wiki needs `[enrich]`): remove it under
 **Wiki** (page **Ziele**), which offers that once there is no `[enrich]`.
@@ -1118,8 +1122,13 @@ delete list is caught up with the current one first, so a restore never brings b
 since. On macOS and Linux **Abbrechen** of that job leaves the database as it was (the core
 removes its copy or moves the old database back); on Windows it ends the job at once, which may
 leave a temp file beside the database or, between the two moves, the database only as
-`spine.db.vor-wiederherstellung`. A run log that cannot be written after the restore (or after a
-backup) is a line of the output, not a failure. **Abbrechen** of the preview removes the upload
+`spine.db.vor-wiederherstellung`. It restores the upload its preview showed, no other: should
+another tab have uploaded a backup since (it replaces the file), the button is refused with
+"Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine andere Sicherung
+hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch einmal hochladen.", the new upload
+kept for its own preview (the page knows the upload by its size and modification time). A run log
+that cannot be written after the restore (or after a backup) is a line of the output, not a
+failure. **Abbrechen** of the preview removes the upload
 and goes back to the card. A file above the app's upload
 limit (512 MB) is refused at the card, which names `spine restore <file>` in a terminal for a
 larger one; a refusal of the core stands at the card as well, the upload removed.
@@ -1132,7 +1141,8 @@ again. The sinks are ahead of the backup's state: the next run delivers the diff
 
 **Herunterladen**, **Hochladen**, **Endgültig wiederherstellen** and **Abbrechen** are refused while
 a job runs (a confirmation so refused removes the upload: its preview may be stale by then;
-not when the job is that restore itself, a second click, which reads the upload) and while
+not when the job is that restore itself, a second click, which reads the upload, nor while a
+short action holds the runner, and one that cannot be removed waits for the next start) and while
 another short action holds the runner (below; a confirmation so refused keeps the upload, which
 may be the one of a new preview being written). The
 download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
@@ -1141,13 +1151,14 @@ job, a refusal and **Abbrechen** remove the upload, and each start of the app re
 a preview left without either button).
 
 The download, the upload with the preview of a restore, **Abbrechen** of that preview, the
-preview of **Löschen …** (the list or a chat's page) and **Speichern** of a corrected summary are
-no jobs: each is waited for in the request and holds the app's runner while it runs. It is refused
-while a job runs ("Es läuft schon ein Lauf.") or while another of them holds the runner, and a job
-started meanwhile (from another tab, say) is refused as well: "Gerade läuft eine andere Aktion
-(eine Sicherung, eine Vorschau oder das Speichern einer Zusammenfassung); bitte gleich noch einmal
-versuchen." The run panel shows no run for such an action. A preview may still be stale by the
-time you confirm it, as a job may have run in between; the confirmation runs the core's command
+preview of **Löschen …** (the list or a chat's page), **Speichern** of a corrected summary and
+the home wiki's set-up when saving the language model are short actions, no jobs: each is waited
+for in the request and holds the app's runner while it runs. It is refused while a job runs ("Es
+läuft schon ein Lauf.") or while another of them holds the runner, and a job started meanwhile
+(from another tab, say) is refused as well: "Gerade läuft eine andere kurze Aktion, etwa eine
+Sicherung oder eine Vorschau; bitte gleich noch einmal versuchen." The run panel shows no run for
+such an action, and it cannot be cancelled. A preview may still be stale by the time you confirm
+it, as a job may have run in between; the confirmation runs the core's command
 anew, which checks again. A run in a terminal is beyond the app's runner: one that writes a chat
 file at the moment of saving is the case the fingerprint does not catch (see
 [A chat's page](#a-chats-page)).
@@ -1162,7 +1173,9 @@ The installed app on Windows is a GUI program without a console window (see
 `spine-app --quit` quit it. Closing the tab quits nothing: start `spine-app` again to get the
 page back. During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the run
 and quits (the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to
-the overview. Ctrl-C cancels a running run as well, and so do, on macOS and Linux,
+the overview. A short action (see [Sicherung](#sicherung)) is no run: **Beenden** does not ask
+about it, and quitting drops its request (a copy it leaves goes at the next start). Ctrl-C cancels
+a running run as well, and so do, on macOS and Linux,
 `spine-app --quit`, `kill`, closing the terminal it was started from and logging out (SIGTERM,
 SIGHUP): the app quits as with **Beenden**; started with `nohup spine-app &`, closing the
 terminal leaves it running (an ignored SIGHUP stays ignored).

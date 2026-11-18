@@ -46,8 +46,8 @@ HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome
         'maintain_pages = false\n')
 ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
-HELD = ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern einer "
-        "Zusammenfassung); bitte gleich noch einmal versuchen.")
+HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
+        "gleich noch einmal versuchen.")
 
 
 @pytest.fixture
@@ -474,6 +474,43 @@ def test_editing_and_deleting_refused_while_another_action_holds_the_runner(clie
     assert not (inst.home / "fake.count").exists()             # the core was not called
     assert runner.current() is None
     assert _warnings(_get(client, error="held")) == [HELD]
+
+
+def _update_meanwhile(client, monkeypatch, module) -> list:
+    """Make `module`'s run_spine press "Jetzt aktualisieren" (POST /update, as from another tab)
+    before it runs the core: the responses of those presses, in a list."""
+    real, pressed = module.run_spine, []
+
+    def run_spine(*args, **kwargs):
+        pressed.append(client.post(f"{BASE}/update", headers=OWN))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, "run_spine", run_spine)
+    return pressed
+
+
+def test_a_job_started_while_a_summary_is_saved_is_refused(client, inst, runner, fake_spine,
+                                                           monkeypatch):
+    """Saving holds the runner (Runner.hold) from its check to the core's end: a job started
+    meanwhile (from another tab) is refused, and none runs beside it."""
+    fake_spine({})
+    pressed = _update_meanwhile(client, monkeypatch, summary_edit)
+    assert _edit(client, body="Mein Text.\n").status_code == 303
+    [response] = pressed
+    assert response.headers["Location"] == "/?error=held"
+    assert runner.current() is None
+
+
+def test_a_job_started_while_the_delete_preview_is_made_is_refused(client, inst, runner,
+                                                                   fake_spine, monkeypatch):
+    """The preview of a deletion holds the runner while the core makes it: a job started
+    meanwhile is refused."""
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", ASK]})
+    pressed = _update_meanwhile(client, monkeypatch, chats_web)
+    assert _delete(client, [BASE_ID]).status_code == 200
+    [response] = pressed
+    assert response.headers["Location"] == "/?error=held"
+    assert runner.current() is None
 
 
 def test_editing_while_a_job_runs_is_refused(client, inst, runner, fake_spine):

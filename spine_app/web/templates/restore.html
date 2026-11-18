@@ -6,8 +6,8 @@
    printed it (`preview`: its lines without the last, which asks for --yes), and "Endgültig
    wiederherstellen", which starts `spine restore <upload> --yes` as a job
    (settings.daten.confirm_restore; a refusal stands at the card "Sicherung", where its anchor
-   leads). "Abbrechen" removes the upload and goes back to the card
-   (settings.daten.cancel_restore). #}
+   leads) for the upload previewed alone (`fingerprint`: settings.daten.upload_fingerprint).
+   "Abbrechen" removes the upload and goes back to the card (settings.daten.cancel_restore). #}
 {% block head %}{{ page_head("Wiederherstellen?", crumbs=[("Einstellungen", url_for('daten.page', open='backup', _anchor='backup')), ("Sicherung", none)]) }}{% endblock %}
 {% block main %}
 {% call card("Vorschau", card="preview") %}
@@ -18,7 +18,7 @@
   <p>Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.</p>
 {% endcall %}
 <div class="actions">
-  <form method="post" action="{{ url_for('daten.confirm_restore', _anchor='backup') }}"><button class="btn primary" type="submit">Endgültig wiederherstellen</button></form>
+  <form method="post" action="{{ url_for('daten.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}"><button class="btn primary" type="submit">Endgültig wiederherstellen</button></form>
   <form method="post" action="{{ url_for('daten.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">Abbrechen</button></form>
 </div>
 {% endblock %}
