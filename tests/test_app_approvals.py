@@ -470,6 +470,7 @@ def test_a_database_without_chats_counts_none(client, inst):
     page = _page(client)
     assert "0 offen" in _head(_card(page, "team")).chips
     assert "Keine offenen Chats." in page.text and "lässt sich nicht lesen" not in page.text
+    assert _card(_page(client, all="1"), "team").one(".d").text == "Keine Chats."
 
 
 def test_a_database_that_cannot_be_read_is_shown(client, inst):
@@ -881,8 +882,8 @@ def test_approvals_renders_in_english(client, inst):
                                                               "Reject selected"]
     assert ("Reject: removes the chat from this sink; if it changes, it comes up for approval "
             "again") in team.text
-    assert ("Reject: Radar cannot delete, so a copy already sent stays; if the chat changes, it "
-            "comes up for approval again") in _card(page, "radar").text
+    assert ("Reject: Radar cannot delete, so a copy already sent is kept; if the chat changes, "
+            "it comes up for approval again") in _card(page, "radar").text
     assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the api_key file")
     # The refusals, and the cards without a chat to list.
     for code, text in (("none", "No chat is selected."),
@@ -906,6 +907,10 @@ def test_approvals_renders_in_english(client, inst):
         "No sink has “Approval: by me” A wiki or bank with “Approval: by me (approved chats "
         "only)” (in the settings under Wiki or Hindsight), or a [[sink]] with approval = "
         "\"manual\" in spine.toml, only gets the chats you approve here.")
+    _config(inst, TEAM)                                 # no chats at all, the decided included
+    (inst.home / "spine.db").unlink()
+    page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
+    assert _card(page, "team").one(".d").text == "No chats."
 
 
 def test_deciding_in_english_names_the_job_in_english(client, inst, runner):
