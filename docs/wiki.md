@@ -911,8 +911,8 @@ without an LLM call.
   or `http.<url>.followRedirects` in a config file overrides spine's settings for that remote.
   Entries in `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_<n>`/`GIT_CONFIG_VALUE_<n>` of your environment
   (a `safe.directory`, a `user.name`) stay in force; spine adds its settings after them. A
-  command that carries the token leaves out those of the sections `http`, `credential` and
-  `url`, and `GIT_CONFIG_PARAMETERS` (what `git -c` hands down to an alias or a hook).
+  command that carries the token leaves out those of the sections `http`, `credential`, `url`,
+  `include` and `includeIf` (an included file could carry the others), and `GIT_CONFIG_PARAMETERS` (what `git -c` hands down to an alias or a hook).
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
   Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
 - **`CERTIFICATE_VERIFY_FAILED`** on every https call with the python.org Python on macOS: it

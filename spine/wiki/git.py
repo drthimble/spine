@@ -30,8 +30,9 @@ IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSP
 # token elsewhere, another header with it, or hand it to a credential helper: git takes a
 # URL-scoped key (`http.<url>.followRedirects`) over spine's plain one, and reads
 # GIT_CONFIG_PARAMETERS (what `git -c` hands down to an alias or a hook) after the GIT_CONFIG_*
-# entries. TOKEN_SECTIONS are the sections of the GIT_CONFIG_* entries left out.
-TOKEN_SECTIONS = ("http.", "credential.", "url.")
+# entries. TOKEN_SECTIONS are the sections of the GIT_CONFIG_* entries left out; include and
+# includeIf because an included file could carry any of the others.
+TOKEN_SECTIONS = ("http.", "credential.", "url.", "include.", "includeif.")
 TOKEN_IGNORED_ENV = ("GIT_CONFIG_PARAMETERS",)
 
 

@@ -278,6 +278,24 @@ def test_with_a_token_inherited_http_credential_and_url_entries_are_left_out(tmp
         f"url.{url}.insteadof http://elsewhere.invalid/")
 
 
+def test_with_a_token_inherited_includes_are_left_out(tmp_path, monkeypatch, loopback):
+    """An inherited include.path / includeIf.<cond>.path pulls in a whole file, which could carry
+    URL-scoped http, credential or url keys: with a token both are left out, without one they stay."""
+    url = "http://127.0.0.1:9/"
+    extra = tmp_path / "extra.cfg"
+    extra.write_text(f'[http "{url}"]\n\tfollowRedirects = true\n', encoding="utf-8")
+    _inherit(monkeypatch, [("include.path", str(extra)),
+                           (f"includeIf.gitdir:{tmp_path}/.path", str(extra))])
+    repo = init_repo(tmp_path / "wiki")
+
+    def get(*args, token):
+        return spine_git.run(repo, "config", *args, token=token).stdout.strip()
+
+    assert get("--get-urlmatch", "http.followRedirects", f"{url}wiki.git", token=TOKEN) == "false"
+    assert get("--get-regexp", r"^include", token=TOKEN) == ""
+    assert get("--get-urlmatch", "http.followRedirects", f"{url}wiki.git", token=None) == "true"
+
+
 def test_with_a_token_git_config_parameters_are_left_out(tmp_path, monkeypatch, loopback):
     """GIT_CONFIG_PARAMETERS (what `git -c` hands down, to an alias or a hook) is read after the
     GIT_CONFIG_* entries: with a token it is left out, without one it stays."""
