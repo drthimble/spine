@@ -1770,7 +1770,7 @@ def test_same_model_keeps_the_way(client, inst, runner):
      "[app] muss eine Tabelle sein"),
     ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
      "sink muss eine Liste von Tabellen ([[sink]]) sein"),
-    ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
+    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
      "sink muss eine Liste von Tabellen ([[sink]]) sein")])
 def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
     (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
@@ -1796,10 +1796,10 @@ NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Reposi
 
 
 def _wiki(client, **fields):
-    """Post the wiki form; a field given as None is not sent (an unticked box). As the page
-    sends it with the area boxes unlocked (areas_editable); areas_editable=None as it sends it
-    with them locked."""
-    data = {"name": "", "original_name": "", "web_url": WEB, "branch": "", "language": "",
+    """Post the wiki form, named "wiki" unless given; a field given as None is not sent (an
+    unticked box). As the page sends it with the area boxes unlocked (areas_editable);
+    areas_editable=None as it sends it with them locked."""
+    data = {"name": "wiki", "original_name": "", "web_url": WEB, "branch": "", "language": "",
             "token": "", "maintain_pages": "on", "areas_editable": "1"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
@@ -1954,7 +1954,7 @@ KEY_NOT_KEPT = ("Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim 
 
 @pytest.mark.parametrize("given, expected", [
     ("my_test_wiki", "my-test-wiki"), ("Team Bank", "team-bank"), ("Prüf_Wiki", "pruef-wiki"),
-    ("-wiki-", "wiki"), ("___", None), ("a" * 45, "a" * 40),
+    ("-wiki-", "wiki"), ("___", None), ("", None), ("a" * 45, "a" * 40),
     ("a" * 39 + "_b", "a" * 39)])           # cut to 40, then the "-" at the end goes
 def test_suggested_name(given, expected):
     assert suggested_name(given) == expected
@@ -1976,6 +1976,33 @@ def test_bad_name_says_the_rule_and_suggests_a_name(client, inst):
     assert response.status_code == 422
     assert _warns(_card(_parsed(response), "hindsight")) == [NAME_RULE]
     assert inst.config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("typed", ["", "   "])
+@pytest.mark.parametrize("original", ["", "wiki"])
+def test_an_empty_wiki_name_is_refused(client, inst, original, typed):
+    # A wiki's name is never filled in for the one left blank: the form is refused with the name
+    # rule, as a bank's is, and shows the name as typed. `original` "": the form that adds a
+    # wiki (none yet); "wiki": the form of the wiki "wiki".
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    if original:
+        assert _wiki(client, name=original).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, name=typed, original_name=original)
+    assert response.status_code == 422
+    card = _card(_parsed(response), "wiki")
+    assert _warns(card) == [NAME_RULE]
+    assert fields(_form_of(card, original))["name"] == typed
+    assert inst.config_path.read_bytes() == before
+
+
+def test_only_the_first_wikis_form_has_a_name_filled_in(client, inst):
+    # The form that adds the very first wiki comes named "wiki"; once there is one, the form
+    # that adds another comes blank (and sent blank is refused).
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert fields(_form_of(_card(_page(client), "wiki")))["name"] == "wiki"
+    assert _wiki(client).status_code == 303
+    assert fields(_form_of(_card(_page(client), "wiki")))["name"] == ""
 
 
 def test_a_refused_form_says_a_typed_secret_is_not_kept(client, inst, caplog):

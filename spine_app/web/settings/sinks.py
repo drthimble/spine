@@ -65,6 +65,8 @@ NAME_RULE = text_key("settings.sinks.errors.name_rule")
 # data, keyed by their code points, as no string of the app's code holds German.
 _UMLAUTS = str.maketrans({0xE4: "ae", 0xF6: "oe", 0xFC: "ue", 0xDF: "ss"})
 _NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
+# The name filled in the form that adds the very first wiki; only there: sent blank, a name is
+# refused (SINK_NAME), never filled in.
 DEFAULT_WIKI = "wiki"
 # The key of the title of the job that makes a wiki's working copy: the name of its button.
 WIKI_INIT_TITLE = text_key("forms.init_wiki")
@@ -98,7 +100,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
 
 
 def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
-               add_first: bool = False, new_name: str = DEFAULT_WIKI) -> SimpleNamespace:
+               add_first: bool = False, new_name: str = "") -> SimpleNamespace:
     """The values of the form of the wiki `wiki` (a WikiForm; None: the form that adds one, its
     name first `new_name`). The forge is the one sent, else the wiki's, else NEW_FORGE."""
     if wiki is None:
@@ -429,7 +431,7 @@ def _refuse_manual_rename(table: dict | None, name: str) -> None:
 class _WikiInput:
     """The fields of the form Wiki but the token, as sent: what goes into the wiki's [[sink]]
     table, and the area filter and its other routing fields (`routing`)."""
-    name: str                   # DEFAULT_WIKI when sent blank
+    name: str                   # "" when sent blank: SINK_NAME refuses it
     original: str               # the name of the wiki the form edits; "" for a new one
     forge: str | None           # None from a page without the field: the wiki's forge
     web_url: str
@@ -445,7 +447,7 @@ class _WikiInput:
     @classmethod
     def of(cls, form) -> _WikiInput:
         forge = form.get("forge")
-        return cls(name=form.get("name", "").strip() or DEFAULT_WIKI,
+        return cls(name=form.get("name", "").strip(),
                    original=form.get("original_name", "").strip(),
                    forge=forge.strip() if forge is not None else None,
                    web_url=form.get("web_url", "").strip(),

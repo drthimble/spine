@@ -53,14 +53,15 @@ class _Forged(Wiki):
 
     def use(self, client=None, **kw) -> None:
         """The sink built anew: the Publisher's keywords among `kw` build its Publisher on
-        `forge` (the fake forge unless given; None: no Publisher), with `token` TOKEN and
-        `token_source` SOURCE unless given; the rest go to the WikiSink."""
+        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `token`
+        TOKEN and `token_source` SOURCE unless given; the rest go to the WikiSink."""
         keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts")
         publishing = {key: value for key, value in kw.items() if key in keys}
         rest = {key: value for key, value in kw.items() if key not in keys}
         forge = publishing.pop("forge", self.forge)
         publisher = None if forge is None else Publisher(
-            self.repo, forge, **{"token": TOKEN, "token_source": SOURCE, **publishing})
+            self.repo, forge, **{"name": "wiki", "token": TOKEN, "token_source": SOURCE,
+                                 **publishing})
         super().use(client, publisher=publisher, **rest)
 
     def run(self):
@@ -206,9 +207,16 @@ def test_pull_without_forge_is_local(wiki):
     assert wiki.forge.calls == []
 
 
+def test_a_publisher_needs_the_sinks_name(tmp_path):
+    # The name goes into the branch of its pull requests (spine/<name>): never a default.
+    with pytest.raises(TypeError, match="name"):
+        Publisher(tmp_path, FakeForge())
+
+
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
+    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki")
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
-                       pages=None, publisher=Publisher(tmp_path / "missing", FakeForge()))
+                       pages=None, publisher=publisher)
     with pytest.raises(WikiRepoError) as exc:
         missing.pull()                                # check_repo first
     assert "does not exist" in str(exc.value)

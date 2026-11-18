@@ -26,16 +26,16 @@ class Publisher:
     "direct_write" pushed to `branch` (merged and pushed again while origin moved on before the
     push, up to `push_attempts` pushes in all), falling back to a pull request when the forge
     refuses the push on a protected branch; with "pr_only" always as a pull request from the
-    branch `spine/<name>`, which is spine's own. `token` goes to git and `token_source`
-    ("token_env NAME" or "token_file PATH") names it in messages; neither is ever part of one.
+    branch `spine/<name>`, which is spine's own (`name`: the sink's). `token` goes to git and
+    `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is ever
+    part of one.
     `links` are (edit_url, history_url) of a path: the unreadable chat files in review.md link
     the forge's editor, the pages written in review.md their history, always on `branch` (also
     with "pr_only"). `mode` and `push_attempts` are taken as load_config checked them."""
 
-    def __init__(self, repo: str | Path, forge: Forge, *, token: str | None = None,
+    def __init__(self, repo: str | Path, forge: Forge, *, name: str, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH,
-                 mode: str = DEFAULT_MODE, name: str = "wiki",
-                 push_attempts: int = DEFAULT_PUSH_ATTEMPTS) -> None:
+                 mode: str = DEFAULT_MODE, push_attempts: int = DEFAULT_PUSH_ATTEMPTS) -> None:
         self.repo = Path(repo)
         self._forge = forge
         self._token = token
