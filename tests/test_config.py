@@ -10,7 +10,6 @@ import pytest
 from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, KnowledgeEntry,
                           SinkConfig, home_wiki, load_config)
 from spine.enrich import Enricher, OpenAIChatClient
-from spine.sink.wiki import WikiSink
 from spine.wiki.synth import PageWriter, Splitter
 
 
@@ -894,7 +893,7 @@ def test_wiki_forge_keys_parse(tmp_path):
         assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
             anchored, None, "direct_write", True)
     # With a forge, an absent branch and push_attempts are their effective defaults; mode and
-    # maintain_pages stay None (the Publisher's direct_write, WikiSink's true).
+    # maintain_pages stay None (the Publisher's direct_write, DEFAULT_MAINTAIN_PAGES).
     sink = load_config(_write(tmp_path, _wiki(_FORGE))).sinks["wiki"]
     assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
         "main", 3, None, None)
@@ -1466,8 +1465,7 @@ def test_no_enrich_block_means_none(tmp_path):
 @pytest.mark.parametrize("cls, names", [
     (Enricher, ("language", "max_input_tokens", "chars_per_token")),
     (OpenAIChatClient, ("timeout", "max_output_tokens")),
-    (PageWriter, ("language", "chars_per_token")), (Splitter, ("language",)),
-    (WikiSink, ("language", "chars_per_token"))])
+    (PageWriter, ("language", "chars_per_token")), (Splitter, ("language",))])
 def test_the_enrich_defaults_live_in_enrich_config(cls, names):
     params = inspect.signature(cls).parameters
     for name in names:
