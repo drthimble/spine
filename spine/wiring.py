@@ -496,8 +496,6 @@ def pull(name: str, sink) -> str | None:
     return None
 
 
-
-
 def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:
     """The prompt and the merge prompt of [enrich] (`enrich`; each configured or shipped), read
     and checked, as ((prompt, merge prompt), None); or (None, the error message without the
@@ -515,7 +513,6 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
     return (prompts[0], prompts[1]), None
 
 
-
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
                       area_error: str | None) -> tuple[list[Precondition], str | None]:
@@ -524,10 +521,11 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
     nothing. A needed part that is not available is a config error (without [enrich]: the
     non-LLM mode). A tags filter needs the effective area list readable and valid; that it
-    names areas in no list is only a warning (spine.enrich.areas.stale_tags), the caller's to print. A needed or
-    used, available part makes the sink wait for a current enrichment (a sink that only uses it
-    waits too, so a chat is not sent without and right after with it). Without [enrich], a sink
-    that only uses areas pushes at once. `area_error` comes from spine.enrich.areas.area_list."""
+    names areas in no list is only a warning (spine.enrich.areas.stale_tags), the caller's to
+    print. A needed or used, available part makes the sink wait for a current enrichment (a sink
+    that only uses it waits too, so a chat is not sent without and right after with it).
+    Without [enrich], a sink that only uses areas pushes at once. `area_error` comes from
+    spine.enrich.areas.area_list."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:

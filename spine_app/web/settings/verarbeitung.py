@@ -8,9 +8,10 @@ typed in, leaves [enrich] as written: it writes the batch size and, with an [enr
 file placed by hand. An area file written by hand into [enrich] stays until the form's box
 "Bereiche aus areas.txt nehmen" is ticked. Saving a new language model (a new [enrich], another
 base_url or model) takes the old model's ways to turn thinking off out of extra_body and starts
-its "Prüfen" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs). Every save of the language model sets
-up the home wiki as well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an
-error it raises, goes into the log, the card says so (`&error=home`)."""
+its "Prüfen" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs). Every save of
+the language model sets up the home wiki as well (home_wiki.ensure_home_wiki), as the start
+does; a message of it, or an error it raises, goes into the log, the card says so
+(`&error=home`)."""
 from __future__ import annotations
 
 import logging
@@ -66,9 +67,10 @@ def page_context(view, refusal: Refusal | None) -> dict:
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 
 
-# The core's messages on the wikis' area lists (spine.enrich.areas.read_effective_areas), in German for
-# the card "Bereiche": a list that cannot be read or is invalid, with the core's reason as it is.
-# That a wiki has no working copy the wiki's own row says ("Als Nächstes: …"): no message here.
+# The core's messages on the wikis' area lists (spine.enrich.areas.read_effective_areas), in German
+# for the card "Bereiche": a list that cannot be read or is invalid, with the core's reason as it
+# is. That a wiki has no working copy the wiki's own row says ("Als Nächstes: …"): no message
+# here.
 _AREA_SINK = re.compile(r"sink '(?P<name>[^']*)': (?P<rest>.*)", re.S)
 _AREA_UNREADABLE = re.compile(r"its area list (?P<file>\S+) cannot be read \((?P<why>.*)\)"
                               r"(?P<out>; its areas are left out)?", re.S)

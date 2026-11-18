@@ -1330,9 +1330,9 @@ def test_wiki_init_names_the_repo_when_its_folder_cannot_be_made(tmp_path, monke
 
 def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **wiki_keys):
     """wiring._prepare_wiki for the home wiki on a fresh repo (its SinkConfig fields beside name,
-    provider and repo: `wiki_keys`; maintain_pages true unless they say otherwise) with [enrich] language `enrich_language`; the LLM client is
-    a fake with one page answer for the topic ai/x citing 2026/c-1 (_page_system). Returns
-    (prepared, error, the _LLM)."""
+    provider and repo: `wiki_keys`; maintain_pages true unless they say otherwise) with [enrich]
+    language `enrich_language`; the LLM client is a fake with one page answer for the topic ai/x
+    citing 2026/c-1 (_page_system). Returns (prepared, error, the _LLM)."""
     from spine import wiring
     from spine.config import EnrichConfig, SinkConfig
     from spine.enrich import EnrichStore
