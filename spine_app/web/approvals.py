@@ -11,6 +11,7 @@ sink's count on the overview and the settings page (approvals_open, from the sam
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 import flask
 
@@ -96,12 +97,13 @@ def page():
         locked=page_run()["running"], error=error_text(args.get("error", "")))
 
 
-def error_text(code: str) -> str | None:
+def error_text(code: str, errors: Mapping[str, str] = ERRORS) -> str | None:
     """The text of the ?error= code `code` in the request's language: a job's (JOB_CODES) or
-    ERRORS's; None for any other code."""
+    that of its key in `errors` (this page's ERRORS, or the chats page's); None for any other
+    code. A text may name MAX_IDS ({max})."""
     if code in JOB_CODES:
         return job_error(code)
-    return t(ERRORS[code], max=MAX_IDS) if code in ERRORS else None
+    return t(errors[code], max=MAX_IDS) if code in errors else None
 
 
 @bp.post("/approvals/<command>")

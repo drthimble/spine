@@ -2,113 +2,114 @@
 {% from "_ui.html" import page_head, note, card, fold, db_state_note %}
 {% from "_chat.html" import chat_status, chat_head, reject_hint with context %}
 {% set nav = "chats" %}
-{% block title %}Chat{% endblock %}
+{% block title %}{{ t("chats.chat.title") }}{% endblock %}
 {# The one page of a chat of the SSOT (queries.chats.read_chat_page), headed by its own title
    and, below it, its enrichment's when it differs: its source, the time of its newest turn and
-   its id, whether the home wiki has its summary, and "Löschen …", which shows the preview of
-   deleting this chat (web.chats.delete, back=chat: its "Abbrechen" comes back here); also for an incomplete deletion, whose new run deletes
-   the rest (its mark below the head).
-   "Freigaben" (data-card=targets): the chat's state for each sink with approval = "manual", in
-   spine.toml's order (none for a deleted chat), with "Freigeben" / "Ablehnen" for a chat the
+   its id, whether the home wiki has its summary, and "Delete …", which shows the preview of
+   deleting this chat (web.chats.delete, back=chat: its "Cancel" comes back here); also for an
+   incomplete deletion, whose new run deletes the rest (its mark below the head).
+   "Approvals" (data-card=targets): the chat's state for each sink with approval = "manual", in
+   spine.toml's order (none for a deleted chat), with "Approve" / "Reject" for a chat the
    sink lists (they post to web.approvals.decide with back=chat, which comes back here) and the
-   reject hint by the sink's provider, and "Vorschau", which shows below what that sink would
-   get (`?sink=<name>`, as the approvals page's "Ansehen" leads here): exactly what `spine
-   approvals --show` prints, with "Kopieren" (app.js copies the element its data-copy names).
-   The summary of the home wiki in a field with "Speichern", which posts it with the fingerprint
+   reject hint by the sink's provider, and "Preview", which shows below what that sink would
+   get (`?sink=<name>`, as the approvals page's "View" leads here): exactly what `spine
+   approvals --show` prints, with "Copy" (app.js copies the element its data-copy names).
+   The summary of the home wiki in a field with "Save", which posts it with the fingerprint
    of the chat file it was written against (web.chats.edit runs `spine wiki edit … --fingerprint
    … --file -`, waited for; the page keeps the sink of its preview); no field without a chat file
    of the chat as it is now, and none for a deleted chat. After a refusal (`edit_error`, above the
    field) the field keeps the text typed and its fingerprint (`typed`, `typed_fingerprint`), also
    when the chat is no longer one to correct (data-unsaved: app.js keeps it when a job ends);
-   `saved` says the last save went through. Below, folded, the chat's main branch as text, so passages the summary does not
-   show can be found. Every button is locked while a job runs. #}
+   `saved` says the last save went through. Below, folded, the chat's main branch as text, so
+   passages the summary does not show can be found. Every button is locked while a job runs:
+   a note names the actions that wait for it. #}
 {% set row = chat_page.row %}
 {% set preview = chat_page.preview %}
-{% block head %}{{ page_head(row.title if row else document_id, crumbs=[("Chats", url_for('chats.page'))], sub=row.enrich_title if row and row.enrich_title != row.title else none) }}{% endblock %}
+{% block head %}{{ page_head(row.title if row else document_id, crumbs=[(t("chats.title"), url_for('chats.page'))], sub=row.enrich_title if row and row.enrich_title != row.title else none) }}{% endblock %}
 {% block main %}
-{% set roles = {"user": "Nutzer", "assistant": "Assistent"} %}
+{% set roles = {"user": t("chats.chat.roles.user"), "assistant": t("chats.chat.roles.assistant")} %}
 {% if chat_page.missing %}
-{{ note("warn", "Diesen Chat gibt es nicht", chat_page.missing) }}
+{{ note("warn", t("chats.chat.missing"), chat_page.missing) }}
 {% elif chat_page.error %}
 {{ db_state_note(false, chat_page.error, chat_page.db_path) }}
 {% else %}
 {% set editing = typed is defined or chat_page.editable %}
 {% set listed = chat_page.targets|selectattr("chat")|list %}
-{% call chat_head(row.document_id, "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki", row.source, row.last_ts) %}
+{% call chat_head(row.document_id, t("chats.chat.with_summary") if row.has_summary else t("chats.chat.without_summary"), row.source, row.last_ts) %}
     <form method="post" action="{{ url_for('chats.delete') }}" class="decide-one">
       <input type="hidden" name="id" value="{{ row.document_id }}">
       <input type="hidden" name="back" value="chat">
-      <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Löschen …</button>
+      <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>{{ t("chats.chat.delete") }}</button>
     </form>
 {% endcall %}
 {% if row.pending is not none %}
-{{ note("warn", "Löschen unvollständig" ~ (": noch in " ~ row.pending|join(", ") if row.pending else ""), "Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn.") }}
+{{ note("warn", t("chats.incomplete_in", sinks=row.pending|join(", ")) if row.pending else t("chats.incomplete"), t("chats.chat.on_delete_list")) }}
 {% endif %}
 {% if locked %}
-{% set actions = (["Freigeben", "Ablehnen"] if listed else []) + (["Speichern"] if editing else []) + ["Löschen"] %}
-{{ note("info", text="Es läuft gerade ein Lauf; " ~ (actions[:-1]|join(", ") ~ " und " if actions|length > 1 else "") ~ actions[-1] ~ (" gehen" if actions|length > 1 else " geht") ~ " erst danach.") }}
+{% set actions = ([t("approvals.approve"), t("approvals.reject")] if listed else []) + ([t("chats.chat.save")] if editing else []) + [t("chats.delete")] %}
+{{ note("info", text=t("chats.chat.locked", count=actions|length, actions=t("chats.chat.and", items=actions[:-1]|join(", "), last=actions[-1]) if actions|length > 1 else actions[-1])) }}
 {% endif %}
 {% if chat_page.targets %}
-{% call card("Freigaben", card="targets") %}
+{% call card(t("approvals.title"), card="targets") %}
   {% for target in chat_page.targets %}
   <div class="row sink" data-sink="{{ target.name }}">
     <div class="grow">
       <div class="t">{{ target.name }}<span class="chip" data-chip>{{ target.provider|provider_name }}</span></div>
-      <div class="d" data-state>{% if target.chat %}{{ chat_status(target.chat.status) }}{% elif target.error %}lässt sich nicht lesen{% else %}steht nicht zur Freigabe an{% endif %}</div>
+      <div class="d" data-state>{% if target.chat %}{{ chat_status(target.chat.status) }}{% elif target.error %}{{ t("chats.chat.unreadable") }}{% else %}{{ t("chats.chat.not_listed") }}{% endif %}</div>
       {% if target.chat %}<div class="hint">{{ reject_hint(target.provider) }}</div>{% endif %}
       {% if target.error %}{{ note("warn", text=target.error, inset=true) }}{% endif %}
     </div>
     <div class="acts">
-      <a href="{{ url_for('chats.chat', id=row.document_id, sink=target.name, _anchor='vorschau') }}"{% if target.name == sink %} aria-current="true"{% endif %}>Vorschau</a>
+      <a href="{{ url_for('chats.chat', id=row.document_id, sink=target.name, _anchor='vorschau') }}"{% if target.name == sink %} aria-current="true"{% endif %}>{{ t("approvals.preview") }}</a>
       {% if target.chat %}
       <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
         <input type="hidden" name="sink" value="{{ target.name }}">
         <input type="hidden" name="id" value="{{ row.document_id }}">
         <input type="hidden" name="back" value="chat">
-        <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>Freigeben</button>
-        <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>Ablehnen</button>
+        <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>{{ t("approvals.approve") }}</button>
+        <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("approvals.reject") }}</button>
       </form>
       {% endif %}
     </div>
   </div>
   {% endfor %}
   {% if chat_page.targets|rejectattr("chat")|rejectattr("error")|list %}
-  {{ note("info", text="Steht nicht zur Freigabe an: Der Chat wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus.", inset=true) }}
+  {{ note("info", text=t("chats.chat.not_listed_note"), inset=true) }}
   {% endif %}
 {% endcall %}
 {% endif %}
 {% if preview %}
 {% if preview.missing %}
-{{ note("warn", "Diesen Chat gibt es für dieses Ziel nicht", preview.missing) }}
+{{ note("warn", t("chats.chat.preview_missing"), preview.missing) }}
 {% elif preview.error %}
-{{ note("warn", "Was das Ziel bekäme, lässt sich nicht zeigen", preview.error) }}
+{{ note("warn", t("chats.chat.preview_error"), preview.error) }}
 {% else %}
-{% call card("Das bekäme " ~ sink, card="preview", id="vorschau", copy="preview") %}
+{% call card(t("chats.chat.preview_title", sink=sink), card="preview", id="vorschau", copy="preview") %}
   <div class="out preview"><pre id="preview">{{ preview.texts|join("\n") }}</pre></div>
 {% endcall %}
 {% endif %}
 {% endif %}
 {% if editing %}
-{% call card("Zusammenfassung", card="summary", copy="body") %}
+{% call card(t("chats.summary"), card="summary", copy="body") %}
   <form method="post" action="{{ url_for('chats.edit') }}" class="edit-summary">
-    {% if saved %}{{ note("ok", text="Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.") }}{% endif %}
-    {% if edit_error %}{{ note("warn", "Nicht gespeichert", edit_error, alert=true) }}{% endif %}
+    {% if saved %}{{ note("ok", text=t("chats.chat.saved")) }}{% endif %}
+    {% if edit_error %}{{ note("warn", t("chats.chat.not_saved"), edit_error, alert=true) }}{% endif %}
     <input type="hidden" name="id" value="{{ document_id }}">
     {% if sink %}<input type="hidden" name="sink" value="{{ sink }}">{% endif %}
     <input type="hidden" name="fingerprint" value="{{ typed_fingerprint if typed is defined else chat_page.editable.fingerprint }}">
-    <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="Zusammenfassung"{% if typed is defined %} data-unsaved{% endif %}>
+    <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="{{ t('chats.summary') }}"{% if typed is defined %} data-unsaved{% endif %}>
 {{ typed if typed is defined else chat_page.editable.body }}</textarea>
-    <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Speichern</button><span class="hint">Gilt für jedes Ziel, das diesen Chat bekommt; wer ihn schon hat, bekommt die Korrektur mit dem nächsten Lauf.</span></div>
+    <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>{{ t("chats.chat.save") }}</button><span class="hint">{{ t("chats.chat.save_hint") }}</span></div>
   </form>
 {% endcall %}
 {% endif %}
-{% call fold("Verlauf", card="transcript", details_id="transcript", chips=[chat_page.transcript|length ~ " Beiträge"]) %}
+{% call fold(t("chats.chat.conversation"), card="transcript", details_id="transcript", chips=[t("chats.chat.turns", count=chat_page.transcript|length)]) %}
   <div class="out transcript">
   {% for role, content in chat_page.transcript %}
-  <pre><b>{{ roles.get(role, "Notiz") }}:</b> {{ content }}</pre>
+  <pre><b>{{ roles.get(role, t("chats.chat.roles.note")) }}:</b> {{ content }}</pre>
   {% endfor %}
   </div>
 {% endcall %}
 {% endif %}
-<p class="back">{% if sink %}<a href="{{ url_for('approvals.page', _anchor='sink-' ~ sink) }}">Zurück zu den Freigaben</a> · {% endif %}<a href="{{ url_for('chats.page') }}">Zurück zu den Chats</a></p>
+<p class="back">{% if sink %}<a href="{{ url_for('approvals.page', _anchor='sink-' ~ sink) }}">{{ t("chats.chat.back_approvals") }}</a> · {% endif %}<a href="{{ url_for('chats.page') }}">{{ t("chats.chat.back_chats") }}</a></p>
 {% endblock %}

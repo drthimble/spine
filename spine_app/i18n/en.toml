@@ -233,8 +233,8 @@ all_chats = "all chats"
 areas = "Areas: {areas}"
 untagged = "+ no area"
 
-# What the pages of chats share (_chat.html): the columns of their tables, and a chat's state
-# for a manual sink with what “Reject” does there.
+# What the pages of chats share (_chat.html): the columns of their tables, the name of a chat's
+# id, and a chat's state for a manual sink with what “Reject” does there.
 [chat]
 select = "Select"
 select_one = "Select: {title}"
@@ -242,6 +242,7 @@ title = "Title"
 source = "Source"
 date = "Date"
 view = "View"
+id = "ID"
 
 [chat.status]
 new = "new"
@@ -286,3 +287,95 @@ none = "No chat is selected."
 toomany = "At most {max} chats at a time."
 stale = "The approvals have changed in the meantime. Please reload the page and try again."
 unavailable = "This sink's approvals cannot be read right now (the reason is below); nothing was decided."
+
+# The chats list (chats.html, spine_app/web/chats.py). “Delete” is also the title of the job that
+# deletes.
+[chats]
+title = "Chats"
+crumb = "Everything imported"
+help = "Every imported chat, including those without a summary yet. The title or “View” opens its summary from your own wiki for correcting, the chat's conversation and, for sinks with “Approval: by me”, its status with “Approve” and “Reject”. “Delete selected …” shows a preview first; deleting removes a chat completely, from the SSOT and from every sink."
+filter = "Filter: title, ID or summary text"
+reset = "No filter"
+summary = "Summary"
+has_summary = "yes"
+no_summary = "not yet"
+incomplete = "Deletion incomplete"
+incomplete_in = "Deletion incomplete: still in {sinks}"
+delete = "Delete"
+delete_selected = "Delete selected …"
+delete_selected_hint = "Shows what gets deleted and what stays first"
+no_chats = "No chats yet."
+
+# Why nothing was done (chats.ERRORS; a selection's texts are the approvals page's).
+[chats.errors]
+stale = "The chats have changed in the meantime. Please reload the page and try again."
+unavailable = "The database cannot be read right now; nothing was changed."
+noreach = "No sink can be reached; nothing was deleted. The preview of “Delete …” gives the reason for each sink."
+
+# A chat's page (chat.html).
+[chats.chat]
+title = "Chat"
+missing = "This chat does not exist"
+with_summary = "Summary in your own wiki"
+without_summary = "No summary in your own wiki yet"
+delete = "Delete …"
+on_delete_list = "The chat is on the delete list; no run imports or sends it any more."
+# The actions that wait for a run: “Approve, Reject and Save”.
+and = "{items} and {last}"
+unreadable = "cannot be read"
+not_listed = "not up for approval"
+not_listed_note = "Not up for approval: the chat is still waiting for its summary or for your own wiki, or the sink's area filter leaves it out."
+preview_missing = "This chat does not exist for this sink"
+preview_error = "What the sink would get cannot be shown"
+preview_title = "What {sink} would get"
+save = "Save"
+saved = "Saved. Sinks that already have the chat get the text with the next run."
+not_saved = "Not saved"
+save_hint = "Applies to every sink that gets this chat; those that already have it get the correction with the next run."
+conversation = "Conversation"
+back_approvals = "Back to approvals"
+back_chats = "Back to chats"
+
+# While a run is in progress: the actions that wait for it.
+[chats.chat.locked]
+one = "A run is in progress; {actions} becomes available once it has finished."
+other = "A run is in progress; {actions} become available once it has finished."
+
+[chats.chat.turns]
+one = "{count} message"
+other = "{count} messages"
+
+# Who wrote a turn of the conversation; a turn without a role is a note.
+[chats.chat.roles]
+user = "User"
+assistant = "Assistant"
+note = "Note"
+
+# The preview of deleting chats (chats_delete.html): each sink with what it does, and what stays.
+[chats.delete_page]
+title = "Delete?"
+failed = "The preview could not be created; nothing was deleted."
+unreachable_skipped = "unreachable: {error} · skipped, the chat stays there"
+unreachable_keeps = "unreachable: {error} · cannot delete anyway; a copy already sent stays"
+deletes = "deletes the chat"
+cannot_delete = "cannot delete; a copy already sent stays"
+no_sinks = "This instance has no sinks: the chat is deleted from the SSOT only."
+stays = "What stays"
+stays_git = "In Git, the text stays in the history of your own wiki and of every forge wiki."
+stays_radar = "A Radar sink cannot delete; a copy already sent stays."
+stays_backups = "Older backups, exports and spine.db{suffix} still contain the chat."
+stays_sources = "The source files and the raw data archive ([archive]) stay where they are (but the chat is never imported again)."
+no_reach = "No sink can be reached"
+no_reach_text = "So nothing can be deleted. Each sink above says why; once one can be reached (see the wiki or bank in the settings), deleting works."
+delete_reachable = "Delete from the reachable sinks"
+delete_all = "Delete permanently"
+cancel = "Cancel"
+
+[chats.delete_page.heading]
+one = "Delete this chat?"
+other = "Delete {count} chats?"
+
+# The sinks that could delete but cannot be reached ({names}; the forms by their number).
+[chats.delete_page.partial]
+one = "{names} cannot be reached. Deleting now removes the chat from the other sinks. It then stays on the delete list and no run sends it any more; the list marks it “Deletion incomplete” until deleting it again removes it there too."
+other = "{names} cannot be reached. Deleting now removes the chat from the other sinks. It then stays on the delete list and no run sends it any more; the list marks it “Deletion incomplete” until deleting it again removes it there too."

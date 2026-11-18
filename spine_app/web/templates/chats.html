@@ -2,47 +2,47 @@
 {% from "_ui.html" import page_head, db_state_note, card, filter_form, listed_note %}
 {% from "_chat.html" import chat_title_cell with context %}
 {% set nav = "chats" %}
-{% block title %}Chats{% endblock %}
+{% block title %}{{ t("chats.title") }}{% endblock %}
 {# Every chat of the SSOT (queries.chats.read_chats), newest activity first, at most MAX_ROWS,
    each with a checkbox, its own title and, below it, the title of its enrichment when it has
    one that differs (as on the approvals page), its source, the time of its newest turn, whether
-   the home wiki has its summary, and "Ansehen". A chat whose deletion is incomplete stays in the
+   the home wiki has its summary, and "View". A chat whose deletion is incomplete stays in the
    list, marked with the sinks that still have it. The filter matches the title, the
-   enrichment's title, the id and the text of the summary. "Ausgewählte löschen …" shows the
+   enrichment's title, the id and the text of the summary. "Delete selected …" shows the
    preview of deleting the chats checked (web.chats.delete), locked while a job runs; the run
    panel shows the deletion's job, and the page loads anew once it ended. #}
-{% block head %}{{ page_head("Chats", crumbs=[("Alles, was eingelesen ist", none)]) }}{% endblock %}
+{% block head %}{{ page_head(t("chats.title"), crumbs=[(t("chats.crumb"), none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
-  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. Der Titel oder „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
+  <p>{{ t("chats.help") }}</p>
 </div>
 {% if view.db_missing or view.db_error %}
 {{ db_state_note(view.db_missing, view.db_error, view.db_path) }}
 {% else %}
-{{ filter_form(url_for('chats.page'), "Filter: Titel, ID oder Text der Zusammenfassung", match, "Ohne Filter", match) }}
+{{ filter_form(url_for('chats.page'), t("chats.filter"), match, t("chats.reset"), match) }}
 {% call card(none, card="chats", id="chats") %}
   {% if view.rows %}
   <form method="post" action="{{ url_for('chats.delete') }}">
   <div class="table-wrap"><table class="chats">
-    <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th class="minor">Quelle</th><th class="minor">Datum</th><th>Zusammenfassung</th><th><span class="sr">Ansehen</span></th></tr></thead>
+    <thead><tr><th><span class="sr">{{ t("chat.select") }}</span></th><th>{{ t("chat.title") }}</th><th class="minor">{{ t("chat.source") }}</th><th class="minor">{{ t("chat.date") }}</th><th>{{ t("chats.summary") }}</th><th><span class="sr">{{ t("chat.view") }}</span></th></tr></thead>
     <tbody>
     {% for row in view.rows %}
-    <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="Auswählen: {{ row.title }}"></td>
-      {%- call chat_title_cell(row.document_id, row.title, row.enrich_title, url_for('chats.chat', id=row.document_id)) %}{% if row.pending is not none %}<span class="sub red" data-state>Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</span>{% endif %}{% endcall -%}
-      <td class="minor">{{ row.source|format_name }}</td><td class="minor">{{ row.last_ts|local_time }}</td><td>{{ "ja" if row.has_summary else "noch keine" }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">Ansehen</a></td></tr>
+    <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="{{ t('chat.select_one', title=row.title) }}"></td>
+      {%- call chat_title_cell(row.document_id, row.title, row.enrich_title, url_for('chats.chat', id=row.document_id)) %}{% if row.pending is not none %}<span class="sub red" data-state>{{ t("chats.incomplete_in", sinks=row.pending|join(", ")) if row.pending else t("chats.incomplete") }}</span>{% endif %}{% endcall -%}
+      <td class="minor">{{ row.source|format_name }}</td><td class="minor">{{ row.last_ts|local_time }}</td><td>{{ t("chats.has_summary") if row.has_summary else t("chats.no_summary") }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">{{ t("chat.view") }}</a></td></tr>
     {% endfor %}
     </tbody>
   </table></div>
   {{ listed_note(view.listed, view.rows|length) }}
   <div class="decide">
-    <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Ausgewählte löschen …</button>
-    <span class="hint">Zeigt erst, was gelöscht wird und was bleibt</span>
+    <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>{{ t("chats.delete_selected") }}</button>
+    <span class="hint">{{ t("chats.delete_selected_hint") }}</span>
   </div>
   </form>
   {% elif match %}
-  <div class="row"><div class="d">Kein Chat passt zu diesem Filter.</div></div>
+  <div class="row"><div class="d">{{ t("approvals.no_match") }}</div></div>
   {% else %}
-  <div class="row"><div class="d">Noch keine Chats.</div></div>
+  <div class="row"><div class="d">{{ t("chats.no_chats") }}</div></div>
   {% endif %}
 {% endcall %}
 {% endif %}

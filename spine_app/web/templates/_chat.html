@@ -19,7 +19,7 @@
 {% macro chat_head(document_id, state, source, last_ts) -%}
 <div class="card" data-chat="{{ document_id }}">
   <div class="row chat-head">
-    <div class="grow"><div class="t" data-state>{{ state }}</div><div class="d">{{ source|format_name }} · {{ last_ts|local_time }} · <span title="Kennung">{{ document_id }}</span></div></div>
+    <div class="grow"><div class="t" data-state>{{ state }}</div><div class="d">{{ source|format_name }} · {{ last_ts|local_time }} · <span title="{{ t('chat.id') }}">{{ document_id }}</span></div></div>
     {{ caller() }}
   </div>
 </div>

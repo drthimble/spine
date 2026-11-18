@@ -234,8 +234,9 @@ all_chats = "alle Chats"
 areas = "Bereiche: {areas}"
 untagged = "+ ohne Bereich"
 
-# Was die Seiten der Chats teilen (_chat.html): die Spalten ihrer Tabellen und der Stand eines
-# Chats bei einem Ziel mit Freigabe durch mich, mit dem, was „Ablehnen“ dort tut.
+# Was die Seiten der Chats teilen (_chat.html): die Spalten ihrer Tabellen, der Name der Kennung
+# eines Chats und sein Stand bei einem Ziel mit Freigabe durch mich, mit dem, was „Ablehnen“
+# dort tut.
 [chat]
 select = "Auswahl"
 select_one = "Auswählen: {title}"
@@ -243,6 +244,7 @@ title = "Titel"
 source = "Quelle"
 date = "Datum"
 view = "Ansehen"
+id = "Kennung"
 
 [chat.status]
 new = "neu"
@@ -287,3 +289,95 @@ none = "Es ist kein Chat ausgewählt."
 toomany = "Höchstens {max} Chats auf einmal."
 stale = "Die Freigaben haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
 unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Grund steht unten); es wurde nichts entschieden."
+
+# Die Liste der Chats (chats.html, spine_app/web/chats.py). „Löschen“ ist auch der Titel des
+# Auftrags, der löscht.
+[chats]
+title = "Chats"
+crumb = "Alles, was eingelesen ist"
+help = "Jeder eingelesene Chat, auch einer ohne Zusammenfassung. Der Titel oder „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel."
+filter = "Filter: Titel, ID oder Text der Zusammenfassung"
+reset = "Ohne Filter"
+summary = "Zusammenfassung"
+has_summary = "ja"
+no_summary = "noch keine"
+incomplete = "Löschen unvollständig"
+incomplete_in = "Löschen unvollständig: noch in {sinks}"
+delete = "Löschen"
+delete_selected = "Ausgewählte löschen …"
+delete_selected_hint = "Zeigt erst, was gelöscht wird und was bleibt"
+no_chats = "Noch keine Chats."
+
+# Warum nichts geschah (chats.ERRORS; die Texte einer Auswahl sind die der Freigaben).
+[chats.errors]
+stale = "Die Chats haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
+unavailable = "Die Datenbank lässt sich gerade nicht lesen; es wurde nichts geändert."
+noreach = "Kein Ziel ist erreichbar; es wurde nichts gelöscht. Die Vorschau von „Löschen …“ nennt bei jedem Ziel den Grund."
+
+# Die Seite eines Chats (chat.html).
+[chats.chat]
+title = "Chat"
+missing = "Diesen Chat gibt es nicht"
+with_summary = "Zusammenfassung in der eigenen Wiki"
+without_summary = "Noch keine Zusammenfassung in der eigenen Wiki"
+delete = "Löschen …"
+on_delete_list = "Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn."
+# Die Aktionen, die auf einen Lauf warten: „Freigeben, Ablehnen und Speichern“.
+and = "{items} und {last}"
+unreadable = "lässt sich nicht lesen"
+not_listed = "steht nicht zur Freigabe an"
+not_listed_note = "Steht nicht zur Freigabe an: Der Chat wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus."
+preview_missing = "Diesen Chat gibt es für dieses Ziel nicht"
+preview_error = "Was das Ziel bekäme, lässt sich nicht zeigen"
+preview_title = "Das bekäme {sink}"
+save = "Speichern"
+saved = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
+not_saved = "Nicht gespeichert"
+save_hint = "Gilt für jedes Ziel, das diesen Chat bekommt; wer ihn schon hat, bekommt die Korrektur mit dem nächsten Lauf."
+conversation = "Verlauf"
+back_approvals = "Zurück zu den Freigaben"
+back_chats = "Zurück zu den Chats"
+
+# Während ein Lauf läuft: die Aktionen, die auf ihn warten.
+[chats.chat.locked]
+one = "Es läuft gerade ein Lauf; {actions} geht erst danach."
+other = "Es läuft gerade ein Lauf; {actions} gehen erst danach."
+
+[chats.chat.turns]
+one = "{count} Beitrag"
+other = "{count} Beiträge"
+
+# Wer einen Beitrag des Verlaufs schrieb; einer ohne Rolle ist eine Notiz.
+[chats.chat.roles]
+user = "Nutzer"
+assistant = "Assistent"
+note = "Notiz"
+
+# Die Vorschau des Löschens (chats_delete.html): jedes Ziel mit dem, was es tut, und was bleibt.
+[chats.delete_page]
+title = "Löschen?"
+failed = "Die Vorschau ließ sich nicht erstellen; es wurde nichts gelöscht."
+unreachable_skipped = "nicht erreichbar: {error} · wird ausgelassen, der Chat bleibt dort"
+unreachable_keeps = "nicht erreichbar: {error} · kann ohnehin nicht löschen; eine übertragene Kopie bleibt"
+deletes = "löscht den Chat"
+cannot_delete = "kann nicht löschen; eine übertragene Kopie bleibt"
+no_sinks = "Diese Instanz hat keine Ziele: Gelöscht wird nur in der SSOT."
+stays = "Was bleibt"
+stays_git = "Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki."
+stays_radar = "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt."
+stays_backups = "Ältere Sicherungen, Exporte und spine.db{suffix} enthalten den Chat weiter."
+stays_sources = "Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen)."
+no_reach = "Kein Ziel ist erreichbar"
+no_reach_text = "So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es."
+delete_reachable = "Aus den erreichbaren Zielen löschen"
+delete_all = "Endgültig löschen"
+cancel = "Abbrechen"
+
+[chats.delete_page.heading]
+one = "Diesen Chat löschen?"
+other = "{count} Chats löschen?"
+
+# Die Ziele, die löschen könnten, aber nicht erreichbar sind ({names}; die Formen nach ihrer Zahl).
+[chats.delete_page.partial]
+one = "{names} ist nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt."
+other = "{names} sind nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt."

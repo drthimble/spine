@@ -1,9 +1,9 @@
 """The page "Chats": every chat of the SSOT (queries.chats, read-only), filtered by title, id or
 the text of its summary, and one chat's page (GET /chats/chat?id=<id>, the one page of a chat):
-its head, its state for each sink with approval = "manual" with "Freigeben" and "Ablehnen" (they
+its head, its state for each sink with approval = "manual" with "Approve" and "Reject" (they
 post to web.approvals.decide, which comes back here), what one of those sinks would get
-(`&sink=<name>`, where the approvals page's "Ansehen" leads), its summary to correct, its main
-branch and "Löschen …". Saving a corrected summary runs `spine wiki edit` (summary_edit); the app
+(`&sink=<name>`, where the approvals page's "View" leads), its summary to correct, its main
+branch and "Delete …". Saving a corrected summary runs `spine wiki edit` (summary_edit); the app
 never writes the home wiki or the SSOT itself. Only a chat of the SSOT that is not deleted is sent,
 so no id of a form reaches the CLI unchecked; the CLI checks the rest (the home wiki, the
 fingerprint, the text).
@@ -22,30 +22,30 @@ import flask
 
 from spine.delete import DELETE_ASK
 from spine_app.actions import Busy, one_step, run_spine
+from spine_app.i18n import text_key
 from spine_app.queries.chats import (deletable, delete_targets, editable_chat, read_chat_page,
                                      read_chats)
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
+from spine_app.web.language import t
 from spine_app.web.run_panel import busy_code, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
 bp = flask.Blueprint("chats", __name__)
 
-DELETE_TITLE = "Löschen"                        # the job's title
 DELETE_PREVIEW_TIMEOUT = 60                     # seconds the preview is waited for
 
-# Why nothing was done: the codes of ?error=<code> and their text (_error_text). The page shows
-# only these texts, never text from the address. The codes of a selection (SELECTION_CODES) and
-# of a job (approvals.JOB_CODES) have the approvals page's texts (approvals.error_text).
-SELECTION_CODES = ("none", "toomany")
+# Why nothing was done: the codes of ?error=<code> and the keys of their text (approvals.error_text
+# with this table). The page shows only these texts, never text from the address. A selection's
+# codes have the approvals page's texts; a job's (approvals.JOB_CODES) run_panel.job_error's.
 ERRORS = {
-    "stale": ("Die Chats haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
-              "einmal versuchen."),
-    "unavailable": "Die Datenbank lässt sich gerade nicht lesen; es wurde nichts geändert.",
-    "noreach": ("Kein Ziel ist erreichbar; es wurde nichts gelöscht. Die Vorschau von „Löschen …“ "
-                "nennt bei jedem Ziel den Grund."),
+    "none": approvals.ERRORS["none"],
+    "toomany": approvals.ERRORS["toomany"],
+    "stale": text_key("chats.errors.stale"),
+    "unavailable": text_key("chats.errors.unavailable"),
+    "noreach": text_key("chats.errors.noreach"),
 }
 
 
@@ -58,15 +58,7 @@ def page():
         return flask.redirect(flask.url_for("settings.page"), code=303)
     return flask.render_template("chats.html", view=view, match=match,
                                  locked=page_run()["running"],
-                                 error=_error_text(args.get("error", "")))
-
-
-def _error_text(code: str) -> str | None:
-    """The text of the ?error= code `code` of the list: a selection's or a job's (the approvals
-    page's) or ERRORS's; None for any other code."""
-    if code in SELECTION_CODES or code in approvals.JOB_CODES:
-        return approvals.error_text(code)
-    return ERRORS.get(code)
+                                 error=approvals.error_text(args.get("error", ""), ERRORS))
 
 
 @bp.get("/chats/chat")
@@ -105,7 +97,7 @@ def delete():
     last line, which asks for --yes), the sinks with what each does, the limits, and the button
     that deletes (confirm_delete). It holds the runner (Runner.hold): refused while a job runs
     or another short action holds it. A preview the core does not end with its question (an
-    error) shows its output and no button. "Abbrechen" goes back to the chat's page for the form
+    error) shows its output and no button. "Cancel" goes back to the chat's page for the form
     of that page (`back=chat`, one chat), else to the list."""
     ids, refusal = _checked_ids()
     if refusal is not None:
@@ -163,7 +155,8 @@ def confirm_delete():
         sink_args = tuple(arg for name in reach for arg in ("--sink", name))
     else:
         sink_args = ()
-    code = start_job(DELETE_TITLE, one_step(("delete", *ids, "--yes", *sink_args)))
+    # The job's title is in the language of the request that starts it.
+    code = start_job(t("chats.delete"), one_step(("delete", *ids, "--yes", *sink_args)))
     return _to_page(error=code) if code else _to_page()
 
 

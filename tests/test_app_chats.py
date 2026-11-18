@@ -26,12 +26,13 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
 from spine_app.web import chats as chats_web, summary_edit      # noqa: E402
-from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
+from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
+                            notes, parse)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
-                               runner, secret)
+                               in_english, runner, secret)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -861,3 +862,204 @@ def test_deleted_chat_leaves_the_list(client, inst, runner, wiki):
     assert not wiki.exists()
     assert _listed(_get(client)) == [LORA_ID]
     assert BASE_ID not in chats.deletable(inst.config_path)
+
+
+# --- in English -------------------------------------------------------------------------------
+
+# A chat in English (the fixtures' chats have German letters in their turns), and sinks with
+# approval = "manual": one that lists it, one that cannot be built, one whose area filter keeps it
+# away.
+EN_ID = "perplexity:english"
+TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+        'bank = "team"\napproval = "manual"\n')
+BROKEN = ('\n[[sink]]\nname = "broken"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+          'bank = "b"\napproval = "manual"\napi_key_file = "no-such-key"\n')
+TAGGED = ('\n[[sink]]\nname = "tagged"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+          'bank = "t"\napproval = "manual"\ntags = ["ai"]\n')
+LIMITS_EN = ("In Git, the text stays in the history of your own wiki and of every forge wiki.",
+             "A Radar sink cannot delete; a copy already sent stays.",
+             "Older backups, exports and spine.db.vor-wiederherstellung still contain the chat.",
+             "The source files and the raw data archive ([archive]) stay where they are (but the "
+             "chat is never imported again).")
+
+
+def _english_chat(inst) -> None:
+    """EN_ID with two turns, enriched in the area "work"."""
+    first = make_event(EN_ID, "How do I export my chats?", ts="2026-11-01T00:00:00+00:00",
+                       meta={"title": "Exporting chats"})
+    answer = make_event(EN_ID, "Use the export.", first.id, role="assistant",
+                        ts="2026-11-01T00:01:00+00:00")
+    db = inst.home / "spine.db"
+    log = EventLog(db)
+    try:
+        log.append([first, answer])
+        put_enrichment(db, log, EN_ID, areas=("work",), title="Chat export")
+    finally:
+        log.close()
+
+
+def _wait_for(job) -> None:
+    end = time.monotonic() + TIMEOUT
+    while "waiting" not in job.tail(100):
+        assert time.monotonic() < end
+        time.sleep(0.01)
+
+
+def test_chats_renders_in_english(client, inst):
+    db = inst.home / "spine.db"
+    runs = RunLog(db)
+    try:
+        runs.finish(runs.start("delete", "2026-11-17T00:00:00+00:00"), "2026-11-17T00:00:01+00:00",
+                    2, {"delete": {"chats": [{"document_id": BASE_ID, "purged": False,
+                                              "sinks": {}, "pending": ["main"]}]}})
+    finally:
+        runs.close()
+    log = EventLog(db)
+    try:
+        for document_id in (BASE_ID, LORA_ID):
+            log.mark_deleted(document_id, [document_id], "2026-11-17T00:00:00+00:00")
+    finally:
+        log.close()
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/chats"))
+    assert page.one("title").text == "Chats · Knowledge"
+    assert page.one("h2").text == "Chats" and "Everything imported" in page.text
+    assert page.one("[data-help]").text.startswith(
+        "Every imported chat, including those without a summary yet.")
+    assert "Filter: title, ID or summary text" in page.one("form.filter").text
+    assert [th.text for th in page.all("th")] == ["Select", "Title", "Source", "Date", "Summary",
+                                                  "View"]
+    row = _row(page, LORA_ID)
+    assert row.one("input[type=checkbox]")["aria-label"] == f"Select: {LORA_TITLE}"
+    assert row.one("[data-state]").text == "Deletion incomplete"
+    assert "not yet" in [td.text for td in row.all("td")] and row.one("a", text="View")
+    assert _row(page, BASE_ID).one("[data-state]").text == "Deletion incomplete: still in main"
+    delete = form(page, "/chats/delete")
+    assert delete.one("button").text == "Delete selected …"
+    assert "Shows what gets deleted and what stays first" in delete.text
+    page = english_page(client.get(f"{BASE}/chats", query_string={"match": "zzz"}))
+    assert "No chat matches this filter." in page.text
+    assert page.one("form.filter").one("a", text="No filter")
+    for code, text in (
+            ("none", "No chat is selected."),
+            ("busy", "A run is already in progress."),
+            ("stale", "The chats have changed in the meantime. Please reload the page and try "
+                      "again."),
+            ("unavailable", "The database cannot be read right now; nothing was changed."),
+            ("noreach", "No sink can be reached; nothing was deleted. The preview of “Delete …” "
+                        "gives the reason for each sink.")):
+        page = english_page(client.get(f"{BASE}/chats", query_string={"error": code}))
+        assert _warnings(page) == [text], code
+
+
+def test_chat_renders_in_english(client, inst, runner, fake_spine):
+    _english_chat(inst)
+    (inst.home / "areas.txt").write_text("ai\nwork\n", encoding="utf-8")
+    _config(inst, AUTO, TEAM, BROKEN, TAGGED, ENRICH)
+    fake_spine({"wait_for": "go"})
+    runner.start("Run", one_step(("sync",)))
+    job = runner.current()
+    _wait_for(job)
+    client = in_english(client)
+    # Saving while the job runs: refused, the page with the text typed and every button locked.
+    response = client.post(f"{BASE}/chats/edit", headers=OWN, data={
+        "id": EN_ID, "sink": "team", "fingerprint": "fp", "body": "My text.\n"})
+    page = english_page(response, 422)
+    assert page.one("title").text == "Chat · Knowledge"
+    assert page.one("h2").text == "Exporting chats" and page.one("[data-sub]").text == "Chat export"
+    assert page.one(f'[data-chat="{EN_ID}"] [data-state]').text \
+        == "No summary in your own wiki yet"
+    assert page.one(f'[data-chat="{EN_ID}"] span[title=ID]').text == EN_ID
+    assert disabled(form(page, "/chats/delete").one("button", text="Delete …"))
+    assert ("info", "A run is in progress; Approve, Reject, Save and Delete become available once "
+                    "it has finished.") in notes(page)
+    targets = page.one("[data-card=targets]")
+    assert targets.one("h3").text == "Approvals"
+    team = targets.one("[data-sink=team]")
+    assert team.one("[data-state]").text == "new"
+    assert [button.text for button in team.all("button")] == ["Approve", "Reject"]
+    assert team.one("a", text="Preview")["aria-current"] == "true"
+    assert targets.one("[data-sink=broken] [data-state]").text == "cannot be read"
+    # A sink whose area filter keeps the chat away.
+    assert targets.one("[data-sink=tagged] [data-state]").text == "not up for approval"
+    assert ("info", "Not up for approval: the chat is still waiting for its summary or for your "
+                    "own wiki, or the sink's area filter leaves it out.") in notes(targets)
+    assert page.one("[data-card=preview] h3").text == "What team would get"
+    summary = page.one("[data-card=summary]")
+    assert summary.one("h3").text == "Summary"
+    assert _warnings(summary) == ["Not saved A run is already in progress."]
+    assert summary.one("textarea")["aria-label"] == "Summary"
+    assert "Applies to every sink that gets this chat" in summary.text
+    assert disabled(summary.one("button", text="Save"))
+    transcript = page.one("[data-card=transcript]")
+    assert transcript.one("summary h3").text == "Conversation"
+    assert transcript.chips == ["2 messages"]
+    assert [turn.raw_text for turn in transcript.all("pre")] == [
+        "User: How do I export my chats?", "Assistant: Use the export."]
+    assert page.one("a", text="Back to approvals") and page.one("a", text="Back to chats")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    # The preview of a sink that takes no approvals; of one that cannot be built.
+    for sink, title in (("main", "This chat does not exist for this sink "),
+                        ("broken", "What the sink would get cannot be shown ")):
+        page = english_page(client.get(f"{BASE}/chats/chat", query_string={"id": EN_ID,
+                                                                           "sink": sink}))
+        assert [text for text in _warnings(page) if text.startswith(title)], sink
+    page = english_page(client.get(f"{BASE}/chats/chat", query_string={"id": "perplexity:nope"}),
+                        404)
+    assert _warnings(page) == ["This chat does not exist unknown document: perplexity:nope"]
+
+
+def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
+    radar = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\n'
+             'bank = "r"\napi_key_file = "no-such-key"\n')
+    _config(inst, AUTO, radar, KEYED)
+    errors = {t.name: t.error for t in chats.delete_targets(inst.config_path)}
+    fake_spine({"rc": 2, "lines": [f"document: {LORA_ID}", "sinks: main, radar, keyed", ASK]},
+               {"rc": 2, "lines": [f"document: {LORA_ID}", f"document: {BASE_ID}", ASK]},
+               {"rc": 0, "lines": ["delete: something odd"]},
+               {"rc": 2, "lines": [f"document: {LORA_ID}", ASK]},
+               {"rc": 2, "lines": [f"document: {LORA_ID}", ASK]})
+    client = in_english(client)
+    page = english_page(_delete(client, [LORA_ID]))
+    assert page.one("title").text == "Delete? · Knowledge"
+    assert page.one("h2").text == "Delete this chat?"
+    assert page.one("[data-card=preview] h3").text == "Preview"
+    assert page.one("[data-card=targets] h3").text == "Sinks"
+    assert _targets(page) == {
+        "main": "main deletes the chat",
+        "radar": " ".join(f"radar unreachable: {errors['radar']} · cannot delete anyway; a copy "
+                          f"already sent stays".split()),
+        "keyed": " ".join(f"keyed unreachable: {errors['keyed']} · skipped, the chat stays "
+                          f"there".split())}
+    assert "What stays " + " ".join(LIMITS_EN) in _warnings(page)
+    [info] = [text for kind, text in notes(page) if kind == "info"]
+    assert info == ("keyed cannot be reached. Deleting now removes the chat from the other sinks. "
+                    "It then stays on the delete list and no run sends it any more; the list "
+                    "marks it “Deletion incomplete” until deleting it again removes it there too.")
+    assert _confirm_form(page).one("button").text == "Delete from the reachable sinks"
+    assert page.one("a", text="Cancel")["href"] == "/chats"
+    # Every sink reachable, two chats.
+    _config(inst, AUTO)
+    page = english_page(_delete(client, [LORA_ID, BASE_ID]))
+    assert page.one("h2").text == "Delete 2 chats?"
+    assert _confirm_form(page).one("button").text == "Delete permanently"
+    # A preview the core did not end with its question.
+    page = english_page(_delete(client, [LORA_ID]), 422)
+    assert _warnings(page)[0].startswith("The preview could not be created; nothing was "
+                                         "deleted.")
+    # No sink reachable; no sink at all.
+    _config(inst, KEYED)
+    page = english_page(_delete(client, [LORA_ID]))
+    assert ("No sink can be reached So nothing can be deleted. Each sink above says why; once "
+            "one can be reached (see the wiki or bank in the settings), deleting works."
+            ) in _warnings(page)
+    _config(inst)
+    page = english_page(_delete(client, [LORA_ID]))
+    assert page.one("[data-card=targets]").text \
+        == "Sinks This instance has no sinks: the chat is deleted from the SSOT only."
+    # The job's title is in the language of the request that starts it.
+    assert _confirm(client, [LORA_ID]).status_code == 303
+    job = runner.current()
+    assert job is not None and job.title == "Delete"
+    assert job.wait(TIMEOUT)
