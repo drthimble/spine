@@ -532,9 +532,7 @@ def restore_plan(path: Path) -> Plan:
     return plan
 
 
-# --- "Jetzt aktualisieren" ---
-
-UPDATE_TITLE = "Jetzt aktualisieren"
+# --- "Update now" (the overview's button; web.overview titles its job with the button's text) ---
 
 
 @dataclass(frozen=True)
@@ -604,7 +602,7 @@ def update_progress(job: Job) -> Progress | None:
 
 def update_plan_for(config_path: Path, batch: int) -> Plan:
     """The plan of "Jetzt aktualisieren" (update_plan) for the spine.toml at `config_path`,
-    `batch` chats per portion, as a job titled UPDATE_TITLE runs it. A spine.toml the core rejects
+    `batch` chats per portion, as the overview's job runs it. A spine.toml the core rejects
     or cannot read (load_checked's message), or one without a [[knowledge]] source (NoSource), is
     an ActionError. A relative `config_path` is resolved against the current folder."""
     config, error = load_checked(Path(config_path).resolve())

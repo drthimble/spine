@@ -50,9 +50,9 @@ file_html = "File: <code>{path}</code>"
 
 # The state of the database where a page lists chats.
 [ui.db]
-missing = "No data read in yet"
-missing_here = "“Update now” reads in the sources and passes them on to the sinks."
-missing_elsewhere = "“Update now” on the overview reads in the sources; the chats show up here after that."
+missing = "No data yet"
+missing_here = "“Update now” imports the sources and passes them on to the sinks."
+missing_elsewhere = "“Update now” on the overview imports the sources; then the chats show up here."
 unreadable = "The database cannot be read"
 
 # A spine.toml, or one of its tables, that cannot be used.
@@ -66,11 +66,11 @@ approval = "Approval"
 approval_auto = "automatic (all chats)"
 approval_manual = "by me (approved chats only)"
 with_author = "with author"
-needs_author_html = 'needs an author (section <a href="{href}">Author</a>)'
+needs_author_html = 'needs an author (see the <a href="{href}">Author</a> section)'
 areas = "Areas"
 area_unlisted = "(not in the list)"
-untagged = "chats without an area too"
-areas_locked_html = 'Locked until the section <a href="{href}">Areas</a> has a valid list; saving keeps the filter as it is.'
+untagged = "also chats without an area"
+areas_locked_html = 'Locked until the <a href="{href}">Areas</a> section has a valid list; saving keeps the filter as it is.'
 init_wiki = "Create working copy"
 
 # Whether a key or token is set.
@@ -94,9 +94,9 @@ other = "{count} files"
 output = "Output"
 bar = "Progress"
 stop = "Stop"
-stop_title = "The running batch finishes as usual; no further one starts"
+stop_title = "Finishes the current batch, then stops"
 cancel = "Cancel"
-cancel_title = "Ends the running command at once"
+cancel_title = "Stops the running command immediately"
 progress = "{enriched} of {total} enriched"
 progress_failed = "{failed} failed"
 # How far the running step got.
@@ -116,28 +116,28 @@ done = "finished"
 read = "Reading sources"
 enrich = "Summaries"
 sync = "Sending"
-archive = "Keeping raw data"
+archive = "Archiving raw data"
 sink = "Sending to {name}"
 
 # Why a job did not start (run_panel.JOB_ERRORS).
 [run.errors]
-busy = "A run is already going on."
-held = "Another short action is going on, such as a backup or a preview; please try again in a moment."
+busy = "A run is already in progress."
+held = "Another short action, such as a backup or a preview, is in progress; please try again in a moment."
 config = "The run did not start: spine.toml cannot be used."
 nosource = "The run did not start: spine.toml has no source yet."
 log = "The run did not start: the log file under logs/ cannot be created."
 
 # What known messages in a job's output mean (run_panel.RUN_HINTS).
 [run.hints]
-wiki_init = "The wiki has no working copy yet: “Create working copy” at the wiki in the settings."
-cut_off = "The language model cut off answers, probably because it thinks first. Press “Check” at the language model: that turns its thinking off or raises the output limit."
+wiki_init = "The wiki has no working copy yet. In the settings, click “Create working copy” for the wiki."
+cut_off = "The language model cut off answers, probably because it thinks first. Click “Check” under Language model: that turns its thinking off or raises the output limit."
 thinking_off = "Thinking is turned off; the setting is in spine.toml under [enrich] extra_body."
 raised = "Thinking cannot be turned off; max_output_tokens is now {raise_to}."
-model_changed = "Not written: the model or its address has changed since; check again."
+model_changed = "Not written: the model or its address has changed since the check; check again."
 held = "spine.toml has this setting already; nothing changed."
 not_written = "spine.toml could not be written; the line above says why. Then check again."
-direct = "The model answers directly. If a run still cuts answers off, the help at the language model (under “More”) says what is left to do."
-stuck = "The model thinks first, and nothing turns that off; the help at the language model (under “More”) says what is left to do."
+direct = "The model answers directly. If a run still cuts answers off, the Language model help (under “More”) says what else you can do."
+stuck = "The model thinks first, and nothing turns that off; the Language model help (under “More”) says what else you can do."
 
 # The page of a refused request (forbidden.html) and why it was refused (web.FORBIDDEN_REASONS).
 [forbidden]
@@ -146,7 +146,7 @@ heading = "The app does not accept this request"
 text = "The app can only be used through its own pages. Open it with its shortcut."
 
 [forbidden.reasons]
-host = "It went to another name, not to the app's address."
+host = "It was sent to another host name, not to the app's address."
 origin = "It did not come from a page of the app. Another website may not use the app; nothing was changed."
 key = "The key in the address does not match this app."
 
@@ -154,7 +154,7 @@ key = "The key in the address does not match this app."
 [locked]
 title = "Locked"
 heading = "Please open the app with its shortcut"
-text = "The app only accepts requests with the key its shortcut brings along, so that other websites in the same browser can neither read nor use it."
+text = "The app only accepts requests that carry the key from its shortcut, so other websites in the same browser can neither read nor use it."
 
 # The page after quitting (bye.html).
 [bye]
@@ -165,7 +165,7 @@ text = "You can close this tab."
 # Quitting while a run goes on (quit_running.html).
 [quit]
 title = "Quit?"
-running = "A run is still going on: {title}"
+running = "A run is still in progress: {title}"
 cancels = "Quitting cancels it. What it has written so far stays; the next run picks up from there."
 keeps = "If you let it run, you can close the tab: it keeps going, and the overview shows it the next time you open the app."
 cancel = "Cancel the run and quit"
@@ -177,9 +177,9 @@ title = "Overview"
 update = "Update now"
 command = "in a terminal:"
 command_title = "The same in a terminal, in the folder of spine.toml"
-app_unusable_html = '“Update now” works again once it is fixed: in the <a href="{href}">settings</a> (“Chats per batch” at the language model) or by hand in the file.'
+app_unusable_html = '“Update now” works again once it is fixed: in the <a href="{href}">settings</a> (“Chats per batch” under Language model) or by hand in the file.'
 home_missing = "Your own wiki is missing or has no working copy. The app sets it up when it starts; if that fails, logs/app.log says why."
-wiki_without_copy_html = 'The wiki “{name}” has no working copy yet: “Create working copy” in the <a href="{href}">settings</a>.'
+wiki_without_copy_html = 'The wiki “{name}” has no working copy yet. In the <a href="{href}">settings</a>, click “Create working copy”.'
 chats = "Chats"
 this_week = "+{n} this week"
 topics = "Topics with a page"

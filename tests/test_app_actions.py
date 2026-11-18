@@ -14,7 +14,7 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions, winjob
-from spine_app.actions import (BUFFER_LINES, LOG_KEEP, UPDATE_TITLE, ActionError, Busy, Held,
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
                                NoSource, Progress, Runner, StepProgress, next_progress, one_step,
                                run_spine, update_command, update_plan, update_plan_for,
                                update_progress)
@@ -398,7 +398,7 @@ def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):
 
 def _start_update(runner: Runner, config: Path, batch: int):
     """"Jetzt aktualisieren" as the overview starts it."""
-    return runner.start(UPDATE_TITLE, update_plan_for(config, batch))
+    return runner.start("Update now", update_plan_for(config, batch))
 
 def test_update_plan_for_names_a_relative_config_by_its_full_path(make_runner, instance,
                                                                   monkeypatch):
@@ -668,7 +668,7 @@ def _portion(n_enriched: int, n_left: int, failed=(), **entry) -> dict:
 def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
     runner = make_runner([_portion(25, 50), _portion(25, 25), _portion(25, 0), _portion(25, 0)])
     job = _finished(_start_update(runner, _update_config(instance), 25))
-    assert job.title == "Jetzt aktualisieren"
+    assert job.title == "Update now"
     assert job.state == "done" and job.rc == 0
     assert [s.argv for s in job.steps] == [PORTION] * 3
     assert [s.run.details["enrich"]["n_left"] for s in job.steps] == [50, 25, 0]

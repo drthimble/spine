@@ -33,7 +33,8 @@ from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
 from spine_app.web.overview import runs_now                     # noqa: E402
-from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
+from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
+                                     run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, in_english,  # noqa: E402,F401
                                in_request, log_in, runner, secret, strict, wait_until)
@@ -1505,10 +1506,10 @@ def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
 UMLAUT = re.compile("[äöüÄÖÜß]")
 
 
-def _english_page(response) -> Node:
-    """The page of `response` (200, in English; GET /run is the panel alone): no German letter
-    in what it says."""
-    assert response.status_code == 200
+def _english_page(response, status: int = 200) -> Node:
+    """The page of `response`, with `status`, in English (GET /run is the panel alone): no
+    German letter in what it says."""
+    assert response.status_code == status
     raw = response.get_data(as_text=True)
     page = parse(raw)
     assert all(html["lang"] == "en" for html in page.all("html"))
@@ -1536,7 +1537,7 @@ def test_overview_renders_in_english(client, inst, secret):
     assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
     assert page.one("button", text="Update now")
     assert page.one(".cmd").text.startswith("in a terminal: spine run")
-    assert ("warn", "A run is already going on.") in notes(page)
+    assert ("warn", "A run is already in progress.") in notes(page)
     assert page.one("[data-card=chats]").text == "Chats 0 +0 this week"
     assert page.one("[data-card=topics]").text == "Topics with a page –"
     assert _last_run(page).text.startswith(
@@ -1563,9 +1564,9 @@ def test_overview_notes_render_in_english(client, inst, secret):
                for text in texts)
     assert ("Your own wiki is missing or has no working copy. The app sets it up when it "
             "starts; if that fails, logs/app.log says why.") in texts
-    assert ("The wiki “wiki” has no working copy yet: “Create working copy” in the "
-            "settings.") in texts
-    assert ("No data read in yet “Update now” reads in the sources and passes them on to the "
+    assert ("The wiki “wiki” has no working copy yet. In the settings, click “Create working "
+            "copy”.") in texts
+    assert ("No data yet “Update now” imports the sources and passes them on to the "
             "sinks.") in texts
 
 
@@ -1584,14 +1585,14 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
         assert "Sending: 3 of 7" in run.text
         assert run.one("details.run-out summary").text == "Output"
         assert _buttons(run) == ["Copy", "Cancel"]
-        assert notes(run) == [("info", "The wiki has no working copy yet: “Create working copy” "
-                                       "at the wiki in the settings.")]
+        assert notes(run) == [("info", "The wiki has no working copy yet. In the settings, click "
+                                       "“Create working copy” for the wiki.")]
     with client.post(f"{BASE}/quit", headers=OWN) as response:
         page = _english_page(response)
     assert page.one("h2").text == "Quit?"
-    assert ("info", "A run is still going on: Update now Quitting cancels it. What it has written "
-            "so far stays; the next run picks up from there. If you let it run, you can close "
-            "the tab: it keeps going, and the overview shows it the next time you open the "
+    assert ("info", "A run is still in progress: Update now Quitting cancels it. What it has "
+            "written so far stays; the next run picks up from there. If you let it run, you can "
+            "close the tab: it keeps going, and the overview shows it the next time you open the "
             "app.") in notes(page)
     assert _buttons(page.one("input[name=cancel]").closest("form")) == ["Cancel the run and quit"]
     assert page.one("a", text="Let it run")
@@ -1604,27 +1605,22 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
 def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdown):
     # Without a language cookie (a browser that has not chosen one, no Accept-Language) the
     # locked page is in English; with the cookie `en` the refusals and the goodbye.
-    locked = _english_page_of(client.get(f"{BASE}/"), 401)
+    locked = _english_page(client.get(f"{BASE}/"), 401)
     assert locked.one("title").text == "Locked · Knowledge"
     assert locked.one("h2").text == "Please open the app with its shortcut"
-    wrong_key = _english_page_of(client.get(f"{BASE}/start?key={secret}x"), 403)
+    wrong_key = _english_page(client.get(f"{BASE}/start?key={secret}x"), 403)
     assert wrong_key.one("h2").text == "The app does not accept this request"
     assert "The key in the address does not match this app." in wrong_key.text
+    foreign_host = _english_page(client.get(f"http://evil.example:{PORT}/"), 403)
+    assert "It was sent to another host name, not to the app's address." in foreign_host.text
     client = in_english(log_in(client, secret))
-    foreign = _english_page_of(client.post(f"{BASE}/quit"), 403)
+    foreign = _english_page(client.post(f"{BASE}/quit"), 403)
     assert foreign.one("title").text == "Refused · Knowledge"
     assert "It did not come from a page of the app." in foreign.text
     with client.post(f"{BASE}/quit", headers=OWN) as response:
         bye = _english_page(response)
     assert bye.one("h2").text == "The app has quit."
     assert "You can close this tab." in bye.text
-
-
-def _english_page_of(response, status: int) -> Node:
-    """The page of `response`, with `status`, in English (_english_page)."""
-    assert response.status_code == status
-    response.status_code = 200
-    return _english_page(response)
 
 
 def test_the_shared_blocks_render_in_english(app):
@@ -1654,8 +1650,8 @@ def test_the_shared_blocks_render_in_english(app):
     assert not UMLAUT.search(raw), UMLAUT.search(raw)
     page = parse(raw)
     text = {div["id"]: div.text for div in page.all("div[id]")}
-    assert text["a"] == ("No data read in yet “Update now” on the overview reads in the sources; "
-                         "the chats show up here after that.")
+    assert text["a"] == ("No data yet “Update now” on the overview imports the sources; then the "
+                         "chats show up here.")
     assert text["b"] == "The database cannot be read x File: /db"
     assert text["c"] == "The [app] table of spine.toml cannot be used m File: /c"
     assert text["d"] == "spine.toml cannot be used m File: /c"
@@ -1667,9 +1663,50 @@ def test_the_shared_blocks_render_in_english(app):
     assert text["g"] == "set (environment variable KEY)"
     assert text["h"] == "Approval automatic (all chats) by me (approved chats only)"
     assert page.one("#i label").text == "with author"
-    assert page.one("#i .hint").text == "needs an author (section Author)"
-    assert text["j"] == ("Areas x chats without an area too Locked until the section Areas has a "
+    assert page.one("#i .hint").text == "needs an author (see the Author section)"
+    assert text["j"] == ("Areas x also chats without an area Locked until the Areas section has a "
                          "valid list; saving keeps the filter as it is.")
     assert text["k"] == "Claude Code 1 file p"
     assert text["l"] == "Claude Code missing"
     assert page.one("#l .chip")["title"] == "p is missing"
+
+
+def test_a_stopped_and_cancelled_portion_renders_in_english(run_client, runner, inst):
+    # The portions of `run --enrich`: their progress, "Stop", the state once stopped, cancelled.
+    _write_config(inst, enrich=True)
+    first = {"n_enriched": 3, "n_left": 7, "failed": [["A", "HTTP 500"]]}
+    _scenario(inst, {"run": {"command": "run", "details": {"enrich": first}}},
+              _portion(0, 7, lines=["--- enrich ---", "[1/5] b -> enriched x"], wait_for="go"))
+    client = in_english(run_client)
+    client.post(f"{BASE}/update", headers=OWN)
+    job = runner.current()
+    wait_until(lambda: len(job.steps) == 1 and "waiting" in job.tail(100))
+    run = _english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
+    assert re.search(r"\b3 of \d+ enriched · 1 failed\b", run.one(".run-progress").text)
+    assert "Summaries: 1 of 5" in run.text
+    assert _buttons(run) == ["Copy", "Stop", "Cancel"]
+    stop = run.one("button", text="Stop")
+    assert stop["title"] == "Finishes the current batch, then stops"
+    assert run.one("button", text="Cancel")["title"] == "Stops the running command immediately"
+    client.post(f"{BASE}/run/stop", headers=OWN)
+    run = _english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
+    assert _state(run).startswith("running · stops after this batch · ")
+    client.post(f"{BASE}/run/cancel", headers=OWN)
+    assert job.wait(TIMEOUT) and job.state == "cancelled"
+    assert _state(_english_page(client.get(f"{BASE}/")).one("[data-card=run]")).startswith(
+        "cancelled · ")
+
+
+@pytest.mark.parametrize("argv, progress, text", [
+    (("run",), StepProgress(), "Reading sources"),
+    (("ingest",), StepProgress(), "Reading sources"),
+    (("run",), StepProgress("enrich", 2, 9), "Summaries: 2 of 9"),
+    (("run",), StepProgress("sync"), "Sending"),
+    (("run",), StepProgress("sink: my_wiki", 1, 200), "Sending to my_wiki: 1 of 200"),
+    (("ingest",), StepProgress("archive", 3, 10), "Archiving raw data: 3 of 10"),
+    (("run",), StepProgress("wiki pages"), "wiki pages"),
+])
+def test_the_bar_names_the_section_in_english(app, argv, progress, text):
+    job = SimpleNamespace(state="running", step_argv=argv, step_progress=progress)
+    with in_request(app, "en"):
+        assert run_bar(job)["text"] == text
