@@ -372,11 +372,16 @@ def bad_name(name: str) -> str:
 
 
 def _unknown_forge() -> str:
-    """The message for a forge the core does not know: the forges of FORGE_CHOICES, the last
-    one joined with "or"."""
-    *names, last = (name for _, name in FORGE_CHOICES)
+    """The message for a forge the core does not know, naming the forges of FORGE_CHOICES."""
     return t("settings.ziele.errors.unknown_forge",
-             forges=t("settings.ziele.either", items=", ".join(names), last=last))
+             forges=either([name for _, name in FORGE_CHOICES]))
+
+
+def either(names: list[str]) -> str:
+    """`names` as a list to choose from: one name as it is, more with the last joined by "or"
+    ("Forgejo or GitLab")."""
+    *head, last = names
+    return t("settings.ziele.either", items=", ".join(head), last=last) if head else last
 
 
 def _named_sink(sinks: list, name: str, provider: str) -> dict:

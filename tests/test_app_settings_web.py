@@ -29,8 +29,8 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E40
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.ziele import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
-                               client, in_english, runner, secret, settings_page, settings_raw,
-                               wait_until)
+                               client, in_english, in_request, runner, secret, settings_page,
+                               settings_raw, wait_until)
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, options, parse, posts_to)
 
@@ -4062,10 +4062,10 @@ def test_ziele_renders_in_english(client, complete):
     team = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "gitlab"\n'
             'web_url = "https://gitlab.com/g/team"\nmode = "pr_only"\nlanguage = "English"\n'
             'tags = ["ai", "old"]\n')
-    local = '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n'
+    local_wiki = '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n'
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(team + local)
+        fh.write(team + local_wiki)
     (inst.secrets_dir / f"wiki-{HOME}-token").unlink()
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/ziele"))
@@ -4092,7 +4092,8 @@ def test_ziele_renders_in_english(client, complete):
     # The wikis: the state line, the rows with their badges, buttons and notes.
     card = _card(page, "wiki")
     assert card.one("[data-state]").text == (
-        f"{HOME} (working copy) · directly to main · 2 more · token not set: {HOME}, team")
+        f"{HOME} (has working copy) · directly to main · 2 more wikis · token not set: {HOME}, "
+        "team")
     home = card.one(f"#sink-{HOME}")
     assert home.one("[data-sink]").all("[data-chip]")[0].text == "your own wiki"
     assert "Token not set" in [chip.text for chip in home.all("[data-chip]")]
@@ -4140,13 +4141,13 @@ def test_ziele_renders_in_english(client, complete):
                                  "up: the instance's wikis/home")
     assert help_.one("#wiki-name-help").text.startswith("Name: the sink's name in Spine")
     more = help_.one("summary", text="More").closest("details").text
-    for text in ("Setup: a further wiki lives on a forge, Forgejo or GitLab",
+    for text in ("Setup: an additional wiki lives on a forge, Forgejo or GitLab",
                  "Token: on Forgejo, an access token with write access",
                  "GitLab: the first push to an empty project needs a Maintainer",
                  "Publish: “directly to the branch” writes every change straight into it;",
                  "Maintain pages (maintain_pages): the wiki uses the language model",
                  "Page language: empty means the same as the language model;",
-                 "Several wikis: every further wiki copies its chat files from your own",
+                 "Several wikis: every additional wiki copies its chat files from your own",
                  "Remove only takes the entry out of spine.toml;",
                  "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "
                  "page_template); the form leaves them as they are.",
@@ -4176,6 +4177,9 @@ def test_ziele_renders_in_english(client, complete):
                  "Key: the API key of the Hindsight instance, if it requires one;",
                  "(such as timeout or async_sources)"):
         assert text in more, text
+    _edit(inst, local_wiki, "")
+    assert _states(english_page(client.get(f"{BASE}/settings/ziele")))["wiki"].startswith(
+        f"{HOME} (has working copy) · directly to main · 1 more wiki · ")
     # No bank, two banks with a key unset, no wiki.
     _edit(inst, 'api_key_file = "secrets/hindsight-own-key"\n',
           'api_key_file = "secrets/hindsight-own-key"\n[[sink]]\nname = "two"\n'
@@ -4267,7 +4271,7 @@ def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write(HOME_WIKI + LLM)
     assert refused(client.post(f"{BASE}/settings/wiki/home/remove", headers=OWN), "wiki") == [
-        "Your own wiki stays: it is the home of your summaries, and the further wikis and the "
+        "Your own wiki stays: it is the home of your summaries, and the other wikis and the "
         "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
         "at the next start."]
     assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [
@@ -4300,3 +4304,12 @@ def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
     assert client.post(f"{BASE}/settings/wiki/team/init", headers=OWN).status_code == 303
     job = runner.current()
     assert job.title == "Create working copy" and job.wait(TIMEOUT)
+
+
+@pytest.mark.parametrize("lang, names, text", [
+    ("en", ["Forgejo"], "Forgejo"), ("en", ["Forgejo", "GitLab"], "Forgejo or GitLab"),
+    ("en", ["A", "B", "C"], "A, B or C"), ("de", ["Forgejo", "GitLab"], "Forgejo oder GitLab")])
+def test_either_names_one_choice_alone(app, lang, names, text):
+    from spine_app.web.settings.ziele import either
+    with in_request(app, lang):
+        assert either(names) == text

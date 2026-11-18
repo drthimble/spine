@@ -590,7 +590,6 @@ title = "Wiki"
 none = "keine"
 working_copy = "Arbeitskopie vorhanden"
 no_working_copy = "ohne Arbeitskopie"
-others = "{n} weitere"
 home = "eigene Wiki"
 local = "lokal"
 home_line = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
@@ -624,6 +623,11 @@ more_language_html = "<b>Sprache der Seiten:</b> leer heißt wie beim Sprachmode
 more_several_html = "<b>Mehrere Wikis:</b> Jede weitere Wiki kopiert ihre Chat-Dateien aus der eigenen (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus."
 more_remove_html = "<b>Entfernen</b> nimmt nur den Eintrag aus der spine.toml; Token-Datei und Arbeitskopie bleiben liegen. Die eigene Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt sie sich entfernen."
 more_local_html = "<b>Lokal:</b> Eine Wiki ohne Forge bleibt auf diesem Rechner und lässt sich nur in der spine.toml ändern, denn das Formular richtet nur Wikis mit einer Forge (Forgejo oder GitLab) ein; „Arbeitskopie anlegen“ macht ihren Ordner zu einem git-Repository."
+
+# Die Wikis nach der eigenen, in der Zustandszeile der Karte Wiki.
+[settings.ziele.wiki.others]
+one = "{count} weitere"
+other = "{count} weitere"
 
 # Die Karte Hindsight.
 [settings.ziele.hindsight]

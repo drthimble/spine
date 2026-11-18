@@ -72,7 +72,7 @@
    it up again). #}
 {% set wiki = view.wiki %}
 {% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
-{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.ziele.wiki.working_copy") if wiki.repo_exists else t("settings.ziele.wiki.no_working_copy") }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}{{ t("settings.ziele.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.ziele.wiki.others", n=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.ziele.wiki.working_copy") if wiki.repo_exists else t("settings.ziele.wiki.no_working_copy") }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}{{ t("settings.ziele.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.ziele.wiki.others", count=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
 {% call settings_card("wiki", t("settings.ziele.wiki.title"), wiki_state) %}
   {{ section_note("wiki") }}
   {% for each in wikis %}

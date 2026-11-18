@@ -6,7 +6,7 @@ ended and before the job counts as done: apply_thinking writes the setting into 
 config_edit.edit_config (comments kept), while [enrich] names the base_url and model checked, and
 the job notes what was done as a line of its output.
 The notes are English like the core's lines, and keys of web.run_panel.RUN_HINTS, which explains
-them in German. No Flask here."""
+them in the page's language. No Flask here."""
 from __future__ import annotations
 
 import json
