@@ -106,11 +106,11 @@ CODES: dict[str, str] = {
     "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
                           "left out",
     # The home wiki a sink copies from (another wiki, a summary sink) cannot be used
-    # (spine.wiring.check_home): its working copy is missing, or check_repo's other reason
-    # (`why`, as it is).
-    "sink.home.no_working_copy": ("sink {name!r}: the home wiki {home!r}: wiki repo {path} does "
-                                  "not exist (run spine wiki init)"),
-    "sink.home.unusable": "sink {name!r}: the home wiki {home!r}: {why}",
+    # (spine.wiring.check_home), after `sink '<name>': `: its working copy is missing, or
+    # check_repo's other reason (`why`, as it is).
+    "sink.home.no_working_copy": ("the home wiki {home!r}: wiki repo {path} does not exist (run "
+                                  "spine wiki init)"),
+    "sink.home.unusable": "the home wiki {home!r}: {why}",
     # What is wrong with a spine.toml (spine.config.ConfigError, load_config): the CLI prints it
     # after `config error: `, the app at the settings. `where` is the table as spine.toml names
     # it, ending as the message goes on (`[[sink]] 'x':`, `[enrich]`, `[enrich]:`, `[[knowledge]]

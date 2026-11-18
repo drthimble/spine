@@ -211,13 +211,21 @@ def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, SUMMARY, ENRICH)
     repo = inst.home / "wikis" / "home"
-    assert notes(_card(_page(client), "summary")) == [
-        ("warn", f"Die eigene Wiki „home“, von der dieses Ziel kopiert, hat keine Arbeitskopie "
-                 f"unter {repo} (spine wiki init ausführen)")]
+    german = (f"Die eigene Wiki „home“, von der dieses Ziel kopiert, hat keine Arbeitskopie "
+              f"unter {repo} (spine wiki init ausführen)")
+    english = (f"the home wiki 'home' this sink copies from has no working copy at {repo} (run "
+               f"spine wiki init)")
+    assert notes(_card(_page(client), "summary")) == [("warn", german)]
+    # A deletion never reads the home wiki for another sink (wiring.sink_for): the delete page
+    # has the summary sink reachable, and only the home wiki itself (its own repo) not, in
+    # German.
+    response = client.post(f"{BASE}/chats/delete", data={"id": [BASE_ID]}, headers=OWN)
+    targets = parse(response.get_data(as_text=True)).one("[data-card=targets]").text
+    assert "summary löscht den Chat" in targets
+    assert (f"home nicht erreichbar: Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki "
+            f"init ausführen)") in targets
     page = english_page(in_english(client).get(f"{BASE}/approvals"))
-    assert notes(_card(page, "summary")) == [
-        ("warn", f"the home wiki 'home' this sink copies from has no working copy at {repo} "
-                 f"(run spine wiki init)")]
+    assert notes(_card(page, "summary")) == [("warn", english)]
     # Another reason of the core's check (no git work tree): its words, after the home wiki's
     # (the client is English now).
     repo.mkdir(parents=True)

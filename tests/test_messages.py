@@ -345,14 +345,14 @@ def test_refusals_print_as_before():
         "database.unusable": f"cannot use the database {db}: {why}",
         "backup.failed": f"backup failed: {why}",
         "restore.failed": f"restore failed: {why}",
-        "sink.home.no_working_copy": (f"sink {doc!r}: the home wiki {home!r}: wiki repo {path} "
-                                      f"does not exist (run spine wiki init)"),
-        "sink.home.unusable": f"sink {doc!r}: the home wiki {home!r}: {why}",
+        "sink.home.no_working_copy": (f"the home wiki {home!r}: wiki repo {path} does not exist "
+                                      f"(run spine wiki init)"),
+        "sink.home.unusable": f"the home wiki {home!r}: {why}",
         "database.is_output": f"{path} is the database {db}",
         "backup.copy_failed": f"copying {db} to {path}: {why}",
     }
     params = {"document_id": doc, "path": path, "file": path, "db": db, "out": path, "why": why,
-              "result": why, "name": doc, "home": home}
+              "result": why, "home": home}
     new = {code: Message(code, {name: params[name] for name in _names(messages.CODES[code])}).text
            for code in old}
     assert new == old

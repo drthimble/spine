@@ -9,12 +9,11 @@ change then. Like every form, the switch passes the guard (security.install_guar
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 
 import flask
 from markupsafe import Markup, escape
-
-import re
 
 from spine.messages import CODES, Message, coded, messages_of
 from spine_app.i18n import DEFAULT_LANGUAGE, LANGUAGES, MissingKey, catalog, pick_language

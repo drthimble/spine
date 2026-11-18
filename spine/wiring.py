@@ -24,7 +24,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
-from spine.messages import Message, coded, coded_text
+from spine.messages import Message, coded
 from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
@@ -270,21 +270,21 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
     another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
-    it, `sink '<name>': the home wiki '<home>': <reason>`, a CodedText of its own code
-    (sink.home.no_working_copy for a missing repo, else sink.home.unusable with check_repo's
-    reason), so the app says which home wiki; else (also without a home) None."""
+    it, `sink '<name>': the home wiki '<home>': <reason>`, holding a code of its own after the
+    sink's place (sink.home.no_working_copy for a missing repo, else sink.home.unusable with
+    check_repo's reason), so the app says which home wiki; else (also without a home) None."""
     home = resolved.home
     if home is None:
         return None
     try:
         check_repo(home.repo)
     except MissingWorkingCopy:
-        return coded_text(Message("sink.home.no_working_copy", {
-            "name": resolved.config.name, "home": home.name, "path": home.repo}))
+        refused = Message("sink.home.no_working_copy", {"home": home.name, "path": home.repo})
     except WikiRepoError as exc:
-        return coded_text(Message("sink.home.unusable", {
-            "name": resolved.config.name, "home": home.name, "why": exc}))
-    return None
+        refused = Message("sink.home.unusable", {"home": home.name, "why": exc})
+    else:
+        return None
+    return coded(f"sink {resolved.config.name!r}: {refused.text}", refused)
 
 
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
