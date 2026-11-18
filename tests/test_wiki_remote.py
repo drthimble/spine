@@ -203,8 +203,8 @@ def test_auth_env_keeps_the_inherited_config_entries_and_appends_its_own(tmp_pat
     monkeypatch.setenv("GIT_CONFIG_VALUE_1", "Inherited Name")
     env = auth_env(TOKEN)
     assert env["GIT_CONFIG_COUNT"] == "8"
-    assert "GIT_CONFIG_KEY_0" not in env and "GIT_CONFIG_KEY_1" not in env
-    assert [env[f"GIT_CONFIG_KEY_{index}"] for index in range(2, 8)] == [
+    assert [env[f"GIT_CONFIG_KEY_{index}"] for index in range(8)] == [
+        "safe.directory", "user.name",
         "http.extraHeader", "http.extraHeader", "credential.helper", "http.followRedirects",
         "http.lowSpeedLimit", "http.lowSpeedTime"]
     repo = init_repo(tmp_path / "wiki")
@@ -240,6 +240,86 @@ def test_an_inherited_extra_header_is_not_sent_with_the_token(tmp_path, monkeypa
         forge.close()
     assert with_token and all(auth == f"Basic {BASIC}" for _, _, auth in with_token)
     assert forge.seen and all(auth == "Bearer other" for _, _, auth in forge.seen)
+
+
+def _inherit(monkeypatch, entries):
+    """`entries` ((key, value), ...) as the GIT_CONFIG_* entries of the environment."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(entries)))
+    for index, (key, value) in enumerate(entries):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+
+
+def test_with_a_token_inherited_http_credential_and_url_entries_are_left_out(tmp_path,
+                                                                             monkeypatch,
+                                                                             loopback):
+    """git takes a URL-scoped key over spine's plain one, wherever it comes from: with a token the
+    inherited entries of http., credential. and url. (any case) are left out, the others stay.
+    Without a token they all stay."""
+    url = "http://127.0.0.1:9/"
+    _inherit(monkeypatch, [("safe.directory", "/srv/wikis/*"),
+                           (f"http.{url}.followRedirects", "true"),
+                           (f"Credential.{url}.helper", "store"),
+                           (f"url.{url}.insteadOf", "http://elsewhere.invalid/"),
+                           ("user.name", "Inherited Name")])
+    repo = init_repo(tmp_path / "wiki")
+
+    def get(*args, token):
+        return spine_git.run(repo, "config", *args, token=token).stdout.strip()
+
+    assert get("--get-urlmatch", "http.followRedirects", f"{url}wiki.git", token=TOKEN) == "false"
+    assert get("--get-all", "credential.helper", token=TOKEN) == ""
+    assert get("--get-regexp", r"^url\.", token=TOKEN) == ""
+    assert get("--get", "safe.directory", token=TOKEN) == "/srv/wikis/*"
+    assert get("--get", "user.name", token=TOKEN) == "Inherited Name"
+    assert get("--get-urlmatch", "http.followRedirects", f"{url}wiki.git", token=None) == "true"
+    assert get("--get-urlmatch", "credential.helper", f"{url}wiki.git", token=None) == "store"
+    assert get("--get-regexp", r"^url\.", token=None) == (
+        f"url.{url}.insteadof http://elsewhere.invalid/")
+
+
+def test_with_a_token_git_config_parameters_are_left_out(tmp_path, monkeypatch, loopback):
+    """GIT_CONFIG_PARAMETERS (what `git -c` hands down, to an alias or a hook) is read after the
+    GIT_CONFIG_* entries: with a token it is left out, without one it stays."""
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS",
+                       "'http.followredirects'='true' 'credential.helper'='store'")
+    repo = init_repo(tmp_path / "wiki")
+
+    def get_all(key, token):
+        return spine_git.run(repo, "config", "--get-all", key, token=token).stdout.split("\n")
+
+    assert get_all("http.followRedirects", TOKEN) == ["false", ""]
+    assert get_all("credential.helper", TOKEN) == ["", ""]
+    assert get_all("http.followRedirects", None) == ["false", "true", ""]
+
+
+def test_an_inherited_url_scoped_extra_header_is_not_sent_with_the_token(tmp_path, monkeypatch,
+                                                                         loopback):
+    forge = Server(unauthorized)
+    url = f"http://127.0.0.1:{forge.port}/"
+    _inherit(monkeypatch, [(f"http.{url}.extraHeader", "Authorization: Bearer other")])
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", f"{url}wiki.git")
+    try:
+        with pytest.raises(WikiRepoError):
+            fetch(repo, TOKEN)
+        with_token = list(forge.seen)
+        forge.seen.clear()
+        with pytest.raises(WikiRepoError):
+            fetch(repo, None)
+    finally:
+        forge.close()
+    assert with_token and all(auth == f"Basic {BASIC}" for _, _, auth in with_token)
+    assert forge.seen and all(auth == "Bearer other" for _, _, auth in forge.seen)
+
+
+@pytest.mark.parametrize("missing", ["GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"])
+def test_auth_env_refuses_an_inherited_entry_that_is_missing(monkeypatch, missing):
+    _inherit(monkeypatch, [("user.name", "A"), ("user.email", "a@b")])
+    monkeypatch.delenv(missing)
+    with pytest.raises(WikiRepoError) as exc:
+        auth_env(None)
+    assert str(exc.value) == (f"{missing} is missing in the environment (GIT_CONFIG_COUNT is 2)")
 
 
 def test_auth_env_refuses_a_bogus_inherited_config_count(monkeypatch):

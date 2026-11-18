@@ -26,6 +26,14 @@ SSH_OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 
 IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSPECS",
                "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 
+# Inherited configuration left out of a command that carries the token, as it could send the
+# token elsewhere, another header with it, or hand it to a credential helper: git takes a
+# URL-scoped key (`http.<url>.followRedirects`) over spine's plain one, and reads
+# GIT_CONFIG_PARAMETERS (what `git -c` hands down to an alias or a hook) after the GIT_CONFIG_*
+# entries. TOKEN_SECTIONS are the sections of the GIT_CONFIG_* entries left out.
+TOKEN_SECTIONS = ("http.", "credential.", "url.")
+TOKEN_IGNORED_ENV = ("GIT_CONFIG_PARAMETERS",)
+
 
 class WikiRepoError(Exception):
     """Raised on a wiki repo path that is not the top of a git work tree, a missing git, or a
@@ -39,11 +47,14 @@ def auth_env(token: str | None) -> dict[str, str]:
       (SSH_OPTIONS; unless the user set his own GIT_SSH_COMMAND);
     - English messages (the C locale), which spine matches on;
     - a trace (GIT_TRACE_CURL) shows no Authorization header, whatever GIT_TRACE_REDACT says;
-    - as command-scope configuration, after the GIT_CONFIG_* entries of the environment (which
-      stay in force, like a safe.directory or user.name set that way; spine's come last, so its
-      single-valued keys win and its empty values reset the lists): with `token`, the header
-      `Authorization: Basic base64("spine:" + token)` as the only extra header and no credential
-      helper (a helper's stale password, the keychain's, never stands in for a wrong token);
+    - as command-scope configuration, after the GIT_CONFIG_* entries of the environment
+      (_inherited_config: they stay in force, like a safe.directory or user.name set that way,
+      except, with `token`, those of TOKEN_SECTIONS): spine's come last, so they win over an
+      inherited entry of the same key and its empty values reset the lists (a URL-scoped key of
+      a config file, `http.<url>.extraHeader`, still wins over spine's plain one); with
+      `token`, the header `Authorization: Basic base64("spine:" + token)` as the only extra
+      header and no credential helper (a helper's stale password, the keychain's, never stands
+      in for a wrong token);
       always, no redirects (git would take the new host for the remote and send it the header
       with its next request) and the low-speed limit (LOW_SPEED_LIMIT, LOW_SPEED_TIME), so a
       stalled forge fails the command instead of hanging the run."""
@@ -51,7 +62,7 @@ def auth_env(token: str | None) -> dict[str, str]:
            "LC_ALL": "C", "LANGUAGE": "C"}
     if "GIT_SSH_COMMAND" not in os.environ:
         env["GIT_SSH_COMMAND"] = f"ssh {SSH_OPTIONS}"
-    config = []
+    config = _inherited_config(token)
     if token is not None:
         basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
         config += [("http.extraHeader", ""),
@@ -60,32 +71,46 @@ def auth_env(token: str | None) -> dict[str, str]:
     config += [("http.followRedirects", "false"),
                ("http.lowSpeedLimit", str(LOW_SPEED_LIMIT)),
                ("http.lowSpeedTime", str(LOW_SPEED_TIME))]
-    inherited = _inherited_config_count()
-    env["GIT_CONFIG_COUNT"] = str(inherited + len(config))
-    for index, (key, value) in enumerate(config, start=inherited):
+    env["GIT_CONFIG_COUNT"] = str(len(config))
+    for index, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{index}"] = key
         env[f"GIT_CONFIG_VALUE_{index}"] = value
     return env
 
 
-def _inherited_config_count() -> int:
-    """The number of GIT_CONFIG_* entries in the environment (GIT_CONFIG_COUNT; unset or empty is
-    none, as for git). Raises WikiRepoError on a value that is not a count, which git refuses as
-    well."""
+def _inherited_config(token: str | None) -> list[tuple[str, str]]:
+    """The GIT_CONFIG_* entries of the environment as (key, value), in their order
+    (GIT_CONFIG_COUNT; unset or empty is none, as for git); with `token`, without those of
+    TOKEN_SECTIONS (a section's name in any case, as git reads it). Raises WikiRepoError on a
+    count that is not one, or an entry of it that is missing, which git refuses as well."""
     count = os.environ.get("GIT_CONFIG_COUNT", "")
     if not count:
-        return 0
+        return []
     if not (count.isascii() and count.isdigit()):
         raise WikiRepoError(f"GIT_CONFIG_COUNT in the environment is not a count: {count!r}")
-    return int(count)
+    entries = []
+    for index in range(int(count)):
+        key, value = (os.environ.get(f"GIT_CONFIG_{part}_{index}")
+                      for part in ("KEY", "VALUE"))
+        if key is None or value is None:
+            name = f"GIT_CONFIG_{'KEY' if key is None else 'VALUE'}_{index}"
+            raise WikiRepoError(f"{name} is missing in the environment (GIT_CONFIG_COUNT is "
+                                f"{count})")
+        if token is None or not key.lower().startswith(TOKEN_SECTIONS):
+            entries.append((key, value))
+    return entries
 
 
 def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.CompletedProcess:
     """git `args` in `repo` (`git -C <repo>`), its exit code left to the caller: without the
-    variables of IGNORED_ENV, with auth_env(`token`). Raises WikiRepoError when there is no git
-    on PATH. Its output is decoded as UTF-8, a byte that is not UTF-8 (a file name from Linux)
-    replaced by U+FFFD: spine reads names and messages from it, never file content."""
-    env = {key: value for key, value in os.environ.items() if key not in IGNORED_ENV}
+    variables of IGNORED_ENV (with `token`, of TOKEN_IGNORED_ENV too) and the GIT_CONFIG_*
+    entries of the environment, with auth_env(`token`), which carries those it keeps. Raises
+    WikiRepoError when there is no git on PATH. Its output is decoded as UTF-8, a byte that is
+    not UTF-8 (a file name from Linux) replaced by U+FFFD: spine reads names and messages from
+    it, never file content."""
+    ignored = IGNORED_ENV if token is None else IGNORED_ENV + TOKEN_IGNORED_ENV
+    env = {key: value for key, value in os.environ.items()
+           if key not in ignored and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
     env.update(auth_env(token))
     try:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
