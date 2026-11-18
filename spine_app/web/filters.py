@@ -4,7 +4,11 @@ source's format, a sink's provider and a forge, and what a forge calls a pull re
 shows these names, never the keys of spine.toml. create_app registers them (FILTERS)."""
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from datetime import date, datetime
+
+from jinja2 import pass_context
 
 from spine_app.i18n import Catalog, catalog
 from spine_app.queries.settings import FORMAT_NAMES
@@ -72,4 +76,18 @@ def pr_term(forge: str | None) -> str:
     return t("format.pull_request")
 
 
-FILTERS = (long_date, local_time, format_name, provider_name, forge_name, pr_term)
+def _per_request(func: Callable[..., str]) -> Callable[..., str]:
+    """`func` as a template filter that Jinja never works out ahead: it folds a filter of a
+    literal (`"claude-chat"|format_name`) once, when it compiles the template, and the text would
+    keep the language of the request that compiled it. A filter that takes the context is never
+    folded; this one passes it by."""
+    @functools.wraps(func)
+    @pass_context
+    def per_request(_context, *args, **kwargs) -> str:
+        return func(*args, **kwargs)
+    return per_request
+
+
+# Those whose text depends on the request's language go through _per_request.
+FILTERS = (*map(_per_request, (long_date, local_time, format_name, pr_term)), provider_name,
+           forge_name)

@@ -520,6 +520,18 @@ def test_format_names_by_language(app):
         assert [pr_term("gitlab"), pr_term("forgejo")] == ["Merge-Request", "Pull-Request"]
 
 
+def test_a_filter_of_a_literal_follows_each_request_s_language(app):
+    # Jinja folds a filter of a literal ("claude-chat"|format_name) once, when it compiles the
+    # template, here in an English request: the text would keep the language of the first
+    # request that rendered it.
+    with in_request(app, "en"):
+        template = app.jinja_env.from_string(
+            '{{ "claude-chat"|format_name }} · {{ "gitlab"|pr_term }}')
+        assert template.render() == "claude.ai – console (with attachments) · merge request"
+    with in_request(app, "de"):
+        assert template.render() == "claude.ai – Konsole (mit Anhängen) · Merge-Request"
+
+
 # --- no German left in the app's code -----------------------------------------------------------
 
 UMLAUT_CHAR = re.compile("[äöüÄÖÜß]")
