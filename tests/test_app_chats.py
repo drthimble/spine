@@ -1123,3 +1123,23 @@ def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
     job = runner.current()
     assert job is not None and job.title == "Delete"
     assert job.wait(TIMEOUT)
+
+
+def test_the_language_switch_on_a_chats_page_stays_on_the_chat(client, inst):
+    # The switcher returns to the chat's page with its chat and sink (run_panel.RUN_BACK names
+    # them), not to /chats/chat without its chat (a 404); a one-shot notice (saved) is not
+    # shown again.
+    _config(inst, AUTO, TEAM)
+    page = _get(client, "/chats/chat", id=BASE_ID, sink="team", saved="1")
+    target = page.one("form[action='/language'] input[name=next]")["value"]
+    assert urlsplit(target).path == "/chats/chat"
+    assert parse_qs(urlsplit(target).query) == {"id": [BASE_ID], "sink": ["team"]}
+    response = client.post(f"{BASE}/language", data={"lang": "en", "next": target}, headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == target
+    response = client.get(f"{BASE}{target}")         # the chat has German turns
+    assert response.status_code == 200
+    page = _parsed(response)
+    assert page.one("html")["lang"] == "en" and BASE_TITLE in page.text
+    # A page that keeps no parameter drops them all, its one-shot notice as well.
+    page = _get(client, "/chats", error="busy")
+    assert page.one("form[action='/language'] input[name=next]")["value"] == "/chats"

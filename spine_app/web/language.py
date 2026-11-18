@@ -124,11 +124,25 @@ def run_refusal(output: str, run_messages: Sequence[Message]) -> str:
 
 def template_context() -> dict[str, str]:
     """What every template of a request gets besides the global t(): its language, and where
-    the switcher returns to: this page's path (no query: the page reflects no request value,
-    and a one-shot notice of the query is not shown again), or the start for a page that a POST
-    showed (a GET there would not find it)."""
+    the switcher returns to (_here)."""
+    return {"lang": current_language(), "here": _here()}
+
+
+def _here() -> str:
+    """Where the switcher returns to: this page, with only the parameters it needs to be itself
+    (run_panel.RUN_BACK names them: a chat's page its chat and sink), so a one-shot notice of
+    the query (?error=, ?saved=) is not shown again; the path alone for any other page; the
+    start for a page that a POST showed (a GET there would not find it)."""
+    from spine_app.web.run_panel import RUN_BACK    # run_panel imports this module
+
     request = flask.request
-    return {"lang": current_language(), "here": request.path if request.method == "GET" else "/"}
+    if request.method != "GET":
+        return "/"
+    for endpoint, names in RUN_BACK.values():
+        if endpoint == request.endpoint:
+            return flask.url_for(endpoint, **{name: request.args[name] for name in names
+                                              if name in request.args})
+    return request.path
 
 
 def _local_target(target: str) -> str:

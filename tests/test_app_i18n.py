@@ -433,7 +433,8 @@ def test_the_sidebar_offers_each_language_in_its_own_name(client, inst):
 
 def test_the_switcher_returns_to_the_page_without_its_query(client, app):
     # The page reflects no request value, and a one-shot notice (?error=, ?saved=) is not shown
-    # again after the switch: `next` is the page's path only.
+    # again after the switch: `next` is the page's path, with only the parameters a page needs
+    # to be itself (a chat's page: test_app_chats).
     for path in ("/chats", "/chats?q=zzmark&error=busy"):
         raw = client.get(f"{BASE}{path}").get_data(as_text=True)
         assert parse(raw).one("form[action='/language'] input[name=next]")["value"] == "/chats"
