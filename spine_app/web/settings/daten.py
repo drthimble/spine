@@ -24,7 +24,7 @@ MAX_CONTENT_LENGTH says so at this card (settings.too_large).
 
 The backup, the upload with its preview and "Abbrechen" are no jobs: each holds the runner
 (Runner.hold) while it runs, so it is refused while a job runs or another such action holds it
-(JOB_ERRORS, busy_code), and no job starts from another tab meanwhile."""
+(job_error, busy_code), and no job starts from another tab meanwhile."""
 from __future__ import annotations
 
 import logging
@@ -39,7 +39,7 @@ from spine.backup import RESTORE_ASK
 from spine.errtext import os_reason
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.queries.ssot import load_checked
-from spine_app.web.run_panel import JOB_ERRORS, busy_code, start_job
+from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
 
@@ -86,7 +86,7 @@ def backup():
         with app_state().runner.hold("backup"):
             return _backup()
     except Busy as exc:
-        return render(422, "backup", JOB_ERRORS[busy_code(exc)])
+        return render(422, "backup", job_error(busy_code(exc)))
 
 
 def _backup():
@@ -121,7 +121,7 @@ def restore():
         with app_state().runner.hold("restore preview"):
             return _restore()
     except Busy as exc:
-        return render(422, "backup", JOB_ERRORS[busy_code(exc)])
+        return render(422, "backup", job_error(busy_code(exc)))
 
 
 def _restore():
@@ -166,7 +166,7 @@ def confirm_restore():
         return flask.redirect(flask.url_for("daten.page", _anchor="run"), code=303)
     if code != "held":
         _discard_upload(path)
-    return render(422, "backup", JOB_ERRORS[code])
+    return render(422, "backup", job_error(code))
 
 
 def _discard_upload(path: Path) -> None:
@@ -196,7 +196,7 @@ def cancel_restore():
         with app_state().runner.hold("restore cancel"):
             _upload().unlink(missing_ok=True)
     except Busy as exc:
-        return render(422, "backup", JOB_ERRORS[busy_code(exc)])
+        return render(422, "backup", job_error(busy_code(exc)))
     except OSError as exc:
         return render(422, "backup", f"Die hochgeladene Sicherung lässt sich nicht entfernen: "
                                      f"{os_reason(exc)}")

@@ -1,4 +1,4 @@
-"""The overview (GET /) with "Jetzt aktualisieren" (POST /update), which runs as a job in the
+"""The overview (GET /) with "Update now" (POST /update), which runs as a job in the
 page's run panel. An instance the core rejects, or one without a source, is not set up yet: the
 overview sends the browser to the settings page."""
 from __future__ import annotations
@@ -8,11 +8,11 @@ from datetime import datetime
 
 import flask
 
-from spine_app.actions import (UPDATE_TITLE, ActionError, Job, NoSource, update_command,
-                               update_plan_for)
+from spine_app.actions import ActionError, Job, NoSource, update_command, update_plan_for
 from spine_app.app_table import read_app_settings
 from spine_app.queries.overview import Overview, RunInfo, read_overview
-from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
+from spine_app.web.language import t
+from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("overview", __name__)
@@ -35,7 +35,7 @@ def page():
     return flask.render_template(
         "overview.html", day=day, config_path=state.config_path, ov=ov,
         settings_error=settings_error, command=command, locked=locked,
-        last_run_runs=runs_now(ov.last_run, run["job"]), error=JOB_ERRORS.get(error))
+        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error))
 
 
 @bp.post("/update")
@@ -52,13 +52,14 @@ def update():
         return _to_page(error="nosource")
     except ActionError:                 # the core's check, reading spine.toml included
         return _to_page(error="config")
-    code = start_job(UPDATE_TITLE, plan)
+    # The job's title is the button's text in the language of the request that started it.
+    code = start_job(t("overview.update"), plan)
     return _to_page(error=code) if code else _to_page()
 
 
 def _settings_and_command(ov: Overview) -> tuple[str | None, str | None]:
-    """The message of an [app] table the app cannot use, and the CLI command of "Jetzt
-    aktualisieren" (None then). `ov` is of a spine.toml the core accepts."""
+    """The message of an [app] table the app cannot use, and the CLI command of "Update now"
+    (None then). `ov` is of a spine.toml the core accepts."""
     config_path = app_state().config_path
     settings = read_app_settings(config_path)
     if settings.error is not None:

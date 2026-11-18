@@ -35,8 +35,8 @@ from spine_app.web.filters import local_time                    # noqa: E402
 from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
-from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: E402,F401
-                               runner, secret, strict, wait_until)
+from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, in_english,  # noqa: E402,F401
+                               in_request, log_in, runner, secret, strict, wait_until)
 from tests.app_html import Node, disabled, fields, is_open, notes, options, parse  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -84,6 +84,14 @@ def app(inst, secret, shutdown):
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+@pytest.fixture
+def german(app):
+    """The test within a request of the app in German: run_context and run_hints make their
+    texts in the request's language."""
+    with in_request(app, "de"):
+        yield
 
 
 def _quit(client, headers):
@@ -177,7 +185,8 @@ def test_health_without_a_valid_nonce_gives_no_proof(client, inst, nonce):
 def test_without_cookie_shows_the_locked_page(client):
     response = client.get(f"{BASE}/")
     assert response.status_code == 401
-    assert "Bitte über die Verknüpfung öffnen" in response.get_data(as_text=True)
+    # A browser without the language cookie (nor Accept-Language) reads it in English.
+    assert "Please open the app with its shortcut" in response.get_data(as_text=True)
     # A page of a refused request loads no script (nor does the refusal of a changing one).
     assert parse(response.get_data(as_text=True)).all("script") == []
     refused = client.post(f"{BASE}/quit", headers={"Origin": "http://evil.example"})
@@ -341,7 +350,8 @@ def test_every_route_but_the_start_health_and_static_files_needs_the_cookie(run_
         with client.open(url, method=method, headers=headers) as response:
             assert response.status_code == 401, (endpoint, method)
             if method != "HEAD":
-                assert "Bitte über die Verknüpfung öffnen" in response.get_data(as_text=True)
+                assert "Please open the app with its shortcut" in response.get_data(
+                    as_text=True)                                   # no language cookie
     assert runner.current() is None
 
 
@@ -993,7 +1003,8 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
 @pytest.mark.parametrize("argv, stoppable", [(("run", "--enrich", "--limit", "25"), True),
                                              (("check", "--enrich"), False),
                                              (("run",), False)])
-def test_only_the_portions_of_run_enrich_can_be_stopped(runner, inst, argv, stoppable):
+def test_only_the_portions_of_run_enrich_can_be_stopped(runner, inst, german, argv,
+                                                         stoppable):
     # "Anhalten" lets a portion end and starts no further one: a check of the language model
     # (`check --enrich`) is no portion, and stopping it would skip what its job writes after it.
     _scenario(inst, {"wait_for": "go"})
@@ -1108,7 +1119,7 @@ TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt e
                "Ausgabegrenze.")
 
 
-def test_run_hints_name_each_known_message_once():
+def test_run_hints_name_each_known_message_once(german):
     assert run_hints(["$ spine run", WIKI_LINE, "noch einmal: " + WIKI_LINE]) == [WIKI_HINT]
     assert run_hints([TOKENS_LINE, TOKENS_LINE]) == [TOKENS_HINT]
     assert run_hints([TOKENS_LINE, WIKI_LINE]) == [WIKI_HINT, TOKENS_HINT]    # the table's order
@@ -1148,7 +1159,7 @@ def _check_line(kind: str) -> str:
     return f"{result.status:<4}  {result.subject}: {result.detail}"
 
 
-def test_run_hints_of_the_language_models_check():
+def test_run_hints_of_the_language_models_check(german):
     assert run_hints([_check_line("off"), OFF_SETTING, NOTE_OFF]) == [OFF_HINT]
     # The check's lines give no hint of a run's cut-off answers.
     assert run_hints([_check_line("direct"), "all checks passed"]) == [DIRECT_HINT]
@@ -1163,7 +1174,7 @@ def test_run_hints_of_the_language_models_check():
     assert run_hints([_check_line("off"), OFF_SETTING, unwritten]) == [NOT_WRITTEN_HINT]
 
 
-def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst):
+def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst, german):
     _write_config(inst)
     _scenario(inst, {"lines": [WIKI_LINE], "rc": 2},
               {"lines": [WIKI_LINE], "repeat": RUN_LINES})
@@ -1243,7 +1254,7 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     pytest.param(("ingest",), ["--- archive ---", "[3/10] claude-code/p/s.jsonl -> archived"],
                  {"done": 3, "total": 10, "text": "Rohdaten sichern: 3 von 10"}, id="archive"),
 ])
-def test_the_bar_names_the_running_section(runner, inst, argv, lines, bar):
+def test_the_bar_names_the_running_section(runner, inst, german, argv, lines, bar):
     _scenario(inst, {"lines": lines, "wait_for": "go"})
     job = runner.start("t", one_step(argv))
     wait_until(lambda: "waiting" in job.tail(100))
@@ -1487,3 +1498,178 @@ def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
     page = _page(log_in(client, secret))
     assert disabled(_button(page))
     assert "[app] enrich_batch must be a positive integer" in page.text
+
+
+# --- the frame, the run panel and the overview in English ---------------------------------------
+
+UMLAUT = re.compile("[äöüÄÖÜß]")
+
+
+def _english_page(response) -> Node:
+    """The page of `response` (200, in English; GET /run is the panel alone): no German letter
+    in what it says."""
+    assert response.status_code == 200
+    raw = response.get_data(as_text=True)
+    page = parse(raw)
+    assert all(html["lang"] == "en" for html in page.all("html"))
+    assert not UMLAUT.search(raw), UMLAUT.search(raw)
+    return page
+
+
+def test_overview_renders_in_english(client, inst, secret):
+    _write_config(inst)
+    db = inst.home / "spine.db"
+    EventLog(db).close()
+    sinks = {"h": {"n_conversations": 5, "n_failed": 1, "n_deferred": 1, "n_excluded": 0,
+                   "n_unapproved": 0},
+             "wiki": {"n_conversations": 1, "finish": {
+                 "pushed": "main", "pages_failed": 2, "page_failures": ["a: x", "b: y"],
+                 "publish_error": "denied"}}}
+    with closing(RunLog(db)) as runs:
+        run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:01:00+00:00", 1,
+                    {"warnings": ["w"], "enrich": {"n_enriched": 3, "n_left": 7},
+                     "sinks": sinks})
+    client = in_english(log_in(client, secret))
+    page = _english_page(client.get(f"{BASE}/?error=busy"))
+    assert page.one("title").text == "Overview · Knowledge"
+    assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
+    assert page.one("button", text="Update now")
+    assert page.one(".cmd").text.startswith("in a terminal: spine run")
+    assert ("warn", "A run is already going on.") in notes(page)
+    assert page.one("[data-card=chats]").text == "Chats 0 +0 this week"
+    assert page.one("[data-card=topics]").text == "Topics with a page –"
+    assert _last_run(page).text.startswith(
+        f"Last run run {local_time('2026-11-14T08:00:00+00:00', 'en')} with issues · 1 warning "
+        "3 enriched, 7 left")
+    assert _lines(page, "h") == ["h: 3 sent · 1 waiting · 1 error"]
+    assert _lines(page, "wiki") == ["wiki: Publishing failed: denied",
+                                    "wiki: 1 sent · pushed to main · 2 pages failed"]
+    assert page.one("[data-card=sources] .chip").text == "missing"
+    assert [card.one("h3").text for card in page.all("section.card")] == ["Sources", "Sinks"]
+
+
+def test_overview_notes_render_in_english(client, inst, secret):
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    inst.config_path.write_text(
+        CONFIGURED + enrich + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
+        'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+        "[app]\nenrich_batch = 0\n", encoding="utf-8")
+    page = _english_page(in_english(log_in(client, secret)).get(f"{BASE}/"))
+    texts = [text for _, text in notes(page)]
+    assert any(text.startswith("The [app] table of spine.toml cannot be used") and
+               "“Update now” works again once it is fixed: in the settings" in text
+               for text in texts)
+    assert ("Your own wiki is missing or has no working copy. The app sets it up when it "
+            "starts; if that fails, logs/app.log says why.") in texts
+    assert ("The wiki “wiki” has no working copy yet: “Create working copy” in the "
+            "settings.") in texts
+    assert ("No data read in yet “Update now” reads in the sources and passes them on to the "
+            "sinks.") in texts
+
+
+def test_run_panel_renders_in_english(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"lines": ["--- sync ---", "[3/7] a -> 2 items", WIKI_LINE],
+                     "wait_for": "go", "rc": 1})
+    client = in_english(run_client)
+    job = _start(client, runner)
+    assert job.title == "Update now"            # the button's text, in the starter's language
+    for path in ("/", "/run"):
+        run = _english_page(client.get(f"{BASE}{path}")).one("[data-card=run]")
+        assert run.one("h3").text == "Update now"
+        assert _state(run).startswith("running · ")
+        assert run.one("progress")["aria-label"] == "Progress"
+        assert "Sending: 3 of 7" in run.text
+        assert run.one("details.run-out summary").text == "Output"
+        assert _buttons(run) == ["Copy", "Cancel"]
+        assert notes(run) == [("info", "The wiki has no working copy yet: “Create working copy” "
+                                       "at the wiki in the settings.")]
+    with client.post(f"{BASE}/quit", headers=OWN) as response:
+        page = _english_page(response)
+    assert page.one("h2").text == "Quit?"
+    assert ("info", "A run is still going on: Update now Quitting cancels it. What it has written "
+            "so far stays; the next run picks up from there. If you let it run, you can close "
+            "the tab: it keeps going, and the overview shows it the next time you open the "
+            "app.") in notes(page)
+    assert _buttons(page.one("input[name=cancel]").closest("form")) == ["Cancel the run and quit"]
+    assert page.one("a", text="Let it run")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    run = _english_page(client.get(f"{BASE}/")).one("[data-card=run]")
+    assert _state(run).startswith("finished with errors (rc 1) · ")
+
+
+def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdown):
+    # Without a language cookie (a browser that has not chosen one, no Accept-Language) the
+    # locked page is in English; with the cookie `en` the refusals and the goodbye.
+    locked = _english_page_of(client.get(f"{BASE}/"), 401)
+    assert locked.one("title").text == "Locked · Knowledge"
+    assert locked.one("h2").text == "Please open the app with its shortcut"
+    wrong_key = _english_page_of(client.get(f"{BASE}/start?key={secret}x"), 403)
+    assert wrong_key.one("h2").text == "The app does not accept this request"
+    assert "The key in the address does not match this app." in wrong_key.text
+    client = in_english(log_in(client, secret))
+    foreign = _english_page_of(client.post(f"{BASE}/quit"), 403)
+    assert foreign.one("title").text == "Refused · Knowledge"
+    assert "It did not come from a page of the app." in foreign.text
+    with client.post(f"{BASE}/quit", headers=OWN) as response:
+        bye = _english_page(response)
+    assert bye.one("h2").text == "The app has quit."
+    assert "You can close this tab." in bye.text
+
+
+def _english_page_of(response, status: int) -> Node:
+    """The page of `response`, with `status`, in English (_english_page)."""
+    assert response.status_code == status
+    response.status_code = 200
+    return _english_page(response)
+
+
+def test_the_shared_blocks_render_in_english(app):
+    present = SimpleNamespace(format="claude-code", path="p", resolved="p", exists=True,
+                              in_instance=False, files=1, files_more=False)
+    missing = SimpleNamespace(**{**vars(present), "exists": False, "in_instance": True})
+    form = SimpleNamespace(approval="manual", with_author=False, key_env="KEY",
+                           areas=SimpleNamespace(locked=True, listed=[], chosen=["x"],
+                                                 untagged=False))
+    template = """{% from "_ui.html" import db_state_note, config_error_note, more, copy_button,
+        remove_button, check_button, filter_form, listed_note %}
+    {% from "_forms.html" import secret_state, approval_field, author_field, area_fields,
+        source_line %}
+    <div id=a>{{ db_state_note(true, none) }}</div>
+    <div id=b>{{ db_state_note(false, "x", "/db") }}</div>
+    <div id=c>{{ config_error_note("m", "/c", "app") }}</div>
+    <div id=d>{{ config_error_note("m", "/c") }}</div>
+    <div id=e>{% call more() %}x{% endcall %}{{ copy_button("t") }}{{ remove_button("/r", "r") }}
+      {{- check_button("eingang", false) }}</div>
+    <div id=f>{{ filter_form("/f", "Match", "", "", false) }}{{ listed_note(30, 10) }}</div>
+    <div id=g>{{ secret_state(form) }}</div><div id=h>{{ approval_field(form) }}</div>
+    <div id=i>{{ author_field(form, none) }}</div><div id=j>{{ area_fields(form) }}</div>
+    <div id=k>{{ source_line(present, files=true) }}</div>
+    <div id=l>{{ source_line(missing) }}</div>"""
+    with in_request(app, "en"):
+        raw = flask.render_template_string(template, present=present, missing=missing, form=form)
+    assert not UMLAUT.search(raw), UMLAUT.search(raw)
+    page = parse(raw)
+    text = {div["id"]: div.text for div in page.all("div[id]")}
+    assert text["a"] == ("No data read in yet “Update now” on the overview reads in the sources; "
+                         "the chats show up here after that.")
+    assert text["b"] == "The database cannot be read x File: /db"
+    assert text["c"] == "The [app] table of spine.toml cannot be used m File: /c"
+    assert text["d"] == "spine.toml cannot be used m File: /c"
+    assert text["e"] == "More x Copy Remove Check"
+    assert page.one("#e button[title]", text="Check")["title"] == (
+        "Checks this section with spine check")
+    assert text["f"] == ("Match Filter 30 chats: the table shows the newest 10. The filter "
+                         "narrows them down.")
+    assert text["g"] == "set (environment variable KEY)"
+    assert text["h"] == "Approval automatic (all chats) by me (approved chats only)"
+    assert page.one("#i label").text == "with author"
+    assert page.one("#i .hint").text == "needs an author (section Author)"
+    assert text["j"] == ("Areas x chats without an area too Locked until the section Areas has a "
+                         "valid list; saving keeps the filter as it is.")
+    assert text["k"] == "Claude Code 1 file p"
+    assert text["l"] == "Claude Code missing"
+    assert page.one("#l .chip")["title"] == "p is missing"

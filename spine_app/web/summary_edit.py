@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from spine_app.actions import Busy, run_spine
-from spine_app.web.run_panel import JOB_ERRORS, busy_code
+from spine_app.web.run_panel import busy_code, job_error
 from spine_app.web.state import app_state
 
 
@@ -45,7 +45,7 @@ def save_summary(edit: SummaryEdit, *, check: Callable[[], object | None],
         with app_state().runner.hold("summary save"):
             return _save(edit, check, refuse, saved)
     except Busy as exc:
-        return refuse(edit.refused(JOB_ERRORS[busy_code(exc)]))
+        return refuse(edit.refused(job_error(busy_code(exc))))
 
 
 def _save(edit: SummaryEdit, check: Callable[[], object | None],

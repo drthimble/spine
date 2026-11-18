@@ -3,11 +3,11 @@
 {% from "_ui.html" import page_head, note, db_state_note, config_error_note, card, copy_button %}
 {% from "_forms.html" import source_line with context %}
 {% set nav = "overview" %}
-{% block title %}Übersicht{% endblock %}
+{% block title %}{{ t("overview.title") }}{% endblock %}
 {% block head %}
-{% call page_head("Übersicht", crumbs=[(day|long_date, none)]) %}
-    <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
-    {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code id="command">{{ command }}</code> {{ copy_button("command") }}</div>{% endif %}
+{% call page_head(t("overview.title"), crumbs=[(day|long_date, none)]) %}
+    <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>{{ t("overview.update") }}</button></form>
+    {% if command %}<div class="cmd" title="{{ t('overview.command_title') }}">{{ t("overview.command") }} <code id="command">{{ command }}</code> {{ copy_button("command") }}</div>{% endif %}
 {% endcall %}
 {% endblock %}
 {% block main %}
@@ -15,46 +15,46 @@
    settings. An [app] table the app cannot use does: its form is in the settings. #}
 {% if settings_error %}
 {% call config_error_note(settings_error, config_path, "app") %}
-  <p>„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{{ url_for('verarbeitung.page', open='enrich', _anchor='enrich') }}">Einstellungen</a> („Chats je Portion“ beim Sprachmodell) oder von Hand in der Datei.</p>
+  <p>{{ t("overview.app_unusable_html", href=url_for('verarbeitung.page', open='enrich', _anchor='enrich')) }}</p>
 {% endcall %}
 {% endif %}
 {% if ov.home_missing %}
-{{ note("info", text="Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log.") }}
+{{ note("info", text=t("overview.home_missing")) }}
 {% endif %}
 {% if ov.wiki_without_copy %}
-{% call note("info") %}<p>Die Wiki „{{ ov.wiki_without_copy }}“ hat noch keine Arbeitskopie. In den <a href="{{ url_for('ziele.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy) }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>{% endcall %}
+{% call note("info") %}<p>{{ t("overview.wiki_without_copy_html", name=ov.wiki_without_copy, href=url_for('ziele.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy)) }}</p>{% endcall %}
 {% endif %}
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
-{% set states = {"unfinished": "läuft oder abgebrochen", "ok": "ohne Fehler", "issues": "mit Meldungen"} %}
+{% set states = {"unfinished": t("overview.state.unfinished"), "ok": t("overview.state.ok"), "issues": t("overview.state.issues")} %}
 {% set run = ov.last_run %}
 {# The tile "Chats" links to the chats, and while a sink takes approvals to the open ones
    (approvals_nav, as the navigation counts them). #}
 {% set open_approvals = approvals_nav() %}
 <div class="stats">
   <div class="stat" data-card="chats">
-    <div class="k">Chats</div>
+    <div class="k">{{ t("overview.chats") }}</div>
     {% if ov.db_error %}
     <a class="v" href="{{ url_for('chats.page') }}">–</a>
     {% else %}
     <a class="v" href="{{ url_for('chats.page') }}">{{ ov.chats_total }}</a>
-    <div class="s">+{{ ov.chats_this_week }} diese Woche</div>
+    <div class="s">{{ t("overview.this_week", n=ov.chats_this_week) }}</div>
     {% endif %}
-    {% if open_approvals is not none %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ open_approvals }} {{ "wartet" if open_approvals == 1 else "warten" }} auf Freigabe</a></div>{% endif %}
+    {% if open_approvals is not none %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.awaiting_approval", count=open_approvals) }}</a></div>{% endif %}
   </div>
   <div class="stat" data-card="topics">
-    <div class="k">Themen mit Seite</div>
+    <div class="k">{{ t("overview.topics") }}</div>
     <div class="v">{{ "–" if ov.topics is none else ov.topics }}</div>
   </div>
   <div class="stat" data-card="last-run">
-    <div class="k">Letzter Lauf</div>
+    <div class="k">{{ t("overview.last_run") }}</div>
     {% if run %}
     <div class="v">{{ run.command }}</div>
     <div class="s">{{ run.started_at|local_time }}</div>
-    <div class="s">{{ "läuft" if last_run_runs else states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
+    <div class="s">{{ t("run.state.running") if last_run_runs else states[run.state] }}{% if run.n_warnings %} · {{ t("overview.warnings", count=run.n_warnings) }}{% endif %}</div>
     {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
     {% if run.enriched is not none or run.left is not none %}
     {% set sep = joiner(", ") %}
-    <div class="s">{% if run.enriched is not none %}{{ sep() }}{{ run.enriched }} angereichert{% endif %}{% if run.left is not none %}{{ sep() }}{{ run.left }} offen{% endif %}</div>
+    <div class="s">{% if run.enriched is not none %}{{ sep() }}{{ t("overview.enriched", n=run.enriched) }}{% endif %}{% if run.left is not none %}{{ sep() }}{{ t("overview.left", n=run.left) }}{% endif %}</div>
     {% endif %}
     {# Per sink: its counts above 0 and, for a wiki, where it published (a pull request links
        only an http(s) address) and the pages that failed; chats open for approval are the
@@ -64,38 +64,38 @@
     <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: {{ sink.error }}</div>
     {% endif %}
     {% if sink.publish_error %}
-    <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: Veröffentlichen gescheitert: {{ sink.publish_error }}</div>
+    <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: {{ t("overview.sink.publish_failed", error=sink.publish_error) }}</div>
     {% endif %}
     {% if sink.delivered or sink.waiting or sink.failed or sink.pushed or sink.pull_request or sink.pages_failed %}
     {% set sep = joiner(" ·") %}
-    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ sink.delivered }} übertragen{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait" data-mark="wait">{{ sink.waiting }} wartet</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err" data-mark="error">{{ sink.failed }} Fehler</span>{% endif %}{% if sink.pushed %}{{ sep() }} nach {{ sink.pushed }} gepusht{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} (Zweig geschützt){% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" data-mark="error" title="{{ sink.page_failures|join('\n') }}">{{ sink.pages_failed }} {{ "Seite" if sink.pages_failed == 1 else "Seiten" }} gescheitert</span>{% endif %}</div>
+    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ t("overview.sink.delivered", n=sink.delivered) }}{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait" data-mark="wait">{{ t("overview.sink.waiting", n=sink.waiting) }}</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err" data-mark="error">{{ t("overview.sink.failed", count=sink.failed) }}</span>{% endif %}{% if sink.pushed %}{{ sep() }} {{ t("overview.sink.pushed", branch=sink.pushed) }}{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} {{ t("overview.sink.protected") }}{% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" data-mark="error" title="{{ sink.page_failures|join('\n') }}">{{ t("overview.sink.pages_failed", count=sink.pages_failed) }}</span>{% endif %}</div>
     {% elif not sink.error and not sink.publish_error %}
-    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}: nichts Neues</div>
+    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}: {{ t("overview.sink.nothing_new") }}</div>
     {% endif %}
     {% endfor %}
     {% else %}
     <div class="v">–</div>
-    {% if not ov.db_error %}<div class="s">noch keiner</div>{% endif %}
+    {% if not ov.db_error %}<div class="s">{{ t("overview.no_run") }}</div>{% endif %}
     {% endif %}
   </div>
 </div>
 <div class="cols">
-  {% call card("Quellen", card="sources") %}
+  {% call card(t("overview.sources"), card="sources") %}
     {% for source in ov.sources %}
     {# As the settings show them (source_line), the name a link to its row there (its place
        among the [[knowledge]] entries, as the settings count them). #}
     <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source, href=url_for('eingang.page', open='sources', _anchor='source-' ~ loop.index0)) }}</div></div>
     {% else %}
-    <div class="row"><div class="d">Keine eingetragen</div></div>
+    <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}
   {% endcall %}
-  {% call card("Ziele", card="sinks") %}
+  {% call card(t("overview.sinks"), card="sinks") %}
     {# A wiki's and a bank's name links to its row in the settings; a sink the settings have no
        form for (a radar) shows its name alone. #}
     {% for sink in ov.sinks %}
     <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('ziele.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
-    <div class="row"><div class="d">Keine eingetragen</div></div>
+    <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}
   {% endcall %}
 </div>

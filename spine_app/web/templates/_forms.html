@@ -39,7 +39,7 @@
 
 {# Whether the key or token of `entry` (an EnrichForm, WikiForm, HindsightForm) is set. #}
 {% macro secret_state(entry) -%}
-{% if entry.key_env %}gesetzt (Umgebungsvariable {{ entry.key_env }}){% elif entry.key_set %}gesetzt{% else %}nicht gesetzt{% endif %}
+{% if entry.key_env %}{{ t("forms.secret.env", name=entry.key_env) }}{% elif entry.key_set %}{{ t("forms.secret.set") }}{% else %}{{ t("forms.secret.unset") }}{% endif %}
 {%- endmacro %}
 
 {# A select of `form`: `choices` (value, text), the one the form has selected. #}
@@ -51,41 +51,41 @@
 
 {# A sink's approval: "auto" for anything but "manual". #}
 {% macro approval_field(form) -%}
-    <label class="field">Freigabe
-      <select name="approval"><option value="auto"{% if form.approval != "manual" %} selected{% endif %}>automatisch (alle Chats)</option><option value="manual"{% if form.approval == "manual" %} selected{% endif %}>durch mich (nur freigegebene)</option></select>
+    <label class="field">{{ t("forms.approval") }}
+      <select name="approval"><option value="auto"{% if form.approval != "manual" %} selected{% endif %}>{{ t("forms.approval_auto") }}</option><option value="manual"{% if form.approval == "manual" %} selected{% endif %}>{{ t("forms.approval_manual") }}</option></select>
     </label>
 {%- endmacro %}
 
-{# "mit Autor"; without an author (the card "Autor") a hint where to set one. #}
+{# "with author"; without an author (the card "Author") a hint where to set one. #}
 {% macro author_field(form, author) -%}
-    <label class="field check"><input type="checkbox" name="with_author"{% if form.with_author %} checked{% endif %}> mit Autor</label>
-    {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('ziele.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
+    <label class="field check"><input type="checkbox" name="with_author"{% if form.with_author %} checked{% endif %}> {{ t("forms.with_author") }}</label>
+    {%- if not author %}<span class="hint check">{{ t("forms.needs_author_html", href=url_for('ziele.page', open='author', _anchor='author')) }}</span>{% endif %}
 {%- endmacro %}
 
 {# The area filter of a sink's form (R4, form.areas: ziele._with_areas): a box per area of the
-   list, a box for an area written by hand that is not in the list (it stays while ticked), "auch
-   Chats ohne Bereich". Locked without a valid list: a locked box sends nothing, and only
+   list, a box for an area written by hand that is not in the list (it stays while ticked), "chats
+   without an area too". Locked without a valid list: a locked box sends nothing, and only
    unlocked boxes send areas_editable=1, so a page rendered locked keeps the filter once the list
    is valid (settings.ziele._set_filter). #}
 {% macro area_fields(form) -%}
 {% set areas = form.areas %}
 {% set lock = " disabled" if areas.locked else "" %}
-    <div class="field wide areas" role="group" aria-label="Bereiche">Bereiche
+    <div class="field wide areas" role="group" aria-label="{{ t('forms.areas') }}">{{ t("forms.areas") }}
       {%- if not areas.locked %}<input type="hidden" name="areas_editable" value="1">{% endif %}
       <span class="checks">
         {%- for area in areas.listed %}<label><input type="checkbox" name="tags" value="{{ area }}"{% if area in areas.chosen %} checked{% endif %}> {{ area }}</label>{% endfor %}
-        {%- for area in areas.chosen if area not in areas.listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not areas.locked %} <span class="hint">(nicht in der Liste)</span>{% endif %}</label>{% endfor %}
-        <label><input type="checkbox" name="include_untagged"{% if areas.untagged %} checked{% endif %}{{ lock }}> auch Chats ohne Bereich</label>
+        {%- for area in areas.chosen if area not in areas.listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not areas.locked %} <span class="hint">{{ t("forms.area_unlisted") }}</span>{% endif %}</label>{% endfor %}
+        <label><input type="checkbox" name="include_untagged"{% if areas.untagged %} checked{% endif %}{{ lock }}> {{ t("forms.untagged") }}</label>
       </span>
-      {%- if areas.locked %}<span class="hint">Gesperrt, bis eine gültige Liste im Abschnitt <a href="{{ url_for('verarbeitung.page', open='areas', _anchor='areas') }}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.</span>{% endif %}
+      {%- if areas.locked %}<span class="hint">{{ t("forms.areas_locked_html", href=url_for('verarbeitung.page', open='areas', _anchor='areas')) }}</span>{% endif %}
     </div>
 {%- endmacro %}
 
 {# The row of a sink in its card (wikis and banks alike): its name, `badges` (chips before what
    it does), what it does (sink_chips), `desc` (one line under it), and its buttons: the state of
-   its secret (`secret`: its word, none without one), `init` (the title of "Arbeitskopie
-   anlegen", none without it), "Prüfen", and `remove` ((action, title), none without it).
-   `locked` locks the form of "Entfernen" as the page's others, `checks_locked` the jobs. #}
+   its secret (`secret`: its word, none without one), `init` (the title of "Create working
+   copy", none without it), "Check", and `remove` ((action, title), none without it).
+   `locked` locks the form of "Remove" as the page's others, `checks_locked` the jobs. #}
 {% macro sink_row(sink, provider, desc, badges=(), secret=none, init=none, remove=none, locked=false, checks_locked=false) -%}
   <div class="row sink" data-sink="{{ sink.name }}">
     <div class="grow">
@@ -95,7 +95,7 @@
     <div class="acts">
       {% if secret %}<span class="chip" data-chip>{{ secret }} {{ secret_state(sink) }}</span>{% endif %}
       {% if init %}
-      <form method="post" action="{{ url_for('ziele.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">Arbeitskopie anlegen</button></form>
+      <form method="post" action="{{ url_for('ziele.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ t("forms.init_wiki") }}</button></form>
       {% endif %}
       {{ check_button("sink-" ~ sink.name, checks_locked) }}
       {% if remove %}{{ remove_button(remove[0], remove[1], locked) }}{% endif %}
@@ -108,6 +108,6 @@
    shows no path), with `files` the chip of its files, and its path below unless it is in the
    instance (source.in_instance). The overview and the settings show a source alike. #}
 {% macro source_line(source, files=false, href=none) -%}
-<div class="t">{% if href %}<a href="{{ href }}">{{ source.format|format_name or "?" }}</a>{% else %}{{ source.format|format_name or "?" }}{% endif %}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% elif files and source.files is not none %}<span class="chip" data-chip>{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
+<div class="t">{% if href %}<a href="{{ href }}">{{ source.format|format_name or "?" }}</a>{% else %}{{ source.format|format_name or "?" }}{% endif %}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ t('forms.source.missing_title', path=source.path) }}"{% endif %}>{{ t("forms.source.missing") }}</span>{% elif files and source.files is not none %}<span class="chip" data-chip>{% if source.files_more %}{{ t("forms.source.files_more", n=source.files) }}{% else %}{{ t("forms.source.files", count=source.files) }}{% endif %}</span>{% endif %}</div>
 {%- if not source.in_instance %}<div class="d"{% if source.resolved %} title="{{ source.resolved }}"{% endif %}>{{ source.path }}</div>{% endif %}
 {%- endmacro %}

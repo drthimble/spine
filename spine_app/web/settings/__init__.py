@@ -38,7 +38,7 @@ from spine_app.actions import Plan, one_step
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.queries.settings import SettingsView, read_settings
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.run_panel import JOB_ERRORS, page_run, run_context, start_job
+from spine_app.web.run_panel import job_error, page_run, run_context, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("settings", __name__)
@@ -69,9 +69,9 @@ DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "E
                      "oder eine andere Aktion läuft; drück später auf Prüfen."}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (verarbeitung.save_enrich; why stands in the log) or not now, as the
-# runner is taken. A saved card shows it, else the top.
-ERRORS = {**JOB_ERRORS,
-          "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
+# runner is taken (those of the job: run_panel.job_error, the others ERRORS). A saved card shows
+# it, else the top.
+ERRORS = {"home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
                   "Die App versucht es beim nächsten Start wieder.",
           "homelater": "Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine "
                        "andere Aktion läuft. Die App legt sie beim nächsten Start an, oder "
@@ -144,7 +144,8 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
         refusal = Refusal(section, message or "", place, marked, inputs)
     errors = {section: message} if section else {}
     done = {} if section else _confirmations(args)
-    error = None if section else ERRORS.get(args.get("error", ""))
+    code = args.get("error", "")
+    error = None if section else (job_error(code) or ERRORS.get(code))
     # The message of the save stands at its card (the first one confirmed), else at the top.
     saved_card = next(iter(done), None)
     notes = {saved_card: error} if error and saved_card else {}

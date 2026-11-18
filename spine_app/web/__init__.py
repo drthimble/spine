@@ -18,7 +18,7 @@ import flask
 
 from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
-from spine_app.i18n import LANGUAGE_NAMES
+from spine_app.i18n import LANGUAGE_NAMES, text_key
 from spine_app.instance import Instance
 from spine_app.web import approvals, chats, language, overview, run_panel, session, settings
 from spine_app.web.filters import FILTERS
@@ -27,13 +27,12 @@ from spine_app.web.state import EXTENSION, AppState
 
 MAX_CONTENT_LENGTH = 512 * 1024 * 1024      # an upload of the settings (an export file) at most
 
-# Why the guard or the start URL refused a request (the 403's description), as the page says it:
-# without technique, never with a value of the request.
+# Why the guard or the start URL refused a request (the 403's description), by the key of the
+# text the page says it with: without technique, never with a value of the request.
 FORBIDDEN_REASONS = {
-    "host": "Sie ging nicht an die Adresse der App, sondern an einen anderen Namen.",
-    "origin": "Sie kam nicht von einer Seite der App. Eine fremde Webseite darf die App nicht "
-              "bedienen; es wurde nichts geändert.",
-    "key": "Der Schlüssel im Aufruf passt nicht zu dieser App.",
+    "host": text_key("forbidden.reasons.host"),
+    "origin": text_key("forbidden.reasons.origin"),
+    "key": text_key("forbidden.reasons.key"),
 }
 
 
@@ -49,7 +48,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     one: the start URL checks the key against `secret` and sets the cookie to `launch_token`,
     so the secret is in no cookie, and the cookie of an earlier start no longer lets in.
 
-    `runner` runs the app's jobs ("Jetzt aktualisieren"), by default a Runner of the instance's
+    `runner` runs the app's jobs ("Update now"), by default a Runner of the instance's
     spine.toml and logs/; whoever serves the app shuts it down at the end.
 
     The app logs no request URL, since the start URL carries the secret: it adds no logging, and
@@ -85,4 +84,5 @@ def forbidden(error):
     """The page of a 403: why the guard or the start URL refused the request (FORBIDDEN_REASONS,
     by the description it carries)."""
     reason = FORBIDDEN_REASONS.get(str(error.description))
+    reason = language.t(reason) if reason else None
     return flask.render_template("forbidden.html", reason=reason), 403

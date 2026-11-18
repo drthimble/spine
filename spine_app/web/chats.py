@@ -27,7 +27,7 @@ from spine_app.queries.chats import (deletable, delete_targets, editable_chat, r
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.run_panel import busy_code, page_run, start_job
+from spine_app.web.run_panel import busy_code, job_error, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
@@ -36,10 +36,11 @@ bp = flask.Blueprint("chats", __name__)
 DELETE_TITLE = "Löschen"                        # the job's title
 DELETE_PREVIEW_TIMEOUT = 60                     # seconds the preview is waited for
 
-# Why nothing was done: the codes of ?error=<code> and their text. The page shows only these
-# texts, never text from the address. The codes of a selection are those of the approvals page.
+# Why nothing was done: the codes of ?error=<code> and their text (_error_text). The page shows
+# only these texts, never text from the address. The codes of a selection are those of the
+# approvals page, a job's (approvals.JOB_CODES) included.
 ERRORS = {
-    **{code: approvals.ERRORS[code] for code in ("busy", "held", "log", "none", "toomany")},
+    **{code: approvals.ERRORS[code] for code in ("none", "toomany")},
     "stale": ("Die Chats haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
               "einmal versuchen."),
     "unavailable": "Die Datenbank lässt sich gerade nicht lesen; es wurde nichts geändert.",
@@ -57,14 +58,20 @@ def page():
         return flask.redirect(flask.url_for("settings.page"), code=303)
     return flask.render_template("chats.html", view=view, match=match,
                                  locked=page_run()["running"],
-                                 error=ERRORS.get(args.get("error", "")))
+                                 error=_error_text(args.get("error", "")))
+
+
+def _error_text(code: str) -> str | None:
+    """The text of the ?error= code `code` of the list: a job's (approvals.JOB_CODES) or
+    ERRORS's; None for any other code."""
+    return job_error(code) if code in approvals.JOB_CODES else ERRORS.get(code)
 
 
 @bp.get("/chats/chat")
 def chat():
     args = flask.request.args
     return _render_chat(args.get("id", ""), args.get("sink", ""), saved=args.get("saved") == "1",
-                        error=approvals.ERRORS.get(args.get("error", "")))
+                        error=approvals.error_text(args.get("error", "")))
 
 
 @bp.post("/chats/edit")

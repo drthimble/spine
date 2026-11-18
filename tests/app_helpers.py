@@ -73,12 +73,32 @@ def strict(app):
 
 def in_german(client):
     """`client` with the language cookie `de`: the app's tests from before its English check its
-    German texts; a test of the English sets `en` itself."""
+    German texts; a test of the English sets `en` itself (in_english)."""
+    return _in_language(client, "de")
+
+
+def in_english(client):
+    """`client` with the language cookie `en`, as the switcher sets it."""
+    return _in_language(client, "en")
+
+
+def _in_language(client, lang: str):
     from spine_app.web.language import language_cookie
     from spine_app.web.state import EXTENSION
     instance = client.application.extensions[EXTENSION].instance
-    client.set_cookie(language_cookie(instance), "de", domain="127.0.0.1")
+    client.set_cookie(language_cookie(instance), lang, domain="127.0.0.1")
     return client
+
+
+def in_request(app, lang: str):
+    """A request context of `app` in the language `lang` (by its cookie, as the switcher sets
+    it): for what makes its texts in the request's language outside a page (run_panel's
+    run_context and run_hints, the filters)."""
+    from spine_app.web.language import language_cookie
+    from spine_app.web.state import EXTENSION
+    instance = app.extensions[EXTENSION].instance
+    return app.test_request_context(f"{BASE}/", headers={
+        "Cookie": f"{language_cookie(instance)}={lang}"})
 
 
 def log_in(client, secret: str):

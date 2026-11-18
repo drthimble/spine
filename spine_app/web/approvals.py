@@ -18,7 +18,7 @@ from spine.approval_view import ApprovalError, SinkError
 from spine_app.actions import one_step
 from spine_app.queries.approvals import ApprovalsView, decidable, read_approvals
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
-from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
+from spine_app.web.run_panel import job_error, page_run, start_job
 from spine_app.web.state import app_state
 
 log = logging.getLogger(__name__)
@@ -27,12 +27,11 @@ bp = flask.Blueprint("approvals", __name__)
 
 MAX_IDS = 200       # the chats one job decides at most
 
-# Why nothing was decided: the codes of ?error=<code> and their text. The page shows only these
-# texts, never text from the address.
+# Why nothing was decided: the codes of ?error=<code> and their text (error_text). The page shows
+# only these texts, never text from the address. The codes of a job that did not start
+# (JOB_CODES) have the text of run_panel.job_error.
+JOB_CODES = ("busy", "held", "log")
 ERRORS = {
-    "busy": JOB_ERRORS["busy"],
-    "held": JOB_ERRORS["held"],
-    "log": JOB_ERRORS["log"],
     "none": "Es ist kein Chat ausgewählt.",
     "toomany": f"Höchstens {MAX_IDS} Chats auf einmal.",
     "stale": ("Die Freigaben haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
@@ -93,7 +92,13 @@ def page():
     flask.g.approvals_view = view
     return flask.render_template(
         "approvals.html", view=view, match=match, include_decided=include_decided,
-        locked=page_run()["running"], error=ERRORS.get(args.get("error", "")))
+        locked=page_run()["running"], error=error_text(args.get("error", "")))
+
+
+def error_text(code: str) -> str | None:
+    """The text of the ?error= code `code`: a job's (JOB_CODES) or ERRORS's; None for any
+    other code."""
+    return job_error(code) if code in JOB_CODES else ERRORS.get(code)
 
 
 @bp.post("/approvals/<command>")

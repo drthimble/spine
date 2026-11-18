@@ -6,9 +6,9 @@
    `run.back_args` its parameters (run_panel.RUN_BACK: a chat's page by its id): the poll and
    the buttons return there. While the job runs a bar shows how far its running step got
    (run_panel.run_bar): with a value once the step counts, else a bar without one that only says
-   it runs. The output folds under "Ausgabe": closed while the job runs (app.js keeps it as the
+   it runs. The output folds under "Output": closed while the job runs (app.js keeps it as the
    user set it across the poll); once it ended, open after an error, a cancel or a check, whose
-   output is its result (run_context's out_open). "Kopieren" copies the output as shown, folded
+   output is its result (run_context's out_open). "Copy" copies the output as shown, folded
    or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
    stay where they are. The hints explain known messages of the core in the output
    (run_panel.RUN_HINTS); they stay outside the fold. #}
@@ -20,10 +20,10 @@
 {# The state of the job of `run`, in words, with the time it started. #}
 {% macro run_state(run) -%}
 {% set job = run.job %}
-{%- if run.running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
-{%- elif job.state == "cancelled" %}abgebrochen
-{%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
-{%- else %}fertig{% endif %} · {{ job.started_at|local_time -}}
+{%- if run.running %}{{ t("run.state.running") }}{% if job.stop_requested %} · {{ t("run.state.stopping") }}{% endif %}
+{%- elif job.state == "cancelled" %}{{ t("run.state.cancelled") }}
+{%- elif job.rc %}{{ t("run.state.failed", rc=job.rc) }}
+{%- else %}{{ t("run.state.done") }}{% endif %} · {{ job.started_at|local_time -}}
 {%- endmacro %}
 {% macro run_panel(run) -%}
 {% set job = run.job %}
@@ -37,20 +37,20 @@
     </div>
   </div>
   {% if run.progress %}
-  <div class="run-progress">{{ run.progress.enriched }} von {{ run.progress.total }} angereichert{% if run.progress.failed %} · {{ run.progress.failed }} gescheitert{% endif %}</div>
+  <div class="run-progress">{{ t("run.progress", enriched=run.progress.enriched, total=run.progress.total) }}{% if run.progress.failed %} · {{ t("run.progress_failed", failed=run.progress.failed) }}{% endif %}</div>
   {% endif %}
   {% if run.bar %}
-  <div class="run-bar"><progress aria-label="Fortschritt"{% if run.bar.total %} max="{{ run.bar.total }}" value="{{ run.bar.done }}"{% endif %}></progress>{% if run.bar.text %}<span>{{ run.bar.text }}</span>{% endif %}</div>
+  <div class="run-bar"><progress aria-label="{{ t('run.bar') }}"{% if run.bar.total %} max="{{ run.bar.total }}" value="{{ run.bar.done }}"{% endif %}></progress>{% if run.bar.text %}<span>{{ run.bar.text }}</span>{% endif %}</div>
   {% endif %}
-  <details class="run-out"{% if run.out_open %} open{% endif %}><summary>Ausgabe</summary>
+  <details class="run-out"{% if run.out_open %} open{% endif %}><summary>{{ t("run.output") }}</summary>
     <div class="out{% if run.running %} running{% endif %}"><pre id="run-out">{{ run.lines|join("\n") }}</pre></div>
   </details>
   {% if run.running %}
   <div class="run-actions">
     {% if run.stoppable and not job.stop_requested %}
-    <form method="post" action="{{ url_for('run.stop') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
+    <form method="post" action="{{ url_for('run.stop') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.stop_title') }}">{{ t("run.stop") }}</button></form>
     {% endif %}
-    <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
+    <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.cancel_title') }}">{{ t("run.cancel") }}</button></form>
   </div>
   {% endif %}
   {% for hint in run.hints %}

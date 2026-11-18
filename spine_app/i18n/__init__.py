@@ -29,6 +29,13 @@ class MissingKey(KeyError):
     """A key the catalog has no text for."""
 
 
+def text_key(key: str, /) -> str:
+    """`key` as it is: a key of the catalog named where its text cannot be made yet (a table of
+    a module, read before any request has a language), whose text t() makes where it is shown.
+    The catalog test counts the literal key of a text_key() call as used, as it does a t()'s."""
+    return key
+
+
 class Catalog:
     """The texts of one language: `texts` maps each dotted key to its text, `lists` each key of
     a list (a TOML array of texts) to its texts."""

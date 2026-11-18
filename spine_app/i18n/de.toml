@@ -33,3 +33,192 @@ merge_request = "Merge-Request"
 [format.names]
 claude-chat-export = "claude.ai – offizieller Export"
 claude-chat = "claude.ai – Konsole (mit Anhängen)"
+
+# Die Bausteine, die alle Seiten teilen (_ui.html).
+[ui]
+more = "Mehr dazu"
+copy = "Kopieren"
+remove = "Entfernen"
+check = "Prüfen"
+check_title = "Prüft diesen Abschnitt mit spine check"
+filter = "Filtern"
+# Unter einer Tabelle, die nur die neuesten der gelisteten Chats zeigt.
+listed = "{listed} Chats: Die Tabelle zeigt die neuesten {shown}. Der Filter grenzt sie ein."
+# Die Datei, um die es in einer Meldung geht.
+file_html = "Datei: <code>{path}</code>"
+
+# Der Zustand der Datenbank, wo eine Seite Chats listet.
+[ui.db]
+missing = "Noch keine Daten eingelesen"
+missing_here = "„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter."
+missing_elsewhere = "„Jetzt aktualisieren“ in der Übersicht liest die Quellen ein; danach stehen die Chats hier."
+unreadable = "Die Datenbank lässt sich nicht lesen"
+
+# Eine spine.toml oder einer ihrer Abschnitte, die sich nicht verwenden lassen.
+[ui.config]
+unusable = "Die spine.toml lässt sich nicht verwenden"
+section_unusable = "Der Abschnitt [{section}] der spine.toml lässt sich nicht verwenden"
+
+# Die Felder der Formulare der Einstellungen (_forms.html).
+[forms]
+approval = "Freigabe"
+approval_auto = "automatisch (alle Chats)"
+approval_manual = "durch mich (nur freigegebene)"
+with_author = "mit Autor"
+needs_author_html = 'braucht einen Autor (Abschnitt <a href="{href}">Autor</a>)'
+areas = "Bereiche"
+area_unlisted = "(nicht in der Liste)"
+untagged = "auch Chats ohne Bereich"
+areas_locked_html = 'Gesperrt, bis eine gültige Liste im Abschnitt <a href="{href}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.'
+init_wiki = "Arbeitskopie anlegen"
+
+# Ob ein Schlüssel oder Token gesetzt ist.
+[forms.secret]
+env = "gesetzt (Umgebungsvariable {name})"
+set = "gesetzt"
+unset = "nicht gesetzt"
+
+# Eine Quelle, wie die Übersicht und die Einstellungen sie zeigen.
+[forms.source]
+missing = "fehlt"
+missing_title = "{path} fehlt"
+files_more = "mehr als {n} Dateien"
+
+[forms.source.files]
+one = "{count} Datei"
+other = "{count} Dateien"
+
+# Das Laufpanel (_run.html, spine_app/web/run_panel.py).
+[run]
+output = "Ausgabe"
+bar = "Fortschritt"
+stop = "Anhalten"
+stop_title = "Die laufende Portion endet regulär, keine weitere startet"
+cancel = "Abbrechen"
+cancel_title = "Beendet den laufenden Befehl sofort"
+progress = "{enriched} von {total} angereichert"
+progress_failed = "{failed} gescheitert"
+# Wie weit der laufende Schritt ist.
+count = "{done} von {total}"
+
+# Der Zustand des Auftrags, vor der Zeit, zu der er begann.
+[run.state]
+running = "läuft"
+stopping = "hält nach dieser Portion an"
+cancelled = "abgebrochen"
+failed = "fertig, mit Fehlern (rc {rc})"
+done = "fertig"
+
+# Was der laufende Schritt tut, im Balken: die Quellen einlesen vor dem ersten Abschnitt eines
+# Laufs, die Abschnitte des Kerns und der eines Ziels.
+[run.sections]
+read = "Quellen einlesen"
+enrich = "Zusammenfassungen"
+sync = "Übertragen"
+archive = "Rohdaten sichern"
+sink = "Übertragen nach {name}"
+
+# Warum ein Auftrag nicht gestartet ist (run_panel.JOB_ERRORS).
+[run.errors]
+busy = "Es läuft schon ein Lauf."
+held = "Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte gleich noch einmal versuchen."
+config = "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
+nosource = "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle."
+log = "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen."
+
+# Was bekannte Meldungen in der Ausgabe eines Auftrags bedeuten (run_panel.RUN_HINTS).
+[run.hints]
+wiki_init = "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki „Arbeitskopie anlegen“."
+cut_off = "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."
+thinking_off = "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] extra_body."
+raised = "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf {raise_to}."
+model_changed = "Nicht eingetragen: Das Modell oder seine Adresse wurde inzwischen geändert; noch einmal prüfen."
+held = "Die spine.toml enthält diese Einstellung schon; nichts geändert."
+not_written = "Die spine.toml ließ sich nicht schreiben; der Grund steht in der Zeile darüber. Danach noch einmal prüfen."
+direct = "Das Modell antwortet direkt. Schneidet ein Lauf trotzdem ab, nennt die Hilfe beim Sprachmodell (unter „Mehr dazu“), was bleibt."
+stuck = "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell (unter „Mehr dazu“) nennt, was bleibt."
+
+# Die Seite einer abgelehnten Anfrage (forbidden.html) und warum sie abgelehnt wurde
+# (web.FORBIDDEN_REASONS).
+[forbidden]
+title = "Abgelehnt"
+heading = "Diese Anfrage nimmt die App nicht an"
+text = "Die App lässt sich nur über ihre eigenen Seiten bedienen. Öffne sie über ihre Verknüpfung."
+
+[forbidden.reasons]
+host = "Sie ging nicht an die Adresse der App, sondern an einen anderen Namen."
+origin = "Sie kam nicht von einer Seite der App. Eine fremde Webseite darf die App nicht bedienen; es wurde nichts geändert."
+key = "Der Schlüssel im Aufruf passt nicht zu dieser App."
+
+# Die Seite einer Anfrage ohne das Cookie dieses Starts (locked.html).
+[locked]
+title = "Gesperrt"
+heading = "Bitte über die Verknüpfung öffnen"
+text = "Die App lässt nur Aufrufe mit dem Schlüssel zu, den ihre Verknüpfung mitbringt, damit fremde Webseiten im selben Browser sie weder lesen noch bedienen können."
+
+# Die Seite nach dem Beenden (bye.html).
+[bye]
+title = "Beendet"
+heading = "Die App ist beendet."
+text = "Du kannst den Tab schließen."
+
+# Beenden, während ein Lauf läuft (quit_running.html).
+[quit]
+title = "Beenden?"
+running = "Es läuft noch ein Lauf: {title}"
+cancels = "Beim Beenden bricht er ab. Was er bis dahin geschrieben hat, bleibt; der nächste Lauf macht dort weiter."
+keeps = "Lässt du ihn weiterlaufen, kannst du den Tab schließen: Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen."
+cancel = "Lauf abbrechen und beenden"
+keep = "Weiterlaufen lassen"
+
+# Die Übersicht (overview.html). Der Text ihres Knopfs ist auch der Titel des Auftrags, den er
+# startet.
+[overview]
+title = "Übersicht"
+update = "Jetzt aktualisieren"
+command = "im Terminal:"
+command_title = "Dasselbe im Terminal, im Ordner der spine.toml"
+app_unusable_html = '„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{href}">Einstellungen</a> („Chats je Portion“ beim Sprachmodell) oder von Hand in der Datei.'
+home_missing = "Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log."
+wiki_without_copy_html = 'Die Wiki „{name}“ hat noch keine Arbeitskopie. In den <a href="{href}">Einstellungen</a> „Arbeitskopie anlegen“.'
+chats = "Chats"
+this_week = "+{n} diese Woche"
+topics = "Themen mit Seite"
+last_run = "Letzter Lauf"
+no_run = "noch keiner"
+enriched = "{n} angereichert"
+left = "{n} offen"
+sources = "Quellen"
+sinks = "Ziele"
+none = "Keine eingetragen"
+
+[overview.awaiting_approval]
+one = "{count} wartet auf Freigabe"
+other = "{count} warten auf Freigabe"
+
+[overview.warnings]
+one = "{count} Warnung"
+other = "{count} Warnungen"
+
+# Der Zustand des letzten Laufs.
+[overview.state]
+unfinished = "läuft oder abgebrochen"
+ok = "ohne Fehler"
+issues = "mit Meldungen"
+
+# Was ein Ziel im letzten Lauf getan hat.
+[overview.sink]
+publish_failed = "Veröffentlichen gescheitert: {error}"
+delivered = "{n} übertragen"
+waiting = "{n} wartet"
+pushed = "nach {branch} gepusht"
+protected = "(Zweig geschützt)"
+nothing_new = "nichts Neues"
+
+[overview.sink.failed]
+one = "{count} Fehler"
+other = "{count} Fehler"
+
+[overview.sink.pages_failed]
+one = "{count} Seite gescheitert"
+other = "{count} Seiten gescheitert"

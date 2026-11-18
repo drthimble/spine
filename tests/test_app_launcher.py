@@ -186,7 +186,7 @@ def _quitting(port, secret):
         cookie = headers["Set-Cookie"].split(";")[0]
         status, _, body = _exchange(tab, "POST", "/quit", Origin=f"http://{HOST}:{port}",
                                     Cookie=cookie)
-        assert status == 200 and "beendet" in body
+        assert status == 200 and "The app has quit" in body       # no language cookie: English
         yield
 
 

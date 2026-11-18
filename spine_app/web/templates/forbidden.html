@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Abgelehnt{% endblock %}
+{% block title %}{{ t("forbidden.title") }}{% endblock %}
 {# A request the guard refused: no sidebar, no script. #}
 {% block script %}{% endblock %}
 {% block page %}
 <main class="notice">
-  <h2>Diese Anfrage nimmt die App nicht an</h2>
+  <h2>{{ t("forbidden.heading") }}</h2>
   {% if reason %}<p>{{ reason }}</p>{% endif %}
-  <p>Die App lässt sich nur über ihre eigenen Seiten bedienen. Öffne sie über ihre Verknüpfung.</p>
+  <p>{{ t("forbidden.text") }}</p>
 </main>
 {% endblock %}

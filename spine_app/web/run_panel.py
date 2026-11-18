@@ -1,8 +1,9 @@
 """The run panel (_run.html), which base.html shows under the head of every page: starting a job
-(start_job, and why one did not start: JOB_ERRORS, busy_code), what the panel shows of the
-runner's job (run_context: its output, the hints the output gives, the bar of its running step;
-page_run for the page of the request) and its routes: GET /run, which htmx polls while the job
-runs, and "Anhalten" (POST /run/stop) and "Abbrechen" (POST /run/cancel)."""
+(start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
+of the runner's job (run_context: its output, the hints the output gives, the bar of its running
+step; page_run for the page of the request) and its routes: GET /run, which htmx polls while the
+job runs, and "Stop" (POST /run/stop) and "Cancel" (POST /run/cancel). Its texts are in the
+request's language, so what makes them (run_context) runs in a request."""
 from __future__ import annotations
 
 import logging
@@ -13,8 +14,10 @@ from spine.enrich.llm import LENGTH_MARK
 from spine.enrich.thinking import RAISE_TO
 from spine.wiki.repo import RUN_WIKI_INIT
 from spine_app.actions import Busy, Held, Job, Plan, update_progress
+from spine_app.i18n import text_key
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
                                 NOTE_RAISED)
+from spine_app.web.language import t
 from spine_app.web.state import app_state
 
 RUN_LINES = 200                     # the output lines the page shows of a job
@@ -24,57 +27,42 @@ log = logging.getLogger(__name__)
 bp = flask.Blueprint("run", __name__)
 
 # Why a job did not start (POST /update, the settings' "Prüfen"): the codes of ?error=<code> and
-# their text. The pages show only these texts, never text from the address. "busy" and "held"
-# also refuse a short action that holds the runner (Runner.hold): "held" while another one does.
+# the keys of their texts (job_error). The pages show only these texts, never text from the
+# address. "busy" and "held" also refuse a short action that holds the runner (Runner.hold):
+# "held" while another one does.
 JOB_ERRORS = {
-    "busy": "Es läuft schon ein Lauf.",
-    "held": ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; "
-             "bitte gleich noch einmal versuchen."),
-    "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
-    "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
-    "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
+    "busy": text_key("run.errors.busy"),
+    "held": text_key("run.errors.held"),
+    "config": text_key("run.errors.config"),
+    "nosource": text_key("run.errors.nosource"),
+    "log": text_key("run.errors.log"),
 }
 
-# Messages a run panel explains in German, under the output: a part of an output line and the
-# hint. Each hint once, however many lines carry its part. RUN_WIKI_INIT is the core's own text,
-# LENGTH_MARK the core's part of cut-off answers, the NOTE_ are the app's own lines of the
-# language model's check (spine_app.thinking), and the two after them are of that check's [enrich]
-# line (spine.check._thinking_result; tests/test_app_web.py takes the lines from there).
-# The last part has no comma: the line of a raise ("thinks first, no known way turns it off;
-# set …") does not give its hint, NOTE_RAISED gives one.
+# Messages a run panel explains under the output, in the page's language: a part of an output
+# line and the key of the hint. Each hint once, however many lines carry its part. RUN_WIKI_INIT
+# is the core's own text, LENGTH_MARK the core's part of cut-off answers, the NOTE_ are the app's
+# own lines of the language model's check (spine_app.thinking), and the two after them are of
+# that check's [enrich] line (spine.check._thinking_result; tests/test_app_web.py takes the
+# lines from there). The last part has no comma: the line of a raise ("thinks first, no known
+# way turns it off; set …") does not give its hint, NOTE_RAISED gives one.
 RUN_HINTS = (
-    (RUN_WIKI_INIT,
-     "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
-     "„Arbeitskopie anlegen“."),
-    (LENGTH_MARK,
-     "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell "
-     "auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."),
-    (NOTE_OFF,
-     "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] "
-     "extra_body."),
-    (NOTE_RAISED,
-     "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf "
-     f"{RAISE_TO}."),
-    (NOTE_MODEL_CHANGED,
-     "Nicht eingetragen: Das Modell oder seine Adresse wurde inzwischen geändert; noch einmal "
-     "prüfen."),
-    (NOTE_HELD, "Die spine.toml enthält diese Einstellung schon; nichts geändert."),
-    (NOTE_NOT_WRITTEN,
-     "Die spine.toml ließ sich nicht schreiben; der Grund steht in der Zeile darüber. Danach noch "
-     "einmal prüfen."),
-    ("; answers directly",
-     "Das Modell antwortet direkt. Schneidet ein Lauf trotzdem ab, nennt die Hilfe beim "
-     "Sprachmodell (unter „Mehr dazu“), was bleibt."),
-    ("thinks first and no known way turns it off",
-     "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell (unter "
-     "„Mehr dazu“) nennt, was bleibt."),
+    (RUN_WIKI_INIT, text_key("run.hints.wiki_init")),
+    (LENGTH_MARK, text_key("run.hints.cut_off")),
+    (NOTE_OFF, text_key("run.hints.thinking_off")),
+    (NOTE_RAISED, text_key("run.hints.raised")),
+    (NOTE_MODEL_CHANGED, text_key("run.hints.model_changed")),
+    (NOTE_HELD, text_key("run.hints.held")),
+    (NOTE_NOT_WRITTEN, text_key("run.hints.not_written")),
+    ("; answers directly", text_key("run.hints.direct")),
+    ("thinks first and no known way turns it off", text_key("run.hints.stuck")),
 )
 
-# The German labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`)
-# in a run panel's bar (run_bar): the user reads what the step does, not the core's English name
-# for it.
-SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
-                  "archive": "Rohdaten sichern"}
+# The labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`) in a
+# run panel's bar (run_bar), by the keys of their texts: the user reads what the step does, not
+# the core's name for it.
+SECTION_LABELS = {"enrich": text_key("run.sections.enrich"),
+                  "sync": text_key("run.sections.sync"),
+                  "archive": text_key("run.sections.archive")}
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
@@ -112,16 +100,25 @@ def busy_code(exc: Busy) -> str:
     return "held" if isinstance(exc, Held) else "busy"
 
 
+def job_error(code: str) -> str | None:
+    """The text of the JOB_ERRORS code `code` in the request's language; None for any other
+    code."""
+    return t(JOB_ERRORS[code]) if code in JOB_ERRORS else None
+
+
 def run_hints(lines: list[str]) -> list[str]:
-    """The hints of RUN_HINTS whose part is in one of `lines`, in the table's order."""
-    return [hint for part, hint in RUN_HINTS if any(part in line for line in lines)]
+    """The hints of RUN_HINTS whose part is in one of `lines`, in the table's order, in the
+    request's language. RAISE_TO is the parameter of the hint of NOTE_RAISED; the others have
+    none."""
+    return [t(key, raise_to=RAISE_TO) for part, key in RUN_HINTS
+            if any(part in line for line in lines)]
 
 
 def run_bar(job: Job) -> dict | None:
     """The bar of the run panel while `job` runs, else None: how far its running step got
-    (Job.step_progress), `done` of `total` (both None without a counter) and its `text`, the
-    German label of the step's section (SECTION_LABELS; "Übertragen nach <name>" for a
-    `sink: <name>`, any other section as it is) with "i von n" once there is a counter. Before
+    (Job.step_progress), `done` of `total` (both None without a counter) and its `text`, in the
+    request's language: the label of the step's section (SECTION_LABELS; "Sending to <name>"
+    for a `sink: <name>`, any other section as it is) with "i of n" once there is a counter. Before
     its first section a `run` or an `ingest` reads the sources; the other commands print no
     sections, so no label. Between two steps the job still holds the last step's numbers, but
     each step starts afresh: no number and no label then."""
@@ -133,14 +130,14 @@ def run_bar(job: Job) -> dict | None:
     progress = job.step_progress
     section = progress.section
     if section is None:
-        label = "Quellen einlesen" if argv[:1] in (("run",), ("ingest",)) else None
+        label = t("run.sections.read") if argv[:1] in (("run",), ("ingest",)) else None
     elif section.startswith("sink: "):
-        label = "Übertragen nach " + section.removeprefix("sink: ")
+        label = t("run.sections.sink", name=section.removeprefix("sink: "))
     else:
-        label = SECTION_LABELS.get(section, section)
+        label = t(SECTION_LABELS[section]) if section in SECTION_LABELS else section
     text = label
     if progress.total is not None:
-        count = f"{progress.done} von {progress.total}"
+        count = t("run.count", done=progress.done, total=progress.total)
         text = f"{label}: {count}" if label else count
     return dict(done=progress.done, total=progress.total, text=text)
 
@@ -150,7 +147,7 @@ def run_context(job: Job | None, back: str = "overview",
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
     runs, its last RUN_LINES lines with the hints they give (run_hints), whether they show
     unfolded (`out_open`), its Progress, the bar of its running step (run_bar) and whether it
-    can be stopped after a step ("Anhalten" makes sense only for the portions of
+    can be stopped after a step ("Stop" makes sense only for the portions of
     `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
     `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the panel is on and
     returns to.

@@ -22,6 +22,7 @@ pytest.importorskip("tomlkit")
 from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
+from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
@@ -939,13 +940,15 @@ def test_foreign_form_is_refused_in_german(client, inst):
     assert not (inst.home / "knowledge").exists()
 
 
-def test_wrong_key_and_foreign_host_get_the_german_page(app, secret):
+def test_wrong_key_and_foreign_host_get_the_apps_page(app, secret):
+    # Without the language cookie (a foreign host gets none) the page is in English.
     client = app.test_client()
     for url in (f"{BASE}/start?key={secret}x", f"http://evil.example:{PORT}/settings"):
         response = client.get(url)
         assert response.status_code == 403
         page = response.get_data(as_text=True)
-        assert "Diese Anfrage nimmt die App nicht an" in page
+        assert "The app does not accept this request" in page
+        assert "Forbidden" not in page
         assert secret not in page
 
 
@@ -1548,7 +1551,7 @@ def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, i
     # "Sprachmodell"; the one of a check that finds no way to turn the thinking off sends to the
     # help of "Sprachmodell": that help says what "Prüfen" does and when it runs by itself, and
     # names the keys to set by hand, as docs/enrichment.md does.
-    hints = dict(RUN_HINTS)
+    hints = {part: catalog("de").t(key, raise_to=0) for part, key in RUN_HINTS}
     assert "Beim Sprachmodell auf „Prüfen“" in hints["raise [enrich] max_output_tokens"]
     assert "Hilfe beim Sprachmodell" in hints["thinks first and no known way turns it off"]
     inst.config_path.write_text(SOURCE, encoding="utf-8")

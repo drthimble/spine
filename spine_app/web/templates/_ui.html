@@ -29,13 +29,13 @@
 {%- endmacro %}
 
 {# The state of the SSOT where a page lists chats: none yet (`missing`), or one the core cannot
-   read (`error`, the file `path`). `here`: on the overview, whose "Jetzt aktualisieren" is the
-   page's own. #}
+   read (`error`, the file `path`). `here`: on the overview, whose "Update now" is the page's
+   own. #}
 {% macro db_state_note(missing, error, path=none, here=false) -%}
 {% if missing %}
-{{ note("info", "Noch keine Daten eingelesen", "„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter." if here else "„Jetzt aktualisieren“ in der Übersicht liest die Quellen ein; danach stehen die Chats hier.") }}
+{{ note("info", t("ui.db.missing"), t("ui.db.missing_here") if here else t("ui.db.missing_elsewhere")) }}
 {% elif error %}
-{% call note("warn", "Die Datenbank lässt sich nicht lesen") %}<p>{{ error }}</p>{% if path %}<p>Datei: <code>{{ path }}</code></p>{% endif %}{% endcall %}
+{% call note("warn", t("ui.db.unreadable")) %}<p>{{ error }}</p>{% if path %}<p>{{ t("ui.file_html", path=path) }}</p>{% endif %}{% endcall %}
 {% endif %}
 {%- endmacro %}
 
@@ -43,14 +43,14 @@
    caller adds what that means on the page. #}
 {% macro config_error_note(message, path, section=none) -%}
 {% set more = caller() if caller else "" %}
-{% call note("warn", ("Der Abschnitt [" ~ section ~ "] der spine.toml lässt sich nicht verwenden") if section else "Die spine.toml lässt sich nicht verwenden") %}
+{% call note("warn", t("ui.config.section_unusable", section=section) if section else t("ui.config.unusable")) %}
   <p>{{ message }}</p>
-  <p>Datei: <code>{{ path }}</code></p>
+  <p>{{ t("ui.file_html", path=path) }}</p>
   {{- more }}
 {% endcall %}
 {%- endmacro %}
 
-{# A card: its head with the title (and "Kopieren" of the element `copy` names), the caller its
+{# A card: its head with the title (and "Copy" of the element `copy` names), the caller its
    body. #}
 {% macro card(title, card=none, id=none, copy=none) -%}
 <section class="card"{% if id %} id="{{ id }}"{% endif %}{% if card %} data-card="{{ card }}"{% endif %}>
@@ -70,32 +70,32 @@
 {%- endmacro %}
 
 {# The rest of a help block, folded under `label` (details.more, no JavaScript). #}
-{% macro more(label="Mehr dazu") -%}
+{% macro more(label=t("ui.more")) -%}
 <details class="more"><summary>{{ label }}</summary>
 {{ caller() }}
 </details>
 {%- endmacro %}
 
-{# "Kopieren": app.js copies the text of the element with the id `target`. #}
+{# "Copy": app.js copies the text of the element with the id `target`. #}
 {% macro copy_button(target, small=true) -%}
-<button class="btn plain{% if small %} small{% endif %}" type="button" data-copy="{{ target }}">Kopieren</button>
+<button class="btn plain{% if small %} small{% endif %}" type="button" data-copy="{{ target }}">{{ t("ui.copy") }}</button>
 {%- endmacro %}
 
 {# A form with one button that removes an entry: posts to `action`; `title` says what goes and
    what stays; `locked` disables it. #}
-{% macro remove_button(action, title, locked=false, label="Entfernen") -%}
+{% macro remove_button(action, title, locked=false, label=t("ui.remove")) -%}
 <form method="post" action="{{ action }}"><fieldset{% if locked %} disabled{% endif %}>
   <button class="btn plain" type="submit" title="{{ title }}">{{ label }}</button>
 </fieldset></form>
 {%- endmacro %}
 
-{# "Prüfen" of a part of the settings: `spine check` as a job. #}
+{# "Check" of a part of the settings: `spine check` as a job. #}
 {% macro check_button(part, locked) -%}
-<form method="post" action="{{ url_for('settings.check', part=part) }}"><button class="btn plain" type="submit"{% if locked %} disabled{% endif %} title="Prüft diesen Abschnitt mit spine check">Prüfen</button></form>
+<form method="post" action="{{ url_for('settings.check', part=part) }}"><button class="btn plain" type="submit"{% if locked %} disabled{% endif %} title="{{ t('ui.check_title') }}">{{ t("ui.check") }}</button></form>
 {%- endmacro %}
 
 {# The filter above a list of chats (GET `action`): what `match` holds, the caller's further
-   fields, "Filtern", and while `filtered` the link `reset` back to the list without it. #}
+   fields, "Filter", and while `filtered` the link `reset` back to the list without it. #}
 {% macro filter_form(action, label, match, reset, filtered) -%}
 <form class="filter" method="get" action="{{ action }}"><fieldset>
   <label class="field grow">{{ label }}
@@ -104,12 +104,12 @@
   {%- if caller %}
   {{ caller() }}
   {%- endif %}
-  <button class="btn plain" type="submit">Filtern</button>
+  <button class="btn plain" type="submit">{{ t("ui.filter") }}</button>
   {% if filtered %}<a class="btn plain" href="{{ action }}">{{ reset }}</a>{% endif %}
 </fieldset></form>
 {%- endmacro %}
 
 {# A table that shows only the newest `shown` of `listed` chats says so below it. #}
 {% macro listed_note(listed, shown) -%}
-{% if listed > shown %}{{ note("info", text=listed ~ " Chats: Die Tabelle zeigt die neuesten " ~ shown ~ ". Der Filter grenzt sie ein.", inset=true) }}{% endif %}
+{% if listed > shown %}{{ note("info", text=t("ui.listed", listed=listed, shown=shown), inset=true) }}{% endif %}
 {%- endmacro %}

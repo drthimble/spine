@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Beendet{% endblock %}
+{% block title %}{{ t("bye.title") }}{% endblock %}
 {# The server stops right after this page, so a stylesheet asked for afterwards may not come:
    the few rules this page needs are inline, and it loads no script. #}
 {% block script %}{% endblock %}
@@ -11,7 +11,7 @@ body{margin:0;background:#fff;color:#1d1d1f;font:14px/1.45 -apple-system,BlinkMa
 </style>{% endblock %}
 {% block page %}
 <main class="notice">
-  <h2>Die App ist beendet.</h2>
-  <p>Du kannst den Tab schließen.</p>
+  <h2>{{ t("bye.heading") }}</h2>
+  <p>{{ t("bye.text") }}</p>
 </main>
 {% endblock %}

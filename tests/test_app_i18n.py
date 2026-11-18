@@ -25,13 +25,14 @@ from spine_app.web import language                              # noqa: E402
 from spine_app.web.filters import (format_name, local_time, long_date,  # noqa: E402
                                    pr_term)
 from spine_app.web.language import STRICT, language_cookie     # noqa: E402
-from spine_app.web.state import EXTENSION                       # noqa: E402
-from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
+from tests.app_helpers import (BASE, OWN, app, client, in_request,  # noqa: E402,F401
+                               runner, secret)
 from tests.app_html import parse                                # noqa: E402
 
 APP_DIR = Path(spine_app.__file__).parent
-# A t("…") or t('…') call with a literal key; t(f"…") (a dynamic key) is no match.
-T_CALL = re.compile(r"""\bt\(\s*(["'])([^"'{}]+)\1""")
+# A t("…") or t('…') call with a literal key, or a text_key("…") (a key a table names, whose
+# text t() makes where it is shown); t(f"…") (a dynamic key) is no match.
+T_CALL = re.compile(r"""\b(?:t|text_key)\(\s*(["'])([^"'{}]+)\1""")
 # A .list("…") call with a literal key: a list of the catalog (Catalog.list).
 LIST_CALL = re.compile(r"""\.list\(\s*(["'])([^"'{}]+)\1""")
 PLURAL = (".one", ".other")
@@ -208,14 +209,8 @@ def test_catalogs(monkeypatch):
     monkeypatch.setattr(language, "catalog", {"en": TEST_EN, "de": TEST_DE}.__getitem__)
 
 
-def _in_request(app, lang: str):
-    instance = app.extensions[EXTENSION].instance
-    return app.test_request_context(f"{BASE}/", headers={
-        "Cookie": f"{language_cookie(instance)}={lang}"})
-
-
 def test_param_is_escaped_in_html_key(app, test_catalogs):
-    with _in_request(app, "en"):
+    with in_request(app, "en"):
         html = language.t("test.note_html", name="<script>")
         assert html == "<b>&lt;script&gt;</b> said"
         assert isinstance(html, Markup)
@@ -229,7 +224,7 @@ def test_param_is_escaped_in_html_key(app, test_catalogs):
 
 def test_missing_key_raises_in_testing(app, test_catalogs):
     app.testing = True
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         assert language.t("test.hello", name="Ada") == "Hallo Ada"
         with pytest.raises(MissingKey):
             language.t("test.only_en")
@@ -240,7 +235,7 @@ def test_missing_key_raises_in_testing(app, test_catalogs):
 def test_missing_key_raises_in_strict_mode(app, test_catalogs):
     # The app tests' apps are strict (app_helpers.strict), without Flask's testing mode.
     assert app.config[STRICT] and not app.testing and not app.debug
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         with pytest.raises(MissingKey):
             language.t("test.only_en")
 
@@ -260,7 +255,7 @@ def test_a_page_with_a_missing_key_fails_in_strict_mode(client, monkeypatch, cap
 def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
     app.config[STRICT] = False
     assert not app.testing and not app.debug
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         assert language.t("test.only_en") == "English only"
         assert language.t("test.nothing") == "test.nothing"
     assert [record.levelname for record in caplog.records] == ["WARNING", "WARNING"]
@@ -387,27 +382,27 @@ def utc():
 
 
 def test_long_date_en(app):
-    with _in_request(app, "en"):
+    with in_request(app, "en"):
         assert long_date(DAY) == "Saturday, November 14"
         assert flask.render_template_string("{{ day|long_date }}", day=DAY) == (
             "Saturday, November 14")
 
 
 def test_long_date_de(app):
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         assert long_date(DAY) == "Samstag, 14. November"
     assert long_date(date(2026, 3, 2), "de") == "Montag, 2. März"     # no request: as asked
 
 
 def test_local_time_en(app, utc):
-    with _in_request(app, "en"):
+    with in_request(app, "en"):
         assert local_time("2026-11-14T09:41:00+00:00") == "14 November 2026, 09:41"
         assert flask.render_template_string(
             "{{ ts|local_time }}", ts="2026-01-05T17:03:00+00:00") == "5 January 2026, 17:03"
 
 
 def test_local_time_de(app, utc):
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         assert local_time("2026-11-14T09:41:00+00:00") == "14. November 2026, 09:41"
     assert local_time("2026-03-01T23:59:00+00:00", "de") == "1. März 2026, 23:59"
 
@@ -420,19 +415,19 @@ def test_local_time_is_in_local_time():
 def test_local_time_keeps_non_iso_value(app):
     for value in ("", "yesterday", "2026-13-40"):
         assert local_time(value, "en") == value
-        with _in_request(app, "de"):
+        with in_request(app, "de"):
             assert local_time(value) == value
 
 
 def test_format_names_by_language(app):
-    with _in_request(app, "en"):
+    with in_request(app, "en"):
         assert format_name("claude-chat-export") == "claude.ai – official export"
         assert format_name("claude-chat") == "claude.ai – console (with attachments)"
         assert format_name("chatgpt") == "ChatGPT"                      # a proper name
         assert format_name("own-format") == "own-format"                # unknown: as it is
         assert [pr_term("gitlab"), pr_term("forgejo"), pr_term(None)] == [
             "merge request", "pull request", "pull request"]
-    with _in_request(app, "de"):
+    with in_request(app, "de"):
         assert format_name("claude-chat-export") == "claude.ai – offizieller Export"
         assert format_name("claude-chat") == "claude.ai – Konsole (mit Anhängen)"
         assert format_name("claude-code") == "Claude Code"
