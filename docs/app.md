@@ -236,7 +236,8 @@ tries again). A sink that could not be set up, or whose finish failed, shows the
 red; one with nothing to do says "nichts Neues". An older run that did not record these values
 shows none of them; a recorded value of an unexpected type counts as absent.
 
-**Ziele** lists each sink with its provider (Wiki, Hindsight, Radar) and target, and chips for what it does: a wiki with a
+**Ziele** lists each sink with its provider (Wiki, Hindsight, Radar) and target, and chips for
+what it does: a wiki with a
 forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
 or "Pull-Request" (`mode = "pr_only"`; "Merge-Request" on GitLab), a wiki without a forge
 publishes nowhere and gets neither;

@@ -17,6 +17,14 @@
 <input type="hidden" name="back" value="{{ run.back }}">
 {%- for name, value in run.back_args.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
 {%- endmacro %}
+{# The state of the job of `run`, in words, with the time it started. #}
+{% macro run_state(run) -%}
+{% set job = run.job %}
+{%- if run.running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
+{%- elif job.state == "cancelled" %}abgebrochen
+{%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
+{%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
+{%- endmacro %}
 {% macro run_panel(run) -%}
 {% set job = run.job %}
 {% if job %}
@@ -24,12 +32,7 @@
   <div class="card-h">
     <h3>{{ job.title }}</h3>
     <div class="run-head">
-      <div class="run-state" data-state>
-        {%- if run.running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
-        {%- elif job.state == "cancelled" %}abgebrochen
-        {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
-        {%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
-      </div>
+      <div class="run-state" data-state>{{ run_state(run) }}</div>
       {{ copy_button("run-out") }}
     </div>
   </div>

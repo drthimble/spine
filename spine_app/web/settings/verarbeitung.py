@@ -43,12 +43,12 @@ def page_context(view, refusal: Refusal | None) -> dict:
     enrich = view.enrich
     return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, german=GERMAN,
                 max_batch=MAX_ENRICH_BATCH,
-                areas_form=form_values(refusal, "areas", dict(areas=view.areas_text)),
-                enrich_form=form_values(refusal, "enrich", dict(
+                areas_form=form_values(refusal, "areas", "areas", dict(areas=view.areas_text)),
+                enrich_form=form_values(refusal, "enrich", "enrich", dict(
                     base_url=enrich.base_url if enrich else "",
                     model=enrich.model if enrich else "",
                     language=enrich.language if enrich else GERMAN)),
-                batch_form=form_values(refusal, "app", dict(enrich_batch=view.batch)),
+                batch_form=form_values(refusal, "app", "app", dict(enrich_batch=view.batch)),
                 area_error=area_message(view.area_error),
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 
@@ -62,12 +62,22 @@ _AREA_UNREADABLE = re.compile(r"its area list (?P<file>\S+) cannot be read \((?P
 _AREA_INVALID = re.compile(r"its area list (?P<file>\S+) is invalid: (?P<why>.*?)"
                            r"(?P<out>; its areas are left out)?", re.S)
 _AREA_NO_COPY = "no working copy (run spine wiki init); its areas are left out"
+# The own list ([enrich] areas) that cannot be read or is invalid.
+_OWN_UNREADABLE = re.compile(r"the \[enrich\] area list (?P<file>'.*') cannot be read "
+                             r"\((?P<why>.*)\)", re.S)
+_OWN_INVALID = re.compile(r"the \[enrich\] area list is invalid: (?P<why>.*)", re.S)
 
 
 def area_message(message: str | None) -> str | None:
     """`message`, a warning or the error of the core on the area lists, as the card "Bereiche"
     shows it: in German where the core's wording is known, None for one the wiki's row says
     already (no working copy), any other as it is."""
+    own = _OWN_UNREADABLE.fullmatch(message or "")
+    if own is not None:
+        return f"Die eigene Bereichsliste ({own['file']}) lässt sich nicht lesen ({own['why']})."
+    own = _OWN_INVALID.fullmatch(message or "")
+    if own is not None:
+        return f"Die eigene Bereichsliste ist ungültig: {own['why']}."
     sink = _AREA_SINK.fullmatch(message or "")
     if sink is None:
         return message

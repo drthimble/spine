@@ -15,11 +15,13 @@
 </div>
 {%- endmacro %}
 
-{# A message: `kind` info (explains), warn (refuses or warns: role="alert") or ok (confirms:
-   role="status"); `title` its first line in bold, `text` one paragraph, a caller more of them.
-   `inset` within a card; `id` lets a field name it (aria-describedby). #}
-{% macro note(kind="info", title=none, text=none, inset=false, id=none, cls="") -%}
-<div class="note{% if kind != 'info' %} {{ kind }}{% endif %}{% if inset %} inset{% endif %}{% if cls %} {{ cls }}{% endif %}" data-note="{{ kind }}"{% if kind == "warn" %} role="alert"{% elif kind == "ok" %} role="status"{% endif %}{% if id %} id="{{ id }}"{% endif %}>
+{# A message: `kind` info (explains), warn (refuses or warns) or ok (confirms: role="status");
+   `title` its first line in bold, `text` one paragraph, a caller more of them. `alert`: a
+   screen reader says it at once (role="alert"): why the action just asked for did not happen,
+   not a warning that stands on the page anyway. `inset` within a card; `id` lets a field name it
+   (aria-describedby). #}
+{% macro note(kind="info", title=none, text=none, inset=false, id=none, cls="", alert=false) -%}
+<div class="note{% if kind != 'info' %} {{ kind }}{% endif %}{% if inset %} inset{% endif %}{% if cls %} {{ cls }}{% endif %}" data-note="{{ kind }}"{% if alert %} role="alert"{% elif kind == "ok" %} role="status"{% endif %}{% if id %} id="{{ id }}"{% endif %}>
   {%- if title %}<div class="t">{{ title }}</div>{% endif %}
   {%- if text %}<p>{{ text }}</p>{% endif %}
   {%- if caller %}{{ caller() }}{% endif -%}

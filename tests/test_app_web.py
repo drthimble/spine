@@ -1378,7 +1378,11 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
                  'document.addEventListener("contextmenu"', '"#run details.run-out > summary"',
                  # the folded output stays as the user set it across the poll
                  'document.addEventListener("toggle"', '"htmx:afterSwap"',
-                 '"#run details.run-out"', "details.open = runOutOpen"):
+                 '"#run details.run-out"', "details.open = runOutOpen",
+                 # the live region says a change of the state only
+                 '"run-live"', "live.textContent !== said",
+                 # a summary not saved yet stays when the job ends
+                 '"htmx:beforeOnLoad"', '"HX-Redirect"', '"data-unsaved"'):
         assert part in script
     # Not while the pointer only rests on "Ausgabe": the output opened to watch goes on. And not
     # once the panel settled: until then (htmx's settle delay) it would stand closed.

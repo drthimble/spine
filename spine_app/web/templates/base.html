@@ -1,12 +1,12 @@
 {# Every page: the sidebar with the navigation and "Beenden", and the main column: the page's head
    (block head), why an action did not happen (`error`, a text of the route's fixed table), the
    run panel of the runner's job (run_panel.page_run, under the head of every page with the
-   sidebar; while the job runs, the live region after it tells a screen reader the job's state as
-   the poll changes it, app.js) and the page
+   sidebar; while the job runs, the live region after it tells a screen reader the job's state
+   when the poll changes it, app.js: it starts with the state the page shows) and the page
    (block main). A page without the sidebar (the refused request, the locked page, the goodbye)
    replaces block page and loads no script (block script). #}
 {% from "_ui.html" import note %}
-{% from "_run.html" import run_panel %}
+{% from "_run.html" import run_panel, run_state %}
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -43,10 +43,10 @@
   </aside>
   <main class="main">
 {% block head %}{% endblock %}
-{% if error %}{{ note("warn", error) }}{% endif %}
+{% if error %}{{ note("warn", error, alert=true) }}{% endif %}
 {% set panel = page_run() %}
 {{ run_panel(panel) }}
-{% if panel.running %}<div class="sr" id="run-live" role="status" aria-live="polite"></div>{% endif %}
+{% if panel.running %}<div class="sr" id="run-live" role="status" aria-live="polite">{{ run_state(panel) }}</div>{% endif %}
 {% block main %}{% endblock %}
   </main>
 </div>

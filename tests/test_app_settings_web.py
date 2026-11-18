@@ -1505,9 +1505,11 @@ TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
-             "„Jetzt aktualisieren“ in diese Wiki.")
+             "„Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, die sie "
+             "mitbringt.")
 NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann "
-              "schreibt „Jetzt aktualisieren“ in diese Wiki.")
+              "schreibt „Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, "
+              "die sie mitbringt.")
 
 
 def _wiki(client, **fields):
@@ -2376,7 +2378,8 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     assert message["role"] == "alert" and message.text.startswith("Der Name darf nur")
     name = _form_of(place, HOME).one("input[name=name]")
     assert name["aria-invalid"] == "true"
-    assert message["id"] in name["aria-describedby"].split()
+    assert name["aria-describedby"].split() == [message["id"], "wiki-name-help"]
+    assert page.all(f'[id="{message["id"]}"]') == [message]
     assert message.pos < name.pos
     assert _warns(_card(page, "wiki")) == [message.text]     # once: not at the card's top too
     # The form that adds one has its own place.
@@ -2399,6 +2402,17 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     assert message.text == "Bitte eine Quelle wählen."
     assert form(page, "/settings/sources/add").one("select[name=format]")["aria-invalid"] \
         == "true"
+    # A form of a card of its own: its message at the card's top, its field marked.
+    for path, data, field in (("/settings/areas", {"areas": "Not A Slug"}, "textarea[name=areas]"),
+                              ("/settings/author", {"author": " "}, "input[name=author]")):
+        page = _parsed(client.post(f"{BASE}{path}", data=data, headers=OWN))
+        card = page.one(path.replace("/settings/", "#"))
+        [message] = card.all("[data-note=warn]")
+        marked = form(card, path).one(field)
+        assert marked["aria-invalid"] == "true" and marked["aria-describedby"] == message["id"]
+        assert message["role"] == "alert", path
+    # A warning that stands on the page anyway is no alert: only a refusal is.
+    assert _page(client).all("[role=alert]") == []
 
 
 # --- what the sinks do ------------------------------------------------------------------------

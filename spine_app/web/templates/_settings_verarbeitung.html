@@ -1,7 +1,7 @@
 {# The settings' processing (web.settings.verarbeitung): the cards "Bereiche" and
    "Sprachmodell" (with the batch size of [app], its own place "app"). #}
 {% from "_ui.html" import note, more, check_button, remove_button %}
-{% from "_forms.html" import form_note, text_field, secret_field, secret_state with context %}
+{% from "_forms.html" import form_note, marked, text_field, secret_field, secret_state with context %}
 {% from "_settings_parts.html" import settings_card, section_note, secret_help with context %}
 
 {# The card "Bereiche" edits the own list only; below it, read-only, the areas each wiki brings
@@ -17,7 +17,7 @@
   {% set form = areas_form %}
   <form class="row form" method="post" action="{{ url_for('settings.save_areas', _anchor='areas') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
-      <textarea name="areas" rows="10" aria-label="Bereiche: ein Bereich je Zeile, in {{ areas_file }} der Instanz"{% if form.refusal and form.refusal.field == "areas" %} aria-invalid="true" aria-describedby="areas-error"{% endif %}>{{ form.areas }}</textarea>
+      <textarea name="areas" rows="10" aria-label="Bereiche: ein Bereich je Zeile, in {{ areas_file }} der Instanz"{{ marked(form, "areas") }}>{{ form.areas }}</textarea>
     </label>
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
@@ -78,7 +78,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {{ section_note("app", "app") }}
   <form class="row form" method="post" action="{{ url_for('settings.save_app', _anchor='app') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field">Chats je Portion
-      <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{% if form.refusal and form.refusal.field == "enrich_batch" %} aria-invalid="true" aria-describedby="app-error"{% endif %}>
+      <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
     </label>
     <button class="btn plain" type="submit">Speichern</button>
     <span class="hint">So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen (<code>[app] enrich_batch</code>).</span>

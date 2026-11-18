@@ -5,15 +5,17 @@
    `edit_fields` are the hidden fields before the fingerprint, in their order (the chat's id, and
    on the approvals page the sink). After a refusal (`edit_error`) the field keeps the text typed
    and the fingerprint it was written against (`typed`, `typed_fingerprint`), also when there is
-   no `editable` any more; `saved` says the last save went through. #}
+   no `editable` any more (data-unsaved: app.js keeps it when a job ends); `saved` says the last
+   save went through. #}
+{% from "_ui.html" import note %}
 <form method="post" action="{{ edit_action }}" class="edit-summary">
-  {% if saved %}<div class="note ok" data-note="ok"><p>Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.</p></div>{% endif %}
-  {% if edit_error %}<div class="note warn" data-note="warn"><div class="t">Nicht gespeichert</div><p>{{ edit_error }}</p></div>{% endif %}
+  {% if saved %}{{ note("ok", text="Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.") }}{% endif %}
+  {% if edit_error %}{{ note("warn", "Nicht gespeichert", edit_error, alert=true) }}{% endif %}
   {% for name, value in edit_fields.items() %}
   <input type="hidden" name="{{ name }}" value="{{ value }}">
   {% endfor %}
   <input type="hidden" name="fingerprint" value="{{ typed_fingerprint if typed is defined else editable.fingerprint }}">
-  <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="Zusammenfassung">
+  <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="Zusammenfassung"{% if typed is defined %} data-unsaved{% endif %}>
 {{ typed if typed is defined else editable.body }}</textarea>
   <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Speichern</button><span class="hint">Gilt für jedes Ziel, das diesen Chat bekommt; wer ihn schon hat, bekommt die Korrektur mit dem nächsten Lauf.</span></div>
 </form>

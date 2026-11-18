@@ -88,7 +88,7 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     """What settings.html needs of this part: the formats, the form that adds a source (its
     values, a refused one's inputs: form_values), the paths of a new source, the console script,
     the upload limit, and `export` (None without a manifest just read)."""
-    new_source = form_values(refusal, "source-new", dict(format="", path=""))
+    new_source = form_values(refusal, "sources", "source-new", dict(format="", path=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
     return dict(main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
                 new_source=new_source,

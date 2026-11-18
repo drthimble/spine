@@ -34,7 +34,7 @@ from spine_app.actions import Plan, one_step
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.queries.settings import SettingsView, read_settings
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
+from spine_app.web.run_panel import JOB_ERRORS, page_run, run_context, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("settings", __name__)
@@ -92,16 +92,16 @@ class Refusal:
     field: str = ""
     inputs: dict = dataclasses.field(default_factory=dict)
 
-    def inputs_at(self, at: str) -> dict | None:
-        """The inputs, when this refused the form at `at` with any; else None."""
-        return self.inputs if self.at == at and self.inputs else None
+    def inputs_at(self, section: str, at: str) -> dict | None:
+        """The inputs, when this refused the form of `section` at `at` with any; else None."""
+        return self.inputs if (self.section, self.at) == (section, at) and self.inputs else None
 
 
-def form_values(refusal: Refusal | None, at: str, values: dict) -> SimpleNamespace:
-    """What the form at `at` shows: `values` (the entry as it is, or a new one's defaults), with
-    the inputs of a refusal of that form in their place; `at`, and the refusal itself while it is
-    that form's (`refusal`: the page marks its field)."""
-    inputs = refusal.inputs_at(at) if refusal is not None else None
+def form_values(refusal: Refusal | None, section: str, at: str, values: dict) -> SimpleNamespace:
+    """What the form of `section` at `at` shows: `values` (the entry as it is, or a new one's
+    defaults), with the inputs of a refusal of that form in their place; `at`, and the refusal
+    itself while it is that form's (`refusal`: the page marks its field)."""
+    inputs = refusal.inputs_at(section, at) if refusal is not None else None
     return SimpleNamespace(**{**values, **(inputs or {})}, at=at,
                            refusal=refusal if inputs is not None else None)
 
@@ -122,7 +122,9 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     if section:
         card = CARD.get(section, section)
         place = at if at in anchors(view) else card
-        refusal = Refusal(section, message or "", place, field if place == at else "", inputs)
+        # A field is marked at the form's own place, or at the card of a form of its own.
+        marked = field if at is None or place == at else ""
+        refusal = Refusal(section, message or "", place, marked, inputs)
     errors = {section: message} if section else {}
     done = {} if section else _confirmations(args)
     error = None if section else ERRORS.get(args.get("error", ""))
@@ -215,6 +217,9 @@ def too_large(error):
     the card of the upload. A backup to restore is the card "Sicherung"'s upload; every other is a
     source's, at its row when the address names it."""
     message = f"Die Datei ist zu groß: Die App nimmt höchstens {upload_limit()} an."
+    # The page is the settings, whatever the upload was for; its run panel returns there. Set
+    # before anything reads the request's values: they would parse the body again.
+    flask.g.page_run = run_context(app_state().runner.current(), "settings")
     if flask.request.endpoint == "settings.restore":
         return render(413, "backup", message)
     index = (flask.request.view_args or {}).get("index")

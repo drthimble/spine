@@ -7,24 +7,26 @@
 {% from "_ui.html" import note, check_button, remove_button %}
 {% from "_sink_chips.html" import sink_chips with context %}
 
-{# The id of the message of the form `form`, when it is about the field `name`. #}
-{% macro _described(form, name, also="") -%}
+{# The attributes of the field `name` of `form`: marked (aria-invalid) while its refusal is about
+   it, pointing at the message (its id "<at>_error": no anchor has a "_", so none is taken twice)
+   and at `also`, the id of a help paragraph. #}
+{% macro marked(form, name, also="") -%}
 {%- set marked = form.refusal and form.refusal.field == name %}
-{%- set ids = ([form.at ~ "-error"] if marked else []) + ([also] if also else []) %}
+{%- set ids = ([form.at ~ "_error"] if marked else []) + ([also] if also else []) %}
 {%- if marked %} aria-invalid="true"{% endif %}{% if ids %} aria-describedby="{{ ids|join(' ') }}"{% endif %}
 {%- endmacro %}
 
 {# The message of a refused form at the place `at` (the form's anchor, or its card's): said at
    once (role="alert"), with the id its field points at. #}
 {% macro form_note(refusal, at) -%}
-{% if refusal and refusal.at == at %}{{ note("warn", text=refusal.message, inset=true, id=at ~ "-error") }}{% endif %}
+{% if refusal and refusal.at == at %}{{ note("warn", text=refusal.message, inset=true, id=at ~ "_error", alert=true) }}{% endif %}
 {%- endmacro %}
 
 {# A text field of `form`: its label, `name`, the value the form has, a placeholder; `cls` its
    width (grow, wide), `also` the id of a help paragraph it points at as well. #}
 {% macro text_field(form, label, name, placeholder="", cls="", type="text", also="") -%}
     <label class="field{% if cls %} {{ cls }}{% endif %}">{{ label }}
-      <input type="{{ type }}" name="{{ name }}" value="{{ form[name] }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{{ _described(form, name, also) }}>
+      <input type="{{ type }}" name="{{ name }}" value="{{ form[name] }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{{ marked(form, name, also) }}>
     </label>
 {%- endmacro %}
 
@@ -43,7 +45,7 @@
 {# A select of `form`: `choices` (value, text), the one the form has selected. #}
 {% macro select_field(form, label, name, choices, cls="") -%}
     <label class="field{% if cls %} {{ cls }}{% endif %}">{{ label }}
-      <select name="{{ name }}"{{ _described(form, name) }}>{% for value, text in choices %}<option value="{{ value }}"{% if value == form[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      <select name="{{ name }}"{{ marked(form, name) }}>{% for value, text in choices %}<option value="{{ value }}"{% if value == form[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
     </label>
 {%- endmacro %}
 

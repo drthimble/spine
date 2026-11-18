@@ -8,7 +8,7 @@
    "Autor", for every sink. A sink's row says which areas of its wiki its filter lacks and which
    of its filter stand in no list, each with its button (area_notes). #}
 {% from "_ui.html" import note, more, remove_button %}
-{% from "_forms.html" import form_note, text_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
+{% from "_forms.html" import form_note, marked, text_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
 {% from "_sink_chips.html" import publish_mode with context %}
 {% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, area_notes, routing_help, secret_help with context %}
 
@@ -38,7 +38,7 @@
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
     {{ text_field(form, "Name", "name", "wiki", also="wiki-name-help") }}
     <label class="field">Forge
-      <select name="forge"{% if form.refusal and form.refusal.field == "forge" %} aria-invalid="true" aria-describedby="{{ form.at }}-error"{% endif %}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ form.forge }} (unbekannt)</option>{% endif %}</select>
+      <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ form.forge }} (unbekannt)</option>{% endif %}</select>
     </label>
     {{ text_field(form, "Adresse des Repositorys (web_url)", "web_url", "https://gitlab.com/gruppe/projekt", "grow") }}
     {{ text_field(form, "Zweig", "branch", "main") }}
@@ -73,7 +73,7 @@
   {{ sink_row(each, "wiki", desc, badges, "Token" if each.forge else none, init|trim or none, remove, off, checks_locked) }}
   {{ form_note(refusal, at) }}
   {% if not each.repo_exists %}
-  {{ note("info", text=("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki." if each.forge else "Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki."), inset=true) }}
+  {{ note("info", text=("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki." if each.forge else "Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.") ~ " Bis dahin fehlen auch die Bereiche, die sie mitbringt.", inset=true) }}
   {% endif %}
 {{ area_notes(each, off) }}
   {% if each.language_hint %}

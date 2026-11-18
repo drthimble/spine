@@ -1,6 +1,6 @@
 {# The settings' input side (web.settings.eingang): the cards "Quellen" and "Rohdaten". #}
 {% from "_ui.html" import more, check_button, copy_button, remove_button %}
-{% from "_forms.html" import form_note, source_line with context %}
+{% from "_forms.html" import form_note, marked, source_line with context %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 
 {# The sources by their names (FORMAT_NAMES), each once. A source in its folder of the instance
@@ -64,14 +64,14 @@
   {{ form_note(refusal, "source-new") }}
   <form class="row form" method="post" action="{{ url_for('settings.add_source', _anchor='source-new') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field">Quelle
-      <select name="format"{% if form.refusal and form.refusal.field == "format" %} aria-invalid="true" aria-describedby="source-new-error"{% endif %}>
+      <select name="format"{{ marked(form, "format") }}>
         {%- for format in main_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor -%}
         <optgroup label="Ältere Formate">{% for format in older_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor %}</optgroup>
       </select>
     </label>
     <details class="other-folder"{% if form.path %} open{% endif %}><summary>Anderer Ordner…</summary>
       <label class="field grow">Ordner von Claude Code
-        <input type="text" name="path" placeholder="{{ suggested['claude-code'] }}"{% if form.path %} value="{{ form.path }}"{% endif %}{% if form.refusal and form.refusal.field == "path" %} aria-invalid="true" aria-describedby="source-new-error"{% endif %}>
+        <input type="text" name="path" placeholder="{{ suggested['claude-code'] }}"{% if form.path %} value="{{ form.path }}"{% endif %}{{ marked(form, "path") }}>
       </label>
     </details>
     <button class="btn primary" type="submit">Quelle hinzufügen</button>

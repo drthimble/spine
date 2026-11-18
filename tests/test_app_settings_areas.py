@@ -300,9 +300,10 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     assert "aus Wiki team: homelab, kunden, ai" in areas.text
     assert ("info", "„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
                     "Wiki team: company servers, VPN") in notes(areas)
-    # wikis/other has no working copy: its own row says what to do, not the card "Bereiche".
+    # wikis/other has no working copy: its own row says what to do and that its areas are
+    # missing until then, not the card "Bereiche".
     assert _warnings(areas) == []
-    assert "Als Nächstes: „Arbeitskopie anlegen“" in page.one("#sink-other").text
+    assert "Bis dahin fehlen auch die Bereiche, die sie mitbringt." in page.one("#sink-other").text
     # The team's row: the gap with "Aufnehmen", the stale area with "Entfernen".
     wiki = page.one("[data-card=wiki]")
     assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in wiki.text
@@ -358,8 +359,11 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     ("sink 'home': its area list _meta/areas.txt is invalid: x:2: duplicate area 'b'",
      "Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: x:2: duplicate area 'b'."),
     ("sink 'team': no working copy (run spine wiki init); its areas are left out", None),
-    ("the [enrich] area list is invalid: x:1: no areas", "the [enrich] area list is invalid: x:1: "
-                                                        "no areas"),
+    ("the [enrich] area list is invalid: x:1: no areas",
+     "Die eigene Bereichsliste ist ungültig: x:1: no areas."),
+    ("the [enrich] area list '/i/areas.txt' cannot be read (Permission denied)",
+     "Die eigene Bereichsliste ('/i/areas.txt') lässt sich nicht lesen (Permission denied)."),
+    ("something else entirely", "something else entirely"),
     (None, None)])
 def test_the_core_s_area_messages_in_german(core, shown):
     # The card "Bereiche" says the core's known messages in German; an unknown one as it is.

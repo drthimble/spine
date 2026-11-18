@@ -82,7 +82,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     wikis = _wikis(view)
     return dict(
         forges=FORGE_CHOICES, new_forge=NEW_FORGE,
-        author_form=form_values(refusal, "author", dict(author=view.author)),
+        author_form=form_values(refusal, "author", "author", dict(author=view.author)),
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
                     for wiki in wikis},
         new_wiki=_wiki_form(refusal, None, names, None, add_first=not wikis,
@@ -105,7 +105,7 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
                       web_url=wiki.web_url, branch=wiki.branch, language=wiki.language,
                       mode=wiki.mode or DIRECT, maintain_pages=wiki.maintain_pages,
                       **_routing_values(wiki))
-    form = form_values(refusal, f"sink-{wiki.name}" if wiki else "wiki-new", values)
+    form = form_values(refusal, "wiki", f"sink-{wiki.name}" if wiki else "wiki-new", values)
     form.forge = form.forge or values["forge"]     # a page without the field keeps the wiki's
     return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
@@ -120,7 +120,8 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
     else:
         values = dict(original_name=bank.name, name=bank.name, base_url=bank.base_url,
                       bank=bank.bank, content=bank.content or "chat", **_routing_values(bank))
-    form = form_values(refusal, f"sink-{bank.name}" if bank else "hindsight-new", values)
+    form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
+                       values)
     return _with_areas(form, bank, names, add_first or (bank is not None and saved == bank.name))
 
 

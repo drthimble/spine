@@ -463,11 +463,27 @@ def test_editing_while_a_job_runs_is_refused(client, inst, runner, fake_spine):
         time.sleep(0.01)
     response = _edit(client, body="Mein Text.\n")
     assert response.status_code == 422
-    assert _warnings(_parsed(response).one("[data-card=summary]")) \
+    page = _parsed(response)
+    assert _warnings(page.one("[data-card=summary]")) \
         == ["Nicht gespeichert Es läuft schon ein Lauf."]
+    assert page.one("[data-card=summary] [data-note=warn]")["role"] == "alert"
+    # The text kept is not saved: when the job ends, the page keeps it (app.js) instead of
+    # loading the chat anew; the panel of the page returns to the chat.
+    assert page.one("textarea#body").has("data-unsaved")
+    assert page.one("#run")["hx-get"] == f"/run?back=chat&id={BASE_ID}"
     assert (inst.home / "fake.count").read_text() == "1"        # only the job's call
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
+
+
+def test_a_save_above_the_upload_limit_is_refused_not_failed(app, client, inst, fake_spine):
+    # The app's answer to a body above MAX_CONTENT_LENGTH reads nothing of the body again.
+    fake_spine({})
+    app.config["MAX_CONTENT_LENGTH"] = 100
+    response = _edit(client, body="x" * 1000)
+    assert response.status_code == 413
+    assert "Die Datei ist zu groß" in _parsed(response).text
+    assert not (inst.home / "fake.count").exists()
 
 
 def test_editing_needs_the_own_origin(client, inst, fake_spine):
@@ -482,6 +498,7 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     # The real CLI: the home file gets the new body; the page shows it after the save.
     page = _get(client, "/chats/chat", id=BASE_ID)
     fingerprint = fields(form(page, "/chats/edit"))["fingerprint"]
+    assert not page.one("textarea#body").has("data-unsaved")      # the text as saved
     response = _edit(client, fingerprint=fingerprint,
                      body="# T\r\n\r\n## Zusammenfassung\r\n\r\nVon Hand: Grüße.\r\n")
     assert response.status_code == 303, response.get_data(as_text=True)
