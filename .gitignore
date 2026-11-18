@@ -13,6 +13,7 @@ knowledge/*
 *.db
 *.db-wal
 *.db-shm
+*.db.before-restore*
 
 # Local config: holds private paths (its secrets sit in files of their own, e.g. under secrets/).
 # Commit spine.toml.example instead.

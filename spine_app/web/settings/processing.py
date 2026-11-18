@@ -1,4 +1,4 @@
-"""The settings' page Processing ("processing"): the area list (AREAS_FILE, the card Areas), and
+"""The settings' page Processing: the area list (AREAS_FILE, the card Areas), and
 the language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
 
 The form writes both in one change of spine.toml; the batch size only where it differs from what

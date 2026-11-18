@@ -1,4 +1,4 @@
-"""The settings' page Sinks ("sinks"): the top-level author (the card Author), the wikis and the
+"""The settings' page Sinks: the top-level author (the card Author), the wikis and the
 Hindsight banks ([[sink]] entries), and their areas.
 
 The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
