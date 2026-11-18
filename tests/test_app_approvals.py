@@ -21,6 +21,7 @@ from spine.cli import main                                      # noqa: E402
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
+from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
@@ -201,11 +202,28 @@ def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
     # One voice: where a text names the setting, it says it as the form does, „Freigabe: durch
     # mich“; never "Freigabe durch mich" or "Freigabe durch dich".
     pages = {"approvals": _get(client), "settings": _get(client, "/settings/ziele"),
-             "rename": NO_MANUAL_RENAME}
+             "rename": catalog("de").t(NO_MANUAL_RENAME)}
     _config(inst, AUTO)
     pages["empty"] = _get(client)
     for name, text in pages.items():
         assert "Freigabe durch" not in text and "Freigabe: durch mich" in text, name
+
+
+def test_the_setting_is_named_in_the_words_of_the_form_in_english(client, inst):
+    # The same in English: “Approval: by me”, the form's label and the start of its option.
+    client = in_english(client)
+    settings = _get(client, "/settings/ziele")
+    pages = {"approvals": _get(client), "settings": settings, "chats": _get(client, "/chats"),
+             "rename": catalog("en").t(NO_MANUAL_RENAME)}
+    _config(inst, AUTO)
+    pages["empty"] = _get(client)
+    for name, text in pages.items():
+        assert "Approval: by me" in text, name
+    # The empty page quotes the whole option, as the form shows it.
+    select = form(parse(settings), "/settings/wiki").one("select[name=approval]")
+    assert select.closest("label").text.startswith("Approval ")
+    assert select.one("option[value=manual]").text == "by me (approved chats only)"
+    assert "“Approval: by me (approved chats only)”" in parse(pages["empty"]).text
 
 
 def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypatch, caplog):

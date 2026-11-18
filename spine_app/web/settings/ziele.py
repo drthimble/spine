@@ -1,9 +1,9 @@
-"""The settings' page "Ziele": the top-level author (the card "Autor"), the wikis and the Hindsight
-banks ([[sink]] entries), and their areas.
+"""The settings' page Sinks ("ziele"): the top-level author (the card Author), the wikis and the
+Hindsight banks ([[sink]] entries), and their areas.
 
 The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
-itself (spine_app.home_wiki), and "Entfernen" takes it out only while there is no [enrich] (with
-one, the app would set it up again). The form "Wiki" writes a further wiki, always with a forge
+itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [enrich] (with
+one, the app would set it up again). The form Wiki writes a further wiki, always with a forge
 (the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki gets
 NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>` makes
 that, as a job: a clone, or for a wiki without a forge a git repository. A wiki without a forge is
@@ -12,15 +12,17 @@ shown, checked and given its working copy, but has no form. A form names the sin
 the secret file it names (both are tied to what is there already); a secret typed in goes into the
 file of the new name. Both forms set the approval, the area filter (`tags`, `include_untagged`:
 _set_filter checks the areas against the area list, which the core does only when it runs) and
-"mit Autor"; the name that "mit Autor" sends is the top-level `author` of the card "Autor", one for
-every sink (plan E4, R6).
+"with author"; the name that "with author" sends is the top-level `author` of the card Author, one
+for every sink (plan E4, R6).
 
 The areas the wikis bring along (their _meta/areas.txt) have two buttons at the sinks' rows, each
-sending the areas the page showed: "Aufnehmen" adds those of a wiki's own list that its filter
-lacks (WikiForm.missing_areas) to the end of its `tags`, "Entfernen" takes from a sink's `tags` the
+sending the areas the page showed: "Add" adds those of a wiki's own list that its filter
+lacks (WikiForm.missing_areas) to the end of its `tags`, "Remove" takes from a sink's `tags` the
 areas in no list (stale_areas), and the filter with include_untagged when none is left. Both
 compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
-The home wiki has neither: its filter exists only by hand, the app never edits it."""
+The home wiki has neither: its filter exists only by hand, the app never edits it.
+
+The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
 
 import re
@@ -34,6 +36,7 @@ from spine.config import DEFAULT_MAINTAIN_PAGES
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
+from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.settings import (GERMAN, area_names, hindsight_key_name,
                                         named_file_is_set, non_empty_file, read_settings,
@@ -57,29 +60,20 @@ NEW_FORGE = "forgejo"
 # A sink's name in the forms. The rule is this narrow because the name goes into the name of the
 # sink's secret file and into a wiki's branch; a refusal says the rule, not why (bad_name).
 SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
-             "einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.")
+NAME_RULE = text_key("settings.ziele.errors.name_rule")
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 _NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
 DEFAULT_WIKI = "wiki"
-WIKI_INIT_TITLE = "Arbeitskopie anlegen"
-NO_HOME_REMOVAL = ("Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die "
-                   "weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus der "
-                   "spine.toml, legt die App sie beim nächsten Start wieder an.")
-NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Das Formular richtet Wikis mit einer Forge (Forgejo "
-                 "oder GitLab) ein; eine Wiki ohne Forge ändert man von Hand in der spine.toml.")
+# The key of the title of the job that makes a wiki's working copy: the name of its button.
+WIKI_INIT_TITLE = text_key("forms.init_wiki")
+# The keys of the refusals (their text: t(…) where they are raised).
+NO_HOME_REMOVAL = text_key("settings.ziele.errors.no_home_removal")
+NO_LOCAL_EDIT = text_key("settings.ziele.errors.no_local_edit")
+NO_AUTHOR = text_key("settings.ziele.errors.no_author")
+NO_AREA_LIST = text_key("settings.ziele.errors.no_area_list")
+NO_MANUAL_RENAME = text_key("settings.ziele.errors.no_manual_rename")
 # The forges of the wiki form, (key, name) in the order of the field: those the core knows.
 FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
-UNKNOWN_FORGE = ("Unbekannte Forge: Die App richtet Wikis mit "
-                 + " oder ".join(name for _, name in FORGE_CHOICES) + " ein.")
-NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
-             "„mit Autor“ hat).")
-NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
-                "speichern (Abschnitt „Bereiche“).")
-NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt "
-                    "sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. "
-                    "Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu "
-                    "freigeben.")
 
 
 def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> dict:
@@ -165,7 +159,7 @@ def save_author():
     given = flask.request.form.get("author", "")
     author = given.strip()
     if not author:
-        return render(422, "author", NO_AUTHOR, field="author", author=given)
+        return render(422, "author", t(NO_AUTHOR), field="author", author=given)
 
     def change(doc) -> None:
         doc["author"] = author              # the core checks it
@@ -196,7 +190,7 @@ def save_wiki():
     if not SINK_NAME.fullmatch(wiki.name):
         return refused(bad_name(wiki.name), "name")
     if wiki.forge is not None and wiki.forge not in FORGES:
-        return refused(UNKNOWN_FORGE, "forge")
+        return refused(_unknown_forge(), "forge")
     instance = app_state().instance
     token_name = wiki_token_name(wiki.name)
     names = area_names(instance.config_path)
@@ -205,7 +199,7 @@ def save_wiki():
         sinks = tables(doc, "sink")
         table = _named_sink(sinks, wiki.original, "wiki") if wiki.original else None
         if table is not None and "forge" not in table:
-            raise ConfigRejected(NO_LOCAL_EDIT)
+            raise ConfigRejected(t(NO_LOCAL_EDIT))
         _refuse_taken(sinks, wiki.name, table)
         _refuse_manual_rename(table, wiki.name)
         new = table is None
@@ -224,7 +218,7 @@ def save_wiki():
         try:
             write_secret(instance, token_name, token)
         except OSError as exc:
-            return refused(f"Das Token lässt sich nicht speichern: {os_reason(exc)}")
+            return refused(t("settings.secret.token_not_saved", reason=os_reason(exc)))
     return saved("wiki", item=wiki.name)
 
 
@@ -234,7 +228,7 @@ def init_wiki(name: str):
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
         return render(422, "wiki", t(STALE_SINKS), view=view)
-    return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)), "ziele")
+    return _start(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", wiki.name)), "ziele")
 
 
 @bp.post("/settings/wiki/<name>/remove")
@@ -246,7 +240,7 @@ def remove_wiki(name: str):
         sinks = tables(doc, "sink")
         table = _named_sink(sinks, name, "wiki")
         if table.get("home") is True and "enrich" in doc:
-            raise ConfigRejected(NO_HOME_REMOVAL)
+            raise ConfigRejected(t(NO_HOME_REMOVAL))
         _drop_sink(doc, sinks, table)
 
     return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki", "removed")
@@ -300,7 +294,7 @@ def save_hindsight():
         try:
             write_secret(instance, key_name, api_key)
         except OSError as exc:
-            return refused(f"Der Schlüssel lässt sich nicht speichern: {os_reason(exc)}")
+            return refused(t("settings.secret.key_not_saved", reason=os_reason(exc)))
     return saved("hindsight", item=name)
 
 
@@ -371,7 +365,18 @@ def bad_name(name: str) -> str:
     """The message for the sink name `name` that SINK_NAME refuses: the rule, and a valid name
     built from it where there is one."""
     suggestion = suggested_name(name)
-    return f"{NAME_RULE} Zum Beispiel: „{suggestion}“." if suggestion else NAME_RULE
+    rule = t(NAME_RULE)
+    if suggestion is None:
+        return rule
+    return f"{rule} {t('settings.ziele.errors.for_example', name=suggestion)}"
+
+
+def _unknown_forge() -> str:
+    """The message for a forge the core does not know: the forges of FORGE_CHOICES, the last
+    one joined with "or"."""
+    *names, last = (name for _, name in FORGE_CHOICES)
+    return t("settings.ziele.errors.unknown_forge",
+             forges=t("settings.ziele.either", items=", ".join(names), last=last))
 
 
 def _named_sink(sinks: list, name: str, provider: str) -> dict:
@@ -402,8 +407,7 @@ def _drop_sink(doc, sinks: list, table: dict) -> None:
 def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
     """ConfigRejected when another [[sink]] than `table` has the name `name`."""
     if any(s.get("name") == name and s is not table for s in sinks):
-        raise ConfigRejected(f"Der Name „{name}“ ist schon vergeben: Jeder Eintrag [[sink]] "
-                             f"braucht einen eigenen Namen.")
+        raise ConfigRejected(t("settings.ziele.errors.taken", name=name))
 
 
 def _refuse_manual_rename(table: dict | None, name: str) -> None:
@@ -411,12 +415,12 @@ def _refuse_manual_rename(table: dict | None, name: str) -> None:
     its approvals are kept under its name (spine.approvals), so all of its chats would be open
     again."""
     if table is not None and table.get("name") != name and table.get("approval") == "manual":
-        raise ConfigRejected(NO_MANUAL_RENAME)
+        raise ConfigRejected(t(NO_MANUAL_RENAME))
 
 
 @dataclass(frozen=True)
 class _WikiInput:
-    """The fields of the form "Wiki" but the token, as sent: what goes into the wiki's [[sink]]
+    """The fields of the form Wiki but the token, as sent: what goes into the wiki's [[sink]]
     table, and the area filter and its other routing fields (`routing`)."""
     name: str                   # DEFAULT_WIKI when sent blank
     original: str               # the name of the wiki the form edits; "" for a new one
@@ -527,14 +531,13 @@ def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
     save sends no areas, and dropping the filter written by hand would give the sink every chat."""
     if names is None or not editable:
         if tags or include_untagged:
-            raise ConfigRejected(NO_AREA_LIST)
+            raise ConfigRejected(t(NO_AREA_LIST))
         return
     written = table.get("tags")
     known = set(names) | set(written if isinstance(written, list) else ())
     unknown = [tag for tag in tags if tag not in known]
     if unknown:
-        raise ConfigRejected(f"Diese Bereiche stehen nicht in der Bereichsliste: "
-                             f"{', '.join(unknown)}. Zuerst im Abschnitt „Bereiche“ eintragen.")
+        raise ConfigRejected(t("settings.ziele.errors.unlisted_areas", areas=", ".join(unknown)))
     if not tags:
         table.pop("tags", None)
         table.pop("include_untagged", None)

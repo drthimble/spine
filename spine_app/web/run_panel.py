@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 bp = flask.Blueprint("run", __name__)
 
-# Why a job did not start (POST /update, the settings' "Prüfen"): the codes of ?error=<code> and
+# Why a job did not start (POST /update, the settings' "Check"): the codes of ?error=<code> and
 # the keys of their texts (job_error). The pages show only these texts, never text from the
 # address. "busy" and "held" also refuse a short action that holds the runner (Runner.hold):
 # "held" while another one does.
@@ -153,7 +153,7 @@ def run_context(job: Job | None, back: str = "overview",
     returns to.
 
     The output is folded while the job runs. Once it ended it is open after an error or a
-    cancel, so their messages are in view, and after a check (the settings' "Prüfen"), whose
+    cancel, so their messages are in view, and after a check (the settings' "Check"), whose
     output is its result: a line per check, and the app's own lines after `check --enrich`."""
     back_args = back_args or {}
     if job is None:

@@ -3944,3 +3944,359 @@ def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypat
     assert job.title == "Check: Sources" and job.wait(TIMEOUT)
     assert _run(english_page(client.get(f"{BASE}/settings/eingang"))).one("h3").text == \
         "Check: Sources"
+
+
+def test_verarbeitung_renders_in_english(client, inst):
+    # The Processing page without areas and language model: its help, both cards, their forms.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
+    assert page.one("[data-part=verarbeitung] > [data-help]").text == (
+        "The language model summarizes each chat and assigns it to areas; “Update now” does "
+        "this in batches. Without a language model, chats are imported and passed on but not "
+        "summarized. Save the areas first, then the language model.")
+    card = _card(page, "areas")
+    assert card.one("h3").text == "Areas" and card.one("[data-state]").text == "none"
+    areas = form(card, "/settings/areas")
+    assert areas.one("label").text.startswith("One area per line, in the instance's areas.txt")
+    assert areas.one("textarea")["aria-label"] == (
+        "Areas: one area per line, in the instance's areas.txt")
+    assert areas.one("button[type=submit]").text == "Save"
+    assert _help(card).text.startswith(
+        "One area per line, as a short name of lowercase letters, digits and -, optionally "
+        "followed by a colon and a hint at what belongs to it. For example:")
+    assert ("Blank lines and lines starting with # are ignored. Areas are the top level"
+            in _help(card).one("summary", text="More").closest("details").text)
+    card = _card(page, "enrich")
+    assert card.one("h3").text == "Language model"
+    assert card.one("[data-state]").text == "not set up"
+    assert "Not set up: chats are imported and passed on but not summarized." in card.text
+    labels = [label.text for label in form(card, "/settings/enrich").all("label")]
+    for label in ("Address (base_url)", "Model", "Language", "Key", "Chats per batch"):
+        assert any(text.startswith(label) for text in labels), label
+    help_ = _help(card)
+    assert help_.text.startswith("An endpoint that speaks the OpenAI API (such as LiteLLM or "
+                                 "Ollama), at its address http(s)://host[:port][/path]")
+    assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
+    more = help_.one("summary", text="More").closest("details").text
+    for text in ("Language: the language of the summaries; empty means German.",
+                 "Chats per batch ([app] enrich_batch): how many chats “Update now” summarizes",
+                 "The key is kept in the instance's secrets/llm-api-key, never in spine.toml",
+                 "A new key replaces the old one, including an environment variable",
+                 "Thinking: a model that thinks first uses up its output",
+                 "once thinking is off, the card says “thinking off” at the top.",
+                 "If the model still cuts off answers or its thinking cannot be turned off"):
+        assert text in more, text
+    # The refusals of both forms; a key typed in is not kept.
+    response = _enrich(client, api_key=KEY)
+    assert _warns(_card(english_page(response, 422), "enrich")) == [
+        "Save the areas first (in the Areas section): without a valid area file areas.txt, the "
+        "core refuses the language model. The key you entered has not been saved; enter it again "
+        "the next time you save."]
+    response = _enrich(client, enrich_batch="0")
+    assert _warns(_card(english_page(response, 422), "enrich")) == [
+        "Please enter a whole number from 1 to 10000 for “Chats per batch”."]
+    [refusal] = _warns(_card(english_page(_areas(client, "Not A Slug\n"), 422), "areas"))
+    assert refusal.startswith("The areas cannot be saved like this: Line 1: ")
+    # Saved areas, then a language model (state lines with and without a key, thinking off).
+    assert _areas(client, AREAS).status_code == 303
+    page = english_page(client.get(f"{BASE}/settings/verarbeitung?saved=areas"))
+    assert _states(page)["areas"] == "2" and _ok(_card(page, "areas")) == ["Saved."]
+    _enrich_toml(inst, "m", 'extra_body = { chat_template_kwargs = { enable_thinking = false } }\n')
+    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
+    assert _states(page)["enrich"] == "m · thinking off · key not set"
+    card = _card(page, "enrich")
+    assert "http://llm:4000/v1 · Language: German" in card.text
+    assert card.one("[data-chip]").text == "Key not set"
+    assert card.one('button[title^="Removes"]')["title"] == (
+        "Removes [enrich] from spine.toml; the key file and the areas stay")
+    _edit(inst, 'model = "m"\n', "")
+    assert _states(english_page(client.get(f"{BASE}/settings/verarbeitung")))["enrich"] == (
+        "no model · thinking off · key not set")
+    # What a save of the language model says.
+    for query, done in (
+            ("checking=enrich", "Saved. The language model is being checked now."),
+            ("unchecked=enrich", "Saved. The check didn't start because a run or another action "
+                                 "is in progress; click “Check” later.")):
+        page = english_page(client.get(f"{BASE}/settings/verarbeitung?{query}"))
+        assert _ok(_card(page, "enrich")) == [done]
+
+
+def test_the_area_list_renders_in_english(client, inst):
+    # What the Areas card says about the lists: the wikis', descriptions that differ, an area
+    # file named by hand, and why there is no list.
+    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+    inst.config_path.write_text(SOURCE + HOME_WIKI + team + '[enrich]\nbase_url = "http://llm:1"\n'
+                                'model = "m"\nareas = "mine.txt"\n', encoding="utf-8")
+    for name, text in (("areas.txt", AREAS), ("mine.txt", AREAS)):
+        (inst.home / name).write_text(text, encoding="utf-8")
+    for name, text in (("home", "garden\n"), ("team", "homelab: company servers, VPN\n")):
+        (inst.home / "wikis" / name / "_meta").mkdir(parents=True)
+        (inst.home / "wikis" / name / "_meta" / "areas.txt").write_text(text, encoding="utf-8")
+    client = in_english(client)
+    card = _card(english_page(client.get(f"{BASE}/settings/verarbeitung")), "areas")
+    assert "from wiki home: garden" in card.text and "from wiki team: homelab" in card.text
+    assert _infos(card) == [
+        "The language model currently reads the areas from mine.txt (set by hand). This field "
+        "writes areas.txt; the language model switches to it once you save it with “Use areas "
+        "from areas.txt” ticked.",
+        "“homelab” is described differently: your list: servers, network · wiki team: company "
+        "servers, VPN"]
+    enrich = form(english_page(client.get(f"{BASE}/settings/verarbeitung")), "/settings/enrich")
+    assert enrich.one("input[name=own_areas]").closest("label").text == "Use areas from areas.txt"
+    # The home wiki's list invalid, then the own one. (The core's message on it is still
+    # German: verarbeitung.area_message.)
+    (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
+                                                                     encoding="utf-8")
+    _edit(inst, 'areas = "mine.txt"', 'areas = "areas.txt"')
+    page = parse(client.get(f"{BASE}/settings/verarbeitung").get_data(as_text=True))
+    assert _states(page)["areas"] == "a wiki's list is invalid"
+    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
+    page = parse(client.get(f"{BASE}/settings/verarbeitung").get_data(as_text=True))
+    assert _states(page)["areas"] == "list invalid"
+
+
+def test_ziele_renders_in_english(client, complete):
+    # Every card of the Sinks page set up: the help, the rows, the forms and their help.
+    inst = complete
+    team = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "gitlab"\n'
+            'web_url = "https://gitlab.com/g/team"\nmode = "pr_only"\nlanguage = "English"\n'
+            'tags = ["ai", "old"]\n')
+    local = '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n'
+    _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(team + local)
+    (inst.secrets_dir / f"wiki-{HOME}-token").unlink()
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    help_ = page.one("[data-part=ziele] > [data-help]")
+    assert help_.all("p")[0].text == (
+        "Where your chats go: into wikis (your own and others, such as a team wiki) and into "
+        "Hindsight banks. Each sink decides which chats it gets; the author applies to all of "
+        "them.")
+    shared = help_.one("summary", text="What both forms share").closest("details").text
+    for text in ('Approval: by me (approval = "manual"): only chats you approve under '
+                 "“Approvals” go in;",
+                 "Areas (tags): only chats the language model assigns to a ticked area go in",
+                 "With author (with_author) adds the name from Author to every chat",
+                 "Tokens and keys are kept in the instance's secrets/ (a wiki's token in "
+                 "secrets/wiki-<name>-token"):
+        assert text in shared, text
+    # The author.
+    card = _card(page, "author")
+    assert card.one("h3").text == "Author" and card.one("[data-state]").text == "no author"
+    author = form(card, "/settings/author")
+    assert author.one("label").text == "Name" and author.one("input")["placeholder"] == "Jane Doe"
+    assert _help(card).text.startswith("The name every sink with “with author” adds, wiki or "
+                                       "bank (author at the top of spine.toml)")
+    # The wikis: the state line, the rows with their badges, buttons and notes.
+    card = _card(page, "wiki")
+    assert card.one("[data-state]").text == (
+        f"{HOME} (working copy) · directly to main · 2 more · token not set: {HOME}, team")
+    home = card.one(f"#sink-{HOME}")
+    assert home.one("[data-sink]").all("[data-chip]")[0].text == "your own wiki"
+    assert "Token not set" in [chip.text for chip in home.all("[data-chip]")]
+    assert home.first('button[title^="Removes"]') is None       # it stays with [enrich]
+    row = card.one("#sink-team")
+    assert row.one('button[title^="Removes"]')["title"] == (
+        "Removes the entry from spine.toml; the token file and the working copy stay")
+    assert "no working copy" in [chip.text for chip in row.all("[data-chip]")]
+    init = form(row, "/settings/wiki/team/init").one("button")
+    assert init.text == "Create working copy"
+    assert init["title"] == (
+        "Clones the repository from GitLab into the working copy (spine wiki init)")
+    assert _infos(row)[0] == (
+        "Next: “Create working copy” clones the repository; only then does “Update now” write "
+        "to this wiki. Until then, the areas it brings are missing too.")
+    assert ("This wiki's pages are not in German (English), but the bundled page template has "
+            "German headings:" in row.text)
+    assert "No longer in the list: old" in row.text
+    local = card.one("#sink-local")
+    assert [chip.text for chip in local.all("[data-chip]")][:2] == ["local", "no working copy"]
+    assert local.one('button[title^="Creates"]')["title"] == (
+        "Creates the working copy as a git repository (spine wiki init)")
+    assert local.one('button[title^="Removes"]')["title"] == (
+        "Removes the entry from spine.toml; the working copy stays")
+    assert _infos(local)[0].startswith("Next: “Create working copy” sets it up as a git "
+                                       "repository;")
+    # The team wiki's form under "Edit", and the one that adds a wiki.
+    edit = row.one("summary", text="Edit").closest("details")
+    wiki_form = form(edit, "/settings/wiki")
+    labels = [label.text for label in wiki_form.all("label")]
+    for label in ("Name", "Forge", "Repository address (web_url)", "Branch", "Page language",
+                  "Token", "Publish", "Maintain pages", "Approval", "with author"):
+        assert any(text.startswith(label) for text in labels), label
+    assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
+        "directly to the branch", "as a merge request"]
+    assert wiki_form.one("input[name=language]")["placeholder"] == "same as the language model"
+    assert wiki_form.one("button[type=submit]").text == "Save"
+    adds = card.one("#wiki-new")
+    assert adds.one("summary").text == "Add wiki"
+    assert form(adds, "/settings/wiki").one("button[type=submit]").text == "Add wiki"
+    assert form(adds, "/settings/wiki").one("input[name=web_url]")["placeholder"] == (
+        "https://gitlab.com/group/project")
+    help_ = _help(card)
+    assert help_.text.startswith("The app creates your own wiki once the language model is set "
+                                 "up: the instance's wikis/home")
+    assert help_.one("#wiki-name-help").text.startswith("Name: the sink's name in Spine")
+    more = help_.one("summary", text="More").closest("details").text
+    for text in ("Setup: a further wiki lives on a forge, Forgejo or GitLab",
+                 "Token: on Forgejo, an access token with write access",
+                 "GitLab: the first push to an empty project needs a Maintainer",
+                 "Publish: “directly to the branch” writes every change straight into it;",
+                 "Maintain pages (maintain_pages): the wiki uses the language model",
+                 "Page language: empty means the same as the language model;",
+                 "Several wikis: every further wiki copies its chat files from your own",
+                 "Remove only takes the entry out of spine.toml;",
+                 "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "
+                 "page_template); the form leaves them as they are.",
+                 "Local: a wiki without a forge stays on this computer"):
+        assert text in more, text
+    # The banks.
+    card = _card(page, "hindsight")
+    assert card.one("[data-state]").text == "1 bank"
+    own = card.one("#sink-own")
+    assert "Key set" in [chip.text for chip in own.all("[data-chip]")]
+    assert own.one('button[title^="Removes"]')["title"] == (
+        "Removes the entry from spine.toml; the key file stays")
+    bank_form = form(card.one("#hindsight-new"), "/settings/hindsight")
+    assert card.one("#hindsight-new summary").text == "Add bank"
+    assert bank_form.one("input[name=name]")["placeholder"] == "personal"
+    labels = [label.text for label in bank_form.all("label")]
+    for label in ("Name", "Address (base_url)", "Bank", "Content", "Key"):
+        assert any(text.startswith(label) for text in labels), label
+    assert [option.text for option in bank_form.one("select[name=content]").all("option")] == [
+        "whole chats", "summaries"]
+    help_ = _help(card)
+    assert help_.text.startswith("Content: your own bank is best given whole chats")
+    assert help_.one("#bank-name-help").text.startswith("Name: the sink's name in Spine")
+    more = help_.one("summary", text="More").closest("details").text
+    for text in ('Whole chats (content = "chat"): Hindsight recommends keeping the richest form.',
+                 "A sink with summaries or with “Approval: by me” needs a bank of its own.",
+                 "Key: the API key of the Hindsight instance, if it requires one;",
+                 "(such as timeout or async_sources)"):
+        assert text in more, text
+    # No bank, two banks with a key unset, no wiki.
+    _edit(inst, 'api_key_file = "secrets/hindsight-own-key"\n',
+          'api_key_file = "secrets/hindsight-own-key"\n[[sink]]\nname = "two"\n'
+          'provider = "hindsight"\nbase_url = "http://h:1"\nbank = "two"\n')
+    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    assert _states(page)["hindsight"] == "2 banks · key not set: two"
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    assert _states(page)["wiki"] == "none" and _states(page)["hindsight"] == "none"
+    assert ("No wiki of your own yet. The app creates it once the language model is set up."
+            in _card(page, "wiki").text)
+    assert "No banks." in _card(page, "hindsight").text
+
+
+def test_the_areas_of_a_sink_render_in_english(client, inst):
+    # The areas at a sink's row (settings.area_notes) and what their buttons say.
+    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\ntags = ["ai", "alt"]\n'
+    bank = ('[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+            'bank = "b"\ntags = ["alt"]\n')
+    inst.config_path.write_text(SOURCE + HOME_WIKI + team + bank, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "wikis" / "home").mkdir(parents=True)
+    (inst.home / "wikis" / "team" / "_meta").mkdir(parents=True)
+    (inst.home / "wikis" / "team" / "_meta" / "areas.txt").write_text("ai\nkunden\n",
+                                                                      encoding="utf-8")
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    row = page.one("#sink-team")
+    assert "The wiki has areas that your filter leaves out: kunden" in row.text
+    take_in = form(row, "/settings/sinks/team/areas/take-in").one("button")
+    assert take_in.text == "Add"
+    assert take_in["title"] == "Adds these areas to this sink's filter"
+    assert "No longer in the list: alt" in row.text
+    remove = form(row, "/settings/sinks/team/areas/remove").one("button")
+    assert remove.text == "Remove"
+    assert remove["title"] == "Takes these areas out of this sink's filter"
+    row = page.one("#sink-bank")
+    assert "The sink then takes all areas." in row.text
+    assert form(row, "/settings/sinks/bank/areas/remove").one("button").text == (
+        "Remove (drops the filter)")
+    response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
+                           headers=OWN)
+    assert response.headers["Location"] == "/settings/ziele?areas_removed=hindsight#hindsight"
+    page = english_page(client.get(f"{BASE}/settings/ziele?areas_removed=hindsight"))
+    assert _ok(_card(page, "hindsight")) == ["Areas removed."]
+    # A page shown before the change: its areas are stale.
+    response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
+                           headers=OWN)
+    assert _warns(_card(english_page(response, 422), "hindsight")) == [
+        "The wikis and banks in spine.toml have changed in the meantime. Please reload the page "
+        "and try again."]
+
+
+def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
+    from spine_app.web import settings
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    client = in_english(client)
+
+    def refused(response, card: str) -> list[str]:
+        return _warns(_card(english_page(response, 422), card))
+
+    assert refused(client.post(f"{BASE}/settings/author", data={"author": " "}, headers=OWN),
+                   "author") == [
+        "Please enter a name. For no author, use “Remove” (possible as long as no sink has "
+        "“with author”)."]
+    rule = ("The name may only contain lowercase letters, digits and hyphens, must not start "
+            "with a hyphen, and can be at most 40 characters long.")
+    not_kept = ("The token you entered has not been saved; enter it again the next time you "
+                "save.")
+    assert refused(_wiki(client, name="My Wiki", token=TOKEN), "wiki") == [
+        f"{rule} For example: “my-wiki”. {not_kept}"]
+    assert refused(_bank(client, name="___"), "hindsight") == [rule]
+    assert refused(_wiki(client, forge="gitea"), "wiki") == [
+        "Unknown forge: the app sets up wikis with Forgejo or GitLab."]
+    assert refused(_wiki(client, tags="ai"), "wiki") == [
+        "An area filter needs a valid area list: save the areas first (in the Areas section)."]
+    assert _areas(client, AREAS).status_code == 303
+    assert refused(_bank(client, tags="nope"), "hindsight") == [
+        "These areas are not in the area list: nope. Add them in the Areas section first."]
+    assert _bank(client, approval="manual").status_code == 303
+    assert refused(_bank(client, original_name="own", name="renamed"), "hindsight") == [
+        "Approvals are tied to the name: a sink with “Approval: by me” cannot be renamed, since "
+        "under a new name all its chats would be open again. For a new name, add a new sink and "
+        "approve its chats again."]
+    assert _wiki(client, name="team").status_code == 303
+    assert refused(_bank(client, name="team"), "hindsight") == [
+        "The name “team” is already taken: every [[sink]] entry needs a name of its own."]
+    # The home wiki stays while there is a language model; a wiki without a forge has no form.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(HOME_WIKI + LLM)
+    assert refused(client.post(f"{BASE}/settings/wiki/home/remove", headers=OWN), "wiki") == [
+        "Your own wiki stays: it is the home of your summaries, and the further wikis and the "
+        "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
+        "at the next start."]
+    assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [
+        "This wiki has no forge: the form sets up wikis with a forge (Forgejo or GitLab); a wiki "
+        "without a forge is changed by hand in spine.toml."]
+    # spine.toml that cannot be written, with a key typed in.
+    def broken(path, change):
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(settings, "edit_config", broken)
+    assert refused(_bank(client, name="new", api_key=HKEY), "hindsight") == [
+        "spine.toml cannot be saved: Permission denied. The key you entered has not been saved; "
+        "enter it again the next time you save."]
+    monkeypatch.undo()
+    # A secret that cannot be written, after spine.toml took the change.
+    from spine_app.web.settings import ziele
+
+    def no_secret(instance, name, value):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(ziele, "write_secret", no_secret)
+    assert refused(_wiki(client, name="team", original_name="team", token=TOKEN), "wiki") == [
+        f"The token cannot be saved: No space left on device. {not_kept}"]
+    assert refused(_bank(client, name="own", original_name="own", api_key=HKEY,
+                         approval="manual"), "hindsight") == [
+        "The key cannot be saved: No space left on device. The key you entered has not been "
+        "saved; enter it again the next time you save."]
+    # "Create working copy" starts its job titled in the language of the request.
+    (inst.home / "wikis").mkdir(exist_ok=True)
+    assert client.post(f"{BASE}/settings/wiki/team/init", headers=OWN).status_code == 303
+    job = runner.current()
+    assert job.title == "Create working copy" and job.wait(TIMEOUT)

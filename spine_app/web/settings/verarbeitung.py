@@ -1,14 +1,14 @@
-"""The settings' page "Verarbeitung": the area list (AREAS_FILE, the card "Bereiche"), and the
-language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
+"""The settings' page Processing ("verarbeitung"): the area list (AREAS_FILE, the card Areas), and
+the language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
 
 The form writes both in one change of spine.toml; the batch size only where it differs from what
 the file says (so a first save adds no [app] for the default, and a broken enrich_batch is
 repaired). A form whose address, model and language are as the page showed them, without a key
 typed in, leaves [enrich] as written: it writes the batch size and, with an [enrich], takes a key
 file placed by hand. An area file written by hand into [enrich] stays until the form's box
-"Bereiche aus areas.txt nehmen" is ticked. Saving a new language model (a new [enrich], another
+"Use areas from areas.txt" is ticked. Saving a new language model (a new [enrich], another
 base_url or model) takes the old model's ways to turn thinking off out of extra_body and starts
-its "Prüfen" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs or a short
+its "Check" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs or a short
 action holds the runner, Runner.hold). Every save of the language model sets up the home wiki as
 well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
 goes into the log, the card says so (`&error=home`). Its set-up holds the runner too: while a
@@ -31,6 +31,7 @@ from spine_app.actions import Busy
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
+from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, named_file_is_set,
                                         non_empty_file, read_settings, thinking_ways)
@@ -50,8 +51,8 @@ def page():
 
 log = logging.getLogger(__name__)
 
-NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
-            f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
+# The key of why the language model cannot be saved yet (its text names AREAS_FILE: _areas_missing).
+NO_AREAS = text_key("settings.verarbeitung.errors.no_areas")
 _DIGITS = re.compile(r"[0-9]+")
 
 
@@ -125,10 +126,10 @@ def save_areas():
         if problem is None:
             write_text_file(folder / AREAS_FILE, text)
     except OSError as exc:
-        return render(422, "areas", f"Die Bereiche lassen sich nicht speichern: "
-                                    f"{os_reason(exc)}", areas=given)
+        return render(422, "areas", t("settings.verarbeitung.errors.not_written",
+                                      reason=os_reason(exc)), areas=given)
     if problem is not None:
-        return render(422, "areas", f"Die Bereiche lassen sich so nicht speichern: {problem}",
+        return render(422, "areas", t("settings.verarbeitung.errors.invalid", problem=problem),
                       field="areas", areas=given)
     return saved("areas")
 
@@ -151,8 +152,8 @@ def save_enrich():
 
     batch = _batch(given_batch)
     if batch is None:
-        return refused(f"Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis "
-                       f"{MAX_ENRICH_BATCH} angeben.", "enrich_batch")
+        return refused(t("settings.verarbeitung.errors.batch", max=MAX_ENRICH_BATCH),
+                       "enrich_batch")
     instance = app_state().instance
     language = form.get("language", "").strip() or GERMAN
     view = read_settings(instance)          # what the page showed of [enrich]
@@ -174,11 +175,11 @@ def save_enrich():
         try:
             write_secret(instance, ENRICH_KEY_NAME, api_key)
         except OSError as exc:
-            return refused(f"Der Schlüssel lässt sich nicht speichern: {os_reason(exc)}")
+            return refused(t("settings.secret.key_not_saved", reason=os_reason(exc)))
     home_error = _set_up_home_wiki(instance.config_path)
     if not change.new_model:
         return saved("enrich", error=home_error)
-    # "Prüfen" by itself, once spine.toml and the key are written: it finds what turns the new
+    # "Check" by itself, once spine.toml and the key are written: it finds what turns the new
     # model's thinking off and writes it.
     code = start_job(t(ENRICH_CHECK_TITLE), check_enrich_plan(instance.config_path))
     if code in ("busy", "held"):
@@ -275,9 +276,9 @@ def _areas_missing(config_dir: Path) -> str | None:
     try:
         load_areas(config_dir / AREAS_FILE)
     except FileNotFoundError:
-        return NO_AREAS
+        return t(NO_AREAS, file=AREAS_FILE)
     except (OSError, UnicodeDecodeError, AreaListError) as exc:
-        return f"{NO_AREAS} ({exc})"
+        return f"{t(NO_AREAS, file=AREAS_FILE)} ({exc})"
     return None
 
 
@@ -335,7 +336,8 @@ def _area_problem(folder: Path, text: str) -> str | None:
         load_areas(name)
     except AreaListError as exc:
         detail = str(exc).removeprefix(f"{name}:")
-        return f"Zeile {detail}" if detail[:1].isdigit() else detail.strip()
+        return (t("settings.verarbeitung.errors.line", detail=detail) if detail[:1].isdigit()
+                else detail.strip())
     finally:
         Path(name).unlink(missing_ok=True)
     return None

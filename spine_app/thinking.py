@@ -1,4 +1,4 @@
-"""After "Prüfen" of the language model: `spine check --enrich` asks the model a test question and
+"""After "Check" of the language model: `spine check --enrich` asks the model a test question and
 prints the setting that keeps it from thinking first as a line of its own (THINKING_LINE and
 JSON: the model checked with the way's piece of extra_body, or the max_output_tokens to set). The
 core never writes spine.toml. The check's job (check_enrich_plan) does, once the check's step
@@ -41,12 +41,12 @@ class _Unwritten(Exception):
 
 
 def check_enrich_plan(config_path: Path) -> Plan:
-    """The plan of "Prüfen" of the language model for the spine.toml at `config_path`: one step,
+    """The plan of "Check" of the language model for the spine.toml at `config_path`: one step,
     `spine check --enrich`, handed out with [enrich] base_url and model as spine.toml names them
     then (_endpoint); once it ended, the setting it found goes into spine.toml (apply_thinking,
     while they are still those) and the note of what was done into the job's output (Job.note).
     A step that was cancelled or did not start ends the job before that: the runner asks the
-    plan no more. (The run panel offers no "Anhalten" for it, which would end it so too.)"""
+    plan no more. (The run panel offers no "Stop" for it, which would end it so too.)"""
     config_path = Path(config_path).resolve()
     checked = None                  # [enrich] base_url and model as the step was handed out
 
