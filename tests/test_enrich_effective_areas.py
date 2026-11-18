@@ -1,5 +1,4 @@
-from spine.enrich.areas import AreaList, AreaSource, EffectiveAreas
-from spine.wiring import read_effective_areas
+from spine.enrich.areas import AreaList, AreaSource, EffectiveAreas, read_effective_areas
 
 
 def _own(tmp_path, text="homelab: servers\nai\n"):
@@ -105,10 +104,10 @@ def test_own_list_error_is_the_error(tmp_path):
 
 
 def test_area_list_of_a_config(tmp_path):
-    """wiring.area_list reads [enrich] areas and every wiki [[sink]] in the order of spine.toml,
+    """area_list reads [enrich] areas and every wiki [[sink]] in the order of spine.toml,
     the home wiki's file as a must; nothing without a config or without [enrich]."""
     from spine.config import Config, EnrichConfig, SinkConfig
-    from spine.wiring import area_list
+    from spine.enrich.areas import area_list
     empty = EffectiveAreas(None, None, (), ())
     assert area_list(None) == empty
     assert area_list(Config()) == empty
@@ -140,7 +139,7 @@ def test_area_list_takes_a_single_wiki_as_the_home(tmp_path):
     """A single wiki [[sink]] without `home = true` is the home wiki: its invalid file is the
     error, not a warning."""
     from spine.config import Config, EnrichConfig, SinkConfig
-    from spine.wiring import area_list
+    from spine.enrich.areas import area_list
     wiki = _wiki(tmp_path, "wiki", "Ai\n")
     cfg = Config(sinks={"wiki": SinkConfig(name="wiki", provider="wiki", repo=str(wiki))},
                  enrich=EnrichConfig(base_url="http://x", model="m", areas=str(_own(tmp_path))))
@@ -152,7 +151,7 @@ def test_area_list_takes_a_single_wiki_as_the_home(tmp_path):
 def test_stale_tags_names_the_filter_areas_in_no_list():
     """stale_tags: the areas of a tags filter the effective list does not have, in the order of
     the filter; none without a list. stale_tags_warning names the sink and them."""
-    from spine.wiring import stale_tags, stale_tags_warning
+    from spine.enrich.areas import stale_tags, stale_tags_warning
     areas = AreaList(("homelab", "ai", "kunden"), "", ((), (), ()))
     assert stale_tags(("medical", "ai", "Kunden"), areas) == ("medical", "Kunden")
     assert stale_tags(("ai", "kunden"), areas) == ()

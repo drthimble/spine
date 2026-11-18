@@ -774,10 +774,11 @@ def _pre(log, store, sink, tags=(), cfg=None):
     """wiring.preconditions_for for `sink` (named 's') as `sync` calls it."""
     from spine import wiring
     from spine.config import SinkConfig
+    from spine.enrich.areas import area_list
     from spine.sink import ResolvedSink
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
     return wiring.preconditions_for(resolved, sink, log, store, cfg.enrich if cfg else None,
-                                    area_error=wiring.area_list(cfg).error)
+                                    area_error=area_list(cfg).error)
 
 
 def _enrich_cfg(areas):

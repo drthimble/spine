@@ -26,7 +26,7 @@ from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki,
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
                           refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
-from spine.enrich.areas import EffectiveAreas
+from spine.enrich.areas import EffectiveAreas, area_list, stale_tags, stale_tags_warning
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
@@ -498,7 +498,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
                   stack.enter_context(closing(ApprovalStore(db))))
         # Read once for every sink. A wiki whose areas are left out (the home wiki without its
         # working copy too) warns once, before the first sink, when a sink here has a filter.
-        areas = wiring.area_list(cfg)
+        areas = area_list(cfg)
         multi = len(sinks) > 1
 
         def _progress(i, n, document_id, items):
@@ -535,9 +535,9 @@ def _sync_one(args, cfg: Config | None, sink_cfg: SinkConfig, flags, stores: tup
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
         return 2                         # report + keep going so one bad sink can't block others
     rc = 0
-    stale = wiring.stale_tags(resolved.config.tags, areas.areas)
+    stale = stale_tags(resolved.config.tags, areas.areas)
     if stale:                            # it runs: the filter works as written
-        warning = wiring.stale_tags_warning(sink_cfg.name, stale)
+        warning = stale_tags_warning(sink_cfg.name, stale)
         print(f"  WARNING: {warning}")   # under the sink's header, so not via _warn
         args._run_details.setdefault("warnings", []).append(warning)
         rc = 2
@@ -917,7 +917,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         cursor = stack.enter_context(closing(CursorStore(db)))
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        areas = wiring.area_list(cfg)
+        areas = area_list(cfg)
         warned = _warn(args, _area_warnings(sink_cfg, areas))
         _, runner, error = wiring.runner_for(cfg, sink_cfg, None, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
@@ -930,15 +930,15 @@ def _with_manual_sink(args, cmd: str, action) -> int:
 
 def _area_warnings(sink_cfg: SinkConfig, areas: EffectiveAreas) -> list[str]:
     """What an approval command warns about the effective area list (`areas`,
-    wiring.area_list) for the sink `sink_cfg`, as a list for _warn: the wikis left out of the
-    list, then the areas of its tags filter that stand in no list (wiring.stale_tags_warning).
+    area_list) for the sink `sink_cfg`, as a list for _warn: the wikis left out of the
+    list, then the areas of its tags filter that stand in no list (stale_tags_warning).
     The list matters to a sink only through its tags filter, as in sync: none without one."""
     if not sink_cfg.tags:
         return []
     warnings = list(areas.warnings)
-    stale = wiring.stale_tags(sink_cfg.tags, areas.areas)
+    stale = stale_tags(sink_cfg.tags, areas.areas)
     if stale:
-        warnings.append(wiring.stale_tags_warning(sink_cfg.name, stale))
+        warnings.append(stale_tags_warning(sink_cfg.name, stale))
     return warnings
 
 
@@ -970,7 +970,7 @@ def _cmd_approvals(args) -> int:
     if error is not None:
         return _error(args, error)
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
-    warned = _warn(args, _area_warnings(sink_cfg, wiring.area_list(cfg)))
+    warned = _warn(args, _area_warnings(sink_cfg, area_list(cfg)))
     try:
         if args.show is not None:
             print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
@@ -1136,7 +1136,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own area
     list or a prompt file (configured or shipped) that cannot be read or is invalid, or a home
     wiki whose area list or vocabulary cannot be read. The areas are the effective list
-    (wiring.area_list); the vocabulary comes from the working copy of every wiki [[sink]] (in the
+    (area_list); the vocabulary comes from the working copy of every wiki [[sink]] (in the
     order of spine.toml), each as its last run left it, merged; without a wiki there is none. A
     side wiki whose area list or vocabulary cannot be read is left out of it with a warning
     naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
@@ -1149,7 +1149,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     client, error = wiring.llm_client(enrich)
     if error is not None:
         return None, f"{cmd}: {error}", []
-    areas = wiring.area_list(cfg)
+    areas = area_list(cfg)
     if areas.error is not None:
         return None, f"{cmd}: {areas.error}", []
     prompts, prompt_error = wiring.enrich_prompts(enrich)

@@ -21,6 +21,7 @@ from spine import wiring
 from spine.approvals import ApprovalStore
 from spine.config import Config, SinkConfig, home_wiki, is_summary_sink
 from spine.enrich import EnrichStore
+from spine.enrich.areas import area_list
 from spine.log import DocumentInfo, EventLog
 from spine.sink import Gate, SinkDocument
 from spine.sink.runner import render_items
@@ -214,7 +215,7 @@ def _built(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichSto
     message."""
     _, built, gate, error = wiring.gate_for(cfg, sink, None, log=log, enrich_store=enrich_store,
                                             approval_store=approval_store,
-                                            area_error=wiring.area_list(cfg).error)
+                                            area_error=area_list(cfg).error)
     if error is not None:
         raise SinkError(error)
     return built, gate

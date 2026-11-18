@@ -4,7 +4,7 @@ targets (select_sinks, wiki_sink, page_wiki), resolve one with the override flag
 (ResolvedSink), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
 (prepared_sink_for to deliver; sink_for with only the repo and forge, to delete or check) and
 gate it (gate_for: the preconditions and the Gate; runner_for adds the SinkRunner); pull before
-writing, the area list, the LLM client of [enrich] (llm_client, for _prepare_wiki and
+writing, the LLM client of [enrich] (llm_client, for _prepare_wiki and
 spine.cli), and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and
 build_llm_client are the test seams: tests patch them on this module, so they are called by
 their global name here, and spine.cli (which this module never imports) reaches
@@ -15,15 +15,13 @@ import argparse
 from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
 from functools import partial
-from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError,
                           EnrichConfig, SinkConfig, home_wiki, is_summary_sink, resolve_routing)
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
-                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, WIKI_AREAS_FILE, AreaList,
-                          AreaListError, AreaSource, ChatClient, EffectiveAreas, EnrichStore,
-                          load_areas, load_prompt, merge_area_lists)
+                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
+                          load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
 from spine.probe import url_problem
@@ -39,7 +37,7 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
-from spine.wiki.repo import check_repo, refuse_linked
+from spine.wiki.repo import check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
@@ -498,63 +496,6 @@ def pull(name: str, sink) -> str | None:
     return None
 
 
-def area_list(cfg: Config | None) -> EffectiveAreas:
-    """The effective area list of `cfg` (read_effective_areas): its [enrich] area list merged
-    with the _meta/areas.txt of every wiki [[sink]] in the order of spine.toml, the home wiki's
-    (home_wiki) a must; EffectiveAreas(None, None, (), ()) without a config or without [enrich].
-    Its error is not yet printed: every sink with a tags filter reports it as its own error, the
-    others still run."""
-    if cfg is None or cfg.enrich is None:
-        return EffectiveAreas(None, None, (), ())
-    home = home_wiki(cfg)
-    return read_effective_areas(Path(cfg.enrich.areas),
-                                [(sink.name, Path(sink.repo), sink is home)
-                                 for sink in cfg.sinks.values() if sink.provider == "wiki"])
-
-
-def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> EffectiveAreas:
-    """The effective area list: the own list (`own`, required) merged with the _meta/areas.txt
-    of every wiki in `wikis` ((sink name, working copy, is the home wiki), in spine.toml order),
-    each as its last run left it. Takes paths, not a Config, so the app can call it on a
-    spine.toml that load_config rejects. A working copy without the file contributes nothing; a
-    missing working copy is a warning (home wiki too). An own list, or a home wiki's file, that
-    cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
-    out (v2-wiki-team-app-design §5.5.5: a colleague's typo must not stop every instance). A wiki's
-    file that is a symbolic link (or sits in one) or lies outside its working copy counts as
-    unreadable and is never opened (refuse_linked). No message is printed yet."""
-    try:
-        own_areas = load_areas(own)
-    except (OSError, UnicodeDecodeError) as exc:
-        return EffectiveAreas(None, f"the [enrich] area list {str(own)!r} cannot be read "
-                                    f"({os_reason(exc)})", (), ())
-    except AreaListError as exc:
-        return EffectiveAreas(None, f"the [enrich] area list is invalid: {exc}", (), ())
-    sources, warnings = [AreaSource("own", own_areas)], []
-    for name, repo, is_home in wikis:
-        if not Path(repo).is_dir():
-            warnings.append(f"sink {name!r}: no working copy (run spine wiki init); its areas "
-                            "are left out")
-            continue
-        path = Path(repo) / WIKI_AREAS_FILE
-        try:
-            refuse_linked(Path(repo), path)      # unread: no content in any message
-            areas = load_areas(path, allow_empty=True)
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeDecodeError) as exc:
-            problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
-                       f"({os_reason(exc)})")
-        except AreaListError as exc:
-            problem = f"sink {name!r}: its area list {WIKI_AREAS_FILE} is invalid: {exc}"
-        else:
-            if areas.names:
-                sources.append(AreaSource(name, areas))
-            continue
-        if is_home:
-            return EffectiveAreas(None, problem, tuple(warnings), ())
-        warnings.append(f"{problem}; its areas are left out")
-    return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
-                          tuple(sources))
 
 
 def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:
@@ -574,21 +515,6 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
     return (prompts[0], prompts[1]), None
 
 
-def stale_tags(tags: Sequence[str], areas: AreaList | None) -> tuple[str, ...]:
-    """The areas of a tags filter (`tags`) that stand in no area list (`areas`, the effective
-    list), in the order of `tags`; () without a list. Such a filter is a warning, not an error:
-    the sink filters as written (the old area still takes the chats whose enrichment carries
-    it), so a team that removes an area from its list stops no member's sink."""
-    if areas is None:
-        return ()
-    return tuple(tag for tag in tags if tag not in areas.names)
-
-
-def stale_tags_warning(name: str, stale: Sequence[str]) -> str:
-    """The warning (not yet printed) for the sink `name` whose tags filter names the areas
-    `stale` (stale_tags)."""
-    return f"sink {name!r}: tags filter names area(s) in no area list: {', '.join(stale)}"
-
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
@@ -598,10 +524,10 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
     nothing. A needed part that is not available is a config error (without [enrich]: the
     non-LLM mode). A tags filter needs the effective area list readable and valid; that it
-    names areas in no list is only a warning (stale_tags), the caller's to print. A needed or
+    names areas in no list is only a warning (spine.enrich.areas.stale_tags), the caller's to print. A needed or
     used, available part makes the sink wait for a current enrichment (a sink that only uses it
     waits too, so a chat is not sent without and right after with it). Without [enrich], a sink
-    that only uses areas pushes at once. `area_error` comes from the function area_list."""
+    that only uses areas pushes at once. `area_error` comes from spine.enrich.areas.area_list."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
@@ -631,7 +557,7 @@ def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     recorded; the caller does that. The gate's values come from resolved.config: its approvals
     by the [[sink]] name, and only a sink with approval = "manual" gets an ApprovalGate. With
     [enrich], a delivery carries the chat's areas as its tags; without it (the non-LLM mode)
-    none, even where an enrichment is stored. `area_error` comes from the function area_list,
+    none, even where an enrichment is stored. `area_error` comes from spine.enrich.areas.area_list,
     read once per command. A sink that takes the home wiki's chat files (a built sink with a
     `home`: another wiki than the home wiki, a summary sink) delivers a chat only once the home
     wiki has its file for the chat as it is now: its gate gets HomeWikiCurrent as a delivery

@@ -57,7 +57,7 @@ One line per module; the sections below say how they work together.
   `EnrichConfig`, `ArchiveConfig`), every relative path below the config's folder.
 - `wiring.py` — from config and flags to sinks: `select_sinks`, `sink_for` (a wiki's repo and
   forge checked) and `prepared_sink_for` (also its templates, prompts and LLM client),
-  `gate_for` (the preconditions and the `Gate`), `runner_for`; the LLM client and the area list.
+  `gate_for` (the preconditions and the `Gate`), `runner_for`; the LLM client.
 - `check.py` — `spine check`, read-only. `approval_view.py` — what `spine approvals` shows (CLI
   and app). `delete.py` — `spine delete`. `backup.py` — `spine backup` / `restore`. `export.py`
   — `spine export` / `import` (events and delete list only).
@@ -73,7 +73,8 @@ One line per module; the sections below say how they work together.
 
 **Enrichment** (`enrich/`, optional) — `runner.py` (`EnrichRunner`), `enricher.py` (one call per
 chat), `llm.py` (`ChatClient`, `LLM_PROVIDERS`, `ask_json`), `schema.py` (`ENRICH_VERSION`, the
-answer's check), `areas.py`, `vocabulary.py`, `thinking.py`, `prompts/`.
+answer's check), `areas.py` (the area lists and the effective one: `area_list`, `stale_tags`),
+`vocabulary.py`, `thinking.py`, `prompts/`.
 
 **Sinks** (`sink/`) — `runner.py` (`SinkRunner`, `Gate` → `Verdict`), `cursor.py`, `render.py`,
 `preconditions.py`, `base.py` (the `Sink` Protocol), `__init__.py` (`SINK_BUILDERS`,
@@ -188,8 +189,7 @@ mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, 
 (`wiring.llm_client`, against `LLM_PROVIDERS`), the area list and both prompt files
 (`load_prompt`), and for `spine enrich` also `--since`, `--limit` and every id; a problem is a
 message and rc 2, and no request is sent. The area list is the **effective** one
-(`wiring.area_list` → `read_effective_areas`, merged by `enrich/areas.py`
-`merge_area_lists`): `[enrich] areas` merged with the `_meta/areas.txt` of every wiki sink, in
+(`area_list` → `read_effective_areas` → `merge_area_lists`, all in `enrich/areas.py`): `[enrich] areas` merged with the `_meta/areas.txt` of every wiki sink, in
 the order of `spine.toml`, read anew each time and stored nowhere. A wiki whose working copy is
 missing, or another wiki whose file cannot be read or is invalid, is left out with a warning
 (rc 2); the own list or the home wiki's file failing is the error. A wiki's file that is (or
@@ -450,9 +450,9 @@ the runner checks per conversation:
   `[enrich]` it reads `sink '<name>': needs areas from the enrichment but no [enrich] is
   configured (non-LLM mode)`; with `[enrich]`, a part the enrichment does not have (a typo in
   `requires`) reads `sink '<name>': needs <parts>, which the enrichment does not provide`.
-- A `tags` filter needs the effective area list. `sync` reads it once (`wiring.area_list`); if
+- A `tags` filter needs the effective area list. `sync` reads it once (`enrich/areas.py` `area_list`); if
   it cannot be read or is invalid, every sink with a filter gets that as its error — printed,
-  recorded, skipped, rc 2. A filter naming an area in no list (`wiring.stale_tags`) is only a
+  recorded, skipped, rc 2. A filter naming an area in no list (`stale_tags`) is only a
   warning (`  WARNING: sink '<name>': tags filter names area(s) in no area list: …`, recorded in
   the run's `warnings` and as the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
   a filter: a sink that just uses areas runs without it, and the list's own warnings (a wiki

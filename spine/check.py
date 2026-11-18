@@ -20,6 +20,7 @@ from pathlib import Path
 
 from spine import wiring
 from spine.config import Config, KnowledgeEntry, SinkConfig
+from spine.enrich.areas import area_list, stale_tags, stale_tags_warning
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
@@ -146,12 +147,12 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
 
 
 def _check_areas(cfg: Config) -> CheckResult:
-    """The effective area list of `cfg` (wiring.area_list; [enrich] configured): `<n> areas
+    """The effective area list of `cfg` (area_list; [enrich] configured): `<n> areas
     (own <n>, wiki '<name>' <n>, …)`, the count of the effective list and of each list that
     contributes. A wiki left out of it and a tags filter naming areas in no list
-    (wiring.stale_tags; the sink still runs) follow as a warn, each after "; "; an own list (or
+    (stale_tags; the sink still runs) follow as a warn, each after "; "; an own list (or
     the home wiki's) that cannot be read or is invalid is a fail."""
-    effective = wiring.area_list(cfg)
+    effective = area_list(cfg)
     if effective.error is not None:
         return CheckResult("fail", "areas", effective.error)
     own, *wikis = effective.sources
@@ -159,16 +160,16 @@ def _check_areas(cfg: Config) -> CheckResult:
                         *(f"wiki {wiki.label!r} {len(wiki.areas.names)}" for wiki in wikis)])
     warnings = list(effective.warnings)
     for sink in cfg.sinks.values():
-        stale = wiring.stale_tags(sink.tags, effective.areas)
+        stale = stale_tags(sink.tags, effective.areas)
         if stale:
-            warnings.append(wiring.stale_tags_warning(sink.name, stale))
+            warnings.append(stale_tags_warning(sink.name, stale))
     detail = "; ".join([f"{_count(len(effective.areas.names), 'area')} ({counts})", *warnings])
     return CheckResult("warn" if warnings else "ok", "areas", detail)
 
 
 def _check_enrich(cfg: Config) -> CheckResult:
     """[enrich] of `cfg`, step by step, the first failure ending it: the area list (the
-    effective one, wiring.area_list), the prompts, the list of ways to turn thinking off, the
+    effective one, area_list), the prompts, the list of ways to turn thinking off, the
     LLM client (its provider and key source), then the client's probe and, after a finding that
     is no Notice, the test question (probe_thinking), whose finding follows the probe's on the
     line (_thinking_result)."""
@@ -176,7 +177,7 @@ def _check_enrich(cfg: Config) -> CheckResult:
     enrich = cfg.enrich
     if enrich is None:
         return CheckResult("skip", subject, "no [enrich] (non-LLM mode)")
-    error = wiring.area_list(cfg).error
+    error = area_list(cfg).error
     if error is None:
         _, error = wiring.enrich_prompts(enrich)
     if error is None:

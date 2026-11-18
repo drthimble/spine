@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from spine.config import Config, home_wiki
+from spine.errtext import os_reason
+from spine.wiki.repo import refuse_linked
 
 # An area name is structure, so it is an English lowercase slug (it also becomes a Hindsight tag
 # and the first segment of every topic path).
@@ -95,3 +99,78 @@ def _area_list(entries: list[tuple[str, tuple[str, ...]]]) -> AreaList:
                              for name, hints in entries)
     return AreaList(names=tuple(name for name, _ in entries), prompt_block=prompt_block,
                     hints=tuple(hints for _, hints in entries))
+
+
+def area_list(cfg: Config | None) -> EffectiveAreas:
+    """The effective area list of `cfg` (read_effective_areas): its [enrich] area list merged
+    with the _meta/areas.txt of every wiki [[sink]] in the order of spine.toml, the home wiki's
+    (home_wiki) a must; EffectiveAreas(None, None, (), ()) without a config or without [enrich].
+    Its error is not yet printed: every sink with a tags filter reports it as its own error, the
+    others still run."""
+    if cfg is None or cfg.enrich is None:
+        return EffectiveAreas(None, None, (), ())
+    home = home_wiki(cfg)
+    return read_effective_areas(Path(cfg.enrich.areas),
+                                [(sink.name, Path(sink.repo), sink is home)
+                                 for sink in cfg.sinks.values() if sink.provider == "wiki"])
+
+
+def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> EffectiveAreas:
+    """The effective area list: the own list (`own`, required) merged with the _meta/areas.txt
+    of every wiki in `wikis` ((sink name, working copy, is the home wiki), in spine.toml order),
+    each as its last run left it. Takes paths, not a Config, so the app can call it on a
+    spine.toml that load_config rejects. A working copy without the file contributes nothing; a
+    missing working copy is a warning (home wiki too). An own list, or a home wiki's file, that
+    cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
+    out (v2-wiki-team-app-design §5.5.5: a colleague's typo must not stop every instance). A wiki's
+    file that is a symbolic link (or sits in one) or lies outside its working copy counts as
+    unreadable and is never opened (refuse_linked). No message is printed yet."""
+    try:
+        own_areas = load_areas(own)
+    except (OSError, UnicodeDecodeError) as exc:
+        return EffectiveAreas(None, f"the [enrich] area list {str(own)!r} cannot be read "
+                                    f"({os_reason(exc)})", (), ())
+    except AreaListError as exc:
+        return EffectiveAreas(None, f"the [enrich] area list is invalid: {exc}", (), ())
+    sources, warnings = [AreaSource("own", own_areas)], []
+    for name, repo, is_home in wikis:
+        if not Path(repo).is_dir():
+            warnings.append(f"sink {name!r}: no working copy (run spine wiki init); its areas "
+                            "are left out")
+            continue
+        path = Path(repo) / WIKI_AREAS_FILE
+        try:
+            refuse_linked(Path(repo), path)      # unread: no content in any message
+            areas = load_areas(path, allow_empty=True)
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as exc:
+            problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
+                       f"({os_reason(exc)})")
+        except AreaListError as exc:
+            problem = f"sink {name!r}: its area list {WIKI_AREAS_FILE} is invalid: {exc}"
+        else:
+            if areas.names:
+                sources.append(AreaSource(name, areas))
+            continue
+        if is_home:
+            return EffectiveAreas(None, problem, tuple(warnings), ())
+        warnings.append(f"{problem}; its areas are left out")
+    return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
+                          tuple(sources))
+
+
+def stale_tags(tags: Sequence[str], areas: AreaList | None) -> tuple[str, ...]:
+    """The areas of a tags filter (`tags`) that stand in no area list (`areas`, the effective
+    list), in the order of `tags`; () without a list. Such a filter is a warning, not an error:
+    the sink filters as written (the old area still takes the chats whose enrichment carries
+    it), so a team that removes an area from its list stops no member's sink."""
+    if areas is None:
+        return ()
+    return tuple(tag for tag in tags if tag not in areas.names)
+
+
+def stale_tags_warning(name: str, stale: Sequence[str]) -> str:
+    """The warning (not yet printed) for the sink `name` whose tags filter names the areas
+    `stale` (stale_tags)."""
+    return f"sink {name!r}: tags filter names area(s) in no area list: {', '.join(stale)}"

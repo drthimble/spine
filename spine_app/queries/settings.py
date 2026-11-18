@@ -11,11 +11,10 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of, load_config
-from spine.enrich.areas import EffectiveAreas
+from spine.enrich.areas import EffectiveAreas, read_effective_areas, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
-from spine.wiring import read_effective_areas, stale_tags
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance

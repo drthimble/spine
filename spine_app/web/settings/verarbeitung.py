@@ -66,7 +66,7 @@ def page_context(view, refusal: Refusal | None) -> dict:
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 
 
-# The core's messages on the wikis' area lists (spine.wiring.read_effective_areas), in German for
+# The core's messages on the wikis' area lists (spine.enrich.areas.read_effective_areas), in German for
 # the card "Bereiche": a list that cannot be read or is invalid, with the core's reason as it is.
 # That a wiki has no working copy the wiki's own row says ("Als Nächstes: …"): no message here.
 _AREA_SINK = re.compile(r"sink '(?P<name>[^']*)': (?P<rest>.*)", re.S)
