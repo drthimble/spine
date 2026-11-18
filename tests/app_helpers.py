@@ -14,6 +14,7 @@ fixtures, so modules that test the app's parts without it import this module as 
 """
 from __future__ import annotations
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -63,6 +64,24 @@ def settings_page(client, query: str = "", parts=SETTINGS_PARTS):
     return first
 
 
+# The language switcher's field `next` in a page: the page's own address with its query, escaped.
+_RETURN_FIELD = re.compile(r'<input type="hidden" name="next" value="[^"]*">')
+
+
+def without_return_field(raw: str) -> str:
+    """A page as sent, without the switcher's `next`: it echoes the page's address (escaped) for
+    the switch to return to, so a test that a query value is reflected nowhere looks past it."""
+    return _RETURN_FIELD.sub("", raw)
+
+
+def strict(app):
+    """`app` with a missing text failing (language.STRICT): a page that renders a key without a
+    text answers 500 instead of falling back to the English text or the key."""
+    from spine_app.web.language import STRICT
+    app.config[STRICT] = True
+    return app
+
+
 def in_german(client):
     """`client` with the language cookie `de`: the app's tests from before its English check its
     German texts; a test of the English sets `en` itself."""
@@ -99,7 +118,8 @@ def runner(inst):
 @pytest.fixture
 def app(inst, secret, runner):
     from spine_app.web import create_app
-    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+    return strict(create_app(inst, secret=secret, port=PORT, shutdown=lambda: None,
+                             runner=runner))
 
 
 @pytest.fixture

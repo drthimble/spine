@@ -22,7 +22,7 @@ from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.settings.daten import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
-                               log_in, runner, secret, wait_until)
+                               log_in, runner, secret, strict, wait_until)
 from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -242,7 +242,8 @@ def core_runner(inst):
 
 @pytest.fixture
 def core_client(inst, secret, core_runner):
-    app = create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=core_runner)
+    app = strict(create_app(inst, secret=secret, port=PORT, shutdown=lambda: None,
+                            runner=core_runner))
     return log_in(app.test_client(), secret)
 
 

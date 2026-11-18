@@ -18,7 +18,7 @@ from spine_app.i18n import (DEFAULT_LANGUAGE, DYNAMIC_PREFIXES, LANGUAGE_NAMES, 
                             LANGUAGES, Catalog, MissingKey, catalog, pick_language)
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.web import language                              # noqa: E402
-from spine_app.web.language import language_cookie             # noqa: E402
+from spine_app.web.language import STRICT, language_cookie     # noqa: E402
 from spine_app.web.state import EXTENSION                       # noqa: E402
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
 from tests.app_html import parse                                # noqa: E402
@@ -60,6 +60,15 @@ def test_catalogs_have_the_same_keys():
     assert set(LANGUAGE_NAMES) == set(LANGUAGES)
     assert catalog("en").texts, "en.toml has no text"
     assert set(catalog("de").texts) == set(catalog("en").texts)
+
+
+def test_only_html_keys_carry_markup():
+    # A text is plain text: Jinja escapes it, so a "<" or "&" would show as such, or an entity
+    # written for it would show escaped. Only a key ending in _html may carry markup.
+    for lang in LANGUAGES:
+        for key, text in catalog(lang).texts.items():
+            if not _base_key(key).endswith("_html"):
+                assert "<" not in text and "&" not in text, (lang, key)
 
 
 def test_catalogs_have_the_same_placeholders():
@@ -170,7 +179,28 @@ def test_missing_key_raises_in_testing(app, test_catalogs):
             flask.render_template_string("{{ t('test.nothing') }}")
 
 
+def test_missing_key_raises_in_strict_mode(app, test_catalogs):
+    # The app tests' apps are strict (app_helpers.strict), without Flask's testing mode.
+    assert app.config[STRICT] and not app.testing and not app.debug
+    with _in_request(app, "de"):
+        with pytest.raises(MissingKey):
+            language.t("test.only_en")
+
+
+def test_a_page_with_a_missing_key_fails_in_strict_mode(client, monkeypatch, caplog):
+    empty = Catalog("en", {})
+    monkeypatch.setattr(language, "catalog", lambda lang: empty)
+    response = client.get(f"{BASE}/chats")
+    assert response.status_code == 500
+    assert any(isinstance(record.exc_info and record.exc_info[1], MissingKey)
+               for record in caplog.records)
+    client.application.config[STRICT] = False
+    page = parse(client.get(f"{BASE}/chats").get_data(as_text=True))
+    assert "base.nav.chats" in page.one("nav").text            # in use: the key, not a 500
+
+
 def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
+    app.config[STRICT] = False
     assert not app.testing and not app.debug
     with _in_request(app, "de"):
         assert language.t("test.only_en") == "English only"
@@ -260,3 +290,13 @@ def test_the_sidebar_offers_each_language_in_its_own_name(client, inst):
     assert "Settings" in nav.text and "Einstellungen" not in nav.text
     quit_form = page.one("form[action='/quit']")
     assert quit_form.pos < switch.pos                     # under "Quit"
+
+
+def test_the_switcher_returns_to_the_page_with_its_query(client, app):
+    for path in ("/chats", "/chats?q=a&r=%2F", "/chats?q=<b>x</b>\""):
+        raw = client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert parse(raw).one("form[action='/language'] input[name=next]")["value"] == path
+        assert "<b>x" not in raw and "x</b>" not in raw              # escaped, as any value
+    # A page that a POST showed returns to the start: a GET of its address would not find it.
+    with app.test_request_context(f"{BASE}/quit?a=1", method="POST"):
+        assert language.template_context()["here"] == "/"

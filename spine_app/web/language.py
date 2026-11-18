@@ -15,10 +15,14 @@ from markupsafe import Markup, escape
 
 from spine_app.i18n import DEFAULT_LANGUAGE, LANGUAGES, MissingKey, catalog, pick_language
 from spine_app.instance import Instance
-from spine_app.web.session import COOKIE_MAX_AGE
 from spine_app.web.state import app_state
 
 log = logging.getLogger(__name__)
+
+COOKIE_MAX_AGE = 31_536_000     # a year: the choice outlives restarts of the browser and the app
+# An app.config flag: a missing key fails, as in debug and testing. The app's tests set it, so a
+# page that renders a key without a text fails its test (a 500) instead of falling back.
+STRICT = "I18N_STRICT"
 
 bp = flask.Blueprint("language", __name__)
 
@@ -41,9 +45,9 @@ def t(key: str, /, count: int | None = None, **params) -> str:
     """The text of `key` in the request's language (Catalog.t). For a key ending in _html it is
     Markup, its parameters escaped first; any other text is plain text, which Jinja escapes.
 
-    A key without a text fails (MissingKey) in debug and testing, where the catalog test is the
-    loud place; in use the page shows the English text, else the key, and logs a warning: the
-    app must not fail over a text."""
+    A key without a text fails (MissingKey) in debug, testing and with app.config[STRICT], where
+    the tests are the loud place; in use the page shows the English text, else the key, and logs
+    a warning: the app must not fail over a text."""
     if key.endswith("_html"):
         params = {name: escape(value) for name, value in params.items()}
     lang = current_language()
@@ -51,7 +55,7 @@ def t(key: str, /, count: int | None = None, **params) -> str:
         text = catalog(lang).t(key, count, **params)
     except MissingKey:
         app = flask.current_app
-        if app.debug or app.testing:
+        if app.debug or app.testing or app.config.get(STRICT):
             raise
         log.warning("no %s text for %s", lang, key)
         try:
@@ -62,8 +66,17 @@ def t(key: str, /, count: int | None = None, **params) -> str:
 
 
 def template_context() -> dict[str, str]:
-    """What every template of a request gets besides the global t(): its language."""
-    return {"lang": current_language()}
+    """What every template of a request gets besides the global t(): its language, and where
+    the switcher returns to: this page with its query, or the start for a page that a POST
+    showed (a GET there would not find it)."""
+    request = flask.request
+    if request.method != "GET":
+        here = "/"
+    elif request.query_string:
+        here = request.full_path
+    else:
+        here = request.path
+    return {"lang": current_language(), "here": here}
 
 
 def _local_target(target: str) -> str:

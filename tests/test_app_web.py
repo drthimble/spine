@@ -36,7 +36,7 @@ from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: E402,F401
-                               runner, secret, wait_until)
+                               runner, secret, strict, wait_until, without_return_field)
 from tests.app_html import Node, disabled, fields, is_open, notes, options, parse  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -57,6 +57,11 @@ class Shutdown:
 CONFIGURED = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 
 
+def strict_app(*args, **kwargs):
+    """create_app, with a missing text failing (app_helpers.strict)."""
+    return strict(create_app(*args, **kwargs))
+
+
 @pytest.fixture
 def inst(tmp_path):
     """An instance with a source: / shows its overview (without one, / opens the settings, see
@@ -73,7 +78,7 @@ def shutdown():
 
 @pytest.fixture
 def app(inst, secret, shutdown):
-    return create_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY)
+    return strict_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY)
 
 
 @pytest.fixture
@@ -211,10 +216,10 @@ def test_cookie_value_is_not_the_secret(client, inst, secret):
 
 
 def test_cookie_of_an_earlier_start_is_refused(inst, secret, shutdown):
-    earlier = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
+    earlier = strict_app(inst, secret=secret, port=PORT, shutdown=shutdown)
     value = log_in(earlier.test_client(), secret).get_cookie(cookie_name(inst),
                                                                 domain="127.0.0.1").value
-    later = create_app(inst, secret=secret, port=PORT, shutdown=shutdown).test_client()
+    later = strict_app(inst, secret=secret, port=PORT, shutdown=shutdown).test_client()
     later.set_cookie(cookie_name(inst), value, domain="127.0.0.1")
     assert later.get(f"{BASE}/").status_code == 401
     log_in(later, secret)                        # the start URL of the new start lets in
@@ -246,7 +251,7 @@ def test_cookie_of_other_instance_is_not_accepted(tmp_path, app, inst, shutdown)
     other = open_instance(None, home=tmp_path / "other")
     other.config_path.write_text(CONFIGURED, encoding="utf-8")
     other_secret = load_or_create_secret(other)
-    other_client = log_in(create_app(other, secret=other_secret, port=PORT,
+    other_client = log_in(strict_app(other, secret=other_secret, port=PORT,
                                         shutdown=shutdown).test_client(), other_secret)
     value = other_client.get_cookie(cookie_name(other), domain="127.0.0.1").value
     assert other_client.get(f"{BASE}/").status_code == 200
@@ -365,7 +370,7 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     with closing(EventLog(home / "spine.db")) as log:
         n_chats = len(log.document_overview())
     inst = open_instance(str(cfg))
-    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY)
+    app = strict_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY)
     response = log_in(app.test_client(), secret).get(f"{BASE}/")
     assert response.status_code == 200
     page = parse(response.get_data(as_text=True))
@@ -808,7 +813,7 @@ def _portion(n_enriched, n_left, **entry) -> dict:
 
 @pytest.fixture
 def run_app(inst, secret, shutdown, runner):
-    return create_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY,
+    return strict_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY,
                       runner=runner)
 
 
@@ -918,7 +923,7 @@ def test_update_whose_log_cannot_be_created_shows_log(inst, secret, shutdown):
     blocked = inst.home / "blocked"
     blocked.write_text("", encoding="utf-8")
     runner = Runner(inst.config_path, blocked / "logs", command=(sys.executable, str(FAKE)))
-    client = log_in(create_app(inst, secret=secret, port=PORT, shutdown=shutdown,
+    client = log_in(strict_app(inst, secret=secret, port=PORT, shutdown=shutdown,
                                   today=lambda: TODAY, runner=runner).test_client(), secret)
     _write_config(inst)
     response = client.post(f"{BASE}/update", headers=OWN)
@@ -958,7 +963,8 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
 
 
 def test_an_unknown_error_code_shows_nothing(run_client):
-    page = run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"}).get_data(as_text=True)
+    page = without_return_field(run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"})
+                                .get_data(as_text=True))
     assert "frei" not in page and "nicht gestartet" not in page
 
 
@@ -1470,7 +1476,7 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
                       encoding="utf-8")
     inst = open_instance(str(config))
     secret = load_or_create_secret(inst)
-    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
+    app = strict_app(inst, secret=secret, port=PORT, shutdown=shutdown)
     page = _page(log_in(app.test_client(), secret))
     assert page.one("#command").text == "spine ingest --config other.toml"
 
