@@ -1740,6 +1740,13 @@ def test_model_change_strips_the_ways_of_the_own_list(client, inst, runner):
     assert f"[enrich] thinking_off: {inst.home / 'missing.json'}: cannot read" in " ".join(
         _warns(_card(_parsed(response), "enrich")))
     assert inst.config_path.read_bytes() == before and runner.current() is job
+    # One whose ~ cannot be expanded: the core's coded reason, in the page's language.
+    _enrich_toml(inst, extra=f'thinking_off = "{NO_USER}"\n{body}')
+    response = _enrich(client, model="new")
+    assert response.status_code == 422
+    assert (f"Pfad '{NO_USER}': Das ~ lässt sich nicht auflösen (kein solcher Benutzer oder kein "
+            f"Home-Ordner)") in " ".join(_warns(_card(_parsed(response), "enrich")))
+    assert runner.current() is job
 
 
 def test_same_model_keeps_the_way(client, inst, runner):

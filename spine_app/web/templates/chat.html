@@ -29,7 +29,7 @@
 {% block main %}
 {% set roles = {"user": t("chats.chat.roles.user"), "assistant": t("chats.chat.roles.assistant")} %}
 {% if chat_page.missing %}
-{{ note("warn", t("chats.chat.missing"), chat_page.missing) }}
+{{ note("warn", t("chats.chat.missing"), core_text(chat_page.missing)) }}
 {% elif chat_page.error %}
 {{ db_state_note(false, chat_page.error, chat_page.db_path) }}
 {% else %}
@@ -80,7 +80,7 @@
 {% endif %}
 {% if preview %}
 {% if preview.missing %}
-{{ note("warn", t("chats.chat.preview_missing"), preview.missing) }}
+{{ note("warn", t("chats.chat.preview_missing"), core_text(preview.missing)) }}
 {% elif preview.error %}
 {{ note("warn", t("chats.chat.preview_error"), core_text(preview.error)) }}
 {% else %}

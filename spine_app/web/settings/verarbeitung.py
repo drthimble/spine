@@ -27,7 +27,7 @@ import flask
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
-from spine.messages import Message
+from spine.messages import Message, coded
 from spine_app.actions import Busy
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
@@ -290,8 +290,8 @@ def _strip_ways(enrich, config_dir: Path) -> None:
         return
     try:
         ways = thinking_ways(enrich.unwrap(), config_dir)
-    except ValueError as exc:
-        raise ConfigRejected(f"[enrich] thinking_off: {exc}") from None
+    except ValueError as exc:     # a coded reason (thinking_ways) stays held: the form says it
+        raise ConfigRejected(coded(f"[enrich] thinking_off: {exc}", exc.args[0])) from None
     written = extra_body.unwrap()
     kept = strip_ways(written, ways)
     if written and not kept:

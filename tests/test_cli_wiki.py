@@ -2568,6 +2568,33 @@ def test_the_refusals_of_wiki_edit_say_their_codes(tmp_path, monkeypatch, capsys
                 f"wiki edit: {doc} is deleted")
 
 
+@needs_git
+def test_the_home_wiki_s_refusal_says_its_code(tmp_path, monkeypatch, capsys):
+    """With SPINE_MESSAGES=json (the app) the refusal of the home wiki another wiki copies from
+    has a code of its own (it names the home wiki), in sync and in the approval commands."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    init_repo(tmp_path / "team")
+    own = tmp_path / "own"
+    _LLM(monkeypatch)
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    for make, code, reason in (
+            (False, "sink.home.no_working_copy",
+             f"wiki repo {own} does not exist (run spine wiki init)"),
+            (True, "sink.home.unusable",
+             f"wiki repo {own} is not a git work tree (git init or clone it first)")):
+        if make:
+            own.mkdir()
+        for argv in (["sync"], ["approvals", "--sink", "team"]):
+            capsys.readouterr()
+            assert main([*argv, "--config", str(cfg)]) == 2
+            assert_said(capsys.readouterr().out, code,
+                        f"sink 'team': the home wiki 'own': {reason}")
+
+
 def test_wiki_edit_has_no_sink_flag(tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         main(["wiki", "edit", "perplexity:x", "--sink", "team", "--file", "f"])

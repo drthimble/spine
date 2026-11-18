@@ -743,6 +743,7 @@ integrity = "{path} hat die Integritätsprüfung nicht bestanden: {result}"
 no_events = "{path} hat keine Tabelle events"
 v1_database = "{path}: Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie erst in eine neue V2-Datenbank importieren"
 in_use = "Die Datenbank {db} ist in Gebrauch oder lässt sich nicht öffnen: {why}; später erneut versuchen"
+failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
 # Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer Arbeitskopie). Die Karte
@@ -807,7 +808,7 @@ archive_not_table = "[archive] muss eine Tabelle sein"
 archive_level = "[archive] level muss eine ganze Zahl von 0 bis 9 sein"
 same_repo = "[[sink]] '{name}': dasselbe Repo wie '{other}'; jede Wiki braucht ein eigenes Repo"
 same_branch = "[[sink]] '{name}': derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jede Wiki braucht einen eigenen Branch"
-no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einer setzen (Ihrer eigenen Wiki, dem Zuhause der Zusammenfassungen)"
+no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einer setzen (deiner eigenen Wiki, der Heimat deiner Zusammenfassungen)"
 two_homes = "[[sink]] '{name}': home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
 only_wiki_not_home = "[[sink]] '{name}': Das einzige Wiki-Ziel ist die eigene Wiki; home = false entfernen"
 summary_without_wiki = "[[sink]] '{name}': content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien der eigenen Wiki)"
@@ -856,7 +857,16 @@ not_written = "{file} lässt sich nicht schreiben: {why}"
 [core.database]
 missing = "Unter {db} liegt keine Datenbank"
 is_output = "{out} ist die Datenbank {db} selbst"
+folder = "Die Datenbank {db} lässt sich nicht verwenden: Sie ist ein Ordner"
+unusable = "Die Datenbank {db} lässt sich nicht verwenden: {why}"
 
 # Was beim Kopieren der Datenbank in eine Sicherung scheitert.
 [core.backup]
-copy_failed = "Kopieren von {db} nach {out}: {why}"
+copy_failed = "Kopieren von {db} nach {out} gescheitert: {why}"
+failed = "Sicherung gescheitert: {why}"
+
+# Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
+# ist).
+[core.sink.home]
+no_working_copy = "Die eigene Wiki „{home}“, von der dieses Ziel kopiert, hat keine Arbeitskopie unter {path} (spine wiki init ausführen)"
+unusable = "Die eigene Wiki „{home}“, von der dieses Ziel kopiert, lässt sich nicht verwenden: {why}"

@@ -963,7 +963,8 @@ def test_update_with_an_unreadable_config_shows_config(run_client, runner, inst)
         inst.config_path.chmod(0o644)
     assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
             ) in notes(page)
-    assert f"{inst.config_path} lässt sich nicht lesen: " in page.text
+    # The OS's reason stays English inside the German sentence (os_reason, a parameter).
+    assert f"{inst.config_path} lässt sich nicht lesen: Permission denied" in page.text
     assert runner.current() is None
 
 

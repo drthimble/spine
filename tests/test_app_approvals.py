@@ -205,6 +205,28 @@ def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
         ("warn", f"wiki repo {repo} does not exist (run spine wiki init)")]
 
 
+def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
+    # The home wiki of a summary sink has no working copy: the card says it is the home wiki
+    # this sink copies from (sink.home.no_working_copy), in German and in English.
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    _config(inst, HOME, SUMMARY, ENRICH)
+    repo = inst.home / "wikis" / "home"
+    assert notes(_card(_page(client), "summary")) == [
+        ("warn", f"Die eigene Wiki „home“, von der dieses Ziel kopiert, hat keine Arbeitskopie "
+                 f"unter {repo} (spine wiki init ausführen)")]
+    page = english_page(in_english(client).get(f"{BASE}/approvals"))
+    assert notes(_card(page, "summary")) == [
+        ("warn", f"the home wiki 'home' this sink copies from has no working copy at {repo} "
+                 f"(run spine wiki init)")]
+    # Another reason of the core's check (no git work tree): its words, after the home wiki's
+    # (the client is English now).
+    repo.mkdir(parents=True)
+    [(kind, text)] = notes(_card(_page(client), "summary"))
+    assert kind == "warn" and text == (
+        f"the home wiki 'home' this sink copies from cannot be used: wiki repo {repo} is not a "
+        f"git work tree (git init or clone it first)")
+
+
 def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(client, inst):
     _config(inst, AUTO)
     for path in ("/", "/settings/ziele"):

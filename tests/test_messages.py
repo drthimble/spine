@@ -313,6 +313,7 @@ def test_area_messages_print_as_before(name, own):
 # their values, each with the code that prints it now.
 def test_refusals_print_as_before():
     doc, path, db, why = "perplexity:a'b", "/b/it's.db", "/k/spine.db", "disk I/O error"
+    home = "o'n\\x"                         # a quote and a backslash: !r as the f-string
     old = {
         "chat.unknown": f"unknown document: {doc}",
         "chat.deleted": f"{doc} is deleted",
@@ -340,11 +341,18 @@ def test_refusals_print_as_before():
                                 f"import it into a fresh V2 database first"),
         "restore.in_use": f"the database {db} is in use or cannot be opened: {why}; try again",
         "database.missing": f"no database at {db}",
+        "database.folder": f"cannot use the database {db}: is a folder",
+        "database.unusable": f"cannot use the database {db}: {why}",
+        "backup.failed": f"backup failed: {why}",
+        "restore.failed": f"restore failed: {why}",
+        "sink.home.no_working_copy": (f"sink {doc!r}: the home wiki {home!r}: wiki repo {path} "
+                                      f"does not exist (run spine wiki init)"),
+        "sink.home.unusable": f"sink {doc!r}: the home wiki {home!r}: {why}",
         "database.is_output": f"{path} is the database {db}",
         "backup.copy_failed": f"copying {db} to {path}: {why}",
     }
     params = {"document_id": doc, "path": path, "file": path, "db": db, "out": path, "why": why,
-              "result": why}
+              "result": why, "name": doc, "home": home}
     new = {code: Message(code, {name: params[name] for name in _names(messages.CODES[code])}).text
            for code in old}
     assert new == old

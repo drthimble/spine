@@ -29,6 +29,8 @@ DEFAULT_DB = "knowledge/spine.db"
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
+# config.not_a_choice names two choices (_choice): each choice of a [[sink]] key has two.
+assert len(CONTENTS) == len(MODES) == 2, "config.not_a_choice names two choices"
 # Whether a wiki writes its pages when its [[sink]] names no maintain_pages (load_config fills it
 # in).
 DEFAULT_MAINTAIN_PAGES = True

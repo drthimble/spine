@@ -44,6 +44,7 @@ JOB_ERRORS = {
 # The check's line of a raise has no code: NOTE_RAISED explains it.
 RUN_HINTS = {
     "wiki.no_working_copy": text_key("run.hints.wiki_init"),
+    "sink.home.no_working_copy": text_key("run.hints.wiki_init"),
     "areas.sink.no_copy": text_key("run.hints.wiki_init"),
     "enrich.answer_cut": text_key("run.hints.cut_off"),
     NOTE_OFF: text_key("run.hints.thinking_off"),

@@ -284,13 +284,16 @@ SAME_BANK = messages.Message("config.manual_bank_shared", {"name": "c", "other":
 
 
 def test_core_text_shows_a_coded_message_in_the_page_language(app):
+    german = ("[[sink]] 'c': derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
+              "\"manual\" braucht eine eigene Bank")
     with in_request(app, "de"):
-        assert language.core_text(SAME_BANK) == (
-            "[[sink]] 'c': derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
-            "\"manual\" braucht eine eigene Bank")
-        # A text holding it (a CodedText): the message, its place left to the page.
-        held = messages.coded(f"sink 'x': {SAME_BANK.text}", SAME_BANK)
-        assert language.core_text(held) == language.core_text(SAME_BANK)
+        assert language.core_text(messages.coded_text(SAME_BANK)) == german
+        # After the place the core names first (the page names it itself): the message.
+        for place in ("sink 'x': ", "sink \"it's\": ", "config error: ", "backup failed: ",
+                      "delete: ", "wiki: ", "wiki edit: ", "wiki edit: perplexity:a: ",
+                      "[enrich] thinking_off: "):
+            held = messages.coded(f"{place}{SAME_BANK.text}", SAME_BANK)
+            assert language.core_text(held) == german, place
     with in_request(app, "en"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == (
             "[[sink]] 'c': same provider and bank as 'm'; a sink with approval = \"manual\" "
@@ -306,8 +309,13 @@ def test_core_text_keeps_any_other_text_as_it_is(app):
             f"{SAME_BANK.text}; more")
         two = messages.coded(f"{other.text}: {SAME_BANK.text}", other, SAME_BANK)
         assert language.core_text(two) == f"{other.text}: {SAME_BANK.text}"
-        # A code the core does not know (a newer core's): its code, never a failure.
-        assert language.core_text(messages.Message("x.new", {})) == "x.new"
+        # Before it anything but a place (what stands there may matter): as it is.
+        for before in ("sink 'x': the home wiki 'h': ", "x: ", "sink x: "):
+            held = messages.coded(f"{before}{SAME_BANK.text}", SAME_BANK)
+            assert language.core_text(held) == f"{before}{SAME_BANK.text}", before
+        # A code the core does not know (a newer core's): as it is, never a failure.
+        new = messages.CodedText("new", (messages.Message("x.new", {}),))
+        assert language.core_text(new) == "new"
 
 
 def test_a_failed_run_shows_its_coded_refusal_in_the_page_language(app):

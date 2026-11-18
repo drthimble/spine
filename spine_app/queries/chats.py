@@ -21,7 +21,7 @@ from spine.branches import enumerate_branches
 from spine.config import Config, home_wiki
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title
-from spine.messages import coded
+from spine.messages import Message, coded, coded_text
 from spine.runlog import RunLog
 from spine.sink import DELETING_PROVIDERS
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
@@ -169,7 +169,8 @@ def read_chat_page(config_path: Path, document_id: str, sink: str | None = None)
         ssot = checked_ssot(config_path)
     except ConfigUnusable as exc:
         return ChatPage(config_error=str(exc))
-    unknown = f"unknown document: {document_id}"
+    # The core's texts for them, coded (the page shows them in its language).
+    unknown = coded_text(Message("chat.unknown", {"document_id": document_id}))
     if not ssot.exists:
         return ChatPage(missing=unknown)
     home_repo = _home_repo(ssot)
@@ -179,7 +180,8 @@ def read_chat_page(config_path: Path, document_id: str, sink: str | None = None)
             events = log.events_for_document(document_id)
             deleted = log.is_deleted(document_id)
             if not events:
-                return ChatPage(missing=f"{document_id} is deleted" if deleted else unknown)
+                return ChatPage(missing=coded_text(Message("chat.deleted", {
+                    "document_id": document_id})) if deleted else unknown)
             text = (None if home_repo is None
                     else home_chat_file(home_repo, document_id, events)[0])
             first = events[0]               # the oldest by offset, as document_overview's
@@ -232,7 +234,7 @@ def _preview(cfg: Config, db_path: Path, sink: str, document_id: str) -> ChatPre
     except SinkError as exc:
         return ChatPreview(sink, error=exc.args[0])         # a coded one's CodedText
     except ApprovalError as exc:
-        return ChatPreview(sink, missing=str(exc))
+        return ChatPreview(sink, missing=exc.args[0])       # chat_error's CodedText, or text
     except DB_ERRORS as exc:
         return ChatPreview(sink, error=db_message(exc))
     return ChatPreview(sink, texts=tuple(texts))

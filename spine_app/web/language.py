@@ -14,6 +14,8 @@ from collections.abc import Sequence
 import flask
 from markupsafe import Markup, escape
 
+import re
+
 from spine.messages import CODES, Message, coded, messages_of
 from spine_app.i18n import DEFAULT_LANGUAGE, LANGUAGES, MissingKey, catalog, pick_language
 from spine_app.instance import Instance
@@ -67,33 +69,47 @@ def t(key: str, /, count: int | None = None, **params) -> str:
     return Markup(text) if key.endswith("_html") else text
 
 
-def core_text(text: str | Message) -> str:
-    """A message of the core as a page shows it, in the request's language: a coded message, a
-    Message or a text that holds just one and ends with it (a CodedText: a ConfigError's text,
-    or `sink 'x': <the message>`, whose place the page names itself), is its catalog text
-    core.<code> with its parameters; any other text is shown as it is (the core's English).
-    The catalog text of every code needs no parameter beyond the code's own (the catalog
-    test)."""
-    message = text if isinstance(text, Message) else _ending_message(text)
-    if message is None:
-        return text
-    if message.code not in CODES:          # a Message of a core newer than the app
-        log.warning("no text for the message code %s", message.code)
-        return message.code
-    return t(f"core.{message.code}", **message.params)
+# What the core puts before a coded message to say where it stands, which the page says itself
+# (a card names its sink, a form its command): `sink '<name>': ` (the name as its repr), `config
+# error: `, `<command> failed: `, `delete: `, `wiki: `, `wiki edit: ` (and the chat's id), the
+# key `[enrich] thinking_off: `. A message after anything else (`the home wiki 'x': <message>`)
+# is shown as the core says it: what stands before it may matter.
+_PLACE = re.compile("|".join((
+    "",
+    r"""sink (?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"): """,
+    "config error: ",
+    "[a-z]+ failed: ",
+    "delete: ",
+    "wiki: ",
+    r"wiki edit: (?:\S+: )?",
+    r"\[enrich\] thinking_off: ")))
 
 
-def _ending_message(text: str) -> Message | None:
-    """The coded message `text` holds (spine.messages.messages_of) when it holds just one and
-    ends with its English text; None for any other text, and for a code the core does not know
-    or parameters its text lacks (a message of a run's output may carry anything)."""
+def core_text(text: str) -> str:
+    """A text of the core as a page shows it, in the request's language: a text that holds just
+    one coded message (a CodedText: a ConfigError's text, `sink 'x': <the message>`) and is that
+    message, perhaps after the place the core names first (_PLACE), is its catalog text
+    core.<code> with its parameters; any other text is shown as it is (the core's English). The
+    catalog text of every code needs no parameter beyond the code's own (the catalog test)."""
+    message = _shown_message(text)
+    return text if message is None else t(f"core.{message.code}", **message.params)
+
+
+def _shown_message(text: str) -> Message | None:
+    """The coded message `text` holds (spine.messages.messages_of) when it holds just one and is
+    its English text after a place of _PLACE; None for any other text, and for a code the core
+    does not know or parameters its text lacks (a message of a run's output may carry
+    anything)."""
     held = messages_of(text)
     if len(held) != 1 or held[0].code not in CODES:
         return None
     try:
-        return held[0] if text.endswith(held[0].text) else None
+        english = held[0].text
     except KeyError:                        # a placeholder the parameters lack
         return None
+    if not text.endswith(english) or not _PLACE.fullmatch(text[:len(text) - len(english)]):
+        return None
+    return held[0]
 
 
 def run_refusal(output: str, run_messages: Sequence[Message]) -> str:

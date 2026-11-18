@@ -2403,6 +2403,13 @@ def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, cap
     else:
         expected = f"cannot use the database {db}: is a folder"
     assert capsys.readouterr().out.splitlines() == [expected]
+    # With SPINE_MESSAGES=json (the app) the line follows the JSON line of its code.
+    from spine.messages import MESSAGES_ENV
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main([*argv, "--db", str(db)]) == 2
+    assert_said(capsys.readouterr().out,
+                "database.unusable" if kind == "file" else "database.folder", expected)
+    monkeypatch.delenv(MESSAGES_ENV)
     assert sorted(p.name for p in tmp_path.iterdir()) == before
     if kind == "file":
         assert db.read_bytes() == content

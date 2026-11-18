@@ -739,6 +739,7 @@ integrity = "{path} failed the integrity check: {result}"
 no_events = "{path} has no events table"
 v1_database = "{path}: this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
 in_use = "the database {db} is in use or cannot be opened: {why}; try again"
+failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a
 # wiki's ({name}, {file}: the list in its working copy). The Areas card makes a sentence of it
@@ -851,7 +852,15 @@ not_written = "cannot write {file}: {why}"
 [core.database]
 missing = "no database at {db}"
 is_output = "{out} is the database {db}"
+folder = "cannot use the database {db}: is a folder"
+unusable = "cannot use the database {db}: {why}"
 
 # What fails copying the database to a backup.
 [core.backup]
-copy_failed = "copying {db} to {out}: {why}"
+copy_failed = "copying {db} to {out} failed: {why}"
+failed = "backup failed: {why}"
+
+# The home wiki a sink copies from cannot be used ({why}: the reason as it is).
+[core.sink.home]
+no_working_copy = "the home wiki '{home}' this sink copies from has no working copy at {path} (run spine wiki init)"
+unusable = "the home wiki '{home}' this sink copies from cannot be used: {why}"

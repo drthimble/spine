@@ -166,6 +166,9 @@ def test_backup_into_a_missing_folder_is_one_line(tmp_path, capsys):
     assert main(["backup", str(out), "--db", str(db)]) == 2
     (line,) = capsys.readouterr().out.splitlines()
     assert line.startswith(f"backup failed: cannot write {out}: ")
+    said = _said(["backup", str(out), "--db", str(db)], capsys)   # another temp file's name
+    assert_said(said, "backup.failed", said.splitlines()[-1])
+    assert said.splitlines()[-1].startswith(f"backup failed: cannot write {out}: ")
     assert not out.parent.exists()
 
 
@@ -637,9 +640,27 @@ def test_a_failing_swap_puts_the_old_database_back(tmp_path, capsys, in_tmp, mon
     rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 2
     assert lines == [f"restore failed: cannot replace {db}: disk hiccup; it was left as it was"]
+    assert_said(_said(["restore", str(src), "--db", str(db), "--yes"], capsys), "restore.failed",
+                lines[0])
     assert _rows(db, "deleted_documents") == before
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db")) == \
         ["spine.db"]
+
+
+def test_an_sqlite_failure_of_a_restore_says_its_code(tmp_path, capsys, in_tmp, monkeypatch):
+    # A database SQLite cannot use while previewing: `restore failed: <SQLite's reason>`, coded.
+    from spine import cli
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+
+    def broken(*args):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(cli, "restore_preview", broken)
+    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    assert (rc, lines) == (2, ["restore failed: disk I/O error"])
+    assert_said(_said(["restore", str(src), "--db", str(db)], capsys), "restore.failed",
+                "restore failed: disk I/O error")
 
 
 def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in_tmp,

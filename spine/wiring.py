@@ -24,7 +24,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
-from spine.messages import Message, coded
+from spine.messages import Message, coded, coded_text
 from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
@@ -38,7 +38,7 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
-from spine.wiki.repo import check_repo
+from spine.wiki.repo import MissingWorkingCopy, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
@@ -270,15 +270,20 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
     another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
-    it, `sink '<name>': the home wiki '<home>': <reason>`, holding the reason's coded message
-    (a missing repo's: spine.messages.coded); else (also without a home) None."""
+    it, `sink '<name>': the home wiki '<home>': <reason>`, a CodedText of its own code
+    (sink.home.no_working_copy for a missing repo, else sink.home.unusable with check_repo's
+    reason), so the app says which home wiki; else (also without a home) None."""
     home = resolved.home
     if home is None:
         return None
     try:
         check_repo(home.repo)
+    except MissingWorkingCopy:
+        return coded_text(Message("sink.home.no_working_copy", {
+            "name": resolved.config.name, "home": home.name, "path": home.repo}))
     except WikiRepoError as exc:
-        return coded(f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}", exc)
+        return coded_text(Message("sink.home.unusable", {
+            "name": resolved.config.name, "home": home.name, "why": exc}))
     return None
 
 

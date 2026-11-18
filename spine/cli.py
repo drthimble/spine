@@ -123,7 +123,7 @@ def _refuse_database(cmd: str, db: str, out: str | None = None) -> int | None:
         say(coded(f"{cmd} failed: {missing.text}", missing))
         return 2
     if os.path.isdir(db):                       # never raises
-        print(_database_message(db, None))
+        say(_database_message(db, None))
         return 2
     if out is not None:
         try:
@@ -147,10 +147,12 @@ def _database_unusable(exc: BaseException) -> bool:
 
 def _database_message(db: str, exc: BaseException | None) -> str:
     """The one line for a database the command cannot use: `cannot use the database <db>:
-    <why>`, <why> being "is a folder" when `db` is a folder, else the error's text (`file is not
-    a database`, `attempt to write a readonly database`, `database is locked`, …)."""
-    why = "is a folder" if os.path.isdir(db) else str(exc)   # isdir never raises
-    return f"cannot use the database {db}: {why}"
+    <why>`, <why> being "is a folder" when `db` is a folder (database.folder), else the error's
+    text (database.unusable: `file is not a database`, `attempt to write a readonly database`,
+    `database is locked`, …); a CodedText (say prints its JSON line)."""
+    if os.path.isdir(db):                                    # never raises
+        return coded_text(Message("database.folder", {"db": db}))
+    return coded_text(Message("database.unusable", {"db": db, "why": exc}))
 
 
 def _parse_ingested_at(value: str) -> str:
@@ -331,7 +333,7 @@ def _cmd_backup(args) -> int:
     try:
         counts = backup_database(db, args.out)
     except OSError as exc:
-        print(f"backup failed: {exc}")
+        emit(Message("backup.failed", {"why": exc}))
         return 2
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
@@ -379,13 +381,16 @@ def _cmd_restore(args) -> int:
     except KeyboardInterrupt:
         print("restore cancelled")
         return 130
-    except (RestoreRefused, OSError) as exc:
+    except RestoreRefused as exc:
         say(coded(f"restore failed: {exc}", exc))
+        return 2
+    except OSError as exc:
+        emit(Message("restore.failed", {"why": exc}))
         return 2
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
             raise
-        print(f"restore failed: {exc}")
+        emit(Message("restore.failed", {"why": exc}))
         return 2
     for line in _restore_lines(preview):
         print(line)
@@ -1582,5 +1587,5 @@ def main(argv=None) -> int:
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
             raise
-        print(_database_message(_resolve_db(args), exc))
+        say(_database_message(_resolve_db(args), exc))
         return 2

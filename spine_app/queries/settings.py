@@ -404,14 +404,14 @@ def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:
     spine.toml in `config_dir`: those of the list its `thinking_off` names, anchored as the core
     anchors it, else the shipped list. A `thinking_off` that is no path (the core refuses it)
     counts as none. Raises load_ways's ValueError on a list that cannot be read (also when its
-    ~ cannot be expanded)."""
+    ~ cannot be expanded: then its argument is the core's config.no_home, a CodedText)."""
     path = enrich.get("thinking_off")
     if not isinstance(path, str) or not path.strip():
         return load_ways(None)
     try:
         return load_ways(Path(anchor_path(path, config_dir)))
     except ConfigError as exc:
-        raise ValueError(str(exc)) from None
+        raise ValueError(coded_text(exc.message)) from None
 
 
 def _thinking_off(enrich: dict, config_dir: Path) -> bool:

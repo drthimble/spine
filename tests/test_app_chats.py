@@ -373,8 +373,11 @@ def test_chat_page_shows_transcript_folded(client, inst):
 
 def test_an_unknown_chat_is_404(client, inst):
     page = _get(client, "/chats/chat", status=404, id="perplexity:nope")
-    assert _warnings(page) == ["Diesen Chat gibt es nicht unknown document: perplexity:nope"]
+    assert _warnings(page) == ["Diesen Chat gibt es nicht Unbekannter Chat: perplexity:nope"]
     assert read_chat_page(inst.config_path, "perplexity:nope").row is None
+    page = english_page(in_english(client).get(f"{BASE}/chats/chat",
+                                               query_string={"id": "perplexity:nope"}), 404)
+    assert _warnings(page)[0].endswith(" unknown document: perplexity:nope")
 
 
 @needs_git

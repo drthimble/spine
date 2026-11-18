@@ -83,6 +83,13 @@ CODES: dict[str, str] = {
     "database.missing": "no database at {db}",
     "database.is_output": "{out} is the database {db}",
     "backup.copy_failed": "copying {db} to {out}: {why}",
+    # A database a command cannot use (spine.cli._database_message: a folder, or SQLite's reason
+    # `why`), and a backup or restore that fails on the OS's or SQLite's error (`why`): whole
+    # lines.
+    "database.folder": "cannot use the database {db}: is a folder",
+    "database.unusable": "cannot use the database {db}: {why}",
+    "backup.failed": "backup failed: {why}",
+    "restore.failed": "restore failed: {why}",
     # What reading the effective area list found (spine.enrich.areas.read_effective_areas): the
     # own list ([enrich] areas) that cannot be read or is invalid (the error), the home wiki's
     # _meta/areas.txt that cannot be read or is invalid (the error), a side wiki's (a warning:
@@ -98,6 +105,12 @@ CODES: dict[str, str] = {
                            "are left out"),
     "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
                           "left out",
+    # The home wiki a sink copies from (another wiki, a summary sink) cannot be used
+    # (spine.wiring.check_home): its working copy is missing, or check_repo's other reason
+    # (`why`, as it is).
+    "sink.home.no_working_copy": ("sink {name!r}: the home wiki {home!r}: wiki repo {path} does "
+                                  "not exist (run spine wiki init)"),
+    "sink.home.unusable": "sink {name!r}: the home wiki {home!r}: {why}",
     # What is wrong with a spine.toml (spine.config.ConfigError, load_config): the CLI prints it
     # after `config error: `, the app at the settings. `where` is the table as spine.toml names
     # it, ending as the message goes on (`[[sink]] 'x':`, `[enrich]`, `[enrich]:`, `[[knowledge]]
