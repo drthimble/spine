@@ -3,12 +3,18 @@ parameters, besides its English text. The core prints or raises it as that text,
 the terminal sees no change. A caller that sets SPINE_MESSAGES=json (the app, for each child
 process) gets one more line before the text: MESSAGE_LINE and the code with its parameters as
 one line of JSON, which the app reads (parse_line), hides from the shown output and translates.
-A reason nested in a message (os_reason, a TOML error) is a parameter and stays English."""
+A reason nested in a message (os_reason, a TOML error) is a parameter and stays English.
+
+A coded message may reach its line inside a longer one (`sink 'x': <the reason>`, a failed chat's
+`[i/n] … -> FAILED: <the reason>`): the text that carries it is then a CodedText, which holds
+the message besides its words on its way there, and the line that prints it (say) has the JSON
+line before it all the same."""
 from __future__ import annotations
 
 import json
 import os
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TextIO
 
@@ -19,7 +25,20 @@ MESSAGE_LINE = "spine-message: "
 MESSAGES_ENV = "SPINE_MESSAGES"
 
 # Code -> English text, with named placeholders only ({name}, never {} or {0}).
-CODES: dict[str, str] = {}
+CODES: dict[str, str] = {
+    # A wiki's working copy is missing (spine.wiki.repo.check_repo, spine check of a wiki with a
+    # forge): `spine wiki init` clones or makes it.
+    "wiki.no_working_copy": "wiki repo {path} does not exist (run spine wiki init)",
+    # An LLM answer cut off at the output limit (spine.enrich.llm.ask_json); `limit` is " (<n>)"
+    # when the client names the max_tokens it sent, else "".
+    "enrich.answer_cut": ("output cut off at max_output_tokens{limit}: run spine check --enrich "
+                          "(it finds what turns the model's thinking off, or says what is "
+                          "left), or raise [enrich] max_output_tokens"),
+    # What `spine check --enrich`'s test question found (spine.check._thinking_result): the
+    # model answers at once, or it thinks first and neither a way nor a limit helps.
+    "check.thinking.direct": "answers directly",
+    "check.thinking.forced": "thinks first and no known way turns it off",
+}
 
 
 @dataclass(frozen=True)
@@ -53,13 +72,69 @@ class CodedError(Exception):
         super().__init__(self.message.text)
 
 
-def emit(message: Message, out: TextIO | None = None) -> None:
-    """Print a coded message to `out` (stdout when none): with SPINE_MESSAGES=json its JSON line
-    first, then always its text, each flushed."""
+class CodedText(str):
+    """A text that holds coded messages besides its words (`messages`): a longer text built
+    around a coded one (`sink 'x': <the reason>`), on its way to the line that prints it (say).
+    Only the object itself holds them: str(), an f-string or a method of str gives a plain str,
+    so a place that builds a longer text from it builds a CodedText again (coded)."""
+    messages: tuple[Message, ...]
+
+    def __new__(cls, text: str = "", messages: tuple[Message, ...] = ()) -> CodedText:
+        self = super().__new__(cls, text)
+        self.messages = tuple(messages)
+        return self
+
+
+def messages_of(*sources: object) -> tuple[Message, ...]:
+    """The coded messages `sources` hold, in their order, each once: a Message itself, a
+    CodedText's, and a CodedError's with those of the exceptions it was raised from (its
+    __cause__, else its __context__ unless suppressed). Anything else holds none."""
+    found: list[Message] = []
+    for source in sources:
+        for message in _held(source):
+            if message not in found:
+                found.append(message)
+    return tuple(found)
+
+
+def _held(source: object) -> Iterator[Message]:
+    """The messages of one source of messages_of, its chain of exceptions followed once."""
+    if isinstance(source, Message):
+        yield source
+    elif isinstance(source, CodedText):
+        yield from source.messages
+    elif isinstance(source, BaseException):
+        seen: set[int] = set()
+        exc: BaseException | None = source
+        while exc is not None and id(exc) not in seen:
+            seen.add(id(exc))
+            if isinstance(exc, CodedError):
+                yield exc.message
+            exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+
+
+def coded(text: str, *sources: object) -> str:
+    """`text` holding the coded messages of `sources` (messages_of): a CodedText, or `text`
+    itself when they hold none."""
+    held = messages_of(*sources)
+    return CodedText(text, held) if held else text
+
+
+def say(line: str, out: TextIO | None = None) -> None:
+    """Print `line` to `out` (stdout when none): with SPINE_MESSAGES=json the JSON line of each
+    coded message it holds (a CodedText's) first, then always the line itself, each flushed.
+    Without them, or without the variable, that is `print(line)`."""
     out = sys.stdout if out is None else out
     if os.environ.get(MESSAGES_ENV) == "json":
-        print(message.json_line(), file=out, flush=True)
-    print(message.text, file=out, flush=True)
+        for message in messages_of(line):
+            print(message.json_line(), file=out, flush=True)
+    print(line, file=out, flush=True)
+
+
+def emit(message: Message, out: TextIO | None = None) -> None:
+    """Print a coded message to `out` (stdout when none): with SPINE_MESSAGES=json its JSON line
+    first, then always its text, each flushed (say)."""
+    say(CodedText(message.text, (message,)), out)
 
 
 def parse_line(line: str) -> Message | None:

@@ -998,7 +998,7 @@ def wiki(inst):
 @pytest.fixture
 def edits(monkeypatch):
     """run_spine of the routes replaced: the calls (config_path, argv, stdin) it got; each gives
-    edits.answer, (0, "wiki edit: … written") unless a test sets another."""
+    edits.answer, (0, "wiki edit: … written") unless a test sets another, with no message."""
     class Edits(list):
         answer = (0, "wiki edit: chats/x.md written\n")
 
@@ -1006,7 +1006,7 @@ def edits(monkeypatch):
 
     def run_spine(config_path, argv, *, stdin=""):
         calls.append((config_path, tuple(argv), stdin))
-        return calls.answer
+        return (*calls.answer, [])
 
     monkeypatch.setattr(summary_edit, "run_spine", run_spine)
     return calls

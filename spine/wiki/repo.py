@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from spine.fsio import replace_atomically
+from spine.messages import CodedError
 from spine.wiki import git
 from spine.wiki.git import WikiRepoError
 
@@ -23,10 +24,15 @@ WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/
               ":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
               "wiki-schema.toml")
 
-# The end of the message for a missing wiki repo (check_repo; spine check says it as well): `spine
-# wiki init` clones a wiki's forge repo into it, or makes it a git repository. The app's run panel
-# recognizes the message by it (spine_app.web.routes RUN_HINTS imports it): change it here only.
-RUN_WIKI_INIT = "(run spine wiki init)"
+
+class MissingWorkingCopy(CodedError, WikiRepoError):
+    """check_repo's refusal of a wiki repo that does not exist: the coded message
+    `wiki.no_working_copy` (`wiki repo <path> does not exist (run spine wiki init)`), as `spine
+    wiki init` clones a wiki's forge repo into it or makes it a git repository. Coded, so the
+    app's run panel can point at its button for that wherever the message ends up."""
+
+    def __init__(self, path: str | Path) -> None:
+        super().__init__("wiki.no_working_copy", path=path)
 
 
 # Why refuse_linked refused a file: the whole message, never with the file's content or target.
@@ -85,11 +91,11 @@ def read_wiki_file(repo: Path, path: Path) -> str:
 def check_repo(path: str | Path) -> Path:
     """The resolved path of the wiki repo `path`, which must be the top of a git work tree (not
     a folder inside one: a commit there would land in the other repo). Raises WikiRepoError
-    otherwise, or when git is missing: a missing repo is `wiki repo <path> does not exist (run
-    spine wiki init)`; a dangling link is not missing (`spine wiki init` refuses it), it is
-    `… does not exist (git init or clone it first)`."""
+    otherwise, or when git is missing: a missing repo is MissingWorkingCopy (`wiki repo <path>
+    does not exist (run spine wiki init)`); a dangling link is not missing (`spine wiki init`
+    refuses it), it is `… does not exist (git init or clone it first)`."""
     if not os.path.lexists(path):
-        raise WikiRepoError(f"wiki repo {path} does not exist {RUN_WIKI_INIT}")
+        raise MissingWorkingCopy(path)
     if not Path(path).exists():
         raise WikiRepoError(f"wiki repo {path} does not exist (git init or clone it first)")
     done = git.run(path, "rev-parse", "--show-toplevel")

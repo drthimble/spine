@@ -24,6 +24,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
+from spine.messages import coded
 from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
@@ -269,21 +270,23 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
     another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
-    it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home) None."""
+    it, `sink '<name>': the home wiki '<home>': <reason>`, holding the reason's coded message
+    (a missing repo's: spine.messages.coded); else (also without a home) None."""
     home = resolved.home
     if home is None:
         return None
     try:
         check_repo(home.repo)
     except WikiRepoError as exc:
-        return f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}"
+        return coded(f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}", exc)
     return None
 
 
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
     git work tree (never a folder inside another repo, where its commit would land;
-    check_repo: a missing repo is `wiki repo <repo> does not exist (run spine wiki init)`); with
+    check_repo: a missing repo is `wiki repo <repo> does not exist (run spine wiki init)`, its
+    coded message held by the error: spine.messages.coded); with
     a forge, its token is read and the forge built (wiki_forge: a missing, empty or
     unreadable source names itself, never the token).
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
@@ -295,7 +298,7 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     try:
         check_repo(c.repo)
     except WikiRepoError as exc:
-        return None, f"sink {c.name!r}: {exc}"
+        return None, coded(f"sink {c.name!r}: {exc}", exc)
     if c.forge is None:
         return {}, None
     try:

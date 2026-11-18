@@ -21,6 +21,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
+from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
@@ -987,9 +988,10 @@ def test_the_run_panel_of_the_settings_has_its_hints_and_copy_button(client, ins
     inst.config_path.write_text(
         SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
                  'bank = "b"\n', encoding="utf-8")
-    line = "[FAIL] sink own: wiki repo /w does not exist (run spine wiki init)"
-    (inst.home / "fake.json").write_text(json.dumps([{"lines": [line], "rc": 1}]),
-                                         encoding="utf-8")
+    missing = MissingWorkingCopy("/w").message
+    line = "fail  sink 'own': " + missing.text
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": [missing.json_line(), line],
+                                                      "rc": 1}]), encoding="utf-8")
     assert client.post(f"{BASE}/settings/check/sink-own", headers=OWN).status_code == 303
     assert runner.current().wait(TIMEOUT)
     page = _page(client)
@@ -1553,9 +1555,9 @@ def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, i
     # "Sprachmodell"; the one of a check that finds no way to turn the thinking off sends to the
     # help of "Sprachmodell": that help says what "Prüfen" does and when it runs by itself, and
     # names the keys to set by hand, as docs/enrichment.md does.
-    hints = {part: catalog("de").t(key, raise_to=0) for part, key in RUN_HINTS}
-    assert "Beim Sprachmodell auf „Prüfen“" in hints["raise [enrich] max_output_tokens"]
-    assert "Hilfe beim Sprachmodell" in hints["thinks first and no known way turns it off"]
+    hints = {name: catalog("de").t(key, raise_to=0) for name, key in RUN_HINTS.items()}
+    assert "Beim Sprachmodell auf „Prüfen“" in hints["enrich.answer_cut"]
+    assert "Hilfe beim Sprachmodell" in hints["check.thinking.forced"]
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     help_ = _help(_card(_page(client), "enrich")).text
     assert "Ein Modell, das zuerst nachdenkt" in help_

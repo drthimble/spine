@@ -19,12 +19,14 @@ from types import SimpleNamespace                               # noqa: E402
 
 from spine.check import _thinking_result                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
-from spine.enrich.llm import LENGTH_ERROR                       # noqa: E402
+from spine.enrich.llm import AnswerCutOff                       # noqa: E402
 from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
+from spine.messages import MESSAGE_LINE, Message, coded, messages_of  # noqa: E402
+from spine.messages import parse_line as parse_message          # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiki.repo import RUN_WIKI_INIT                       # noqa: E402
+from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
@@ -1111,9 +1113,25 @@ def test_output_is_escaped(run_client, runner, inst):
 
 # --- the run panel's output: copying it, its height, the German hints ---------------------------
 
-# The core's messages the panel knows (verbatim, as the core says them) and its German hints.
-WIKI_LINE = f"wiki repo /w/home-wiki does not exist {RUN_WIKI_INIT}"
-TOKENS_LINE = "enrich A: " + LENGTH_ERROR.format(limit=" (8192)")
+def _said(line: str) -> list[str]:
+    """The lines the core prints for `line` with SPINE_MESSAGES=json (spine.messages.say): the
+    JSON line of each coded message it holds, then the line."""
+    return [message.json_line() for message in messages_of(line)] + [line]
+
+
+def _job(messages=(), notes=()) -> SimpleNamespace:
+    """What run_hints reads of a job: its coded messages and the app's notes."""
+    return SimpleNamespace(messages=list(messages), notes=list(notes))
+
+
+# The core's messages the panel knows (as the core says them: coded, the code's JSON line before
+# the line that carries it) and its German hints.
+WIKI_MESSAGE = MissingWorkingCopy("/w/home-wiki").message
+TOKENS_MESSAGE = AnswerCutOff(8192).message
+WIKI_LINE = "sink 'home': " + WIKI_MESSAGE.text
+TOKENS_LINE = "[2/3] A -> FAILED: " + TOKENS_MESSAGE.text
+WIKI_LINES = [WIKI_MESSAGE.json_line(), WIKI_LINE]
+TOKENS_LINES = [TOKENS_MESSAGE.json_line(), TOKENS_LINE]
 WIKI_HINT = ("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
              "„Arbeitskopie anlegen“.")
 TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim "
@@ -1122,11 +1140,34 @@ TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt e
 
 
 def test_run_hints_name_each_known_message_once(german):
-    assert run_hints(["$ spine run", WIKI_LINE, "noch einmal: " + WIKI_LINE]) == [WIKI_HINT]
-    assert run_hints([TOKENS_LINE, TOKENS_LINE]) == [TOKENS_HINT]
-    assert run_hints([TOKENS_LINE, WIKI_LINE]) == [WIKI_HINT, TOKENS_HINT]    # the table's order
-    assert run_hints(["spine wiki init", "max_output_tokens (8192)", ""]) == []
-    assert run_hints([]) == []
+    assert run_hints(_job([WIKI_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT]
+    assert run_hints(_job([TOKENS_MESSAGE, AnswerCutOff(None).message])) == [TOKENS_HINT]
+    assert run_hints(_job([TOKENS_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
+    assert run_hints(_job()) == []
+
+
+@pytest.mark.parametrize("code, hint", [
+    ("wiki.no_working_copy", "Die Arbeitskopie der Wiki fehlt noch"),
+    ("enrich.answer_cut", "Das Sprachmodell hat Antworten abgeschnitten"),
+    ("check.thinking.direct", "Das Modell antwortet direkt."),
+    ("check.thinking.forced", "Das Modell denkt und lässt sich nicht abschalten")])
+def test_hint_by_code(german, code, hint):
+    # By the code alone: its parameters, its English text and the line around it do not count.
+    [text] = run_hints(_job([Message(code, {"path": "/x", "limit": ""})]))
+    assert text.startswith(hint)
+
+
+def test_no_hint_by_text_alone(run_client, runner, inst, german):
+    # The core's English text without its code (a chat's title, a line of another program), the
+    # text of an app's note as output: no hint. The panel reads codes and notes, never text.
+    _write_config(inst)
+    _scenario(inst, {"lines": [WIKI_LINE, TOKENS_LINE, "ok    [enrich]: reachable; answers "
+                               "directly", "warn  [enrich]: reachable; thinks first and no "
+                               "known way turns it off", NOTE_OFF, NOTE_NOT_WRITTEN + "x"]})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    job = runner.current()
+    assert job.wait(TIMEOUT) and WIKI_LINE in job.tail(100)
+    assert run_context(job)["hints"] == []
 
 
 # The language model's check (`spine check --enrich`): its [enrich] line after the test question,
@@ -1151,51 +1192,72 @@ NOT_WRITTEN_HINT = ("Die spine.toml ließ sich nicht schreiben; der Grund steht 
                     "darüber. Danach noch einmal prüfen.")
 
 
-def _check_line(kind: str) -> str:
-    """The [enrich] line of `spine check --enrich` whose test question found `kind` ("direct",
-    "off", "raise" or "stuck"), as spine.check words it and spine.cli prints it."""
+def _check_lines(kind: str) -> list[str]:
+    """The lines of the [enrich] check of `spine check --enrich` whose test question found
+    `kind` ("direct", "off", "raise" or "stuck"), as spine.check words it and spine.cli prints
+    it for the app: a coded one after its code's JSON line."""
     finding = ThinkingFinding(kind, way=WAY.name if kind == "off" else None,
                               extra_body=WAY.extra_body if kind == "off" else None,
                               max_output_tokens=16384 if kind == "raise" else None)
     result = _thinking_result("[enrich]", "reachable; model m listed; ", finding, "m", [WAY])
-    return f"{result.status:<4}  {result.subject}: {result.detail}"
+    return _said(coded(f"{result.status:<4}  {result.subject}: {result.detail}", result.detail))
+
+
+def _check_job(kind: str, *notes: str) -> SimpleNamespace:
+    """What run_hints reads of the job of the language model's check: the codes of its lines
+    (_check_lines) and the app's `notes`."""
+    return _job([message for line in _check_lines(kind) if (message := parse_message(line))],
+                notes)
 
 
 def test_run_hints_of_the_language_models_check(german):
-    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_OFF]) == [OFF_HINT]
+    assert run_hints(_check_job("off", NOTE_OFF)) == [OFF_HINT]
     # The check's lines give no hint of a run's cut-off answers.
-    assert run_hints([_check_line("direct"), "all checks passed"]) == [DIRECT_HINT]
+    assert run_hints(_check_job("direct")) == [DIRECT_HINT]
     # The line of a raise and the stuck one both say no known way turns it off: only the stuck
     # one gives its hint.
-    assert run_hints([_check_line("raise"), RAISE_SETTING, NOTE_RAISED]) == [RAISED_HINT]
-    assert run_hints([_check_line("stuck"), "all checks passed"]) == [STUCK_HINT]
-    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_MODEL_CHANGED]) == [CHANGED_HINT]
-    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_HELD]) == [HELD_HINT]
-    assert run_hints([_check_line("raise"), RAISE_SETTING, NOTE_HELD]) == [HELD_HINT]
-    unwritten = NOTE_NOT_WRITTEN + "[enrich] extra_body must be a table"
-    assert run_hints([_check_line("off"), OFF_SETTING, unwritten]) == [NOT_WRITTEN_HINT]
+    assert run_hints(_check_job("raise", NOTE_RAISED)) == [RAISED_HINT]
+    assert run_hints(_check_job("stuck")) == [STUCK_HINT]
+    assert run_hints(_check_job("off", NOTE_MODEL_CHANGED)) == [CHANGED_HINT]
+    assert run_hints(_check_job("off", NOTE_HELD)) == [HELD_HINT]
+    assert run_hints(_check_job("raise", NOTE_HELD)) == [HELD_HINT]
+    # A note is known by its name: the reason after it does not count.
+    assert run_hints(_check_job("off", NOTE_NOT_WRITTEN)) == [NOT_WRITTEN_HINT]
 
 
-def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst, german):
+def test_the_check_job_gives_its_hints(run_client, runner, inst, german):
+    # Through the runner: the check's coded line hides its code, the hint comes from it.
     _write_config(inst)
-    _scenario(inst, {"lines": [WIKI_LINE], "rc": 2},
-              {"lines": [WIKI_LINE], "repeat": RUN_LINES})
+    _scenario(inst, {"lines": [*_check_lines("stuck"), "all checks passed"]})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    context = run_context(job)
+    assert context["hints"] == [STUCK_HINT]
+    assert not any(MESSAGE_LINE in line for line in context["lines"])
+
+
+def test_run_context_hints_at_the_jobs_messages(run_client, runner, inst, german):
+    _write_config(inst)
+    _scenario(inst, {"lines": WIKI_LINES, "rc": 2},
+              {"lines": WIKI_LINES, "repeat": RUN_LINES})
     run_client.post(f"{BASE}/update", headers=OWN)
     assert runner.current().wait(TIMEOUT)
     assert run_context(runner.current())["hints"] == [WIKI_HINT]
-    # A line that left the last RUN_LINES the panel shows no longer gives its hint.
+    # The hint comes from the job's messages: also once its line left the last RUN_LINES the
+    # panel shows.
     run_client.post(f"{BASE}/update", headers=OWN)
     job = runner.current()
-    assert job.wait(TIMEOUT) and WIKI_LINE in job.tail(10**6)
-    assert run_context(job)["hints"] == []
+    assert job.wait(TIMEOUT) and WIKI_LINE not in run_context(job)["lines"]
+    assert run_context(job)["hints"] == [WIKI_HINT]
 
 
-@pytest.mark.parametrize("line, hint, other", [(WIKI_LINE, WIKI_HINT, TOKENS_HINT),
-                                               (TOKENS_LINE, TOKENS_HINT, WIKI_HINT)])
-def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, inst, line, hint,
+@pytest.mark.parametrize("lines, hint, other", [(WIKI_LINES, WIKI_HINT, TOKENS_HINT),
+                                                (TOKENS_LINES, TOKENS_HINT, WIKI_HINT)])
+def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, inst, lines, hint,
                                                           other):
     _write_config(inst)
-    _scenario(inst, {"lines": [line, "dazwischen", line], "rc": 1})
+    _scenario(inst, {"lines": [*lines, "dazwischen", *lines], "rc": 1})
     run_client.post(f"{BASE}/update", headers=OWN)
     assert runner.current().wait(TIMEOUT)
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
@@ -1205,6 +1267,45 @@ def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, in
     # Under the output, outside its fold: in view while the output is folded.
     note = run.one("[data-note]")
     assert note.closest("details") is None and note.pos > _out(run).pos
+
+
+def test_unknown_code_shows_core_text(run_client, runner, inst):
+    # A code the app does not know (a newer or an older core): no hint and no error, the core's
+    # English line after it shows as it is; its JSON line never.
+    _write_config(inst)
+    unknown = MESSAGE_LINE + '{"code":"x.newer","params":{"what":"<b>"}}'
+    _scenario(inst, {"lines": [unknown, "the core says <b> in English"], "rc": 1})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    job = runner.current()
+    assert job.wait(TIMEOUT) and job.messages == [Message("x.newer", {"what": "<b>"})]
+    for path in ("/", "/run"):
+        response = run_client.get(f"{BASE}{path}")
+        assert response.status_code == 200
+        run = parse(response.get_data(as_text=True))
+        assert "the core says <b> in English" in _out(run).raw_text
+        assert MESSAGE_LINE not in response.get_data(as_text=True)
+        assert notes(run.one("[data-card=run]")) == []
+
+
+@pytest.mark.parametrize("end", ["stop", "cancel"])
+def test_message_line_never_shown_in_the_panel(run_client, runner, inst, end):
+    # Neither while the job runs (stopped after its step, or cancelled) nor once it ended; a
+    # broken one is a line like any other.
+    _write_config(inst)
+    _scenario(inst, {"lines": [*TOKENS_LINES, MESSAGE_LINE + "{"], "wait_for": "go"})
+    job = _start(run_client, runner)
+    for path in ("/", "/run"):
+        page = run_client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert page.count(MESSAGE_LINE) == 1 and MESSAGE_LINE + "{" in page
+    if end == "stop":
+        run_client.post(f"{BASE}/run/stop", headers=OWN)
+        (inst.home / "go").touch()
+    else:
+        run_client.post(f"{BASE}/run/cancel", headers=OWN)
+    assert job.wait(TIMEOUT)
+    for path in ("/", "/run"):
+        page = run_client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert page.count(MESSAGE_LINE) == 1 and TOKENS_LINE in _out(parse(page)).raw_text
 
 
 def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
@@ -1561,7 +1662,7 @@ def test_overview_notes_render_in_english(client, inst, secret):
 
 def test_run_panel_renders_in_english(run_client, runner, inst):
     _write_config(inst)
-    _scenario(inst, {"lines": ["--- sync ---", "[3/7] a -> 2 items", WIKI_LINE],
+    _scenario(inst, {"lines": ["--- sync ---", "[3/7] a -> 2 items", *WIKI_LINES],
                      "wait_for": "go", "rc": 1})
     client = in_english(run_client)
     job = _start(client, runner)

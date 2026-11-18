@@ -32,6 +32,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
+from spine.messages import coded, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -57,8 +58,9 @@ _RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "appr
 
 
 def _error(args, message: str) -> int:
-    """Print a command's error and keep it as the run's `error` for the run log; returns rc 2."""
-    print(message)
+    """Print a command's error (say: with the JSON line of a coded message it holds) and keep it
+    as the run's `error` for the run log; returns rc 2."""
+    say(message)
     args._run_details["error"] = message
     return 2
 
@@ -66,9 +68,9 @@ def _error(args, message: str) -> int:
 def _warn(args, warnings: list[str]) -> int:
     """Print each warning of a command that goes on (`WARNING: <warning>`) and keep them as the
     run's `warnings` for the run log; returns the rc the command ends with at least: 2 if there
-    is a warning, else 0."""
+    is a warning, else 0. A coded message a warning holds gets its JSON line (say)."""
     for warning in warnings:
-        print(f"WARNING: {warning}")
+        say(coded(f"WARNING: {warning}", warning))
     if warnings:
         args._run_details.setdefault("warnings", []).extend(warnings)
     return 2 if warnings else 0
@@ -542,7 +544,7 @@ def _sync_one(args, cfg: Config | None, sink_cfg: SinkConfig, flags, stores: tup
     if error is None:
         error = wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
     if error is not None:
-        print(error)
+        say(error)
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
         return 2                         # report + keep going so one bad sink can't block others
     rc = 0
@@ -619,7 +621,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
     for entry in failures:
-        print(f"  PAGE FAILED {entry}")
+        say(coded(f"  PAGE FAILED {entry}", entry))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
         print(f"  NOTE: push to {branch} refused (protected branch); "
@@ -1176,9 +1178,10 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         if reason is None:
             vocabularies.append(vocabulary)
         elif wiki is home:
-            return None, f"{cmd}: sink {wiki.name!r}: {reason}", []
+            return None, coded(f"{cmd}: sink {wiki.name!r}: {reason}", reason), []
         else:
-            warnings.append(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its topics")
+            warnings.append(coded(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its "
+                                  f"topics", reason))
     return Enricher(client, areas.areas, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
@@ -1189,12 +1192,13 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
 def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
     """The vocabulary of a wiki sink's working copy, or why it cannot be read: a repo that is
     missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid or
-    cannot be read. A missing repo says `run spine wiki init` (check_repo)."""
+    cannot be read. A missing repo says `run spine wiki init` (check_repo; its coded message
+    held, spine.messages.coded)."""
     try:
         check_repo(wiki.repo)
         return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
     except WikiRepoError as exc:
-        return None, str(exc)
+        return None, coded(str(exc), exc)
     except TopicsFileError as exc:
         return None, f"the wiki's topics are invalid: {exc}"
 
@@ -1216,7 +1220,7 @@ def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str)
     if status == "enriched":
         print(f"[{i}/{n}] {document_id} -> enriched {detail}")
     elif status == "failed":
-        print(f"[{i}/{n}] {document_id} -> FAILED: {detail}")
+        say(coded(f"[{i}/{n}] {document_id} -> FAILED: {detail}", detail))
     # "skipped": current already, no LLM call -> nothing to report
 
 
@@ -1238,7 +1242,7 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
           f"repaired={summary.n_repaired} input_tokens={summary.input_tokens} "
           f"output_tokens={summary.output_tokens} seconds={summary.seconds:.0f}")
     for document_id, reason in summary.failed:
-        print(f"  FAILED {document_id}: {reason}")
+        say(coded(f"  FAILED {document_id}: {reason}", reason))
     args._run_details["enrich"] = asdict(summary)
     return 2 if summary.n_failed else 0
 
@@ -1304,7 +1308,8 @@ def _cmd_stats(args) -> int:
 
 def _cmd_check(args) -> int:
     """Check the configuration and what it reaches, read-only (spine.check): one line per check,
-    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends, a line with data
+    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends (say: after the JSON
+    line of a coded message its detail holds), a line with data
     followed by THINKING_LINE and the data as one line of JSON (the app reads it), then `all
     checks passed` or `<n> problem(s)`; rc 2 when a check failed (a warn or a skip is no
     problem). The flags narrow it to their parts; none checks everything. Writes no run
@@ -1315,7 +1320,7 @@ def _cmd_check(args) -> int:
     failed = 0
     for result in iter_checks(args._config or Config(), db=_resolve_db(args),
                               parts=frozenset(parts) or None):
-        print(f"{result.status:<4}  {result.subject}: {result.detail}", flush=True)
+        say(coded(f"{result.status:<4}  {result.subject}: {result.detail}", result.detail))
         if result.data is not None:
             print(THINKING_LINE + json.dumps(result.data, ensure_ascii=False,
                                              separators=(",", ":")), flush=True)

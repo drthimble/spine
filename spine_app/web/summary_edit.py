@@ -54,8 +54,9 @@ def _save(edit: SummaryEdit, check: Callable[[], object | None],
     refusal = check()
     if refusal is not None:
         return refusal
-    rc, output = run_spine(state.config_path, ("wiki", "edit", edit.document_id, "--fingerprint",
-                                               edit.fingerprint, "--file", "-"), stdin=edit.body)
+    rc, output, _ = run_spine(state.config_path, ("wiki", "edit", edit.document_id,
+                                                  "--fingerprint", edit.fingerprint, "--file",
+                                                  "-"), stdin=edit.body)
     if rc != 0:
         return refuse(edit.refused(output.strip() or f"spine wiki edit ended with rc {rc}"))
     return saved()

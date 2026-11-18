@@ -1,18 +1,16 @@
 """The run panel (_run.html), which base.html shows under the head of every page: starting a job
 (start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
-of the runner's job (run_context: its output, the hints the output gives, the bar of its running
-step; page_run for the page of the request) and its routes: GET /run, which htmx polls while the
-job runs, and "Stop" (POST /run/stop) and "Cancel" (POST /run/cancel). Its texts are in the
-request's language, so what makes them (run_context) runs in a request."""
+of the runner's job (run_context: its output, the hints its messages and notes give, the bar of
+its running step; page_run for the page of the request) and its routes: GET /run, which htmx
+polls while the job runs, and "Stop" (POST /run/stop) and "Cancel" (POST /run/cancel). Its texts
+are in the request's language, so what makes them (run_context) runs in a request."""
 from __future__ import annotations
 
 import logging
 
 import flask
 
-from spine.enrich.llm import LENGTH_MARK
 from spine.enrich.thinking import RAISE_TO
-from spine.wiki.repo import RUN_WIKI_INIT
 from spine_app.actions import Busy, Held, Job, Plan, update_progress
 from spine_app.i18n import text_key
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
@@ -38,24 +36,22 @@ JOB_ERRORS = {
     "log": text_key("run.errors.log"),
 }
 
-# Messages a run panel explains under the output, in the page's language: a part of an output
-# line and the key of the hint. Each hint once, however many lines carry its part. RUN_WIKI_INIT
-# is the core's own text, LENGTH_MARK the core's part of cut-off answers, the NOTE_ are the app's
-# own lines of the language model's check (spine_app.thinking), and the two after them are of
-# that check's [enrich] line (spine.check._thinking_result; tests/test_app_web.py takes the
-# lines from there). The last part has no comma: the line of a raise ("thinks first, no known
-# way turns it off; set …") does not give its hint, NOTE_RAISED gives one.
-RUN_HINTS = (
-    (RUN_WIKI_INIT, text_key("run.hints.wiki_init")),
-    (LENGTH_MARK, text_key("run.hints.cut_off")),
-    (NOTE_OFF, text_key("run.hints.thinking_off")),
-    (NOTE_RAISED, text_key("run.hints.raised")),
-    (NOTE_MODEL_CHANGED, text_key("run.hints.model_changed")),
-    (NOTE_HELD, text_key("run.hints.held")),
-    (NOTE_NOT_WRITTEN, text_key("run.hints.not_written")),
-    ("; answers directly", text_key("run.hints.direct")),
-    ("thinks first and no known way turns it off", text_key("run.hints.stuck")),
-)
+# What a run panel explains under the output, in the page's language, and the key of the hint:
+# a code of the core's messages (spine.messages; the job's `messages`) or a note of the app's
+# own lines (Job.notes: the NOTE_ of the language model's check, spine_app.thinking). Never the
+# text of a line. Each hint once, however often the job has its code or note, in this order.
+# The check's line of a raise has no code: NOTE_RAISED explains it.
+RUN_HINTS = {
+    "wiki.no_working_copy": text_key("run.hints.wiki_init"),
+    "enrich.answer_cut": text_key("run.hints.cut_off"),
+    NOTE_OFF: text_key("run.hints.thinking_off"),
+    NOTE_RAISED: text_key("run.hints.raised"),
+    NOTE_MODEL_CHANGED: text_key("run.hints.model_changed"),
+    NOTE_HELD: text_key("run.hints.held"),
+    NOTE_NOT_WRITTEN: text_key("run.hints.not_written"),
+    "check.thinking.direct": text_key("run.hints.direct"),
+    "check.thinking.forced": text_key("run.hints.stuck"),
+}
 
 # The labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`) in a
 # run panel's bar (run_bar), by the keys of their texts: the user reads what the step does, not
@@ -106,12 +102,13 @@ def job_error(code: str) -> str | None:
     return t(JOB_ERRORS[code]) if code in JOB_ERRORS else None
 
 
-def run_hints(lines: list[str]) -> list[str]:
-    """The hints of RUN_HINTS whose part is in one of `lines`, in the table's order, in the
-    request's language. RAISE_TO is the parameter of the hint of NOTE_RAISED; the others have
-    none."""
-    return [t(key, raise_to=RAISE_TO) for part, key in RUN_HINTS
-            if any(part in line for line in lines)]
+def run_hints(job: Job) -> list[str]:
+    """The hints of RUN_HINTS whose code is one of `job`'s messages or whose note one of its
+    notes, in the table's order, in the request's language. A code the table does not have (one
+    of a newer core, say) gives none: its line shows as the core printed it. RAISE_TO is the
+    parameter of the hint of NOTE_RAISED; the others have none."""
+    given = {message.code for message in list(job.messages)} | set(list(job.notes))
+    return [t(key, raise_to=RAISE_TO) for name, key in RUN_HINTS.items() if name in given]
 
 
 def run_bar(job: Job) -> dict | None:
@@ -145,9 +142,9 @@ def run_bar(job: Job) -> dict | None:
 def run_context(job: Job | None, back: str = "overview",
                 back_args: dict[str, str] | None = None) -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
-    runs, its last RUN_LINES lines with the hints they give (run_hints), whether they show
-    unfolded (`out_open`), its Progress, the bar of its running step (run_bar) and whether it
-    can be stopped after a step ("Stop" makes sense only for the portions of
+    runs, its last RUN_LINES lines and the hints of its messages and notes (run_hints), whether
+    the lines show unfolded (`out_open`), its Progress, the bar of its running step (run_bar)
+    and whether it can be stopped after a step ("Stop" makes sense only for the portions of
     `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
     `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the panel is on and
     returns to.
@@ -165,7 +162,7 @@ def run_context(job: Job | None, back: str = "overview",
     lines = job.tail(RUN_LINES)
     checked = bool(steps) and steps[0].argv[:1] == ("check",)
     return dict(job=job, running=running, back=back, back_args=back_args, lines=lines,
-                hints=run_hints(lines),
+                hints=run_hints(job),
                 out_open=not running and (job.state == "cancelled" or bool(job.rc) or checked),
                 progress=update_progress(job), bar=run_bar(job),
                 stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv

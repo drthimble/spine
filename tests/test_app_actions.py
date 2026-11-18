@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from spine.messages import MESSAGE_LINE, MESSAGES_ENV, Message
 from spine.runlog import RunLog
 from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
@@ -486,8 +487,8 @@ def _run_fake(instance, scenario, argv=("wiki", "edit", "x"), config=None, **kw)
 
 
 def test_run_spine_gives_rc_and_output_of_the_child(instance):
-    rc, output = _run_fake(instance, [{"lines": ["wiki edit: x written"], "rc": 3}])
-    assert rc == 3
+    rc, output, messages = _run_fake(instance, [{"lines": ["wiki edit: x written"], "rc": 3}])
+    assert rc == 3 and messages == []
     lines = output.splitlines()
     assert json.loads(lines[0].removeprefix("argv "))[-5:] == [
         "wiki", "edit", "x", "--config", str(instance)]
@@ -502,8 +503,8 @@ def _stdin(output: str) -> str:
 
 
 def test_run_spine_gives_the_child_its_stdin_as_utf8(instance):
-    rc, output = _run_fake(instance, [{"echo_stdin": True}],
-                           stdin="Grüße: äöü ß\nzweite Zeile")
+    rc, output, _ = _run_fake(instance, [{"echo_stdin": True}],
+                              stdin="Grüße: äöü ß\nzweite Zeile")
     assert rc == 0
     assert _stdin(output) == "Grüße: äöü ß\nzweite Zeile"
 
@@ -511,7 +512,8 @@ def test_run_spine_gives_the_child_its_stdin_as_utf8(instance):
 def test_run_spine_gives_the_child_crlf_as_lf(instance):
     # A browser sends a field's text with CRLF; on Windows the text pipe would make each of
     # them CR CR LF, two line ends for the child.
-    rc, output = _run_fake(instance, [{"echo_stdin": True}], stdin="eins\r\nzwei\r\n\r\ndrei")
+    rc, output, _ = _run_fake(instance, [{"echo_stdin": True}],
+                              stdin="eins\r\nzwei\r\n\r\ndrei")
     assert rc == 0
     assert _stdin(output) == "eins\nzwei\n\ndrei"
 
@@ -519,8 +521,8 @@ def test_run_spine_gives_the_child_crlf_as_lf(instance):
 def test_run_spine_names_a_relative_config_by_its_full_path(instance, monkeypatch):
     # The child runs in the config's folder, so a relative --config would point below it.
     monkeypatch.chdir(instance.parent.parent)
-    rc, output = _run_fake(instance, [{}], argv=("check",),
-                           config=Path(instance.parent.name) / instance.name)
+    rc, output, _ = _run_fake(instance, [{}], argv=("check",),
+                              config=Path(instance.parent.name) / instance.name)
     assert rc == 0
     assert f"cwd {instance.parent}" in output.splitlines()
     assert json.loads(output.splitlines()[0].removeprefix("argv "))[-2:] == [
@@ -530,13 +532,27 @@ def test_run_spine_names_a_relative_config_by_its_full_path(instance, monkeypatc
 def test_run_spine_that_takes_too_long_is_rc_2(instance):
     started = time.monotonic()
     assert _run_fake(instance, [{"sleep": 10}], timeout=0.5) == (
-        2, "spine did not answer within 0.5 s")
+        2, "spine did not answer within 0.5 s", [])
     assert time.monotonic() - started < 5
 
 
 def test_run_spine_without_its_program_is_rc_2(instance):
-    rc, output = run_spine(instance, ("check",), command=("/nonexistent",))
-    assert rc == 2 and output.startswith("cannot start /nonexistent: ")
+    rc, output, messages = run_spine(instance, ("check",), command=("/nonexistent",))
+    assert rc == 2 and output.startswith("cannot start /nonexistent: ") and messages == []
+
+
+def test_run_spine_gives_the_messages_apart(instance):
+    # The child gets SPINE_MESSAGES=json; its message lines are messages, not output. A line
+    # with a line separator in its JSON (ensure_ascii=False) stays one line; a broken one is
+    # output.
+    odd = Message("wiki.no_working_copy", {"path": "/w\u2028x"})
+    rc, output, messages = _run_fake(instance, [{
+        "env": MESSAGES_ENV,
+        "lines": [*CUT_LINES, odd.json_line(), "after", MESSAGE_LINE + "{"]}])
+    assert rc == 0 and messages == [CUT, odd]
+    lines = output.split("\n")
+    assert f"{MESSAGES_ENV}=json" in lines
+    assert lines[-4:] == [CUT_LINES[1], "after", MESSAGE_LINE + "{", ""]
 
 
 def test_a_failing_plan_ends_the_job(make_runner):
@@ -634,6 +650,84 @@ def test_progress_survives_lines_the_buffer_dropped(make_runner, instance):
     assert job.step_progress == StepProgress("sink: wiki", 1, 3)
     (instance.parent / "go").touch()
     _finished(job)
+
+
+# --- the core's coded messages: apart from the output (spine.messages) ---
+
+CUT = Message("enrich.answer_cut", {"limit": " (8192)"})
+NO_COPY = Message("wiki.no_working_copy", {"path": "/w"})
+CUT_LINES = [CUT.json_line(), "[2/3] a -> FAILED: " + CUT.text]
+
+
+def _no_message_line(lines) -> bool:
+    return not any(MESSAGE_LINE in line for line in lines)
+
+
+def test_the_child_gets_messages_as_json(make_runner):
+    job = _finished(make_runner([{"env": MESSAGES_ENV}]).start("t", _steps(["run"])))
+    assert _value(job, f"{MESSAGES_ENV}=") == "json"
+
+
+def test_message_lines_go_to_the_jobs_messages(make_runner):
+    job = _finished(make_runner([{"lines": ["before", *CUT_LINES, NO_COPY.json_line(),
+                                            "sink 'w': " + NO_COPY.text, CUT.json_line()]}])
+                    .start("t", _steps(["run"])))
+    assert job.messages == [CUT, NO_COPY, CUT]
+    assert job.tail(4) == ["before", CUT_LINES[1], "sink 'w': " + NO_COPY.text, "rc=0"]
+
+
+@pytest.mark.parametrize("end", ["done", "stop", "cancel"])
+def test_message_line_never_shown(make_runner, instance, end):
+    # Not in the buffer the panel shows, nor in the log file: also when the job is stopped or
+    # cancelled after them.
+    runner = make_runner([{"lines": CUT_LINES, "wait_for": "go"}])
+    job = runner.start("t", lambda job: ["run"] if len(job.steps) < 2 else None)
+    wait_until(lambda: "waiting" in job.tail(100))
+    if end == "stop":
+        runner.stop()
+        (instance.parent / "go").touch()
+    elif end == "cancel":
+        runner.cancel()
+    else:
+        (instance.parent / "go").touch()
+    _finished(job)
+    assert CUT in job.messages
+    assert _no_message_line(job.tail(BUFFER_LINES))
+    assert _no_message_line(job.log_path.read_text(encoding="utf-8").splitlines())
+    assert CUT_LINES[1] in job.tail(BUFFER_LINES)
+
+
+def test_broken_message_line_is_shown_as_text(make_runner):
+    broken = [MESSAGE_LINE + "{", MESSAGE_LINE + '{"code": 1, "params": {}}', MESSAGE_LINE]
+    job = _finished(make_runner([{"lines": broken}]).start("t", _steps(["run"])))
+    assert job.messages == []
+    assert job.tail(4) == [*broken, "rc=0"]
+    assert job.log_path.read_text(encoding="utf-8").splitlines()[-4:] == [*broken, "rc=0"]
+
+
+def test_progress_ignores_message_lines(make_runner, instance):
+    runner = make_runner([{"lines": ["--- enrich ---", "[1/3] a -> enriched x", *CUT_LINES,
+                                     CUT.json_line(), MESSAGE_LINE + "{"],
+                           "wait_for": "go"}])
+    job = runner.start("t", one_step(("run",)))
+    wait_until(lambda: "waiting" in job.tail(100))
+    assert job.step_progress == StepProgress("enrich", 2, 3)
+    (instance.parent / "go").touch()
+    _finished(job)
+
+
+def test_a_note_is_kept_by_its_name(make_runner):
+    # The app's own lines (Job.note): the run panel's hints know them by the note, not by text.
+    def plan(job):
+        if job.steps:
+            job.note("spine-app: could not: ", "a reason")
+            job.note("spine-app: done")
+            return None
+        return ["run"]
+
+    job = _finished(make_runner([{}]).start("t", plan))
+    assert job.notes == ["spine-app: could not: ", "spine-app: done"]
+    assert job.tail(2) == ["spine-app: could not: a reason", "spine-app: done"]
 
 
 # --- "Jetzt aktualisieren": run --enrich --limit N in portions ---

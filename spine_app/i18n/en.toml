@@ -129,7 +129,7 @@ config = "The run did not start: spine.toml cannot be used."
 nosource = "The run did not start: spine.toml has no source yet."
 log = "The run did not start: the log file under logs/ cannot be created."
 
-# What known messages in a job's output mean (run_panel.RUN_HINTS).
+# What the core's coded messages and the app's notes in a job mean (run_panel.RUN_HINTS).
 [run.hints]
 wiki_init = "The wiki has no working copy yet. In the settings, click “Create working copy” for the wiki."
 cut_off = "The language model cut off answers, probably because it thinks first. Click “Check” under Language model: that turns its thinking off or raises the output limit."
@@ -714,3 +714,15 @@ replaced = "The current database will be replaced and kept as spine.db{suffix} (
 missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
 confirm = "Restore now"
 cancel = "Cancel"
+
+# The core's coded messages (spine.messages.CODES), by code: core.<code>, with the code's
+# parameters. A code without a text here shows the core's English text.
+[core.wiki]
+no_working_copy = "wiki repo {path} does not exist (run spine wiki init)"
+
+[core.enrich]
+answer_cut = "output cut off at max_output_tokens{limit}: run spine check --enrich (it finds what turns the model's thinking off, or says what is left), or raise [enrich] max_output_tokens"
+
+[core.check.thinking]
+direct = "answers directly"
+forced = "thinks first and no known way turns it off"

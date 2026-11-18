@@ -13,6 +13,7 @@ from typing import Callable, Protocol, TypeVar
 
 from spine.config import EnrichConfig
 from spine.errtext import exc_text
+from spine.messages import CodedError
 from spine.probe import Notice, ProbeError, probe_get
 from spine.request import bearer_request
 
@@ -22,11 +23,6 @@ from spine.request import bearer_request
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-# The part of LENGTH_ERROR the app recognizes a cut-off answer by (no line of `spine check` has
-# it). In LENGTH_ERROR, `limit` is " (<n>)" when the client names the max_tokens it sent, else "".
-LENGTH_MARK = "raise [enrich] max_output_tokens"
-LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
-                "what turns the model's thinking off, or says what is left), or " + LENGTH_MARK)
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
@@ -208,8 +204,17 @@ LLM_PROVIDERS: dict[str, Callable[[EnrichConfig], ChatClient]] = {"openai": _ope
 
 
 class LLMCallError(Exception):
-    """A JSON call failed: the request failed, the output was cut off, or the answer stayed
-    invalid after the repair round. The message is the reason."""
+    """A JSON call failed: the request failed, the output was cut off (AnswerCutOff), or the
+    answer stayed invalid after the repair round. The message is the reason."""
+
+
+class AnswerCutOff(CodedError, LLMCallError):
+    """The answer was cut off at the output limit: the coded message `enrich.answer_cut`, which
+    names `max_output_tokens` (`limit`: the client's, if it has one). Coded, so the app's run
+    panel can point at the language model's check wherever a failure carries it."""
+
+    def __init__(self, limit: int | None) -> None:
+        super().__init__("enrich.answer_cut", limit="" if limit is None else f" ({limit})")
 
 
 @dataclass
@@ -257,7 +262,7 @@ def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
     repairs of all of them; None is a new list, so the failure names this call's repairs only.
 
     Raises LLMCallError when the request fails (not repeated; the message is the error's text,
-    or its type's name without one), the output is cut off (LENGTH_ERROR, with the client's
+    or its type's name without one), the output is cut off (AnswerCutOff, with the client's
     `max_output_tokens` if it has one), or the answer stays invalid
     (`invalid <what> after <MAX_ATTEMPTS> attempts: <error> (repaired: <error> | …)`)."""
     if repaired is None:
@@ -270,8 +275,7 @@ def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
             raise LLMCallError(exc_text(exc)) from exc
         tally.count(reply)
         if reply.finish_reason == "length":
-            limit = getattr(client, "max_output_tokens", None)
-            raise LLMCallError(LENGTH_ERROR.format(limit="" if limit is None else f" ({limit})"))
+            raise AnswerCutOff(getattr(client, "max_output_tokens", None))
         try:
             return validate(_parse_reply(reply.content))
         # ValueError covers JSONDecodeError, the validator's errors and an integer above the

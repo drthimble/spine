@@ -26,6 +26,7 @@ from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, prob
 from spine.errtext import os_reason
 from spine.ingest import _iter_files
 from spine.log import EventLog
+from spine.messages import Message, coded
 from spine.normalizer import NORMALIZERS
 from spine.probe import Notice, ProbeError
 from spine.template import TemplateFileError
@@ -33,7 +34,7 @@ from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
-from spine.wiki.repo import RUN_WIKI_INIT
+from spine.wiki.repo import MissingWorkingCopy
 
 # The parts a check may be narrowed to, besides one sink each (`sink:<name>`).
 PARTS = frozenset({"db", "sources", "enrich"})
@@ -48,7 +49,8 @@ class CheckResult:
     """One line of `spine check`: `status` is "ok", "warn" (fine, but worth a note), "fail" (the
     command that needs it would fail) or "skip" (nothing to check); `subject` names what was
     checked ("db", "source <format> <path>", "areas", "[enrich]", "sink '<name>'"), `detail` the
-    finding or the reason. `data` is what a program needs of the finding, for a line that has
+    finding or the reason, a CodedText when it holds a coded message (spine.messages: the line
+    gets its JSON line). `data` is what a program needs of the finding, for a line that has
     some: the [enrich] line of a model that thinks first, the setting that helps
     (_thinking_result). It never holds a key."""
     status: str
@@ -211,9 +213,12 @@ def _thinking_result(subject: str, found: str, finding: ThinkingFinding, model: 
     the question found. A model that thinks first is a warn, with the setting that helps as the
     line's data, holding `model` (the app writes it only while that model is configured): the
     way's name and its piece of extra_body, or the max_output_tokens to set. None of the texts
-    has spine.enrich.llm.LENGTH_MARK, which the app tells a run's cut-off answers by."""
+    is the coded message of a cut-off answer (spine.enrich.llm.AnswerCutOff), which the app
+    tells a run's cut-off answers by; the line of a model that answers directly and that of one
+    no way and no limit helps are coded themselves (check.thinking.*)."""
     if finding.kind == "direct":
-        return CheckResult("ok", subject, found + "answers directly")
+        direct = Message("check.thinking.direct", {})
+        return CheckResult("ok", subject, coded(found + direct.text, direct))
     if finding.kind == "off":
         piece = next(way.extra_body for way in ways if way.name == finding.way)
         return CheckResult(
@@ -225,7 +230,8 @@ def _thinking_result(subject: str, found: str, finding: ThinkingFinding, model: 
             "warn", subject, (f"{found}thinks first, no known way turns it off; set [enrich] "
                               f"max_output_tokens = {finding.max_output_tokens}"),
             data={"model": model, "max_output_tokens": finding.max_output_tokens})
-    return CheckResult("warn", subject, found + "thinks first and no known way turns it off")
+    forced = Message("check.thinking.forced", {})
+    return CheckResult("warn", subject, coded(found + forced.text, forced))
 
 
 def _probe(subject: str, adapter, without: CheckResult) -> CheckResult:
@@ -260,15 +266,16 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
         if error is None:
             error = wiring.check_home(resolved)
         if error is not None:
-            # The messages name the sink first; the subject does that already.
-            return CheckResult("fail", subject, error.removeprefix(f"{subject}: "))
+            # The messages name the sink first; the subject does that already. A coded message
+            # in them stays held (coded: removeprefix gives a plain str).
+            return CheckResult("fail", subject, coded(error.removeprefix(f"{subject}: "), error))
         provider = resolved.config.provider
         if provider == "wiki":
             return _check_wiki(subject, built, wiring.token_source(resolved.config))
         return _probe(subject, built, CheckResult("skip", subject,
                                                   f"no reachability check for {provider}"))
     except _SINK_FAILURES as exc:
-        return CheckResult("fail", subject, str(exc))
+        return CheckResult("fail", subject, coded(str(exc), exc))
 
 
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
@@ -294,16 +301,16 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
         return CheckResult("fail", subject, str(exc))
     source = wiring.token_source(sink)
     branch = sink.branch
-    missing = f"wiki repo {sink.repo} does not exist {RUN_WIKI_INIT}"
+    missing = MissingWorkingCopy(sink.repo).message
     try:
         try:
             empty, can_push = forge.repository()
         except RepositoryNotFound:
             if token is not None:
                 raise
-            return CheckResult("fail", subject, (
-                f"{missing}; the forge was not checked: it shows no repository "
-                f"{forge.full_name} without a token (git uses your own credentials)"))
+            return CheckResult("fail", subject, coded(
+                f"{missing.text}; the forge was not checked: it shows no repository "
+                f"{forge.full_name} without a token (git uses your own credentials)", missing))
         if token is not None and not can_push:
             return CheckResult("fail", subject, _cannot_push(forge, source))
         if not empty and not forge.has_branch(branch):
@@ -317,8 +324,8 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
     else:
         pushes = "the token can push"
     state = "empty" if empty else f"has branch {branch!r}"
-    return CheckResult("fail", subject,
-                       f"{missing}; the forge is ready: {forge.full_name} {state}, {pushes}")
+    return CheckResult("fail", subject, coded(
+        f"{missing.text}; the forge is ready: {forge.full_name} {state}, {pushes}", missing))
 
 
 def _cannot_push(forge: Forge, source: str) -> str:

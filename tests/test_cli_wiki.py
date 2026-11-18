@@ -165,6 +165,26 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
 
 
 @needs_git
+def test_cli_sync_puts_the_code_of_a_cut_off_page_before_its_line(tmp_path, monkeypatch,
+                                                                   capsys):
+    """For the app (SPINE_MESSAGES=json) a page cut off at the output limit has the code of the
+    cut-off answer just before its `PAGE FAILED` line; the run log keeps the text alone."""
+    from spine.enrich.llm import Completion
+    from spine.messages import MESSAGES_ENV, parse_line
+    db, doc, repo, cfg = _wiki_setup(tmp_path)
+    _LLM(monkeypatch).replies = [Completion("{", "length", 100, 10)]
+    capsys.readouterr()
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    (failed,) = [line for line in out if "PAGE FAILED" in line]
+    assert failed.endswith("or raise [enrich] max_output_tokens")
+    assert parse_line(out[out.index(failed) - 1]).code == "enrich.answer_cut"
+    assert runs(db)[0].details["sinks"]["wiki"]["finish"]["page_failures"] == [
+        failed.removeprefix("  PAGE FAILED ")]
+
+
+@needs_git
 def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, monkeypatch,
                                                                      capsys):
     """approval = "manual" puts the approval gate of every sink in front of the wiki: sync

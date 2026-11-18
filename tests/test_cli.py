@@ -2565,6 +2565,58 @@ def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, cap
         "all checks passed"]
 
 
+def _message_lines(out: str) -> list[str]:
+    """The lines of `out` with each coded message's JSON line (SPINE_MESSAGES=json) as its
+    code in brackets: `[code]`."""
+    from spine.messages import parse_line
+    return [f"[{message.code}]" if (message := parse_line(line)) else line
+            for line in out.splitlines()]
+
+
+@pytest.mark.parametrize("answers, code", [("OK", "check.thinking.direct"),
+                                           ("", "check.thinking.forced")])
+def test_check_with_messages_puts_the_code_before_its_line(tmp_path, monkeypatch, capsys,
+                                                           answers, code):
+    # The app (SPINE_MESSAGES=json) gets the code of the [enrich] line just before it; without
+    # the variable the output is the same but for that line.
+    from spine import wiring
+    from spine.enrich.llm import Completion
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def probe(self):
+            return "reachable"
+
+        def complete(self, messages, response_format):
+            return Completion(answers, "stop" if answers else "length", 5, 1)
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = toml(tmp_path, enrich_block(tmp_path) + "max_output_tokens = 16384\n")
+    argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]
+    monkeypatch.delenv(MESSAGES_ENV, raising=False)
+    main(argv)
+    plain = capsys.readouterr().out.splitlines()
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    main(argv)
+    coded = _message_lines(capsys.readouterr().out)
+    enrich_line = next(line for line in plain if "  [enrich]: " in line)
+    assert coded == [*plain[:plain.index(enrich_line)], f"[{code}]",
+                     *plain[plain.index(enrich_line):]]
+
+
+def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypatch, capsys):
+    from spine.messages import MESSAGES_ENV
+    cfg = toml(tmp_path, WIKI)
+    argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--sink", "wiki"]
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(argv) == 2
+    assert _message_lines(capsys.readouterr().out) == [
+        "[wiki.no_working_copy]",
+        f"fail  sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist (run spine wiki init)",
+        "1 problem(s)"]
+
+
 def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import fake_bank
     fake_bank(monkeypatch)

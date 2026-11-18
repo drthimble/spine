@@ -128,7 +128,8 @@ config = "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwend
 nosource = "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle."
 log = "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen."
 
-# Was bekannte Meldungen in der Ausgabe eines Auftrags bedeuten (run_panel.RUN_HINTS).
+# Was codierte Meldungen des Kerns und die Notizen der App in einem Auftrag bedeuten
+# (run_panel.RUN_HINTS).
 [run.hints]
 wiki_init = "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki „Arbeitskopie anlegen“."
 cut_off = "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."
@@ -717,3 +718,15 @@ replaced = "Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{suffix} 
 missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
+
+# Die codierten Meldungen des Kerns (spine.messages.CODES), nach Code: core.<code>, mit den
+# Parametern des Codes. Ein Code ohne Text hier zeigt den englischen Text des Kerns.
+[core.wiki]
+no_working_copy = "Die Arbeitskopie der Wiki unter {path} fehlt (spine wiki init ausführen)"
+
+[core.enrich]
+answer_cut = "Ausgabe bei max_output_tokens{limit} abgeschnitten: spine check --enrich ausführen (es findet, was den Denkmodus des Modells abschaltet, oder sagt, was bleibt), oder [enrich] max_output_tokens erhöhen"
+
+[core.check.thinking]
+direct = "antwortet direkt"
+forced = "denkt zuerst, und kein bekannter Weg schaltet das ab"

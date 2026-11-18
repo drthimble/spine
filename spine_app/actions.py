@@ -4,7 +4,9 @@
 A Runner runs one job at a time. A job is a sequence of steps, each one child process; which step
 comes next a plan decides, from the steps so far and the run records they wrote (read read-only
 from the run log). A worker thread starts the children and reads their output line by line into a
-bounded buffer, which the web layer polls, and into a log file below the instance's logs/. On
+bounded buffer, which the web layer polls, and into a log file below the instance's logs/. Each
+child gets SPINE_MESSAGES=json: the lines of the core's coded messages (spine.messages) go into the
+job's `messages` instead, never into the buffer, the progress or the log file. On
 Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. A
 command of a moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited
 for in the request (run_spine). No Flask here."""
@@ -28,6 +30,7 @@ from pathlib import Path
 from typing import TextIO
 
 from spine.errtext import os_reason
+from spine.messages import MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog, RunRecord
 from spine_app import winjob
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
@@ -41,6 +44,9 @@ STOP_GRACE = 10.0            # seconds between terminate and kill
 _LOG_NAME = re.compile(r"run-(\d{8}-\d{6})-(\d+)\.log")
 _RECENT_RUNS = 50            # run records looked at to find the one a step wrote
 _JOB_OBJECT = sys.platform == "win32"   # each child into the Runner's Job Object (_tie_to_app)
+# What a child gets in its environment: UTF-8 on every platform, and the core's coded messages
+# as lines of their own (spine.messages), which the app takes apart from the output.
+_CHILD_ENV = {"PYTHONUTF8": "1", MESSAGES_ENV: "json"}
 
 log = logging.getLogger(__name__)
 
@@ -112,9 +118,10 @@ def _utc_now() -> str:
 
 
 class Job:
-    """One job of a Runner: its state, its steps, how far the running step got and the last
-    BUFFER_LINES lines of its output. The runner's worker changes it under the runner's lock;
-    tail() reads the buffer under it."""
+    """One job of a Runner: its state, its steps, how far the running step got, the last
+    BUFFER_LINES lines of its output, the core's coded messages its steps printed (`messages`,
+    in their order) and the app's own notes (`notes`, as note() got them). The runner's worker
+    changes it under the runner's lock; tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
                  log_file: TextIO) -> None:
@@ -131,6 +138,12 @@ class Job:
         # of the buffer. Frozen and replaced whole, so it can be read without the lock.
         self.step_progress = StepProgress()
         self.stop_requested = False
+        # The core's coded messages, apart from the output (_emit); only ever appended to, so a
+        # reader takes list(...) of it without the lock.
+        self.messages: list[Message] = []
+        # The notes of the app's own lines (note), without their reasons: the run panel knows
+        # them by these, never by the text of a line.
+        self.notes: list[str] = []
         # The max of the steps' rc once done (0 without a step; at least 2 when the plan or the
         # worker failed); None while running or cancelled.
         self.rc: int | None = None
@@ -154,12 +167,15 @@ class Job:
         """Wait until the job ended (done or cancelled); False when `timeout` passed first."""
         return self._ended.wait(timeout)
 
-    def note(self, line: str) -> None:
+    def note(self, note: str, reason: str = "") -> None:
         """A line of the app itself, which the plan writes between two steps (what it did after
-        the last one, say): into the buffer and at the end of the log file, as a step's lines.
-        Through the worker's own file: a second one opened on log_path would write at its own
-        place, and the worker's next lines over this one."""
-        _emit(self, self._log_file, line)
+        the last one, say): `note` and the `reason` after it, into the buffer and at the end of
+        the log file, as a step's lines; `note` alone into `notes`. Through the worker's own
+        file: a second one opened on log_path would write at its own place, and the worker's
+        next lines over this one."""
+        with self._lock:
+            self.notes.append(note)
+        _emit(self, self._log_file, note + reason)
 
 
 class Runner:
@@ -336,7 +352,7 @@ class Runner:
         with self._lock:
             if job._cancel_requested:
                 return None, False
-        env = dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1")
+        env = dict(os.environ, **_CHILD_ENV, PYTHONUNBUFFERED="1")
         kwargs: dict = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = (subprocess.CREATE_NO_WINDOW
@@ -447,8 +463,13 @@ class Runner:
 
 def _emit(job: Job, log: TextIO | None, line: str) -> None:
     """A line into the job's buffer and its step's progress (next_progress; the app's own lines
-    never match there) and, given one, its log file."""
+    never match there) and, given one, its log file; a line of a coded message (parse_line)
+    into the job's messages alone. A line that only starts like one (broken JSON) is output."""
+    message = parse_line(line)
     with job._lock:
+        if message is not None:
+            job.messages.append(message)
+            return
         job._buffer.append(line)
         job.step_progress = next_progress(job.step_progress, line)
     if log is not None and not log.closed:
@@ -482,16 +503,19 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
 
 
 def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeout: float = 60,
-              command: Sequence[str] = SPINE) -> tuple[int, str]:
+              command: Sequence[str] = SPINE) -> tuple[int, str, list[Message]]:
     """Run `command <argv…> --config <config_path>` in the config's folder and wait for it, with
-    `stdin` as its input: (its rc, its output, stdout then stderr). For a command of a moment
-    whose answer the page shows at once (`spine wiki edit`, say), not a job: no runner, no log
-    file, no Job Object. The child gets PYTHONUTF8=1, so it reads its input and writes its output
-    as UTF-8 also on Windows. Each CRLF of `stdin` is made LF first: a browser sends a field's
-    text with CRLF, and the text pipe writes each LF as os.linesep, so on Windows a CRLF would
-    arrive as CR CR LF, which the child reads as two line ends. A child that does not end within
+    `stdin` as its input: (its rc, its output, stdout then stderr, the core's coded messages in
+    it). For a command of a moment whose answer the page shows at once (`spine wiki edit`, say),
+    not a job: no runner, no log file, no Job Object. The child gets PYTHONUTF8=1, so it reads
+    its input and writes its output as UTF-8 also on Windows, and SPINE_MESSAGES=json: the lines
+    of its coded messages (parse_line) are taken out of the output into the list
+    (_split_messages). Each CRLF of `stdin` is made LF first: a browser sends a field's text with
+    CRLF, and the text pipe writes each LF as os.linesep, so on Windows a CRLF would arrive as
+    CR CR LF, which the child reads as two line ends. A child that does not end within
     `timeout` seconds is killed, and one that cannot start (OSError) is rc 2 as well; the output
-    then says why. A relative `config_path` is resolved against the current folder."""
+    then says why (and there is no message). A relative `config_path` is resolved against the
+    current folder."""
     config_path = Path(config_path).resolve()
     kwargs: dict = {}
     if sys.platform == "win32":
@@ -499,14 +523,29 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     try:
         done = subprocess.run(
             [*command, *argv, "--config", str(config_path)], cwd=config_path.parent,
-            env=dict(os.environ, PYTHONUTF8="1"), input=stdin.replace("\r\n", "\n"),
+            env=dict(os.environ, **_CHILD_ENV), input=stdin.replace("\r\n", "\n"),
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             **kwargs)
     except subprocess.TimeoutExpired:
-        return 2, f"spine did not answer within {timeout:g} s"
+        return 2, f"spine did not answer within {timeout:g} s", []
     except OSError as exc:
-        return 2, f"cannot start {command[0]}: {os_reason(exc)}"
-    return done.returncode, done.stdout + done.stderr
+        return 2, f"cannot start {command[0]}: {os_reason(exc)}", []
+    return done.returncode, *_split_messages(done.stdout + done.stderr)
+
+
+def _split_messages(output: str) -> tuple[str, list[Message]]:
+    """`output` without the lines of the core's coded messages (parse_line), and those
+    messages, in their order. Lines end at LF alone, as the runner's do: the JSON of a message
+    keeps a line separator (U+2028) of its parameters as it is (str.splitlines would split
+    there)."""
+    kept, messages = [], []
+    for line in output.split("\n"):
+        message = parse_line(line)
+        if message is None:
+            kept.append(line)
+        else:
+            messages.append(message)
+    return "\n".join(kept), messages
 
 
 def one_step(argv: Sequence[str]) -> Plan:

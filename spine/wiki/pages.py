@@ -17,6 +17,7 @@ from pathlib import Path
 
 from spine.enrich.llm import ChatClient, LLMTally
 from spine.errtext import os_reason
+from spine.messages import coded
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
@@ -99,7 +100,8 @@ class PageStatus:
 class PagesReport:
     """What the page step did: the pages written new, folded and rebuilt (each page counted once,
     by what it last got), the page data of topics without a page deleted, the pages split; the
-    failures `(topic, reason)`; the problems found on the way (sorted); the status of every page
+    failures `(topic, reason)` (a reason holds the coded message of a cut-off answer:
+    spine.messages.coded); the problems found on the way (sorted); the status of every page
     by topic; the cost of the LLM calls."""
     new: int = 0
     folded: int = 0
@@ -301,7 +303,7 @@ class _Step:
                                  {ref: want[ref] for ref in base}, chats, self.report.tally,
                                  checkpoint)
             except (PageError, *READ_ERRORS) as exc:
-                self._fail(topic, os_reason(exc))
+                self._fail(topic, coded(os_reason(exc), exc))
                 self.unfinished.add(topic)
                 return
         self.done[topic] = ("new" if action.reason == "new" else
@@ -335,7 +337,7 @@ class _Step:
             try:
                 into = self._split(view, topic, data, want)
             except (PageError, *READ_ERRORS) as exc:
-                self._fail(topic, os_reason(exc))
+                self._fail(topic, coded(os_reason(exc), exc))
                 continue
             if into:
                 done[topic] = into

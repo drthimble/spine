@@ -4,9 +4,10 @@ JSON: the model checked with the way's piece of extra_body, or the max_output_to
 core never writes spine.toml. The check's job (check_enrich_plan) does, once the check's step
 ended and before the job counts as done: apply_thinking writes the setting into [enrich] through
 config_edit.edit_config (comments kept), while [enrich] names the base_url and model checked, and
-the job notes what was done as a line of its output.
+the job notes what was done as a line of its output (Job.note).
 The notes are English like the core's lines, and keys of web.run_panel.RUN_HINTS, which explains
-them in the page's language. No Flask here."""
+them in the page's language: by the note itself (Job.notes), never by the line's text. No Flask
+here."""
 from __future__ import annotations
 
 import json
@@ -22,7 +23,8 @@ from spine_app.config_edit import ConfigRejected, edit_config, lay_over
 
 CHECK_ENRICH = ("check", "--enrich")
 
-# What the check's job did with the setting: a line of its output (Job.note).
+# What the check's job did with the setting: a line of its output (Job.note), NOTE_NOT_WRITTEN
+# with the reason after it.
 NOTE_OFF = "spine-app: wrote [enrich] extra_body to spine.toml"
 NOTE_RAISED = f"spine-app: raised [enrich] max_output_tokens to {RAISE_TO} in spine.toml"
 NOTE_HELD = "spine-app: spine.toml holds it already"
@@ -55,9 +57,9 @@ def check_enrich_plan(config_path: Path) -> Plan:
         if not job.steps:
             checked = _endpoint(config_path)
             return CHECK_ENRICH
-        note = apply_thinking(config_path, job.tail(BUFFER_LINES), checked)
-        if note is not None:
-            job.note(note)
+        done = apply_thinking(config_path, job.tail(BUFFER_LINES), checked)
+        if done is not None:
+            job.note(*done)
         return None
 
     return plan
@@ -75,7 +77,8 @@ def _endpoint(config_path: Path) -> tuple | None:
     return enrich.get("base_url"), enrich.get("model")
 
 
-def apply_thinking(config_path: Path, lines: Sequence[str], checked: tuple | None) -> str | None:
+def apply_thinking(config_path: Path, lines: Sequence[str],
+                   checked: tuple | None) -> tuple[str, str] | None:
     """Write the setting of the last of `lines` that starts with THINKING_LINE into [enrich] of
     the spine.toml at `config_path`, through edit_config, while its (base_url, model) is still
     `checked` (_endpoint's, as the check was handed out; None: unknown, nothing is written) and
@@ -85,9 +88,10 @@ def apply_thinking(config_path: Path, lines: Sequence[str], checked: tuple | Non
     separator. A piece of extra_body is laid over [enrich] extra_body as
     spine.enrich.thinking.merged lays it (its keys win, the others stay; a table written by hand
     stays where it is), a max_output_tokens only raises the one set. Returns the note of what
-    was done: NOTE_OFF, NOTE_RAISED, or with nothing written NOTE_HELD (spine.toml holds it
-    already), NOTE_MODEL_CHANGED, or NOTE_NOT_WRITTEN and the reason (spine.toml cannot be
-    read, the core refuses the result, an OSError writing it); None without such a line.
+    was done and its reason, as Job.note takes them: (NOTE_OFF, ""), (NOTE_RAISED, ""), or with
+    nothing written (NOTE_HELD, "") (spine.toml holds it already), (NOTE_MODEL_CHANGED, ""), or
+    NOTE_NOT_WRITTEN and the reason (spine.toml cannot be read, the core refuses the result, an
+    OSError writing it); None without such a line.
     Raises nothing: a line that is no setting of the core's is None and a warning in the app's
     log."""
     line = next((line for line in reversed(lines) if line.startswith(THINKING_LINE)), None)
@@ -114,12 +118,12 @@ def apply_thinking(config_path: Path, lines: Sequence[str], checked: tuple | Non
     try:
         edit_config(config_path, change)
     except _Unwritten as exc:
-        return exc.note
+        return exc.note, ""
     except ConfigRejected as exc:
-        return NOTE_NOT_WRITTEN + str(exc)
+        return NOTE_NOT_WRITTEN, str(exc)
     except OSError as exc:
-        return NOTE_NOT_WRITTEN + os_reason(exc)
-    return done[0]
+        return NOTE_NOT_WRITTEN, os_reason(exc)
+    return done[0], ""
 
 
 def _setting(text: str) -> dict | None:

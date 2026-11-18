@@ -21,6 +21,7 @@ from pathlib import Path
 
 from spine.enrich.store import Enrichment
 from spine.log import content_fingerprint
+from spine.messages import coded
 from spine.schema import Event
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths, home_chat_file,
                                  keep_split_labels, parse_front_matter, read_front_matter,
@@ -301,7 +302,8 @@ class WikiSink:
         `home` it first syncs the copies (_sync_from_home), before the state is read, so the page
         step sees them. Returns the chat counts of the run (_chats), the counts of the wiki, the
         counts of the page step and its LLM calls, `committed` and `page_failures`, every failure
-        as "<topic>: <reason>". Every value is an int or bool but `page_failures`, a list.
+        as "<topic>: <reason>" (holding the reason's coded message, spine.messages.coded). Every
+        value is an int or bool but `page_failures`, a list.
         `pages` counts the pages that exist after the run, `pages_failed` the pages that failed
         (each once). Then come the values of publish (titled `spine: wiki update`, the commit
         message as its body; none without a forge or with nothing to publish), or
@@ -339,7 +341,7 @@ class WikiSink:
                        "page_repairs": tally.repairs,
                        "page_input_tokens": tally.input_tokens or 0,
                        "page_output_tokens": tally.output_tokens or 0, "committed": committed,
-                       "page_failures": [f"{topic}: {reason}"
+                       "page_failures": [coded(f"{topic}: {reason}", reason)
                                          for topic, reason in report.failures]}
             return self._published(details, message)
         finally:

@@ -401,8 +401,9 @@ def test_a_foreign_error_of_the_test_question_fails_with_its_type(tmp_path, monk
     assert result == CheckResult("fail", "[enrich]", "a test request failed: SDKError")
 
 
-def test_check_texts_avoid_the_length_marker(tmp_path, monkeypatch):
-    # The app tells a run's cut-off answers by this part of LENGTH_ERROR: no check line has it.
+def test_check_texts_hold_no_cut_off_code(tmp_path, monkeypatch):
+    # The app tells a run's cut-off answers by the code enrich.answer_cut: no check line has it.
+    from spine.messages import messages_of
     details = [_thinking(tmp_path, monkeypatch, answer, extra)[0].detail for answer, extra in (
         (_thinks_unless_off, ""), (_thinks_unless_off, "extra_body = { a = 1 }\n"),
         (lambda payload: THINKS, ""), (lambda payload: THINKS, "max_output_tokens = 16384\n"),
@@ -410,7 +411,7 @@ def test_check_texts_avoid_the_length_marker(tmp_path, monkeypatch):
         (lambda payload: EndpointError(400, "x"), ""))]
     assert len(set(details)) == 6
     for detail in details:
-        assert "raise [enrich] max_output_tokens" not in detail, detail
+        assert "enrich.answer_cut" not in [m.code for m in messages_of(detail)], detail
 
 
 def test_an_unreadable_list_of_ways_fails_before_the_client_is_built(tmp_path, monkeypatch):

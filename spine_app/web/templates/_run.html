@@ -10,8 +10,8 @@
    user set it across the poll); once it ended, open after an error, a cancel or a check, whose
    output is its result (run_context's out_open). "Copy" copies the output as shown, folded
    or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
-   stay where they are. The hints explain known messages of the core in the output
-   (run_panel.RUN_HINTS); they stay outside the fold. #}
+   stay where they are. The hints explain the core's coded messages and the app's notes of
+   the job (run_panel.RUN_HINTS); they stay outside the fold. #}
 {% from "_ui.html" import copy_button, note %}
 {% macro back_fields(run) -%}
 <input type="hidden" name="back" value="{{ run.back }}">

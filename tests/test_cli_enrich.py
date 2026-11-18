@@ -1030,6 +1030,48 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
     assert _n_events(db) == 0 and _stored(db) == {}
 
 
+def _coded(out: str) -> list[str]:
+    """The lines of `out` with each coded message's JSON line (SPINE_MESSAGES=json) as its code
+    in brackets: `[code]`."""
+    from spine.messages import parse_line
+    return [f"[{message.code}]" if (message := parse_line(line)) else line
+            for line in out.splitlines()]
+
+
+def test_a_cut_off_answer_has_its_code_before_its_lines(tmp_path, monkeypatch, capsys):
+    # For the app (SPINE_MESSAGES=json) the code of a cut-off answer stands before each line
+    # that names it; without the variable the lines are as they were (the test above).
+    from spine.enrich.llm import Completion
+    from spine.messages import MESSAGES_ENV
+    db, cfg, base, lora = _ssot(tmp_path)
+    _client(monkeypatch, [AI, Completion("{", "length", 100, 10)])
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    cut = ("output cut off at max_output_tokens: run spine check --enrich (it finds what turns "
+           "the model's thinking off, or says what is left), or raise [enrich] max_output_tokens")
+    assert _coded(capsys.readouterr().out) == [
+        _enriched(1, 2, lora),
+        "[enrich.answer_cut]", f"[2/2] {base} -> FAILED: {cut}",
+        _summary(total=2, enriched=1, failed=1, input_tokens=200, output_tokens=20),
+        "[enrich.answer_cut]", f"  FAILED {base}: {cut}"]
+    assert _last_run(db).details["enrich"]["failed"] == [[base, cut]]
+
+
+def test_a_missing_wiki_repo_has_its_code_before_its_line(tmp_path, monkeypatch, capsys):
+    from spine.messages import MESSAGES_ENV
+    db, _, _, _ = _ssot(tmp_path)
+    _client(monkeypatch, [AI] * 4)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    error = f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist (run spine wiki init)"
+    # The home wiki's vocabulary stops the enrichment; the sync refuses the sink.
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert _coded(capsys.readouterr().out) == ["[wiki.no_working_copy]", f"enrich: {error}"]
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = _coded(capsys.readouterr().out)
+    assert out[out.index(error) - 1] == "[wiki.no_working_copy]"
+
+
 def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     """A wiki repo that does not exist stops `spine enrich` and `--enrich` with rc 2 before any
     LLM call: without it the vocabulary would silently be empty. A wiki sink without repo is an

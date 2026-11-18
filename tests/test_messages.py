@@ -130,3 +130,118 @@ def test_json_line_is_compact_code_and_params(codes):
     line = Message("x.y", {"name": "a"}).json_line()
     assert line.startswith(MESSAGE_LINE)
     assert json.loads(line[len(MESSAGE_LINE):]) == {"code": "x.y", "params": {"name": "a"}}
+
+
+# --- the core's codes: the CLI's text as before, the JSON line only with SPINE_MESSAGES=json ---
+
+# The texts of the four coded messages as the core printed them before they had codes (the
+# constants RUN_WIKI_INIT, LENGTH_ERROR and the two [enrich] details of spine.check), verbatim.
+OLD_NO_WORKING_COPY = "wiki repo {path} does not exist (run spine wiki init)"
+OLD_ANSWER_CUT = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
+                  "what turns the model's thinking off, or says what is left), or raise [enrich] "
+                  "max_output_tokens")
+OLD_DIRECT = "answers directly"
+OLD_FORCED = "thinks first and no known way turns it off"
+
+
+def _thinking_detail(kind: str) -> str:
+    from spine.check import _thinking_result
+    from spine.enrich.thinking import ThinkingFinding
+    return _thinking_result("[enrich]", "reachable; ", ThinkingFinding(kind), "m", []).detail
+
+
+def test_cli_output_unchanged_without_env(tmp_path, monkeypatch):
+    from spine.enrich.llm import AnswerCutOff
+    from spine.wiki.repo import check_repo
+    monkeypatch.delenv(MESSAGES_ENV, raising=False)
+    missing = tmp_path / "wiki"
+    with pytest.raises(messages.CodedError) as exc:
+        check_repo(missing)
+    assert str(exc.value) == OLD_NO_WORKING_COPY.format(path=missing)
+    assert str(AnswerCutOff(None)) == OLD_ANSWER_CUT.format(limit="")
+    assert str(AnswerCutOff(8192)) == OLD_ANSWER_CUT.format(limit=" (8192)")
+    assert _thinking_detail("direct") == "reachable; " + OLD_DIRECT
+    assert _thinking_detail("stuck") == "reachable; " + OLD_FORCED
+    # A line that holds them prints as the line alone.
+    out = io.StringIO()
+    messages.say(messages.coded("x: " + str(exc.value), exc.value), out)
+    assert out.getvalue() == "x: " + OLD_NO_WORKING_COPY.format(path=missing) + "\n"
+
+
+def test_the_core_codes_are_the_four_of_the_run_panel():
+    assert {"wiki.no_working_copy", "enrich.answer_cut", "check.thinking.direct",
+            "check.thinking.forced"} <= set(messages.CODES)
+
+
+def test_thinking_details_hold_their_codes():
+    assert messages.messages_of(_thinking_detail("direct")) == (
+        Message("check.thinking.direct", {}),)
+    assert messages.messages_of(_thinking_detail("stuck")) == (
+        Message("check.thinking.forced", {}),)
+    # The line of a raise also says no known way turns it off, but holds no code: the app's
+    # note of the raise explains it.
+    assert messages.messages_of(_thinking_detail("raise")) == ()
+
+
+# --- CodedText, coded, messages_of, say ---
+
+def test_coded_holds_the_messages_of_its_sources(codes):
+    exc = CodedError("x.y", name="a")
+    text = messages.coded("sink 'w': " + str(exc), exc)
+    assert text == "sink 'w': hi a" and text.messages == (exc.message,)
+    # A longer text built from it holds them again only through coded.
+    assert messages.messages_of(f"more: {text}") == ()
+    assert messages.coded(f"more: {text}", text).messages == (exc.message,)
+    # Without a coded source the text stays a plain str.
+    plain = messages.coded("plain", "other", ValueError("no"))
+    assert plain == "plain" and type(plain) is str
+
+
+def test_messages_of_follows_the_exceptions_raised_from(codes):
+    try:
+        try:
+            raise CodedError("x.y", name="inner")
+        except CodedError as inner:
+            raise RuntimeError("wrapped") from inner
+    except RuntimeError as exc:
+        wrapped = exc
+    assert messages.messages_of(wrapped) == (Message("x.y", {"name": "inner"}),)
+    try:
+        try:
+            raise CodedError("x.y", name="inner")
+        except CodedError:
+            raise RuntimeError("context")
+    except RuntimeError as exc:
+        assert messages.messages_of(exc) == (Message("x.y", {"name": "inner"}),)
+    try:
+        try:
+            raise CodedError("x.y", name="inner")
+        except CodedError:
+            raise RuntimeError("suppressed") from None
+    except RuntimeError as exc:
+        assert messages.messages_of(exc) == ()
+
+
+def test_messages_of_names_each_message_once(codes):
+    message = Message("x.y", {"name": "a"})
+    text = messages.CodedText("t", (message,))
+    assert messages.messages_of(text, message, CodedError("x.y", name="a")) == (message,)
+
+
+def test_a_coded_text_survives_copies(codes):
+    """A run's details are copied (dataclasses.asdict) before they are written as JSON."""
+    import copy
+    text = messages.CodedText("t", (Message("x.y", {"name": "a"}),))
+    assert copy.deepcopy(text).messages == text.messages
+    assert json.dumps({"failed": [["id", text]]}) == '{"failed": [["id", "t"]]}'
+
+
+def test_say_prints_the_json_lines_of_what_the_line_holds(codes, monkeypatch):
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    first, second = Message("x.y", {"name": "a"}), Message("x.y", {"name": "b"})
+    out = io.StringIO()
+    messages.say(messages.CodedText("the line", (first, second)), out)
+    assert out.getvalue().splitlines() == [first.json_line(), second.json_line(), "the line"]
+    out = io.StringIO()
+    messages.say("plain", out)
+    assert out.getvalue() == "plain\n"

@@ -96,7 +96,7 @@ def _backup():
         return render(422, "backup", t("settings.daten.errors.no_backup",
                                        reason=os_reason(exc)))
     out = folder / f"{uuid.uuid4().hex}.db"
-    rc, output = run_spine(state.config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
+    rc, output, _ = run_spine(state.config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
     if rc != 0:
         out.unlink(missing_ok=True)
         return render(422, "backup", output.strip() or f"spine backup ended with rc {rc}")
@@ -138,7 +138,8 @@ def _restore():
         except OSError as gone:             # restore_dir no folder, or the file open elsewhere
             log.warning("cannot remove the upload %s: %s", path, os_reason(gone))
         return render(422, "backup", t("settings.file_not_saved", reason=os_reason(exc)))
-    rc, output = run_spine(state.config_path, ("restore", str(path)), timeout=RESTORE_TIMEOUT)
+    rc, output, _ = run_spine(state.config_path, ("restore", str(path)),
+                              timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
     if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
         path.unlink(missing_ok=True)

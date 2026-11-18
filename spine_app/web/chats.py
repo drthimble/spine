@@ -119,8 +119,8 @@ def _delete_preview(ids: list[str], cancel: str):
         return _to_settings()
     # Without [[sink]] the core previews (and deletes) only with --ssot-only.
     ssot_only = () if targets else ("--ssot-only",)
-    rc, output = run_spine(state.config_path, ("delete", *ids, *ssot_only),
-                           timeout=DELETE_PREVIEW_TIMEOUT)
+    rc, output, _ = run_spine(state.config_path, ("delete", *ids, *ssot_only),
+                              timeout=DELETE_PREVIEW_TIMEOUT)
     lines = output.strip().splitlines()
     if rc != 2 or not lines or lines[-1] != DELETE_ASK:
         return flask.render_template(

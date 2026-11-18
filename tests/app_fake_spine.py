@@ -9,6 +9,7 @@ one again once the list is used up; the count is kept in fake.count). An entry m
   started before anything else of the entry and finished at its end (RunLog.start/finish);
 - "grandchild": true: start `sleep 30` and print "grandchild <pid>";
 - "ignore_term": true: ignore SIGTERM;
+- "env": a variable's name: print "<name>=<its value, or None>";
 - "lines": [...]: lines to print; "repeat": n prints "line <i>" for i in range(n);
 - "echo_stdin": true: read stdin's bytes to their end and print "stdin <them as UTF-8, as a JSON
   string>" (every CR shows as \\r: no newline translation on either side);
@@ -64,6 +65,8 @@ def main(argv: list[str]) -> int:
         child = subprocess.Popen(["sleep", "30"])
         _children.append(child)
         print(f"grandchild {child.pid}", flush=True)
+    if "env" in entry:
+        print(f"{entry['env']}={os.environ.get(entry['env'])}")
     for line in entry.get("lines", []):
         print(line)
     for i in range(entry.get("repeat", 0)):
