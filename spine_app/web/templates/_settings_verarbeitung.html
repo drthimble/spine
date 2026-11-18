@@ -16,7 +16,7 @@
 {% call settings_card("areas", "Bereiche", areas_state) %}
   {{ section_note("areas") }}
   {% if view.areas_elsewhere %}
-  {% call note("info", inset=true) %}<p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p>{% endcall %}
+  {% call note("info", inset=true) %}<p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie, sobald es mit „Bereiche aus {{ areas_file }} nehmen“ gespeichert ist.</p>{% endcall %}
   {% endif %}
   {% set form = areas_form %}
   <form class="row form" method="post" action="{{ url_for('verarbeitung.save_areas', _anchor='areas') }}"><fieldset{% if off %} disabled{% endif %}>
@@ -78,13 +78,14 @@ baking: bread, sourdough, cakes, recipes</pre>
     <label class="field">Chats je Portion
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
     </label>
+    {% if view.areas_elsewhere %}<label class="field check"><input type="checkbox" name="own_areas"{% if form.own_areas %} checked{% endif %}> Bereiche aus {{ areas_file }} nehmen</label>{% endif %}
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
   <div class="help" data-help>
     <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{{ areas_file }}"</code>).</p>
     {% call more() %}
     <p><b>Sprache:</b> die der Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
-    <p><b>Chats je Portion</b> (<code>[app] enrich_batch</code>): So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen. Ohne Sprachmodell (Adresse, Modell und Schlüssel leer) speichert das Formular nur diesen Wert.</p>
+    <p><b>Chats je Portion</b> (<code>[app] enrich_batch</code>): So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen. Bleiben Adresse, Modell und Sprache, wie sie stehen, und ist kein Schlüssel eingegeben, ändert das Formular nur diesen Wert; ohne Sprachmodell ebenso, solange Adresse und Modell leer sind.</p>
     <p>Der Schlüssel liegt in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
     <p>Ein neuer Schlüssel ersetzt den alten, auch eine Umgebungsvariable (<code>api_key_env</code>). Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
     {# The run panel's hints of a check that finds the model answers directly or no way to turn its thinking off (run_panel.RUN_HINTS) point here: the paragraph after "Denkmodus" says what is left. #}

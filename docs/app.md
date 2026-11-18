@@ -454,7 +454,9 @@ in the instance's folder, removed again): a name that is no slug, a duplicate or
 areas is refused with the line it is on, the file unchanged and the text still in the field.
 The file is replaced atomically. Saving the areas does not touch `spine.toml`. When `[enrich]
 areas` names another file (by hand), the section names it: the field still writes `areas.txt`,
-which the language model takes once **Sprachmodell** is saved.
+which the language model takes once **Sprachmodell** is saved with its box **Bereiche aus
+areas.txt nehmen** ticked (until then every save of **Sprachmodell** keeps the file written by
+hand).
 
 The language model and the sinks use the **effective area list**: `areas.txt` merged with the
 `_meta/areas.txt` every wiki may bring along, in the order of `spine.toml` (see
@@ -481,17 +483,23 @@ the field; "Liste einer Wiki ungültig" when the field's list is valid and the h
 checked by the core: http or https, a host, no user or password), **Modell** (`model`),
 **Sprache** (`language`, empty means `German`), **Schlüssel** (below) and **Chats je Portion**
 (`[app] enrich_batch`), and **Speichern** writes them in one change of `spine.toml`: `[enrich]`
-with these values and `areas = "areas.txt"`, and the batch size.
+with these values and `areas = "areas.txt"` (unless `[enrich]` names another area file by hand,
+above), and the batch size.
 
 **Chats je Portion** is the number of chats one portion of **Jetzt aktualisieren** enriches: an
 integer from 1 to 10000, else the form is refused with the field marked. It is written only where
 it differs from what the file says (no `enrich_batch` counts as the default 25), so a first save
 with the default adds no `[app]`, and a broken `enrich_batch` is written anew, which repairs
-`[app]`. Without `[enrich]` and with **Adresse**, **Modell** and **Schlüssel** left empty, the form
-saves the batch size alone: it needs no areas then and writes no `[enrich]`.
+`[app]` (a value of another type, `25.0` or `true`, counts as broken). When **Adresse**,
+**Modell** and **Sprache** are as the page shows them and no key is typed in, the form leaves
+`[enrich]` as it is written (an area file or other keys written by hand included) and changes
+the batch size alone, needing no areas; with an `[enrich]` it still takes a key file placed by
+hand (below). Without `[enrich]` that means **Adresse** and **Modell**
+left empty; a language typed in alone is the start of a model and refused without one.
 
 Save the areas first: without a valid `areas.txt` the form is refused with a message pointing at
-**Bereiche** (unless it saves the batch size alone). Other keys of `[enrich]` written by hand
+**Bereiche** (unless it changes the batch size alone, or `[enrich]` names its own area file).
+Other keys of `[enrich]` written by hand
 (`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay, except the setting that turns
 thinking off, which a change of model or address removes (and **Prüfen** sets anew). A save that
 sets up a model (a new `[enrich]`) or changes it (another `base_url` or `model`) starts **Prüfen**

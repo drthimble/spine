@@ -1206,7 +1206,7 @@ def test_areas_named_elsewhere_by_hand_are_said(client, inst):
     raw = _raw(client)
     [note] = _infos(_card(parse(raw), "areas"))
     assert "mine.txt" in note and "only-mine" not in raw
-    assert "erst, nachdem „Sprachmodell“ gespeichert ist" in note
+    assert "sobald es mit „Bereiche aus areas.txt nehmen“ gespeichert ist" in note
 
 
 def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplog):
@@ -1338,7 +1338,7 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
 def _batch_only(client, value: str):
     """The form of the language model with the batch size alone (no model yet)."""
     return client.post(f"{BASE}/settings/enrich", headers=OWN, data={
-        "base_url": "", "model": "", "language": "Deutsch", "api_key": "", "enrich_batch": value})
+        "base_url": "", "model": "", "language": "", "api_key": "", "enrich_batch": value})
 
 
 def test_enrich_batch_saved(client, inst):
@@ -1378,6 +1378,91 @@ def test_the_language_model_and_the_batch_size_save_together(client, inst):
     before = inst.config_path.read_bytes()
     assert _enrich(client, model="other", enrich_batch="0").status_code == 422
     assert inst.config_path.read_bytes() == before
+
+
+def _shown(client) -> dict:
+    """What the language model's form sends as the page shows it."""
+    return fields(form(_card(_page(client, part="verarbeitung"), "enrich"), "/settings/enrich"))
+
+
+@pytest.mark.parametrize("enrich", [
+    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n'
+    'language = "English"\ntimeout = 99\n',
+    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "other.txt"\n',
+])
+def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst, enrich):
+    # The model's fields as the page shows them (an area file written by hand stays): a save of
+    # another batch size changes [app] only.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + enrich, encoding="utf-8")
+    before = load_config(inst.config_path).enrich
+    sent = _shown(client) | {"enrich_batch": "7"}
+    response = client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    assert read_app_settings(inst.config_path).enrich_batch == 7
+    assert load_config(inst.config_path).enrich == before
+    assert inst.config_path.read_text(encoding="utf-8").count("language") \
+        == enrich.count("language")
+
+
+def test_the_box_takes_the_own_area_file(client, inst):
+    # An area file written by hand stays when the model changes; the box switches to areas.txt.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
+                                'areas = "other.txt"\n', encoding="utf-8")
+    card = _card(_page(client, part="verarbeitung"), "enrich")
+    box = card.one("input[name=own_areas]")
+    assert box.closest("label").text == "Bereiche aus areas.txt nehmen" and not box.has("checked")
+    sent = _shown(client)
+    assert client.post(f"{BASE}/settings/enrich", data=sent | {"model": "n"},
+                       headers=OWN).status_code == 303
+    assert load_config(inst.config_path).enrich.areas.endswith("other.txt")
+    assert client.post(f"{BASE}/settings/enrich", data=sent | {"own_areas": "on"},
+                       headers=OWN).status_code == 303
+    assert load_config(inst.config_path).enrich.areas.endswith("areas.txt")
+    assert _page(client, part="verarbeitung").all("input[name=own_areas]") == []
+
+
+def test_the_batch_size_alone_needs_no_area_file(client, inst):
+    inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
+                                'areas = "other.txt"\n', encoding="utf-8")
+    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+    sent = _shown(client) | {"enrich_batch": "8"}
+    assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 303
+    assert read_app_settings(inst.config_path).enrich_batch == 8
+
+
+def test_an_unchanged_save_takes_a_key_file_placed_by_hand(client, inst):
+    # "Leer gelassen …: wer den Wert nicht in den Browser tippen will, legt die Datei selbst an
+    # und speichert mit leerem Feld" holds for an unchanged form as well.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
+                                'areas = "areas.txt"\n', encoding="utf-8")
+    inst.secrets_dir.mkdir(exist_ok=True)
+    (inst.secrets_dir / "llm-api-key").write_text("made-up\n", encoding="utf-8")
+    assert client.post(f"{BASE}/settings/enrich", data=_shown(client),
+                       headers=OWN).status_code == 303
+    assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
+
+
+def test_a_language_without_a_model_is_not_dropped(client, inst):
+    # Without [enrich], a language typed in is the start of a model: the core refuses it
+    # without an address and a model, and nothing is saved.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    sent = _shown(client) | {"language": "English"}
+    assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 422
+    assert inst.config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("written", ["25.0", "true", '"25"'])
+def test_a_batch_size_of_another_type_is_repaired(client, inst, written):
+    inst.config_path.write_text(SOURCE + f"[app]\nenrich_batch = {written}\n", encoding="utf-8")
+    assert _batch_only(client, "25").status_code == 303
+    assert read_app_settings(inst.config_path).error is None
 
 
 def test_the_form_repairs_a_broken_batch_size(client, inst):
