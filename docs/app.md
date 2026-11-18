@@ -40,7 +40,8 @@ Then, in the extracted folder:
 
 The script checks for git, fetches [uv](https://docs.astral.sh/uv/) when it is missing, quits a
 running Spine (`spine-app --quit`), installs the wheel into an environment of its own with a
-Python that uv manages (Python 3.11 or later, whatever Python the machine has), makes the
+Python 3.11 or later that uv fetches and manages itself (it never uses a Python the machine has
+installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
 `install.sh` makes none) and starts the app. From then on, start Spine with that shortcut. The
 commands `spine` and `spine-app` land in uv's folder for tools; when that folder is not on your
@@ -205,8 +206,8 @@ to the sinks, by running the CLI in the folder of `spine.toml`:
 - with a sink but no language model: one `spine run`;
 - without a sink: one `spine ingest` (the chats are read in, not enriched or sent).
 
-Beside the button the page names the same command for a terminal, with **Copy**; a terminal
-runs one batch.
+Beside the button the page names the same command for a terminal, with **Copy**: run it in the
+folder of `spine.toml`, where `spine` finds that file. A terminal runs one batch.
 
 While a run goes on, every page shows it under its head: the output live (the last 200 lines),
 folded under **Output**, a bar with the step it is in ("Reading sources", "Summaries",
@@ -314,8 +315,8 @@ deleting does in the core is in [deleting.md](deleting.md).
 | **Data & instance** | `/settings/data` | **Backup**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (marked
-**incomplete** in the tab bar), else **Sources**. Each card folds to its title and one line of
-state, and is open where the setup needs something, after its form was refused or saved, or
+**incomplete** in the tab bar), else **Sources**. Each card but **Instance** folds to its title and one
+line of state, and is open where the setup needs something, after its form was refused or saved, or
 when a link leads to it. Each page starts with a short help, and the cards have their own.
 
 A form changes its section of `spine.toml` only. The app reads the file afresh, applies the
@@ -333,8 +334,9 @@ into a file of its own under `secrets/` (on macOS and Linux readable by you only
 `spine.toml` names
 (`…_file = "secrets/<name>"`); it is written only after `spine.toml` took the change, so a
 refused form changes no key, and you type it in again. An empty field keeps the key that is
-set. To keep a key out of the browser, create the file yourself and save with the field empty. A
-card shows a key only as "set" or "not set".
+set. To keep a key out of the browser, create the file yourself, the key on one line
+(`secrets/llm-api-key` for the language model; the names of the sinks' files are under
+[Sinks](#sinks)), and save with the field empty. A card shows a key only as "set" or "not set".
 
 **Check** (at **Sources**, at **Language model**, at each wiki and bank) runs `spine check` for
 that part as a run, and the page shows its result.
@@ -412,14 +414,17 @@ typed in, the form changes only **Chats per batch**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
-thinking off, or raises `max_output_tokens`, and writes it into `[enrich]`; the card's state then
-says "thinking off". Saving a new model or address takes the old model's setting out and starts
+thinking off (in `extra_body`), or, when no known way turns it off, raises `max_output_tokens`,
+and writes that into `[enrich]`. The card's state says "thinking off" only in the first case,
+while `extra_body` holds such a setting. Saving a new model or address takes the old model's setting out and starts
 **Check** by itself. If the model must think, do not press **Check**. When nothing works, the
 card's help (under **More**) and [enrichment.md](enrichment.md) say what is left to set by hand.
 
 Saving the language model also sets up your own wiki ([Starting](#starting)); if that cannot be
 done right now, the card says so. **Remove** takes `[enrich]` out of `spine.toml`; the key file
-and `areas.txt` stay.
+and `areas.txt` stay. Your own wiki stays in `spine.toml` too, and since a wiki needs the
+enrichment, every run then reports it as an error and leaves it out, until you remove it under
+**Wiki**, which offers that once there is no language model.
 
 ### Sinks
 
@@ -499,8 +504,14 @@ the state of the sinks and the run log. It does not hold `spine.toml`, the keys 
   backup and the current database hold, the chats deleted since the backup (they are deleted
   again, so a restore never brings one back), and warnings, such as chats read in since the
   backup or a backup of another instance. **Restore now** runs the restore; the current
-  database is kept as `spine.db.before-restore` (only the latest). **Cancel** discards the
+  database is kept as `spine.db.before-restore`. A later restore replaces that file, so it
+  holds only the database before the latest restore. **Cancel** on the preview discards the
   upload.
+- **Cancel** of a running restore: on macOS and Linux it leaves the database as it was, unless
+  the backup has already taken its place (the output then ends with `restored …`: the restore is
+  done, and a second one would replace `spine.db.before-restore`, your only copy of the old
+  database). On Windows it ends the restore at once, which may leave a temporary file beside the
+  database or, between its two moves, the database only as `spine.db.before-restore`.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
 again from its source files (an upload folder is empty once read, unless **Raw data** keeps a
