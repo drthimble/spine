@@ -17,6 +17,8 @@ PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
 
 def _texts(lang: str | None) -> Catalog:
+    # The dates read the catalog directly, on purpose: language.t has no list. A missing date
+    # key is therefore not softened to a fallback; the catalog tests guarantee the keys.
     return catalog(lang or current_language())
 
 
@@ -65,7 +67,9 @@ def provider_name(provider: str) -> str:
 def pr_term(forge: str | None) -> str:
     """What the forge `forge` calls a pull request: a merge request on GitLab, else a pull
     request."""
-    return t("format.merge_request" if forge == "gitlab" else "format.pull_request")
+    if forge == "gitlab":
+        return t("format.merge_request")
+    return t("format.pull_request")
 
 
 FILTERS = (long_date, local_time, format_name, provider_name, forge_name, pr_term)

@@ -5,6 +5,7 @@ in the sidebar (POST /language), and the dates, times and names of the filters b
 import re
 import string
 import time
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -34,10 +35,6 @@ T_CALL = re.compile(r"""\bt\(\s*(["'])([^"'{}]+)\1""")
 # A .list("…") call with a literal key: a list of the catalog (Catalog.list).
 LIST_CALL = re.compile(r"""\.list\(\s*(["'])([^"'{}]+)\1""")
 PLURAL = (".one", ".other")
-# The keys below format. the filters read (spine_app.web.filters), besides format.names.<format>
-# of each format without a proper name: format. is a dynamic prefix, so this keeps it exact.
-FORMAT_KEYS = {"format.weekdays", "format.months", "format.long_date", "format.time",
-               "format.pull_request", "format.merge_request"}
 
 
 @pytest.fixture
@@ -119,7 +116,8 @@ def test_no_unused_key():
         if key.startswith("core."):
             assert key.removeprefix("core.") in messages.CODES, key
         elif key.startswith("format."):
-            assert key in FORMAT_KEYS or key in _format_name_keys(), key
+            # Read literally (the filters' t() and .list()), or a format's name (format_name).
+            assert key in used or key in _format_name_keys(), key
         else:
             assert key in used or _base_key(key) in used, key
 
@@ -135,7 +133,6 @@ def test_every_format_has_a_name():
     for lang in LANGUAGES:
         names = {key for key in catalog(lang).texts if key.startswith("format.names.")}
         assert names == _format_name_keys(), lang
-    assert FORMAT_KEYS <= set(catalog("en").texts) | set(catalog("en").lists)
 
 
 def test_every_core_code_has_a_text():
@@ -370,14 +367,23 @@ def test_the_switcher_returns_to_the_page_without_its_query(client, app):
 DAY = date(2026, 11, 14)                    # a Saturday
 
 
+@contextmanager
+def _time_zone(zone: str):
+    """The process in the time zone `zone` (local_time shows a timestamp in local time), and
+    back in its own afterwards."""
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("TZ", zone)
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
 @pytest.fixture
-def utc(monkeypatch):
-    """The process in UTC: local_time shows a timestamp in local time."""
-    monkeypatch.setenv("TZ", "UTC")
-    time.tzset()
-    yield
-    monkeypatch.undo()
-    time.tzset()
+def utc():
+    with _time_zone("UTC"):
+        yield
 
 
 def test_long_date_en(app):
@@ -406,14 +412,9 @@ def test_local_time_de(app, utc):
     assert local_time("2026-03-01T23:59:00+00:00", "de") == "1. März 2026, 23:59"
 
 
-def test_local_time_is_in_local_time(monkeypatch):
-    monkeypatch.setenv("TZ", "America/Anchorage")
-    time.tzset()
-    try:
+def test_local_time_is_in_local_time():
+    with _time_zone("America/Anchorage"):
         assert local_time("2026-11-14T08:00:00+00:00", "en") == "13 November 2026, 23:00"
-    finally:
-        monkeypatch.undo()
-        time.tzset()
 
 
 def test_local_time_keeps_non_iso_value(app):
