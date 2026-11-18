@@ -39,8 +39,10 @@ def auth_env(token: str | None) -> dict[str, str]:
       (SSH_OPTIONS; unless the user set his own GIT_SSH_COMMAND);
     - English messages (the C locale), which spine matches on;
     - a trace (GIT_TRACE_CURL) shows no Authorization header, whatever GIT_TRACE_REDACT says;
-    - as command-scope configuration, replacing any GIT_CONFIG_* entries of the environment:
-      with `token`, the header `Authorization: Basic base64("spine:" + token)` and no credential
+    - as command-scope configuration, after the GIT_CONFIG_* entries of the environment (which
+      stay in force, like a safe.directory or user.name set that way; spine's come last, so its
+      single-valued keys win and its empty values reset the lists): with `token`, the header
+      `Authorization: Basic base64("spine:" + token)` as the only extra header and no credential
       helper (a helper's stale password, the keychain's, never stands in for a wrong token);
       always, no redirects (git would take the new host for the remote and send it the header
       with its next request) and the low-speed limit (LOW_SPEED_LIMIT, LOW_SPEED_TIME), so a
@@ -52,16 +54,30 @@ def auth_env(token: str | None) -> dict[str, str]:
     config = []
     if token is not None:
         basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
-        config += [("http.extraHeader", f"Authorization: Basic {basic}"),
+        config += [("http.extraHeader", ""),
+                   ("http.extraHeader", f"Authorization: Basic {basic}"),
                    ("credential.helper", "")]
     config += [("http.followRedirects", "false"),
                ("http.lowSpeedLimit", str(LOW_SPEED_LIMIT)),
                ("http.lowSpeedTime", str(LOW_SPEED_TIME))]
-    env["GIT_CONFIG_COUNT"] = str(len(config))
-    for index, (key, value) in enumerate(config):
+    inherited = _inherited_config_count()
+    env["GIT_CONFIG_COUNT"] = str(inherited + len(config))
+    for index, (key, value) in enumerate(config, start=inherited):
         env[f"GIT_CONFIG_KEY_{index}"] = key
         env[f"GIT_CONFIG_VALUE_{index}"] = value
     return env
+
+
+def _inherited_config_count() -> int:
+    """The number of GIT_CONFIG_* entries in the environment (GIT_CONFIG_COUNT; unset or empty is
+    none, as for git). Raises WikiRepoError on a value that is not a count, which git refuses as
+    well."""
+    count = os.environ.get("GIT_CONFIG_COUNT", "")
+    if not count:
+        return 0
+    if not (count.isascii() and count.isdigit()):
+        raise WikiRepoError(f"GIT_CONFIG_COUNT in the environment is not a count: {count!r}")
+    return int(count)
 
 
 def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.CompletedProcess:

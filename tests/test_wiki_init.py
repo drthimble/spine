@@ -318,8 +318,7 @@ def test_init_local_wiki_present(tmp_path):
 def _no_identity(monkeypatch, tmp_path, global_config: str = "") -> None:
     """git without the user's configuration: none of the system, `global_config` (text) as the
     global one with user.useConfigOnly, so git refuses to guess an identity from the user and
-    host names (as on a host without a domain), and no identity from the environment. In the
-    global file, not in GIT_CONFIG_* entries: spine's git environment replaces those."""
+    host names (as on a host without a domain), and no identity from the environment."""
     for name in ("EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
                  "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(name, raising=False)

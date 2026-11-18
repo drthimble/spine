@@ -130,11 +130,13 @@ def _squash_into_main(a, branch):
 def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     env = auth_env(TOKEN)
     assert not any(TOKEN in value or f"spine:{TOKEN}" in value for value in env.values())
-    assert env["GIT_CONFIG_COUNT"] == "5"
-    assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
+    assert env["GIT_CONFIG_COUNT"] == "6"
+    # An empty value first: any extra header configured before is dropped.
+    assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("http.extraHeader", "")
+    assert env["GIT_CONFIG_KEY_1"] == "http.extraHeader"
     prefix = "Authorization: Basic "
-    assert env["GIT_CONFIG_VALUE_0"].startswith(prefix)
-    assert base64.b64decode(env["GIT_CONFIG_VALUE_0"][len(prefix):]) == f"spine:{TOKEN}".encode()
+    assert env["GIT_CONFIG_VALUE_1"].startswith(prefix)
+    assert base64.b64decode(env["GIT_CONFIG_VALUE_1"][len(prefix):]) == f"spine:{TOKEN}".encode()
     # git reads the entries as configuration of the command it runs.
     repo = init_repo(tmp_path / "wiki")
     done = spine_git.run(repo, "config", "--get", "http.extraHeader", token=TOKEN)
@@ -161,7 +163,7 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
             assert spine_git.run(repo, "config", "--get", key,
                                  token=token).stdout.strip() == value
     env = auth_env(TOKEN)
-    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("credential.helper", "")
+    assert (env["GIT_CONFIG_KEY_2"], env["GIT_CONFIG_VALUE_2"]) == ("credential.helper", "")
     # Without a token the user's helper stays: it may hold his login to the forge.
     assert "credential.helper" not in auth_env(None).values()
     # A command the user set stays his.
@@ -188,6 +190,62 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
     assert "password=stale" not in refused.stdout
     assert "terminal prompts disabled" in refused.stderr
     assert not log.exists()                        # the prompt program was never called
+
+
+def test_auth_env_keeps_the_inherited_config_entries_and_appends_its_own(tmp_path, monkeypatch):
+    """GIT_CONFIG_* entries of the user's environment (here safe.directory and user.name) stay in
+    force; spine's entries come after them, so its single-valued keys win and its empty
+    credential.helper still resets the helper list."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "/srv/wikis/*")
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "Inherited Name")
+    env = auth_env(TOKEN)
+    assert env["GIT_CONFIG_COUNT"] == "8"
+    assert "GIT_CONFIG_KEY_0" not in env and "GIT_CONFIG_KEY_1" not in env
+    assert [env[f"GIT_CONFIG_KEY_{index}"] for index in range(2, 8)] == [
+        "http.extraHeader", "http.extraHeader", "credential.helper", "http.followRedirects",
+        "http.lowSpeedLimit", "http.lowSpeedTime"]
+    repo = init_repo(tmp_path / "wiki")
+    for key, value in (("safe.directory", "/srv/wikis/*"), ("user.name", "Inherited Name"),
+                       ("http.followRedirects", "false"),
+                       ("http.extraHeader", f"Authorization: Basic {BASIC}")):
+        assert spine_git.run(repo, "config", "--get", key,
+                             token=TOKEN).stdout.strip() == value
+    # The hardening is last: an inherited redirect setting does not win over it.
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "http.followRedirects")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "true")
+    assert spine_git.run(repo, "config", "--get", "http.followRedirects",
+                         token=TOKEN).stdout.strip() == "false"
+
+
+def test_an_inherited_extra_header_is_not_sent_with_the_token(tmp_path, monkeypatch, loopback):
+    """An Authorization header from a GIT_CONFIG_* entry of the environment never goes out next
+    to (or instead of) the token's; without a token it stays the user's."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "http.extraHeader")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "Authorization: Bearer other")
+    forge = Server(unauthorized)
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/wiki.git")
+    try:
+        with pytest.raises(WikiRepoError):
+            fetch(repo, TOKEN)
+        with_token = list(forge.seen)
+        forge.seen.clear()
+        with pytest.raises(WikiRepoError):
+            fetch(repo, None)
+    finally:
+        forge.close()
+    assert with_token and all(auth == f"Basic {BASIC}" for _, _, auth in with_token)
+    assert forge.seen and all(auth == "Bearer other" for _, _, auth in forge.seen)
+
+
+def test_auth_env_refuses_a_bogus_inherited_config_count(monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "two")
+    with pytest.raises(WikiRepoError, match="GIT_CONFIG_COUNT"):
+        auth_env(None)
 
 
 def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeypatch,

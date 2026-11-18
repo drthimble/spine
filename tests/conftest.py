@@ -57,6 +57,8 @@ def session_gitconfig(tmp_path_factory):
     config.write_text(SESSION_GITCONFIG, encoding="utf-8")
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("GIT_CONFIG_GLOBAL", str(config))
+        # GIT_CONFIG_* entries of the user's shell would shift the ones spine adds (git.auth_env).
+        patch.delenv("GIT_CONFIG_COUNT", raising=False)
         bin_dir = _real_git(folder / "prefix")
         if bin_dir is not None:
             patch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
