@@ -9,6 +9,7 @@ import logging
 
 import flask
 
+from spine.enrich.llm import LENGTH_MARK
 from spine.enrich.thinking import RAISE_TO
 from spine.wiki.repo import RUN_WIKI_INIT
 from spine_app.actions import Busy, Job, Plan, update_progress
@@ -33,17 +34,16 @@ JOB_ERRORS = {
 
 # Messages a run panel explains in German, under the output: a part of an output line and the
 # hint. Each hint once, however many lines carry its part. RUN_WIKI_INIT is the core's own text,
-# the comment at spine.enrich.llm.LENGTH_ERROR keeps the part of cut-off answers, the NOTE_ are
-# the app's own lines of the language model's check (spine_app.thinking), and the two after them
-# are of that check's [enrich] line (spine.check._thinking_result; tests/test_app_web.py takes
-# the lines from there).
+# LENGTH_MARK the core's part of cut-off answers, the NOTE_ are the app's own lines of the
+# language model's check (spine_app.thinking), and the two after them are of that check's [enrich]
+# line (spine.check._thinking_result; tests/test_app_web.py takes the lines from there).
 # The last part has no comma: the line of a raise ("thinks first, no known way turns it off;
 # set …") does not give its hint, NOTE_RAISED gives one.
 RUN_HINTS = (
     (RUN_WIKI_INIT,
      "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
      "„Arbeitskopie anlegen“."),
-    ("raise [enrich] max_output_tokens",
+    (LENGTH_MARK,
      "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell "
      "auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."),
     (NOTE_OFF,

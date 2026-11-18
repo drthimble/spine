@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import flask
 
+from spine.delete import DELETE_ASK
 from spine_app.actions import one_step, run_spine
 from spine_app.queries.chats import (deletable, delete_targets, editable_chat, read_chat_page,
                                      read_chats)
@@ -33,7 +34,6 @@ from spine_app.web.summary_edit import SummaryEdit, save_summary
 bp = flask.Blueprint("chats", __name__)
 
 DELETE_TITLE = "Löschen"                        # the job's title
-DELETE_ASK = "re-run with --yes to delete"      # the last line of the core's preview
 DELETE_PREVIEW_TIMEOUT = 60                     # seconds the preview is waited for
 
 # Why nothing was done: the codes of ?error=<code> and their text. The page shows only these

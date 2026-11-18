@@ -210,8 +210,7 @@ def _thinking_result(subject: str, found: str, finding: ThinkingFinding, model: 
     the question found. A model that thinks first is a warn, with the setting that helps as the
     line's data, holding `model` (the app writes it only while that model is configured): the
     way's name and its piece of extra_body, or the max_output_tokens to set. None of the texts
-    has LENGTH_ERROR's "raise [enrich] max_output_tokens", which the app tells a run's
-    cut-off answers by."""
+    has spine.enrich.llm.LENGTH_MARK, which the app tells a run's cut-off answers by."""
     if finding.kind == "direct":
         return CheckResult("ok", subject, found + "answers directly")
     if finding.kind == "off":

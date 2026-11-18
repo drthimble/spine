@@ -9,6 +9,8 @@ from spine.enrich.store import EnrichStore
 from spine.errtext import exc_text
 from spine.log import EventLog
 
+# The last line of `spine delete` without --yes, after the preview (the app waits for it).
+DELETE_ASK = "re-run with --yes to delete"
 _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
                        "import it into a fresh V2 database first")
 

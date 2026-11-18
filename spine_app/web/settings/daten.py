@@ -30,6 +30,7 @@ from pathlib import Path
 
 import flask
 
+from spine.backup import RESTORE_ASK
 from spine.errtext import os_reason
 from spine_app.actions import restore_plan, run_spine
 from spine_app.queries.ssot import load_checked
@@ -62,7 +63,6 @@ BACKUP_TIMEOUT = 600
 RESTORE_FILE = "upload.db"
 RESTORE_TIMEOUT = 120
 RESTORE_TITLE = "Wiederherstellen"
-RESTORE_ASK = "re-run with --yes to restore"
 NO_UPLOAD = ("Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen "
              "und die Vorschau prüfen.")
 

@@ -22,12 +22,11 @@ from spine.request import bearer_request
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-# `limit` is " (<n>)" when the client names the max_tokens it sent, else "". Keep
-# "raise [enrich] max_output_tokens" in it: the app recognizes the failure by it (and no line of
-# `spine check` has it).
+# The part of LENGTH_ERROR the app recognizes a cut-off answer by (no line of `spine check` has
+# it). In LENGTH_ERROR, `limit` is " (<n>)" when the client names the max_tokens it sent, else "".
+LENGTH_MARK = "raise [enrich] max_output_tokens"
 LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
-                "what turns the model's thinking off, or says what is left), or raise [enrich] "
-                "max_output_tokens")
+                "what turns the model's thinking off, or says what is left), or " + LENGTH_MARK)
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)

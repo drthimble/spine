@@ -26,6 +26,8 @@ from spine.runlog import RunLog
 _SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
 REPLACED_SUFFIX = ".vor-wiederherstellung"
+# The last line of `spine restore` without --yes, after the preview (the app waits for it).
+RESTORE_ASK = "re-run with --yes to restore"
 
 
 @dataclass(frozen=True)

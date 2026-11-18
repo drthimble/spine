@@ -14,7 +14,7 @@
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
 {% endcall %}
 {% call note("warn") %}
-  <p>Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.vor-wiederherstellung liegen (nur die letzte).</p>
+  <p>Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{{ replaced_suffix }} liegen (nur die letzte).</p>
   <p>Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.</p>
 {% endcall %}
 <div class="actions">

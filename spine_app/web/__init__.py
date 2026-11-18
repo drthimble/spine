@@ -15,6 +15,7 @@ from datetime import date
 
 import flask
 
+from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
 from spine_app.instance import Instance
 from spine_app.web import approvals, chats, overview, run_panel, session, settings
@@ -67,6 +68,8 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
         app.register_blueprint(blueprint)
     for template_filter in FILTERS:
         app.add_template_filter(template_filter)
+    # The name a restore gives the database it replaces (restore.html, chats_delete.html).
+    app.jinja_env.globals["replaced_suffix"] = REPLACED_SUFFIX
     app.register_error_handler(403, forbidden)
     app.register_error_handler(413, settings.too_large)
     return app

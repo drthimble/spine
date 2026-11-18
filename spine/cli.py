@@ -18,12 +18,12 @@ from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
-from spine.backup import (REPLACED_SUFFIX, RestorePreview, RestoreRefused, SsotCounts,
+from spine.backup import (REPLACED_SUFFIX, RESTORE_ASK, RestorePreview, RestoreRefused, SsotCounts,
                           backup_database, check_backup, record_restore, restore_database,
                           restore_preview)
 from spine.check import iter_checks
 from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
-from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
+from spine.delete import DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
@@ -383,7 +383,7 @@ def _cmd_restore(args) -> int:
     for line in _restore_lines(preview):
         print(line)
     if not args.yes:
-        print("re-run with --yes to restore")
+        print(RESTORE_ASK)
         return 2
     try:
         record_restore(db, args.file, preview, started_at=started_at)
@@ -891,7 +891,7 @@ def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
     if untouched:
         print(f"not touched: {', '.join(untouched)} — the chats stay on the delete list until "
               f"deleted there too")
-    print("re-run with --yes to delete")
+    print(DELETE_ASK)
     return 2
 
 
