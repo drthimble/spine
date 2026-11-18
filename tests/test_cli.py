@@ -937,8 +937,32 @@ def test_sync_and_run_refuse_a_config_without_a_sink(tmp_path, capsys, cmd, sink
     assert main([cmd, "--config", str(cfg), *sink]) == 2
     assert capsys.readouterr().out.splitlines() == [
         f"{cmd}: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+    if cmd == "run":
+        with closing(EventLog(db)) as log:
+            assert log.max_offset() == 0                   # nothing was read in
+
+
+def test_run_enrich_without_a_sink_refuses_before_the_llm(tmp_path, monkeypatch, capsys):
+    """`run --enrich` without a [[sink]] refuses before it builds the LLM client or reads
+    anything in; the run log records the refusal."""
+    from spine import wiring
+    from spine.log import EventLog
+    from tests.fakes import FakeChatClient
+
+    llms = []
+    monkeypatch.setattr(wiring, "build_llm_client",
+                        lambda cfg: llms.append(cfg) or FakeChatClient([]))
+    db = tmp_path / "t.db"
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{copy_to(tmp_path, FIX)}"\n'
+                         f'format = "perplexity"\n' + enrich_block(tmp_path))
+    message = "run: no [[sink]] is defined; add one to spine.toml (or pass --config)"
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [message]
+    assert llms == []                                       # no LLM client built
+    (r,) = runs(db)
+    assert (r.command, r.details) == ("run", {"error": message})
     with closing(EventLog(db)) as log:
-        assert log.max_offset() == 0                       # nothing was read in
+        assert log.max_offset() == 0                        # nothing was read in
 
 
 def test_the_sink_flags_and_their_routing_rule_are_gone():
