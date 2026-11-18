@@ -39,7 +39,8 @@ class ApprovalError(Exception):
 
 class SinkError(ApprovalError):
     """The sink cannot be gated or built: wiring's message (`sink '<name>': …`), which `spine
-    approvals` prints as it is."""
+    approvals` prints as it is. Its argument is that message itself, a coded one's CodedText
+    with its code (spine.messages.coded)."""
 
 
 @dataclass(frozen=True)

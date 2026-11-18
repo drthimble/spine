@@ -17,7 +17,7 @@ from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.schema import RawEvent, finalize
-from tests.cli_helpers import WIKI, hindsight_posts
+from tests.cli_helpers import WIKI, assert_said, hindsight_posts
 from tests.enrich_helpers import stored_enrichments, valid_result
 from tests.fakes import FakeChatClient, FakeSink
 from tests.helpers import copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
@@ -178,7 +178,8 @@ def test_enrich_hands_the_llm_client_the_key_from_its_environment_variable(tmp_p
     assert [enrich.api_key for enrich in built] == ["s3cr3t"]
 
 
-def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, capsys):
+def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, monkeypatch,
+                                                                  capsys):
     """Review Focus 5: a missing, then an invalid area list stops `spine enrich` and
     `run --enrich` with a message and rc 2 before anything is read in or sent."""
     knowledge = tmp_path / "ppx"
@@ -204,6 +205,14 @@ def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, caps
     assert main(["ingest", "--enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"ingest: {invalid}"]
     assert _n_events(db) == 0
+    # The app (SPINE_MESSAGES=json) gets the error's code just before it.
+    from spine.messages import MESSAGES_ENV
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.own.invalid", f"run: {invalid}")
+    areas.unlink()
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.own.unreadable", f"enrich: {missing}")
 
 
 def _enrich_keys(cfg: Path, keys: str) -> None:
@@ -936,6 +945,11 @@ def test_enrich_warns_on_an_invalid_side_wiki_area_file(tmp_path, monkeypatch, c
     assert _stored(db) == {doc: ("ai",)}
     r = _last_run(db)
     assert (r.command, r.rc, r.details["warnings"]) == ("enrich", 2, [warning])
+    # The app (SPINE_MESSAGES=json) gets the warning's code just before it.
+    from spine.messages import MESSAGES_ENV
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.sink.invalid", f"WARNING: {warning}")
 
 
 @needs_git

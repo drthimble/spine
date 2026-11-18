@@ -1144,10 +1144,15 @@ def test_run_hints_name_each_known_message_once(german):
     assert run_hints(_job([TOKENS_MESSAGE, AnswerCutOff(None).message])) == [TOKENS_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
     assert run_hints(_job()) == []
+    # A wiki without its working copy leaves its areas out too: both codes, one hint.
+    no_copy = Message("areas.sink.no_copy", {"name": "home"})
+    assert run_hints(_job([no_copy])) == [WIKI_HINT]
+    assert run_hints(_job([TOKENS_MESSAGE, no_copy, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
 
 
 @pytest.mark.parametrize("code, hint", [
     ("wiki.no_working_copy", "Die Arbeitskopie der Wiki fehlt noch"),
+    ("areas.sink.no_copy", "Die Arbeitskopie der Wiki fehlt noch"),
     ("enrich.answer_cut", "Das Sprachmodell hat Antworten abgeschnitten"),
     ("check.thinking.direct", "Das Modell antwortet direkt."),
     ("check.thinking.forced", "Das Modell denkt und lässt sich nicht abschalten")])

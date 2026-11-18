@@ -91,8 +91,9 @@ def test_parse_line_rejects(line):
 
 
 def _named_placeholders_only(text: str) -> bool:
-    """Every placeholder is a bare name: no {} or {0}, no attribute or index, no !r, no :spec."""
-    return all(field is None or (field.isidentifier() and not spec and conversion is None)
+    """Every placeholder is a name: no {} or {0}, no attribute or index, no :spec, and no
+    conversion but !r (the repr the core's f-strings print, `sink 'x'`)."""
+    return all(field is None or (field.isidentifier() and not spec and conversion in (None, "r"))
                for _literal, field, spec, conversion in string.Formatter().parse(text))
 
 
@@ -101,12 +102,13 @@ def test_codes_have_named_placeholders_only():
         assert _named_placeholders_only(text), (code, text)
 
 
-@pytest.mark.parametrize("text", ["x {}", "x {0}", "x {a.b}", "x {a[0]}", "x {a!r}", "x {a:>3}"])
+@pytest.mark.parametrize("text", ["x {}", "x {0}", "x {a.b}", "x {a[0]}", "x {a!s}", "x {a!a}",
+                                  "x {a:>3}", "x {a!r:>3}"])
 def test_named_placeholders_check_rejects(text):
     assert not _named_placeholders_only(text)
 
 
-@pytest.mark.parametrize("text", ["x", "x {name}", "{a} and {b_2}", "{{literal}}"])
+@pytest.mark.parametrize("text", ["x", "x {name}", "{a} and {b_2}", "{{literal}}", "x {a!r}"])
 def test_named_placeholders_check_accepts(text):
     assert _named_placeholders_only(text)
 
@@ -263,3 +265,54 @@ def test_say_prints_the_json_lines_of_what_the_line_holds(codes, monkeypatch):
     out = io.StringIO()
     messages.say("plain", out)
     assert out.getvalue() == "plain\n"
+
+
+def test_a_flag_is_its_words_when_set(monkeypatch):
+    # A flag parameter (FLAGS) is "1" or "" in the JSON line; the English text has its words
+    # when it is set and nothing when not. Any other parameter is filled in as it is.
+    monkeypatch.setattr(messages, "CODES", {"x.f": "{name!r} done{left_out}"})
+    left_out = Message("x.f", {"name": "a", "left_out": "1"})
+    assert left_out.text == "'a' done; its areas are left out"
+    assert Message("x.f", {"name": "a", "left_out": ""}).text == "'a' done"
+    assert parse_line(left_out.json_line()) == left_out
+    assert '"left_out":"1"' in left_out.json_line()
+
+
+def test_coded_text_is_the_text_holding_its_message(codes):
+    message = Message("x.y", {"name": "a"})
+    text = messages.coded_text(message)
+    assert text == "hi a" and text.messages == (message,)
+
+
+# The texts of the area lists' messages as the core printed them before they had codes
+# (spine.enrich.areas.read_effective_areas), verbatim, as f-strings of its values.
+def _old_area_texts(name: str, own: str, why: str) -> dict[str, str]:
+    file = "_meta/areas.txt"
+    problem_unreadable = f"sink {name!r}: its area list {file} cannot be read ({why})"
+    problem_invalid = f"sink {name!r}: its area list {file} is invalid: {why}"
+    return {
+        "own unreadable": f"the [enrich] area list {str(own)!r} cannot be read ({why})",
+        "own invalid": f"the [enrich] area list is invalid: {why}",
+        "home unreadable": problem_unreadable,
+        "home invalid": problem_invalid,
+        "side unreadable": f"{problem_unreadable}; its areas are left out",
+        "side invalid": f"{problem_invalid}; its areas are left out",
+        "no copy": (f"sink {name!r}: no working copy (run spine wiki init); its areas are "
+                    "left out")}
+
+
+@pytest.mark.parametrize("name, own", [("team", "/i/areas.txt"),
+                                       ("o'neil \\ x", "/it's/a\\b.txt")])
+def test_area_messages_print_as_before(name, own):
+    # A name or a path with a quote or a backslash prints as its repr, as the f-string did.
+    why = "x:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
+    old = _old_area_texts(name, own, why)
+    sink = {"name": name, "file": "_meta/areas.txt", "why": why}
+    assert {
+        "own unreadable": Message("areas.own.unreadable", {"file": own, "why": why}).text,
+        "own invalid": Message("areas.own.invalid", {"why": why}).text,
+        "home unreadable": Message("areas.sink.unreadable", {**sink, "left_out": ""}).text,
+        "home invalid": Message("areas.sink.invalid", {**sink, "left_out": ""}).text,
+        "side unreadable": Message("areas.sink.unreadable", {**sink, "left_out": "1"}).text,
+        "side invalid": Message("areas.sink.invalid", {**sink, "left_out": "1"}).text,
+        "no copy": Message("areas.sink.no_copy", {"name": name}).text} == old

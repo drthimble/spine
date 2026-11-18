@@ -567,16 +567,12 @@ invalid = "Die Bereiche lassen sich so nicht speichern: {problem}"
 line = "Zeile {detail}"
 batch = "Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis {max} angeben."
 
-# Die bekannten Meldungen des Kerns zu einer Bereichsliste (verarbeitung.area_message; {why}: sein
-# Grund, wie er ist): die eigene Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer
-# Arbeitskopie), deren Bereiche dann fehlen können.
+# Eine Meldung des Kerns zu einer Bereichsliste in der Karte „Bereiche“
+# (verarbeitung.area_message; {message}: ihr Text, core.areas.*): als Satz, oder die einer Wiki,
+# deren Bereiche in der Liste fehlen.
 [settings.verarbeitung.area_messages]
-own_unreadable = "Die eigene Bereichsliste ({file}) lässt sich nicht lesen ({why})."
-own_invalid = "Die eigene Bereichsliste ist ungültig: {why}."
-wiki_unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why})."
-wiki_unreadable_left_out = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why}); ihre Bereiche fehlen in der Liste."
-wiki_invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}."
-wiki_invalid_left_out = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}; ihre Bereiche fehlen in der Liste."
+sentence = "{message}."
+left_out = "{message}; ihre Bereiche fehlen in der Liste."
 
 # Die Seite Ziele (_settings_ziele.html, spine_app/web/settings/ziele.py): die Karten Autor, Wiki
 # und Hindsight.
@@ -736,3 +732,15 @@ ask = "mit --yes erneut ausführen, um zu löschen"
 
 [core.restore]
 ask = "mit --yes erneut ausführen, um wiederherzustellen"
+
+# Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
+# Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer Arbeitskopie). Die Karte
+# „Bereiche“ macht einen Satz daraus (settings.verarbeitung.area_messages).
+[core.areas.own]
+unreadable = "Die eigene Bereichsliste ('{file}') lässt sich nicht lesen ({why})"
+invalid = "Die eigene Bereichsliste ist ungültig: {why}"
+
+[core.areas.sink]
+unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why})"
+invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}"
+no_copy = "Die Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); ihre Bereiche fehlen in der Liste"

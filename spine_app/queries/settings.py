@@ -14,6 +14,7 @@ from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_
 from spine.enrich.areas import EffectiveAreas, read_effective_areas, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
+from spine.messages import Message
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
@@ -171,9 +172,9 @@ class SettingsView:
     batch: int
     # (sink name, its areas) per wiki whose _meta/areas.txt brings areas, in spine.toml order.
     wiki_areas: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    area_warnings: tuple[str, ...] = ()   # the core's warnings on the wikis' lists, as written
-    area_error: str | None = None         # why the core has no effective list (EffectiveAreas
-                                          # .error): the own list, or the home wiki's, as written
+    area_warnings: tuple[Message, ...] = ()   # the core's warnings on the wikis' lists (coded)
+    area_error: Message | None = None     # why the core has no effective list (EffectiveAreas
+                                          # .error, coded): the own list, or the home wiki's
     own_areas_valid: bool = False         # the form's area file alone is a valid list: an
                                           # area_error is then the home wiki's
     # (area, ((label, hint), ...)) per area of the effective list that the lists describe in

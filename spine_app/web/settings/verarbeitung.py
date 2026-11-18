@@ -27,6 +27,7 @@ import flask
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
+from spine.messages import Message
 from spine_app.actions import Busy
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
@@ -72,51 +73,23 @@ def page_context(view, refusal: Refusal | None) -> dict:
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 
 
-# The core's messages on the wikis' area lists (spine.enrich.areas.read_effective_areas), in the
-# page's language for the Areas card: a list that cannot be read or is invalid, with the core's
-# reason as it is. That a wiki has no working copy the wiki's own row says ("Next: …"): no
-# message here.
-_AREA_SINK = re.compile(r"sink '(?P<name>[^']*)': (?P<rest>.*)", re.S)
-_AREA_UNREADABLE = re.compile(r"its area list (?P<file>\S+) cannot be read \((?P<why>.*)\)"
-                              r"(?P<out>; its areas are left out)?", re.S)
-_AREA_INVALID = re.compile(r"its area list (?P<file>\S+) is invalid: (?P<why>.*?)"
-                           r"(?P<out>; its areas are left out)?", re.S)
-_AREA_NO_COPY = "no working copy (run spine wiki init); its areas are left out"
-# The own list ([enrich] areas) that cannot be read or is invalid.
-_OWN_UNREADABLE = re.compile(r"the \[enrich\] area list (?P<file>'.*') cannot be read "
-                             r"\((?P<why>.*)\)", re.S)
-_OWN_INVALID = re.compile(r"the \[enrich\] area list is invalid: (?P<why>.*)", re.S)
-# A wiki's list as the card says it, without and with its areas left out.
-_AREA_TEXTS = (
-    (_AREA_UNREADABLE, text_key("settings.verarbeitung.area_messages.wiki_unreadable"),
-     text_key("settings.verarbeitung.area_messages.wiki_unreadable_left_out")),
-    (_AREA_INVALID, text_key("settings.verarbeitung.area_messages.wiki_invalid"),
-     text_key("settings.verarbeitung.area_messages.wiki_invalid_left_out")))
+# The core's message on an area list that its row in the Areas card says already: a wiki without
+# its working copy ("Next: …" in the wiki's own row).
+_AREA_NO_COPY = "areas.sink.no_copy"
 
 
-def area_message(message: str | None) -> str | None:
-    """`message`, a warning or the error of the core on the area lists, as the Areas card shows
-    it: in the page's language where the core's wording is known, None for one the wiki's row
-    says already (no working copy), any other as it is."""
-    own = _OWN_UNREADABLE.fullmatch(message or "")
-    if own is not None:
-        return t("settings.verarbeitung.area_messages.own_unreadable", file=own["file"],
-                 why=own["why"])
-    own = _OWN_INVALID.fullmatch(message or "")
-    if own is not None:
-        return t("settings.verarbeitung.area_messages.own_invalid", why=own["why"])
-    sink = _AREA_SINK.fullmatch(message or "")
-    if sink is None:
-        return message
-    name, rest = sink["name"], sink["rest"]
-    if rest == _AREA_NO_COPY:
+def area_message(message: Message | None) -> str | None:
+    """`message`, a warning or the error of the core on the area lists (EffectiveAreas, coded),
+    as the Areas card shows it in the page's language: its code's text (core.<code>) with the
+    core's reason as it is, as a sentence, and that a wiki's areas are left out of the list when
+    the core says so (the flag left_out); None for none, and for one the wiki's row says already
+    (no working copy)."""
+    if message is None or message.code == _AREA_NO_COPY:
         return None
-    for pattern, says, says_left_out in _AREA_TEXTS:
-        known = pattern.fullmatch(rest)
-        if known is not None:
-            return t(says_left_out if known["out"] else says, name=name, file=known["file"],
-                     why=known["why"])
-    return message
+    text = t(f"core.{message.code}", **message.params)
+    if message.params.get("left_out"):
+        return t("settings.verarbeitung.area_messages.left_out", message=text)
+    return t("settings.verarbeitung.area_messages.sentence", message=text)
 
 
 @bp.post("/settings/areas")

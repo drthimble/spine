@@ -7,7 +7,8 @@ from spine.cli import main
 from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
-from tests.cli_helpers import chat_files, enrich_now
+from spine.messages import MESSAGES_ENV
+from tests.cli_helpers import assert_said, chat_files, enrich_now
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeSink
 from tests.helpers import ingest_copy, needs_git, text
@@ -253,6 +254,12 @@ def test_approvals_print_the_area_list_warnings_only_with_a_tags_filter(tmp_path
         out = capsys.readouterr().out.splitlines()
         assert out[0] == _LEFT_OUT and out.count(_LEFT_OUT) == 1
 
+    # The app (SPINE_MESSAGES=json) gets the warning's code just before it.
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.sink.no_copy", _LEFT_OUT)
+    monkeypatch.delenv(MESSAGES_ENV)
+
     db, cfg, base_doc = _side_wiki(tmp_path / "unfiltered", monkeypatch, False)
     capsys.readouterr()
     for show in ([], ["--show", base_doc]):
@@ -297,6 +304,11 @@ def test_an_unreadable_own_area_list_still_stops_a_filtered_sink(tmp_path, monke
     assert main(["sync", "--config", str(cfg)]) == 2
     assert error in capsys.readouterr().out.splitlines()
     assert sinks["team"].calls == 0 and len(sinks["main"].docs) == 2
+    # The app (SPINE_MESSAGES=json) gets the error's code just before it, in each command.
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc], ["sync"]):
+        assert main(cmd + ["--sink", "team", "--config", str(cfg)]) == 2
+        assert_said(capsys.readouterr().out, "areas.own.unreadable", error)
 
 
 def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):

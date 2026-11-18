@@ -9,6 +9,7 @@ flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
+from spine.messages import Message                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web.settings import ziele                        # noqa: E402
@@ -109,8 +110,7 @@ def test_settings_without_working_copy_shows_no_wiki_areas(inst):
     view = read_settings(inst)
     assert view.wiki_areas == () and _form(view, "team").missing_areas == ()
     assert view.area_names == ("homelab", "ai")
-    assert view.area_warnings == (
-        "sink 'team': no working copy (run spine wiki init); its areas are left out",)
+    assert view.area_warnings == (Message("areas.sink.no_copy", {"name": "team"}),)
 
 
 def test_settings_an_invalid_list_of_the_home_wiki_is_the_core_s_error(inst):
@@ -118,13 +118,15 @@ def test_settings_an_invalid_list_of_the_home_wiki_is_the_core_s_error(inst):
     _setup(inst, SOURCE + HOME + TEAM, home="garden\n", team="Not A Slug\n")
     view = read_settings(inst)
     assert view.area_names == ("homelab", "ai", "garden") and len(view.area_warnings) == 1
-    assert "sink 'team'" in view.area_warnings[0]
+    assert (view.area_warnings[0].code, view.area_warnings[0].params["name"]) == (
+        "areas.sink.invalid", "team")
     assert view.area_error is None
     (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
                                                                        encoding="utf-8")
     view = read_settings(inst)
     assert view.area_names is None and view.area_count is None and view.wiki_areas == ()
-    assert view.area_error.startswith("sink 'home': its area list _meta/areas.txt is invalid")
+    assert (view.area_error.code, view.area_error.params["name"]) == ("areas.sink.invalid",
+                                                                      "home")
 
 
 def test_settings_wiki_without_filter_has_no_missing(inst):
@@ -352,50 +354,69 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     assert _areas_state(_page(client)) == "Liste ungültig"
 
 
+def _sink(code: str, name: str, why: str, left_out: str) -> Message:
+    """The core's message on a wiki's area list (read_effective_areas)."""
+    return Message(code, {"name": name, "file": "_meta/areas.txt", "why": why,
+                          "left_out": left_out})
+
+
+# The core's messages on the area lists, as read_effective_areas makes them.
+SIDE_UNREADABLE = _sink("areas.sink.unreadable", "team", "No such file", "1")
+SIDE_INVALID = _sink("areas.sink.invalid", "team", "x:1: duplicate area 'a'", "1")
+HOME_UNREADABLE = _sink("areas.sink.unreadable", "team", "No such file", "")
+HOME_INVALID = _sink("areas.sink.invalid", "home", "x:2: duplicate area 'b'", "")
+NO_COPY = Message("areas.sink.no_copy", {"name": "team"})
+OWN_INVALID = Message("areas.own.invalid", {"why": "x:1: no areas"})
+OWN_UNREADABLE = Message("areas.own.unreadable", {"file": "/i/areas.txt",
+                                                  "why": "Permission denied"})
+
+
 @pytest.mark.parametrize("core, shown", [
-    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file); its areas are "
-     "left out", "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht lesen (No "
-     "such file); ihre Bereiche fehlen in der Liste."),
-    ("sink 'team': its area list _meta/areas.txt is invalid: x:1: duplicate area 'a'; its areas "
-     "are left out", "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) ist ungültig: x:1: "
-     "duplicate area 'a'; ihre Bereiche fehlen in der Liste."),
-    ("sink 'home': its area list _meta/areas.txt is invalid: x:2: duplicate area 'b'",
-     "Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: x:2: duplicate area 'b'."),
-    ("sink 'team': no working copy (run spine wiki init); its areas are left out", None),
-    ("the [enrich] area list is invalid: x:1: no areas",
-     "Die eigene Bereichsliste ist ungültig: x:1: no areas."),
-    ("the [enrich] area list '/i/areas.txt' cannot be read (Permission denied)",
-     "Die eigene Bereichsliste ('/i/areas.txt') lässt sich nicht lesen (Permission denied)."),
-    ("something else entirely", "something else entirely"),
+    (SIDE_UNREADABLE, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht "
+                      "lesen (No such file); ihre Bereiche fehlen in der Liste."),
+    (SIDE_INVALID, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) ist ungültig: x:1: "
+                   "duplicate area 'a'; ihre Bereiche fehlen in der Liste."),
+    (HOME_UNREADABLE, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht "
+                      "lesen (No such file)."),
+    (HOME_INVALID, "Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: x:2: "
+                   "duplicate area 'b'."),
+    (NO_COPY, None),
+    (OWN_INVALID, "Die eigene Bereichsliste ist ungültig: x:1: no areas."),
+    (OWN_UNREADABLE, "Die eigene Bereichsliste ('/i/areas.txt') lässt sich nicht lesen "
+                     "(Permission denied)."),
     (None, None)])
 def test_the_core_s_area_messages_in_german(app, core, shown):
-    # The card "Bereiche" says the core's known messages in German; an unknown one as it is.
+    # The card "Bereiche" says the core's messages in German by their codes, the core's reason
+    # (`why`) as it is, in English.
     with in_request(app, "de"):
         assert area_message(core) == shown
 
 
 @pytest.mark.parametrize("core, shown", [
-    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file); its areas are "
-     "left out", "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No such "
-     "file); its areas are left out of the list."),
-    ("sink 'team': its area list _meta/areas.txt is invalid: x:1: duplicate area 'a'; its areas "
-     "are left out", "The area list of the wiki “team” (_meta/areas.txt) is invalid: x:1: "
-     "duplicate area 'a'; its areas are left out of the list."),
-    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file)",
-     "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No such file)."),
-    ("sink 'home': its area list _meta/areas.txt is invalid: x:2: duplicate area 'b'",
-     "The area list of the wiki “home” (_meta/areas.txt) is invalid: x:2: duplicate area 'b'."),
-    ("sink 'team': no working copy (run spine wiki init); its areas are left out", None),
-    ("the [enrich] area list is invalid: x:1: no areas",
-     "Your area list is invalid: x:1: no areas."),
-    ("the [enrich] area list '/i/areas.txt' cannot be read (Permission denied)",
-     "Your area list ('/i/areas.txt') cannot be read (Permission denied)."),
-    ("something else entirely", "something else entirely"),
+    (SIDE_UNREADABLE, "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No "
+                      "such file); its areas are left out of the list."),
+    (SIDE_INVALID, "The area list of the wiki “team” (_meta/areas.txt) is invalid: x:1: "
+                   "duplicate area 'a'; its areas are left out of the list."),
+    (HOME_UNREADABLE, "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No "
+                      "such file)."),
+    (HOME_INVALID, "The area list of the wiki “home” (_meta/areas.txt) is invalid: x:2: "
+                   "duplicate area 'b'."),
+    (NO_COPY, None),
+    (OWN_INVALID, "Your area list is invalid: x:1: no areas."),
+    (OWN_UNREADABLE, "Your area list ('/i/areas.txt') cannot be read (Permission denied)."),
     (None, None)])
 def test_the_core_s_area_messages_in_english(app, core, shown):
-    # The Areas card says the core's known messages in English too; an unknown one as it is.
+    # The Areas card says the core's messages in English too, by their codes.
     with in_request(app, "en"):
         assert area_message(core) == shown
+
+
+def test_the_card_knows_a_message_by_its_code_not_its_text(app, monkeypatch):
+    # The core's English wording may change: the card's text follows the code alone.
+    from spine import messages
+    monkeypatch.setitem(messages.CODES, "areas.own.invalid", "reworded: {why}")
+    with in_request(app, "de"):
+        assert area_message(OWN_INVALID) == "Die eigene Bereichsliste ist ungültig: x:1: no areas."
 
 
 def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
@@ -406,7 +427,7 @@ def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
     (inst.home / "wikis" / "team" / "_meta" / "areas.txt").symlink_to(token)
     view = read_settings(inst)
     assert view.area_names == ("homelab", "ai", "garden")
-    assert len(view.area_warnings) == 1 and "symbolic link" in view.area_warnings[0]
+    assert len(view.area_warnings) == 1 and "symbolic link" in view.area_warnings[0].text
     page = _raw(client)                         # nowhere in the markup, not just not shown
     assert "c0ffee0123456789abcdef" not in page and "Passphrase" not in page
 

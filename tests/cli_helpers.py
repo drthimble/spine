@@ -12,6 +12,7 @@ from pathlib import Path
 
 from spine import wiring
 from spine.log import EventLog
+from spine.messages import parse_line
 from spine.runlog import RunLog
 from spine.sink import hindsight
 from spine.wiki.chatfile import scan_chats
@@ -44,6 +45,16 @@ class NoDeleteSink:
 
     def upsert(self, doc, *, async_=False):
         pass
+
+
+def assert_said(out: str, code: str, line: str) -> None:
+    """`out`, printed with SPINE_MESSAGES=json, has `line` right after the JSON line of a coded
+    message with `code` whose English text the line holds (spine.messages.say)."""
+    lines = out.splitlines()
+    assert line in lines, (line, lines)
+    message = parse_line(lines[lines.index(line) - 1])
+    assert message is not None and message.code == code, (code, lines)
+    assert message.text in line
 
 
 def toml(tmp_path, content, name="spine.toml"):

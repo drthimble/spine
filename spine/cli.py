@@ -32,7 +32,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
-from spine.messages import coded, emit, say
+from spine.messages import coded, coded_text, emit, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -520,7 +520,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
         filtered = bool(flags is not None and flags.tags) or any(s.tags for s in sinks)
         overall_rc = 0
         if filtered and not area_warnings_shown:
-            overall_rc = _warn(args, list(areas.warnings))
+            overall_rc = _warn(args, [coded_text(warning) for warning in areas.warnings])
         seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
@@ -948,7 +948,7 @@ def _area_warnings(sink_cfg: SinkConfig, areas: EffectiveAreas) -> list[str]:
     The list matters to a sink only through its tags filter, as in sync: none without one."""
     if not sink_cfg.tags:
         return []
-    warnings = list(areas.warnings)
+    warnings = [coded_text(warning) for warning in areas.warnings]
     stale = stale_tags(sink_cfg.tags, areas.areas)
     if stale:
         warnings.append(stale_tags_warning(sink_cfg.name, stale))
@@ -991,8 +991,8 @@ def _cmd_approvals(args) -> int:
             return warned
         chats = approval_view.list_chats(cfg, args.sink, _resolve_db(args), match=args.match,
                                          source=args.source, include_decided=args.all)
-    except SinkError as exc:
-        return _error(args, str(exc))
+    except SinkError as exc:                     # its message: the CodedText wiring made
+        return _error(args, coded(str(exc), *exc.args))
     except ApprovalError as exc:
         return _error(args, f"approvals: {exc}")
     for chat in chats:
@@ -1166,13 +1166,14 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         return None, f"{cmd}: {error}", []
     areas = area_list(cfg)
     if areas.error is not None:
-        return None, f"{cmd}: {areas.error}", []
+        return None, coded(f"{cmd}: {areas.error.text}", areas.error), []
     prompts, prompt_error = wiring.enrich_prompts(enrich)
     if prompt_error is not None:
         return None, f"{cmd}: {prompt_error}", []
     prompt, merge_prompt = prompts
     home = home_wiki(cfg)
-    vocabularies, warnings = [], [f"{cmd}: {warning}" for warning in areas.warnings]
+    vocabularies = []
+    warnings = [coded(f"{cmd}: {warning.text}", warning) for warning in areas.warnings]
     for wiki in (s for s in cfg.sinks.values() if s.provider == "wiki"):
         vocabulary, reason = _wiki_vocabulary(wiki)
         if reason is None:

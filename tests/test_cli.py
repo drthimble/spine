@@ -14,8 +14,9 @@ from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, delete_setup,
-                               enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
+                               delete_setup, enrich_block, enrich_now, hindsight_posts, log_state,
+                               runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
                            dir_with_a_latin1_file, export_zip, ingest_copy,
                            needs_an_unlistable_folder, needs_git, unlistable_folder,
@@ -772,6 +773,11 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
 
     assert main(["sync", "--sink", "wiki", "--config", str(cfg)]) == 0      # no filter there
     assert "WARNING" not in capsys.readouterr().out
+    # The app (SPINE_MESSAGES=json) gets the warning's code just before it.
+    from spine.messages import MESSAGES_ENV
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.sink.invalid", f"WARNING: {warning}")
 
 
 def _pre(log, store, sink, tags=(), cfg=None):
@@ -2069,6 +2075,17 @@ areas = "does-not-exist.txt"
     assert msg in capsys.readouterr().out.splitlines()
     assert runs(db)[0].details["sinks"]["med"] == {"error": msg}
     assert filtered.calls == 0 and posted == []
+    # The app (SPINE_MESSAGES=json) gets the error's code just before it, the one of the list
+    # that cannot be read as well.
+    from spine.messages import MESSAGES_ENV
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.own.invalid", msg)
+    missing.unlink()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "areas.own.unreadable",
+                f"sink 'med': the [enrich] area list {str(missing)!r} cannot be read "
+                f"(No such file or directory)")
 
 
 class _FailingUpsertSink:
@@ -2632,6 +2649,49 @@ def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypat
         "[wiki.no_working_copy]",
         f"fail  sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist (run spine wiki init)",
         "1 problem(s)"]
+
+
+def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
+    # The app (SPINE_MESSAGES=json) gets the code of each area list's message before the line
+    # that carries it: the home wiki without its working copy and a side wiki's list that cannot
+    # be read (the areas line warns, among other warnings), then the own list that cannot be
+    # read (the areas line and the [enrich] line fail).
+    from spine import wiring
+    from spine.enrich.llm import Completion
+    from spine.messages import MESSAGES_ENV, parse_line
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def probe(self):
+            return "reachable"
+
+        def complete(self, messages, response_format):
+            return Completion("OK", "stop", 5, 1)
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    (tmp_path / "team" / "_meta" / "areas.txt").mkdir(parents=True)     # unreadable: a folder
+    cfg = toml(tmp_path, ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
+               + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+               + enrich_block(tmp_path))
+    argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    [areas] = [line for line in out.splitlines() if line.startswith("warn  areas: ")]
+    assert areas.endswith("; sink 'wiki': no working copy (run spine wiki init); its areas are "
+                          "left out; sink 'team': its area list _meta/areas.txt cannot be read "
+                          "(Is a directory); its areas are left out; sink 'main': tags filter "
+                          "names area(s) in no area list: nope")
+    assert_said(out, "areas.sink.unreadable", areas)
+    lines = out.splitlines()
+    assert parse_line(lines[lines.index(areas) - 2]).code == "areas.sink.no_copy"
+    (tmp_path / "areas.txt").unlink()
+    assert main(argv) == 2
+    out = capsys.readouterr().out
+    error = (f"the [enrich] area list {str(tmp_path / 'areas.txt')!r} cannot be read (No such "
+             f"file or directory)")
+    assert_said(out, "areas.own.unreadable", f"fail  areas: {error}")
+    assert_said(out, "areas.own.unreadable", f"fail  [enrich]: {error}")
 
 
 def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):

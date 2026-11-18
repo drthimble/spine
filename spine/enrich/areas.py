@@ -8,6 +8,7 @@ from pathlib import Path
 
 from spine.config import Config, home_wiki
 from spine.errtext import os_reason
+from spine.messages import Message
 from spine.wiki.repo import refuse_linked
 
 # An area name is structure, so it is an English lowercase slug (it also becomes a Hindsight tag
@@ -41,10 +42,12 @@ class AreaSource:
 class EffectiveAreas:
     """The effective area list (own list and the wikis' lists, merged) and how reading went:
     `areas` is None exactly when `error` is set; `warnings` name the wikis left out; `sources`
-    are the contributing lists in merge order."""
+    are the contributing lists in merge order. The error and the warnings are coded messages
+    (the codes areas.*: spine.messages.CODES), not yet printed: a printed line carries one as
+    a CodedText (spine.messages.coded), so the app gets its code."""
     areas: AreaList | None
-    error: str | None
-    warnings: tuple[str, ...]
+    error: Message | None
+    warnings: tuple[Message, ...]
     sources: tuple[AreaSource, ...]
 
 
@@ -128,15 +131,15 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
     try:
         own_areas = load_areas(own)
     except (OSError, UnicodeDecodeError) as exc:
-        return EffectiveAreas(None, f"the [enrich] area list {str(own)!r} cannot be read "
-                                    f"({os_reason(exc)})", (), ())
+        return EffectiveAreas(None, Message("areas.own.unreadable",
+                                            {"file": str(own), "why": os_reason(exc)}), (), ())
     except AreaListError as exc:
-        return EffectiveAreas(None, f"the [enrich] area list is invalid: {exc}", (), ())
-    sources, warnings = [AreaSource("own", own_areas)], []
+        return EffectiveAreas(None, Message("areas.own.invalid", {"why": exc}), (), ())
+    sources: list[AreaSource] = [AreaSource("own", own_areas)]
+    warnings: list[Message] = []
     for name, repo, is_home in wikis:
         if not Path(repo).is_dir():
-            warnings.append(f"sink {name!r}: no working copy (run spine wiki init); its areas "
-                            "are left out")
+            warnings.append(Message("areas.sink.no_copy", {"name": name}))
             continue
         path = Path(repo) / WIKI_AREAS_FILE
         try:
@@ -145,17 +148,19 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
         except FileNotFoundError:
             continue
         except (OSError, UnicodeDecodeError) as exc:
-            problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
-                       f"({os_reason(exc)})")
+            code, why = "areas.sink.unreadable", os_reason(exc)
         except AreaListError as exc:
-            problem = f"sink {name!r}: its area list {WIKI_AREAS_FILE} is invalid: {exc}"
+            code, why = "areas.sink.invalid", str(exc)
         else:
             if areas.names:
                 sources.append(AreaSource(name, areas))
             continue
+        # The home wiki's list is the error; a side wiki's is left out (the flag left_out).
+        problem = Message(code, {"name": name, "file": WIKI_AREAS_FILE, "why": why,
+                                 "left_out": "" if is_home else "1"})
         if is_home:
             return EffectiveAreas(None, problem, tuple(warnings), ())
-        warnings.append(f"{problem}; its areas are left out")
+        warnings.append(problem)
     return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
                           tuple(sources))
 

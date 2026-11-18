@@ -24,7 +24,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
-from spine.messages import coded
+from spine.messages import Message, coded
 from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
@@ -518,7 +518,7 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
-                      area_error: str | None) -> tuple[list[Precondition], str | None]:
+                      area_error: Message | None) -> tuple[list[Precondition], str | None]:
     """The preconditions the Gate checks for this (built) sink, or an error message (not yet
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
     its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
@@ -528,7 +528,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     print. A needed or used, available part makes the sink wait for a current enrichment (a sink
     that only uses it waits too, so a chat is not sent without and right after with it).
     Without [enrich], a sink that only uses areas pushes at once. `area_error` comes from
-    spine.enrich.areas.area_list."""
+    spine.enrich.areas.area_list; the error holds its code (spine.messages.coded)."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
@@ -543,7 +543,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
         return [], (f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
                     f"does not provide")
     if tags and area_error is not None:
-        return [], f"sink {name!r}: {area_error}"
+        return [], coded(f"sink {name!r}: {area_error.text}", area_error)
     if (needed | used) & available:
         return [EnrichmentCurrent(log, enrich_store)], None
     return [], None
@@ -551,8 +551,8 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
              log: EventLog, enrich_store: EnrichStore, approval_store: ApprovalStore,
-             area_error: str | None) -> tuple[ResolvedSink | None, object | None, Gate | None,
-                                               str | None]:
+             area_error: Message | None) -> tuple[ResolvedSink | None, object | None,
+                                                   Gate | None, str | None]:
     """Resolve and build (prepared_sink_for) ONE sink and make its Gate: (resolved, the built
     sink, the gate, None), or (None, None, None, the error message) — not yet printed or
     recorded; the caller does that. The gate's values come from resolved.config: its approvals
@@ -585,7 +585,7 @@ def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
                log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
-               approval_store: ApprovalStore, area_error: str | None,
+               approval_store: ApprovalStore, area_error: Message | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
     """The SinkRunner of ONE sink, its sink and Gate from gate_for: (resolved, runner, None),
     or (None, None, the error message) — not yet printed or recorded; the caller does that. Its

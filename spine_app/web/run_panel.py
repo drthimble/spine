@@ -39,10 +39,12 @@ JOB_ERRORS = {
 # What a run panel explains under the output, in the page's language, and the key of the hint:
 # a code of the core's messages (spine.messages; the job's `messages`) or a note of the app's
 # own lines (Job.notes: the NOTE_ of the language model's check, spine_app.thinking). Never the
-# text of a line. Each hint once, however often the job has its code or note, in this order.
+# text of a line. Each hint once, however often the job has its code or note, in this order;
+# two codes may share a hint (a wiki's missing working copy, which leaves its areas out too).
 # The check's line of a raise has no code: NOTE_RAISED explains it.
 RUN_HINTS = {
     "wiki.no_working_copy": text_key("run.hints.wiki_init"),
+    "areas.sink.no_copy": text_key("run.hints.wiki_init"),
     "enrich.answer_cut": text_key("run.hints.cut_off"),
     NOTE_OFF: text_key("run.hints.thinking_off"),
     NOTE_RAISED: text_key("run.hints.raised"),
@@ -104,11 +106,12 @@ def job_error(code: str) -> str | None:
 
 def run_hints(job: Job) -> list[str]:
     """The hints of RUN_HINTS whose code is one of `job`'s messages or whose note one of its
-    notes, in the table's order, in the request's language. A code the table does not have (one
-    of a newer core, say) gives none: its line shows as the core printed it. RAISE_TO is the
-    parameter of the hint of NOTE_RAISED; the others have none."""
+    notes, in the table's order, each once, in the request's language. A code the table does not
+    have (one of a newer core, say) gives none: its line shows as the core printed it. RAISE_TO
+    is the parameter of the hint of NOTE_RAISED; the others have none."""
     given = {message.code for message in list(job.messages)} | set(list(job.notes))
-    return [t(key, raise_to=RAISE_TO) for name, key in RUN_HINTS.items() if name in given]
+    keys = dict.fromkeys(key for name, key in RUN_HINTS.items() if name in given)
+    return [t(key, raise_to=RAISE_TO) for key in keys]
 
 
 def run_bar(job: Job) -> dict | None:

@@ -563,16 +563,11 @@ invalid = "The areas cannot be saved like this: {problem}"
 line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per batch”."
 
-# The core's known messages on an area list (verarbeitung.area_message; {why}: its reason as it
-# is): your own list, or a wiki's ({name}, {file}: the list in its working copy), whose
-# areas may then be left out.
+# The core's message on an area list in the Areas card (verarbeitung.area_message; {message}: its
+# text, core.areas.*): as a sentence, or a wiki's whose areas are left out of the list.
 [settings.verarbeitung.area_messages]
-own_unreadable = "Your area list ({file}) cannot be read ({why})."
-own_invalid = "Your area list is invalid: {why}."
-wiki_unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})."
-wiki_unreadable_left_out = "The area list of the wiki “{name}” ({file}) cannot be read ({why}); its areas are left out of the list."
-wiki_invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}."
-wiki_invalid_left_out = "The area list of the wiki “{name}” ({file}) is invalid: {why}; its areas are left out of the list."
+sentence = "{message}."
+left_out = "{message}; its areas are left out of the list."
 
 # The Sinks page (_settings_ziele.html, spine_app/web/settings/ziele.py): the Author, Wiki and
 # Hindsight cards.
@@ -732,3 +727,15 @@ ask = "re-run with --yes to delete"
 
 [core.restore]
 ask = "re-run with --yes to restore"
+
+# What reading the area lists found ({why}: the core's reason as it is): your own list, or a
+# wiki's ({name}, {file}: the list in its working copy). The Areas card makes a sentence of it
+# (settings.verarbeitung.area_messages).
+[core.areas.own]
+unreadable = "Your area list ('{file}') cannot be read ({why})"
+invalid = "Your area list is invalid: {why}"
+
+[core.areas.sink]
+unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})"
+invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}"
+no_copy = "The wiki “{name}” has no working copy (run spine wiki init); its areas are left out of the list"

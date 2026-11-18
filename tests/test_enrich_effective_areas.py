@@ -1,4 +1,5 @@
 from spine.enrich.areas import AreaList, AreaSource, EffectiveAreas, read_effective_areas
+from spine.messages import Message
 
 
 def _own(tmp_path, text="homelab: servers\nai\n"):
@@ -53,12 +54,16 @@ def test_side_wiki_invalid_file_is_a_warning(tmp_path):
     assert eff.areas.names == ("homelab", "ai", "kunden")
     assert [s.label for s in eff.sources] == ["own", "other"]
     path = team / "_meta" / "areas.txt"
-    assert eff.warnings[0] == (f"sink 'team': its area list _meta/areas.txt is invalid: {path}:1: "
-                               "area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); "
-                               "its areas are left out")
-    assert eff.warnings[1].startswith("sink 'bytes': its area list _meta/areas.txt cannot be "
-                                      "read (")
-    assert eff.warnings[1].endswith("); its areas are left out")
+    why = f"{path}:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
+    assert eff.warnings[0] == Message("areas.sink.invalid", {
+        "name": "team", "file": "_meta/areas.txt", "why": why, "left_out": "1"})
+    assert eff.warnings[0].text == (f"sink 'team': its area list _meta/areas.txt is invalid: "
+                                    f"{why}; its areas are left out")
+    assert (eff.warnings[1].code, eff.warnings[1].params["left_out"]) == (
+        "areas.sink.unreadable", "1")
+    assert eff.warnings[1].text.startswith("sink 'bytes': its area list _meta/areas.txt cannot "
+                                           "be read (")
+    assert eff.warnings[1].text.endswith("); its areas are left out")
     assert len(eff.warnings) == 2
 
 
@@ -68,15 +73,19 @@ def test_home_wiki_invalid_file_is_the_error(tmp_path):
     eff = read_effective_areas(_own(tmp_path), [("team", team, False), ("home", home, True)])
     assert (eff.areas, eff.sources) == (None, ())
     (warning,) = eff.warnings                             # the side wiki's, read before the home
-    assert warning.startswith("sink 'team': its area list _meta/areas.txt is invalid: ")
-    assert eff.error == (f"sink 'home': its area list _meta/areas.txt is invalid: "
-                         f"{home / '_meta' / 'areas.txt'}:2: duplicate area 'ai'")
+    assert warning.text.startswith("sink 'team': its area list _meta/areas.txt is invalid: ")
+    why = f"{home / '_meta' / 'areas.txt'}:2: duplicate area 'ai'"
+    assert eff.error == Message("areas.sink.invalid", {
+        "name": "home", "file": "_meta/areas.txt", "why": why, "left_out": ""})
+    assert eff.error.text == f"sink 'home': its area list _meta/areas.txt is invalid: {why}"
     (home / "_meta" / "areas.txt").unlink()
     (home / "_meta" / "areas.txt").mkdir()                            # unreadable: a directory
     eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
     assert eff.areas is None
-    assert eff.error.startswith("sink 'home': its area list _meta/areas.txt cannot be read (")
-    assert not eff.error.endswith("left out")
+    assert (eff.error.code, eff.error.params["left_out"]) == ("areas.sink.unreadable", "")
+    assert eff.error.text.startswith("sink 'home': its area list _meta/areas.txt cannot be "
+                                     "read (")
+    assert not eff.error.text.endswith("left out")
 
 
 def test_missing_working_copy_is_a_warning(tmp_path):
@@ -85,9 +94,11 @@ def test_missing_working_copy_is_a_warning(tmp_path):
     assert eff.error is None
     assert eff.areas.names == ("homelab", "ai")
     assert [s.label for s in eff.sources] == ["own"]
-    assert eff.warnings == (
+    assert eff.warnings == (Message("areas.sink.no_copy", {"name": "home"}),
+                            Message("areas.sink.no_copy", {"name": "team"}))
+    assert [warning.text for warning in eff.warnings] == [
         "sink 'home': no working copy (run spine wiki init); its areas are left out",
-        "sink 'team': no working copy (run spine wiki init); its areas are left out")
+        "sink 'team': no working copy (run spine wiki init); its areas are left out"]
 
 
 def test_own_list_error_is_the_error(tmp_path):
@@ -95,12 +106,15 @@ def test_own_list_error_is_the_error(tmp_path):
     team = _wiki(tmp_path, "team", "kunden\n")
     eff = read_effective_areas(missing, [("team", team, False)])
     assert (eff.areas, eff.warnings, eff.sources) == (None, (), ())
-    assert eff.error == (f"the [enrich] area list {str(missing)!r} cannot be read "
-                         "(No such file or directory)")
+    assert eff.error == Message("areas.own.unreadable", {
+        "file": str(missing), "why": "No such file or directory"})
+    assert eff.error.text == (f"the [enrich] area list {str(missing)!r} cannot be read "
+                              "(No such file or directory)")
     own = _own(tmp_path, "# nothing\n")
     eff = read_effective_areas(own, [("team", team, False)])
     assert eff.areas is None
-    assert eff.error == f"the [enrich] area list is invalid: {own}: no areas"
+    assert eff.error == Message("areas.own.invalid", {"why": f"{own}: no areas"})
+    assert eff.error.text == f"the [enrich] area list is invalid: {own}: no areas"
 
 
 def test_area_list_of_a_config(tmp_path):
@@ -119,8 +133,8 @@ def test_area_list_of_a_config(tmp_path):
              "home": SinkConfig(name="home", provider="wiki", repo=str(home), home=True)}
     cfg = Config(sinks=sinks, enrich=EnrichConfig(base_url="http://x", model="m",
                                                  areas=str(own)))
-    assert area_list(cfg).error.startswith("sink 'home': its area list _meta/areas.txt is "
-                                           "invalid: ")
+    assert area_list(cfg).error.text.startswith("sink 'home': its area list _meta/areas.txt "
+                                                "is invalid: ")
     (home / "_meta" / "areas.txt").write_text("ai: models\n", encoding="utf-8")
     eff = area_list(cfg)
     assert eff.areas.names == ("homelab", "ai", "kunden")
@@ -132,7 +146,8 @@ def test_area_list_of_a_config(tmp_path):
                      enrich=cfg.enrich)                           # "home" is not the home now
     eff = area_list(swapped)
     assert eff.error is None
-    assert eff.warnings[0].startswith("sink 'home': its area list _meta/areas.txt is invalid: ")
+    assert eff.warnings[0].text.startswith("sink 'home': its area list _meta/areas.txt is "
+                                           "invalid: ")
 
 
 def test_area_list_takes_a_single_wiki_as_the_home(tmp_path):
@@ -145,7 +160,7 @@ def test_area_list_takes_a_single_wiki_as_the_home(tmp_path):
                  enrich=EnrichConfig(base_url="http://x", model="m", areas=str(_own(tmp_path))))
     eff = area_list(cfg)
     assert (eff.areas, eff.warnings) == (None, ())
-    assert eff.error.startswith("sink 'wiki': its area list _meta/areas.txt is invalid: ")
+    assert eff.error.text.startswith("sink 'wiki': its area list _meta/areas.txt is invalid: ")
 
 
 def test_stale_tags_names_the_filter_areas_in_no_list():
@@ -185,9 +200,9 @@ def test_side_wiki_symlinked_area_list_is_refused(tmp_path):
     assert eff.error is None
     assert eff.areas.names == ("homelab", "ai")
     assert [s.label for s in eff.sources] == ["own"]
-    assert eff.warnings == ("sink 'team': its area list _meta/areas.txt cannot be read (it is a "
-                            "symbolic link or lies outside the working copy); its areas are "
-                            "left out",)
+    assert [warning.text for warning in eff.warnings] == [
+        "sink 'team': its area list _meta/areas.txt cannot be read (it is a symbolic link or "
+        "lies outside the working copy); its areas are left out"]
     _assert_no_secret(eff)
 
 
@@ -197,8 +212,8 @@ def test_home_wiki_symlinked_area_list_is_the_error(tmp_path):
     (home / "_meta" / "areas.txt").symlink_to(token)
     eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
     assert (eff.areas, eff.sources) == (None, ())
-    assert eff.error == ("sink 'home': its area list _meta/areas.txt cannot be read (it is a "
-                         "symbolic link or lies outside the working copy)")
+    assert eff.error.text == ("sink 'home': its area list _meta/areas.txt cannot be read (it "
+                              "is a symbolic link or lies outside the working copy)")
     _assert_no_secret(eff)
 
 
@@ -208,7 +223,7 @@ def test_symlink_inside_the_working_copy_is_refused_too(tmp_path):
     (team / "_meta" / "areas.txt").symlink_to(team / "areas-real.txt")
     eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
     assert eff.areas.names == ("homelab", "ai")
-    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0].text
 
 
 def test_symlinked_meta_dir_is_refused(tmp_path):
@@ -222,10 +237,10 @@ def test_symlinked_meta_dir_is_refused(tmp_path):
     (home / "_meta").symlink_to(token.parent, target_is_directory=True)
     eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
     assert eff.areas.names == ("homelab", "ai")
-    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0].text
     _assert_no_secret(eff)
     eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
-    assert eff.areas is None and "symbolic link" in eff.error
+    assert eff.areas is None and "symbolic link" in eff.error.text
     _assert_no_secret(eff)
 
 
@@ -233,7 +248,7 @@ def test_dangling_symlink_is_refused_not_skipped(tmp_path):
     team = _wiki(tmp_path, "team")
     (team / "_meta" / "areas.txt").symlink_to(tmp_path / "nowhere")
     eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
-    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0].text
 
 
 def test_working_copy_reached_through_a_symlink_still_reads(tmp_path):

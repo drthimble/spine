@@ -26,7 +26,7 @@ from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, prob
 from spine.errtext import os_reason
 from spine.ingest import _iter_files
 from spine.log import EventLog
-from spine.messages import Message, coded
+from spine.messages import Message, coded, coded_text
 from spine.normalizer import NORMALIZERS
 from spine.probe import Notice, ProbeError
 from spine.template import TemplateFileError
@@ -155,16 +155,17 @@ def _check_areas(cfg: Config) -> CheckResult:
     the home wiki's) that cannot be read or is invalid is a fail."""
     effective = area_list(cfg)
     if effective.error is not None:
-        return CheckResult("fail", "areas", effective.error)
+        return CheckResult("fail", "areas", coded_text(effective.error))
     own, *wikis = effective.sources
     counts = ", ".join([f"own {len(own.areas.names)}",
                         *(f"wiki {wiki.label!r} {len(wiki.areas.names)}" for wiki in wikis)])
-    warnings = list(effective.warnings)
+    warnings: list[str] = [coded_text(warning) for warning in effective.warnings]
     for sink in cfg.sinks.values():
         stale = stale_tags(sink.tags, effective.areas)
         if stale:
             warnings.append(stale_tags_warning(sink.name, stale))
-    detail = "; ".join([f"{_count(len(effective.areas.names), 'area')} ({counts})", *warnings])
+    detail = coded("; ".join([f"{_count(len(effective.areas.names), 'area')} ({counts})",
+                              *warnings]), *warnings)
     return CheckResult("warn" if warnings else "ok", "areas", detail)
 
 
@@ -178,7 +179,8 @@ def _check_enrich(cfg: Config) -> CheckResult:
     enrich = cfg.enrich
     if enrich is None:
         return CheckResult("skip", subject, "no [enrich] (non-LLM mode)")
-    error = area_list(cfg).error
+    area_error = area_list(cfg).error
+    error = None if area_error is None else coded_text(area_error)
     if error is None:
         _, error = wiring.enrich_prompts(enrich)
     if error is None:

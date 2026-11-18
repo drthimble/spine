@@ -24,7 +24,8 @@ MESSAGE_LINE = "spine-message: "
 # leaves the output as it is in the terminal.
 MESSAGES_ENV = "SPINE_MESSAGES"
 
-# Code -> English text, with named placeholders only ({name}, never {} or {0}).
+# Code -> English text, with named placeholders only ({name}, never {} or {0}); `{name!r}`
+# shows the value as the core's f-strings do (`sink 'x'`), so the terminal sees no change.
 CODES: dict[str, str] = {
     # A wiki's working copy is missing (spine.wiki.repo.check_repo, spine check of a wiki with a
     # forge): `spine wiki init` clones or makes it.
@@ -42,6 +43,26 @@ CODES: dict[str, str] = {
     # (spine.delete.DELETE_ASK, spine.backup.RESTORE_ASK): the app knows the preview by it.
     "delete.ask": "re-run with --yes to delete",
     "restore.ask": "re-run with --yes to restore",
+    # What reading the effective area list found (spine.enrich.areas.read_effective_areas): the
+    # own list ([enrich] areas) that cannot be read or is invalid (the error), a wiki's
+    # _meta/areas.txt that cannot be read or is invalid (the home wiki's: the error; a side
+    # wiki's: a warning, `left_out` set), a wiki without its working copy (a warning). `why` is
+    # the reason as it is (os_reason, the AreaListError).
+    "areas.own.unreadable": "the [enrich] area list {file!r} cannot be read ({why})",
+    "areas.own.invalid": "the [enrich] area list is invalid: {why}",
+    "areas.sink.unreadable": ("sink {name!r}: its area list {file} cannot be read "
+                              "({why}){left_out}"),
+    "areas.sink.invalid": "sink {name!r}: its area list {file} is invalid: {why}{left_out}",
+    "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
+                          "left out",
+}
+
+# Parameters that are a flag, "1" (set) or "" (not set), with the words their placeholder stands
+# for in the English text when set (nothing when not). The JSON line carries the flag, never the
+# words: the app says them in its own language.
+FLAGS: dict[str, str] = {
+    # A side wiki's area list that is left out of the effective list (areas.sink.*).
+    "left_out": "; its areas are left out",
 }
 
 
@@ -57,9 +78,12 @@ class Message:
 
     @property
     def text(self) -> str:
-        """The English text: the code's text with the parameters filled in. A value's braces
-        stay as they are (format_map does not format what it fills in)."""
-        return CODES[self.code].format_map(self.params)
+        """The English text: the code's text with the parameters filled in, a flag (FLAGS) as
+        its words when set. A value's braces stay as they are (format_map does not format what
+        it fills in)."""
+        return CODES[self.code].format_map({
+            name: (FLAGS[name] if value else "") if name in FLAGS else value
+            for name, value in self.params.items()})
 
     def json_line(self) -> str:
         """MESSAGE_LINE and `{"code": …, "params": {…}}` as compact JSON, non-ASCII kept."""
@@ -121,6 +145,12 @@ def _held(source: object) -> Iterator[Message]:
             exc = exc.__cause__
 
 
+def coded_text(message: Message) -> CodedText:
+    """The English text of `message`, holding it: a line or a longer text made of it (coded)
+    gets its JSON line where it is printed (say)."""
+    return CodedText(message.text, (message,))
+
+
 def coded(text: str, *sources: object) -> str:
     """`text` holding the coded messages of `sources` (messages_of): a CodedText, or `text`
     itself when they hold none."""
@@ -142,7 +172,7 @@ def say(line: str, out: TextIO | None = None) -> None:
 def emit(message: Message, out: TextIO | None = None) -> None:
     """Print a coded message to `out` (stdout when none): with SPINE_MESSAGES=json its JSON line
     first, then always its text, each flushed (say)."""
-    say(CodedText(message.text, (message,)), out)
+    say(coded_text(message), out)
 
 
 def parse_line(line: str) -> Message | None:
