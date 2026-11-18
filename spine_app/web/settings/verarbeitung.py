@@ -35,6 +35,7 @@ from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, named_file_is_set,
                                         non_empty_file, read_settings, thinking_ways)
 from spine_app.thinking import check_enrich_plan
+from spine_app.web.language import t
 from spine_app.web.run_panel import start_job
 from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept,
                                     form_values, render, saved)
@@ -145,7 +146,7 @@ def save_enrich():
                 own_areas=own_areas)
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
-        return render(422, "enrich", _secret_not_kept(message, api_key, "Schlüssel"),
+        return render(422, "enrich", _secret_not_kept(message, api_key, "key"),
                       field=field, **kept)
 
     batch = _batch(given_batch)
@@ -164,7 +165,7 @@ def save_enrich():
         return refused(problem)
     change = _EnrichChange(instance, base_url, model, language, bool(api_key), batch,
                            batch_only=unchanged, keep_areas=keep_areas)
-    response = _edit("enrich", change, kept, typed=api_key, what="Schlüssel")
+    response = _edit("enrich", change, kept, typed=api_key, what="key")
     if response is not None:
         return response
     if not change.has_enrich:
@@ -179,7 +180,7 @@ def save_enrich():
         return saved("enrich", error=home_error)
     # "Prüfen" by itself, once spine.toml and the key are written: it finds what turns the new
     # model's thinking off and writes it.
-    code = start_job(ENRICH_CHECK_TITLE, check_enrich_plan(instance.config_path))
+    code = start_job(t(ENRICH_CHECK_TITLE), check_enrich_plan(instance.config_path))
     if code in ("busy", "held"):
         return saved("enrich", "unchecked", error=home_error)
     if code == "log":

@@ -39,6 +39,7 @@ from spine.backup import RESTORE_ASK
 from spine.errtext import os_reason
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.queries.ssot import load_checked
+from spine_app.web.language import t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
@@ -128,7 +129,7 @@ def _restore():
     state = app_state()
     upload = flask.request.files.get("file")    # above MAX_CONTENT_LENGTH: too_large
     if upload is None or not upload.filename:
-        return render(422, "backup", NO_FILE)
+        return render(422, "backup", t(NO_FILE))
     path = _upload()
     try:
         path.parent.mkdir(exist_ok=True)

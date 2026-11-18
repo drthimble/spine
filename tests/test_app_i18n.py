@@ -76,15 +76,20 @@ def test_catalogs_have_the_same_keys():
     assert len(catalog("en").list("format.months")) == 12
 
 
+# What a plain text must not hold: a tag's "<", or a character reference ("&amp;", "&#8211;"),
+# which Jinja would escape to show as written. A bare "&" ("Data & instance") shows as it is.
+MARKUP = re.compile(r"<|&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);")
+
+
 def test_only_html_keys_carry_markup():
-    # A text is plain text: Jinja escapes it, so a "<" or "&" would show as such, or an entity
-    # written for it would show escaped. Only a key ending in _html may carry markup.
+    # A text is plain text: Jinja escapes it, so a tag would show as such, or an entity written
+    # for a character would show escaped. Only a key ending in _html may carry markup.
     for lang in LANGUAGES:
         for key, text in catalog(lang).texts.items():
             if not _base_key(key).endswith("_html"):
-                assert "<" not in text and "&" not in text, (lang, key)
+                assert not MARKUP.search(text), (lang, key)
         for key, items in catalog(lang).lists.items():
-            assert all("<" not in item and "&" not in item for item in items), (lang, key)
+            assert not any(MARKUP.search(item) for item in items), (lang, key)
 
 
 def test_catalogs_have_the_same_placeholders():

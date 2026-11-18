@@ -39,6 +39,7 @@ from spine_app.queries.settings import (GERMAN, area_names, hindsight_key_name,
                                         named_file_is_set, non_empty_file, read_settings,
                                         wiki_token_name)
 from spine_app.web.filters import forge_name
+from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
                                     _wikis, form_values, render, saved)
 from spine_app.web.state import app_state
@@ -189,7 +190,7 @@ def save_wiki():
     at = f"sink-{wiki.original}" if wiki.original else "wiki-new"
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
-        return render(422, "wiki", _secret_not_kept(message, token, "Token"), at=at, field=field,
+        return render(422, "wiki", _secret_not_kept(message, token, "token"), at=at, field=field,
                       **kept)
 
     if not SINK_NAME.fullmatch(wiki.name):
@@ -216,7 +217,7 @@ def save_wiki():
         wiki.routing.apply(table, names)
         _name_secret(instance, table, "token", token_name, bool(token))
 
-    response = _edit("wiki", change, kept, typed=token, what="Token", at=at)
+    response = _edit("wiki", change, kept, typed=token, what="token", at=at)
     if response is not None:
         return response
     if token:
@@ -232,7 +233,7 @@ def init_wiki(name: str):
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
-        return render(422, "wiki", STALE_SINKS, view=view)
+        return render(422, "wiki", t(STALE_SINKS), view=view)
     return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)), "ziele")
 
 
@@ -269,7 +270,7 @@ def save_hindsight():
     at = f"sink-{original}" if original else "hindsight-new"
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
-        return render(422, "hindsight", _secret_not_kept(message, api_key, "Schlüssel"), at=at,
+        return render(422, "hindsight", _secret_not_kept(message, api_key, "key"), at=at,
                       field=field, **kept)
 
     if not SINK_NAME.fullmatch(name):
@@ -292,7 +293,7 @@ def save_hindsight():
         routing.apply(table, names)
         _name_secret(instance, table, "api_key", key_name, bool(api_key))
 
-    response = _edit("hindsight", change, kept, typed=api_key, what="Schlüssel", at=at)
+    response = _edit("hindsight", change, kept, typed=api_key, what="key", at=at)
     if response is not None:
         return response
     if api_key:
@@ -322,7 +323,7 @@ def take_in_areas(name: str):
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None or not sent or sent != wiki.missing_areas:
-        return render(422, "wiki", STALE_SINKS, at=f"sink-{name}", view=view)
+        return render(422, "wiki", t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
         _written_tags(_named_sink(tables(doc, "sink"), name, "wiki"), wiki.tags).extend(sent)
@@ -340,7 +341,7 @@ def remove_areas(name: str):
                                                  ("hindsight", view.hindsight))
                           for sink in sinks if sink.name == name), ("wiki", None))
     if sink is None or not sent or sent != sink.stale_areas:
-        return render(422, section, STALE_SINKS, at=f"sink-{name}", view=view)
+        return render(422, section, t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
         table = _named_sink(tables(doc, "sink"), name, section)    # the card's provider

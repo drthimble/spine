@@ -1,14 +1,16 @@
-"""The settings' page "Eingang": the sources ([[knowledge]]: add, remove, upload files, read a
-manifest) and the raw-file archive ([archive], the card "Rohdaten").
+"""The settings' page Sources (blueprint "eingang"): the sources ([[knowledge]]: add, remove,
+upload files, read a manifest) and the raw-file archive ([archive], the Raw data card).
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
 (claude-chat-export) also takes the export's manifest: the page then lists its links to the chat
 files at the source (manifest_links), the manifest is never stored.
 
-The card "Rohdaten" switches the raw-file archive: its box writes [archive] with ARCHIVE_FOLDER
+The Raw data card switches the raw-file archive: its box writes [archive] with ARCHIVE_FOLDER
 (and makes the folder) or takes the table out; a table written by hand stays as it is, and the
-archive on disk is never touched (save_archive)."""
+archive on disk is never touched (save_archive).
+
+A refusal's text is made in the request's language; the constants below are its keys."""
 from __future__ import annotations
 
 import json
@@ -28,7 +30,9 @@ from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file,
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder,
                                         read_settings)
+from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
+from spine_app.web.language import t
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values, render, saved,
                                     upload_limit)
 from spine_app.web.state import app_state
@@ -43,37 +47,34 @@ def page():
 # The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
 # (instance_folder, created on saving) and gets its files by upload only, so the form takes no
 # path for it; Claude Code is read where it keeps its transcripts, below its config folder:
-# CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude, or in the folder "Anderer Ordner…"
+# CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude, or in the folder "Other folder…"
 # names.
 INSTANCE_FOLDERS = tuple(instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE)
 CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
-NO_FORMAT = "Bitte eine Quelle wählen."
-NO_OTHER_FOLDER = ("Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen "
-                   "ihre Dateien per „Datei hinzufügen“.")
-NO_HOME_FOLDER = ("Der Ordner {path} lässt sich nicht finden: das ~ am Anfang lässt sich nicht "
-                  "auflösen (kein solcher Benutzer oder kein Benutzerordner).")
-STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
-         "Bitte die Seite neu laden und es noch einmal versuchen.")
+NO_FORMAT = text_key("settings.eingang.errors.no_format")
+NO_OTHER_FOLDER = text_key("settings.eingang.errors.no_other_folder")
+NO_HOME_FOLDER = text_key("settings.eingang.errors.no_home_folder")      # with {path}
+STALE = text_key("settings.eingang.errors.stale")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
-# download link per file. "Manifest hochladen" reads it (never stores it) and lists the links of
+# download link per file. "Upload manifest" reads it (never stores it) and lists the links of
 # the chat files, the entries of EXPORT_CATEGORY; only links to EXPORT_LINK are shown, as the
 # file is the user's upload and its links open in the browser.
 EXPORT_FORMAT = "claude-chat-export"
 EXPORT_CATEGORY = "conversations"
 EXPORT_LINK = "https://claude.ai/export/"
 MANIFEST_LIMIT = 64 * 1024      # the real manifest has a few hundred bytes per file
-NO_MANIFEST = "Das ist keine Manifest-Datei des claude.ai-Exports."
-NO_CHAT_FILES = "Das Manifest nennt keine Chat-Dateien (conversations)."
-MANIFEST_TOO_LARGE = "Die Manifest-Datei ist zu groß."
-NOT_AN_EXPORT = "Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
+NO_MANIFEST = text_key("settings.eingang.errors.no_manifest")
+NO_CHAT_FILES = text_key("settings.eingang.errors.no_chat_files")
+MANIFEST_TOO_LARGE = text_key("settings.eingang.errors.manifest_too_large")
+NOT_AN_EXPORT = text_key("settings.eingang.errors.not_an_export")
 
-# The folder of the raw-file archive the card "Rohdaten" writes into a new [archive] (relative:
+# The folder of the raw-file archive the Raw data card writes into a new [archive] (relative:
 # anchored to the folder of spine.toml, as the core does).
 ARCHIVE_FOLDER = "knowledge/archive"
 
 # The console script of claude-chat, a static file of the app (so in the wheel): the row of such
-# a source shows it to copy ("Skript zum Kopieren"). Read at each render, from the app's static
+# a source shows it to copy ("Script to copy"). Read at each render, from the app's static
 # folder; a missing file fails the page, as the wheel would lack it.
 CONSOLE_FORMAT = "claude-chat"
 CONSOLE_SCRIPT = "claude_chat_export.js"
@@ -84,7 +85,7 @@ class _NameTaken(Exception):
 
 
 class _NotAManifest(Exception):
-    """The manifest cannot be used; the message says why (NO_MANIFEST, NO_CHAT_FILES)."""
+    """The manifest cannot be used; its argument is the key of why (NO_MANIFEST, NO_CHAT_FILES)."""
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,7 @@ def _console_script() -> str:
 
 @bp.post("/settings/sources/add")
 def add_source():
-    # A path is given only under "Anderer Ordner…", which is Claude Code's alone: any other
+    # A path is given only under "Other folder…", which is Claude Code's alone: any other
     # format reads its folder of the instance. The same format with the same folder twice (an
     # entry written by hand as well, the path written another way: anchored as the core does)
     # is refused: it would read the same files twice.
@@ -145,29 +146,29 @@ def add_source():
     given = flask.request.form.get("path", "")
     kept = dict(format=fmt, path=given)
     if fmt not in FORMAT_NAMES:
-        return render(422, "sources", NO_FORMAT, at="source-new", field="format", **kept)
+        return render(422, "sources", t(NO_FORMAT), at="source-new", field="format", **kept)
     if given.strip() and fmt not in READ_IN_PLACE:
-        return render(422, "sources", NO_OTHER_FOLDER, at="source-new", field="path", **kept)
+        return render(422, "sources", t(NO_OTHER_FOLDER), at="source-new", field="path", **kept)
     path = given.strip() or suggested_paths()[fmt]       # as given: the core expands a ~
     config_dir = app_state().config_path.parent
     folder = anchored(path, config_dir)
     if folder is None:
-        return render(422, "sources", NO_HOME_FOLDER.format(path=path), at="source-new",
+        return render(422, "sources", t(NO_HOME_FOLDER, path=path), at="source-new",
                       field="path", **kept)
 
     def change(doc) -> None:
         if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
                and anchored(entry["path"], config_dir) == folder
                for entry in tables(doc, "knowledge")):
-            raise ConfigRejected(f"{format_name(fmt)} ist schon eingetragen.")
+            raise ConfigRejected(t("settings.eingang.errors.taken", name=format_name(fmt)))
         if path in INSTANCE_FOLDERS:
             # Once the file could be read, before the core's check: a folder left by a refused
             # save is empty and harmless.
             try:
                 (config_dir / path).mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                raise ConfigRejected(f"Der Ordner {path} lässt sich nicht anlegen: "
-                                     f"{os_reason(exc)}") from None
+                raise ConfigRejected(t("settings.eingang.errors.no_folder", path=path,
+                                       reason=os_reason(exc))) from None
         append_table(doc, "knowledge", {"path": path, "format": fmt})
 
     return _edit("sources", change, kept, at="source-new") or saved("sources")
@@ -202,7 +203,7 @@ def upload_source(index: int):
     at = f"source-{index}"
     source = _named_source(view.sources, index)
     if source is None:
-        return render(422, "sources", STALE, at=at, view=view)
+        return render(422, "sources", t(STALE), at=at, view=view)
     problem = _upload_problem(source, uploads)
     if problem is not None:
         return render(422, "sources", problem, at=at, view=view)
@@ -214,11 +215,11 @@ def upload_source(index: int):
             stored.append(_save_upload(upload.stream, Path(source.resolved), name, pattern).name)
         except _NameTaken:
             return render(422, "sources", _stored_before(
-                f"Eine Datei namens {name} liegt schon im Ordner, und diese Quelle liest nur "
-                f"Dateien nach dem Muster {source.pattern}.", stored), at=at)
+                t("settings.eingang.errors.name_taken", name=name, pattern=source.pattern),
+                stored), at=at)
         except OSError as exc:
             return render(422, "sources", _stored_before(
-                f"Die Datei lässt sich nicht speichern: {os_reason(exc)}", stored), at=at)
+                t("settings.eingang.errors.not_saved", reason=os_reason(exc)), stored), at=at)
     return saved("sources", "uploaded")
 
 
@@ -230,24 +231,24 @@ def read_manifest(index: int):
     at = f"source-{index}"
     source = _named_source(view.sources, index)
     if source is None:
-        return render(422, "sources", STALE, at=at, view=view)
+        return render(422, "sources", t(STALE), at=at, view=view)
     if source.format != EXPORT_FORMAT:
-        return render(422, "sources", NOT_AN_EXPORT, at=at, view=view)
+        return render(422, "sources", t(NOT_AN_EXPORT), at=at, view=view)
     if upload is None or not upload.filename:
-        return render(422, "sources", NO_FILE, at=at, view=view)
+        return render(422, "sources", t(NO_FILE), at=at, view=view)
     data = upload.stream.read(MANIFEST_LIMIT + 1)
     if len(data) > MANIFEST_LIMIT:
-        return render(422, "sources", MANIFEST_TOO_LARGE, at=at, view=view)
+        return render(422, "sources", t(MANIFEST_TOO_LARGE), at=at, view=view)
     try:
         links, dropped = manifest_links(data)
     except _NotAManifest as exc:
-        return render(422, "sources", str(exc), at=at, view=view)
+        return render(422, "sources", t(exc.args[0]), at=at, view=view)
     return render(part="eingang", view=view, export=ExportLinks(index, links, dropped))
 
 
 @bp.post("/settings/archive")
 def save_archive():
-    # The box "Alle Rohdaten behalten" (`keep`, sent only while ticked). Ticked, a missing
+    # The box "Keep all raw data" (`keep`, sent only while ticked). Ticked, a missing
     # [archive] is written with ARCHIVE_FOLDER, which is made first (as a source's folder: a
     # folder left by a refused save is empty and harmless); a table already there stays as
     # written, its own path and level too (and anything else under `archive` is the core's to
@@ -264,8 +265,8 @@ def save_archive():
         try:
             (config_dir / ARCHIVE_FOLDER).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise ConfigRejected(f"Der Ordner {ARCHIVE_FOLDER} lässt sich nicht anlegen: "
-                                 f"{os_reason(exc)}") from None
+            raise ConfigRejected(t("settings.eingang.errors.no_folder", path=ARCHIVE_FOLDER,
+                                   reason=os_reason(exc))) from None
         doc["archive"] = {"path": ARCHIVE_FOLDER}
 
     return _edit("archive", change, {}) or saved("archive")
@@ -284,16 +285,14 @@ def _upload_problem(source: SourceForm, uploads: list) -> str | None:
     """Why `uploads` cannot go into the folder of `source`, or None: a source read in place, one
     without a folder, no file chosen, or a name that misses the source's pattern."""
     if source.format in READ_IN_PLACE:
-        return ("Diese Quelle wird dort gelesen, wo ihr Programm sie ablegt; die App kopiert "
-                "keine Dateien hinein.")
+        return t("settings.eingang.errors.read_in_place")
     if not source.upload_dir or not source.pattern:
-        return "Diese Quelle hat keinen Ordner, in den eine Datei kommen könnte."
+        return t("settings.eingang.errors.no_upload_folder")
     if not uploads or any(not upload.filename for upload in uploads):
-        return NO_FILE
+        return t(NO_FILE)
     pattern = source.pattern.rsplit("/", 1)[-1]
     if not all(fnmatchcase(secure_filename(upload.filename), pattern) for upload in uploads):
-        return (f"Die Datei passt nicht zu dieser Quelle: Ihr Name muss dem Muster "
-                f"{source.pattern} folgen.")
+        return t("settings.eingang.errors.pattern", pattern=source.pattern)
     return None
 
 
@@ -347,7 +346,7 @@ def _stored_before(message: str, stored: list[str]) -> str:
     it are in the folder already (`stored`, the names they got): those stay."""
     if not stored:
         return message
-    return f"{message} Schon gespeichert: {', '.join(stored)}."
+    return f"{message} {t('settings.eingang.errors.stored_before', names=', '.join(stored))}"
 
 
 def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:
@@ -358,7 +357,7 @@ def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:
     EXPORT_LINK, as (filename, export_url) in the manifest's order; `dropped` counts the others.
     Entries of other categories (projects, memories, …) are passed over. _NotAManifest when
     `data` is no JSON object with a `data_files` list (NO_MANIFEST) or the list has no entry of
-    EXPORT_CATEGORY (NO_CHAT_FILES)."""
+    EXPORT_CATEGORY (NO_CHAT_FILES), with the key of why."""
     try:
         manifest = json.loads(data)
     except (ValueError, RecursionError):        # not JSON, not UTF-8, nested too deep

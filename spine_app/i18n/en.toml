@@ -379,3 +379,125 @@ other = "Delete {count} chats?"
 [chats.delete_page.partial]
 one = "{names} cannot be reached, so this deletion only reaches the other sinks and stays incomplete: no run sends what it deletes any more, and the list shows “Deletion incomplete” until deleting again also reaches {names}."
 other = "{names} cannot be reached, so this deletion only reaches the other sinks and stays incomplete: no run sends what it deletes any more, and the list shows “Deletion incomplete” until deleting again also reaches {names}."
+
+# The frame of the settings' pages (settings.html, spine_app/web/settings/__init__.py): the tab
+# bar of the four pages (settings.PARTS) and what every page says on top.
+[settings]
+title = "Settings"
+crumb = "Setup"
+tabs = "Settings pages"
+attention = "incomplete"
+attention_title = "Something is still missing here"
+locked = "The forms are locked until the file has been repaired by hand."
+app_error_html = 'Until then, the forms refuse any change that does not repair [app]. “Chats per batch” (under <a href="{href}">Language model</a>) sets <code>enrich_batch</code>; anything else in [app] has to be repaired by hand in the file.'
+no_source = "Add a source first"
+no_source_text = "A source is a way your chats come in (claude.ai, Claude Code, …). Once one is added, the overview shows the instance, and “Update now” imports the chats."
+no_source_elsewhere_html = 'A source is a way your chats come in (claude.ai, Claude Code, …); add one under <a href="{href}">Sources</a>. Once one is added, the overview shows the instance, and “Update now” imports the chats.'
+save = "Save"
+# The title of a job that runs `spine check` for a section ({what}: the card or the sink).
+check_title = "Check: {what}"
+check_enrich = "Check: Language model"
+# What a card's state line adds while a key or token is unset, after its word (“token”).
+unset = "{what} not set"
+too_large = "The file is too large: the app accepts at most {limit}."
+# The upload limit below one MB.
+bytes = "{n} bytes"
+not_saved = "spine.toml cannot be saved: {reason}"
+no_file = "Please choose a file."
+stale_sinks = "The wikis and banks in spine.toml have changed in the meantime. Please reload the page and try again."
+
+# The four pages, in the order of their tab bar.
+[settings.parts]
+eingang = "Sources"
+verarbeitung = "Processing"
+ziele = "Sinks"
+daten = "Data & instance"
+
+# The confirmation of a saved form (settings.DONE).
+[settings.done]
+saved = "Saved."
+uploaded = "Uploaded."
+removed = "Removed."
+areas_removed = "Areas removed."
+checking = "Saved. The language model is being checked now."
+unchecked = "Saved. The check does not start by itself because a run or another action is in progress; click “Check” later."
+
+# Why a save could not do everything (settings.ERRORS): your own wiki could not be set up.
+[settings.errors]
+home = "Your own wiki cannot be set up; logs/app.log says why. The app tries again at its next start."
+homelater = "Your own wiki is not set up yet because a run or another action is in progress. The app sets it up at its next start, or save here again later."
+
+# A refused form never fills in a secret again: what its message adds when one was typed in.
+[settings.not_kept]
+token = "The token you entered has not been saved; enter it again the next time you save."
+key = "The key you entered has not been saved; enter it again the next time you save."
+
+# The areas at a sink's row (_settings_parts.html).
+[settings.area_notes]
+missing = "The wiki has areas that your filter leaves out: {areas}"
+take_in = "Add"
+take_in_title = "Adds these areas to this sink's filter"
+stale = "No longer in the list: {areas}"
+all_after = "The sink then takes all areas."
+remove_title = "Takes these areas out of this sink's filter"
+remove_filter = "Remove (drops the filter)"
+
+# The Sources page (_settings_eingang.html, spine_app/web/settings/eingang.py): the Sources and
+# Raw data cards.
+[settings.eingang]
+help = "Where your chats come from: each source is a way they come in, and “Update now” on the overview imports them. “Raw data” decides whether Spine keeps the imported files."
+sources = "Sources"
+no_sources = "none"
+manifest_file = "Manifest file"
+upload_manifest = "Upload manifest"
+export_hint = "Stay signed in to claude.ai. The links are valid for 24 hours and often work only once, so let each download finish; if one breaks off, request a new export. Then upload the zips below."
+script = "Script to copy"
+script_label = "Script for the browser console of a claude.ai tab you are signed in to"
+files = "Files for this source"
+add_files = "Add files"
+pattern_html = "Names must match <code>{pattern}</code>"
+remove_title = "Removes the entry from spine.toml; the files stay"
+source = "Source"
+older_formats = "Older formats"
+other_folder = "Other folder…"
+claude_code_folder = "Claude Code folder"
+add_source = "Add source"
+sources_help = "Every source except Claude Code gets its files through “Add files”; the next run imports them and then deletes them. Spine reads Claude Code's transcripts where Claude Code keeps them."
+more_export_html = "<b>{name}</b>: Request the export on claude.ai, under Settings › Privacy › Your data: Export data. Upload the manifest file from the email here with “Upload manifest”; the app then shows the links to the chat files, and the downloaded zips go in through “Add files”. This export has no attachments."
+more_console_html = "<b>{name}</b>, the second way: fetches the same chats along with their text attachments. A script pasted into the browser console of a claude.ai tab you are signed in to downloads <code>claude-export-&lt;date&gt;.json</code>; the file goes in through “Add files”. You can mix both ways without getting duplicate chats. Once the source is added, the script is in its row under “Script to copy”."
+more_code_config_dir_html = "<b>{name}</b>: Spine reads <code>{path}</code> (the <code>projects</code> folder in <code>CLAUDE_CONFIG_DIR</code>) directly, without copying anything."
+more_code_html = '<b>{name}</b>: Spine reads <code>{path}</code> (on Windows <code>%USERPROFILE%\.claude\projects</code>; if <code>CLAUDE_CONFIG_DIR</code> is set, its <code>projects</code> folder) directly, without copying anything.'
+more_code_cleanup_html = "Claude Code deletes transcripts after <code>cleanupPeriodDays</code> days (30 by default, set in <code>{settings}</code>), and Spine only reads them on “Update now”, never in the background: if you update less often than every <code>cleanupPeriodDays</code> days, you lose chats. The app does not change that file; raise the value there yourself if needed. If the transcripts are somewhere else, enter the folder under “Other folder…”."
+more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the time of import counts. {hermes}: <code>session_export*.jsonl</code>."
+archive = "Raw data"
+archive_on = "on"
+archive_off = "off"
+under_mb = "under 1 MB"
+mb = "{n} MB"
+keep = "Keep all raw data"
+archive_help = "Spine keeps a packed copy of every imported file in the archive before deleting it, and mirrors the Claude Code folders in full. Spine never deletes anything from the archive, not even when a chat is deleted."
+archive_off_help = "While the box is unticked, imported uploads do not go into the archive; once imported, they are gone."
+
+# The manifest entries without a claude.ai link.
+[settings.eingang.dropped]
+one = "{count} manifest entry was not shown (no claude.ai link)."
+other = "{count} manifest entries were not shown (no claude.ai link)."
+
+# Why a source, an upload or a manifest was refused (spine_app/web/settings/eingang.py).
+[settings.eingang.errors]
+no_format = "Please choose a source."
+no_other_folder = "Only Claude Code takes another folder; the other sources get their files through “Add files”."
+no_home_folder = "The folder {path} cannot be found: the ~ at its start cannot be expanded (no such user, or no home folder)."
+stale = "The sources in spine.toml have changed in the meantime. Please reload the page and try again."
+taken = "{name} has already been added."
+no_folder = "The folder {path} cannot be created: {reason}"
+name_taken = "A file named {name} is already in the folder, and this source only reads files matching {pattern}."
+not_saved = "The file cannot be saved: {reason}"
+stored_before = "Already saved: {names}."
+read_in_place = "This source is read where its program keeps it; the app copies no files into it."
+no_upload_folder = "This source has no folder a file could go into."
+pattern = "The file does not fit this source: its name must match {pattern}."
+no_manifest = "This is not a manifest file of the claude.ai export."
+no_chat_files = "The manifest names no chat files (conversations)."
+manifest_too_large = "The manifest file is too large."
+not_an_export = "A manifest belongs to a source in the claude-chat-export format."

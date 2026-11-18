@@ -381,3 +381,125 @@ other = "{count} Chats löschen?"
 [chats.delete_page.partial]
 one = "{names} ist nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt."
 other = "{names} sind nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt."
+
+# Der Rahmen der Seiten der Einstellungen (settings.html, spine_app/web/settings/__init__.py): die
+# Reiterleiste der vier Seiten (settings.PARTS) und was jede Seite oben sagt.
+[settings]
+title = "Einstellungen"
+crumb = "Einrichtung"
+tabs = "Seiten der Einstellungen"
+attention = "fehlt"
+attention_title = "Hier fehlt noch etwas"
+locked = "Bis die Datei von Hand repariert ist, sind die Formulare gesperrt."
+app_error_html = 'Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Portion“ (beim <a href="{href}">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.'
+no_source = "Zuerst eine Quelle eintragen"
+no_source_text = "Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein."
+no_source_elsewhere_html = 'Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude Code, …); sie kommt unter <a href="{href}">Eingang</a> hinzu. Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.'
+save = "Speichern"
+# Der Titel eines Auftrags, der `spine check` für einen Abschnitt ausführt ({what}: die Karte oder das Ziel).
+check_title = "Prüfen: {what}"
+check_enrich = "Prüfen: Sprachmodell"
+# Was die Zustandszeile einer Karte anfügt, solange ein Schlüssel oder Token fehlt, nach seinem Wort („Token“).
+unset = "{what} nicht gesetzt"
+too_large = "Die Datei ist zu groß: Die App nimmt höchstens {limit} an."
+# Die Grenze eines Uploads unter einem MB.
+bytes = "{n} Bytes"
+not_saved = "Die spine.toml lässt sich nicht speichern: {reason}"
+no_file = "Bitte eine Datei wählen."
+stale_sinks = "Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
+
+# Die vier Seiten, in der Reihenfolge ihrer Reiterleiste.
+[settings.parts]
+eingang = "Eingang"
+verarbeitung = "Verarbeitung"
+ziele = "Ziele"
+daten = "Daten & Instanz"
+
+# Die Bestätigung eines gespeicherten Formulars (settings.DONE).
+[settings.done]
+saved = "Gespeichert."
+uploaded = "Datei hochgeladen."
+removed = "Entfernt."
+areas_removed = "Bereiche entfernt."
+checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
+unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
+
+# Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): die eigene Wiki ließ sich nicht anlegen.
+[settings.errors]
+home = "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. Die App versucht es beim nächsten Start wieder."
+homelater = "Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere Aktion läuft. Die App legt sie beim nächsten Start an, oder später hier noch einmal speichern."
+
+# Ein abgelehntes Formular füllt kein Geheimnis wieder ein: was seine Meldung anfügt, wenn eins eingegeben war.
+[settings.not_kept]
+token = "Das eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern noch einmal ein."
+key = "Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim nächsten Speichern noch einmal ein."
+
+# Die Bereiche in der Zeile eines Ziels (_settings_parts.html).
+[settings.area_notes]
+missing = "Die Wiki führt Bereiche, die dein Filter nicht enthält: {areas}"
+take_in = "Aufnehmen"
+take_in_title = "Nimmt diese Bereiche in den Filter dieses Ziels auf"
+stale = "Nicht mehr in der Liste: {areas}"
+all_after = "Danach nimmt das Ziel alle Bereiche."
+remove_title = "Nimmt diese Bereiche aus dem Filter dieses Ziels"
+remove_filter = "Entfernen (Filter fällt weg)"
+
+# Die Seite Eingang (_settings_eingang.html, spine_app/web/settings/eingang.py): die Karten
+# Quellen und Rohdaten.
+[settings.eingang]
+help = "Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten“ legt fest, ob Spine die eingelesenen Dateien aufbewahrt."
+sources = "Quellen"
+no_sources = "keine"
+manifest_file = "Manifest-Datei"
+upload_manifest = "Manifest hochladen"
+export_hint = "Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und oft nur einmal: Download vollständig durchlaufen lassen; bricht er ab, einen neuen Export anfordern. Danach die Zips unten hochladen."
+script = "Skript zum Kopieren"
+script_label = "Skript für die Browser-Konsole eines angemeldeten claude.ai-Tabs"
+files = "Dateien für diese Quelle"
+add_files = "Datei hinzufügen"
+pattern_html = "Name nach dem Muster <code>{pattern}</code>"
+remove_title = "Entfernt den Eintrag aus der spine.toml; die Dateien bleiben"
+source = "Quelle"
+older_formats = "Ältere Formate"
+other_folder = "Anderer Ordner…"
+claude_code_folder = "Ordner von Claude Code"
+add_source = "Quelle hinzufügen"
+sources_help = "Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest Spine dort, wo Claude Code sie ablegt."
+more_export_html = "<b>{name}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Anhänge enthält dieser Export nicht."
+more_console_html = "<b>{name}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die Quelle eingetragen ist."
+more_code_config_dir_html = "<b>{name}</b>: Spine liest <code>{path}</code> (der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>) direkt, ohne etwas zu kopieren."
+more_code_html = '<b>{name}</b>: Spine liest <code>{path}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>) direkt, ohne etwas zu kopieren.'
+more_code_cleanup_html = "Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{settings}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an."
+more_older_html = "<b>Ältere Formate</b> (fallen wahrscheinlich weg): {chatgpt}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {perplexity}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {hermes}: <code>session_export*.jsonl</code>."
+archive = "Rohdaten"
+archive_on = "an"
+archive_off = "aus"
+under_mb = "unter 1 MB"
+mb = "{n} MB"
+keep = "Alle Rohdaten behalten"
+archive_help = "Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch nicht beim Löschen eines Chats."
+archive_off_help = "Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind danach gelöscht."
+
+# Die Einträge des Manifests ohne Link von claude.ai.
+[settings.eingang.dropped]
+one = "{count} Eintrag des Manifests wurde nicht angezeigt (kein Link von claude.ai)."
+other = "{count} Einträge des Manifests wurden nicht angezeigt (kein Link von claude.ai)."
+
+# Warum eine Quelle, ein Upload oder ein Manifest abgelehnt wurde (spine_app/web/settings/eingang.py).
+[settings.eingang.errors]
+no_format = "Bitte eine Quelle wählen."
+no_other_folder = "Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen ihre Dateien per „Datei hinzufügen“."
+no_home_folder = "Der Ordner {path} lässt sich nicht finden: das ~ am Anfang lässt sich nicht auflösen (kein solcher Benutzer oder kein Benutzerordner)."
+stale = "Die Quellen in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
+taken = "{name} ist schon eingetragen."
+no_folder = "Der Ordner {path} lässt sich nicht anlegen: {reason}"
+name_taken = "Eine Datei namens {name} liegt schon im Ordner, und diese Quelle liest nur Dateien nach dem Muster {pattern}."
+not_saved = "Die Datei lässt sich nicht speichern: {reason}"
+stored_before = "Schon gespeichert: {names}."
+read_in_place = "Diese Quelle wird dort gelesen, wo ihr Programm sie ablegt; die App kopiert keine Dateien hinein."
+no_upload_folder = "Diese Quelle hat keinen Ordner, in den eine Datei kommen könnte."
+pattern = "Die Datei passt nicht zu dieser Quelle: Ihr Name muss dem Muster {pattern} folgen."
+no_manifest = "Das ist keine Manifest-Datei des claude.ai-Exports."
+no_chat_files = "Das Manifest nennt keine Chat-Dateien (conversations)."
+manifest_too_large = "Die Manifest-Datei ist zu groß."
+not_an_export = "Ein Manifest gehört zu einer Quelle im Format claude-chat-export."

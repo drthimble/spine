@@ -28,7 +28,7 @@ READ_IN_PLACE = frozenset({"claude-code"})
 # spine_app.web.filters.format_name). A test keeps the formats equal to NORMALIZERS, so a new
 # normalizer without a name fails the tests rather than missing from the form. The form offers
 # MAIN_FORMATS in this order, the first one chosen, then OLDER_FORMATS in a group of their own
-# ("Ältere Formate", likely to go).
+# ("Older formats", likely to go).
 FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "claude-chat": None,
                                        "claude-code": "Claude Code",
@@ -43,7 +43,7 @@ AREAS_FILE = "areas.txt"
 GERMAN = "German"
 # The values of `language` that mean the shipped template's language, in any case.
 _GERMAN_NAMES = frozenset({"german", "deutsch"})
-# The page counts a source's files on every load: it stops at COUNT_LIMIT files ("mehr als"), and
+# The page counts a source's files on every load: it stops at COUNT_LIMIT files ("more than"), and
 # skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
 # path such as the home folder).
 COUNT_LIMIT = 10000

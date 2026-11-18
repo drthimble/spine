@@ -29,9 +29,10 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E40
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.ziele import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
-                               client, runner, secret, settings_page, settings_raw, wait_until)
-from tests.app_html import (Node, disabled, fields, form, is_open, notes,  # noqa: E402
-                            options, parse, posts_to)
+                               client, in_english, runner, secret, settings_page, settings_raw,
+                               wait_until)
+from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
+                            notes, options, parse, posts_to)
 
 REPO = Path(__file__).parent.parent
 STATIC = REPO / "spine_app" / "web" / "static"
@@ -256,10 +257,11 @@ def test_an_unknown_confirmation_shows_nothing(client, query):
 
 
 def test_only_known_sections_are_confirmed():
-    # The page looks up its own section names only; the route keeps no other text either.
+    # The page looks up its own section names only; the route keeps no other text either: the
+    # message is the key of its text.
     from spine_app.web.settings import _confirmations
     args = {"saved": "<b>zzmark</b>", "removed": "wiki", "uploaded": "", "done": "areas"}
-    assert _confirmations(args) == {"wiki": "Entfernt."}
+    assert _confirmations(args) == {"wiki": "settings.done.removed"}
 
 
 def test_a_refused_form_never_says_saved(client, inst):
@@ -849,7 +851,7 @@ def test_manifest_drops_an_entry_without_a_zip_name_or_link(client, export_folde
     assert response.status_code == 200
     page = _parsed(response)
     assert [h for h in _hrefs(page) if "export" in h] == [_export_url(9)]
-    assert "1 Einträge des Manifests wurden nicht angezeigt" in page.text
+    assert "1 Eintrag des Manifests wurde nicht angezeigt" in page.text
 
 
 def test_manifest_entries_are_escaped(client, export_folder):
@@ -3746,3 +3748,199 @@ def test_archive_view_without_the_table(inst):
     inst.config_path.write_text("not toml [", encoding="utf-8")
     view = read_settings(inst)                               # locked: the defaults
     assert view.archive_path is None and view.archive_size is None
+
+
+# --- in English -------------------------------------------------------------------------------
+
+def test_settings_frame_renders_in_english(client, inst):
+    # The frame of every page: its title, head and tab bar, and what it says on top.
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    assert page.one("title").raw_text == "Sources · Settings · Knowledge"
+    assert page.one("h2").text == "Settings" and page.one("h2").parent.text.startswith("Setup")
+    tabs = page.one("[role=navigation]")
+    assert tabs["aria-label"] == "Settings pages"
+    assert [link.text for link in tabs.all("a")] == ["Sources incomplete", "Processing", "Sinks",
+                                                     "Data & instance"]
+    assert tabs.one("[data-chip]")["title"] == "Something is still missing here"
+    assert _infos(page)[0] == (
+        "Add a source first A source is a way your chats come in (claude.ai, Claude Code, …). "
+        "Once one is added, the overview shows the instance, and “Update now” imports the chats.")
+    # Another page links to the Sources page (its own texts are not translated yet).
+    page = parse(client.get(f"{BASE}/settings/ziele").get_data(as_text=True))
+    assert page.one("title").raw_text == "Sinks · Settings · Knowledge"
+    assert ("A source is a way your chats come in (claude.ai, Claude Code, …); add one under "
+            "Sources. Once one is added," in page.text)
+    assert page.one('a[href="/settings/eingang?open=sources#sources"]', text="Sources")
+    # [app] unusable: what the forms refuse, with the link to the language model's form.
+    inst.config_path.write_text(SOURCE + '[app]\nenrich_batch = "x"\n', encoding="utf-8")
+    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    assert ("Until then, the forms refuse any change that does not repair [app]. “Chats per "
+            "batch” (under Language model) sets enrich_batch; anything else in [app] has to be "
+            "repaired by hand in the file." in page.text)
+    assert page.one('a[href="/settings/verarbeitung?open=enrich#enrich"]').text == "Language model"
+    # A file that is no TOML locks the forms.
+    inst.config_path.write_text("not toml [", encoding="utf-8")
+    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    assert "The forms are locked until the file has been repaired by hand." in page.text
+    assert _all_locked(page)
+
+
+def test_eingang_renders_in_english(client, inst, monkeypatch):
+    # A fresh instance: no source, no archive; the cards' forms and their help.
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    assert page.all("[data-help]")[0].text == (
+        "Where your chats come from: each source is a way they come in, and “Update now” on the "
+        "overview imports them. “Raw data” decides whether Spine keeps the imported files.")
+    card = _card(page, "sources")
+    assert card.one("h3").text == "Sources" and card.one("[data-state]").text == "none"
+    adds = form(card, "/settings/sources/add")
+    assert adds.all("label")[0].text.startswith("Source claude.ai")
+    assert adds.one("optgroup")["label"] == "Older formats"
+    assert adds.one("details summary").text == "Other folder…"
+    assert "Claude Code folder" in adds.one("details").text
+    assert adds.one("button[type=submit]").text == "Add source"
+    help_ = _help(card)
+    assert help_.text.startswith(
+        "Every source except Claude Code gets its files through “Add files”; the next run "
+        "imports them and then deletes them.")
+    more = help_.one("summary", text="More").closest("details").text
+    for text in ("claude.ai – official export: Request the export on claude.ai, under Settings ›",
+                 "claude.ai – console (with attachments), the second way: fetches the same",
+                 "downloads claude-export-<date>.json;",
+                 "Claude Code: Spine reads ~/.claude/projects (on Windows "
+                 "%USERPROFILE%\\.claude\\projects; if CLAUDE_CONFIG_DIR is set, its projects "
+                 "folder) directly, without copying anything. Claude Code deletes transcripts "
+                 "after",
+                 "(30 by default, set in ~/.claude/settings.json)",
+                 "Older formats (likely to go): ChatGPT: the conversations.json"):
+        assert text in more, text
+    archive = _card(page, "archive")
+    assert archive.one("h3").text == "Raw data" and archive.one("[data-state]").text == "off"
+    assert archive.one("label").text == "Keep all raw data"
+    assert archive.one("button[type=submit]").text == "Save"
+    assert ("While the box is unticked, imported uploads do not go into the archive; once "
+            "imported, they are gone." in _help(archive).text)
+    # With CLAUDE_CONFIG_DIR, the help names its projects folder.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/cc")
+    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    assert ("Claude Code: Spine reads /cc/projects (the projects folder in CLAUDE_CONFIG_DIR) "
+            "directly, without copying anything." in _help(_card(page, "sources")).text)
+    # Refused sources.
+    for fmt, path, message in (
+            ("", "", "Please choose a source."),
+            ("claude-chat", "/x", "Only Claude Code takes another folder; the other sources get "
+                                  "their files through “Add files”."),
+            ("claude-code", NO_USER, f"The folder {NO_USER} cannot be found: the ~ at its start "
+                                     "cannot be expanded (no such user, or no home folder).")):
+        response = _add(client, fmt, path)
+        assert _warns(_card(english_page(response, 422), "sources")) == [message]
+    assert _add(client, "claude-chat-export").status_code == 303
+    assert _add(client, "claude-chat").status_code == 303
+    response = _add(client, "claude-chat")
+    assert _warns(_card(english_page(response, 422), "sources")) == [
+        "claude.ai – console (with attachments) has already been added."]
+    # The two sources' rows: the export's manifest and the console script.
+    assert client.post(f"{BASE}/settings/archive", data={"keep": "on"},
+                       headers=OWN).status_code == 303
+    page = english_page(client.get(f"{BASE}/settings/eingang?saved=archive"))
+    export, console = _source_rows(page)
+    manifest = form(export, "/settings/sources/0/manifest")
+    assert manifest.one("input[type=file]")["aria-label"] == "Manifest file"
+    assert manifest.one("button").text == "Upload manifest"
+    upload = form(export, "/settings/sources/0/upload")
+    assert upload.one("input[type=file]")["aria-label"] == "Files for this source"
+    assert upload.one("button").text == "Add files"
+    assert "Names must match conversations-*.zip" in upload.text
+    remove = form(export, "/settings/sources/0/remove").one("button")
+    assert remove.text == "Remove"
+    assert remove["title"] == "Removes the entry from spine.toml; the files stay"
+    script = console.one("details.script")
+    assert script.one("summary").text == "Script to copy"
+    assert script.one("textarea")["aria-label"] == (
+        "Script for the browser console of a claude.ai tab you are signed in to")
+    assert script.one("button[data-copy]").text == "Copy"
+    archive = _card(page, "archive")
+    assert archive.one("[data-state]").text == "on" and "under 1 MB" in archive.text
+    assert _ok(archive) == ["Saved."]
+    # The other confirmations, and a job's refusal at the card, else on top.
+    for query, done in (("uploaded=sources", "Uploaded."), ("removed=sources", "Removed.")):
+        assert _ok(english_page(client.get(f"{BASE}/settings/eingang?{query}"))) == [done]
+    card = _card(english_page(client.get(f"{BASE}/settings/eingang?saved=sources&error=busy")),
+                 "sources")
+    assert _warns(card) == ["A run is already in progress."]
+    page = english_page(client.get(f"{BASE}/settings/eingang?error=home"))
+    assert ("Your own wiki cannot be set up; logs/app.log says why. The app tries again at its "
+            "next start." in _warns(page))
+    page = english_page(client.get(f"{BASE}/settings/eingang?error=homelater"))
+    assert ("Your own wiki is not set up yet because a run or another action is in progress. The "
+            "app sets it up at its next start, or save here again later." in _warns(page))
+
+
+def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypatch):
+    from spine_app.web.settings import eingang
+    client = in_english(client)
+    assert _add(client, "claude-chat-export").status_code == 303
+    assert _add(client, "claude-chat").status_code == 303
+
+    def refused(response, status: int = 422) -> list[str]:
+        return _warns(_card(english_page(response, status), "sources"))
+
+    assert refused(_upload(client, 0, "notes.json", path=EXPORT)) == [
+        "The file does not fit this source: its name must match conversations-*.zip."]
+    assert refused(_upload(client, 0, "conversations-1.zip", path="elsewhere")) == [
+        "The sources in spine.toml have changed in the meantime. Please reload the page and try "
+        "again."]
+    response = client.post(f"{BASE}/settings/sources/0/upload", data={"path": EXPORT},
+                           content_type="multipart/form-data", headers=OWN)
+    assert refused(response) == ["Please choose a file."]
+    # A manifest: links with the hint, the entries not shown, and what is no manifest.
+    good = _entry("conversations", "conversations-000.zip", _export_url(1))
+    bad = _entry("conversations", "conversations-001.zip", "https://evil.example/x", 1)
+    page = english_page(_send_manifest(client, 0, _manifest_file(good, bad)))
+    card = _card(page, "sources")
+    assert ("Stay signed in to claude.ai. The links are valid for 24 hours and often work only "
+            "once, so let each download finish; if one breaks off, request a new export. Then "
+            "upload the zips below." in card.text)
+    assert "1 manifest entry was not shown (no claude.ai link)." in card.text
+    page = english_page(_send_manifest(client, 0, _manifest_file(bad, bad)))
+    assert "2 manifest entries were not shown (no claude.ai link)." in page.text
+    for content, message in (
+            (b"[]", "This is not a manifest file of the claude.ai export."),
+            (_manifest_file(_entry("projects", "projects-000.zip", _export_url(2))),
+             "The manifest names no chat files (conversations)."),
+            (b" " * (64 * 1024 + 1), "The manifest file is too large.")):
+        assert refused(_send_manifest(client, 0, content)) == [message]
+    assert refused(_send_manifest(client, 1, _manifest_file(good), path="knowledge/claude-chat")) \
+        == ["A manifest belongs to a source in the claude-chat-export format."]
+    # A name that is taken after the first file of an upload was saved (chatgpt reads exactly
+    # conversations.json), a write that fails, and a file too large.
+    assert _add(client, "chatgpt").status_code == 303
+    response = client.post(
+        f"{BASE}/settings/sources/2/upload",
+        data={"path": "knowledge/chatgpt",
+              "file": [(io.BytesIO(b"[]"), "conversations.json") for _ in range(2)]},
+        content_type="multipart/form-data", headers=OWN)
+    assert refused(response) == [
+        "A file named conversations.json is already in the folder, and this source only reads "
+        "files matching conversations.json. Already saved: conversations.json."]
+
+    def broken(source, target, length=0):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(eingang.shutil, "copyfileobj", broken)
+    assert refused(_upload(client, 0, "conversations-1.zip", path=EXPORT)) == [
+        "The file cannot be saved: No space left on device"]
+    monkeypatch.undo()
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    response = _upload(client, 0, "conversations-2.zip", b"x" * 100, path=EXPORT)
+    assert refused(response, 413) == ["The file is too large: the app accepts at most 10 bytes."]
+    app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
+    # "Check" starts its job titled in the language of the request that starts it.
+    assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
+    job = runner.current()
+    assert job.title == "Check: Sources" and job.wait(TIMEOUT)
+    assert _run(english_page(client.get(f"{BASE}/settings/eingang"))).one("h3").text == \
+        "Check: Sources"
