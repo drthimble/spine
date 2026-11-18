@@ -33,7 +33,8 @@ With `--yes`, every sink must be buildable (else rc 2, nothing touched; leave it
 `--sink`), every chat id is checked (an unknown one: rc 2, nothing touched), and every wiki with
 a forge is pulled once; a failure stops the command there. Deleting never reads the home wiki, so
 `spine delete --sink <another wiki>` works without it (see
-[Deleting a chat](wiki.md#deleting-a-chat) in the wiki guide).
+[The home wiki](wiki.md#the-home-wiki)); what deleting does in a wiki is in
+[Deleting a chat](wiki.md#deleting-a-chat).
 
 Then each chat is deleted in this order; one whose sink fails does not stop the others:
 

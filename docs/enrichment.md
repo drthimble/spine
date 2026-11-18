@@ -49,9 +49,12 @@ spine run --enrich --skip perplexity:3f2a…   # leave this chat out of this run
 ```
 
 An enrichment is **current** when it was made from the chat as it is now (its content
-fingerprint) with the current code version (`ENRICH_VERSION`). `spine enrich` skips a current
-chat without an LLM call, so running it again is cheap; a chat that grows becomes stale and is
-enriched again. A **different model does not make an enrichment stale**, nor does a change to
+fingerprint) with the current code version (`ENRICH_VERSION` in `spine/enrich/schema.py`: the
+schema, the message layout, the branch choice and turn labels, and the validation; not the prompt
+files). A change to any of these raises it, which makes every stored enrichment stale once: the
+next `spine enrich` sends every chat to the LLM again, at the cost of a full run. `spine enrich`
+skips a current chat without an LLM call, so running it again is cheap; a chat that grows becomes
+stale and is enriched again. A **different model does not make an enrichment stale**, nor does a change to
 `language`, to the area list or to a prompt file: after changing one, run `spine enrich --all`
 (narrowed with `--since` or ids, if you like), then `spine sync --replay --sink NAME` for each
 sink, since a new enrichment of an unchanged chat appends no events and an incremental sync does
@@ -87,8 +90,8 @@ not pick it up.
 Which sinks wait for a current enrichment, and the non-LLM mode without `[enrich]`, are in
 [Preconditions & the non-LLM mode](architecture.md#preconditions--the-non-llm-mode): a Hindsight
 sink, a wiki sink and every sink with a `tags` filter wait; without `[enrich]` `spine enrich`
-and `--enrich` stop with `no [enrich] in spine.toml (non-LLM mode)`, and a wiki sink or a sink
-with a filter cannot run.
+and `--enrich` stop with `no [enrich] in spine.toml (non-LLM mode)`, and a wiki sink, a summary
+sink (`content = "summary"`) or a sink with a filter cannot run.
 
 The enrichments are derived state, rebuilt by enriching again, and **not part of
 `spine export`**: after an `import` into a fresh database, run `spine enrich` (or

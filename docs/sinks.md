@@ -119,6 +119,8 @@ spine sync                                   # delivers them
   routes elsewhere, or one still waiting for its enrichment, is not listed.
 - `--show ID` prints what the sink would get: per branch the document id, `context`,
   `timestamp`, `tags` and the transcript (with `content = "summary"` the one summary document).
+  `context` reads `(none)` when the sink sends none; `tags` reads `(none)` for a chat without
+  areas and `(waiting for the enrichment)` while its enrichment is not current.
 - `approve` approves the chat as it is at that moment, so `--show` right before is the check of
   what you share. It sends nothing: the next `sync` delivers it. A chat still waiting for its
   enrichment is approved all the same and marked `(waits for its enrichment)`; the first sync
@@ -129,7 +131,8 @@ spine sync                                   # delivers them
   chat again (which replaces it) or reject it.
 - `spine reject ID… --sink team` marks the chat `rejected` first, then removes its documents from
   this sink only (`rejected <id>: removed from team`); the SSOT and the other sinks keep it. The
-  removal runs on every reject, also for a chat never delivered. If it fails (for example while
+  removal runs on every reject, also for a chat never delivered: documents the bank does not
+  have count as done, and so does a bank Hindsight has not created yet. If it fails (for example while
   Hindsight still extracts an async upload of the chat), reject prints `removal failed: <reason>`
   and ends with rc 2; the chat stays rejected, and running the same `reject` again retries the
   removal. A sink that cannot delete (the radar) keeps its copy and says so. A rejected chat that
@@ -139,7 +142,7 @@ spine sync                                   # delivers them
   Knowledge Pages and Mental Models took from the chat before (see deleting.md, "What deletion
   does not reach").
 - A `sync` that was already running when `reject` (or `delete`) ran can still finish its upload
-  afterwards. If a sync was running, run `reject` (or `delete`) again once it finished; later
+  afterwards, which puts the chat back into the bank. If a sync was running, run `reject` (or `delete`) again once it finished; later
   syncs never deliver a rejected chat.
 
 `approvals`, `approve` and `reject` need `--sink NAME`, a sink with `approval = "manual"` (else
@@ -219,7 +222,9 @@ and every summary bank copies from. See [The wiki](wiki.md).
 ## Checking the setup: `spine check`
 
 `spine check` tells whether the configuration works and what it reaches, before a run finds out.
-It changes nothing: it opens the database read-only (a missing one is not created), only lists
+It changes nothing: it opens the database read-only (a missing one is not created, the file
+itself is not altered; beside it SQLite may leave the `-shm` and an empty `-wal` side files of
+its WAL mode), only lists
 the sources, sends each service read-only requests (each bounded by a timeout; the LLM endpoint
 also a few tiny test questions), reads a wiki's `origin` from git's configuration (no fetch, no
 commit, no push) and writes no run record.
