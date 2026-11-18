@@ -1287,6 +1287,23 @@ def test_cli_delete_without_yes_previews_and_aborts(tmp_path, monkeypatch, capsy
     assert log_state(db, doc) == (4, False) and fake.deleted == []
 
 
+def test_cli_delete_preview_puts_the_code_before_its_question(tmp_path, monkeypatch, capsys):
+    # The app (SPINE_MESSAGES=json) knows the preview by the code of its last line; without the
+    # variable the output is the same but for the code's line.
+    from spine.messages import MESSAGES_ENV
+    from tests.fakes import FakeSink
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink())
+    argv = ["delete", doc, "--config", str(cfg)]
+    capsys.readouterr()
+    monkeypatch.delenv(MESSAGES_ENV, raising=False)
+    assert main(argv) == 2
+    plain = capsys.readouterr().out.splitlines()
+    assert plain[-1] == "re-run with --yes to delete"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert main(argv) == 2
+    assert _message_lines(capsys.readouterr().out) == [*plain[:-1], "[delete.ask]", plain[-1]]
+
+
 def test_cli_delete_with_yes_deletes_everywhere(tmp_path, monkeypatch, capsys):
     from spine.enrich.store import EnrichStore
     from spine.log import EventLog

@@ -242,6 +242,22 @@ def _chats(db: Path) -> tuple[str, str]:
     return first, second
 
 
+def test_restore_preview_puts_the_code_before_its_question(tmp_path, capsys, in_tmp,
+                                                           monkeypatch):
+    # The app (SPINE_MESSAGES=json) knows the preview by the code of its last line; without the
+    # variable the output is the same but for the code's line.
+    from spine.messages import MESSAGES_ENV, Message
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    monkeypatch.delenv(MESSAGES_ENV, raising=False)
+    rc, plain = _restore(str(src), "--db", str(db), capsys=capsys)
+    assert rc == 2 and plain[-1] == "re-run with --yes to restore"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    assert rc == 2
+    assert lines == [*plain[:-1], Message("restore.ask", {}).json_line(), plain[-1]]
+
+
 def test_restore_preview_changes_nothing(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")

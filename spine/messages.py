@@ -38,6 +38,10 @@ CODES: dict[str, str] = {
     # model answers at once, or it thinks first and neither a way nor a limit helps.
     "check.thinking.direct": "answers directly",
     "check.thinking.forced": "thinks first and no known way turns it off",
+    # The last line of `spine delete` and `spine restore` without --yes, after the preview
+    # (spine.delete.DELETE_ASK, spine.backup.RESTORE_ASK): the app knows the preview by it.
+    "delete.ask": "re-run with --yes to delete",
+    "restore.ask": "re-run with --yes to restore",
 }
 
 

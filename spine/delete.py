@@ -8,9 +8,11 @@ from spine.branches import enumerate_branches
 from spine.enrich.store import EnrichStore
 from spine.errtext import exc_text
 from spine.log import EventLog
+from spine.messages import Message
 
-# The last line of `spine delete` without --yes, after the preview (the app waits for it).
-DELETE_ASK = "re-run with --yes to delete"
+# The last line of `spine delete` without --yes, after the preview: the app knows the preview
+# by its code (in the messages of the run), never by its text.
+DELETE_ASK = Message("delete.ask", {})
 _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
                        "import it into a fresh V2 database first")
 

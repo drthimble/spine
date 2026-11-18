@@ -730,3 +730,9 @@ answer_cut = "Ausgabe bei max_output_tokens{limit} abgeschnitten: spine check --
 [core.check.thinking]
 direct = "antwortet direkt"
 forced = "denkt zuerst, und kein bekannter Weg schaltet das ab"
+
+[core.delete]
+ask = "mit --yes erneut ausführen, um zu löschen"
+
+[core.restore]
+ask = "mit --yes erneut ausführen, um wiederherzustellen"

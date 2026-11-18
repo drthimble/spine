@@ -119,10 +119,12 @@ def _delete_preview(ids: list[str], cancel: str):
         return _to_settings()
     # Without [[sink]] the core previews (and deletes) only with --ssot-only.
     ssot_only = () if targets else ("--ssot-only",)
-    rc, output, _ = run_spine(state.config_path, ("delete", *ids, *ssot_only),
-                              timeout=DELETE_PREVIEW_TIMEOUT)
+    rc, output, messages = run_spine(state.config_path, ("delete", *ids, *ssot_only),
+                                     timeout=DELETE_PREVIEW_TIMEOUT)
     lines = output.strip().splitlines()
-    if rc != 2 or not lines or lines[-1] != DELETE_ASK:
+    # A preview is known by the code of its question (the core prints the question last, so the
+    # preview is the lines before it); a last line that merely reads like it is none.
+    if rc != 2 or not lines or DELETE_ASK not in messages:
         return flask.render_template(
             "chats_delete.html", ids=ids, cancel=cancel, failed=output.strip()
             or f"spine delete ended with rc {rc}"), 422

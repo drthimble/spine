@@ -138,10 +138,12 @@ def _restore():
         except OSError as gone:             # restore_dir no folder, or the file open elsewhere
             log.warning("cannot remove the upload %s: %s", path, os_reason(gone))
         return render(422, "backup", t("settings.file_not_saved", reason=os_reason(exc)))
-    rc, output, _ = run_spine(state.config_path, ("restore", str(path)),
-                              timeout=RESTORE_TIMEOUT)
+    rc, output, messages = run_spine(state.config_path, ("restore", str(path)),
+                                     timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
-    if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
+    # A preview is known by the code of its question (the core prints the question last, so the
+    # preview is the lines before it); a last line that merely reads like it is none.
+    if rc != 2 or not lines or RESTORE_ASK not in messages:
         path.unlink(missing_ok=True)
         return render(422, "backup", output.strip() or f"spine restore ended with rc {rc}")
     return flask.render_template("restore.html", preview=lines[:-1],

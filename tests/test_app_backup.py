@@ -295,7 +295,7 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert "backup: chats=2 " in preview
     assert "current: chats=3 " in preview
     assert f"only in the current database: 1 chats ({new})" in preview
-    assert "re-run with --yes" not in page.text
+    assert "re-run with --yes" not in page.text and "spine-message" not in page.text
     assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
     # The button sends the fingerprint of the upload it previewed, the one in restore/.
     confirm = form(page, "/settings/restore/confirm")
@@ -352,6 +352,21 @@ def test_restore_refusal_is_shown_on_the_card(client, inst):
     assert refusal.startswith("restore failed:")
     assert not (inst.home / "restore" / "upload.db").exists()
     assert len(_chats(inst.home / "spine.db")) == 2
+
+
+def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, inst,
+                                                                       monkeypatch):
+    """The restore preview is known by the code of the core's question, not by the text of the
+    last line: an output that ends with that text but has no code is a refusal, the upload goes."""
+    from spine_app.web.settings import daten
+    output = "backup: chats=2\nre-run with --yes to restore"
+    monkeypatch.setattr(daten, "run_spine", lambda *args, **kwargs: (2, output, []))
+    response = _upload(client, b"SQLite format 3\x00")
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True))
+    assert _warnings(card) == [output.replace("\n", " ")]
+    assert not card.all('form[action="/settings/restore/confirm"]')
+    assert not (inst.home / "restore" / "upload.db").exists()
 
 
 def test_restore_without_a_file_is_refused(client, inst):

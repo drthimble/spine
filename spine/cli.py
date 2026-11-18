@@ -32,7 +32,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
-from spine.messages import coded, say
+from spine.messages import coded, emit, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -387,7 +387,7 @@ def _cmd_restore(args) -> int:
     for line in _restore_lines(preview):
         print(line)
     if not args.yes:
-        print(RESTORE_ASK)
+        emit(RESTORE_ASK)
         return 2
     try:
         record_restore(db, args.file, preview, started_at=started_at)
@@ -905,7 +905,7 @@ def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
     if untouched:
         print(f"not touched: {', '.join(untouched)} — the chats stay on the delete list until "
               f"deleted there too")
-    print(DELETE_ASK)
+    emit(DELETE_ASK)
     return 2
 
 

@@ -19,6 +19,7 @@ from spine.delete import refuse_v1_database
 from spine.enrich.store import EnrichStore
 from spine.export import write_output
 from spine.log import DeletedDocument, EventLog, connect, no_such_table
+from spine.messages import Message
 from spine.runlog import RunLog
 
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
@@ -26,8 +27,9 @@ from spine.runlog import RunLog
 _SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
 REPLACED_SUFFIX = ".vor-wiederherstellung"
-# The last line of `spine restore` without --yes, after the preview (the app waits for it).
-RESTORE_ASK = "re-run with --yes to restore"
+# The last line of `spine restore` without --yes, after the preview: the app knows the preview
+# by its code (in the messages of the run), never by its text.
+RESTORE_ASK = Message("restore.ask", {})
 
 
 @dataclass(frozen=True)

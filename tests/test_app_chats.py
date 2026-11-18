@@ -18,6 +18,7 @@ flask = pytest.importorskip("flask")
 
 from spine.cli import main                                      # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
+from spine.messages import Message                              # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.chatfile import replace_body                    # noqa: E402
 from spine_app import actions                                   # noqa: E402
@@ -506,7 +507,7 @@ def test_a_job_started_while_the_delete_preview_is_made_is_refused(client, inst,
                                                                    fake_spine, monkeypatch):
     """The preview of a deletion holds the runner while the core makes it: a job started
     meanwhile is refused."""
-    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", ASK]})
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", *ASKED]})
     pressed = _update_meanwhile(client, monkeypatch, chats_web)
     assert _delete(client, [BASE_ID]).status_code == 200
     [response] = pressed
@@ -600,6 +601,8 @@ def test_a_config_the_core_rejects_leads_to_the_settings(client, inst):
 KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
          'bank = "keyed"\napi_key_file = "no-such-key"\n')
 ASK = "re-run with --yes to delete"
+# The core's last lines of a preview of deleting: the code of its question, then the question.
+ASKED = [Message("delete.ask", {}).json_line(), ASK]
 LIMITS = ("Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.",
           "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.",
           "Ältere Sicherungen, Exporte und spine.db.vor-wiederherstellung enthalten den Chat "
@@ -643,7 +646,7 @@ def _started(runner) -> tuple[str, ...]:
 def test_delete_shows_preview_and_limits(client, inst, runner, fake_spine):
     fake_spine({"rc": 2, "lines": [f"document: {LORA_ID}", f"title: {LORA_TITLE}", "events: 4",
                                    "branches: 1", f"document: {BASE_ID}", "events: 2",
-                                   "branches: 1", "sinks: main", ASK]},
+                                   "branches: 1", "sinks: main", *ASKED]},
                {"rc": 0, "lines": ["delete: something odd"]})
     response = _delete(client, [LORA_ID, BASE_ID, LORA_ID])
     assert response.status_code == 200
@@ -653,7 +656,7 @@ def test_delete_shows_preview_and_limits(client, inst, runner, fake_spine):
     assert "argv " + json.dumps(argv) in preview               # each id once, in the order given
     for line in (f"document: {LORA_ID}", f"title: {LORA_TITLE}", "events: 4", "sinks: main"):
         assert line in preview.splitlines()
-    assert ASK not in page.text
+    assert ASK not in page.text and "spine-message" not in page.text
     assert "Was bleibt " + " ".join(LIMITS) in _warnings(page)
     # The target, and the button that deletes everywhere, with the ids and the reachable sinks.
     assert _targets(page) == {"main": "main löscht den Chat"}
@@ -671,6 +674,20 @@ def test_delete_shows_preview_and_limits(client, inst, runner, fake_spine):
     assert "delete: something odd" in failed
     assert not page.all('form[action="/chats/delete/confirm"]')
     assert "Endgültig löschen" not in page.text
+    assert runner.current() is None
+
+
+def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, inst, runner,
+                                                                       fake_spine):
+    """The preview is known by the code of the core's question, not by the text of the last
+    line: an output that ends with that text but has no code is shown as a failure."""
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: main", ASK]})
+    response = _delete(client, [BASE_ID])
+    assert response.status_code == 422
+    page = _parsed(response)
+    [failed] = _warnings(page)
+    assert failed.endswith("sinks: main " + ASK)
+    assert not page.all('form[action="/chats/delete/confirm"]')
     assert runner.current() is None
 
 
@@ -694,7 +711,7 @@ def test_unreachable_sink_offers_partial_delete_with_sink_flags(client, inst, ru
     assert keyed.can_delete and "no-such-key" in keyed.error
     assert not keyed.error.startswith("sink ")
     fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "events: 2", "branches: 1",
-                                   "sinks: main, keyed (cannot be reached: x)", ASK]})
+                                   "sinks: main, keyed (cannot be reached: x)", *ASKED]})
     page = _parsed(_delete(client, [BASE_ID]))
     confirm = _confirm_form(page)
     assert confirm.one("button").text == "Aus den erreichbaren Zielen löschen"
@@ -721,7 +738,7 @@ def test_an_unreachable_radar_does_not_make_the_deletion_incomplete(client, inst
     (_, target) = chats.delete_targets(inst.config_path)
     assert target.name == "radar" and not target.can_delete and target.error
     fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "events: 2", "branches: 1",
-                                   "sinks: main, radar (cannot be reached: x)", ASK]})
+                                   "sinks: main, radar (cannot be reached: x)", *ASKED]})
     page = _parsed(_delete(client, [BASE_ID]))
     assert _targets(page)["radar"] == " ".join(
         f"radar nicht erreichbar: {target.error} · kann ohnehin nicht löschen; eine übertragene "
@@ -730,7 +747,8 @@ def test_an_unreachable_radar_does_not_make_the_deletion_incomplete(client, inst
     assert _confirm_form(page).one("button").text == "Aus den erreichbaren Zielen löschen"
     # An unreachable sink that could delete: the deletion stays incomplete, the note says so.
     _config(inst, AUTO, radar, KEYED)
-    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: main, radar, keyed", ASK]})
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: main, radar, keyed",
+                                   *ASKED]})
     page = _parsed(_delete(client, [BASE_ID]))
     assert [name for name, text in _targets(page).items()
             if "der Chat bleibt dort" in text] == ["keyed"]
@@ -742,7 +760,7 @@ def test_an_unreachable_radar_does_not_make_the_deletion_incomplete(client, inst
 def test_no_reachable_sink_offers_no_delete(client, inst, runner, fake_spine):
     _config(inst, KEYED)
     fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: keyed (cannot be reached: x)",
-                                   ASK]})
+                                   *ASKED]})
     page = _parsed(_delete(client, [BASE_ID]))
     assert any(text.startswith("Kein Ziel ist erreichbar") for text in _warnings(page))
     assert not page.all('form[action="/chats/delete/confirm"]')
@@ -776,7 +794,7 @@ def test_instance_without_sinks_uses_ssot_only(client, inst, runner):
 
 
 def test_none_toomany_stale_start_nothing(client, inst, runner, fake_spine):
-    fake_spine({"rc": 2, "lines": ["sinks: main", ASK]})
+    fake_spine({"rc": 2, "lines": ["sinks: main", *ASKED]})
     log = EventLog(inst.home / "spine.db")
     try:    # an incomplete deletion: on the delete list, its events still there
         log.mark_deleted(LORA_ID, [LORA_ID], "2026-11-17T00:00:00+00:00")
@@ -840,7 +858,7 @@ def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
 def test_cancel_goes_back_to_the_chat_the_preview_came_from(client, inst, fake_spine):
     # "Löschen …" of a chat's page: "Abbrechen" returns there; with more than one chat (a form
     # made by hand), to the list.
-    fake_spine(*[{"rc": 2, "lines": [f"document: {BASE_ID}", ASK]}] * 2)
+    fake_spine(*[{"rc": 2, "lines": [f"document: {BASE_ID}", *ASKED]}] * 2)
     page = _parsed(_delete(client, [BASE_ID], back="chat"))
     assert page.one("a", text="Abbrechen")["href"] == f"/chats/chat?id={BASE_ID}"
     page = _parsed(_delete(client, [BASE_ID, LORA_ID], back="chat"))
@@ -1015,11 +1033,12 @@ def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
              'bank = "r"\napi_key_file = "no-such-key"\n')
     _config(inst, AUTO, radar, KEYED)
     errors = {t.name: t.error for t in chats.delete_targets(inst.config_path)}
-    fake_spine({"rc": 2, "lines": [f"document: {LORA_ID}", "sinks: main, radar, keyed", ASK]},
-               {"rc": 2, "lines": [f"document: {LORA_ID}", f"document: {BASE_ID}", ASK]},
+    fake_spine({"rc": 2, "lines": [f"document: {LORA_ID}", "sinks: main, radar, keyed",
+                                   *ASKED]},
+               {"rc": 2, "lines": [f"document: {LORA_ID}", f"document: {BASE_ID}", *ASKED]},
                {"rc": 0, "lines": ["delete: something odd"]},
-               {"rc": 2, "lines": [f"document: {LORA_ID}", ASK]},
-               {"rc": 2, "lines": [f"document: {LORA_ID}", ASK]})
+               {"rc": 2, "lines": [f"document: {LORA_ID}", *ASKED]},
+               {"rc": 2, "lines": [f"document: {LORA_ID}", *ASKED]})
     client = in_english(client)
     page = english_page(_delete(client, [LORA_ID]))
     assert page.one("title").text == "Delete? · Knowledge"

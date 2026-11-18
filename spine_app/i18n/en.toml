@@ -726,3 +726,9 @@ answer_cut = "output cut off at max_output_tokens{limit}: run spine check --enri
 [core.check.thinking]
 direct = "answers directly"
 forced = "thinks first and no known way turns it off"
+
+[core.delete]
+ask = "re-run with --yes to delete"
+
+[core.restore]
+ask = "re-run with --yes to restore"

@@ -168,6 +168,23 @@ def test_cli_output_unchanged_without_env(tmp_path, monkeypatch):
     assert out.getvalue() == "x: " + OLD_NO_WORKING_COPY.format(path=missing) + "\n"
 
 
+# The questions of the delete and restore previews as the core printed them before they had
+# codes (the constants DELETE_ASK and RESTORE_ASK), verbatim.
+OLD_DELETE_ASK = "re-run with --yes to delete"
+OLD_RESTORE_ASK = "re-run with --yes to restore"
+
+
+def test_preview_questions_print_as_before_without_env(monkeypatch):
+    from spine.backup import RESTORE_ASK
+    from spine.delete import DELETE_ASK
+    monkeypatch.delenv(MESSAGES_ENV, raising=False)
+    assert (DELETE_ASK.code, RESTORE_ASK.code) == ("delete.ask", "restore.ask")
+    out = io.StringIO()
+    emit(DELETE_ASK, out)
+    emit(RESTORE_ASK, out)
+    assert out.getvalue() == f"{OLD_DELETE_ASK}\n{OLD_RESTORE_ASK}\n"
+
+
 def test_the_core_codes_are_the_four_of_the_run_panel():
     assert {"wiki.no_working_copy", "enrich.answer_cut", "check.thinking.direct",
             "check.thinking.forced"} <= set(messages.CODES)
