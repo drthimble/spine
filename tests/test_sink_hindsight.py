@@ -808,3 +808,13 @@ def test_probe_messages_hold_no_key(monkeypatch, short_probe, status, body):
     except ProbeError as exc:
         message = str(exc)
     assert KEY not in message and "Bearer" not in message and "Authorization" not in message
+
+
+def test_error_body_reads_at_most_the_limit():
+    """A 404 page of a proxy in front of a wrong base_url can be large: only the start of it is
+    read, enough for Hindsight's `detail`."""
+    from spine.sink import hindsight
+    body = io.BytesIO(b"x" * (hindsight._ERROR_BODY_LIMIT + 1000))
+    exc = urllib.error.HTTPError("http://h/x", 404, "Not Found", {}, body)
+    assert len(hindsight._error_body(exc)) == hindsight._ERROR_BODY_LIMIT
+    assert body.closed

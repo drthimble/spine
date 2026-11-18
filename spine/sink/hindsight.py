@@ -31,6 +31,8 @@ SUMMARY_SUFFIX = "#summary"
 # (its _require_bank_exists, which the documents and the operations listing call first). Any
 # other 404 is not that, e.g. FastAPI's {"detail": "Not Found"} for a wrong base_url.
 _NO_BANK = re.compile(r"Bank (?:'.*' )?not found")
+# The most of an error's body read to find that detail.
+_ERROR_BODY_LIMIT = 64 * 1024
 
 
 class HindsightSink:
@@ -289,10 +291,12 @@ class HindsightSummarySink(HindsightSink):
 
 
 def _error_body(exc: urllib.error.HTTPError) -> bytes:
-    """The body of an HTTP error, b"" without one or when it cannot be read; the error's open
-    response is closed either way."""
+    """The start of the body of an HTTP error (at most _ERROR_BODY_LIMIT bytes: enough for
+    Hindsight's `detail`, while a proxy's error page in front of a wrong base_url may be
+    large), b"" without one or when it cannot be read; the error's open response is closed
+    either way."""
     try:
-        return exc.read() if exc.fp is not None else b""
+        return exc.read(_ERROR_BODY_LIMIT) if exc.fp is not None else b""
     except (OSError, http.client.HTTPException):
         return b""
     finally:

@@ -161,17 +161,17 @@ def test_last_run_carries_enrich_and_sink_counts(tmp_path):
 
 
 def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
-    """A backup, an approval decision (approve, reject: the page "Freigaben" shows its outcome)
-    and the preview of a deletion (rc 2: it asks for --yes) are not the run the overview is
-    about; the run before them is the last run. A real deletion is shown."""
+    """A backup, a successful approval decision (approve, reject: the page "Freigaben" shows its
+    outcome) and the preview of a deletion (rc 2: it asks for --yes) are not the run the
+    overview is about; the run before them is the last run. A real deletion is shown."""
     cfg = _last_run_with(tmp_path, {})
     with closing(RunLog(tmp_path / "spine.db")) as runs:
         for command, rc, details in [
                 ("delete", 0, {"delete": {"chats": []}}),
                 ("backup", 0, {"backup": {"out": "x.db", "chats": 0, "events": 0}}),
                 ("approve", 0, {"approve": {"sink": "team", "document_ids": ["a"]}}),
-                ("reject", 2, {"reject": {"sink": "team", "document_ids": ["a"],
-                                          "failed": ["a"]}}),
+                ("reject", 0, {"reject": {"sink": "team", "document_ids": ["a"],
+                                          "failed": []}}),
                 *[("delete", 2, {"delete": {"document_ids": ["a"], "preview": True}})] * 25]:
             run_id = runs.start(command, "2026-11-14T09:00:00+00:00")
             runs.finish(run_id, "2026-11-14T09:00:01+00:00", rc, details)
@@ -181,6 +181,19 @@ def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
         runs._con.execute("DELETE FROM runs WHERE command = 'delete' AND rc = 0")
         runs._con.commit()
     assert read_overview(cfg, today=TODAY).last_run.command == "run"
+
+
+@pytest.mark.parametrize("command", ["approve", "reject"])
+def test_last_run_shows_a_failed_decision(tmp_path, command):
+    """A decision that failed (a reject whose removal from the bank failed: the chat stays in
+    it) is the last run, so it does not pass unnoticed."""
+    cfg = _last_run_with(tmp_path, {})
+    with closing(RunLog(tmp_path / "spine.db")) as runs:
+        run_id = runs.start(command, "2026-11-14T09:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T09:00:01+00:00", 2,
+                    {command: {"sink": "team", "document_ids": ["a"], "failed": ["a"]}})
+    run = read_overview(cfg, today=TODAY).last_run
+    assert (run.command, run.rc) == (command, 2)
 
 
 def test_only_skipped_runs_is_no_last_run(tmp_path):

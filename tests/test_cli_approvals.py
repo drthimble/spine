@@ -464,6 +464,18 @@ def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsy
     assert sinks["team"].calls == 0
 
 
+def test_reject_with_one_unknown_id_records_the_error(tmp_path, monkeypatch, capsys):
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    capsys.readouterr()
+    assert main(["reject", base_doc, "perplexity:nope", "--sink", "team",
+                 "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["reject: unknown document: perplexity:nope"]
+    assert _status(db, base_doc) == "new"
+    (run,) = _runs(db)
+    assert (run.command, run.rc) == ("reject", 2)
+    assert run.details == {"error": "reject: unknown document: perplexity:nope"}
+
+
 def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
     team_extra = 'tags = ["garden"]\n' + _enrich(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
