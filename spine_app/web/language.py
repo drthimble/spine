@@ -67,16 +67,11 @@ def t(key: str, /, count: int | None = None, **params) -> str:
 
 def template_context() -> dict[str, str]:
     """What every template of a request gets besides the global t(): its language, and where
-    the switcher returns to: this page with its query, or the start for a page that a POST
+    the switcher returns to: this page's path (no query: the page reflects no request value,
+    and a one-shot notice of the query is not shown again), or the start for a page that a POST
     showed (a GET there would not find it)."""
     request = flask.request
-    if request.method != "GET":
-        here = "/"
-    elif request.query_string:
-        here = request.full_path
-    else:
-        here = request.path
-    return {"lang": current_language(), "here": here}
+    return {"lang": current_language(), "here": request.path if request.method == "GET" else "/"}
 
 
 def _local_target(target: str) -> str:

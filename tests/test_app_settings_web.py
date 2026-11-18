@@ -28,8 +28,7 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E40
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.ziele import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
-                               client, runner, secret, settings_page, settings_raw, wait_until,
-                               without_return_field)
+                               client, runner, secret, settings_page, settings_raw, wait_until)
 from tests.app_html import (Node, disabled, fields, form, is_open, notes,  # noqa: E402
                             options, parse, posts_to)
 
@@ -251,8 +250,7 @@ def test_the_confirmation_stands_above_the_form(client):
 def test_an_unknown_confirmation_shows_nothing(client, query):
     raw = _raw(client, f"?{query}")
     page = parse(raw)
-    assert _ok(page) == [] and not page.all("[role=status]")
-    assert "zzmark" not in without_return_field(raw)
+    assert _ok(page) == [] and not page.all("[role=status]") and "zzmark" not in raw
     assert "Gespeichert." not in page.text and "Entfernt." not in page.text
 
 
@@ -2562,7 +2560,7 @@ def test_a_saved_form_opens_its_card(client, complete, query, card):
 def test_the_address_opens_the_card_it_names(client, complete, query, cards):
     # A link to a card (#wiki) names it as ?open=wiki as well: the browser never sends the anchor.
     raw = _raw(client, f"?{query}")
-    assert _opened(parse(raw)) == cards and "zzmark" not in without_return_field(raw)
+    assert _opened(parse(raw)) == cards and "zzmark" not in raw
 
 
 def test_open_cards_takes_known_cards_only(complete):

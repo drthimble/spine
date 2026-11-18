@@ -36,7 +36,7 @@ from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: E402,F401
-                               runner, secret, strict, wait_until, without_return_field)
+                               runner, secret, strict, wait_until)
 from tests.app_html import Node, disabled, fields, is_open, notes, options, parse  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -963,8 +963,7 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
 
 
 def test_an_unknown_error_code_shows_nothing(run_client):
-    page = without_return_field(run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"})
-                                .get_data(as_text=True))
+    page = run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"}).get_data(as_text=True)
     assert "frei" not in page and "nicht gestartet" not in page
 
 

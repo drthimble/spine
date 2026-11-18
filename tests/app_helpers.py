@@ -14,7 +14,6 @@ fixtures, so modules that test the app's parts without it import this module as 
 """
 from __future__ import annotations
 
-import re
 import sys
 import time
 from pathlib import Path
@@ -62,16 +61,6 @@ def settings_page(client, query: str = "", parts=SETTINGS_PARTS):
         cards.parent = own.parent
         own.parent.children.append(cards)
     return first
-
-
-# The language switcher's field `next` in a page: the page's own address with its query, escaped.
-_RETURN_FIELD = re.compile(r'<input type="hidden" name="next" value="[^"]*">')
-
-
-def without_return_field(raw: str) -> str:
-    """A page as sent, without the switcher's `next`: it echoes the page's address (escaped) for
-    the switch to return to, so a test that a query value is reflected nowhere looks past it."""
-    return _RETURN_FIELD.sub("", raw)
 
 
 def strict(app):

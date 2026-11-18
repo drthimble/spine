@@ -292,11 +292,13 @@ def test_the_sidebar_offers_each_language_in_its_own_name(client, inst):
     assert quit_form.pos < switch.pos                     # under "Quit"
 
 
-def test_the_switcher_returns_to_the_page_with_its_query(client, app):
-    for path in ("/chats", "/chats?q=a&r=%2F", "/chats?q=<b>x</b>\""):
+def test_the_switcher_returns_to_the_page_without_its_query(client, app):
+    # The page reflects no request value, and a one-shot notice (?error=, ?saved=) is not shown
+    # again after the switch: `next` is the page's path only.
+    for path in ("/chats", "/chats?q=zzmark&error=busy"):
         raw = client.get(f"{BASE}{path}").get_data(as_text=True)
-        assert parse(raw).one("form[action='/language'] input[name=next]")["value"] == path
-        assert "<b>x" not in raw and "x</b>" not in raw              # escaped, as any value
+        assert parse(raw).one("form[action='/language'] input[name=next]")["value"] == "/chats"
+        assert "zzmark" not in raw
     # A page that a POST showed returns to the start: a GET of its address would not find it.
     with app.test_request_context(f"{BASE}/quit?a=1", method="POST"):
         assert language.template_context()["here"] == "/"
