@@ -556,9 +556,10 @@ Python, templates and `app.js` hold no text of their own (`test_no_german_left_i
    `KeyedText("key", **params)`: its English text, holding its key, which a page shows in its
    language (`core_text`, as it does a coded message of the core). Write each key as a literal:
    the catalog tests find the used keys in the source (`t("…")`, `text_key("…")`,
-   `KeyedText("…")`, `.list("…")`), and a key built at run time is allowed only under
-   `DYNAMIC_PREFIXES` (`core.`, `format.`, each checked on its own). A text `app.js` needs goes
-   into a `data-` attribute of the rendered HTML (`data-copy-label`, `data-copied-label`).
+   `KeyedText("…")`, `.list("…")`), and a key built at run time is allowed only under the
+   prefixes `core.` and `format.` (the catalog test checks each on its own). A text `app.js`
+   needs goes into a `data-` attribute of the rendered HTML (`data-copy-label`,
+   `data-copied-label`).
 3. **Test it**: the catalog tests fail on a key one catalog lacks, a placeholder that differs, a
    used key without a text and a text no code uses. The app's tests run with missing keys failing
    (`language.STRICT`), so a page that renders a key without a text fails its test; in use the

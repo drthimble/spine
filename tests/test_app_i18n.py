@@ -18,8 +18,8 @@ from markupsafe import Markup                                   # noqa: E402
 
 import spine_app                                                # noqa: E402
 from spine import messages                                      # noqa: E402
-from spine_app.i18n import (DEFAULT_LANGUAGE, DYNAMIC_PREFIXES, LANGUAGE_NAMES,  # noqa: E402
-                            LANGUAGES, Catalog, MissingKey, catalog, pick_language)
+from spine_app.i18n import (DEFAULT_LANGUAGE, LANGUAGE_NAMES, LANGUAGES, Catalog,  # noqa: E402
+                            MissingKey, catalog, pick_language)
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import FORMAT_NAMES             # noqa: E402
 from spine_app.web import language                              # noqa: E402
@@ -117,8 +117,9 @@ def test_every_used_key_exists():
 
 
 def test_no_unused_key():
-    # A dynamic prefix exempts its keys from this test: each one is checked here on its own.
-    assert DYNAMIC_PREFIXES == ("core.", "format.")
+    # Two prefixes hold keys built at run time, never a literal key of t(), each checked here on
+    # its own: core.<code> is the text of a coded message of the core (spine.messages.CODES),
+    # format.names.<format> the name of a source format (spine_app.web.filters.format_name).
     used = _used_keys() | _used_keys(LIST_CALL)
     for key in [*catalog("en").texts, *catalog("en").lists]:
         if key.startswith("core."):
@@ -144,7 +145,6 @@ def test_every_format_has_a_name():
 
 
 def test_every_core_code_has_a_text():
-    assert "core." in DYNAMIC_PREFIXES
     for lang in LANGUAGES:
         for code in messages.CODES:
             assert f"core.{code}" in catalog(lang).texts, (lang, code)
