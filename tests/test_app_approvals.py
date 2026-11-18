@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -904,16 +905,33 @@ def _edit(client, document_id=BASE_ID, sink="wiki", fingerprint="fp", body="Text
                              "body": body})
 
 
+def _home_summary(cfg, db, document_id) -> SimpleNamespace:
+    """The body (chat_file_body) and content fingerprint of the home wiki's chat file of the chat
+    as it is now; the fingerprint is the one of its events."""
+    from spine.config import home_wiki
+    from spine.log import content_fingerprint
+    from spine.wiki.chatfile import chat_file_body, home_chat_file, read_front_matter
+    log = EventLog(db)
+    try:
+        events = log.events_for_document(document_id)
+    finally:
+        log.close()
+    text, _ = home_chat_file(Path(home_wiki(cfg).repo), document_id, events)
+    fingerprint = read_front_matter(text)["content_fingerprint"]
+    assert fingerprint == content_fingerprint([event.id for event in events])
+    return SimpleNamespace(body=chat_file_body(text), fingerprint=fingerprint)
+
+
 @needs_git
 def test_a_sink_of_summaries_shows_the_summary_the_field_corrects(client, inst, wiki):
     # Another wiki and a bank of summaries get the home wiki's chat file: the preview shows it
     # whole, the field below holds its body, the summary every such sink gets.
     cfg, db = load_config(inst.config_path), inst.home / "spine.db"
+    editable = _home_summary(cfg, db, BASE_ID)
+    assert "## Zusammenfassung" in editable.body
     for name in ("wiki", "summary"):
         page = _page(client, "/chats/chat", id=BASE_ID, sink=name)
-        editable = approval_view.editable(cfg, name, db, BASE_ID)
         [text] = approval_view.preview(cfg, name, db, BASE_ID)
-        assert editable is not None and "## Zusammenfassung" in editable.body
         assert _field(page) == editable.body
         assert _pre(page) == text and editable.body.strip() in _pre(page).replace("\r\n", "\n")
         assert page.one("[data-card=preview]").pos < page.one("[data-card=summary]").pos

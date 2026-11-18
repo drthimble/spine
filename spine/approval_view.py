@@ -1,10 +1,9 @@
 # spine/approval_view.py
 """What `spine approvals` shows, for the CLI and the app: the chats a sink with approval =
 "manual" waits to have decided (list_chats, with the decided ones on request), the number of
-open ones of every manual sink (open_counts), what the sink would get for one chat (preview) and
-the summary of the chat it would get, to correct before deciding (editable, which only reads the
-home wiki's file). The others build the sink and gate the chats as sync does (wiring.gate_for:
-its key or token, templates and repos are read, nothing goes on the network), so the app shows
+open ones of every manual sink (open_counts) and what the sink would get for one chat (preview).
+They build the sink and gate the chats as sync does (wiring.gate_for: its key or token,
+templates and repos are read, nothing goes on the network), so the app shows
 what `spine approvals` prints and refuses a sink where it does. With `readonly` the SSOT file is
 only read (spine.log.connect): no table, cursor, retry list entry or decision is written, no
 write lock taken, so the app reads while a CLI run writes. Deciding stays with `spine approve`
@@ -19,14 +18,14 @@ from pathlib import Path
 
 from spine import wiring
 from spine.approvals import ApprovalStore
-from spine.config import Config, SinkConfig, home_wiki, is_summary_sink
+from spine.config import Config, SinkConfig
 from spine.enrich import EnrichStore
 from spine.enrich.areas import area_list
 from spine.log import DocumentInfo, EventLog
 from spine.sink import Gate, SinkDocument
 from spine.sink.runner import render_items
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
-from spine.wiki.chatfile import ChatFile, chat_file_body, home_chat_file, read_front_matter
+from spine.wiki.chatfile import ChatFile
 
 # The statuses of a chat that waits for a decision; "approved" and "rejected" are decided.
 OPEN_STATUSES = ("new", "changed")
@@ -62,15 +61,6 @@ class ApprovalChat:
     def is_open(self) -> bool:
         """It waits for a decision (OPEN_STATUSES)."""
         return self.status in OPEN_STATUSES
-
-
-@dataclass(frozen=True)
-class Editable:
-    """The summary of a chat a manual sink would get, as it can be corrected: `body` is the body
-    of the home wiki's chat file (chat_file_body), `fingerprint` its `content_fingerprint`, which
-    `spine wiki edit --fingerprint` checks before it writes a corrected body."""
-    body: str
-    fingerprint: str
 
 
 def manual_sink(cfg: Config, name: str) -> SinkConfig:
@@ -173,29 +163,6 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
         if error is not None:
             raise ApprovalError(error)
         return _texts(built, gate, log, document_id)
-
-
-def editable(cfg: Config, name: str, db: str | Path, document_id: str, *,
-             readonly: bool = False) -> Editable | None:
-    """The summary of the chat the manual sink `name` would get, to correct before deciding: the
-    home wiki's chat file of the chat as it is now (home_chat_file), which another wiki copies
-    and a summary sink sends. None for a sink that gets no summary (neither a wiki nor a summary
-    sink), without a home wiki, for a chat that is unknown or deleted (chat_error), and while
-    the home wiki has no readable file of the chat as it is now. Only the SSOT file `db` (read
-    only with `readonly`) and the home wiki's file are read; the sink is not built. Raises
-    ApprovalError (manual_sink)."""
-    sink = manual_sink(cfg, name)
-    home = home_wiki(cfg)
-    if home is None or not (sink.provider == "wiki" or is_summary_sink(sink)):
-        return None
-    with closing(EventLog(db, readonly=readonly)) as log:
-        if chat_error(log, document_id) is not None:
-            return None
-        events = log.events_for_document(document_id)
-    text, _ = home_chat_file(Path(home.repo), document_id, events)
-    if text is None:
-        return None
-    return Editable(chat_file_body(text), read_front_matter(text)["content_fingerprint"])
 
 
 @contextmanager

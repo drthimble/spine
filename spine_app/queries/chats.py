@@ -15,8 +15,8 @@ import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from spine.approval_view import (ApprovalChat, ApprovalError, Editable, SinkError, chat_error,
-                                 list_chats, preview)
+from spine.approval_view import (ApprovalChat, ApprovalError, SinkError, chat_error, list_chats,
+                                 preview)
 from spine.branches import enumerate_branches
 from spine.config import Config, home_wiki
 from spine.enrich.store import EnrichStore
@@ -82,6 +82,15 @@ class ChatPreview:
     texts: tuple[str, ...] = ()
     missing: str | None = None
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class Editable:
+    """The summary of a chat, as its page lets you correct it: `body` is the body of the home
+    wiki's chat file (chat_file_body), `fingerprint` its `content_fingerprint`, which `spine wiki
+    edit --fingerprint` checks before it writes a corrected body."""
+    body: str
+    fingerprint: str
 
 
 @dataclass(frozen=True)
@@ -256,7 +265,8 @@ class DeleteTarget:
 
 def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
     """Each [[sink]] of the spine.toml at `config_path`, in its order, built as `spine delete`
-    builds it (wiring.sink_for without an enrich store: nothing on the network). One that cannot
+    builds it (wiring.sink_for, the build to delete with: no enrichment read, nothing on the
+    network). One that cannot
     be built has its error and can_delete by its provider (DELETING_PROVIDERS). () without
     [[sink]]. Raises ConfigUnusable."""
     cfg = checked_ssot(config_path).config
