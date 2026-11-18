@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from spine.config import home_wiki
+from spine.errtext import os_reason
 from spine_app.actions import SPINE, run_spine
 from spine_app.config_edit import ConfigRejected, append_table, edit_config
 from spine_app.queries.ssot import load_checked
@@ -41,7 +42,7 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
         except ConfigRejected as exc:
             return f"Die eigene Wiki lässt sich nicht anlegen: {exc}"
         except OSError as exc:
-            return f"Die eigene Wiki lässt sich nicht anlegen: {exc.strerror or exc}"
+            return f"Die eigene Wiki lässt sich nicht anlegen: {os_reason(exc)}"
         cfg, error = load_checked(config_path)
         if cfg is None:                     # changed by hand meanwhile
             return f"Die eigene Wiki lässt sich nicht anlegen: {error}"

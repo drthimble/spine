@@ -23,6 +23,7 @@ import flask
 
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
+from spine.errtext import os_reason
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
@@ -119,7 +120,7 @@ def save_areas():
             write_text_file(folder / AREAS_FILE, text)
     except OSError as exc:
         return render(422, "areas", f"Die Bereiche lassen sich nicht speichern: "
-                                    f"{exc.strerror or exc}", areas=given)
+                                    f"{os_reason(exc)}", areas=given)
     if problem is not None:
         return render(422, "areas", f"Die Bereiche lassen sich so nicht speichern: {problem}",
                       field="areas", areas=given)
@@ -167,7 +168,7 @@ def save_enrich():
         try:
             write_secret(instance, ENRICH_KEY_NAME, api_key)
         except OSError as exc:
-            return refused(f"Der Schlüssel lässt sich nicht speichern: {exc.strerror or exc}")
+            return refused(f"Der Schlüssel lässt sich nicht speichern: {os_reason(exc)}")
     home_error = _set_up_home_wiki(instance.config_path)
     if not change.new_model:
         return saved("enrich", error=home_error)

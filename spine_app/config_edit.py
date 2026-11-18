@@ -22,6 +22,7 @@ import tomlkit
 import tomlkit.exceptions
 
 from spine.config import ConfigError, load_config
+from spine.errtext import os_reason
 from spine_app.app_table import read_app_settings
 from spine_app.instance import Instance
 
@@ -55,7 +56,7 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
         except UnicodeDecodeError:
             raise ConfigRejected(f"{config_path} is not UTF-8 text") from None
         except OSError as exc:
-            raise ConfigRejected(f"cannot read {config_path}: {exc.strerror or exc}") from None
+            raise ConfigRejected(f"cannot read {config_path}: {os_reason(exc)}") from None
         try:
             doc = tomlkit.parse(text)
         except tomlkit.exceptions.TOMLKitError as exc:

@@ -29,6 +29,7 @@ from types import SimpleNamespace
 
 import flask
 
+from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
@@ -222,7 +223,7 @@ def save_wiki():
         try:
             write_secret(instance, token_name, token)
         except OSError as exc:
-            return refused(f"Das Token lässt sich nicht speichern: {exc.strerror or exc}")
+            return refused(f"Das Token lässt sich nicht speichern: {os_reason(exc)}")
     return saved("wiki", item=wiki.name)
 
 
@@ -298,7 +299,7 @@ def save_hindsight():
         try:
             write_secret(instance, key_name, api_key)
         except OSError as exc:
-            return refused(f"Der Schlüssel lässt sich nicht speichern: {exc.strerror or exc}")
+            return refused(f"Der Schlüssel lässt sich nicht speichern: {os_reason(exc)}")
     return saved("hindsight", item=name)
 
 

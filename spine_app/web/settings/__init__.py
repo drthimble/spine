@@ -33,6 +33,7 @@ from types import SimpleNamespace
 
 import flask
 
+from spine.errtext import os_reason
 from spine_app.actions import Plan, one_step
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.queries.settings import SettingsView, read_settings
@@ -314,7 +315,7 @@ def _attention_parts(view: SettingsView) -> tuple[str, ...]:
 
 
 def _not_saved(exc: OSError) -> str:
-    return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
+    return f"Die spine.toml lässt sich nicht speichern: {os_reason(exc)}"
 
 
 def _secret_not_kept(message: str, given: str, what: str) -> str:

@@ -1,6 +1,6 @@
 """Reading the SSOT of one spine.toml, as every query of the app (and the Runner's look at the run
-log) does: the spine.toml as the core checks it (load_checked, checked_ssot), the SSOT file's path
-(ssot_path), the file opened read-only (read_only: reading never writes the SSOT, nor waits for a
+log) does: the spine.toml as the core checks it (load_checked, checked_ssot), the file opened
+read-only (read_only: reading never writes the SSOT, nor waits for a
 CLI run that writes it, and never creates it), and one mapping of what such a read can fail with
 (DB_ERRORS) to the page's message (db_message), with the missing table of a file from before it
 (missing_table)."""
@@ -26,29 +26,17 @@ class ConfigUnusable(Exception):
 
 def load_checked(config_path: Path) -> tuple[Config | None, str | None]:
     """(the Config, None) of the spine.toml at `config_path`, or (None, why not): the core's
-    message for a file it rejects, or that the file cannot be read or is no UTF-8 text."""
+    message for a file it rejects or cannot read."""
     try:
         return load_config(config_path), None
     except ConfigError as exc:
         return None, str(exc)
-    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
-        return None, f"cannot read {config_path}: {exc.strerror or exc}"
-    except UnicodeDecodeError:
-        return None, f"{config_path} is not UTF-8 text"
-
-
-def ssot_path(cfg: Config, config_path: Path) -> Path:
-    """The SSOT file of the spine.toml at `config_path`, loaded as `cfg`: its `db` (anchored by
-    the core), else the core's default knowledge/spine.db below the config's folder, where the app
-    runs the CLI."""
-    if cfg.db is not None:
-        return Path(cfg.db)
-    return config_path.parent / "knowledge" / "spine.db"
 
 
 @dataclass(frozen=True)
 class Ssot:
-    """The SSOT of a spine.toml the core accepts: its Config and the path of its file."""
+    """The SSOT of a spine.toml the core accepts: its Config and the path of its file (the
+    Config's `db`, anchored by the core)."""
     config: Config
     path: Path
 
@@ -65,7 +53,7 @@ def checked_ssot(config_path: Path) -> Ssot:
     cfg, error = load_checked(config_path)
     if cfg is None:
         raise ConfigUnusable(error)
-    return Ssot(cfg, ssot_path(cfg, config_path))
+    return Ssot(cfg, Path(cfg.db))
 
 
 def read_only(store: type, path: Path) -> closing:

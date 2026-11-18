@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
+from spine.errtext import os_reason
 from spine.runlog import RunLog, RunRecord
 from spine_app import winjob
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
@@ -307,7 +308,7 @@ class Runner:
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", **kwargs)
         except OSError as exc:
-            _emit(job, log, f"cannot start {self._command[0]}: {exc.strerror or exc}")
+            _emit(job, log, f"cannot start {self._command[0]}: {os_reason(exc)}")
             return 2, False
         exited = threading.Event()
         with proc:
@@ -462,7 +463,7 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     except subprocess.TimeoutExpired:
         return 2, f"spine did not answer within {timeout:g} s"
     except OSError as exc:
-        return 2, f"cannot start {command[0]}: {exc.strerror or exc}"
+        return 2, f"cannot start {command[0]}: {os_reason(exc)}"
     return done.returncode, done.stdout + done.stderr
 
 
@@ -483,7 +484,7 @@ def restore_plan(path: Path) -> Plan:
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:
-            job.note(f"cannot remove {path}: {exc.strerror or exc}")
+            job.note(f"cannot remove {path}: {os_reason(exc)}")
         return None
 
     return plan

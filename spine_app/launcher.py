@@ -25,6 +25,7 @@ from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
+from spine.errtext import os_reason
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
@@ -134,7 +135,7 @@ def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: b
     try:
         serve(instance, port=port, secret=secret, on_ready=on_ready)
     except OSError as exc:              # a bind that lost a race, an app.json it cannot write
-        reason = exc.strerror or str(exc)
+        reason = os_reason(exc)
         if exc.filename is not None:
             reason = f"{reason}: {exc.filename}"
         return _fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}", logged=True)

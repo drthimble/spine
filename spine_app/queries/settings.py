@@ -13,6 +13,7 @@ from pathlib import Path
 from spine.config import ConfigError, load_config
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
+from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.wiring import read_effective_areas, stale_tags
 from spine.wiki.forge import DEFAULT_BRANCH, MODES
@@ -199,7 +200,7 @@ def read_settings(instance: Instance) -> SettingsView:
     except UnicodeDecodeError:
         return _unreadable(f"{config_path} is not UTF-8 text")
     except OSError as exc:
-        return _unreadable(f"cannot read {config_path}: {exc.strerror or exc}")
+        return _unreadable(f"cannot read {config_path}: {os_reason(exc)}")
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -210,8 +211,6 @@ def read_settings(instance: Instance) -> SettingsView:
         load_config(config_path)
     except ConfigError as exc:
         config_error = str(exc)
-    except OSError as exc:                  # e.g. gone since: load_config lets it by
-        config_error = f"cannot read {config_path}: {exc.strerror or exc}"
     config_dir = config_path.parent
     knowledge = data.get("knowledge")
     sources = tuple(_source(i, entry, config_dir)

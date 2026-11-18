@@ -57,8 +57,8 @@ def read_approvals(config_path: Path, *, match: str | None = None, include_decid
     """The manual sinks of the spine.toml at `config_path`, each with its open count
     (approval_view.open_counts, read once) and, `with_chats`, its list (list_chats with `match`
     and `include_decided`, cut to MAX_ROWS). A spine.toml the core rejects gives only
-    config_error (checked_ssot). The SSOT is the overview's (ssot_path): without a file there
-    it is db_missing and nothing is open; a file without an events table (a first run that
+    config_error (checked_ssot). The SSOT is the overview's (the Config's `db`): without a file
+    there it is db_missing and nothing is open; a file without an events table (a first run that
     failed before it read anything in) has no chats; any other file the core cannot read, or a
     stored JSON value that is broken, gives db_error, and nothing is counted. A sink that
     cannot be built has its error and no count."""

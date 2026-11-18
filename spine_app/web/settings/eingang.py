@@ -22,6 +22,7 @@ from typing import IO
 import flask
 from werkzeug.utils import secure_filename
 
+from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, tables
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
@@ -158,7 +159,7 @@ def add_source():
                 (config_dir / path).mkdir(parents=True, exist_ok=True)
             except OSError as exc:
                 raise ConfigRejected(f"Der Ordner {path} lässt sich nicht anlegen: "
-                                     f"{exc.strerror or exc}") from None
+                                     f"{os_reason(exc)}") from None
         append_table(doc, "knowledge", {"path": path, "format": fmt})
 
     return _edit("sources", change, kept, at="source-new") or saved("sources")
@@ -209,7 +210,7 @@ def upload_source(index: int):
                 f"Dateien nach dem Muster {source.pattern}.", stored), at=at)
         except OSError as exc:
             return render(422, "sources", _stored_before(
-                f"Die Datei lässt sich nicht speichern: {exc.strerror or exc}", stored), at=at)
+                f"Die Datei lässt sich nicht speichern: {os_reason(exc)}", stored), at=at)
     return saved("sources", "uploaded")
 
 
@@ -256,7 +257,7 @@ def save_archive():
             (config_dir / ARCHIVE_FOLDER).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise ConfigRejected(f"Der Ordner {ARCHIVE_FOLDER} lässt sich nicht anlegen: "
-                                 f"{exc.strerror or exc}") from None
+                                 f"{os_reason(exc)}") from None
         doc["archive"] = {"path": ARCHIVE_FOLDER}
 
     return _edit("archive", change, {}) or saved("archive")

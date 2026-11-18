@@ -89,7 +89,7 @@ def _resolve_db(args) -> str:
     if args.db is not None:
         return args.db
     cfg = getattr(args, "_config", None)
-    if cfg is not None and cfg.db is not None:
+    if cfg is not None:
         return cfg.db
     return DEFAULT_DB
 

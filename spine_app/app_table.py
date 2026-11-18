@@ -9,6 +9,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from spine.errtext import os_reason
+
 DEFAULT_PORT = 47117
 DEFAULT_ENRICH_BATCH = 25
 # The largest enrich_batch: a portion is one run of the CLI; a larger one is a typo.
@@ -36,7 +38,7 @@ def read_app_settings(config_path: Path) -> AppSettings:
     except UnicodeDecodeError:
         return AppSettings(error=f"{config_path} is not UTF-8 text")
     except OSError as exc:                  # no permission, a folder, an I/O error
-        return AppSettings(error=f"cannot read {config_path}: {exc.strerror or exc}")
+        return AppSettings(error=f"cannot read {config_path}: {os_reason(exc)}")
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

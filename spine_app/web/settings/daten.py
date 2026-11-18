@@ -30,8 +30,9 @@ from pathlib import Path
 
 import flask
 
+from spine.errtext import os_reason
 from spine_app.actions import restore_plan, run_spine
-from spine_app.queries.ssot import load_checked, ssot_path
+from spine_app.queries.ssot import load_checked
 from spine_app.web.run_panel import JOB_ERRORS, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
@@ -51,7 +52,7 @@ def page_context() -> dict:
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
     return dict(upload_limit=upload_limit(), instance_home=instance.home,
-                db_path=None if cfg is None else ssot_path(cfg, instance.config_path),
+                db_path=None if cfg is None else Path(cfg.db),
                 logs_dir=instance.logs_dir)
 
 BACKUP_TIMEOUT = 600
@@ -78,7 +79,7 @@ def backup():
         folder.mkdir(exist_ok=True)
     except OSError as exc:
         return render(422, "backup", f"Die Sicherung lässt sich nicht anlegen: "
-                                     f"{exc.strerror or exc}")
+                                     f"{os_reason(exc)}")
     out = folder / f"{uuid.uuid4().hex}.db"
     rc, output = run_spine(state.config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
     if rc != 0:
@@ -112,7 +113,7 @@ def restore():
     except OSError as exc:
         path.unlink(missing_ok=True)
         return render(422, "backup", f"Die Datei lässt sich nicht speichern: "
-                                     f"{exc.strerror or exc}")
+                                     f"{os_reason(exc)}")
     rc, output = run_spine(state.config_path, ("restore", str(path)), timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
     if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
@@ -149,7 +150,7 @@ def cancel_restore():
         _upload().unlink(missing_ok=True)
     except OSError as exc:
         return render(422, "backup", f"Die hochgeladene Sicherung lässt sich nicht entfernen: "
-                                     f"{exc.strerror or exc}")
+                                     f"{os_reason(exc)}")
     return flask.redirect(flask.url_for("daten.page", open="backup", _anchor="backup"),
                           code=303)
 

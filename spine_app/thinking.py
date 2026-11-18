@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from spine.enrich.thinking import RAISE_TO, THINKING_LINE, ThinkingWay, holds_way, toml_inline
+from spine.errtext import os_reason
 from spine_app.actions import BUFFER_LINES, Job, Plan
 from spine_app.config_edit import ConfigRejected, edit_config, lay_over
 
@@ -117,7 +118,7 @@ def apply_thinking(config_path: Path, lines: Sequence[str], checked: tuple | Non
     except ConfigRejected as exc:
         return NOTE_NOT_WRITTEN + str(exc)
     except OSError as exc:
-        return NOTE_NOT_WRITTEN + (exc.strerror or str(exc))
+        return NOTE_NOT_WRITTEN + os_reason(exc)
     return done[0]
 
 

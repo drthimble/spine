@@ -112,7 +112,9 @@ class ArchiveConfig:
 
 @dataclass(frozen=True)
 class Config:
-    db: str | None = None
+    # The SSOT file: load_config anchors it to the config's folder (DEFAULT_DB below it when
+    # spine.toml names none); a Config built without a file has DEFAULT_DB as it stands.
+    db: str = DEFAULT_DB
     author: str | None = None             # this instance's author; sent only by with_author sinks
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
