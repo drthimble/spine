@@ -6,7 +6,7 @@
 {# The one page of a chat of the SSOT (queries.chats.read_chat_page), headed by its own title
    and, below it, its enrichment's when it differs: its source, the time of its newest turn and
    its id, whether the home wiki has its summary, and "Löschen …", which shows the preview of
-   deleting this chat (web.chats.delete); also for an incomplete deletion, whose new run deletes
+   deleting this chat (web.chats.delete, back=chat: its "Abbrechen" comes back here); also for an incomplete deletion, whose new run deletes
    the rest (its mark below the head).
    "Freigaben" (data-card=targets): the chat's state for each sink with approval = "manual", in
    spine.toml's order (none for a deleted chat), with "Freigeben" / "Ablehnen" for a chat the
@@ -37,6 +37,7 @@
 {% call chat_head(row.document_id, "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki", row.source, row.last_ts) %}
     <form method="post" action="{{ url_for('chats.delete') }}" class="decide-one">
       <input type="hidden" name="id" value="{{ row.document_id }}">
+      <input type="hidden" name="back" value="chat">
       <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Löschen …</button>
     </form>
 {% endcall %}

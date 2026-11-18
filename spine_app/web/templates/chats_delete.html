@@ -11,7 +11,8 @@
    none), "Aus den erreichbaren Zielen löschen" when one is not; none when no sink is reachable.
    Only an unreachable sink that could delete keeps the chat there and the deletion incomplete;
    one that cannot delete (a radar) keeps its copy either way, and the core purges the chat.
-   `failed` is the core's output when the preview did not come about: no button then. #}
+   `failed` is the core's output when the preview did not come about: no button then.
+   "Abbrechen" goes to `cancel` (the chat's page the preview came from, else the list). #}
 {% block head %}{{ page_head("Diesen Chat löschen?" if ids|length == 1 else ids|length ~ " Chats löschen?", crumbs=[("Chats", url_for('chats.page'))]) }}{% endblock %}
 {% block main %}
 {% if failed %}
@@ -58,6 +59,6 @@
     <button class="btn primary" type="submit">{{ "Aus den erreichbaren Zielen löschen" if unreachable else "Endgültig löschen" }}</button>
   </form>
   {% endif %}
-  <a class="btn plain" href="{{ url_for('chats.page') }}">Abbrechen</a>
+  <a class="btn plain" href="{{ cancel }}">Abbrechen</a>
 </div>
 {% endblock %}

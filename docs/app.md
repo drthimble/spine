@@ -986,7 +986,8 @@ chat file that cannot be read is no match.
 
 `/chats/chat?id=<id>` is the one page of a chat, under **Chats** in the sidebar. **Ansehen** on
 the list opens it; **Ansehen** on **Freigaben** opens it with that sink's preview
-(`&sink=<name>`). Its head is the chat's own title and below it, smaller, the title of its
+(`&sink=<name>`). The chat's title in either table is the same link (on a narrow window
+**Ansehen** may lie beyond the table's edge). Its head is the chat's own title and below it, smaller, the title of its
 enrichment when that differs. The card under it says whether the home wiki has its summary
 ("Zusammenfassung in der eigenen Wiki" or "Noch keine Zusammenfassung in der eigenen Wiki") and
 names the source, the date of its newest turn and the id, with **Löschen …** beside them (the
@@ -1054,7 +1055,8 @@ refuse the whole deletion while one sink cannot be built; so when one is not rea
 is **Aus den erreichbaren Zielen löschen** and runs `spine delete <ids…> --yes --sink <name>` for
 each reachable sink. With no reachable sink there is no button. An instance without `[[sink]]`
 deletes with `--ssot-only`, from the SSOT alone (the core asks for that switch, so a forgotten
-`--config` is never overlooked in a terminal). **Abbrechen** goes back to the list. The app sends
+`--config` is never overlooked in a terminal). **Abbrechen** goes back to the chat's page when
+the preview came from there, else to the list. The app sends
 at most 200 chats per job, only chats with events in the SSOT; with nothing selected, more than
 200, a chat that is no longer there (reload the page), another job running, or sinks that became
 reachable or unreachable between the preview and the button, the page says so and starts

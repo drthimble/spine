@@ -95,10 +95,13 @@ def delete():
     --ssot-only on an instance without [[sink]]), waited for, as the core printed it (without its
     last line, which asks for --yes), the sinks with what each does, the limits, and the button
     that deletes (confirm_delete). Refused while a job runs. A preview the core does not end with
-    its question (an error) shows its output and no button."""
+    its question (an error) shows its output and no button. "Abbrechen" goes back to the chat's
+    page for the form of that page (`back=chat`, one chat), else to the list."""
     ids, refusal = _checked_ids()
     if refusal is not None:
         return refusal
+    cancel = (chat_url(ids[0]) if flask.request.form.get("back") == "chat" and len(ids) == 1
+              else flask.url_for("chats.page"))
     state = app_state()
     if state.runner.busy:
         return _to_page(error="busy")
@@ -113,9 +116,9 @@ def delete():
     lines = output.strip().splitlines()
     if rc != 2 or not lines or lines[-1] != DELETE_ASK:
         return flask.render_template(
-            "chats_delete.html", ids=ids, failed=output.strip()
+            "chats_delete.html", ids=ids, cancel=cancel, failed=output.strip()
             or f"spine delete ended with rc {rc}"), 422
-    return flask.render_template("chats_delete.html", ids=ids, preview=lines[:-1],
+    return flask.render_template("chats_delete.html", ids=ids, cancel=cancel, preview=lines[:-1],
                                  targets=targets,
                                  reach=[t.name for t in targets if t.error is None])
 

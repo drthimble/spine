@@ -152,6 +152,8 @@ def test_lists_every_chat_without_manual_sink(client, inst):
         assert row.text.startswith(title + " Perplexity ")     # the source by its name
         assert "noch keine" in row.text
         assert row.one("a", text="Ansehen")["href"] == f"/chats/chat?id={document_id}"
+        # The title opens the chat as well: on a narrow window "Ansehen" may lie off screen.
+        assert row.one("td.title a", text=title)["href"] == f"/chats/chat?id={document_id}"
     assert not page.all("[data-chat] [data-state]")         # no "Löschen unvollständig"
     assert "Löschen unvollständig" not in page.text
 
@@ -600,6 +602,7 @@ def test_delete_shows_preview_and_limits(client, inst, runner, fake_spine):
     assert confirm.one("button").text == "Endgültig löschen"
     assert "erreichbaren Zielen" not in page.text
     assert fields(confirm) == {"id": [LORA_ID, BASE_ID], "reach": "main"}
+    assert page.one("a", text="Abbrechen")["href"] == "/chats"
     assert runner.current() is None                            # the preview starts no job
     # A preview the core did not end with its question: its output, no button.
     response = _delete(client, [BASE_ID])
@@ -771,8 +774,18 @@ def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
     assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}"
     chat = _get(client, "/chats/chat", id=BASE_ID)
     delete = form(chat, "/chats/delete")
-    assert fields(delete) == {"id": BASE_ID}
+    assert fields(delete) == {"id": BASE_ID, "back": "chat"}
     assert not disabled(delete.one("button", text="Löschen …"))
+
+
+def test_cancel_goes_back_to_the_chat_the_preview_came_from(client, inst, fake_spine):
+    # "Löschen …" of a chat's page: "Abbrechen" returns there; with more than one chat (a form
+    # made by hand), to the list.
+    fake_spine(*[{"rc": 2, "lines": [f"document: {BASE_ID}", ASK]}] * 2)
+    page = _parsed(_delete(client, [BASE_ID], back="chat"))
+    assert page.one("a", text="Abbrechen")["href"] == f"/chats/chat?id={BASE_ID}"
+    page = _parsed(_delete(client, [BASE_ID, LORA_ID], back="chat"))
+    assert page.one("a", text="Abbrechen")["href"] == "/chats"
 
 
 @needs_git

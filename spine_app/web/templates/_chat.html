@@ -6,10 +6,12 @@
 {{ {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"}.get(status, status) }}
 {%- endmacro %}
 
-{# The title cell of a chat in a table: its own title (the id as tooltip) and, below it, its
-   enrichment's title when it has one that differs (data-sub); a caller adds a further line. #}
-{% macro chat_title_cell(document_id, title, sub) -%}
-<td class="title" title="{{ document_id }}">{{ title }}{% if sub and sub != title %}<span class="sub" data-sub>{{ sub }}</span>{% endif %}{% if caller %}{{ caller() }}{% endif %}</td>
+{# The title cell of a chat in a table: its own title (the id as tooltip), a link to `href`
+   (the chat's page: on a narrow window the row's "Ansehen" may lie off screen), and, below it,
+   its enrichment's title when it has one that differs (data-sub); a caller adds a further
+   line. #}
+{% macro chat_title_cell(document_id, title, sub, href) -%}
+<td class="title" title="{{ document_id }}"><a href="{{ href }}">{{ title }}</a>{% if sub and sub != title %}<span class="sub" data-sub>{{ sub }}</span>{% endif %}{% if caller %}{{ caller() }}{% endif %}</td>
 {%- endmacro %}
 
 {# The head of a chat's page: its state (data-state), its source, the time of its newest turn

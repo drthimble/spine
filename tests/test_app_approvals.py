@@ -313,6 +313,8 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     assert _states(team) == ["neu", "neu"]
     link = _row(team, BASE_ID).one("a", text="Ansehen")
     assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team"
+    # The title opens the chat as well: on a narrow window "Ansehen" may lie off screen.
+    assert _row(team, BASE_ID).one("td.title a", text=BASE_TITLE)["href"] == link["href"]
     radar = _card(page, "radar")
     assert _head(radar).chips == ["Radar", "1 offen"]
     assert _ids(radar) == [BASE_ID]

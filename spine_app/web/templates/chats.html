@@ -14,7 +14,7 @@
 {% block head %}{{ page_head("Chats", crumbs=[("Alles, was eingelesen ist", none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
-  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
+  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. Der Titel oder „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
 </div>
 {% if view.db_missing or view.db_error %}
 {{ db_state_note(view.db_missing, view.db_error, view.db_path) }}
@@ -28,7 +28,7 @@
     <tbody>
     {% for row in view.rows %}
     <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="Auswählen: {{ row.title }}"></td>
-      {%- call chat_title_cell(row.document_id, row.title, row.enrich_title) %}{% if row.pending is not none %}<span class="sub red" data-state>Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</span>{% endif %}{% endcall -%}
+      {%- call chat_title_cell(row.document_id, row.title, row.enrich_title, url_for('chats.chat', id=row.document_id)) %}{% if row.pending is not none %}<span class="sub red" data-state>Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</span>{% endif %}{% endcall -%}
       <td class="minor">{{ row.source|format_name }}</td><td class="minor">{{ row.last_ts|german_time }}</td><td>{{ "ja" if row.has_summary else "noch keine" }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">Ansehen</a></td></tr>
     {% endfor %}
     </tbody>
