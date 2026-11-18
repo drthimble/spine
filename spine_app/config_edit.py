@@ -22,8 +22,8 @@ import tomlkit
 import tomlkit.exceptions
 
 from spine.config import ConfigError, load_config
+from spine_app.app_table import read_app_settings
 from spine_app.instance import Instance
-from spine_app.settings import read_app_settings
 
 # A secret file's name: one plain file name below secrets/, never a path, never hidden.
 _SECRET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")

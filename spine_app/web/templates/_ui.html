@@ -1,0 +1,115 @@
+{# The building blocks every page shares. Import what a page uses:
+       {% from "_ui.html" import page_head, note with context %}
+   (with context: url_for and the filters work in any case; the macros take what they show as
+   arguments.) Each keeps the hooks of tests/app_html.py on the element that carries them. #}
+
+{# The head of a page: its title (h2); above it the crumbs, a list of (text, address or none)
+   joined by " · "; below it the second title (data-sub: a chat's enrichment title). A caller
+   fills the tools on the right (a button, the command for the terminal, the file). #}
+{% macro page_head(title, crumbs=(), sub=none) -%}
+<div class="top">
+  <div>{% if crumbs %}<div class="eyebrow">{% for text, href in crumbs %}{% if not loop.first %} · {% endif %}{% if href %}<a href="{{ href }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</div>{% endif %}<h2>{{ title }}</h2>{% if sub %}<div class="sub" data-sub>{{ sub }}</div>{% endif %}</div>
+  {%- if caller %}
+  <div class="tools">{{ caller() }}</div>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{# A message: `kind` info (explains), warn (refuses or warns) or ok (confirms: role="status");
+   `title` its first line in bold, `text` one paragraph, a caller more of them. `alert`: a
+   screen reader says it at once (role="alert"): why the action just asked for did not happen,
+   not a warning that stands on the page anyway. `inset` within a card; `id` lets a field name it
+   (aria-describedby). #}
+{% macro note(kind="info", title=none, text=none, inset=false, id=none, cls="", alert=false) -%}
+<div class="note{% if kind != 'info' %} {{ kind }}{% endif %}{% if inset %} inset{% endif %}{% if cls %} {{ cls }}{% endif %}" data-note="{{ kind }}"{% if alert %} role="alert"{% elif kind == "ok" %} role="status"{% endif %}{% if id %} id="{{ id }}"{% endif %}>
+  {%- if title %}<div class="t">{{ title }}</div>{% endif %}
+  {%- if text %}<p>{{ text }}</p>{% endif %}
+  {%- if caller %}{{ caller() }}{% endif -%}
+</div>
+{%- endmacro %}
+
+{# The state of the SSOT where a page lists chats: none yet (`missing`), or one the core cannot
+   read (`error`, the file `path`). `here`: on the overview, whose "Jetzt aktualisieren" is the
+   page's own. #}
+{% macro db_state_note(missing, error, path=none, here=false) -%}
+{% if missing %}
+{{ note("info", "Noch keine Daten eingelesen", "„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter." if here else "„Jetzt aktualisieren“ in der Übersicht liest die Quellen ein; danach stehen die Chats hier.") }}
+{% elif error %}
+{% call note("warn", "Die Datenbank lässt sich nicht lesen") %}<p>{{ error }}</p>{% if path %}<p>Datei: <code>{{ path }}</code></p>{% endif %}{% endcall %}
+{% endif %}
+{%- endmacro %}
+
+{# A spine.toml (or its table [`section`]) that cannot be used: the message and the file. A
+   caller adds what that means on the page. #}
+{% macro config_error_note(message, path, section=none) -%}
+{% set more = caller() if caller else "" %}
+{% call note("warn", ("Der Abschnitt [" ~ section ~ "] der spine.toml lässt sich nicht verwenden") if section else "Die spine.toml lässt sich nicht verwenden") %}
+  <p>{{ message }}</p>
+  <p>Datei: <code>{{ path }}</code></p>
+  {{- more }}
+{% endcall %}
+{%- endmacro %}
+
+{# A card: its head with the title (and "Kopieren" of the element `copy` names), the caller its
+   body. #}
+{% macro card(title, card=none, id=none, copy=none) -%}
+<section class="card"{% if id %} id="{{ id }}"{% endif %}{% if card %} data-card="{{ card }}"{% endif %}>
+  {% if title %}<div class="card-h"><h3>{{ title }}</h3>{% if copy %}{{ copy_button(copy) }}{% endif %}</div>{% endif %}
+{{ caller() }}
+</section>
+{%- endmacro %}
+
+{# A card that folds (details.fold, no JavaScript): its head shows the title and, open or
+   closed, either one line of `state` (data-state; hidden while open) or `chips`. `id` and
+   `card`/`sink` go on the card, `details_id` on the fold. #}
+{% macro fold(title, open=false, id=none, card=none, sink=none, state=none, chips=(), details_id=none) -%}
+<section class="card"{% if id %} id="{{ id }}"{% endif %}{% if card %} data-card="{{ card }}"{% endif %}{% if sink %} data-sink="{{ sink }}"{% endif %}><details class="fold"{% if details_id %} id="{{ details_id }}"{% endif %}{% if open %} open{% endif %}>
+  <summary class="card-h"><h3>{{ title }}</h3>{% if state is not none %}<span class="state" data-state>{{ state }}</span>{% else %}<span>{% for chip in chips %}<span class="chip" data-chip>{{ chip }}</span>{% endfor %}</span>{% endif %}</summary>
+{{ caller() }}
+</details></section>
+{%- endmacro %}
+
+{# The rest of a help block, folded under `label` (details.more, no JavaScript). #}
+{% macro more(label="Mehr dazu") -%}
+<details class="more"><summary>{{ label }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}
+
+{# "Kopieren": app.js copies the text of the element with the id `target`. #}
+{% macro copy_button(target, small=true) -%}
+<button class="btn plain{% if small %} small{% endif %}" type="button" data-copy="{{ target }}">Kopieren</button>
+{%- endmacro %}
+
+{# A form with one button that removes an entry: posts to `action`; `title` says what goes and
+   what stays; `locked` disables it. #}
+{% macro remove_button(action, title, locked=false, label="Entfernen") -%}
+<form method="post" action="{{ action }}"><fieldset{% if locked %} disabled{% endif %}>
+  <button class="btn plain" type="submit" title="{{ title }}">{{ label }}</button>
+</fieldset></form>
+{%- endmacro %}
+
+{# "Prüfen" of a part of the settings: `spine check` as a job. #}
+{% macro check_button(part, locked) -%}
+<form method="post" action="{{ url_for('settings.check', part=part) }}"><button class="btn plain" type="submit"{% if locked %} disabled{% endif %} title="Prüft diesen Abschnitt mit spine check">Prüfen</button></form>
+{%- endmacro %}
+
+{# The filter above a list of chats (GET `action`): what `match` holds, the caller's further
+   fields, "Filtern", and while `filtered` the link `reset` back to the list without it. #}
+{% macro filter_form(action, label, match, reset, filtered) -%}
+<form class="filter" method="get" action="{{ action }}"><fieldset>
+  <label class="field grow">{{ label }}
+    <input type="text" name="match" value="{{ match }}">
+  </label>
+  {%- if caller %}
+  {{ caller() }}
+  {%- endif %}
+  <button class="btn plain" type="submit">Filtern</button>
+  {% if filtered %}<a class="btn plain" href="{{ action }}">{{ reset }}</a>{% endif %}
+</fieldset></form>
+{%- endmacro %}
+
+{# A table that shows only the newest `shown` of `listed` chats says so below it. #}
+{% macro listed_note(listed, shown) -%}
+{% if listed > shown %}{{ note("info", text=listed ~ " Chats: Die Tabelle zeigt die neuesten " ~ shown ~ ". Der Filter grenzt sie ein.", inset=true) }}{% endif %}
+{%- endmacro %}

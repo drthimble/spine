@@ -8,9 +8,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
+import shutil
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -47,6 +49,8 @@ MINIMAL_CONFIG = ('# spine.toml of this instance, created by spine-app; its sett
                   '# edits this file and keeps your comments.\n'
                   'db = "spine.db"\n')
 HEALTH_NONCE = re.compile(r"[0-9a-f]{32}")  # the challenge of GET /health: secrets.token_hex(16)
+
+log = logging.getLogger(__name__)
 
 
 class InstanceError(Exception):
@@ -86,6 +90,17 @@ class Instance:
     def app_json(self) -> Path:
         """Where the running app notes its port and pid."""
         return self.home / "app.json"
+
+    @property
+    def backup_dir(self) -> Path:
+        """Where `spine backup` writes the download of the settings' card "Sicherung", a file of
+        its own per request."""
+        return self.home / "backup-tmp"
+
+    @property
+    def restore_dir(self) -> Path:
+        """Where the card's "Wiederherstellen" keeps the uploaded backup until its job ran."""
+        return self.home / "restore"
 
     @property
     def app_lock(self) -> Path:
@@ -230,3 +245,18 @@ def health_proof(secret: str, nonce: str) -> str:
     instance id alone is no proof, anyone can compute it from the folder."""
     return hmac.new(secret.encode("utf-8"), b"spine-app health " + nonce.encode("ascii"),
                     hashlib.sha256).hexdigest()
+
+
+def remove_ssot_copies(instance: Instance) -> None:
+    """Remove the backup_dir and the restore_dir of `instance` with whatever is left in them: an
+    app that ended mid-download keeps its copy of the SSOT in backup_dir, an upload never confirmed
+    (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Called
+    as the app starts, when no download, upload or job can be in flight; a folder that cannot be
+    removed is logged, never a reason not to start."""
+    for folder in (instance.backup_dir, instance.restore_dir):
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log.error("cannot remove the copies of the SSOT in %s: %s", folder, exc)

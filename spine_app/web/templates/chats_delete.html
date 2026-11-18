@@ -1,36 +1,32 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, note, card %}
 {% set nav = "chats" %}
 {% block title %}Löschen?{% endblock %}
-{# The preview of deleting the chats `ids` (chats_routes.delete): `spine delete <ids…>` without
+{# The preview of deleting the chats `ids` (web.chats.delete): `spine delete <ids…>` without
    --yes as the core printed it (`preview`: its lines without the last, which asks for --yes),
    each sink of spine.toml with what it does (queries.chats.delete_targets: it deletes, it cannot
    delete, it cannot be reached and why), and what stays wherever the chat went (the limits of the
    spec, Teil 4). The button posts the ids and the reachable sinks (`reach`) to
-   chats_routes.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
+   web.chats.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
    none), "Aus den erreichbaren Zielen löschen" when one is not; none when no sink is reachable.
    Only an unreachable sink that could delete keeps the chat there and the deletion incomplete;
    one that cannot delete (a radar) keeps its copy either way, and the core purges the chat.
    `failed` is the core's output when the preview did not come about: no button then. #}
+{% block head %}{{ page_head("Diesen Chat löschen?" if ids|length == 1 else ids|length ~ " Chats löschen?", crumbs=[("Chats", url_for('chats.page'))]) }}{% endblock %}
 {% block main %}
-<div class="top">
-  <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ "Diesen Chat löschen?" if ids|length == 1 else ids|length ~ " Chats löschen?" }}</h2></div>
-</div>
 {% if failed %}
-<div class="note warn">
-  <div class="t">Die Vorschau ließ sich nicht erstellen; es wurde nichts gelöscht.</div>
+{% call note("warn", "Die Vorschau ließ sich nicht erstellen; es wurde nichts gelöscht.") %}
   <div class="out preview"><pre>{{ failed }}</pre></div>
-</div>
+{% endcall %}
 {% else %}
 {% set unreachable = targets|selectattr("error")|list %}
 {% set unreachable_deleting = unreachable|selectattr("can_delete")|list %}
-<section class="card">
-  <div class="card-h"><h3>Vorschau</h3></div>
+{% call card("Vorschau", card="preview") %}
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
-</section>
-<section class="card">
-  <div class="card-h"><h3>Ziele</h3></div>
+{% endcall %}
+{% call card("Ziele", card="targets") %}
   {% for target in targets %}
-  <div class="row"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
+  <div class="row" data-sink="{{ target.name }}"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
     {%- if target.error and target.can_delete %}nicht erreichbar: {{ target.error }} · wird ausgelassen, der Chat bleibt dort
     {%- elif target.error %}nicht erreichbar: {{ target.error }} · kann ohnehin nicht löschen; eine übertragene Kopie bleibt
     {%- elif target.can_delete %}löscht den Chat
@@ -39,25 +35,19 @@
   {% else %}
   <div class="row"><div class="d">Diese Instanz hat keine Ziele: Gelöscht wird nur in der SSOT.</div></div>
   {% endfor %}
-</section>
-<div class="note warn">
-  <div class="t">Was bleibt</div>
+{% endcall %}
+{% call note("warn", "Was bleibt") %}
   <ul>
     <li>Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.</li>
     <li>Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.</li>
     <li>Ältere Sicherungen, Exporte und spine.db.vor-wiederherstellung enthalten den Chat weiter.</li>
     <li>Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen).</li>
   </ul>
-</div>
+{% endcall %}
 {% if targets and not reach %}
-<div class="note warn">
-  <div class="t">Kein Ziel ist erreichbar</div>
-  <p>So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es.</p>
-</div>
+{{ note("warn", "Kein Ziel ist erreichbar", "So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es.") }}
 {% elif unreachable_deleting %}
-<div class="note">
-  <p>{{ unreachable_deleting|map(attribute="name")|join(", ") }} {{ "ist" if unreachable_deleting|length == 1 else "sind" }} nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.</p>
-</div>
+{{ note("info", text=unreachable_deleting|map(attribute="name")|join(", ") ~ (" ist" if unreachable_deleting|length == 1 else " sind") ~ " nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.") }}
 {% endif %}
 {% endif %}
 <div class="actions">

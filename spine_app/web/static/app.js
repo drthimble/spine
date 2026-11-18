@@ -1,7 +1,8 @@
 // The app's own script, beside htmx: the "Kopieren" buttons, no poll of the run panel while
 // text in it is selected, its "Kopieren" is in use or its "Ausgabe" is being pressed, and the
-// run panel's folded output kept as the user set it across the poll. A file, no inline script,
-// no inline handler. The listeners sit on the document, so they hold for the run panel htmx
+// run panel's folded output kept as the user set it across the poll, its state said to a
+// screen reader when the poll changes it, and a summary not saved yet kept when the job ends.
+// A file, no inline script, no inline handler. The listeners sit on the document, so they hold for the run panel htmx
 // puts in anew every second.
 (function () {
   "use strict";
@@ -137,10 +138,41 @@
   // user chose, if they chose one on this page. On htmx:afterSwap, right after the swap and
   // before the browser paints: htmx:afterSettle comes only after its settle delay (20 ms), and
   // until then an opened output would stand closed, once a second.
+  // Once the job ends, the panel's answer loads the page anew (HX-Redirect). On a chat's page
+  // whose summary field holds text not saved yet (typed in, or kept by a refused save:
+  // data-unsaved) that would drop the text: the finished panel comes in instead (it polls no
+  // more), and "Speichern", locked while the job ran, can be pressed again.
+  document.addEventListener("htmx:beforeOnLoad", function (event) {
+    var xhr = event.detail.xhr;
+    var field = document.getElementById("body");
+    if (!xhr || !xhr.getResponseHeader("HX-Redirect") || field === null ||
+        (field.value === field.defaultValue && !field.hasAttribute("data-unsaved"))) {
+      return;
+    }
+    event.preventDefault();
+    var run = document.getElementById("run");
+    if (run !== null) {
+      run.outerHTML = xhr.responseText;
+    }
+    var save = field.form !== null ? field.form.querySelector("button[type=submit]") : null;
+    if (save !== null) {
+      save.disabled = false;
+    }
+  });
+
+  // The live region beside the panel (#run-live, base.html, there while the job runs) says the
+  // panel's state to a screen reader: set only when it changed, so it is said once, not every
+  // second.
   document.addEventListener("htmx:afterSwap", function () {
     var details = document.querySelector("#run details.run-out");
     if (details !== null && runOutOpen !== null) {
       details.open = runOutOpen;
+    }
+    var live = document.getElementById("run-live");
+    var state = document.querySelector("#run [data-state]");
+    var said = state !== null ? state.textContent.trim() : "";
+    if (live !== null && said !== "" && live.textContent !== said) {
+      live.textContent = said;
     }
   });
 })();

@@ -14,22 +14,12 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions, winjob
-from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, NoSource, Progress,
-                               Runner, StepProgress, next_progress, one_step, run_spine,
-                               start_update, update_command, update_plan, update_progress)
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, UPDATE_TITLE, ActionError, Busy, NoSource,
+                               Progress, Runner, StepProgress, next_progress, one_step, run_spine,
+                               update_command, update_plan, update_plan_for, update_progress)
 from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
+from tests.app_helpers import FAKE, TIMEOUT, wait_until
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
-TIMEOUT = 20.0
-
-
-def _wait_until(condition, timeout: float = TIMEOUT) -> None:
-    """Wait, bounded, until condition() is true."""
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        time.sleep(0.01)
 
 
 def _finished(job):
@@ -110,7 +100,7 @@ def test_output_reaches_buffer_and_log(make_runner, instance):
 def test_one_job_at_a_time(make_runner, instance):
     runner = make_runner([{"wait_for": "go"}])
     job = runner.start("first", _steps(["run"]))
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     with pytest.raises(Busy):
         runner.start("second", _steps(["run"]))
     assert runner.current() is job
@@ -156,7 +146,7 @@ def test_a_note_of_the_plan_goes_between_the_steps(make_runner):
 def test_stop_ends_after_the_running_step(make_runner, instance):
     runner = make_runner([{"wait_for": "go", "rc": 0}])
     job = runner.start("t", lambda job: ["run"])         # it would never end on its own
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     runner.stop()
     assert job.stop_requested is True and job.state == "running"
     (instance.parent / "go").touch()
@@ -168,7 +158,7 @@ def test_stop_ends_after_the_running_step(make_runner, instance):
 def test_job_names_the_running_step(make_runner, instance):
     runner = make_runner([{"wait_for": "go"}])
     job = runner.start("t", _steps(["run", "--enrich"]))
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     assert job.step_argv == ("run", "--enrich")
     (instance.parent / "go").touch()
     _finished(job)
@@ -178,7 +168,7 @@ def test_job_names_the_running_step(make_runner, instance):
 def test_cancel_terminates_the_child(make_runner):
     runner = make_runner([{"sleep": 60}])
     job = runner.start("t", _steps(["run"], ["run"]))
-    _wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
     pid = int(_value(job, "pid "))
     runner.cancel()
     _finished(job)
@@ -192,11 +182,11 @@ def test_cancel_terminates_the_child(make_runner):
 def test_cancel_also_ends_grandchildren(make_runner):
     runner = make_runner([{"grandchild": True, "sleep": 60}])
     job = runner.start("t", _steps(["wiki", "init"]))
-    _wait_until(lambda: any(line.startswith("grandchild ") for line in job.tail(100)))
+    wait_until(lambda: any(line.startswith("grandchild ") for line in job.tail(100)))
     grandchild = int(_value(job, "grandchild "))
     runner.cancel()
     _finished(job)
-    _wait_until(lambda: not _alive(grandchild))          # reaped by init once it is dead
+    wait_until(lambda: not _alive(grandchild))          # reaped by init once it is dead
     assert job.state == "cancelled"
 
 
@@ -205,7 +195,7 @@ def test_cancel_kills_a_child_that_ignores_terminate(make_runner, monkeypatch):
     monkeypatch.setattr(actions, "STOP_GRACE", 0.2)
     runner = make_runner([{"ignore_term": True, "lines": ["ignoring"], "sleep": 60}])
     job = runner.start("t", _steps(["run"]))
-    _wait_until(lambda: "ignoring" in job.tail(100))
+    wait_until(lambda: "ignoring" in job.tail(100))
     runner.cancel()
     _finished(job)
     assert job.state == "cancelled" and job.steps[0].rc is None
@@ -218,12 +208,12 @@ def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_r
     monkeypatch.setattr(actions, "STOP_GRACE", 0.2)
     runner = make_runner([{"ignore_term": True, "close_output": "closed", "sleep": 60}])
     job = runner.start("t", _steps(["run"]))
-    _wait_until(lambda: (instance.parent / "closed").exists())
-    _wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    wait_until(lambda: (instance.parent / "closed").exists())
+    wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
     pid = int(_value(job, "pid "))
     try:
         # Deterministic: the worker has read the end of the output before the cancel.
-        _wait_until(lambda: job._exited is not None and job._exited.is_set())
+        wait_until(lambda: job._exited is not None and job._exited.is_set())
         runner.cancel()
         assert job.wait(5), "the job did not end: the child was not killed"
         assert job.state == "cancelled" and job.steps[0].rc is None
@@ -344,12 +334,16 @@ def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):
     assert json.loads(_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
 
 
-def test_start_update_names_a_relative_config_by_its_full_path(make_runner, instance,
-                                                               monkeypatch):
+def _start_update(runner: Runner, config: Path, batch: int):
+    """"Jetzt aktualisieren" as the overview starts it."""
+    return runner.start(UPDATE_TITLE, update_plan_for(config, batch))
+
+def test_update_plan_for_names_a_relative_config_by_its_full_path(make_runner, instance,
+                                                                  monkeypatch):
     monkeypatch.chdir(instance.parent.parent)
     instance.write_bytes(b'db = "\xc4.db"\n')
     with pytest.raises(ActionError) as exc:
-        start_update(make_runner(), Path(instance.parent.name) / instance.name, 25)
+        _start_update(make_runner(), Path(instance.parent.name) / instance.name, 25)
     assert str(exc.value) == f"{instance} is not UTF-8 text"
 
 
@@ -549,7 +543,7 @@ def test_next_progress_ignores_lines_that_only_look_like_counters():
 def test_a_job_tracks_its_running_step(make_runner, instance):
     runner = make_runner([{"lines": ["--- sync ---", "[2/5] a -> 1 items"], "wait_for": "go"}])
     job = runner.start("t", one_step(("run",)))
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     assert job.step_progress == StepProgress("sync", 2, 5)
     (instance.parent / "go").touch()
     _finished(job)
@@ -559,7 +553,7 @@ def test_a_new_step_starts_its_progress_afresh(make_runner, instance):
     runner = make_runner([{"lines": ["--- enrich ---", "[25/25] a -> enriched x"]},
                           {"wait_for": "go"}])
     job = runner.start("t", lambda job: None if len(job.steps) >= 2 else ["run"])
-    _wait_until(lambda: "waiting" in job.tail(100))      # only the second step waits
+    wait_until(lambda: "waiting" in job.tail(100))      # only the second step waits
     assert len(job.steps) == 1
     assert job.step_progress == StepProgress()
     (instance.parent / "go").touch()
@@ -572,7 +566,7 @@ def test_progress_survives_lines_the_buffer_dropped(make_runner, instance):
     runner = make_runner([{"lines": ["--- sink: wiki ---", "[1/3] a -> 1 items"],
                            "repeat": BUFFER_LINES + 100, "wait_for": "go"}])
     job = runner.start("t", one_step(("run",)))
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     tail = job.tail(BUFFER_LINES)
     assert "--- sink: wiki ---" not in tail and "[1/3] a -> 1 items" not in tail
     assert job.step_progress == StepProgress("sink: wiki", 1, 3)
@@ -611,7 +605,7 @@ def _portion(n_enriched: int, n_left: int, failed=(), **entry) -> dict:
 
 def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
     runner = make_runner([_portion(25, 50), _portion(25, 25), _portion(25, 0), _portion(25, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 25))
+    job = _finished(_start_update(runner, _update_config(instance), 25))
     assert job.title == "Jetzt aktualisieren"
     assert job.state == "done" and job.rc == 0
     assert [s.argv for s in job.steps] == [PORTION] * 3
@@ -621,7 +615,7 @@ def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
 
 def test_update_stops_on_a_portion_without_progress(make_runner, instance):
     runner = make_runner([_portion(0, 3), _portion(3, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 25))
+    job = _finished(_start_update(runner, _update_config(instance), 25))
     assert [s.argv for s in job.steps] == [PORTION]
     assert job.state == "done" and job.rc == 0
     assert update_progress(job) == Progress(enriched=0, left=3, failed=0)
@@ -629,7 +623,7 @@ def test_update_stops_on_a_portion_without_progress(make_runner, instance):
 
 def test_update_stops_when_a_portion_failed_before_enriching(make_runner, instance):
     runner = make_runner([{"run": {"command": "run", "details": {}}, "rc": 2}, _portion(25, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 25))
+    job = _finished(_start_update(runner, _update_config(instance), 25))
     assert [s.argv for s in job.steps] == [PORTION]
     assert job.steps[0].run.details == {}
     assert job.state == "done" and job.rc == 2
@@ -640,7 +634,7 @@ def test_update_stops_when_the_chats_left_do_not_fall(make_runner, instance):
     # Chats that grow while it runs are stale again: a portion that left no fewer chats than
     # the one before ends it, so an active session cannot keep it going for good.
     runner = make_runner([_portion(5, 3), _portion(5, 3), _portion(5, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 5))
+    job = _finished(_start_update(runner, _update_config(instance), 5))
     assert [s.argv for s in job.steps] == [PORTION[:3] + ("5",)] * 2
     assert job.state == "done" and job.rc == 0
     assert update_progress(job) == Progress(enriched=10, left=3, failed=0)
@@ -648,7 +642,7 @@ def test_update_stops_when_the_chats_left_do_not_fall(make_runner, instance):
 
 def test_update_without_enrich_is_one_run(make_runner, instance):
     runner = make_runner([{"run": {"command": "run", "details": {}}}, _portion(25, 0)])
-    job = _finished(start_update(runner, _update_config(instance, enrich=False), 25))
+    job = _finished(_start_update(runner, _update_config(instance, enrich=False), 25))
     assert [s.argv for s in job.steps] == [("run",)]
     assert job.state == "done" and job.rc == 0
     assert update_progress(job) is None
@@ -656,7 +650,7 @@ def test_update_without_enrich_is_one_run(make_runner, instance):
 
 def test_update_without_sinks_is_ingest(make_runner, instance):
     runner = make_runner([{"run": {"command": "ingest", "details": {}}}, _portion(25, 0)])
-    job = _finished(start_update(runner, _update_config(instance, sinks=False), 25))
+    job = _finished(_start_update(runner, _update_config(instance, sinks=False), 25))
     assert [s.argv for s in job.steps] == [("ingest",)]
     assert json.loads(_value(job, "argv ")) == ["ingest", "--config", str(instance)]
     assert job.state == "done" and job.rc == 0
@@ -665,7 +659,7 @@ def test_update_without_sinks_is_ingest(make_runner, instance):
 def test_failed_chats_are_skipped_in_later_portions(make_runner, instance):
     runner = make_runner([_portion(24, 50, failed=["A"]), _portion(23, 25, failed=["B", "A"]),
                           _portion(25, 0), _portion(25, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 25))
+    job = _finished(_start_update(runner, _update_config(instance), 25))
     assert [s.argv for s in job.steps] == [PORTION, PORTION + ("--skip", "A"),
                                           PORTION + ("--skip", "A", "--skip", "B")]
     assert json.loads(_value(job, "argv "))[:4] == list(PORTION)   # the first call: no --skip
@@ -675,7 +669,7 @@ def test_failed_chats_are_skipped_in_later_portions(make_runner, instance):
 
 def test_a_portion_with_failures_but_progress_continues(make_runner, instance):
     runner = make_runner([_portion(24, 1, failed=["A"], rc=2), _portion(1, 0), _portion(1, 0)])
-    job = _finished(start_update(runner, _update_config(instance), 25))
+    job = _finished(_start_update(runner, _update_config(instance), 25))
     assert [(s.argv, s.rc) for s in job.steps] == [(PORTION, 2), (PORTION + ("--skip", "A"), 0)]
     assert job.state == "done" and job.rc == 2
     assert update_progress(job) == Progress(enriched=25, left=0, failed=1)
@@ -752,10 +746,10 @@ def test_update_command():
 
 def test_stop_lets_the_portion_finish(make_runner, instance):
     runner = make_runner([_portion(25, 50, wait_for="go"), _portion(25, 0)])
-    job = start_update(runner, _update_config(instance), 25)
-    _wait_until(lambda: "waiting" in job.tail(100))
+    job = _start_update(runner, _update_config(instance), 25)
+    wait_until(lambda: "waiting" in job.tail(100))
     with pytest.raises(Busy):
-        start_update(runner, instance, 25)
+        _start_update(runner, instance, 25)
     runner.stop()
     (instance.parent / "go").touch()
     _finished(job)
@@ -764,19 +758,19 @@ def test_stop_lets_the_portion_finish(make_runner, instance):
     assert update_progress(job) == Progress(enriched=25, left=50, failed=0)
 
 
-def test_start_update_refuses_a_broken_config_and_no_source(make_runner, instance):
+def test_update_plan_for_refuses_a_broken_config_and_no_source(make_runner, instance):
     runner = make_runner()
     instance.write_text("db = [broken\n", encoding="utf-8")
     with pytest.raises(ActionError, match=r"^invalid TOML in "):
-        start_update(runner, instance, 25)
+        _start_update(runner, instance, 25)
     instance.write_bytes(b'db = "\xc4.db"\n')
     with pytest.raises(ActionError) as exc:
-        start_update(runner, instance, 25)
+        _start_update(runner, instance, 25)
     assert str(exc.value) == f"{instance} is not UTF-8 text"
     with pytest.raises(ActionError, match=r"^config file not found: "):
-        start_update(runner, instance.parent / "nope.toml", 25)
+        _start_update(runner, instance.parent / "nope.toml", 25)
     _update_config(instance, knowledge=False)
     with pytest.raises(NoSource) as exc:
-        start_update(runner, instance, 25)
+        _start_update(runner, instance, 25)
     assert str(exc.value) == "spine.toml has no [[knowledge]] source yet"
     assert runner.current() is None

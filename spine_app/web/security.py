@@ -16,7 +16,7 @@ import flask
 from spine_app.instance import Instance
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})            # they never change anything
-OPEN_ENDPOINTS = frozenset({"routes.start", "routes.health", "static"})
+OPEN_ENDPOINTS = frozenset({"session.start", "session.health", "static"})
 NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
 
 

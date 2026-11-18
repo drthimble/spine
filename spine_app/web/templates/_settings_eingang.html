@@ -1,0 +1,114 @@
+{# The settings' page "Eingang" (web.settings.eingang): its help, the cards "Quellen" and
+   "Rohdaten". #}
+{% from "_ui.html" import more, check_button, copy_button, remove_button %}
+{% from "_forms.html" import form_note, marked, source_line with context %}
+{% from "_settings_parts.html" import settings_card, section_note with context %}
+
+<div class="help plain" data-help>
+  <p>Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten“ legt fest, ob Spine die eingelesenen Dateien aufbewahrt.</p>
+</div>
+
+{# The sources by their names (FORMAT_NAMES), each once. A source in its folder of the instance
+   (source.in_instance) shows no folder: its files are there only until the next run has read them;
+   when that folder is missing, its "fehlt" chip names it. Each source's row is the place of its
+   forms (source-<index>: upload, manifest, remove) and their messages.
+   The add-source form (source-new) takes a path only under "Anderer Ordner…", which shows (CSS, no
+   JavaScript) while Claude Code is chosen; its field has no value (a value would be sent with any
+   format), except the one a refused save sent. #}
+{% set source_names = view.sources|map(attribute="name")|map("default", "?", true)|unique|list %}
+{% call settings_card("sources", "Quellen", source_names|join(", ") if source_names else "keine") %}
+  <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
+  {{ section_note("sources") }}
+  {% for source in view.sources %}
+  {% set at = "source-" ~ source.index %}
+  <div class="row top-aligned" id="{{ at }}" data-source="{{ source.path }}">
+    <div class="grow">
+      {{ source_line(source, files=true) }}
+      {{ form_note(refusal, at) }}
+      {% if source.format == export_format %}
+      {# The official export: its manifest gives the links of the chat files (read, never stored;
+         only links to claude.ai/export/, escaped like any text), the zips go in below. #}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('eingang.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="manifest" accept=".json,application/json" required aria-label="Manifest-Datei">
+        <button class="btn plain" type="submit">Manifest hochladen</button>
+      </fieldset></form>
+      {% if export_index == source.index %}
+      <div class="export-links">
+        <p class="hint">Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und oft nur einmal: Download vollständig durchlaufen lassen; bricht er ab, einen neuen Export anfordern. Danach die Zips unten hochladen.</p>
+        {% if export_links %}<ul>{% for filename, url in export_links %}<li><a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ filename }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if export_dropped %}<p class="hint">{{ export_dropped }} Einträge des Manifests wurden nicht angezeigt (kein Link von claude.ai).</p>{% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
+      {% if source.format == console_format %}
+      {# The console script, as the app ships it: "Kopieren" copies the field (app.js); where it
+         cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
+      <details class="script"><summary>Skript zum Kopieren</summary>
+        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="Skript für die Browser-Konsole eines angemeldeten claude.ai-Tabs">{{ console_script }}</textarea>
+        {{ copy_button("console-script-" ~ source.index, small=false) }}
+      </details>
+      {% endif %}
+      {% if source.upload_dir and source.pattern %}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('eingang.upload_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="file" multiple required aria-label="Dateien für diese Quelle">
+        <button class="btn plain" type="submit">Datei hinzufügen</button>
+        <span class="hint">Name nach dem Muster <code>{{ source.pattern }}</code></span>
+      </fieldset></form>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('eingang.remove_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+      <input type="hidden" name="path" value="{{ source.path }}">
+      <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Dateien bleiben">Entfernen</button>
+    </fieldset></form>
+  </div>
+  {% endfor %}
+  {% set form = new_source %}
+  <div id="source-new">
+  {{ form_note(refusal, "source-new") }}
+  <form class="row form" method="post" action="{{ url_for('eingang.add_source', _anchor='source-new') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field">Quelle
+      <select name="format"{{ marked(form, "format") }}>
+        {%- for format in main_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor -%}
+        <optgroup label="Ältere Formate">{% for format in older_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor %}</optgroup>
+      </select>
+    </label>
+    <details class="other-folder"{% if form.path %} open{% endif %}><summary>Anderer Ordner…</summary>
+      <label class="field grow">Ordner von Claude Code
+        <input type="text" name="path" placeholder="{{ suggested['claude-code'] }}"{% if form.path %} value="{{ form.path }}"{% endif %}{{ marked(form, "path") }}>
+      </label>
+    </details>
+    <button class="btn primary" type="submit">Quelle hinzufügen</button>
+  </fieldset></form>
+  </div>
+  <div class="help" data-help>
+    <p>Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest Spine dort, wo Claude Code sie ablegt.</p>
+    {% call more() %}
+    <p><b>{{ "claude-chat-export"|format_name }}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Anhänge enthält dieser Export nicht.</p>
+    <p><b>{{ "claude-chat"|format_name }}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die Quelle eingetragen ist.</p>
+    <p><b>{{ "claude-code"|format_name }}</b>: Spine liest <code>{{ suggested["claude-code"] }}</code> {% if claude_code.config_dir %}(der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>){% else %}(unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>){% endif %} direkt, ohne etwas zu kopieren. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{{ claude_code.settings }}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an.</p>
+    <p><b>Ältere Formate</b> (fallen wahrscheinlich weg): {{ "chatgpt"|format_name }}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {{ "perplexity"|format_name }}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {{ "hermes"|format_name }}: <code>session_export*.jsonl</code>.</p>
+    {% endcall %}
+  </div>
+{% endcall %}
+
+{# The raw-file archive ([archive]): on while the table is there (archive_path is not none). Ticked,
+   the row names the folder as written and its size in whole MB (decimal, rounded down; below 1 MB,
+   or while the folder is not there yet, "unter 1 MB"). The box sends `keep` only while ticked. #}
+{% set archive_on = view.archive_path is not none %}
+{% call settings_card("archive", "Rohdaten", "an" if archive_on else "aus") %}
+  {{ section_note("archive") }}
+  {% if archive_on %}
+  {% set size = view.archive_size or 0 %}
+  <div class="row"><div class="grow"><div class="d"><code>{{ view.archive_path }}</code> · {% if size < 1000000 %}unter 1 MB{% else %}{{ size // 1000000 }} MB{% endif %}</div></div></div>
+  {% endif %}
+  <form class="row form" method="post" action="{{ url_for('eingang.save_archive', _anchor='archive') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="keep"{% if archive_on %} checked{% endif %}> Alle Rohdaten behalten</label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch nicht beim Löschen eines Chats.</p>
+    {% if not archive_on %}<p>Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind danach gelöscht.</p>{% endif %}
+  </div>
+{% endcall %}

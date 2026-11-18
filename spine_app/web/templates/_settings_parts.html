@@ -1,0 +1,63 @@
+{# What the cards of the settings share. Import with context: the macros read the page's
+   `opened` (the open cards), `done` and `notes` (a saved form's confirmation and what the save
+   could not do) and `refusal` (a refused form, settings.Refusal). #}
+{% from "_ui.html" import fold, note %}
+{% from "_forms.html" import form_note %}
+
+{# A card of the page: it folds (details.fold, no JavaScript), open while `opened` names it;
+   closed, its summary shows the title and one line of `state`, never an address or a secret.
+   "Prüfen" of a card stands in its body (card-tools, shown in the head's row): a control inside
+   <summary> would be invalid. #}
+{% macro settings_card(id, title, state) -%}
+{% set body = caller() %}
+{% call fold(title, open=id in opened, id=id, card=id, state=state) %}
+{{ body }}
+{% endcall %}
+{%- endmacro %}
+
+{# What stands at the top of the card of `section`: a refusal whose place is the card (a form
+   of its own: the card's only one; else a sink or source gone meanwhile), or a saved form's
+   confirmation and below it what the save could not do. #}
+{% macro section_note(section, card=none) -%}
+{{ form_note(refusal, card or section) }}
+{%- if done[section] %}{{ note("ok", text=done[section], inset=true) }}
+{%- if notes[section] %}{{ note("warn", text=notes[section], inset=true) }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# " · <what> nicht gesetzt" for a card's state line while a key or token of `items` is unset:
+   the names only when the card has several. #}
+{% macro unset(what, items) -%}
+{% set names = items|rejectattr("key_set")|map(attribute="name")|list %}
+{%- if names %} · {{ what }} nicht gesetzt{% if items|length > 1 %}: {{ names|join(", ") }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# A sink's form folds under "Ändern", the one that adds a sink under "… hinzufügen" (`adds`);
+   `id` is the place of the latter (its anchor). #}
+{% macro form_fold(label, is_open, adds=false, id=none) -%}
+<details class="edit{% if adds %} add{% endif %}"{% if id %} id="{{ id }}"{% endif %}{% if is_open %} open{% endif %}><summary>{{ label }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}
+
+{# The areas at a sink's row (settings.ziele: take_in_areas, remove_areas): those of a wiki's own
+   _meta/areas.txt its filter lacks, with "Aufnehmen", and those of its filter in no list, with
+   "Entfernen"; each button sends the areas shown. When none would be left, the filter goes: the
+   note says so before the button. `off` locks the forms as the page's others. #}
+{% macro area_notes(sink, off) -%}
+  {% if sink.missing_areas %}
+  {% call note("info", inset=true) %}<p>Die Wiki führt Bereiche, die dein Filter nicht enthält: {{ sink.missing_areas|join(", ") }}</p>
+    <form class="inline" method="post" action="{{ url_for('ziele.take_in_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+      {%- for area in sink.missing_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
+      <button class="btn plain" type="submit" title="Nimmt diese Bereiche in den Filter dieses Ziels auf">Aufnehmen</button>
+    </fieldset></form>{% endcall %}
+  {% endif %}
+  {% if sink.stale_areas %}
+  {% set left = sink.tags|reject("in", sink.stale_areas)|list %}
+  {% call note("info", inset=true) %}<p>Nicht mehr in der Liste: {{ sink.stale_areas|join(", ") }}</p>
+    {%- if not left %}<p>Danach nimmt das Ziel alle Bereiche.</p>{% endif %}
+    <form class="inline" method="post" action="{{ url_for('ziele.remove_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+      {%- for area in sink.stale_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
+      <button class="btn plain" type="submit" title="Nimmt diese Bereiche aus dem Filter dieses Ziels">{{ "Entfernen" if left else "Entfernen (Filter fällt weg)" }}</button>
+    </fieldset></form>{% endcall %}
+  {% endif %}
+{%- endmacro %}

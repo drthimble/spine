@@ -1,5 +1,5 @@
 # tests/test_app_instance.py
-"""spine_app.instance and spine_app.settings: where an instance lives, what opening one creates,
+"""spine_app.instance and spine_app.app_table: where an instance lives, what opening one creates,
 the app's secret, the lock per instance and the [app] table. None of it needs Flask."""
 import os
 import secrets
@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from spine.config import load_config
+from spine_app.app_table import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
 from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
                                 load_or_create_secret, locate_instance, open_instance, try_lock)
-from spine_app.settings import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
 
 PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
 ROOT = Path(__file__).resolve().parent.parent

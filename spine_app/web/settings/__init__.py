@@ -1,0 +1,345 @@
+"""The settings (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Prüfen" per
+section, on four pages (PARTS), each a module with its blueprint of the same name, its page
+(GET /settings/<part>) and its forms' routes: `eingang` (the sources and the raw-file archive),
+`verarbeitung` (the areas, and the language model with [app]'s batch size), `ziele` (the author,
+the wikis, the Hindsight banks and their areas) and `daten` (backup and restore, and where the
+instance keeps its files). A secondary tab bar links the four. This module has GET /settings,
+which goes to the page that needs something (needs_attention) or the first one, the checks
+("Prüfen", which go back to the page of their section) and what the forms share.
+
+A form changes its section through config_edit.edit_config (_edit), so whatever the core's
+load_config accepts is saved and anything else is refused with its message; a refusal renders the
+page of the section with 422, the message at the form and the inputs kept (never a secret: the
+message says a secret typed in is not saved, _secret_not_kept); a save goes back to that page with
+`?saved=<section>` (`uploaded=`, `removed=`), which says so at the section (saved). A secret goes
+into a file of its own under secrets/ once spine.toml took the change that names it (Ruling
+B3-R3); its value is never shown, logged or put back into a form.
+"Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page.
+
+Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
+of state. A card is open where the setup still needs something (needs_attention), where a form was
+refused or just saved (`?saved=` and the like), and where the address names it as `?open=<card>`:
+a link to a card's #anchor names it so as well, since the browser never sends the anchor
+(settings_url: the address of a card on its page). Within the Wiki and Hindsight cards each sink's
+form folds under "Ändern", the form that adds one as well; it is open once refused, and after a
+save of the sink the address names (`&item=<name>`).
+An upload above MAX_CONTENT_LENGTH says so at the card it was for (too_large, which create_app
+registers for the whole app)."""
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import flask
+
+from spine_app.actions import Plan, one_step
+from spine_app.config_edit import ConfigRejected, edit_config
+from spine_app.queries.settings import SettingsView, read_settings
+from spine_app.thinking import check_enrich_plan
+from spine_app.web.run_panel import JOB_ERRORS, page_run, run_context, start_job
+from spine_app.web.state import app_state
+
+bp = flask.Blueprint("settings", __name__)
+
+# The pages of the settings, in the order of their tab bar: (title, cards in their order). Each
+# is the blueprint of the module of its name.
+PARTS = {"eingang": ("Eingang", ("sources", "archive")),
+         "verarbeitung": ("Verarbeitung", ("areas", "enrich")),
+         "ziele": ("Ziele", ("author", "wiki", "hindsight")),
+         "daten": ("Daten & Instanz", ("backup",))}
+# The page of each card.
+PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
+
+# "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
+# model is a job of its own (check_enrich_plan), which writes what its check found into
+# spine.toml; saving a new [enrich], base_url or model starts it as well (verarbeitung).
+CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources"))}
+ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
+
+# The confirmation of a saved form: the redirect names the message by its parameter and the
+# section by its value; the page shows it for a known section only (no text of the address goes
+# into the page). [app]'s batch size is a field of the language model's form.
+SECTIONS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight")
+DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt.",
+        "areas_removed": "Bereiche entfernt.",      # at a sink's card: its areas, not the sink
+        "checking": "Gespeichert. Das Sprachmodell wird jetzt geprüft.",
+        "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
+                     "läuft; drück später auf Prüfen."}
+# The messages of `?error=<code>`: those of a job a save would have started, and that the home
+# wiki cannot be set up (verarbeitung.save_enrich; why stands in the log). A saved card shows it,
+# else the top.
+ERRORS = {**JOB_ERRORS,
+          "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
+                  "Die App versucht es beim nächsten Start wieder."}
+# The cards of the settings, in the order of their pages; `?open=<card>` opens one of these.
+CARDS = tuple(PART_OF)
+
+NO_FILE = "Bitte eine Datei wählen."
+STALE_SINKS = ("Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. "
+               "Bitte die Seite neu laden und es noch einmal versuchen.")
+# A refused form never fills a secret in again: what its message adds when one was typed in, by
+# the secret's word on the page (_secret_not_kept).
+_NOT_KEPT = {"Token": "Das eingegebene Token ist nicht gespeichert; gib es beim nächsten "
+                      "Speichern noch einmal ein.",
+             "Schlüssel": "Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim "
+                          "nächsten Speichern noch einmal ein."}
+
+
+class _Stale(Exception):
+    """The [[knowledge]] entry or the [[sink]] a form names is no longer as the page showed it."""
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A refused form: its section, the message, and `at`, the anchor of the place it stands:
+    the form's own (its action names it, so the browser opens the page of the refusal there), or
+    the card's when the page has no such place (the sink is gone). `field` names the field the
+    message is about ("" for none: the page marks it), `inputs` are what the form sent, filled in
+    again (never a secret)."""
+    section: str
+    message: str
+    at: str
+    field: str = ""
+    inputs: dict = dataclasses.field(default_factory=dict)
+
+    def inputs_at(self, section: str, at: str) -> dict | None:
+        """The inputs, when this refused the form of `section` at `at` with any; else None."""
+        return self.inputs if (self.section, self.at) == (section, at) and self.inputs else None
+
+
+def form_values(refusal: Refusal | None, section: str, at: str, values: dict) -> SimpleNamespace:
+    """What the form of `section` at `at` shows: `values` (the entry as it is, or a new one's
+    defaults), with the inputs of a refusal of that form in their place; `at`, and the refusal
+    itself while it is that form's (`refusal`: the page marks its field)."""
+    inputs = refusal.inputs_at(section, at) if refusal is not None else None
+    return SimpleNamespace(**{**values, **(inputs or {})}, at=at,
+                           refusal=refusal if inputs is not None else None)
+
+
+def render(status: int = 200, section: str | None = None, message: str | None = None, *,
+           part: str | None = None, at: str | None = None, field: str = "",
+           view: SettingsView | None = None, export=None, **inputs) -> tuple[str, int]:
+    """The page `part` of PARTS (by default that of the card of `section`); with `section`,
+    `message` stands at the form at `at` (by default the card of `section`), marks its `field`,
+    and `inputs` fill that form again (Refusal); else the confirmation of a saved form, if the
+    address has one. `view` is the page's read of the instance when the route has made it
+    already and changed nothing since (read_settings otherwise). `export` (eingang.ExportLinks)
+    is what a manifest gave: its links stand at their source, in the card "Quellen", shown
+    open."""
+    part = part or PART_OF[section]
+    if view is None:
+        view = read_settings(app_state().instance)
+    args = flask.request.args
+    refusal = None
+    if section:
+        card = section
+        place = at if at in anchors(view) else card
+        # A field is marked at the form's own place, or at the card of a form of its own.
+        marked = field if at is None or place == at else ""
+        refusal = Refusal(section, message or "", place, marked, inputs)
+    errors = {section: message} if section else {}
+    done = {} if section else _confirmations(args)
+    error = None if section else ERRORS.get(args.get("error", ""))
+    # The message of the save stands at its card (the first one confirmed), else at the top.
+    saved_card = next(iter(done), None)
+    notes = {saved_card: error} if error and saved_card else {}
+    asked = [*args.getlist("open"), *(["sources"] if export else [])]
+    # The sink whose form was just saved (`?item=`): its form "Ändern" stays open.
+    item = args.get("item", "")
+    saved_sinks = {section: item for section in ("wiki", "hindsight") if section in done and item}
+    running = page_run()["running"]
+    if part == "eingang":
+        context = eingang.page_context(view, refusal, export)
+    elif part == "verarbeitung":
+        context = verarbeitung.page_context(view, refusal)
+    elif part == "ziele":
+        context = ziele.page_context(view, refusal, saved_sinks)
+    else:
+        context = daten.page_context()
+    return flask.render_template(
+        "settings.html", view=view, config_path=app_state().config_path, part=part,
+        parts=PARTS, attention=_attention_parts(view), **context,
+        refusal=refusal, done=done, opened=open_cards(view, errors, done, asked),
+        running=running, checks_locked=view.config_error is not None or running,
+        error=None if notes else error, notes=notes), status
+
+
+def anchors(view: SettingsView) -> frozenset[str]:
+    """The places of the pages a refusal can stand at (Refusal.at): the cards, each source's row
+    and each sink's (with its form), and the forms that add one."""
+    return frozenset((*CARDS, "source-new", "wiki-new", "hindsight-new",
+                      *(f"source-{source.index}" for source in view.sources),
+                      *(f"sink-{name}" for name in _sink_names(view))))
+
+
+def settings_url(card: str, **args) -> str:
+    """The address of the card `card` on its page (PART_OF), with `args`."""
+    return flask.url_for(f"{PART_OF[card]}.page", **args, _anchor=card)
+
+
+def saved(section: str, done: str = "saved", item: str = "", error: str = "") -> flask.Response:
+    """Back to the page of `section` at its card, which says DONE[done] there; `item` names the
+    sink whose form was saved (its form "Ändern" stays open), `error` an ERRORS code: a job the
+    save would have started, or the home wiki it could not set up."""
+    args = {done: section}
+    if item:
+        args["item"] = item
+    if error:
+        args["error"] = error
+    return flask.redirect(settings_url(section, **args), code=303)
+
+
+def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
+          stale: str = STALE_SINKS, at: str | None = None):
+    """edit_config(change): None once saved, else the page with the reason at the form `at` of
+    `section` (render): `stale` when `change` finds the entry the form names changed (_Stale),
+    the core's refusal, or that spine.toml cannot be written. `kept` are the inputs filled in
+    again; `typed` is a secret typed into the form, `what` its word (_secret_not_kept)."""
+    try:
+        edit_config(app_state().config_path, change)
+    except _Stale:
+        message = stale
+    except ConfigRejected as exc:
+        message = str(exc)
+    except OSError as exc:
+        message = _not_saved(exc)
+    else:
+        return None
+    return render(422, section, _secret_not_kept(message, typed, what), at=at, **kept)
+
+
+@bp.get("/settings")
+def page():
+    """The page that needs something first (needs_attention, in the order of PARTS), else the
+    first one; the address's parameters go along (the overview's ?error=, a link's ?open=)."""
+    part = next(iter(_attention_parts(read_settings(app_state().instance))), next(iter(PARTS)))
+    return flask.redirect(flask.url_for(f"{part}.page", **flask.request.args.to_dict(flat=False)),
+                          code=303)
+
+
+@bp.post("/settings/check/<part>")
+def check(part: str):
+    name = part.removeprefix("sink-")
+    if part == "enrich":
+        return _start(ENRICH_CHECK_TITLE, check_enrich_plan(app_state().config_path),
+                      "verarbeitung")
+    if part in CHECKS:
+        title, argv = CHECKS[part]
+        page_part = "eingang"
+    elif name != part and name and name in _sink_names(read_settings(app_state().instance)):
+        title, argv = f"Prüfen: {name}", ("check", "--sink", name)
+        page_part = "ziele"
+    else:
+        flask.abort(404)
+    return _start(title, one_step(argv), page_part)
+
+
+def _start(title: str, plan: Plan, part: str) -> flask.Response:
+    """Start the job of `plan` titled `title`; back to the page `part` of PARTS, which shows it
+    (or why it did not start)."""
+    code = start_job(title, plan)
+    args = {"error": code} if code else {}
+    return flask.redirect(flask.url_for(f"{part}.page", **args), code=303)
+
+
+def too_large(error):
+    """The app's answer to an upload above MAX_CONTENT_LENGTH (413): the page with the message at
+    the card of the upload. A backup to restore is the card "Sicherung"'s upload; every other is a
+    source's, at its row when the address names it."""
+    message = f"Die Datei ist zu groß: Die App nimmt höchstens {upload_limit()} an."
+    # The page is that of the upload's card, whatever the upload was for; its run panel returns
+    # there. Set before anything reads the request's values: they would parse the body again.
+    backup = flask.request.endpoint == "daten.restore"
+    flask.g.page_run = run_context(app_state().runner.current(),
+                                   "daten" if backup else "eingang")
+    if backup:
+        return render(413, "backup", message)
+    index = (flask.request.view_args or {}).get("index")
+    return render(413, "sources", message, at=None if index is None else f"source-{index}")
+
+
+def upload_limit() -> str:
+    """The app's MAX_CONTENT_LENGTH for the page: "512 MB", or in bytes below one MB."""
+    limit = flask.current_app.config["MAX_CONTENT_LENGTH"]
+    return f"{limit // 2**20} MB" if limit >= 2**20 else f"{limit} Bytes"
+
+
+def _confirmations(args) -> dict[str, str]:
+    """{section: message} of the confirmation in the query `args`: for known sections only."""
+    return {args[key]: text for key, text in DONE.items() if args.get(key) in SECTIONS}
+
+
+def needs_attention(view: SettingsView) -> frozenset[str]:
+    """The cards where the setup still needs something ("Noch etwas fehlt"): the pages show them
+    open, and the tab bar marks their pages. All of them while the core rejects spine.toml (its
+    message may be about any section), else
+    - sources: no source yet, or one whose path is missing or holds no file of its format;
+    - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
+    - enrich: [app] unusable (the form's "Chats je Portion" repairs that), or valid areas but no
+      [enrich] yet (the areas are for the language model);
+    - wiki: a wiki without its working copy.
+    A key or token "nicht gesetzt" alone opens no card: the core takes each as optional (an
+    endpoint without a key, Hindsight without auth, pushes with your own git credentials); the
+    card's state line says it instead."""
+    if view.config_error is not None:
+        return frozenset(CARDS)
+    cards = set()
+    if not view.sources or any(not s.exists or s.files == 0 for s in view.sources):
+        cards.add("sources")
+    if view.area_count is None and ((view.enrich and not view.areas_elsewhere)
+                                    or view.areas_text.strip()):
+        cards.add("areas")
+    if view.app_error or (view.enrich is None and view.area_count):
+        cards.add("enrich")
+    if any(not w.repo_exists for w in _wikis(view)):
+        cards.add("wiki")
+    return frozenset(cards)
+
+
+def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -> frozenset[str]:
+    """The cards the page shows open: those of needs_attention, the one whose form was refused or
+    just saved (`errors`, `done`: {section: message}), and the cards of CARDS among `asked` (the
+    address's `?open=`; anything else opens nothing)."""
+    return needs_attention(view) | set(errors) | set(done) | (set(asked) & set(CARDS))
+
+
+def _attention_parts(view: SettingsView) -> tuple[str, ...]:
+    """The pages of PARTS with a card of needs_attention, in their order. The core rejecting
+    spine.toml marks none: every page shows its message."""
+    if view.config_error is not None:
+        return ()
+    cards = needs_attention(view)
+    return tuple(part for part, (_, part_cards) in PARTS.items() if cards & set(part_cards))
+
+
+def _not_saved(exc: OSError) -> str:
+    return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
+
+
+def _secret_not_kept(message: str, given: str, what: str) -> str:
+    """`message` of a refused form, and when a secret was typed in (`given`, never shown) the
+    sentence that it is not saved: the form does not fill it in again, and a save with the field
+    left empty keeps the secret as it was (none, on a new sink). `what` is the secret's word on
+    the page: "Token" or "Schlüssel". A `message` without a final period (the core's, an
+    OSError's) gets one first."""
+    if not given:
+        return message
+    end = "" if message.endswith((".", "!", "?")) else "."
+    return f"{message}{end} {_NOT_KEPT[what]}"
+
+
+def _wikis(view: SettingsView) -> tuple:
+    """The wikis of `view`: the home wiki first, then the others in the order of spine.toml."""
+    return (*([view.wiki] if view.wiki else ()), *view.other_wikis)
+
+
+def _sink_names(view: SettingsView) -> set[str]:
+    """The sinks the page offers "Prüfen" for: the wikis and the Hindsight banks."""
+    return {sink.name for sink in (*view.hindsight, *_wikis(view))}
+
+
+# The pages; they use the names above. create_app registers BLUEPRINTS.
+from spine_app.web.settings import daten, eingang, verarbeitung, ziele  # noqa: E402
+
+BLUEPRINTS = (bp, eingang.bp, verarbeitung.bp, ziele.bp, daten.bp)

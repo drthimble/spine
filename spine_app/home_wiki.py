@@ -13,7 +13,7 @@ from pathlib import Path
 from spine.config import home_wiki
 from spine_app.actions import SPINE, run_spine
 from spine_app.config_edit import ConfigRejected, append_table, edit_config
-from spine_app.queries.overview import load_checked
+from spine_app.queries.ssot import load_checked
 
 HOME_NAME = "home"
 HOME_SINK = {"name": HOME_NAME, "provider": "wiki", "repo": "wikis/home", "home": True,

@@ -15,23 +15,21 @@ import os
 import re
 import shlex
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from spine.config import ConfigError, load_config
 from spine.runlog import RunLog, RunRecord
 from spine_app import winjob
-from spine_app.queries.overview import ssot_path
+from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
+                                    missing_table, read_only)
 
 SPINE = (sys.executable, "-m", "spine")
 BUFFER_LINES = 2000          # lines kept in memory per job
@@ -101,7 +99,7 @@ def next_progress(progress: StepProgress, line: str) -> StepProgress:
 
 def _utc_now() -> str:
     """Now as ISO in UTC, to the microsecond like the core's run log: the overview compares a
-    job's start with a run's (web.routes.runs_now), and a run of the same second must not pass
+    job's start with a run's (web.overview.runs_now), and a run of the same second must not pass
     for one of the job."""
     return datetime.now(timezone.utc).isoformat()
 
@@ -199,6 +197,12 @@ class Runner:
         """The running job, else the last one (None before the first)."""
         return self._job
 
+    @property
+    def busy(self) -> bool:
+        """Whether a job runs: start() would raise Busy."""
+        job = self._job
+        return job is not None and job.state == "running"
+
     def stop(self) -> None:
         """No further step: the running one ends regularly."""
         with self._lock:
@@ -266,7 +270,7 @@ class Runner:
             before = self._last_run_id()
             with self._lock:
                 # The reset first: a reader without the lock that reads the argv first
-                # (web.routes.run_bar) and sees the new one sees the new step's progress too,
+                # (web.run_panel.run_bar) and sees the new one sees the new step's progress too,
                 # never the last step's.
                 job.step_progress = StepProgress()
                 job.step_argv = argv
@@ -346,29 +350,30 @@ class Runner:
 
     # --- the run log, read-only ---
 
-    def _open_runlog(self) -> RunLog | None:
-        """The run log of the spine.toml, read-only; None when the spine.toml is rejected or the
-        SSOT file does not exist."""
+    def _last_runs(self, n: int) -> list[RunRecord]:
+        """The last `n` records of the run log of the spine.toml, read-only; [] when the
+        spine.toml is rejected, or without SSOT file or runs table. One of DB_ERRORS when it
+        cannot be read."""
         try:
-            path = ssot_path(load_config(self._config_path), self._config_path)
-        except (ConfigError, OSError, UnicodeDecodeError):
-            return None
-        if not os.path.exists(path):
-            return None
-        return RunLog(path, readonly=True)
+            ssot = checked_ssot(self._config_path)
+        except ConfigUnusable:
+            return []
+        if not ssot.exists:
+            return []
+        try:
+            with read_only(RunLog, ssot.path) as runlog:
+                return runlog.last(n)
+        except DB_ERRORS as exc:
+            if missing_table(exc, "runs"):
+                return []
+            raise
 
     def _last_run_id(self) -> int | None:
         """The highest run_id in the run log; 0 without SSOT file or runs table (a step may create
         them), None when it cannot be read."""
         try:
-            runlog = self._open_runlog()
-            if runlog is None:
-                return 0
-            with closing(runlog):
-                last = runlog.last(1)
-        except sqlite3.OperationalError as exc:
-            return 0 if str(exc).startswith("no such table: runs") else None
-        except (sqlite3.Error, ValueError):
+            last = self._last_runs(1)
+        except DB_ERRORS:
             return None
         return last[0].run_id if last else 0
 
@@ -376,12 +381,8 @@ class Runner:
         """The first run record after `before` of the step's command, None without one or when
         the run log cannot be read."""
         try:
-            runlog = self._open_runlog()
-            if runlog is None:
-                return None
-            with closing(runlog):
-                recent = runlog.last(_RECENT_RUNS)
-        except (sqlite3.Error, ValueError):
+            recent = self._last_runs(_RECENT_RUNS)
+        except DB_ERRORS:
             return None
         mine = [run for run in recent if run.run_id > before and argv and run.command == argv[0]]
         return min(mine, key=lambda run: run.run_id) if mine else None
@@ -488,13 +489,6 @@ def restore_plan(path: Path) -> Plan:
     return plan
 
 
-def start_command(runner: Runner, title: str, argv: Sequence[str]) -> Job:
-    """Start a job of one step, `spine <argv…>`, titled `title` (the settings' "Prüfen": `check
-    --sources`, say). Busy while a job runs; an OSError creating its log file goes on. The command
-    itself checks spine.toml and reports in its output."""
-    return runner.start(title, one_step(argv))
-
-
 # --- "Jetzt aktualisieren" ---
 
 UPDATE_TITLE = "Jetzt aktualisieren"
@@ -565,24 +559,17 @@ def update_progress(job: Job) -> Progress | None:
                     left=_count(summaries[-1], "n_left"), failed=len(_failed_ids(steps)))
 
 
-def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
-    """Start "Jetzt aktualisieren" (update_plan) on `runner` for the spine.toml at `config_path`,
-    `batch` chats per portion. A spine.toml the core rejects or cannot read, or one without a
-    [[knowledge]] source (NoSource), is an ActionError; Busy while a job runs. A relative
-    `config_path` is resolved against the current folder."""
-    config_path = Path(config_path).resolve()
-    try:
-        config = load_config(config_path)
-    except ConfigError as exc:
-        raise ActionError(str(exc)) from exc
-    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
-        raise ActionError(f"cannot read {config_path}: {exc.strerror or exc}") from exc
-    except UnicodeDecodeError:
-        raise ActionError(f"{config_path} is not UTF-8 text") from None
+def update_plan_for(config_path: Path, batch: int) -> Plan:
+    """The plan of "Jetzt aktualisieren" (update_plan) for the spine.toml at `config_path`,
+    `batch` chats per portion, as a job titled UPDATE_TITLE runs it. A spine.toml the core rejects
+    or cannot read (load_checked's message), or one without a [[knowledge]] source (NoSource), is
+    an ActionError. A relative `config_path` is resolved against the current folder."""
+    config, error = load_checked(Path(config_path).resolve())
+    if config is None:
+        raise ActionError(error)
     if not config.knowledge:
         raise NoSource("spine.toml has no [[knowledge]] source yet")
-    return runner.start(UPDATE_TITLE, update_plan(enrich=config.enrich is not None,
-                                                  sinks=bool(config.sinks), batch=batch))
+    return update_plan(enrich=config.enrich is not None, sinks=bool(config.sinks), batch=batch)
 
 
 # The run records come from the SSOT: a value the core never writes (a count that is no int, a

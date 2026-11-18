@@ -48,7 +48,7 @@ def test_app_script_and_extra_declared():
         "sys.modules.update(flask=None, waitress=None)",
         f"assert callable(getattr(importlib.import_module({mod_name!r}), {func_name!r}))",
         "import spine_app.instance",
-        "import spine_app.settings",
+        "import spine_app.app_table",
         "import spine_app.queries.overview",
     ])
     out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True)

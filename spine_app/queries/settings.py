@@ -16,8 +16,8 @@ from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiring import read_effective_areas, stale_tags
 from spine.wiki.forge import DEFAULT_BRANCH, MODES
+from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
-from spine_app.settings import read_app_settings
 
 # The files below secrets/ the forms write (spec §5.4); one placed there by hand counts as set.
 ENRICH_KEY_NAME = "llm-api-key"
@@ -192,24 +192,19 @@ def read_settings(instance: Instance) -> SettingsView:
     the wrong type as absent; a URL holding a user or password shows as "" (the core refuses
     it, and the page must not show it)."""
     config_path = instance.config_path
-    app = read_app_settings(config_path)
-    batch = app.enrich_batch
-    locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
-                  area_count=None, area_names=None, areas_elsewhere=None, wiki=None,
-                  other_wikis=(), hindsight=(), author="", batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
         text = ""                           # the forms start an empty spine.toml
     except UnicodeDecodeError:
-        return SettingsView(config_error=f"{config_path} is not UTF-8 text", **locked)
+        return _unreadable(f"{config_path} is not UTF-8 text")
     except OSError as exc:
-        return SettingsView(config_error=f"cannot read {config_path}: {exc.strerror or exc}",
-                            **locked)
+        return _unreadable(f"cannot read {config_path}: {exc.strerror or exc}")
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        return SettingsView(config_error=f"{config_path}: {exc}", **locked)
+        return _unreadable(f"{config_path}: {exc}")
+    app = app_settings_of(data)             # of the text read here: the file once
     config_error = None
     try:
         load_config(config_path)
@@ -245,7 +240,7 @@ def read_settings(instance: Instance) -> SettingsView:
         hindsight=tuple(_hindsight(s, instance, effective)
                         for s in sinks if s.get("provider") == "hindsight"),
         author=_str(data, "author"),
-        batch=batch,
+        batch=app.enrich_batch,
         # sources[0] is the own list (any sources are), the rest the wikis' (a wiki sink may be
         # named "own" too).
         wiki_areas=tuple((s.label, s.areas.names) for s in effective.sources[1:]),
@@ -256,6 +251,16 @@ def read_settings(instance: Instance) -> SettingsView:
         archive_path=archive_path,
         archive_size=(_folder_size(anchored(archive_path, config_dir)) if archive_path
                       else None))
+
+
+def _unreadable(message: str) -> SettingsView:
+    """The view of a spine.toml that cannot be read, is no UTF-8 text or no TOML: `message` is
+    the core's and [app]'s error alike (as read_app_settings has it), the forms empty and
+    locked."""
+    return SettingsView(config_error=message, app_error=message, editable=False, sources=(),
+                        enrich=None, areas_text="", area_count=None, area_names=None,
+                        areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
+                        batch=DEFAULT_ENRICH_BATCH)
 
 
 def _str(table: dict, key: str, default: str = "") -> str:
