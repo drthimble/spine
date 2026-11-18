@@ -137,7 +137,10 @@ spine-app --quit                            # stop the running app of the instan
 An **instance** is one folder: its `spine.toml`, the `spine.db` it names, and what the app keeps
 next to them: `secrets/` (the app's secret, readable by you only), `logs/`, `app.lock` (the lock
 of one app per instance; never delete it) and, while the app runs, `app.json` (its port and
-process id).
+process id). Every path in `spine.toml` counts from that folder, as the core reads it: a relative
+one (`db`, a `[[knowledge]]` path, a secret file, a wiki's `repo`, …) lies below it, a `~` at the
+start is your home folder, an absolute path stays as it is. Without `db` the database is
+`knowledge/spine.db` below the folder; the app reads the one the core names.
 
 - **Without `--config`** the app uses a folder of your user and creates it on the first start,
   with a minimal `spine.toml` (a comment that the app's settings edit the file and keep your
@@ -391,9 +394,10 @@ a chat without a timestamp gets the time it is read in, Hermes `session_export*.
   `CLAUDE_CONFIG_DIR` is set and not empty, that folder is Claude Code's config folder in place
   of `~/.claude`, and the default is `<CLAUDE_CONFIG_DIR>/projects`; the app sees the variable of
   the environment it was started in, so it must be set there as well. Transcripts kept elsewhere:
-  choose Claude Code, open **Anderer Ordner…** and give the folder (a path starting with `~` is
-  saved expanded). The field shows only while Claude Code is chosen (or while it holds text),
-  and it is empty, its placeholder the default. Claude Code deletes transcripts older than
+  choose Claude Code, open **Anderer Ordner…** and give the folder (saved as given: a path
+  starting with `~` stays so in `spine.toml`, and the core reads it in your home folder). The
+  field shows only while Claude Code is chosen (or while it holds text), and it is empty, its
+  placeholder the default. Claude Code deletes transcripts older than
   `cleanupPeriodDays` (default 30 days, set in `settings.json` of that folder), and Spine reads them
   only on **Jetzt aktualisieren** (there is no run in the background): updated less often than
   every `cleanupPeriodDays` days, it misses chats. The page says so; the app never changes that
@@ -405,7 +409,8 @@ written by hand included ("ChatGPT ist schon eingetragen."): each format of the 
 once, Claude Code once per folder. An entry written by hand with a path of its own (for an older
 format, say) keeps reading from there, and its row shows that path, as it is no folder of the
 instance; as those formats delete what they have read, such a folder counts as an upload folder
-too. A relative path counts from the folder of `spine.toml`, where the CLI runs. **Entfernen**
+too. A relative path counts from the folder of `spine.toml`, whatever folder the CLI runs in, and
+a `~` is your home folder. **Entfernen**
 takes the entry out of `spine.toml`; its files stay. A form whose entry has moved in the meantime
 (the file was edited by hand) is refused: reload the page.
 
