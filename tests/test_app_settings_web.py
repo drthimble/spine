@@ -1421,8 +1421,8 @@ def _batch_only(client, value: str):
 
 
 def test_enrich_batch_saved(client, inst):
-    # "Chats je Portion" is a field of the language model's form; without a model (address,
-    # model and key empty) the form saves it alone, [enrich] stays away.
+    # "Chats je Aktualisierung" is a field of the language model's form; without a model
+    # (address, model and key empty) the form saves it alone, [enrich] stays away.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     response = _batch_only(client, " 7 ")
     assert response.status_code == 303
@@ -2721,13 +2721,14 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     [message] = page.one("#wiki-new").all("[data-note=warn]")
     assert _form_of(page.one("#wiki-new")).one("input[name=name]")["aria-invalid"] == "true"
     assert page.one(f"#sink-{HOME}").all("[data-note=warn]") == []
-    # A form of its own in its card: the language model with "Chats je Portion".
+    # A form of its own in its card: the language model with "Chats je Aktualisierung".
     page = _parsed(client.post(f"{BASE}/settings/enrich", headers=OWN, data={
         "base_url": "http://llm:1", "model": "m", "enrich_batch": "0"}))
     model = form(page.one("#enrich"), "/settings/enrich")
     assert model["action"] == "/settings/enrich#enrich"
     [message] = page.one("#enrich").all("[data-note=warn]")
-    assert message.text == "Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis 10000 angeben."
+    assert message.text == ("Bitte bei „Chats je Aktualisierung“ eine ganze Zahl von 1 bis 10000 "
+                            "angeben.")
     assert model.one("input[name=enrich_batch]")["aria-invalid"] == "true"
     assert fields(model)["model"] == "m"                    # the other fields kept
     # A source's row and the form that adds a source.
@@ -3174,7 +3175,7 @@ def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     for section, path in (("wiki", "secrets/wiki-<name>-token"),
                           ("hindsight", "secrets/hindsight-<name>-key")):
         assert f"liegt in {path}" in _more(_card(page, section)).text, section
-    # "Chats je Portion" stands above the language model's help, not below it.
+    # "Chats je Aktualisierung" stands above the language model's help, not below it.
     enrich = _card(page, "enrich")
     assert enrich.one("input[name=enrich_batch]").pos < _help(enrich).pos
 
@@ -3832,7 +3833,7 @@ def test_settings_frame_renders_in_english(client, inst):
     inst.config_path.write_text(SOURCE + '[app]\nenrich_batch = "x"\n', encoding="utf-8")
     page = english_page(client.get(f"{BASE}/settings/sources"))
     assert ("Until then, the forms refuse any change that does not repair [app]. “Chats per "
-            "batch” (under Language model) sets enrich_batch; anything else in [app] has to be "
+            "update” (under Language model) sets enrich_batch; anything else in [app] has to be "
             "repaired by hand in the file." in page.text)
     assert page.one('a[href="/settings/processing?open=enrich#enrich"]').text == "Language model"
     # A file that is no TOML locks the forms.
@@ -4008,8 +4009,9 @@ def test_processing_renders_in_english(client, inst):
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert page.one("[data-part=processing] > [data-help]").text == (
-        "The language model summarizes each chat and assigns it to areas; “Update now” does "
-        "this in batches. Without a language model, chats are imported and passed on but not "
+        "The language model summarizes each chat and assigns it to areas. Each click on “Update "
+        "now” does this for as many chats as “Chats per update” says; the rest wait for the "
+        "next click. Without a language model, chats are imported and passed on but not "
         "summarized. Save the areas first, then the language model.")
     card = _card(page, "areas")
     assert card.one("h3").text == "Areas" and card.one("[data-state]").text == "none"
@@ -4028,7 +4030,7 @@ def test_processing_renders_in_english(client, inst):
     assert card.one("[data-state]").text == "not set up"
     assert "Not set up: chats are imported and passed on but not summarized." in card.text
     labels = [label.text for label in form(card, "/settings/enrich").all("label")]
-    for label in ("Address (base_url)", "Model", "Language", "Key", "Chats per batch"):
+    for label in ("Address (base_url)", "Model", "Language", "Key", "Chats per update"):
         assert any(text.startswith(label) for text in labels), label
     help_ = _help(card)
     assert help_.text.startswith("An endpoint that speaks the OpenAI API (such as LiteLLM or "
@@ -4036,7 +4038,8 @@ def test_processing_renders_in_english(client, inst):
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Language: the language of the summaries; empty means German.",
-                 "Chats per batch ([app] enrich_batch): how many chats “Update now” summarizes",
+                 "Chats per update ([app] enrich_batch): at most this many chats one click on "
+                 "“Update now” summarizes; the rest wait for the next click.",
                  "The key is kept in the instance's secrets/llm-api-key, never in spine.toml",
                  "A new key replaces the old one, including an environment variable",
                  "Thinking: a model that thinks first uses up its output",
@@ -4051,7 +4054,7 @@ def test_processing_renders_in_english(client, inst):
         "the next time you save."]
     response = _enrich(client, enrich_batch="0")
     assert _warns(_card(english_page(response, 422), "enrich")) == [
-        "Please enter a whole number from 1 to 10000 for “Chats per batch”."]
+        "Please enter a whole number from 1 to 10000 for “Chats per update”."]
     [refusal] = _warns(_card(english_page(_areas(client, "Not A Slug\n"), 422), "areas"))
     assert refusal.startswith("The areas cannot be saved like this: Line 1: ")
     # Saved areas, then a language model (state lines with and without a key, thinking off).

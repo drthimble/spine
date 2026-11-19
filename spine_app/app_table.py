@@ -15,7 +15,8 @@ from spine_app.i18n import KeyedText
 
 DEFAULT_PORT = 47117
 DEFAULT_ENRICH_BATCH = 25
-# The largest enrich_batch: a portion is one run of the CLI; a larger one is a typo.
+# The largest enrich_batch: one click of "Update now" is one run of the CLI; a larger one is a
+# typo.
 MAX_ENRICH_BATCH = 10000
 _APP_KEYS = frozenset({"port", "enrich_batch"})
 
@@ -23,7 +24,7 @@ _APP_KEYS = frozenset({"port", "enrich_batch"})
 @dataclass(frozen=True)
 class AppSettings:
     port: int = DEFAULT_PORT        # the port on 127.0.0.1 the app prefers
-    # chats one portion of "Update now" enriches (`spine run --enrich --limit N`)
+    # chats one click of "Update now" enriches (`spine run --enrich --limit N`)
     enrich_batch: int = DEFAULT_ENRICH_BATCH
     # Why the defaults stand in for the file's [app], if they do: English, holding the core's
     # coded message (CodedText) or the app's catalog key (KeyedText), so a page shows it in its

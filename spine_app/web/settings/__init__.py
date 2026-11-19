@@ -293,7 +293,7 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     message may be about any section), else
     - sources: no source yet, or one whose path is missing or holds no file of its format;
     - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
-    - enrich: [app] unusable (the form's "Chats per batch" repairs that), or valid areas but no
+    - enrich: [app] unusable (the form's "Chats per update" repairs that), or valid areas but no
       [enrich] yet (the areas are for the language model);
     - wiki: a wiki without its working copy.
     A key or token "not set" alone opens no card: the core takes each as optional (an
