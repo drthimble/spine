@@ -10,8 +10,6 @@ from spine.backup_config import (allowed_config_names, config_files, config_rest
                                  forbidden_paths, restore_config)
 from spine.backup_zip import BackupError, BackupZip, Stamp, open_backup, write_backup_zip
 from spine.config import config_from_text, load_config
-from spine.wiki.repo import check_repo
-from tests.helpers import needs_git
 
 CREATED = "2026-11-19T10:00:00+00:00"
 ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\n'
@@ -87,16 +85,29 @@ def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 def test_config_files_takes_named_files_below_the_folder_and_never_secrets(tmp_path):
     toml, folder, elsewhere = _config_with_files(tmp_path)
-    files = config_files(load_config(toml), toml, wiki_root=folder / "wikis" / "home")
+    files = config_files(load_config(toml), toml)
     assert files.files == (("spine.toml", toml), ("areas.txt", folder / "areas.txt"))
     assert files.outside == (str(elsewhere),)          # the missing merge prompt is in neither
+    assert files.in_wiki == (("home", "wikis/home/_meta/page.md"),)
 
 
-def test_config_only_takes_a_template_inside_the_wiki(tmp_path):
-    toml, folder, _ = _config_with_files(tmp_path)
-    files = config_files(load_config(toml), toml, wiki_root=None)
-    assert [name for name, _ in files.files] == ["spine.toml", "areas.txt",
-                                                 "wikis/home/_meta/page.md"]
+def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
+    # The home wiki's template and a forge wiki's prompt are that wiki's content, versioned
+    # there: the part wiki carries the one, a clone brings the other.
+    toml = _write(tmp_path / "spine.toml",
+                  ENRICH + 'areas = "areas.txt"\n' + HOME + 'home = true\n'
+                  'page_template = "wikis/home/_meta/page.md"\n'
+                  '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+                  'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
+                  'page_prompt = "wikis/team/_meta/prompt.md"\n')
+    _write(tmp_path / "areas.txt", "Arbeit\n")
+    _write(tmp_path / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
+    _write(tmp_path / "wikis" / "team" / "_meta" / "prompt.md", "Write.\n")
+    files = config_files(load_config(toml), toml)
+    assert [name for name, _ in files.files] == ["spine.toml", "areas.txt"]
+    assert files.in_wiki == (("home", "wikis/home/_meta/page.md"),
+                             ("team", "wikis/team/_meta/prompt.md"))
+    assert files.outside == ()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
@@ -108,7 +119,7 @@ def test_config_files_names_a_linked_file_without_taking_it(tmp_path):
     toml = _write(folder / "spine.toml",
                   ENRICH + 'areas = "areas.txt"\nprompt = "prompts/p.md"\n')
     _write(folder / "areas.txt", "Arbeit\n")
-    files = config_files(load_config(toml), toml, wiki_root=None)
+    files = config_files(load_config(toml), toml)
     assert [name for name, _ in files.files] == ["spine.toml", "areas.txt"]
     assert files.outside == ("prompts/p.md",)
 
@@ -117,7 +128,7 @@ def test_config_files_takes_two_spellings_of_one_file_once(tmp_path):
     toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nprompt = "Areas.txt"\n'
                   'merge_prompt = "./areas.txt"\n')
     _write(tmp_path / "areas.txt", "Arbeit\n")      # Areas.txt: the same file, or none at all
-    files = config_files(load_config(toml), toml, wiki_root=None)
+    files = config_files(load_config(toml), toml)
     assert files.files == (("spine.toml", toml), ("areas.txt", tmp_path / "areas.txt"))
     assert files.outside == ()
 
@@ -128,7 +139,7 @@ def test_config_files_names_a_file_a_backup_cannot_hold_without_taking_it(tmp_pa
     named = value.replace("\\\\", "\\")
     if named != "spine.toml":
         _write(tmp_path / named, "Arbeit\n")
-    files = config_files(load_config(toml), toml, wiki_root=None)
+    files = config_files(load_config(toml), toml)
     assert files.files == (("spine.toml", toml),)
     assert files.outside == (named,)
 
@@ -142,7 +153,7 @@ def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path, toml, name
     path = _write(tmp_path / "spine.toml", toml)
     _write(tmp_path / named, "secret\n")
     with pytest.raises(BackupError) as exc:
-        config_files(load_config(path), path, wiki_root=None)
+        config_files(load_config(path), path)
     assert _code(exc) == "backup.secret_in_part"
     assert exc.value.message.params == {"part": "config", "name": named}
 
@@ -166,8 +177,7 @@ def test_allowed_config_names_are_spine_toml_and_the_named_files_below_the_folde
     cfg = config_from_text(ENRICH + 'areas = "areas.txt"\nprompt = "/elsewhere/p.md"\n'
                            'thinking_off = "sub/../t.toml"\napi_key_file = "secrets/k"\n'
                            + HOME + 'split_prompt = "wikis/home/_meta/split.md"\n', path)
-    assert allowed_config_names(cfg, path) == {"spine.toml", "areas.txt", "t.toml",
-                                               "wikis/home/_meta/split.md"}
+    assert allowed_config_names(cfg, path) == {"spine.toml", "areas.txt", "t.toml"}
 
 
 # --- config_restore_preview ---------------------------------------------------------------------
@@ -206,6 +216,20 @@ def test_restore_preview_refuses_named_entries_that_are_secrets_or_in_git(tmp_pa
         config_restore_preview(z, tmp_path / "here" / "spine.toml")
     assert _code(exc) == "restore.config_entry"
     assert exc.value.message.params == {"name": name}
+
+
+def test_restore_preview_refuses_a_file_in_a_wiki_folder(tmp_path):
+    here = tmp_path / "here"
+    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
+                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
+        with pytest.raises(BackupError) as exc:
+            config_restore_preview(z, here / "spine.toml")
+        assert _code(exc) == "restore.config_entry"
+        assert exc.value.message.params == {"name": "wikis/home/_meta/p.md"}
+        with pytest.raises(BackupError):
+            restore_config(z, here / "spine.toml")
+    assert not here.exists()                                    # nothing written
 
 
 def test_restore_preview_refuses_a_local_key_the_zip_does_not_name(tmp_path):
@@ -358,74 +382,3 @@ def test_restore_config_into_a_folder_without_one(tmp_path):
         assert restore_config(z, here / "spine.toml") == ("spine.toml", "areas.txt")
     assert _files_in(here) == ["areas.txt", "spine.toml"]
     assert load_config(here / "spine.toml").enrich.areas == str(here / "areas.txt")
-
-
-@needs_git
-def test_restore_config_writes_a_file_in_the_home_wiki_as_a_wiki_file(tmp_path, monkeypatch):
-    here = tmp_path / "here"
-    calls = []
-    real = spine.backup_config.write_bytes_file
-
-    def spy(path, data, *, repo):
-        calls.append((Path(path), Path(repo)))
-        return real(path, data, repo=repo)
-
-    monkeypatch.setattr(spine.backup_config, "write_bytes_file", spy)
-    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
-    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
-                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
-        restore_config(z, here / "spine.toml")
-    home = here / "wikis" / "home"
-    assert calls == [(home / "_meta" / "p.md", home)]
-    assert (home / "_meta" / "p.md").read_text() == "# {title}\n"
-
-
-@needs_git
-def test_restore_config_makes_a_missing_home_wiki_a_repo(tmp_path):
-    here = tmp_path / "here"
-    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
-    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
-                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
-        restore_config(z, here / "spine.toml")
-    home = here / "wikis" / "home"
-    assert check_repo(home) == home                         # the app's home wiki check passes
-    assert (home / "_meta" / "p.md").read_text() == "# {title}\n"
-
-
-@needs_git
-def test_restore_config_removes_the_home_wiki_it_made_when_it_fails(tmp_path, monkeypatch):
-    here = tmp_path / "here"
-    _write(here / "spine.toml", OLD_TOML)
-    real = spine.backup_config.replace_atomically
-    failed = []
-
-    def replace(path, fill, **kwargs):
-        if Path(path) == here / "spine.toml" and not failed:   # once: the rollback writes it
-            failed.append(path)
-            raise KeyboardInterrupt
-        real(path, fill, **kwargs)
-
-    monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
-    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
-    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
-                            "wikis/home/_meta/p.md": "# {title}\n"}) as z, \
-            pytest.raises(KeyboardInterrupt):
-        restore_config(z, here / "spine.toml")
-    assert sorted(p.name for p in here.iterdir()) == ["spine.toml", "spine.toml.before-restore"]
-    assert (here / "spine.toml").read_text() == OLD_TOML                 # no wikis/ left
-
-
-def test_restore_preview_refuses_a_file_for_a_forge_wiki_without_its_clone(tmp_path):
-    here = tmp_path / "here"
-    toml = (ENRICH + 'areas = "areas.txt"\n' + HOME + 'forge = "forgejo"\n'
-            'web_url = "https://git.example/Karl/wiki"\npage_template = "wikis/home/_meta/p.md"\n')
-    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
-                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            config_restore_preview(z, here / "spine.toml")
-        assert _code(exc) == "restore.config_wiki_not_cloned"
-        assert exc.value.message.params == {"name": "wikis/home/_meta/p.md",
-                                            "repo": str(here / "wikis" / "home")}
-        with pytest.raises(BackupError):
-            restore_config(z, here / "spine.toml")
-    assert not here.exists()                                    # nothing written
