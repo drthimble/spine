@@ -1024,22 +1024,6 @@ def test_the_language_models_check_writes_what_it_found(client, inst, runner):
                                     "der spine.toml unter [enrich] extra_body.") == 1
 
 
-def test_the_language_models_check_cannot_be_stopped_after_its_step(client, inst, runner):
-    # "Anhalten" is for the portions of an update: stopping the check would skip what its job
-    # writes after it. "Abbrechen" stays.
-    inst.config_path.write_text(
-        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n',
-        encoding="utf-8")
-    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
-    assert client.post(f"{BASE}/settings/check/enrich", headers=OWN).status_code == 303
-    job = runner.current()
-    wait_until(lambda: "waiting" in job.tail(100))
-    buttons = [button.text for button in _run(_page(client)).all("button")]
-    assert "Abbrechen" in buttons and "Anhalten" not in buttons
-    (inst.home / "go").touch()
-    assert job.wait(TIMEOUT)
-
-
 def test_check_of_an_unknown_part_is_not_found(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     for part in ("sink-nope", "everything", "sink-"):

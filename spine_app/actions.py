@@ -137,7 +137,6 @@ class Job:
         # line as it comes, not the buffer: a section of many chats pushes its section line out
         # of the buffer. Frozen and replaced whole, so it can be read without the lock.
         self.step_progress = StepProgress()
-        self.stop_requested = False
         # The core's distinct coded messages, apart from the output (_emit), at most
         # BUFFER_LINES (the hints need each code once); only ever appended to, so a reader takes
         # list(...) of it without the lock.
@@ -263,12 +262,6 @@ class Runner:
         job = self._job
         return job is not None and job.state == "running"
 
-    def stop(self) -> None:
-        """No further step: the running one ends regularly."""
-        with self._lock:
-            if self._job is not None and self._job.state == "running":
-                self._job.stop_requested = True
-
     def cancel(self) -> None:
         """End the running step's child with its own children now (terminate, kill after
         STOP_GRACE); no further step. Its run stays unfinished in the run log."""
@@ -317,8 +310,6 @@ class Runner:
             with self._lock:
                 if job._cancel_requested:
                     return True, False
-                if job.stop_requested:
-                    return False, False
             try:
                 argv = plan(job)
             except Exception as exc:
@@ -580,10 +571,10 @@ def restore_plan(path: Path) -> Plan:
 @dataclass(frozen=True)
 class Progress:
     """How far "Update now" got: the page shows "x of y enriched" with x = enriched and
-    y = total, and the failed chats apart ("k failed")."""
-    enriched: int       # the chats the portions enriched
-    left: int           # the chats the last portion left
-    failed: int         # the distinct chats that failed in this job
+    y = total, the failed chats apart ("k failed") and the chats that wait for the next click."""
+    enriched: int       # the chats the step enriched
+    left: int           # the chats it left for the next click (past --limit)
+    failed: int         # the distinct chats that failed in it
 
     @property
     def total(self) -> int:
@@ -592,66 +583,38 @@ class Progress:
 
 
 def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
-    """The first step of "Update now" (update_plan): `run --enrich --limit <batch>`,
+    """The one step of "Update now" (update_plan_for): `run --enrich --limit <batch>`,
     without [enrich] `run`, without a [[sink]] `ingest`. The same argv of `spine` in a terminal
-    does what the button does, but for the portions after the first."""
+    does what the button does."""
     if not sinks:
         return ["ingest"]
     return ["run", "--enrich", "--limit", str(batch)] if enrich else ["run"]
 
 
-def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
-    """The plan of "Update now". Without a [[sink]] it is `ingest` (`run` refuses without one),
-    without [enrich] `run`, each one step. Otherwise it is `run --enrich --limit <batch>` in
-    portions: another portion follows while the last one wrote an enrich summary with chats
-    enriched and chats left, and it skips (`--skip`) every chat that failed in an earlier
-    portion, so a chat that keeps failing goes to the LLM once per update. A portion that
-    enriched nothing (its candidates all failed, say), that failed before enriching or that was
-    cancelled ends it, and so does one that left no fewer chats than the portion before: chats
-    that grow while the update runs are stale again, and an active session must not keep it
-    going for good."""
-    first = update_command(enrich=enrich, sinks=sinks, batch=batch)
-    if enrich and sinks:
-        def portions(job: Job) -> list[str] | None:
-            steps = list(job.steps)
-            if not steps:
-                return list(first)
-            last = steps[-1]
-            summary = _enrich_summary(last)
-            if (last.rc is None or summary is None
-                    or _count(summary, "n_left") <= 0 or _count(summary, "n_enriched") <= 0):
-                return None
-            earlier = [s for s in map(_enrich_summary, steps[:-1]) if s is not None]
-            if earlier and _count(summary, "n_left") >= _count(earlier[-1], "n_left"):
-                return None
-            return first + [arg for document_id in _failed_ids(steps)
-                            for arg in ("--skip", document_id)]
-
-        return portions
-    return lambda job: None if job.steps else list(first)
-
-
 def update_progress(job: Job) -> Progress | None:
-    """The Progress of an "Update now" job; None before a step wrote an enrich summary."""
+    """The Progress of an "Update now" job; None before its step wrote an enrich summary."""
     steps = list(job.steps)
-    summaries = [summary for summary in map(_enrich_summary, steps) if summary is not None]
-    if not summaries:
+    summary = _enrich_summary(steps[0]) if steps else None
+    if summary is None:
         return None
-    return Progress(enriched=sum(_count(summary, "n_enriched") for summary in summaries),
-                    left=_count(summaries[-1], "n_left"), failed=len(_failed_ids(steps)))
+    return Progress(enriched=_count(summary, "n_enriched"), left=_count(summary, "n_left"),
+                    failed=len(_failed_ids(summary)))
 
 
 def update_plan_for(config_path: Path, batch: int) -> Plan:
-    """The plan of "Update now" (update_plan) for the spine.toml at `config_path`,
-    `batch` chats per portion, as the overview's job runs it. A spine.toml the core rejects
-    or cannot read (load_checked's message), or one without a [[knowledge]] source (NoSource), is
-    an ActionError. A relative `config_path` is resolved against the current folder."""
+    """The plan of "Update now" for the spine.toml at `config_path`: one step, update_command
+    with `batch` chats to enrich. One click enriches one such portion, never more: each
+    enriched chat can bring approvals to decide, and the user paces them by clicking again. A
+    spine.toml the core rejects or cannot read (load_checked's message), or one without a
+    [[knowledge]] source (NoSource), is an ActionError. A relative `config_path` is resolved
+    against the current folder."""
     config, error = load_checked(Path(config_path).resolve())
     if config is None:
         raise ActionError(error)
     if not config.knowledge:
         raise NoSource("spine.toml has no [[knowledge]] source yet")
-    return update_plan(enrich=config.enrich is not None, sinks=bool(config.sinks), batch=batch)
+    return one_step(update_command(enrich=config.enrich is not None, sinks=bool(config.sinks),
+                                   batch=batch))
 
 
 # The run records come from the SSOT: a value the core never writes (a count that is no int, a
@@ -672,14 +635,13 @@ def _count(summary: dict, key: str) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def _failed_ids(steps: Sequence[Step]) -> list[str]:
-    """The chats that failed in these steps (an enrich summary's `failed`, a list of
-    [document_id, reason]), once each, in the order they first failed."""
+def _failed_ids(summary: dict) -> list[str]:
+    """The chats that failed in an enrich summary (its `failed`, a list of
+    [document_id, reason]), once each, in the order they failed."""
     ids: dict[str, None] = {}
-    for summary in map(_enrich_summary, steps):
-        failed = (summary or {}).get("failed")
-        for failure in failed if isinstance(failed, list) else ():
-            if (isinstance(failure, (list, tuple)) and len(failure) == 2
-                    and isinstance(failure[0], str)):
-                ids.setdefault(failure[0])
+    failed = summary.get("failed")
+    for failure in failed if isinstance(failed, list) else ():
+        if (isinstance(failure, (list, tuple)) and len(failure) == 2
+                and isinstance(failure[0], str)):
+            ids.setdefault(failure[0])
     return list(ids)

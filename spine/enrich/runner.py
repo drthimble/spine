@@ -44,9 +44,9 @@ class EnrichRunner:
     of the log, newest activity first; deleted chats drop out, and with `since` (YYYY-MM-DD) so
     does every chat whose last turn is before that date. `document_ids` must be chats of the
     SSOT: the caller checks them (the CLI with `_chat_error`). The chats in `skip` are no
-    candidates at all (an id of no chat is no error): the app leaves out the chats that failed
-    in an earlier portion of the same update. `limit` caps the chats sent to the LLM (a failed
-    one counts); the stale chats after it are left for the next run."""
+    candidates at all (an id of no chat is no error): `--skip` leaves out a chat by hand.
+    `limit` caps the chats sent to the LLM (a failed one counts); the stale chats after it are
+    left for the next run."""
 
     def __init__(self, log: EventLog, store: EnrichStore, enricher: Enricher, *,
                  force: bool = False, document_ids: Sequence[str] = (),

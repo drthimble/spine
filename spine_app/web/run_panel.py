@@ -2,8 +2,8 @@
 (start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
 of the runner's job (run_context: its output, the hints its messages and notes give, the bar of
 its running step; page_run for the page of the request) and its routes: GET /run, which htmx
-polls while the job runs, and "Stop" (POST /run/stop) and "Cancel" (POST /run/cancel). Its texts
-are in the request's language, so what makes them (run_context) runs in a request."""
+polls while the job runs, and "Cancel" (POST /run/cancel). Its texts are in the request's
+language, so what makes them (run_context) runs in a request."""
 from __future__ import annotations
 
 import logging
@@ -147,11 +147,9 @@ def run_context(job: Job | None, back: str = "overview",
                 back_args: dict[str, str] | None = None) -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
     runs, its last RUN_LINES lines and the hints of its messages and notes (run_hints), whether
-    the lines show unfolded (`out_open`), its Progress, the bar of its running step (run_bar)
-    and whether it can be stopped after a step ("Stop" makes sense only for the portions of
-    `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
-    `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the panel is on and
-    returns to.
+    the lines show unfolded (`out_open`), its Progress and the bar of its running step
+    (run_bar). `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the
+    panel is on and returns to.
 
     The output is folded while the job runs. Once it ended it is open after an error or a
     cancel, so their messages are in view, and after a check (the settings' "Check"), whose
@@ -162,15 +160,12 @@ def run_context(job: Job | None, back: str = "overview",
                     out_open=False)
     running = job.state == "running"
     steps = list(job.steps)
-    argvs = [step.argv for step in steps] + [job.step_argv or ()]
     lines = job.tail(RUN_LINES)
     checked = bool(steps) and steps[0].argv[:1] == ("check",)
     return dict(job=job, running=running, back=back, back_args=back_args, lines=lines,
                 hints=run_hints(job),
                 out_open=not running and (job.state == "cancelled" or bool(job.rc) or checked),
-                progress=update_progress(job), bar=run_bar(job),
-                stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv
-                                          for argv in argvs))
+                progress=update_progress(job), bar=run_bar(job))
 
 
 def page_run() -> dict:
@@ -211,12 +206,6 @@ def panel():
     if not run["running"]:
         response.headers["HX-Redirect"] = back_url(back, args)
     return response
-
-
-@bp.post("/run/stop")
-def stop():
-    app_state().runner.stop()
-    return flask.redirect(back_url(*_back(flask.request.form)), code=303)
 
 
 @bp.post("/run/cancel")

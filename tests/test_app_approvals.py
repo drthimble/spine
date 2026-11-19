@@ -788,9 +788,8 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     response = client.get(f"{BASE}/run", query_string={"back": "chat", "id": BASE_ID,
                                                        "sink": "team"})
     assert response.headers["HX-Redirect"] == back
-    for path in ("/run/stop", "/run/cancel"):
-        response = client.post(f"{BASE}{path}", data={"back": "approvals"}, headers=OWN)
-        assert response.headers["Location"] == "/approvals"
+    response = client.post(f"{BASE}/run/cancel", data={"back": "approvals"}, headers=OWN)
+    assert response.headers["Location"] == "/approvals"
     team = _card(_page(client), "team")
     assert not disabled(team.one("button", text="Ausgewählte freigeben"))
     assert not disabled(team.one("button", text="Ausgewählte ablehnen"))

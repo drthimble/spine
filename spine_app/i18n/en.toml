@@ -105,8 +105,6 @@ other = "{count} files"
 [run]
 output = "Output"
 bar = "Progress"
-stop = "Stop"
-stop_title = "Finishes the current batch, then stops"
 cancel = "Cancel"
 cancel_title = "Stops the running command immediately"
 progress = "{enriched} of {total} enriched"
@@ -114,10 +112,14 @@ progress_failed = "{failed} failed"
 # How far the running step got.
 count = "{done} of {total}"
 
+# How many chats an update left past its limit for the next click.
+[run.left]
+one = "{count} chat is still waiting: click “Update now” again to summarize it."
+other = "{count} chats are still waiting: click “Update now” again to summarize the next ones."
+
 # The state of the job, before the time it started.
 [run.state]
 running = "running"
-stopping = "stops after this batch"
 cancelled = "cancelled"
 failed = "finished with errors (rc {rc})"
 done = "finished"

@@ -887,6 +887,27 @@ def test_update_starts_a_job_and_redirects(run_client, runner, inst):
     run = page.one("[data-card=run]")
     assert _state(run).startswith("fertig · ") and "7 von 7 angereichert" in run.text
     assert page.first("[hx-trigger]") is None           # nothing to poll once it ended
+    assert run.first(".run-left") is None                # nothing waits
+
+
+@pytest.mark.parametrize("n_left, text", [
+    (12, "12 Chats warten noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst die nächsten "
+         "zusammen."),
+    (1, "1 Chat wartet noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst ihn zusammen."),
+])
+def test_update_leaves_the_rest_for_the_next_click(run_client, runner, inst, n_left, text):
+    # One click enriches one portion; the panel says how many chats wait for the next one.
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 7\n")
+    _scenario(inst, _portion(7, n_left, wait_for="go"), _portion(7, 0))
+    job = _start(run_client, runner)
+    assert _panel(run_client).first(".run-left") is None      # not while it runs
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert [step.argv for step in job.steps] == [PORTION + ("7",)]
+    run = _panel(run_client)
+    assert f"7 von {7 + n_left} angereichert" in run.one(".run-progress").text
+    left = run.one(".run-left")
+    assert (left["data-note"], left.text) == ("info", text)
 
 
 def test_update_while_running_shows_busy(run_client, runner, inst):
@@ -1005,21 +1026,6 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     assert "Abbrechen" not in _buttons(run)
 
 
-@pytest.mark.parametrize("argv, stoppable", [(("run", "--enrich", "--limit", "25"), True),
-                                             (("check", "--enrich"), False),
-                                             (("run",), False)])
-def test_only_the_portions_of_run_enrich_can_be_stopped(runner, inst, german, argv,
-                                                         stoppable):
-    # "Anhalten" lets a portion end and starts no further one: a check of the language model
-    # (`check --enrich`) is no portion, and stopping it would skip what its job writes after it.
-    _scenario(inst, {"wait_for": "go"})
-    job = runner.start("t", one_step(argv))
-    wait_until(lambda: "waiting" in job.tail(100))
-    assert run_context(job)["stoppable"] is stoppable
-    (inst.home / "go").touch()
-    assert job.wait(TIMEOUT)
-
-
 def test_run_partial_without_a_job_goes_to_the_overview(run_client):
     response = run_client.get(f"{BASE}/run")
     assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
@@ -1035,25 +1041,21 @@ def test_running_job_survives_a_new_page_load(run_app, run_client, runner, inst,
     run = page.one("[data-card=run]")
     assert "eine Zeile" in _out(run).raw_text and run["hx-trigger"] == "every 1s"
     assert _state(run).startswith("läuft · ")
-    assert "Anhalten" in _buttons(run) and "Abbrechen" in _buttons(run)
+    assert "Abbrechen" in _buttons(run)
     assert disabled(_button(page))
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
 
-def test_stop_and_cancel_need_the_own_origin(run_client, runner, inst):
+def test_cancel_needs_the_own_origin(run_client, runner, inst):
     _write_config(inst, enrich=True)
     _scenario(inst, _portion(25, 50, wait_for="go"))
     job = _start(run_client, runner)
-    for path in ("/run/stop", "/run/cancel", "/update"):
+    for path in ("/run/cancel", "/update"):
         assert run_client.post(f"{BASE}{path}").status_code == 403
         assert run_client.post(f"{BASE}{path}",
                                headers={"Origin": "http://evil.example"}).status_code == 403
-    assert job.state == "running" and not job.stop_requested and runner.current() is job
-    response = run_client.post(f"{BASE}/run/stop", headers=OWN)
-    assert response.status_code == 303 and response.headers["Location"] == "/"
-    assert job.stop_requested
-    assert _state(_panel(run_client, "/run")).startswith("läuft · hält nach dieser Portion an")
+    assert job.state == "running" and runner.current() is job
     response = run_client.post(f"{BASE}/run/cancel", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/"
     assert job.wait(TIMEOUT) and job.state == "cancelled"
@@ -1293,18 +1295,17 @@ def test_unknown_code_shows_core_text(run_client, runner, inst):
         assert notes(run.one("[data-card=run]")) == []
 
 
-@pytest.mark.parametrize("end", ["stop", "cancel"])
+@pytest.mark.parametrize("end", ["done", "cancel"])
 def test_message_line_never_shown_in_the_panel(run_client, runner, inst, end):
-    # Neither while the job runs (stopped after its step, or cancelled) nor once it ended; a
-    # broken one is a line like any other.
+    # Neither while the job runs nor once it ended (or was cancelled); a broken one is a line
+    # like any other.
     _write_config(inst)
     _scenario(inst, {"lines": [*TOKENS_LINES, MESSAGE_LINE + "{"], "wait_for": "go"})
     job = _start(run_client, runner)
     for path in ("/", "/run"):
         page = run_client.get(f"{BASE}{path}").get_data(as_text=True)
         assert page.count(MESSAGE_LINE) == 1 and MESSAGE_LINE + "{" in page
-    if end == "stop":
-        run_client.post(f"{BASE}/run/stop", headers=OWN)
+    if end == "done":
         (inst.home / "go").touch()
     else:
         run_client.post(f"{BASE}/run/cancel", headers=OWN)
@@ -1771,26 +1772,28 @@ def test_the_shared_blocks_render_in_english(app):
     assert page.one("#l .chip")["title"] == "p is missing"
 
 
-def test_a_stopped_and_cancelled_portion_renders_in_english(run_client, runner, inst):
-    # The portions of `run --enrich`: their progress, "Stop", the state once stopped, cancelled.
+def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
+    # "Update now" with `run --enrich`: its bar, "Cancel", its progress and the chats that wait
+    # for the next click once it ended; then a cancelled one.
     _write_config(inst, enrich=True)
-    first = {"n_enriched": 3, "n_left": 7, "failed": [["A", "HTTP 500"]]}
-    _scenario(inst, {"run": {"command": "run", "details": {"enrich": first}}},
-              _portion(0, 7, lines=["--- enrich ---", "[1/5] b -> enriched x"], wait_for="go"))
+    enrich = {"n_enriched": 3, "n_left": 7, "failed": [["A", "HTTP 500"]]}
+    _scenario(inst, {"run": {"command": "run", "details": {"enrich": enrich}}, "wait_for": "go",
+                     "lines": ["--- enrich ---", "[1/5] b -> enriched x"]},
+              {"wait_for": "never"})
     client = in_english(run_client)
-    client.post(f"{BASE}/update", headers=OWN)
-    job = runner.current()
-    wait_until(lambda: len(job.steps) == 1 and "waiting" in job.tail(100))
+    job = _start(client, runner)
     run = english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
-    assert re.search(r"\b3 of \d+ enriched · 1 failed\b", run.one(".run-progress").text)
     assert "Summaries: 1 of 5" in run.text
-    assert _buttons(run) == ["Copy", "Stop", "Cancel"]
-    stop = run.one("button", text="Stop")
-    assert stop["title"] == "Finishes the current batch, then stops"
+    assert _buttons(run) == ["Copy", "Cancel"]
     assert run.one("button", text="Cancel")["title"] == "Stops the running command immediately"
-    client.post(f"{BASE}/run/stop", headers=OWN)
-    run = english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
-    assert _state(run).startswith("running · stops after this batch · ")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    run = english_page(client.get(f"{BASE}/")).one("[data-card=run]")
+    assert run.one(".run-progress").text == "3 of 11 enriched · 1 failed"
+    left = run.one(".run-left")
+    assert (left["data-note"], left.text) == (
+        "info", "7 chats are still waiting: click “Update now” again to summarize the next ones.")
+    job = _start(client, runner)
     client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"
     assert _state(english_page(client.get(f"{BASE}/")).one("[data-card=run]")).startswith(

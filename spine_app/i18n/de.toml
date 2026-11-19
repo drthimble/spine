@@ -105,8 +105,6 @@ other = "{count} Dateien"
 [run]
 output = "Ausgabe"
 bar = "Fortschritt"
-stop = "Anhalten"
-stop_title = "Die laufende Portion endet regulär, keine weitere startet"
 cancel = "Abbrechen"
 cancel_title = "Beendet den laufenden Befehl sofort"
 progress = "{enriched} von {total} angereichert"
@@ -114,10 +112,14 @@ progress_failed = "{failed} gescheitert"
 # Wie weit der laufende Schritt ist.
 count = "{done} von {total}"
 
+# Wie viele Chats eine Aktualisierung über ihre Grenze hinaus für den nächsten Klick ließ.
+[run.left]
+one = "{count} Chat wartet noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst ihn zusammen."
+other = "{count} Chats warten noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst die nächsten zusammen."
+
 # Der Zustand des Auftrags, vor der Zeit, zu der er begann.
 [run.state]
 running = "läuft"
-stopping = "hält nach dieser Portion an"
 cancelled = "abgebrochen"
 failed = "fertig, mit Fehlern (rc {rc})"
 done = "fertig"

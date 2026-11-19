@@ -11,7 +11,8 @@
    output is its result (run_context's out_open). "Copy" copies the output as shown, folded
    or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
    stay where they are. The hints explain the core's coded messages and the app's notes of
-   the job (run_panel.RUN_HINTS); they stay outside the fold. #}
+   the job (run_panel.RUN_HINTS); they stay outside the fold. Once an "Update now" ended with
+   chats past its --limit, a note says how many wait for the next click (run.progress.left). #}
 {% from "_ui.html" import copy_button, note %}
 {% macro back_fields(run) -%}
 <input type="hidden" name="back" value="{{ run.back }}">
@@ -20,7 +21,7 @@
 {# The state of the job of `run`, in words, with the time it started. #}
 {% macro run_state(run) -%}
 {% set job = run.job %}
-{%- if run.running %}{{ t("run.state.running") }}{% if job.stop_requested %} · {{ t("run.state.stopping") }}{% endif %}
+{%- if run.running %}{{ t("run.state.running") }}
 {%- elif job.state == "cancelled" %}{{ t("run.state.cancelled") }}
 {%- elif job.rc %}{{ t("run.state.failed", rc=job.rc) }}
 {%- else %}{{ t("run.state.done") }}{% endif %} · {{ job.started_at|local_time -}}
@@ -47,11 +48,11 @@
   </details>
   {% if run.running %}
   <div class="run-actions">
-    {% if run.stoppable and not job.stop_requested %}
-    <form method="post" action="{{ url_for('run.stop') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.stop_title') }}">{{ t("run.stop") }}</button></form>
-    {% endif %}
     <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.cancel_title') }}">{{ t("run.cancel") }}</button></form>
   </div>
+  {% endif %}
+  {% if run.progress and run.progress.left %}
+  {{ note("info", text=t("run.left", count=run.progress.left), cls="run-hint run-left") }}
   {% endif %}
   {% for hint in run.hints %}
   {{ note("info", text=hint, cls="run-hint") }}
