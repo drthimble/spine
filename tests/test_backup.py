@@ -9,7 +9,9 @@ import pytest
 import spine.log
 from spine.approvals import Approval, ApprovalStore
 from spine.backup import SsotCounts, _counts, backup_database
+from spine.backup_zip import open_backup
 from spine.cli import main
+from spine.config import DEFAULT_DB
 from spine.delete import delete_document
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, content_fingerprint
@@ -123,18 +125,28 @@ def test_backup_writes_through_a_symlink(tmp_path):
     assert _rows(real, "events") == _rows(db, "events")
 
 
-def test_cli_backup_prints_one_line(tmp_path, capsys):
+def _db_of(out: Path, tmp_path: Path) -> Path:
+    """The database of the backup zip `out`, unpacked into tmp_path."""
+    db = tmp_path / "unpacked.db"
+    with open_backup(out) as z:
+        z.extract_db(db)
+    return db
+
+
+def test_cli_backup_prints_the_database_line_first(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
-    out = tmp_path / "copy.db"
+    out = tmp_path / "copy.zip"
     capsys.readouterr()
     assert main(["backup", str(out), "--db", str(db)]) == 0
     n_events = _count(db, "events")
-    assert capsys.readouterr().out.splitlines() == [
-        f"backup: {out} chats=2 events={n_events} approvals=1 bytes={out.stat().st_size}"]
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"backup: {out} chats=2 events={n_events} approvals=1 bytes={out.stat().st_size}")
+    for table in TABLES[:-1]:                       # runs: the backup's own run came later
+        assert _rows(_db_of(out, tmp_path), table) == _rows(db, table), table
 
 
 @pytest.mark.parametrize("through_a_link", [False, True])
-def test_backup_refuses_the_database_itself(tmp_path, capsys, through_a_link):
+def test_backup_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a_link):
     db = _ssot(tmp_path)
     out = db
     if through_a_link:
@@ -149,19 +161,43 @@ def test_backup_refuses_the_database_itself(tmp_path, capsys, through_a_link):
     assert db.read_bytes() == before
 
 
-def test_backup_without_database(tmp_path, capsys):
+def test_backup_without_database(tmp_path, capsys, in_tmp):
     db = tmp_path / "none.db"
-    out = tmp_path / "copy.db"
-    assert main(["backup", str(out), "--db", str(db)]) == 2
+    out = tmp_path / "copy.zip"
+    argv = ["backup", str(out), "--db", str(db), "--only", "db"]
+    assert main(argv) == 2
     line = f"backup failed: no database at {db}"
     assert capsys.readouterr().out.splitlines() == [line]
-    assert_said(_said(["backup", str(out), "--db", str(db)], capsys), "database.missing", line)
+    assert_said(_said(argv, capsys), "database.missing", line)
     assert not db.exists() and not out.exists()
 
 
-def test_backup_into_a_missing_folder_is_one_line(tmp_path, capsys):
+def test_backup_without_database_config_and_wiki_has_nothing_to_back_up(tmp_path, capsys,
+                                                                         in_tmp):
+    db = Path(DEFAULT_DB)                              # no --db: the default, not there
+    out = tmp_path / "copy.zip"
+    argv = ["backup", str(out)]
+    assert main(argv) == 2
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"backup failed: nothing to back up: database: no database at {db}; "
+                           f"home wiki: ")
+    assert_said(_said(argv, capsys), "backup.nothing", line)
+    assert not db.exists() and not out.exists()
+
+
+def test_backup_with_a_mistyped_db_fails_without_only(tmp_path, capsys, in_tmp):
+    """--db chooses the database as --only does: one that is not there is no part left out."""
+    (tmp_path / "spine.toml").write_text("", encoding="utf-8")
+    db = tmp_path / "typo.db"
+    out = tmp_path / "copy.zip"
+    assert main(["backup", str(out), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"backup failed: no database at {db}"]
+    assert not out.exists()
+
+
+def test_backup_into_a_missing_folder_is_one_line(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
-    out = tmp_path / "no" / "copy.db"
+    out = tmp_path / "no" / "copy.zip"
     capsys.readouterr()
     assert main(["backup", str(out), "--db", str(db)]) == 2
     (line,) = capsys.readouterr().out.splitlines()
@@ -172,14 +208,14 @@ def test_backup_into_a_missing_folder_is_one_line(tmp_path, capsys):
     assert not out.parent.exists()
 
 
-def test_a_failing_copy_is_a_backup_failure(tmp_path, monkeypatch, capsys):
+def test_a_failing_copy_is_a_backup_failure(tmp_path, monkeypatch, capsys, in_tmp):
     """An SQLite error while the copy is written (a full USB stick) is one `backup failed:`
     line naming both files, not a broken SSOT; an earlier backup stays, no temp file is left
     and no run is recorded."""
     from spine import backup
 
     db = _ssot(tmp_path)
-    out = tmp_path / "stick" / "copy.db"
+    out = tmp_path / "stick" / "copy.zip"
     out.parent.mkdir()
     out.write_text("old\n", encoding="utf-8")
 
@@ -198,16 +234,16 @@ def test_a_failing_copy_is_a_backup_failure(tmp_path, monkeypatch, capsys):
         assert [r for r in runlog.last(10) if r.command == "backup"] == []
 
 
-def test_backup_records_a_finished_run(tmp_path):
+def test_backup_records_a_finished_run(tmp_path, in_tmp):
     db = _ssot(tmp_path)
-    out = tmp_path / "copy.db"
+    out = tmp_path / "copy.zip"
     assert main(["backup", str(out), "--db", str(db)]) == 0
     with closing(RunLog(db, readonly=True)) as runlog:
         (run,) = [r for r in runlog.last(10) if r.command == "backup"]
     assert run.rc == 0 and run.finished_at is not None
     assert run.details == {"backup": {"out": str(out), "chats": 2,
-                                      "events": _count(db, "events")}}
-    with closing(RunLog(out, readonly=True)) as runlog:
+                                      "events": _count(db, "events"), "parts": ["db"]}}
+    with closing(RunLog(_db_of(out, tmp_path), readonly=True)) as runlog:
         assert [r for r in runlog.last(10) if r.command == "backup"] == []
 
 
@@ -1026,21 +1062,21 @@ def test_a_run_log_that_cannot_be_written_after_the_restore_is_no_failure(tmp_pa
 
 
 def test_a_run_log_that_cannot_be_written_after_the_backup_is_no_failure(tmp_path, capsys,
-                                                                         monkeypatch):
+                                                                         monkeypatch, in_tmp):
     """The copy is made: a run record that cannot be written is a line after the success line,
     rc 0 (the app would otherwise throw the good copy away)."""
     from spine import cli
 
     db = _ssot(tmp_path)
-    out = tmp_path / "copy.db"
+    out = tmp_path / "copy.zip"
     monkeypatch.setattr(cli, "RunLog", _NoRunLog)
     capsys.readouterr()
-    assert main(["backup", str(out), "--db", str(db)]) == 0
+    assert main(["backup", str(out), "--db", str(db), "--only", "db"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"backup: {out} chats=2 events={_count(db, 'events')} approvals=1 "
         f"bytes={out.stat().st_size}",
         "the run could not be recorded: disk I/O error"]
-    assert _rows(out, "events") == _rows(db, "events")
+    assert _rows(_db_of(out, tmp_path), "events") == _rows(db, "events")
 
 
 # The child of the SIGTERM test: `spine restore` whose copy (or swap) stops at one point, writes

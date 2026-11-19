@@ -232,6 +232,25 @@ def test_restore_preview_refuses_a_file_in_a_wiki_folder(tmp_path):
     assert not here.exists()                                    # nothing written
 
 
+def test_restore_preview_refuses_a_file_in_a_wiki_folder_of_the_local_config(tmp_path):
+    """The zip's spine.toml names no wiki there, the config here has one: a restore still never
+    writes into it (Entscheidung 9)."""
+    here = tmp_path / "here"
+    _write(here / "spine.toml", HOME)
+    toml = ENRICH + 'areas = "wikis/home/areas.txt"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "wikis/home/areas.txt": "A\n"}) as z:
+        with pytest.raises(BackupError) as exc:
+            config_restore_preview(z, here / "spine.toml")
+        assert _code(exc) == "restore.config_entry"
+        assert exc.value.message.params == {"name": "wikis/home/areas.txt"}
+    assert not (here / "wikis").exists()
+
+
+def test_the_refused_config_entry_text_names_the_wiki_folder():
+    from spine.messages import Message
+    assert "nor into a wiki folder" in Message("restore.config_entry", {"name": "x"}).text
+
+
 def test_restore_preview_refuses_a_local_key_the_zip_does_not_name(tmp_path):
     here = tmp_path / "here"
     _write(here / "spine.toml", ENRICH + 'areas = "areas.txt"\napi_key_file = "secrets/k"\n')

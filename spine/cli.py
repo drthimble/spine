@@ -19,8 +19,10 @@ from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
 from spine.backup import (REPLACED_SUFFIX, RESTORE_ASK, RestorePreview, RestoreRefused, SsotCounts,
-                          backup_database, check_backup, record_restore, restore_database,
+                          check_backup, record_restore, restore_database,
                           restore_preview)
+from spine.backup_run import make_backup, skipped_line
+from spine.backup_zip import BackupError, parse_parts
 from spine.check import iter_checks
 from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
@@ -321,17 +323,36 @@ def _cmd_export(args) -> int:
 
 
 def _cmd_backup(args) -> int:
-    """Copy the whole SSOT file to args.out (spine.backup). Not one of _RECORDED_COMMANDS: its
-    run record is written only once the copy is made, so the copy holds no unfinished run. A run
-    record that cannot be written is a line after the success line, not a failure: the copy is
+    """Write the backup zip args.out of the parts args.only names, else of all there are
+    (spine.backup_run.make_backup). Not one of _RECORDED_COMMANDS: the run record is written
+    only with the part db and once the zip is made, so the copy holds no unfinished run. A run
+    record that cannot be written is a line after the part lines, not a failure: the zip is
     made (rc 0)."""
+    try:
+        parts = parse_parts(args.only)
+    except BackupError as exc:
+        say(coded(f"backup failed: {exc}", exc))
+        return 2
+    explicit = args.only is not None
+    cfg = args._config
     db = _resolve_db(args)
-    refused = _refuse_database("backup", db, args.out)
-    if refused is not None:
-        return refused
+    if "db" in parts and (explicit or args.db is not None or not _no_database(db)):
+        # A missing database is a failure when it was chosen, by --only or by --db (a mistyped
+        # --db is never left out quietly); else it is a part left out (make_backup).
+        refused = _refuse_database("backup", db, args.out)
+        if refused is not None:
+            return refused
+    config_path = Path(args.config or DEFAULT_CONFIG) if cfg is not None else None
     started_at = datetime.now(timezone.utc).isoformat()
     try:
-        counts = backup_database(db, args.out)
+        result = make_backup(Path(args.out), db=db, cfg=cfg, config_path=config_path,
+                             parts=parts, explicit=explicit)
+    except BackupError as exc:
+        say(coded(f"backup failed: {exc}", exc))
+        return 2
+    except WikiRepoError as exc:
+        print(f"backup failed: {exc}")
+        return 2
     except OSError as exc:
         emit(Message("backup.failed", {"why": exc}))
         return 2
@@ -344,18 +365,39 @@ def _cmd_backup(args) -> int:
         say(coded(f"backup failed: {failed.text}", failed))
         return 2
     size = os.path.getsize(args.out)
-    try:
-        with closing(RunLog(db)) as runlog:
-            runlog.finish(runlog.start("backup", started_at),
-                          datetime.now(timezone.utc).isoformat(), 0,
-                          {"backup": {"out": args.out, "chats": counts.chats,
-                                      "events": counts.events}})
-    except sqlite3.Error as exc:
-        unrecorded = exc
+    counts = result.counts
+    unrecorded = None
+    if counts is not None:
+        try:
+            with closing(RunLog(db)) as runlog:
+                runlog.finish(runlog.start("backup", started_at),
+                              datetime.now(timezone.utc).isoformat(), 0,
+                              {"backup": {"out": args.out, "chats": counts.chats,
+                                          "events": counts.events,
+                                          "parts": list(result.stamp.parts)}})
+        except sqlite3.Error as exc:
+            unrecorded = exc
+        print(f"backup: {args.out} chats={counts.chats} events={counts.events} "
+              f"approvals={counts.approvals} bytes={size}")
     else:
-        unrecorded = None
-    print(f"backup: {args.out} chats={counts.chats} events={counts.events} "
-          f"approvals={counts.approvals} bytes={size}")
+        print(f"backup: {args.out} bytes={size}")
+    skipped = dict(result.skipped)
+    if "db" in skipped:
+        say(skipped_line("db", skipped["db"]))
+    if "wiki" in result.stamp.parts:
+        print(f"home wiki: {result.stamp.files['wiki']} files")
+    elif "wiki" in skipped:
+        say(skipped_line("wiki", skipped["wiki"]))
+    if "config" in result.stamp.parts:
+        print(f"config: {result.stamp.files['config']} files "
+              f"({', '.join(result.config_names)})")
+        if result.outside:
+            print(f"config: not saved (outside the folder): {', '.join(result.outside)}")
+        for wiki in dict.fromkeys(name for name, _ in result.in_wiki):
+            files = [file for name, file in result.in_wiki if name == wiki]
+            print(f"config: not saved (in wiki {wiki}): {', '.join(files)}")
+    elif "config" in skipped:
+        say(skipped_line("config", skipped["config"]))
     if unrecorded is not None:
         print(f"the run could not be recorded: {unrecorded}")
     return 0
@@ -1413,8 +1455,11 @@ def _build_parser() -> argparse.ArgumentParser:
     add_common(pe)
     pe.set_defaults(func=_cmd_export)
 
-    pb = command("backup", help="copy the whole SSOT file (every table) to a file")
+    pb = command("backup", help="write a backup zip: the whole SSOT file (every table), the "
+                                "home wiki's files and the config with the files it names")
     pb.add_argument("out")
+    pb.add_argument("--only", default=None, metavar="PARTS",
+                    help="comma-separated parts: db,wiki,config (default: all there are)")
     add_common(pb)
     pb.set_defaults(func=_cmd_backup)
 

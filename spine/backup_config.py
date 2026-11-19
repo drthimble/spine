@@ -111,14 +111,17 @@ def config_files(cfg: Config, config_path: Path) -> ConfigFiles:
     return ConfigFiles(files=tuple(files), outside=tuple(outside), in_wiki=tuple(in_wiki))
 
 
-def allowed_config_names(zip_cfg: Config, config_path: Path) -> frozenset[str]:
+def allowed_config_names(zip_cfg: Config, config_path: Path, *,
+                         current: Config | None = None) -> frozenset[str]:
     """The names the part `config` may hold for the config `zip_cfg` at `config_path`:
     spine.toml, and each file its settings NAMED_FILE_KEYS name below the config's folder
     (relative to it, with `/`), whether it exists or not, but none in the folder of a wiki
-    sink's repo: a restore never writes into a wiki."""
+    sink's repo of `zip_cfg` or of the `current` config there: a restore never writes into a
+    wiki."""
     folder = Path(config_path).resolve().parent
+    configs = [zip_cfg] if current is None else [zip_cfg, current]
     names = (_name_below(path, folder) for path in _named_paths(zip_cfg)
-             if _wiki_of(path, zip_cfg) is None)
+             if all(_wiki_of(path, cfg) is None for cfg in configs))
     return frozenset({_CONFIG_NAME, *(name for name in names if name is not None)})
 
 
@@ -127,20 +130,23 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     whole and changing nothing. The zip's spine.toml must pass config_from_text at
     `config_path` (anchored there, whether a config stands there or not): else BackupError
     `restore.config_invalid` with the reason. Every other entry must be a name
-    allowed_config_names gives, and must not resolve to a forbidden path (forbidden_paths) of
-    the zip's config or of the config now at `config_path` (when that loads: a missing or broken
-    one forbids nothing), lie behind a link (refuse_linked, from the config's folder) or in a
-    `.git`: else BackupError `restore.config_entry` naming it. Keys are looked for, never
+    allowed_config_names gives, in no wiki's folder of the zip's config or of the config now at
+    `config_path`, and must not resolve to a forbidden path (forbidden_paths) of either config
+    (the one now there counts when it loads: a missing or broken one forbids nothing), lie
+    behind a link (refuse_linked, from the config's folder) or in a `.git`: else BackupError
+    `restore.config_entry` naming it. Keys are looked for, never
     read: a `*_file` that does not exist, a `*_env` that is not set."""
     config_path = Path(config_path)
     zip_cfg = _zip_config(z, config_path)
     folder = config_path.resolve().parent
-    allowed = allowed_config_names(zip_cfg, config_path)
-    forbidden = forbidden_paths(zip_cfg)
     try:
-        forbidden |= forbidden_paths(load_config(config_path))
+        current = load_config(config_path)
     except ConfigError:
-        pass
+        current = None
+    allowed = allowed_config_names(zip_cfg, config_path, current=current)
+    forbidden = forbidden_paths(zip_cfg)
+    if current is not None:
+        forbidden |= forbidden_paths(current)
     replaced: list[str] = []
     created: list[str] = []
     for name in _ordered(z.names("config")):

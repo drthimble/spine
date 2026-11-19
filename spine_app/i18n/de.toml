@@ -773,7 +773,7 @@ no_entry = "{path} hat im Teil {part} kein '{name}'"
 # rückgängig gemacht ({why}: der Fehler, {copies}: die .before-restore-Kopien mit der guten
 # Fassung).
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
-config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in ein .git oder hinter einen Link"
+config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in einen Wiki-Ordner, in ein .git oder hinter einen Link"
 config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
 # Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es keine eigene
 # Wiki gibt, in die er zurückkann, wie der Kern es sagt; {repo}: ihre Arbeitskopie; {name}: eine
@@ -911,8 +911,15 @@ secret_in_part = "Der Teil {part} würde '{name}' mitnehmen, ein Schlüssel, die
 no_home_wiki = "Es gibt keine eigene Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 home_wiki_forge = "Die eigene Wiki {name} hat einen Forge, der ihre Dateien hält"
 home_wiki_missing = "Die eigene Wiki {name} hat keine Arbeitskopie unter {repo}"
+home_wiki_empty = "Die eigene Wiki {name} hat noch keine Dateien"
 # Eine Datei der eigenen Wiki ({name}), die der Teil wiki nicht mitnehmen kann.
 wiki_entry = "'{name}' aus der eigenen Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
+# Ein Link in der eigenen Wiki, an dem eine Sicherung abbricht ({name}: die Datei).
+wiki_link = "'{name}' aus der eigenen Wiki ist ein symbolischer Link oder liegt hinter einem: Eine Sicherung nimmt keine Links mit (durch die Datei ersetzen oder entfernen)"
+# Keine Konfiguration für den Teil config.
+no_config = "Es gibt keine spine.toml: keine im aktuellen Ordner, kein --config"
+# Keiner der gewählten Teile ist da ({why}: jeder Teil mit seinem Grund).
+nothing = "Nichts zu sichern: {why}"
 
 # Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).

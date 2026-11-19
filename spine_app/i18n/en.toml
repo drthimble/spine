@@ -766,7 +766,7 @@ no_entry = "{path} has no '{name}' in the part {part}"
 # an entry of the part), or not undone after a failure ({why}: the error, {copies}: the
 # .before-restore copies that hold the good version).
 config_invalid = "the backup's spine.toml is no valid config here: {why}"
-config_entry = "the backup's config may not restore '{name}': only spine.toml and the files it names as settings, never a key, the database or the archive, nor into a .git or behind a link"
+config_entry = "the backup's config may not restore '{name}': only spine.toml and the files it names as settings, never a key, the database or the archive, nor into a wiki folder, a .git or behind a link"
 config_not_undone = "restoring the config failed ({why}) and could not be undone: the good versions are in {copies}"
 # The wiki part of a backup that is not restored ({why}: why there is no home wiki to restore
 # into, as the core says it; {repo}: its working copy; {name}: a file it would write or remove).
@@ -901,8 +901,15 @@ secret_in_part = "the part {part} would take '{name}', which is a key, the datab
 no_home_wiki = "there is no home wiki (a wiki sink with home = true, or the only one)"
 home_wiki_forge = "the home wiki {name} has a forge, which keeps its files"
 home_wiki_missing = "the home wiki {name} has no working copy at {repo}"
+home_wiki_empty = "the home wiki {name} has no files yet"
 # A file of the home wiki ({name}) the wiki part cannot take.
 wiki_entry = "the home wiki's '{name}' cannot go into a backup: it is no plain file, or a restore would refuse its name (a : or \\, a .git, a twin but for case, not UTF-8)"
+# A link in the home wiki a backup stops on ({name}: the file).
+wiki_link = "the home wiki's '{name}' is a symbolic link or lies behind one: a backup takes no links (replace it with the file, or remove it)"
+# No config for the part config.
+no_config = "there is no spine.toml: none in the current folder, no --config"
+# None of the chosen parts is there ({why}: each part with its reason).
+nothing = "nothing to back up: {why}"
 
 # The home wiki a sink copies from cannot be used ({why}: the reason as it is).
 [core.sink.home]

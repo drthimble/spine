@@ -95,11 +95,11 @@ CODES: dict[str, str] = {
     # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
     # the core rejects where it would stand (`why`, the config error as it is), an entry `name`
     # that is not spine.toml or a file it names as a setting, or would land on a key, the
-    # database or the archive, in a .git or behind a link.
+    # database or the archive, in a wiki's folder, in a .git or behind a link.
     "restore.config_invalid": "the backup's spine.toml is no valid config here: {why}",
     "restore.config_entry": ("the backup's config may not restore {name!r}: only spine.toml and "
                              "the files it names as settings, never a key, the database or the "
-                             "archive, nor into a .git or behind a link"),
+                             "archive, nor into a wiki folder, a .git or behind a link"),
     # A restore of the part config that failed (`why`, the error as it is) and could not put
     # back every file it had replaced: `copies` are their .before-restore copies, which hold the
     # good version (spine.backup_config.restore_config).
@@ -128,11 +128,23 @@ CODES: dict[str, str] = {
     "backup.no_home_wiki": "there is no home wiki (a wiki sink with home = true, or the only one)",
     "backup.home_wiki_forge": "the home wiki {name} has a forge, which keeps its files",
     "backup.home_wiki_missing": "the home wiki {name} has no working copy at {repo}",
+    # A home wiki whose working copy holds no file git sees (spine.backup_run.make_backup).
+    "backup.home_wiki_empty": "the home wiki {name} has no files yet",
     # A file `name` of the home wiki the part wiki cannot take: no plain file (a nested
     # repository), a name a restore would refuse, or one git could not give as UTF-8.
     "backup.wiki_entry": ("the home wiki's {name!r} cannot go into a backup: it is no plain file, "
                           "or a restore would refuse its name (a : or \\, a .git, a twin but "
                           "for case, not UTF-8)"),
+    # A file `name` of the home wiki that is a link or lies behind one: a backup stops and names
+    # it (spine.backup_run.make_backup; Entscheidung 5).
+    "backup.wiki_link": ("the home wiki's {name!r} is a symbolic link or lies behind one: a "
+                         "backup takes no links (replace it with the file, or remove it)"),
+    # No config for the part config (spine.backup_run.make_backup): `--only config` stops on
+    # it, without --only it is the reason the part is left out.
+    "backup.no_config": "there is no spine.toml: none in the current folder, no --config",
+    # A backup none of whose chosen parts is there (`why`: each part with its reason): no zip
+    # is written (spine.backup_run.make_backup).
+    "backup.nothing": "nothing to back up: {why}",
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.
