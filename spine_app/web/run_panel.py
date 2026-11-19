@@ -1,7 +1,7 @@
 """The run panel (_run.html), which base.html shows under the head of every page: starting a job
 (start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
-of the runner's job (run_context: its output, the hints its messages and notes give, the bar of
-its running step; page_run for the page of the request) and its routes: GET /run, which htmx
+of the runner's job (run_context: its output, how it ended (job_outcome), the hints its messages
+and notes give, the bar of its running step; page_run for the page of the request) and its routes: GET /run, which htmx
 polls while the job runs, and "Cancel" (POST /run/cancel). Its texts are in the request's
 language, so what makes them (run_context) runs in a request."""
 from __future__ import annotations
@@ -13,6 +13,7 @@ import flask
 from spine.enrich.thinking import RAISE_TO
 from spine_app.actions import Busy, Held, Job, Plan, update_progress
 from spine_app.i18n import text_key
+from spine_app.queries.overview import chat_titles, run_outcome
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
                                 NOTE_RAISED)
 from spine_app.web.language import t
@@ -62,6 +63,13 @@ RUN_HINTS = {
 SECTION_LABELS = {"enrich": text_key("run.sections.enrich"),
                   "sync": text_key("run.sections.sync"),
                   "archive": text_key("run.sections.archive")}
+
+# What a section's counter counts (`[i/n]`), by the keys of its "i of n": chats when summarizing
+# and sending, files when archiving. A `sink: <name>` sends chats too; any other section counts
+# without a noun (run.count).
+COUNT_KEYS = {"enrich": text_key("run.count_chats"),
+              "sync": text_key("run.count_chats"),
+              "archive": text_key("run.count_files")}
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
@@ -119,7 +127,8 @@ def run_bar(job: Job) -> dict | None:
     """The bar of the run panel while `job` runs, else None: how far its running step got
     (Job.step_progress), `done` of `total` (both None without a counter) and its `text`, in the
     request's language: the label of the step's section (SECTION_LABELS; "Sending to <name>"
-    for a `sink: <name>`, any other section as it is) with "i of n" once there is a counter. Before
+    for a `sink: <name>`, any other section as it is) with "i of n chats" or "i of n files" once
+    there is a counter (COUNT_KEYS; a section it does not name "i of n"). Before
     its first section a `run` or an `ingest` reads the sources; the other commands print no
     sections, so no label. Between two steps the job still holds the last step's numbers, but
     each step starts afresh: no number and no label then."""
@@ -138,17 +147,42 @@ def run_bar(job: Job) -> dict | None:
         label = t(SECTION_LABELS[section]) if section in SECTION_LABELS else section
     text = label
     if progress.total is not None:
-        count = t("run.count", done=progress.done, total=progress.total)
+        if section in COUNT_KEYS:
+            key = COUNT_KEYS[section]
+        elif section is not None and section.startswith("sink: "):
+            key = COUNT_KEYS["sync"]
+        else:
+            key = text_key("run.count")
+        count = t(key, done=progress.done, total=progress.total)
         text = f"{label}: {count}" if label else count
     return dict(done=progress.done, total=progress.total, text=text)
+
+
+def job_outcome(job: Job) -> str:
+    """How a job that ended (done) went, in the words of the overview's last run
+    (queries.overview.run_outcome): "ok" with rc 0; else "warnings" when each step that failed
+    (rc not 0) wrote a run record that names only warnings, and "errors" when one of them wrote
+    none (it crashed, or never started) or one that names an error. A job whose rc no step
+    explains (its plan or the worker failed) has "errors" too: nothing says it was only a
+    warning."""
+    if job.rc == 0:
+        return "ok"
+    failed = [step for step in list(job.steps) if step.rc not in (0, None)]
+    if not failed or any(step.run is None or run_outcome(step.rc, step.run.details) == "errors"
+                         for step in failed):
+        return "errors"
+    return "warnings"
 
 
 def run_context(job: Job | None, back: str = "overview",
                 back_args: dict[str, str] | None = None) -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
     runs, its last RUN_LINES lines and the hints of its messages and notes (run_hints), whether
-    the lines show unfolded (`out_open`), its Progress and the bar of its running step
-    (run_bar). `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the
+    the lines show unfolded (`out_open`), its Progress, the bar of its running step (run_bar),
+    how it went once it is done (`outcome`, job_outcome; None while it runs or once cancelled)
+    and the titles of the chats that failed to summarize once it ended (`failure_titles`, by
+    document_id; one the SSOT does not hold, or all while it runs, is missing: the panel names
+    it by its id). `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the
     panel is on and returns to.
 
     The output is folded while the job runs. Once it ended it is open after an error or a
@@ -157,15 +191,21 @@ def run_context(job: Job | None, back: str = "overview",
     back_args = back_args or {}
     if job is None:
         return dict(job=None, running=False, back=back, back_args=back_args, bar=None,
-                    out_open=False)
-    running = job.state == "running"
+                    out_open=False, outcome=None, failure_titles={})
+    state = job.state
+    running = state == "running"
     steps = list(job.steps)
     lines = job.tail(RUN_LINES)
     checked = bool(steps) and steps[0].argv[:1] == ("check",)
+    progress = update_progress(job)
+    titles: dict[str, str] = {}
+    if not running and progress is not None and progress.failures:
+        titles = chat_titles(app_state().config_path, [doc for doc, _ in progress.failures])
     return dict(job=job, running=running, back=back, back_args=back_args, lines=lines,
                 hints=run_hints(job),
-                out_open=not running and (job.state == "cancelled" or bool(job.rc) or checked),
-                progress=update_progress(job), bar=run_bar(job))
+                out_open=not running and (state == "cancelled" or bool(job.rc) or checked),
+                progress=progress, bar=run_bar(job),
+                outcome=job_outcome(job) if state == "done" else None, failure_titles=titles)
 
 
 def page_run() -> dict:

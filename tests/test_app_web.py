@@ -1058,7 +1058,8 @@ def _panel(client, path: str = "/") -> Node:
 
 
 def _state(run: Node) -> str:
-    """The run panel's state line: "läuft · <start>", "fertig · <start>", ..."""
+    """The run panel's state line: "läuft · gestartet <start>", "fertig, ohne Fehler · gestartet
+    <start>", ..."""
     return run.one("[data-state]").text
 
 
@@ -1096,22 +1097,29 @@ def test_update_starts_a_job_and_redirects(run_client, runner, inst):
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/"
     job = runner.current()
-    assert job is not None and job.title == "Jetzt aktualisieren"
+    assert job is not None and job.title == "Aktualisierung"
     assert job.wait(TIMEOUT)
     assert [step.argv for step in job.steps] == [PORTION + ("7",)]
     page = _page(run_client)
     run = page.one("[data-card=run]")
-    assert _state(run).startswith("fertig · ") and "7 von 7 angereichert" in run.text
+    assert run.one("h3").text == "Aktualisierung"
+    assert _state(run).startswith("fertig, ohne Fehler · gestartet ")
+    assert not run.one("[data-state]").has("title")      # a return code only when it is not 0
+    assert "7 von 7 Chats zusammengefasst, die eine neue Zusammenfassung brauchten" in run.text
+    assert run.first("[data-reasons]") is None           # nothing failed
     assert page.first("[hx-trigger]") is None           # nothing to poll once it ended
     assert run.first(".run-left") is None                # nothing waits
 
 
 @pytest.mark.parametrize("n_left, text", [
-    (12, "12 Chats warten noch auf den nächsten Klick auf „Jetzt aktualisieren“."),
-    (1, "1 Chat wartet noch auf den nächsten Klick auf „Jetzt aktualisieren“."),
+    (12, "12 Chats sind noch nicht zusammengefasst. Der nächste Klick fasst bis zu 7 weitere "
+         "zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, sie zurück."),
+    (1, "1 Chat ist noch nicht zusammengefasst. Der nächste Klick fasst bis zu 7 weitere "
+        "zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, ihn zurück."),
 ])
 def test_update_leaves_the_rest_for_the_next_click(run_client, runner, inst, n_left, text):
-    # One click enriches one portion; the panel says how many chats wait for the next one.
+    # One click summarizes one portion; the panel says how many chats are not summarized yet
+    # and how many the next click takes (the step's --limit).
     _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 7\n")
     _scenario(inst, _portion(7, n_left, wait_for="go"), _portion(7, 0))
     job = _start(run_client, runner)
@@ -1120,7 +1128,8 @@ def test_update_leaves_the_rest_for_the_next_click(run_client, runner, inst, n_l
     assert job.wait(TIMEOUT)
     assert [step.argv for step in job.steps] == [PORTION + ("7",)]
     run = _panel(run_client)
-    assert f"7 von {7 + n_left} angereichert" in run.one(".run-progress").text
+    assert (f"7 von {7 + n_left} Chats zusammengefasst, die eine neue Zusammenfassung brauchten"
+            == run.one(".run-progress").text)
     left = run.one(".run-left")
     assert (left["data-note"], left.text) == ("info", text)
 
@@ -1210,7 +1219,37 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
     _scenario(inst, {"run": {"command": "run", "details": {"enrich": enrich}}, "rc": 1})
     run_client.post(f"{BASE}/update", headers=OWN)
     assert runner.current().wait(TIMEOUT)
-    assert "0 von 1 angereichert · 1 gescheitert" in _panel(run_client).text
+    panel = _panel(run_client)
+    assert ("0 von 1 Chat zusammengefasst, der eine neue Zusammenfassung brauchte · "
+            "1 Chat nicht zusammengefasst (Fehler)") in panel.text
+    reasons = panel.one('details.reasons[data-reasons="enrich"]')
+    assert reasons.one("summary").text == "Gründe"
+    assert "A: HTTP 500" in reasons.text                  # not in the SSOT: by its id
+
+
+@pytest.mark.parametrize("details, rc, word", [
+    ({"warnings": ["w"]}, 2, "fertig, mit Warnungen"),
+    ({"enrich": {"n_failed": 1, "failed": [["A", "x"]]}}, 2, "fertig, mit Fehlern"),
+    ({"error": "boom"}, 1, "fertig, mit Fehlern"),
+    (None, 2, "fertig, mit Fehlern"),                    # no run record: no sign of either
+])
+def test_the_panel_names_the_state_as_the_overview_does(run_client, runner, inst,
+                                                        details, rc, word):
+    # Review Focus 5: the word of run_outcome, the same as on the overview; "rc" only in the
+    # title of the state.
+    _write_config(inst, enrich=True)
+    entry = {"rc": rc}
+    if details is not None:
+        entry["run"] = {"command": "run", "details": details}
+    _scenario(inst, entry)
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    run = _panel(run_client)
+    assert _state(run).startswith(f"{word} · gestartet ")
+    assert run.one("[data-state]")["title"] == f"Rückgabewert {rc}" and "rc" not in _state(run)
+    page = _page(run_client)
+    if details is not None:              # the overview's card names the same run alike
+        assert page.one("[data-card=last-run] [data-state]").text == word
 
 
 def test_an_unknown_error_code_shows_nothing(run_client):
@@ -1237,7 +1276,7 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
     assert "HX-Refresh" not in response.headers
     run = parse(response.get_data(as_text=True)).one("[data-card=run]")
-    assert not run.has("hx-trigger") and _state(run).startswith("fertig · ")
+    assert not run.has("hx-trigger") and _state(run).startswith("fertig, ohne Fehler · ")
     assert "Abbrechen" not in _buttons(run)
 
 
@@ -1566,11 +1605,11 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
 
 @pytest.mark.parametrize("argv, lines, bar", [
     (("run", "--enrich", "--limit", "25"), ["--- enrich ---", "[12/100] a -> enriched x"],
-     {"done": 12, "total": 100, "text": "Zusammenfassungen: 12 von 100"}),
+     {"done": 12, "total": 100, "text": "Chats zusammenfassen: 12 von 100 Chats"}),
     (("run",), ["--- sync ---", "[3/7] a -> 2 items"],
-     {"done": 3, "total": 7, "text": "Übertragen: 3 von 7"}),
+     {"done": 3, "total": 7, "text": "An die Ziele übertragen: 3 von 7 Chats"}),
     (("run",), ["--- sync ---", "--- sink: my_wiki ---", "[1/200] a -> 1 items"],
-     {"done": 1, "total": 200, "text": "Übertragen nach my_wiki: 1 von 200"}),
+     {"done": 1, "total": 200, "text": "Übertragen nach my_wiki: 1 von 200 Chats"}),
     (("run",), ["--- sink: wiki ---", "[5/5] a -> 1 items", "--- sink: bank ---"],
      {"done": None, "total": None, "text": "Übertragen nach bank"}),
     (("run",), ["  [claude-code] /x.jsonl: new=1"],
@@ -1579,7 +1618,8 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     (("check", "--enrich"), ["[enrich] ok"], {"done": None, "total": None, "text": None}),
     (("run",), ["--- wiki pages ---"], {"done": None, "total": None, "text": "wiki pages"}),
     pytest.param(("ingest",), ["--- archive ---", "[3/10] claude-code/p/s.jsonl -> archived"],
-                 {"done": 3, "total": 10, "text": "Rohdaten archivieren: 3 von 10"}, id="archive"),
+                 {"done": 3, "total": 10, "text": "Rohdaten archivieren: 3 von 10 Dateien"},
+                 id="archive"),
 ])
 def test_the_bar_names_the_running_section(runner, inst, german, argv, lines, bar):
     _scenario(inst, {"lines": lines, "wait_for": "go"})
@@ -1623,7 +1663,7 @@ def test_the_panel_shows_a_bar_with_its_count(run_client, runner, inst):
     run = _panel(run_client, "/run")
     bar = run.one("progress")
     assert (bar["aria-label"], bar["max"], bar["value"]) == ("Fortschritt", "7", "3")
-    assert "Übertragen: 3 von 7" in run.text
+    assert "An die Ziele übertragen: 3 von 7 Chats" in run.text
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     # A step that counts nothing: a bar that runs, without a value.
@@ -1632,7 +1672,7 @@ def test_the_panel_shows_a_bar_with_its_count(run_client, runner, inst):
     run = _panel(run_client, "/run")
     bar = run.one("progress")
     assert bar["aria-label"] == "Fortschritt" and not bar.has("value") and not bar.has("max")
-    assert "Übertragen" in run.text
+    assert "An die Ziele übertragen" in run.text
     (inst.home / "go2").touch()
     assert job.wait(TIMEOUT)
 
@@ -1916,13 +1956,13 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
                      "wait_for": "go", "rc": 1})
     client = in_english(run_client)
     job = _start(client, runner)
-    assert job.title == "Update now"            # the button's text, in the starter's language
+    assert job.title == "Update"                # in the starter's language
     for path in ("/", "/run"):
         run = english_page(client.get(f"{BASE}{path}")).one("[data-card=run]")
-        assert run.one("h3").text == "Update now"
-        assert _state(run).startswith("running · ")
+        assert run.one("h3").text == "Update"
+        assert _state(run).startswith("running · started ")
         assert run.one("progress")["aria-label"] == "Progress"
-        assert "Sending: 3 of 7" in run.text
+        assert "Sending to the sinks: 3 of 7 chats" in run.text
         assert run.one("details.run-out summary").text == "Output"
         assert _buttons(run) == ["Copy", "Cancel"]
         copy = run.one("button[data-copy=run-out]")
@@ -1932,7 +1972,7 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
     with client.post(f"{BASE}/quit", headers=OWN) as response:
         page = english_page(response)
     assert page.one("h2").text == "Quit?"
-    assert ("info", "A run is still in progress: Update now Quitting cancels it. What it has "
+    assert ("info", "A run is still in progress: Update Quitting cancels it. What it has "
             "written so far stays; the next run picks up from there. If you let it run, you can "
             "close the tab: it keeps going, and the overview shows it the next time you open the "
             "app.") in notes(page)
@@ -1941,7 +1981,8 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     run = english_page(client.get(f"{BASE}/")).one("[data-card=run]")
-    assert _state(run).startswith("finished with errors (rc 1) · ")
+    assert _state(run).startswith("finished, with errors · started ")
+    assert run.one("[data-state]")["title"] == "Return code 1"
 
 
 def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdown):
@@ -2024,16 +2065,20 @@ def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
     client = in_english(run_client)
     job = _start(client, runner)
     run = english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
-    assert "Summaries: 1 of 5" in run.text
+    assert "Summarizing chats: 1 of 5 chats" in run.text
     assert _buttons(run) == ["Copy", "Cancel"]
     assert run.one("button", text="Cancel")["title"] == "Stops the running command immediately"
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     run = english_page(client.get(f"{BASE}/")).one("[data-card=run]")
-    assert run.one(".run-progress").text == "3 of 11 enriched · 1 failed"
+    assert run.one(".run-progress").text == ("3 of 11 chats summarized that needed a new summary"
+                                             " · 1 chat not summarized (error)")
+    assert run.one('[data-reasons="enrich"] summary').text == "Reasons"
+    assert "A: HTTP 500" in run.one('[data-reasons="enrich"]').text
     left = run.one(".run-left")
     assert (left["data-note"], left.text) == (
-        "info", "7 chats are still waiting for the next click on “Update now”.")
+        "info", "7 chats are not summarized yet. The next click summarizes up to 25 more; until "
+                "then, sinks that need summaries hold them back.")
     job = _start(client, runner)
     client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"
@@ -2044,13 +2089,29 @@ def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
 @pytest.mark.parametrize("argv, progress, text", [
     (("run",), StepProgress(), "Reading sources"),
     (("ingest",), StepProgress(), "Reading sources"),
-    (("run",), StepProgress("enrich", 2, 9), "Summaries: 2 of 9"),
-    (("run",), StepProgress("sync"), "Sending"),
-    (("run",), StepProgress("sink: my_wiki", 1, 200), "Sending to my_wiki: 1 of 200"),
-    (("ingest",), StepProgress("archive", 3, 10), "Archiving raw data: 3 of 10"),
+    (("run",), StepProgress("enrich", 2, 9), "Summarizing chats: 2 of 9 chats"),
+    (("run",), StepProgress("sync"), "Sending to the sinks"),
+    (("run",), StepProgress("sink: my_wiki", 1, 200), "Sending to my_wiki: 1 of 200 chats"),
+    (("ingest",), StepProgress("archive", 3, 10), "Archiving raw data: 3 of 10 files"),
     (("run",), StepProgress("wiki pages"), "wiki pages"),
+    (("run",), StepProgress("wiki pages", 3, 7), "wiki pages: 3 of 7"),
 ])
 def test_the_bar_names_the_section_in_english(app, argv, progress, text):
     job = SimpleNamespace(state="running", step_argv=argv, step_progress=progress)
     with in_request(app, "en"):
+        assert run_bar(job)["text"] == text
+
+
+@pytest.mark.parametrize("argv, progress, text", [
+    (("run",), StepProgress("enrich", 3, 7), "Chats zusammenfassen: 3 von 7 Chats"),
+    (("run",), StepProgress("archive", 12, 40), "Rohdaten archivieren: 12 von 40 Dateien"),
+    (("run",), StepProgress("sink: team", 1, 2), "Übertragen nach team: 1 von 2 Chats"),
+    (("run",), StepProgress("sync", 1, 2), "An die Ziele übertragen: 1 von 2 Chats"),
+    (("run",), StepProgress("other", 3, 7), "other: 3 von 7"),
+])
+def test_the_bar_counts_chats_and_files(app, argv, progress, text):
+    # Each count says what it counts: chats when summarizing and sending, files when archiving;
+    # a section the app does not know counts without a noun.
+    job = SimpleNamespace(state="running", step_argv=argv, step_progress=progress)
+    with in_request(app, "de"):
         assert run_bar(job)["text"] == text

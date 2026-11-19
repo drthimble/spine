@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import TextIO
 
 from spine.errtext import os_reason
-from spine.messages import MESSAGES_ENV, Message, parse_line
+from spine.messages import MESSAGES_ENV, Message, parse_line, recorded_text
 from spine.runlog import RunLog, RunRecord
 from spine_app import winjob
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
@@ -297,9 +297,11 @@ class Runner:
                 if cancelled:
                     job.state = "cancelled"
                 else:
-                    job.state = "done"
+                    # The rc before the state: a reader without the lock that sees "done"
+                    # (web.run_panel.job_outcome) sees its rc too.
                     rcs = [step.rc for step in job.steps if step.rc is not None]
                     job.rc = max(rcs + ([2] if failed else []), default=0)
+                    job.state = "done"
                 job._proc = job._exited = None
                 job.step_argv = None
             job._ended.set()
@@ -571,11 +573,17 @@ def restore_plan(path: Path, parts: tuple[str, ...]) -> Plan:
 
 @dataclass(frozen=True)
 class Progress:
-    """How far "Update now" got: the page shows "x of y enriched" with x = enriched and
-    y = total, the failed chats apart ("k failed") and the chats that wait for the next click."""
-    enriched: int       # the chats the step enriched
+    """How far "Update now" got: the run panel shows "x of y chats summarized that needed a new
+    summary" with x = enriched and y = total, the failed chats apart ("k chats not summarized
+    (error)", each with its reason) and the chats not summarized yet with how many the next
+    click takes (`batch`)."""
+    enriched: int       # the chats the step summarized
     left: int           # the chats it left for the next click (past --limit)
-    failed: int         # the distinct chats that failed in it
+    failed: int         # the distinct chats that failed in it: len(failures)
+    batch: int | None = None    # the step's --limit (the chats one click summarizes); None without
+    # (document_id, reason) of each failed chat once, with its last reason, in the order they
+    # first failed; the reason with its codes (recorded_text) when the run kept them.
+    failures: tuple[tuple[str, str], ...] = ()
 
     @property
     def total(self) -> int:
@@ -598,8 +606,9 @@ def update_progress(job: Job) -> Progress | None:
     summary = _enrich_summary(steps[0]) if steps else None
     if summary is None:
         return None
+    failures = _failures(summary, steps[0].run.details.get("messages"))
     return Progress(enriched=_count(summary, "n_enriched"), left=_count(summary, "n_left"),
-                    failed=len(_failed_ids(summary)))
+                    failed=len(failures), batch=_limit(steps[0].argv), failures=failures)
 
 
 def update_plan_for(config_path: Path, batch: int) -> Plan:
@@ -636,13 +645,25 @@ def _count(summary: dict, key: str) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def _failed_ids(summary: dict) -> list[str]:
+def _failures(summary: dict, messages: object) -> tuple[tuple[str, str], ...]:
     """The chats that failed in an enrich summary (its `failed`, a list of
-    [document_id, reason]), once each, in the order they failed."""
-    ids: dict[str, None] = {}
+    [document_id, reason]), once each with its last reason, in the order they first failed;
+    the reason with the codes the run kept of it (its `messages`, recorded_text). An entry that
+    is no pair of str is left out, as on the overview (queries.overview._failures)."""
+    reasons: dict[str, str] = {}
     failed = summary.get("failed")
     for failure in failed if isinstance(failed, list) else ():
         if (isinstance(failure, (list, tuple)) and len(failure) == 2
-                and isinstance(failure[0], str)):
-            ids.setdefault(failure[0])
-    return list(ids)
+                and all(isinstance(part, str) for part in failure)):
+            reasons[failure[0]] = failure[1]
+    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
+
+
+def _limit(argv: tuple[str, ...]) -> int | None:
+    """The number after `--limit` in a step's argv (update_command's batch); None without one
+    or for one that is no positive number."""
+    try:
+        value = argv[argv.index("--limit") + 1]
+    except (ValueError, IndexError):
+        return None
+    return int(value) if value.isascii() and value.isdigit() and int(value) > 0 else None

@@ -110,22 +110,30 @@ output = "Ausgabe"
 bar = "Fortschritt"
 cancel = "Abbrechen"
 cancel_title = "Beendet den laufenden Befehl sofort"
-progress = "{enriched} von {total} angereichert"
-progress_failed = "{failed} gescheitert"
-# Wie weit der laufende Schritt ist.
+# Wie weit der laufende Schritt ist: Chats beim Zusammenfassen und Übertragen, Dateien beim
+# Archivieren, ohne Substantiv in einem unbekannten Abschnitt.
 count = "{done} von {total}"
+count_chats = "{done} von {total} Chats"
+count_files = "{done} von {total} Dateien"
 # Wann ein Lauf begann (Übersicht und Laufpanel).
 started = "gestartet {time}"
+
+# Wie viele Chats eine Aktualisierung zusammengefasst hat, von allen, die eine neue
+# Zusammenfassung brauchten (count).
+[run.progress]
+one = "{enriched} von {count} Chat zusammengefasst, der eine neue Zusammenfassung brauchte"
+other = "{enriched} von {count} Chats zusammengefasst, die eine neue Zusammenfassung brauchten"
 
 # Die Chats, die ein Lauf nicht zusammenfassen konnte (Übersicht und Laufpanel).
 [run.enrich_failed]
 one = "{count} Chat nicht zusammengefasst (Fehler)"
 other = "{count} Chats nicht zusammengefasst (Fehler)"
 
-# Wie viele Chats eine Aktualisierung über ihre Grenze hinaus für den nächsten Klick ließ.
+# Wie viele Chats eine Aktualisierung über ihre Grenze hinaus für den nächsten Klick ließ, und
+# wie viele der nächste Klick zusammenfasst (batch).
 [run.left]
-one = "{count} Chat wartet noch auf den nächsten Klick auf „Jetzt aktualisieren“."
-other = "{count} Chats warten noch auf den nächsten Klick auf „Jetzt aktualisieren“."
+one = "{count} Chat ist noch nicht zusammengefasst. Der nächste Klick fasst bis zu {batch} weitere zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, ihn zurück."
+other = "{count} Chats sind noch nicht zusammengefasst. Der nächste Klick fasst bis zu {batch} weitere zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, sie zurück."
 
 # Der Zustand eines Laufs, in Übersicht und Laufpanel mit denselben Wörtern (_run.html
 # state_text).
@@ -136,15 +144,15 @@ unfinished = "nicht beendet (läuft im Terminal oder wurde abgebrochen)"
 ok = "fertig, ohne Fehler"
 warnings = "fertig, mit Warnungen"
 errors = "fertig, mit Fehlern"
-failed = "fertig, mit Fehlern (rc {rc})"
-done = "fertig"
+# Der Rückgabewert, nur im Titel des Zustands.
+rc_title = "Rückgabewert {rc}"
 
 # Was der laufende Schritt tut, im Balken: die Quellen einlesen vor dem ersten Abschnitt eines
 # Laufs, die Abschnitte des Kerns und der eines Ziels.
 [run.sections]
 read = "Quellen einlesen"
-enrich = "Zusammenfassungen"
-sync = "Übertragen"
+enrich = "Chats zusammenfassen"
+sync = "An die Ziele übertragen"
 archive = "Rohdaten archivieren"
 sink = "Übertragen nach {name}"
 

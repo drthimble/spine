@@ -77,8 +77,9 @@ def update():
         return _to_page(error="nosource")
     except ActionError:                 # the core's check, reading spine.toml included
         return _to_page(error="config")
-    # The job's title is the button's text in the language of the request that started it.
-    code = start_job(t("overview.update"), plan)
+    # The job's title names what it does, as the overview names its run ("Update"), in the
+    # language of the request that started it.
+    code = start_job(t("overview.commands.run"), plan)
     return _to_page(error=code) if code else _to_page()
 
 

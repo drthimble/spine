@@ -775,7 +775,8 @@ def test_update_runs_one_portion_however_many_chats_are_left(make_runner, instan
     assert job.state == "done" and job.rc == 0
     assert [s.argv for s in job.steps] == [PORTION]
     assert json.loads(_value(job, "argv "))[:5] == [*PORTION, "--config"]   # no --skip
-    assert update_progress(job) == Progress(enriched=25, left=50, failed=1)
+    assert update_progress(job) == Progress(enriched=25, left=50, failed=1, batch=25,
+                                            failures=(("A", "HTTP 500"),))
 
 
 def test_update_with_failures_is_one_portion_too(make_runner, instance):
@@ -783,7 +784,8 @@ def test_update_with_failures_is_one_portion_too(make_runner, instance):
     job = _finished(_start_update(runner, _update_config(instance), 25))
     assert [(s.argv, s.rc) for s in job.steps] == [(PORTION, 2)]
     assert job.state == "done" and job.rc == 2
-    assert update_progress(job) == Progress(enriched=24, left=1, failed=1)
+    assert update_progress(job) == Progress(enriched=24, left=1, failed=1, batch=25,
+                                            failures=(("A", "HTTP 500"),))
 
 
 def test_update_that_failed_before_enriching_has_no_progress(make_runner, instance):
@@ -812,7 +814,7 @@ def test_update_without_sinks_is_ingest(make_runner, instance):
 
 
 def test_progress_total_counts_the_failed_chats():
-    """y of "x von y angereichert": enriched + left + failed."""
+    """y of "x von y Chats zusammengefasst, …": enriched + left + failed."""
     assert Progress(enriched=0, left=0, failed=1).total == 1
     assert Progress(enriched=72, left=3, failed=2).total == 77
 
@@ -823,9 +825,15 @@ def test_update_progress_reads_the_first_step_only():
     def step(argv, details):
         return actions.Step(argv=argv, rc=0, run=type("R", (), {"details": details})())
 
-    summary = {"enrich": {"n_enriched": 2, "n_left": 1, "failed": [["B", "r"], ["B", "r"]]}}
+    summary = {"enrich": {"n_enriched": 2, "n_left": 1, "failed": [["B", "q"], ["B", "r"]]}}
     job = type("J", (), {"steps": [step(PORTION, summary)]})()
-    assert update_progress(job) == Progress(enriched=2, left=1, failed=1)    # B once
+    assert update_progress(job) == Progress(enriched=2, left=1, failed=1, batch=25,
+                                            failures=(("B", "r"),))      # B once, its last reason
+    # Without --limit (or a value that is no number) the step names no batch.
+    plain = type("J", (), {"steps": [step(("run", "--enrich"), summary)]})()
+    assert update_progress(plain).batch is None
+    odd = type("J", (), {"steps": [step(("run", "--enrich", "--limit", "x"), summary)]})()
+    assert update_progress(odd).batch is None
     check = type("J", (), {"steps": [step(("check", "--enrich"), summary)]})()
     assert update_progress(check) is None
     assert update_progress(type("J", (), {"steps": []})()) is None
@@ -842,7 +850,22 @@ def test_malformed_enrich_summaries_count_as_absent(enrich):
     error (the page reads them on every load)."""
     record = type("R", (), {"details": {"enrich": enrich}})()
     job = type("J", (), {"steps": [actions.Step(argv=PORTION, rc=0, run=record)]})()
-    assert update_progress(job) == Progress(enriched=0, left=0, failed=0)
+    progress = update_progress(job)
+    assert progress == Progress(enriched=0, left=0, failed=0, batch=25)
+    assert progress.failures == () and progress.failed == 0
+
+
+def test_update_progress_gives_a_failure_its_codes_back():
+    """A reason the run kept with its codes (details["messages"], recorded_text) comes back as
+    a CodedText, which the panel shows in the page's language."""
+    from spine.messages import CodedText
+    messages = {"boom": [{"code": "enrich.answer_cut", "params": {}}]}
+    details = {"enrich": {"n_enriched": 0, "n_left": 0, "failed": [["A", "boom"]]},
+               "messages": messages}
+    record = type("R", (), {"details": details})()
+    job = type("J", (), {"steps": [actions.Step(argv=PORTION, rc=2, run=record)]})()
+    (doc, reason), = update_progress(job).failures
+    assert doc == "A" and reason == "boom" and isinstance(reason, CodedText)
 
 
 def test_update_command():

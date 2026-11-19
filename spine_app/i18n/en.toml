@@ -110,22 +110,29 @@ output = "Output"
 bar = "Progress"
 cancel = "Cancel"
 cancel_title = "Stops the running command immediately"
-progress = "{enriched} of {total} enriched"
-progress_failed = "{failed} failed"
-# How far the running step got.
+# How far the running step got: chats when summarizing and sending, files when archiving,
+# without a noun in a section the app does not know.
 count = "{done} of {total}"
+count_chats = "{done} of {total} chats"
+count_files = "{done} of {total} files"
 # When a run started (overview and run panel).
 started = "started {time}"
+
+# How many chats an update summarized, of all that needed a new summary (count).
+[run.progress]
+one = "{enriched} of {count} chat summarized that needed a new summary"
+other = "{enriched} of {count} chats summarized that needed a new summary"
 
 # The chats a run could not summarize (overview and run panel).
 [run.enrich_failed]
 one = "{count} chat not summarized (error)"
 other = "{count} chats not summarized (error)"
 
-# How many chats an update left past its limit for the next click.
+# How many chats an update left past its limit for the next click, and how many the next click
+# summarizes (batch).
 [run.left]
-one = "{count} chat is still waiting for the next click on “Update now”."
-other = "{count} chats are still waiting for the next click on “Update now”."
+one = "{count} chat is not summarized yet. The next click summarizes up to {batch} more; until then, sinks that need summaries hold it back."
+other = "{count} chats are not summarized yet. The next click summarizes up to {batch} more; until then, sinks that need summaries hold them back."
 
 # The state of a run, in the same words on the overview and in the run panel (_run.html
 # state_text).
@@ -136,15 +143,15 @@ unfinished = "not finished (running in a terminal, or cancelled)"
 ok = "finished, no errors"
 warnings = "finished, with warnings"
 errors = "finished, with errors"
-failed = "finished with errors (rc {rc})"
-done = "finished"
+# The return code, only in the title of the state.
+rc_title = "Return code {rc}"
 
 # What the running step does, in the bar: reading the sources before the first section of a run,
 # the core's sections, and a sink's.
 [run.sections]
 read = "Reading sources"
-enrich = "Summaries"
-sync = "Sending"
+enrich = "Summarizing chats"
+sync = "Sending to the sinks"
 archive = "Archiving raw data"
 sink = "Sending to {name}"
 

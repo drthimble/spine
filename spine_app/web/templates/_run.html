@@ -11,8 +11,12 @@
    output is its result (run_context's out_open). "Copy" copies the output as shown, folded
    or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
    stay where they are. The hints explain the core's coded messages and the app's notes of
-   the job (run_panel.RUN_HINTS); they stay outside the fold. Once an "Update now" ended with
-   chats past its --limit, a note says how many wait for the next click (run.progress.left). #}
+   the job (run_panel.RUN_HINTS); they stay outside the fold. The state reads as the overview's
+   last run (state_text; run_panel.job_outcome), with the return code only in its title. An
+   "Update now" names the chats it summarized of those that needed it and those that failed,
+   with their reasons folded under "Reasons" (by title, else by id: run.failure_titles); once
+   it ended with chats past its --limit, a note says how many are not summarized yet and how
+   many the next click takes (run.progress.left, run.progress.batch). #}
 {% from "_ui.html" import copy_button, note %}
 {% macro back_fields(run) -%}
 <input type="hidden" name="back" value="{{ run.back }}">
@@ -27,13 +31,11 @@
                  "warnings": t("run.state.warnings"), "errors": t("run.state.errors")} -%}
 {{ words[state] }}
 {%- endmacro %}
-{# The state of the job of `run`, in words, with the time it started. #}
+{# The state of the job of `run` in the words of the overview (state_text: once done, how it
+   went, run.outcome), with the time it started. #}
 {% macro run_state(run) -%}
-{% set job = run.job %}
-{%- if run.running %}{{ t("run.state.running") }}
-{%- elif job.state == "cancelled" %}{{ t("run.state.cancelled") }}
-{%- elif job.rc %}{{ t("run.state.failed", rc=job.rc) }}
-{%- else %}{{ t("run.state.done") }}{% endif %} · {{ job.started_at|local_time -}}
+{%- set job = run.job -%}
+{{ state_text("running" if run.running else "cancelled" if job.state == "cancelled" else run.outcome) }} · {{ t("run.started", time=job.started_at|local_time) }}
 {%- endmacro %}
 {% macro run_panel(run) -%}
 {% set job = run.job %}
@@ -42,12 +44,17 @@
   <div class="card-h">
     <h3>{{ job.title }}</h3>
     <div class="run-head">
-      <div class="run-state" data-state>{{ run_state(run) }}</div>
+      <div class="run-state" data-state{% if job.rc %} title="{{ t('run.state.rc_title', rc=job.rc) }}"{% endif %}>{{ run_state(run) }}</div>
       {{ copy_button("run-out") }}
     </div>
   </div>
   {% if run.progress %}
-  <div class="run-progress">{{ t("run.progress", enriched=run.progress.enriched, total=run.progress.total) }}{% if run.progress.failed %} · {{ t("run.progress_failed", failed=run.progress.failed) }}{% endif %}</div>
+  <div class="run-progress">{{ t("run.progress", enriched=run.progress.enriched, count=run.progress.total) }}{% if run.progress.failed %} · <span class="err" data-mark="error">{{ t("run.enrich_failed", count=run.progress.failed) }}</span>{% endif %}</div>
+  {% if run.progress.failures %}
+  <details class="reasons" data-reasons="enrich"><summary>{{ t("overview.reasons") }}</summary>
+    <ul>{% for doc, reason in run.progress.failures %}<li>{{ run.failure_titles.get(doc) or doc }}: {{ core_text(reason) }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
   {% endif %}
   {% if run.bar %}
   <div class="run-bar"><progress aria-label="{{ t('run.bar') }}"{% if run.bar.total %} max="{{ run.bar.total }}" value="{{ run.bar.done }}"{% endif %}></progress>{% if run.bar.text %}<span>{{ run.bar.text }}</span>{% endif %}</div>
@@ -60,8 +67,9 @@
     <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.cancel_title') }}">{{ t("run.cancel") }}</button></form>
   </div>
   {% endif %}
-  {% if run.progress and run.progress.left %}
-  {{ note("info", text=t("run.left", count=run.progress.left), cls="run-hint run-left") }}
+  {# Only a step with --limit leaves chats (update_command always gives one with [enrich]). #}
+  {% if run.progress and run.progress.left and run.progress.batch %}
+  {{ note("info", text=t("run.left", count=run.progress.left, batch=run.progress.batch), cls="run-hint run-left") }}
   {% endif %}
   {% for hint in run.hints %}
   {{ note("info", text=hint, cls="run-hint") }}
