@@ -10,18 +10,22 @@ from pathlib import Path
 import pytest
 
 from spine.cli import DEFAULT_DB, main
+from spine.enrich.areas import stale_tags_warning
 from spine.enrich.runner import EnrichSummary
 from spine.log import EventLog
+from spine.messages import messages_of, record_messages
 from spine.runlog import RunLog
 from spine.sink.runner import SyncSummary
 from spine_app.instance import open_instance
-from spine_app.queries.overview import Overview, SinkInfo, SinkRunInfo, read_overview
+from spine_app.queries.overview import (Failure, Overview, SinkInfo, SinkRunInfo, chat_titles,
+                                        read_overview, run_outcome)
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 TODAY = date(2026, 11, 14)
 
 
 def _config(tmp_path: Path, text: str) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     cfg = tmp_path / "spine.toml"
     cfg.write_text(text, encoding="utf-8")
     return cfg
@@ -50,7 +54,7 @@ def test_overview_counts_chats_and_last_run(tmp_path):
     assert ov.chats_total == n_chats > 0
     assert ov.last_run.command == "ingest"
     assert ov.last_run.state == "ok"
-    assert ov.last_run.error is None and ov.last_run.n_warnings == 0
+    assert ov.last_run.error is None and ov.last_run.warnings == ()
 
 
 def test_overview_this_week_window(tmp_path):
@@ -152,12 +156,175 @@ def test_last_run_carries_enrich_and_sink_counts(tmp_path):
     run = read_overview(cfg, today=TODAY).last_run
     assert run.enriched == 3 and run.left == 7
     # delivered: the chats sent, not the deferred, excluded, unapproved or failed ones; the
-    # correction pass's chats (n_synced) were sent as well
-    # The run's unapproved chats are left out (the sinks show the open approvals instead).
+    # correction pass's chats (n_synced) were sent as well. A failed finish is no failed set-up.
     assert run.sinks == (
-        SinkRunInfo(name="own", delivered=4, waiting=2, failed=1, error=None),
-        SinkRunInfo(name="wiki", delivered=3, waiting=0, failed=0, error="cannot push"),
-        SinkRunInfo(name="gone", delivered=0, waiting=0, failed=0, error="no bank"))
+        SinkRunInfo(name="own", delivered=4, held=2, unapproved=1, failed=1,
+                    failures=(Failure("claude-code:x", "boom"),), error=None),
+        SinkRunInfo(name="wiki", delivered=3, held=0, failed=0, error=None,
+                    finish_error="cannot push"),
+        SinkRunInfo(name="gone", delivered=0, held=0, failed=0, error="no bank"))
+
+
+def test_a_sink_run_names_why_it_held_chats_back(tmp_path):
+    summary = SyncSummary(n_conversations=2, n_deferred=2,
+                          n_waiting={"enrichment": 2, "home wiki": 0})
+    cfg = _last_run_with(tmp_path, {"sinks": {"own": asdict(summary)}})
+    (sink,) = read_overview(cfg, today=TODAY).last_run.sinks
+    assert (sink.held, sink.held_by) == (2, (("enrichment", 2),))
+    # In the order the run recorded them, each precondition holding back a chat.
+    summary.n_waiting = {"home wiki": 1, "enrichment": 2}
+    cfg = _last_run_with(tmp_path / "b", {"sinks": {"own": asdict(summary)}})
+    (sink,) = read_overview(cfg, today=TODAY).last_run.sinks
+    assert sink.held_by == (("home wiki", 1), ("enrichment", 2))
+
+
+def test_an_older_run_holds_back_without_a_reason(tmp_path):
+    # Review Focus 1: a run from before n_waiting and messages, or one broken by hand, shows
+    # how many chats it held back without a reason and its texts as stored; no db_error.
+    older = asdict(SyncSummary(n_conversations=2, n_deferred=2))
+    del older["n_waiting"]
+    broken = {**older, "n_waiting": "2"}
+    cfg = _last_run_with(tmp_path, {"warnings": ["x"], "messages": {"x": 5},
+                                    "sinks": {"own": older, "broken": broken}})
+    ov = read_overview(cfg, today=TODAY)
+    run = ov.last_run
+    for sink in run.sinks:
+        assert (sink.held, sink.held_by) == (2, ()) and run.warnings == ("x",)
+    assert messages_of(run.warnings[0]) == () and ov.db_error is None
+
+
+@pytest.mark.parametrize("n_waiting", [
+    {"enrichment": True}, {"enrichment": "2"}, {"enrichment": 2, "home wiki": None}, ["x"], 5,
+])
+def test_a_malformed_n_waiting_names_no_reason(tmp_path, n_waiting):
+    summary = {**asdict(SyncSummary(n_conversations=2, n_deferred=2)), "n_waiting": n_waiting}
+    (sink,) = read_overview(_last_run_with(tmp_path, {"sinks": {"own": summary}}),
+                            today=TODAY).last_run.sinks
+    assert (sink.held, sink.held_by) == (2, ())
+
+
+def test_failures_name_the_chat_by_its_title(tmp_path):
+    cfg = _ingested(tmp_path)
+    with closing(EventLog(tmp_path / "spine.db")) as log:
+        chat = log.document_overview()[0]
+    doc = chat.document_id
+    with closing(RunLog(tmp_path / "spine.db")) as runs:
+        run_id = runs.start("run", "2026-11-14T09:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T09:01:00+00:00", 2, {
+            "enrich": {"n_failed": 2,
+                       "failed": [[doc, "timed out"], ["gone:1", "x"], [doc, "HTTP 500"]]},
+            "sinks": {"own": {"n_conversations": 2, "n_failed": 2,
+                              "failed": [[doc, "boom"], ["gone:1", "y"]]}}})
+    run = read_overview(cfg, today=TODAY).last_run
+    # Each chat once, with its last reason; a chat no longer in the SSOT by its id.
+    assert run.enrich_failures == (Failure(chat.title, "HTTP 500"), Failure("gone:1", "x"))
+    assert run.sinks[0].failures == (Failure(chat.title, "boom"), Failure("gone:1", "y"))
+
+
+@pytest.mark.parametrize("failed", [
+    "boom", [["a"]], [["a", 5]], [[None, "x"]], [None], [["a", "b", "c"]], {"a": "b"},
+])
+def test_malformed_failures_are_left_out(tmp_path, failed):
+    cfg = _last_run_with(tmp_path, {"enrich": {"failed": failed},
+                                    "sinks": {"own": {"failed": failed}},
+                                    "messages": ["x"]})
+    ov = read_overview(cfg, today=TODAY)
+    assert ov.db_error is None
+    assert ov.last_run.enrich_failures == () and ov.last_run.sinks[0].failures == ()
+
+
+def test_malformed_warnings_keep_their_texts(tmp_path):
+    cfg = _last_run_with(tmp_path, {"warnings": [5, "w", None, ["x"], {"a": 1}],
+                                    "messages": {"w": [{"code": 5}]}})
+    run = read_overview(cfg, today=TODAY).last_run
+    assert run.warnings == ("w",) and messages_of(run.warnings[0]) == ()
+
+
+def test_recorded_codes_come_back_with_the_texts(tmp_path):
+    warning = stale_tags_warning("own", ["ai"])
+    reason = stale_tags_warning("wiki", ["x"])        # any coded text as a chat's reason
+    details = record_messages({"warnings": [warning],
+                               "sinks": {"own": {"n_failed": 1, "failed": [("a:1", reason)]}}})
+    run = read_overview(_last_run_with(tmp_path, details), today=TODAY).last_run
+    assert run.warnings == (str(warning),)
+    assert messages_of(run.warnings[0])[0].code == "areas.sink.stale_tags"
+    (failure,) = run.sinks[0].failures
+    assert failure.reason == str(reason)
+    assert messages_of(failure.reason)[0].params == {"name": "wiki", "areas": "x"}
+
+
+@pytest.mark.parametrize("rc, details, outcome", [
+    (0, {"warnings": ["w"]}, "ok"),
+    (0, {"error": "x"}, "ok"),
+    (2, {"warnings": ["w"]}, "warnings"),
+    (2, {"sinks": {"a": {"stale_tags": ["x"]}}}, "warnings"),
+    (2, {"enrich": {"n_failed": 1}, "warnings": ["w"]}, "errors"),
+    (2, {"sinks": {"a": {"n_failed": 1}}}, "errors"),
+    (2, {"sinks": {"a": {"error": "x"}}, "warnings": ["w"]}, "errors"),
+    (2, {"sinks": {"a": {"finish_error": "x"}}, "warnings": ["w"]}, "errors"),
+    (2, {"sinks": {"a": {"finish": {"publish_error": "x"}}}}, "errors"),
+    (2, {"sinks": {"a": {"finish": {"pages_failed": 1}}}, "warnings": ["w"]}, "errors"),
+    (2, {"sinks": {"a": {"finish": {"page_failures": ["p: x"]}}}, "warnings": ["w"]}, "errors"),
+    (2, {"ingest": {"n_rejected": 1}}, "errors"),
+    (2, {"ingest": {"unarchived": [["f", "why"]]}, "warnings": ["w"]}, "errors"),
+    (2, {"approve": {"failed": ["a"]}, "warnings": ["w"]}, "errors"),
+    (2, {"reject": {"failed": ["a"]}}, "errors"),
+    (1, {"error": "Boom"}, "errors"),
+    (1, {"error": "Boom", "warnings": ["w"]}, "errors"),
+    (2, {}, "errors"),
+    (2, {"warnings": []}, "errors"),
+    (2, {"reject": {"failed": []}, "sinks": {"a": {"n_failed": 0, "stale_tags": []}}}, "errors"),
+    (2, {"warnings": "w", "sinks": "x", "enrich": 5, "ingest": ["x"]}, "errors"),
+    (2, {"sinks": {"a": {"n_failed": True, "finish": "x"}}, "warnings": ["w"]}, "warnings"),
+    (2, ["junk"], "errors"),
+    (None, {"warnings": ["w"]}, "warnings"),
+])
+def test_run_outcome(rc, details, outcome):
+    # Review Focus 5: rc 0 is "ok"; else the run's own record says whether it had errors or only
+    # warnings, and a run without any sign of either (a check's rc 2) had errors.
+    assert run_outcome(rc, details) == outcome
+
+
+def test_the_state_of_a_run_is_its_outcome(tmp_path):
+    run = read_overview(_last_run_with(tmp_path, {"warnings": ["w"]}), today=TODAY).last_run
+    assert (run.outcome, run.state) == ("warnings", "warnings")
+    run = read_overview(_last_run_with(tmp_path / "b", {}), today=TODAY).last_run
+    assert (run.outcome, run.state) == ("errors", "errors")
+
+
+def _run_at(tmp_path: Path, started_at: str, finished_at: str | None):
+    cfg = _config(tmp_path, 'db = "spine.db"\n')
+    with closing(RunLog(tmp_path / "spine.db")) as runs:
+        run_id = runs.start("run", started_at)
+        if finished_at is not None:
+            runs.finish(run_id, finished_at, 0, {})
+    return read_overview(cfg, today=TODAY).last_run
+
+
+@pytest.mark.parametrize("started_at, finished_at, seconds", [
+    ("2026-11-14T08:00:00+00:00", "2026-11-14T08:01:00+00:00", 60),
+    ("2026-11-14T08:00:00.900000+00:00", "2026-11-14T08:00:02.100000+00:00", 1),
+    ("2026-11-14T08:00:00+00:00", "2026-11-14T09:00:00+01:00", 0),
+    ("2026-11-14T08:00:00+00:00", None, None),
+    ("2026-11-14T08:00:00+00:00", "x", None),
+    ("gestern", "2026-11-14T08:01:00+00:00", None),
+    ("2026-11-14T08:00:00", "2026-11-14T08:01:00+00:00", None),    # no zone: not comparable
+])
+def test_a_finished_run_knows_its_duration(tmp_path, started_at, finished_at, seconds):
+    assert _run_at(tmp_path, started_at, finished_at).seconds == seconds
+
+
+def test_sinks_know_the_home_wiki_and_their_provider(tmp_path):
+    cfg = _last_run_with(tmp_path, {"sinks": {
+        name: asdict(SyncSummary(n_conversations=1)) for name in ("home", "bank", "gone")}})
+    cfg.write_text('db = "spine.db"\n' + _HOME_WIKI +
+                   '[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                   'bank = "bank"\n', encoding="utf-8")
+    ov = read_overview(cfg, today=TODAY)
+    run = ov.last_run
+    assert [s.home for s in ov.sinks] == [True, False]
+    assert [(s.provider, s.home) for s in run.sinks] == [("wiki", True), ("hindsight", False),
+                                                        (None, False)]
 
 
 def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
@@ -221,14 +388,14 @@ def test_malformed_run_details_count_as_absent(tmp_path, details):
     assert ov.db_error is None
     run = ov.last_run
     assert run.enriched is None and run.left is None and run.sinks == ()
-    assert run.error is None and run.n_warnings == 0
+    assert run.error is None and run.warnings == ()
 
 
 def test_malformed_sink_counts_count_as_zero(tmp_path):
     cfg = _last_run_with(tmp_path, {"sinks": {"own": {"n_conversations": "9", "n_failed": True,
                                                       "n_deferred": 2, "error": 5}}})
     run = read_overview(cfg, today=TODAY).last_run
-    assert run.sinks == (SinkRunInfo(name="own", delivered=0, waiting=2, failed=0, error=None),)
+    assert run.sinks == (SinkRunInfo(name="own", delivered=0, held=2, failed=0, error=None),)
 
 
 def test_rejected_config_shows_core_message(tmp_path):
@@ -259,7 +426,8 @@ def test_unreadable_config_shows_a_message(tmp_path):
 def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
     cfg = _config(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n')
     today = TODAY
-    assert read_overview(cfg, today=today).topics is None        # no _meta/pages/ yet
+    ov = read_overview(cfg, today=today)
+    assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/pages/ yet
     pages = tmp_path / "wiki" / "_meta" / "pages"
     pages.mkdir(parents=True)
     for name in ("a.json", "b.json"):
@@ -280,9 +448,11 @@ def test_topics_skip_the_home_wiki_without_pages(tmp_path):
         pages.mkdir(parents=True)
         for i in range(count):
             (pages / f"{i}.json").write_text("{}", encoding="utf-8")
-    assert read_overview(cfg, today=TODAY).topics == 2
+    ov = read_overview(cfg, today=TODAY)
+    assert (ov.topics, ov.topics_wiki) == (2, "team")
     only_home = _config(tmp_path, _HOME_WIKI)
-    assert read_overview(only_home, today=TODAY).topics is None
+    ov = read_overview(only_home, today=TODAY)
+    assert (ov.topics, ov.topics_wiki) == (None, None)
 
 
 def test_sources_and_sinks_are_listed(tmp_path):
@@ -387,15 +557,18 @@ def test_a_wiki_with_a_forge_and_no_working_copy_is_named(tmp_path):
 
 
 def test_home_missing_with_enrich_and_no_home_wiki_or_its_copy(tmp_path):
-    assert read_overview(_config(tmp_path, _ENRICH), today=TODAY).home_missing is True
+    ov = read_overview(_config(tmp_path, _ENRICH), today=TODAY)
+    assert (ov.home_missing, ov.home_name) == (True, None)              # none set
     # A wiki that is the only one, but has no home = true: the app adds the home wiki.
     cfg = _config(tmp_path, _ENRICH + _FORGE_WIKI)
     (tmp_path / "wiki").mkdir()
     assert read_overview(cfg, today=TODAY).home_missing is True
     cfg = _config(tmp_path, _ENRICH + _HOME_WIKI)
-    assert read_overview(cfg, today=TODAY).home_missing is True          # no working copy
+    ov = read_overview(cfg, today=TODAY)
+    assert (ov.home_missing, ov.home_name) == (True, "home")            # set, no copy
     (tmp_path / "home").mkdir()
-    assert read_overview(cfg, today=TODAY).home_missing is False
+    ov = read_overview(cfg, today=TODAY)
+    assert (ov.home_missing, ov.home_name) == (False, None)
     # Without [enrich] there are no summaries: nothing is missing.
     assert read_overview(_config(tmp_path, ""), today=TODAY).home_missing is False
     (tmp_path / "home").rmdir()
@@ -509,3 +682,23 @@ def test_a_malformed_or_missing_finish_shows_nothing_of_it(tmp_path, finish):
     assert (run.pushed, run.pull_request, run.fallback, run.publish_error, run.pages_failed,
             run.page_failures) == (None, None, False, None, 0, ())
     assert run.delivered == 1                       # the counts of the run stay
+
+
+def test_chat_titles_reads_titles_and_gives_up_quietly(tmp_path):
+    cfg = _ingested(tmp_path)
+    db = tmp_path / "spine.db"
+    with closing(EventLog(db)) as log:
+        chat = log.document_overview()[0]
+    before = db.read_bytes()
+    assert chat_titles(cfg, [chat.document_id, "gone:1"]) == {chat.document_id: chat.title}
+    assert chat_titles(cfg, []) == {}
+    assert db.read_bytes() == before
+    broken = _config(tmp_path / "b", '[[sink]]\nname = "x"\nprovider = "hindsight"\n'
+                                     'aproval = "auto"\n')
+    assert chat_titles(broken, [chat.document_id]) == {}
+    missing = _config(tmp_path / "m", 'db = "spine.db"\n')
+    assert chat_titles(missing, [chat.document_id]) == {}
+    assert not (tmp_path / "m" / "spine.db").exists()
+    corrupt = _config(tmp_path / "c", 'db = "spine.db"\n')
+    (tmp_path / "c" / "spine.db").write_bytes(b"not a database")
+    assert chat_titles(corrupt, [chat.document_id]) == {}

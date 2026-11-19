@@ -3,13 +3,15 @@ one spine.toml, read through the core's classes."""
 from __future__ import annotations
 
 import os
+from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from spine.config import KnowledgeEntry, SinkConfig
 from spine.log import EventLog
+from spine.messages import recorded_text
 from spine.runlog import RunLog, RunRecord
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
@@ -44,30 +46,47 @@ class SinkInfo:
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False   # with tags: also the chats without an area
     with_author: bool = False        # its chats name the top-level author
+    home: bool = False               # the home wiki (a wiki with home = true)
+
+
+@dataclass(frozen=True)
+class Failure:
+    """A chat that failed in a run, and why."""
+    title: str     # the chat's title (document_overview), else its document_id (no longer there)
+    reason: str    # as the run recorded it, with its codes (recorded_text) when it kept them
 
 
 @dataclass(frozen=True)
 class SinkRunInfo:
-    """What one sink did in a run: counts of chats, from details["sinks"][name], and for a wiki
-    what its finish recorded of the pages and of publishing (its "finish")."""
+    """What one sink did in a run: counts of chats, from details["sinks"][name], why it held
+    chats back and which failed, and for a wiki what its finish recorded of the pages and of
+    publishing (its "finish")."""
     name: str
     # sent: the processed chats that were not deferred, excluded, unapproved or failed, plus
     # those the correction pass sent again (n_synced). A failure of the correction pass also
-    # counts in n_failed, so this can be a little low then (never below 0). The run's unapproved
-    # chats are not shown: the sinks show the chats open for approval now (plan R2).
+    # counts in n_failed, so this can be a little low then (never below 0).
     delivered: int
-    waiting: int          # n_deferred: held back until a precondition is ready, not an error
+    held: int             # n_deferred: held back until a precondition is ready, not an error
     failed: int           # n_failed
-    error: str | None     # "error" (the sink could not be set up), else "finish_error"
+    error: str | None     # "error": the sink could not be set up
+    # n_waiting: each precondition that held back chats, with how many, as the run recorded them;
+    # () for a run from before it (or one broken by hand): `held` then names no reason.
+    held_by: tuple[tuple[str, int], ...] = ()
+    unapproved: int = 0   # n_unapproved: the run's chats not sent, their approval open
+    failures: tuple[Failure, ...] = ()   # "failed": each chat once, with its last reason
+    finish_error: str | None = None      # the finish or the correction pass failed
     pushed: str | None = None         # the branch it pushed to
     pull_request: str | None = None   # the address of the pull request it opened or updated
     fallback: bool = False            # the push to a protected branch became that pull request
     publish_error: str | None = None  # why publishing failed (the next run tries again)
     pages_failed: int = 0             # the pages that failed, each once
     page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
-    # The forge of the sink of this name in spine.toml now (what it calls its pull request);
-    # None without one, also for a sink no longer there.
+    # The forge, the provider and whether it is the home wiki, of the sink of this name in
+    # spine.toml now (the forge: what it calls its pull request); None (False) without one, also
+    # for a sink no longer there.
     forge: str | None = None
+    provider: str | None = None
+    home: bool = False
 
     @property
     def pull_request_link(self) -> str | None:
@@ -90,20 +109,25 @@ class RunInfo:
     finished_at: str | None
     rc: int | None
     error: str | None    # details["error"]
-    n_warnings: int      # len(details.get("warnings", []))
+    warnings: tuple[str, ...] = ()        # details["warnings"], with their codes (recorded_text)
     # The run's enrichment (details["enrich"]): chats enriched in this run, and the stale ones it
     # left for a later run; None when the run did not enrich (or an older run did not record it).
     enriched: int | None = None
     left: int | None = None
     sinks: tuple[SinkRunInfo, ...] = ()   # details["sinks"], in the order the run took them
+    # finished_at - started_at in whole seconds; None while it goes on, or for a time that cannot
+    # be read (or compared: one without a zone)
+    seconds: int | None = None
+    enrich_failures: tuple[Failure, ...] = ()   # details["enrich"]["failed"], as `failures`
+    outcome: str = "ok"                         # run_outcome
 
     @property
     def state(self) -> str:
-        """The run's state: "unfinished" (still going on, or killed), "ok" (rc 0) or "issues"
-        (any other rc)."""
+        """The run's state: "unfinished" (still going on, or killed), else its outcome: "ok",
+        "warnings" or "errors" (run_outcome)."""
         if self.finished_at is None:
             return "unfinished"
-        return "ok" if self.rc == 0 else "issues"
+        return self.outcome
 
 
 @dataclass(frozen=True)
@@ -116,6 +140,7 @@ class Overview:
     chats_this_week: int = 0
     # Page data files of the first wiki of spine.toml that maintains pages; None without one.
     topics: int | None = None
+    topics_wiki: str | None = None      # the name of that wiki; None without one
     last_run: RunInfo | None = None
     sources: tuple[SourceInfo, ...] = ()
     sinks: tuple[SinkInfo, ...] = ()
@@ -126,6 +151,9 @@ class Overview:
     # [enrich] is set (summaries are made), and no wiki has home = true, or the home wiki without
     # a forge lacks its working copy: the app sets it up at its start (spine_app.home_wiki).
     home_missing: bool = False
+    # With home_missing: the name of the home wiki that lacks its working copy; None when no wiki
+    # has home = true.
+    home_name: str | None = None
 
 
 def read_overview(config_path: Path, *, today: date) -> Overview:
@@ -146,19 +174,23 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     sources = tuple(map(_source_info, cfg.knowledge))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
+    topics_wiki = next((w for w in wikis if w.maintain_pages), None)
+    home_missing = cfg.enrich is not None and (
+        home is None or (home.forge is None and _without_copy(home)))
     common = dict(db_path=db_path,
-                  topics=_count_topics(next((w for w in wikis if w.maintain_pages), None)),
+                  topics=_count_topics(topics_wiki),
+                  topics_wiki=topics_wiki.name if topics_wiki is not None else None,
                   sources=sources, sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
                   enrich=cfg.enrich is not None,
                   wiki_without_copy=next((w.name for w in wikis
                                           if w.forge is not None and _without_copy(w)), None),
-                  home_missing=cfg.enrich is not None and (
-                      home is None or (home.forge is None and _without_copy(home))))
+                  home_missing=home_missing,
+                  home_name=home.name if home_missing and home is not None else None)
     if not ssot.exists:
         return Overview(db_missing=True, **common)
     try:
         chats = _chats(db_path)
-        last_run = _last_run(db_path, {name: sink.forge for name, sink in cfg.sinks.items()})
+        last_run = _last_run(db_path, cfg.sinks, {c.document_id: c.title for c in chats})
     except DB_ERRORS as exc:
         return Overview(db_error=db_message(exc), **common)
     week_start = (today - timedelta(days=6)).isoformat()
@@ -187,7 +219,12 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
                     approval=sink.approval, content=sink.content, mode=mode,
                     publish_branch=branch, forge=sink.forge, tags=sink.tags,
-                    include_untagged=sink.include_untagged, with_author=sink.with_author)
+                    include_untagged=sink.include_untagged, with_author=sink.with_author,
+                    home=_is_home(sink))
+
+
+def _is_home(sink: SinkConfig) -> bool:
+    return sink.provider == "wiki" and bool(sink.home)
 
 
 def _without_copy(wiki: SinkConfig) -> bool:
@@ -207,6 +244,21 @@ def _count_topics(wiki: SinkConfig | None) -> int | None:
     return sum(1 for _ in pages.glob("**/*.json"))
 
 
+def chat_titles(config_path: Path, document_ids: Collection[str]) -> dict[str, str]:
+    """The titles of the chats `document_ids` (document_overview) in the SSOT of the spine.toml at
+    `config_path`, read only; a chat it does not hold is left out. {} when the core rejects the
+    spine.toml, there is no database, or one it cannot read (DB_ERRORS)."""
+    wanted = set(document_ids)
+    try:
+        ssot = checked_ssot(config_path)
+        if not ssot.exists or not wanted:
+            return {}
+        return {chat.document_id: chat.title for chat in _chats(ssot.path)
+                if chat.document_id in wanted}
+    except (ConfigUnusable, *DB_ERRORS):
+        return {}
+
+
 def _chats(db_path: Path) -> list:
     """The chats of `db_path` (EventLog.document_overview), opened read-only; [] when it has no
     events table yet: a first run that failed before it read anything in leaves only the run log,
@@ -220,11 +272,12 @@ def _chats(db_path: Path) -> list:
         raise
 
 
-def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
+def _last_run(db_path: Path, sinks: dict[str, SinkConfig],
+              titles: dict[str, str]) -> RunInfo | None:
     """The last run in the run log of `db_path` that _shown keeps, opened read-only, its sinks
-    with their forge in `forges` (by name); None when there is none, also in a database from
-    before the run log, whose runs table a read-only RunLog cannot create. Any other error goes
-    on."""
+    with what spine.toml says of the sink of that name now (`sinks`), its failed chats by their
+    `titles` (document_id -> title); None when there is none, also in a database from before the
+    run log, whose runs table a read-only RunLog cannot create. Any other error goes on."""
     try:
         with read_only(RunLog, db_path) as runs:
             n = 20
@@ -238,7 +291,7 @@ def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
         if missing_table(exc, "runs"):
             return None
         raise
-    return _run_info(shown, forges) if shown is not None else None
+    return _run_info(shown, sinks, titles) if shown is not None else None
 
 
 def _shown(run: RunRecord) -> bool:
@@ -254,22 +307,75 @@ def _shown(run: RunRecord) -> bool:
     return not (run.command == "delete" and isinstance(delete, dict) and delete.get("preview"))
 
 
-def _run_info(run: RunRecord, forges: dict[str, str | None]) -> RunInfo:
+def _run_info(run: RunRecord, sinks: dict[str, SinkConfig], titles: dict[str, str]) -> RunInfo:
     """The run as the overview shows it. The details are what the run recorded: an older run
-    lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent."""
+    lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent. Each text
+    it stored gets its codes back from the run's "messages" (recorded_text)."""
     details = run.details if isinstance(run.details, dict) else {}
+    messages = details.get("messages")
     error = details.get("error")
     warnings = details.get("warnings")
-    enrich = details.get("enrich")
-    enrich = enrich if isinstance(enrich, dict) else {}
-    sinks = details.get("sinks")
-    sinks = sinks if isinstance(sinks, dict) else {}
+    warnings = warnings if isinstance(warnings, list) else []
+    enrich = _dict(details.get("enrich"))
+    run_sinks = _dict(details.get("sinks"))
     return RunInfo(command=run.command, started_at=run.started_at, finished_at=run.finished_at,
                    rc=run.rc, error=error if isinstance(error, str) else None,
-                   n_warnings=len(warnings) if isinstance(warnings, list) else 0,
+                   warnings=tuple(recorded_text(w, messages) for w in warnings
+                                  if isinstance(w, str)),
                    enriched=_count(enrich, "n_enriched"), left=_count(enrich, "n_left"),
-                   sinks=tuple(_sink_run_info(name, value, forges.get(name))
-                               for name, value in sinks.items() if isinstance(value, dict)))
+                   sinks=tuple(_sink_run_info(name, value, sinks.get(name), titles, messages)
+                               for name, value in run_sinks.items() if isinstance(value, dict)),
+                   seconds=_seconds(run.started_at, run.finished_at),
+                   enrich_failures=_failures(enrich.get("failed"), titles, messages),
+                   outcome=run_outcome(run.rc, run.details))
+
+
+def run_outcome(rc: int | None, details: object) -> str:
+    """How a run ended: "ok" with rc 0; else "errors" when its `details` (a run record's) name an
+    error (_has_errors), "warnings" when they name only warnings (a "warnings" list, a sink's
+    "stale_tags"), and "errors" when they name neither: a run that failed without saying why
+    (a `spine check`'s rc 2) is not taken lightly."""
+    if rc == 0:
+        return "ok"
+    if not isinstance(details, dict) or _has_errors(details):
+        return "errors"
+    sinks = _dict(details.get("sinks")).values()
+    if _filled(details.get("warnings")) or any(_filled(_dict(sink).get("stale_tags"))
+                                               for sink in sinks):
+        return "warnings"
+    return "errors"
+
+
+def _has_errors(details: dict) -> bool:
+    """Whether a run's `details` name an error: its "error"; a chat that failed to enrich; a file
+    ingest rejected or could not archive; per sink a failed set-up or finish, a failed chat, a
+    failed publish or page; a decision (approve, reject) whose removal failed."""
+    enrich, ingest = _dict(details.get("enrich")), _dict(details.get("ingest"))
+    if (details.get("error") or _positive(enrich, "n_failed") or _positive(ingest, "n_rejected")
+            or _filled(ingest.get("unarchived"))):
+        return True
+    for sink in map(_dict, _dict(details.get("sinks")).values()):
+        finish = _dict(sink.get("finish"))
+        if (sink.get("error") or sink.get("finish_error") or _positive(sink, "n_failed")
+                or finish.get("publish_error") or _positive(finish, "pages_failed")
+                or _filled(finish.get("page_failures"))):
+            return True
+    return any(_filled(_dict(details.get(command)).get("failed"))
+               for command in ("approve", "reject"))
+
+
+def _dict(value: object) -> dict:
+    """`value` when it is a dict, else {} (a key a run did not record, or one broken by hand)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _filled(value: object) -> bool:
+    """Whether `value` is a list with an entry."""
+    return isinstance(value, list) and bool(value)
+
+
+def _positive(values: dict, key: str) -> bool:
+    return (_count(values, key) or 0) > 0
 
 
 def _count(values: dict, key: str) -> int | None:
@@ -277,32 +383,75 @@ def _count(values: dict, key: str) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _sink_run_info(name: str, values: dict, forge: str | None) -> SinkRunInfo:
+def _seconds(started_at: object, finished_at: object) -> int | None:
+    """finished_at - started_at in whole seconds; None without an end, or for a time that is no
+    ISO time or cannot be compared with the other (one with a zone, one without)."""
+    if not isinstance(started_at, str) or not isinstance(finished_at, str):
+        return None
+    try:
+        delta = datetime.fromisoformat(finished_at) - datetime.fromisoformat(started_at)
+    except (ValueError, TypeError):
+        return None
+    return int(delta.total_seconds())
+
+
+def _failures(failed: object, titles: dict[str, str], messages: object) -> tuple[Failure, ...]:
+    """The chats of a recorded "failed" list ([document_id, reason] pairs), each once with its
+    last reason, in the order they first failed; by their title in `titles`, else their id. An
+    entry that is no pair of str is left out."""
+    if not isinstance(failed, list):
+        return ()
+    reasons: dict[str, str] = {}
+    for entry in failed:
+        if (isinstance(entry, list) and len(entry) == 2
+                and all(isinstance(part, str) for part in entry)):
+            reasons[entry[0]] = entry[1]
+    return tuple(Failure(titles.get(doc) or doc, recorded_text(reason, messages))
+                 for doc, reason in reasons.items())
+
+
+def _held_by(n_waiting: object) -> tuple[tuple[str, int], ...]:
+    """The preconditions of a recorded n_waiting that held back chats, with how many, in the
+    recorded order; () unless it is a dict of str to int (no bool)."""
+    if not isinstance(n_waiting, dict) or not all(
+            isinstance(name, str) and isinstance(n, int) and not isinstance(n, bool)
+            for name, n in n_waiting.items()):
+        return ()
+    return tuple((name, n) for name, n in n_waiting.items() if n > 0)
+
+
+def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dict[str, str],
+                   messages: object) -> SinkRunInfo:
     """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
-    the run could not set up. Of its "finish" (a wiki's, spine.sink.wiki) the values of
-    publishing and the failed pages; a finish that is no dict, as of an older run, has none."""
+    the run could not set up; `sink` is the sink of this name in spine.toml now (None when it is
+    gone). Of its "finish" (a wiki's, spine.sink.wiki) the values of publishing and the failed
+    pages; a finish that is no dict, as of an older run, has none."""
     def count(key: str) -> int:
         return _count(values, key) or 0
 
-    error = values.get("error")
-    if not isinstance(error, str):
-        error = values.get("finish_error")
     held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
-    finish = values.get("finish")
-    finish = finish if isinstance(finish, dict) else {}
+    finish = _dict(values.get("finish"))
     failures = finish.get("page_failures")
     failures = tuple(entry for entry in failures if isinstance(entry, str)) \
         if isinstance(failures, list) else ()
     pages_failed = _count(finish, "pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
-                       waiting=count("n_deferred"), failed=count("n_failed"),
-                       error=_text(error), pushed=_text(finish.get("pushed")),
+                       held=count("n_deferred"), failed=count("n_failed"),
+                       error=_text(values.get("error")),
+                       held_by=_held_by(values.get("n_waiting")),
+                       unapproved=count("n_unapproved"),
+                       failures=_failures(values.get("failed"), titles, messages),
+                       finish_error=_text(values.get("finish_error")),
+                       pushed=_text(finish.get("pushed")),
                        pull_request=_text(finish.get("pull_request")),
                        fallback=finish.get("fallback") is True,
                        publish_error=_text(finish.get("publish_error")),
                        pages_failed=len(failures) if pages_failed is None else pages_failed,
-                       page_failures=failures, forge=forge)
+                       page_failures=failures,
+                       forge=sink.forge if sink is not None else None,
+                       provider=sink.provider if sink is not None else None,
+                       home=sink is not None and _is_home(sink))
 
 
 def _text(value: object) -> str | None:

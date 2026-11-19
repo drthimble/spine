@@ -1508,7 +1508,7 @@ def test_runs_now_compares_the_starts_as_times():
 
     def run(started_at, command="run", finished_at=None):
         return RunInfo(command=command, started_at=started_at, finished_at=finished_at, rc=None,
-                       error=None, n_warnings=0)
+                       error=None)
     assert runs_now(run("2026-11-15T21:00:05.500000+00:00"), job)
     assert runs_now(run("2026-11-15T21:00:06+00:00"), job)
     assert runs_now(run("2026-11-15T22:00:05.5+01:00"), job)       # another zone, same moment

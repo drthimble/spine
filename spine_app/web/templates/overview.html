@@ -25,7 +25,7 @@
 {% call note("info") %}<p>{{ t("overview.wiki_without_copy_html", name=ov.wiki_without_copy, href=url_for('sinks.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy)) }}</p>{% endcall %}
 {% endif %}
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
-{% set states = {"unfinished": t("overview.state.unfinished"), "ok": t("overview.state.ok"), "issues": t("overview.state.issues")} %}
+{% set states = {"unfinished": t("overview.state.unfinished"), "ok": t("overview.state.ok"), "warnings": t("overview.state.issues"), "errors": t("overview.state.issues")} %}
 {% set run = ov.last_run %}
 {# The tile "Chats" links to the chats, and while a sink takes approvals to the open ones
    (approvals_nav, as the navigation counts them). #}
@@ -50,7 +50,7 @@
     {% if run %}
     <div class="v">{{ run.command }}</div>
     <div class="s">{{ run.started_at|local_time }}</div>
-    <div class="s">{{ t("run.state.running") if last_run_runs else states[run.state] }}{% if run.n_warnings %} · {{ t("overview.warnings", count=run.n_warnings) }}{% endif %}</div>
+    <div class="s">{{ t("run.state.running") if last_run_runs else states[run.state] }}{% if run.warnings %} · {{ t("overview.warnings", count=run.warnings|length) }}{% endif %}</div>
     {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
     {% if run.enriched is not none or run.left is not none %}
     {% set sep = joiner(", ") %}
@@ -60,16 +60,16 @@
        only an http(s) address) and the pages that failed; chats open for approval are the
        targets' (below), not the run's. #}
     {% for sink in run.sinks %}
-    {% if sink.error %}
-    <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: {{ sink.error }}</div>
+    {% if sink.error or sink.finish_error %}
+    <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: {{ sink.error or sink.finish_error }}</div>
     {% endif %}
     {% if sink.publish_error %}
     <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ sink.name }}: {{ t("overview.sink.publish_failed", error=sink.publish_error) }}</div>
     {% endif %}
-    {% if sink.delivered or sink.waiting or sink.failed or sink.pushed or sink.pull_request or sink.pages_failed %}
+    {% if sink.delivered or sink.held or sink.failed or sink.pushed or sink.pull_request or sink.pages_failed %}
     {% set sep = joiner(" ·") %}
-    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ t("overview.sink.delivered", n=sink.delivered) }}{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait" data-mark="wait">{{ t("overview.sink.waiting", n=sink.waiting) }}</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err" data-mark="error">{{ t("overview.sink.failed", count=sink.failed) }}</span>{% endif %}{% if sink.pushed %}{{ sep() }} {{ t("overview.sink.pushed", branch=sink.pushed) }}{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} {{ t("overview.sink.protected") }}{% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" data-mark="error" title="{{ sink.page_failures|join('\n') }}">{{ t("overview.sink.pages_failed", count=sink.pages_failed) }}</span>{% endif %}</div>
-    {% elif not sink.error and not sink.publish_error %}
+    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ t("overview.sink.delivered", n=sink.delivered) }}{% endif %}{% if sink.held %}{{ sep() }} <span class="wait" data-mark="wait">{{ t("overview.sink.waiting", n=sink.held) }}</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err" data-mark="error">{{ t("overview.sink.failed", count=sink.failed) }}</span>{% endif %}{% if sink.pushed %}{{ sep() }} {{ t("overview.sink.pushed", branch=sink.pushed) }}{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} {{ t("overview.sink.protected") }}{% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" data-mark="error" title="{{ sink.page_failures|join('\n') }}">{{ t("overview.sink.pages_failed", count=sink.pages_failed) }}</span>{% endif %}</div>
+    {% elif not sink.error and not sink.finish_error and not sink.publish_error %}
     <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}: {{ t("overview.sink.nothing_new") }}</div>
     {% endif %}
     {% endfor %}
