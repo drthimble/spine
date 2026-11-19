@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import zipfile
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -36,6 +37,10 @@ _FOLDERS = {"wiki": "home/", "config": "config/"}
 # The most the stamp may unpack to: it is read before the sizes of the entries are checked.
 _MAX_STAMP = 64 * 1024
 _S_IFMT, _S_IFLNK = 0o170000, 0o120000
+# The compressions a backup may use (write_backup_zip deflates; a zip tool may store).
+_COMPRESSIONS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+# What reading an entry raises for damaged data: a wrong CRC, a cut-off or broken stream.
+_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError)
 
 
 class BackupError(CodedError):
@@ -139,15 +144,29 @@ class BackupZip:
         return list(self._names[part])
 
     def read(self, part: str, name: str) -> bytes:
-        """The content of `name` in the part `part`; a name it lacks raises BackupError
-        `restore.no_entry`."""
-        return self._zip.read(self._entry(part, name))
+        """The content of `name` in the part `part`. Raises BackupError: `restore.no_entry` for
+        a name it lacks, `restore.unreadable` for damaged data (open_backup reads only the
+        zip's directory, not the entries)."""
+        entry = self._entry(part, name)
+        try:
+            return self._zip.read(entry)
+        except _DAMAGED as exc:
+            raise BackupError("restore.unreadable", path=self._path, why=exc) from exc
 
     def extract_db(self, dest: Path) -> None:
-        """Unpack `spine.db` into the file `dest` (made or overwritten); a backup without it
-        raises BackupError `restore.no_entry`."""
-        with self._zip.open(self._entry("db", _DB)) as src, open(dest, "wb") as fh:
-            shutil.copyfileobj(src, fh)
+        """Unpack `spine.db` into the file `dest`, made private (0600, it is a whole SSOT) or
+        overwritten; raises BackupError as read does (damaged data may leave `dest` written in
+        part: the caller's temp file)."""
+        entry = self._entry("db", _DB)
+        fd = os.open(dest, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+                     0o600)
+        try:
+            with self._zip.open(entry) as src, open(fd, "wb", closefd=False) as fh:
+                shutil.copyfileobj(src, fh)
+        except _DAMAGED as exc:
+            raise BackupError("restore.unreadable", path=self._path, why=exc) from exc
+        finally:
+            os.close(fd)
 
     def _entry(self, part: str, name: str) -> str:
         if name not in self._names[part]:
@@ -166,9 +185,12 @@ def open_backup(src: Path) -> BackupZip:
     - `restore.unsafe_entry`: an entry other than `backup.json`, `spine.db`, `home/<rel>` and
       `config/<rel>`, a `<rel>` that is not plainly relative (an empty, `.` or `..` part, a `\\`
       or `:`), a `.git` at any depth (also `.GIT`, `.git.` and the short name `GIT~1`), a
-      symlink, or a name twice (also but for case: on a file system that ignores case the second
-      would overwrite the first);
-    - `restore.too_large`: more than MAX_UNPACKED unpacked."""
+      symlink, an encrypted entry or one of another compression than stored or deflated, or a
+      name twice (also but for case: on a file system that ignores case the second would
+      overwrite the first);
+    - `restore.too_large`: more than MAX_UNPACKED unpacked;
+    - `restore.unreadable`: a stamp that cannot be read (damaged, encrypted, compressed
+      otherwise). The other entries are read later: BackupZip.read and extract_db."""
     try:
         zf = zipfile.ZipFile(src)
     except zipfile.BadZipFile:
@@ -188,7 +210,8 @@ def _checked_stamp(zf: zipfile.ZipFile, src: Path) -> Stamp:
     bad = _first_unsafe([info.filename for info in infos])
     if bad is None:
         bad = next((info.filename for info in infos
-                    if (info.external_attr >> 16) & _S_IFMT == _S_IFLNK), None)
+                    if (info.external_attr >> 16) & _S_IFMT == _S_IFLNK
+                    or info.flag_bits & 0x1 or info.compress_type not in _COMPRESSIONS), None)
     if bad is not None:
         raise BackupError("restore.unsafe_entry", path=src, name=bad)
     if sum(info.file_size for info in infos) > MAX_UNPACKED:
@@ -213,7 +236,11 @@ def _read_stamp(zf: zipfile.ZipFile, src: Path) -> Stamp:
     if info.file_size > _MAX_STAMP:
         raise BackupError("restore.bad_stamp", path=src)
     try:
-        raw = json.loads(zf.read(info))
+        data = zf.read(info)
+    except (*_DAMAGED, RuntimeError, NotImplementedError) as exc:     # encrypted, compression
+        raise BackupError("restore.unreadable", path=src, why=exc) from exc
+    try:
+        raw = json.loads(data)
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise BackupError("restore.bad_stamp", path=src) from None
     fmt = raw.get("format") if isinstance(raw, dict) else None

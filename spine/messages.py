@@ -67,7 +67,8 @@ CODES: dict[str, str] = {
                         "without sinks deletes with --ssot-only"),
     "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into a "
                            "fresh V2 database first"),
-    # A backup `spine restore` refuses (spine.backup.RestoreRefused), after `restore failed: `.
+    # A backup `spine restore` refuses (spine.backup.RestoreRefused), after `restore failed: `;
+    # `restore.unreadable` also for a damaged entry of a backup zip (spine.backup_zip).
     "restore.no_backup": "no backup at {path}",
     "restore.is_database": "{path} is the database {db}",
     "restore.not_sqlite": "{path} is not a SQLite database",

@@ -83,12 +83,15 @@ def test_read_refuses_a_name_not_in_the_part(tmp_path):
     out = tmp_path / "b.zip"
     write_backup_zip(out, created=CREATED, db_file=None, wiki=[], config=[("spine.toml", t)])
     with open_backup(out) as z:
-        with pytest.raises(BackupError):
+        with pytest.raises(BackupError) as exc:
             z.read("config", "areas.txt")
-        with pytest.raises(BackupError):
+        assert _code(exc) == "restore.no_entry"
+        with pytest.raises(BackupError) as exc:
             z.read("wiki", "spine.toml")
-        with pytest.raises(BackupError):
+        assert _code(exc) == "restore.no_entry"
+        with pytest.raises(BackupError) as exc:
             z.extract_db(tmp_path / "x.db")
+        assert _code(exc) == "restore.no_entry"
 
 
 def test_parts_follow_what_is_given(tmp_path):
@@ -281,3 +284,84 @@ def test_open_backup_closes_the_zip_it_refuses(tmp_path, monkeypatch):
     with pytest.raises(BackupError):
         open_backup(out)
     assert opened and all(zf.fp is None for zf in opened)
+
+
+def _corrupt(path: Path, data: bytes) -> None:
+    """Change the last byte of `data`, stored uncompressed in the zip `path`: its CRC fails."""
+    raw = path.read_bytes()
+    assert raw.count(data) == 1
+    at = raw.index(data) + len(data) - 1
+    path.write_bytes(raw[:at] + bytes([raw[at] ^ 1]) + raw[at + 1:])
+
+
+def test_open_backup_refuses_a_stamp_it_cannot_read(tmp_path):
+    out = tmp_path / "b.zip"
+    stamp = json.dumps(_stamp(parts=("db",), wiki=0, config=0)).encode()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("backup.json", stamp)
+        zf.writestr("spine.db", b"x")
+    _corrupt(out, stamp[:-1])           # the closing brace stays: still JSON-shaped
+    with pytest.raises(BackupError) as exc:
+        open_backup(out)
+    assert _code(exc) == "restore.unreadable"
+
+
+def test_read_and_extract_db_refuse_a_damaged_entry(tmp_path):
+    db_data, page = b"SQLite data of the backup", b"# a damaged page"
+    out = tmp_path / "b.zip"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("backup.json", json.dumps(_stamp(parts=("db", "wiki"), wiki=1, config=0)))
+        zf.writestr("spine.db", db_data)
+        zf.writestr("home/a.md", page)
+    _corrupt(out, db_data)
+    _corrupt(out, page)
+    with open_backup(out) as z:         # the central directory is intact
+        with pytest.raises(BackupError) as exc:
+            z.read("wiki", "a.md")
+        assert _code(exc) == "restore.unreadable"
+        with pytest.raises(BackupError) as exc:
+            z.extract_db(tmp_path / "x.db")
+        assert _code(exc) == "restore.unreadable"
+
+
+def test_open_backup_refuses_an_encrypted_entry(tmp_path):
+    out = _zip(tmp_path / "b.zip", {"spine.db": b"x"}, _stamp(parts=("db",), wiki=0, config=0))
+    raw = bytearray(out.read_bytes())
+    # The general purpose flag of spine.db, in its local header and its central directory
+    # entry: bit 0 marks it encrypted.
+    with zipfile.ZipFile(out) as zf:
+        local = zf.getinfo("spine.db").header_offset
+    central = raw.rindex(b"spine.db") - 46          # the name follows a 46-byte header
+    assert raw[central:central + 4] == b"PK\x01\x02"
+    raw[local + 6] |= 1
+    raw[central + 8] |= 1
+    out.write_bytes(bytes(raw))
+    with pytest.raises(BackupError) as exc:
+        open_backup(out)
+    assert _code(exc) == "restore.unsafe_entry"
+    assert exc.value.message.params["name"] == "spine.db"
+
+
+@pytest.mark.parametrize("name", ["backup.json", "home/a.md"])
+def test_open_backup_refuses_another_compression(tmp_path, name):
+    out = tmp_path / "b.zip"
+    with zipfile.ZipFile(out, "w") as zf:
+        for entry, data in (("backup.json",
+                             json.dumps(_stamp(parts=("wiki",), wiki=1, config=0))),
+                            ("home/a.md", "a")):
+            zf.writestr(entry, data, compress_type=zipfile.ZIP_BZIP2 if entry == name
+                        else zipfile.ZIP_DEFLATED)
+    with pytest.raises(BackupError) as exc:
+        open_backup(out)
+    assert _code(exc) == "restore.unsafe_entry"
+    assert exc.value.message.params["name"] == name
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_extract_db_makes_a_private_file(tmp_path):
+    db = _file(tmp_path / "spine.db", b"data")
+    out = tmp_path / "b.zip"
+    write_backup_zip(out, created=CREATED, db_file=db, wiki=[], config=[])
+    with open_backup(out) as z:
+        z.extract_db(tmp_path / "x.db")
+    assert stat.S_IMODE((tmp_path / "x.db").stat().st_mode) == 0o600
