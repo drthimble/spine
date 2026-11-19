@@ -136,7 +136,7 @@
     {{ text_field(form, t("settings.address"), "base_url", "http://127.0.0.1:8888", "grow") }}
     {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
     <label class="field">{{ t("settings.sinks.hindsight.content") }}
-      <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("chips.whole_chats") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("chips.summaries") }}</option></select>
+      <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("settings.sinks.hindsight.content_chat") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("settings.sinks.hindsight.content_summary") }}</option></select>
     </label>
     {{ secret_field(t("settings.secret.key"), "api_key") }}
 {{ approval_field(form) }}

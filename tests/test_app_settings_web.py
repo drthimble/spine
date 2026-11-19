@@ -356,7 +356,7 @@ def test_missing_instance_folder_names_itself_on_its_chip(client, inst):
     (inst.home / "knowledge" / "chatgpt").rmdir()
     [row] = _source_rows(_page(client))
     [chip] = row.all("[data-chip]")
-    assert chip.text == "fehlt" and chip["title"] == "knowledge/chatgpt fehlt"
+    assert chip.text == "Datei oder Ordner fehlt – wird nicht eingelesen" and chip["title"] == "knowledge/chatgpt fehlt"
     assert "knowledge/chatgpt" not in row.text
 
 
@@ -2397,7 +2397,7 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     assert _opened(page) == set()
     assert _states(page) == {"sources": CHAT, "archive": "aus", "areas": "2",
                              "enrich": "ExampleLLM", "author": "kein Autor",
-                             "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
+                             "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
                              "hindsight": "1 Bank", "backup": BACKUP_STATE}
 
 
@@ -2421,7 +2421,7 @@ def test_the_state_lines(client, complete):
     assert read_settings(inst).config_error is None
     states = _states(page)
     assert states["sources"] == f"{CHAT}, Claude Code"        # each format once, by its name
-    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · direkt nach main · 1 weiteres"
+    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · veröffentlicht direkt in main · 1 weiteres"
     assert states["hindsight"] == "2 Banken"
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
     _edit(inst, 'model = "ExampleLLM"\n', "")
@@ -2517,7 +2517,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
         "sources": CHAT, "archive": "aus", "areas": "2",
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
-        "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
+        "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich").chips     # the chip in the row
     # With several, the line names those without one.
@@ -2547,7 +2547,7 @@ def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complet
     assert "Token gesetzt" in _row(card, HOME).chips
     # Without a forge there is nothing to clone: the line says what to do instead.
     assert _infos(card) == [NEXT_LOCAL]
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · 1 weiteres"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · 1 weiteres"
     (complete.home / "wikis" / "teamwiki").mkdir()
     page = _page(client)
     assert _opened(page) == set() and NEXT_LOCAL not in page.text
@@ -2774,13 +2774,13 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     inst = complete
     page = _page(client)
     wiki = _row(_card(page, "wiki"), HOME).chips
-    assert "direkt nach main" in wiki and "alle Chats" in wiki
+    assert "veröffentlicht direkt in main" in wiki and "alle Chats" in wiki
     assert "Bereiche" not in _chips(_card(page, "wiki"), HOME)
-    assert "mit Autor" not in _chips(_card(page, "wiki"), HOME)
+    assert "nennt den Autor" not in _chips(_card(page, "wiki"), HOME)
     own = _row(_card(page, "hindsight"), "own").chips
-    assert "ganze Chats" in own and "alle Chats" in own
+    assert "erhält ganze Chats" in own and "alle Chats" in own
     assert "Bereiche" not in _chips(_card(page, "hindsight"), "own")
-    assert "mit Autor" not in _chips(_card(page, "hindsight"), "own")
+    assert "nennt den Autor" not in _chips(_card(page, "hindsight"), "own")
     # By hand: the home wiki as pull requests into its branch, with areas and the author; a
     # further wiki without a forge, approved by me; a bank with areas and the author.
     _edit(inst, 'provider = "wiki"\n',
@@ -2798,23 +2798,23 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     page = _page(client)
     card = _card(page, "wiki")
     wiki = _row(card, HOME).chips
-    assert "Pull-Request" in wiki and "direkt nach" not in _chips(card, HOME)
-    assert "Bereiche: ai, homelab + ohne Bereich" in wiki and "mit Autor" in wiki
+    assert "veröffentlicht per Pull-Request" in wiki and "direkt" not in _chips(card, HOME)
+    assert "Bereiche: ai, homelab + ohne Bereich" in wiki and "nennt den Autor" in wiki
     assert "alle Chats" not in _chips(card, HOME)   # auto with a filter: the areas say what goes in
     team = _row(card, "teamwiki")
     # No forge: it publishes nowhere. No SSOT yet: nothing open.
     assert "Pull-Request" not in _chips(card, "teamwiki")
-    assert "direkt nach" not in _chips(card, "teamwiki")
+    assert "direkt" not in _chips(card, "teamwiki")
     approvals = team.one("a[data-chip]")                    # the chip links to the approvals
-    assert approvals.text == "nur freigegebene · 0 offen"
+    assert approvals.text == "nur freigegebene · 0 Freigaben offen"
     assert approvals["href"] == "/approvals#sink-teamwiki"           # at the sink's card
     assert "Bereiche: ai" in team.chips                     # manual and filtered
-    assert "mit Autor" not in _chips(card, "teamwiki")
+    assert "nennt den Autor" not in _chips(card, "teamwiki")
     own = _row(_card(page, "hindsight"), "own").chips
-    assert "Zusammenfassungen" in own and "Bereiche: homelab" in own
-    assert "mit Autor" in own and "ohne Bereich" not in _chips(_card(page, "hindsight"), "own")
+    assert "erhält Zusammenfassungen" in own and "Bereiche: homelab" in own
+    assert "nennt den Autor" in own and "ohne Bereich" not in _chips(_card(page, "hindsight"), "own")
     assert "alle Chats" not in _chips(_card(page, "hindsight"), "own")
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · Pull-Request · 1 weiteres"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht per Pull-Request · 1 weiteres"
 
 
 def test_the_settings_read_what_the_sinks_do_as_written(inst):
@@ -4160,7 +4160,7 @@ def test_sinks_renders_in_english(client, complete):
     # The wikis: the state line, the rows with their badges, buttons and notes.
     card = _card(page, "wiki")
     assert card.one("[data-state]").text == (
-        f"{HOME} (has working copy) · directly to main · 2 more wikis · token not set: {HOME}, "
+        f"{HOME} (has working copy) · publishes directly to main · 2 more wikis · token not set: {HOME}, "
         "team")
     home = card.one(f"#sink-{HOME}")
     assert home.one("[data-sink]").all("[data-chip]")[0].text == "your own wiki"
@@ -4247,7 +4247,7 @@ def test_sinks_renders_in_english(client, complete):
         assert text in more, text
     _edit(inst, local_wiki, "")
     assert _states(english_page(client.get(f"{BASE}/settings/sinks")))["wiki"].startswith(
-        f"{HOME} (has working copy) · directly to main · 1 more wiki · ")
+        f"{HOME} (has working copy) · publishes directly to main · 1 more wiki · ")
     # No bank, two banks with a key unset, no wiki.
     _edit(inst, 'api_key_file = "secrets/hindsight-own-key"\n',
           'api_key_file = "secrets/hindsight-own-key"\n[[sink]]\nname = "two"\n'

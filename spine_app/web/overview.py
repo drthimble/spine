@@ -52,10 +52,13 @@ def page():
         return flask.redirect(flask.url_for("settings.page", **args), code=303)
     settings_error, command, batch = _settings_and_command(ov)
     run = page_run()
-    locked = settings_error is not None or run["running"]
+    # Why "Update now" is locked, for its title: a running job before an unusable [app].
+    locked_reason = ("running" if run["running"]
+                     else "config" if settings_error is not None else None)
     return flask.render_template(
         "overview.html", day=day, config_path=state.config_path, ov=ov,
-        settings_error=settings_error, command=command, locked=locked, batch=batch,
+        settings_error=settings_error, command=command, locked=locked_reason is not None,
+        locked_reason=locked_reason, batch=batch,
         command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
         last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error))
 

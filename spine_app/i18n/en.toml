@@ -11,9 +11,12 @@ language = "Language"
 [base.nav]
 overview = "Overview"
 approvals = "Approvals"
-approvals_open = "open approvals"
 chats = "Chats"
 settings = "Settings"
+
+[base.nav.approvals_open]
+one = "{count} approval open"
+other = "{count} approvals open"
 
 # Dates and names of the filters (spine_app/web/filters.py), never the system's locale: the
 # weekdays from Monday, the months from January.
@@ -93,7 +96,7 @@ unset = "not set"
 
 # A source as the overview and the settings show it.
 [forms.source]
-missing = "missing"
+missing = "file or folder missing – not read in"
 missing_title = "{path} is missing"
 files_more = "more than {n} files"
 
@@ -204,11 +207,15 @@ update = "Update now"
 command = "in a terminal:"
 command_title = "The same in a terminal, in the folder of spine.toml"
 app_unusable_html = '“Update now” works again once it is fixed: in the <a href="{href}">settings</a> (“Chats per update” under Language model) or by hand in the file.'
-home_missing = "Your own wiki is missing or has no working copy. The app sets it up when it starts; if that fails, logs/app.log says why."
+home_none = "There is no home wiki yet. Until there is, other wikis and the sinks that need summaries hold their chats back. The app sets it up when it starts; if that fails, logs/app.log says why."
+home_no_copy = "Home wiki “{name}” has no working copy. Until it has, other wikis and the sinks that need summaries hold their chats back. The app sets it up when it starts; if that fails, logs/app.log says why."
 wiki_without_copy_html = 'The wiki “{name}” has no working copy yet. In the <a href="{href}">settings</a>, click “Create working copy”.'
-chats = "Chats"
-this_week = "+{n} this week"
-topics = "Topics with a page"
+chats = "Chats in the database"
+this_week = "{n} of them with new messages in the last 7 days"
+topics = "Topic pages in the wiki “{name}”"
+topics_plain = "Topic pages"
+topics_no_wiki = "no wiki maintains topic pages"
+topics_no_pages = "no topic page made yet"
 last_run = "Last run"
 no_run = "No run yet – “Update now” starts the first."
 duration_s = "took {n} s"
@@ -219,9 +226,14 @@ sources = "Sources"
 sinks = "Sinks"
 none = "None added"
 
-[overview.awaiting_approval]
-one = "{count} waiting for approval"
-other = "{count} waiting for approval"
+[overview.approvals_open]
+one = "{count} approval open"
+other = "{count} approvals open"
+
+# Why “Update now” is locked: the button's title (overview.page's locked_reason).
+[overview.update_locked]
+running = "Locked while a run is going on"
+config = "Locked until [app] is fixed"
 
 [overview.warnings]
 one = "{count} warning"
@@ -300,14 +312,20 @@ other = "{count} topic pages not updated (error)"
 
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]
-direct = "directly to {branch}"
-summaries = "summaries"
-whole_chats = "whole chats"
+home = "Home wiki"
+direct = "publishes directly to {branch}"
+pull_request = "publishes as a {pr}"
+summaries = "gets summaries"
+whole_chats = "gets whole chats"
 manual = "approved only"
-manual_open = "approved only · {n} open"
 all_chats = "all chats"
 areas = "Areas: {areas}"
 untagged = "+ no area"
+with_author = "names the author"
+
+[chips.manual_open]
+one = "approved only · {count} approval open"
+other = "approved only · {count} approvals open"
 
 # What the pages of chats share (_chat.html): the columns of their tables, the name of a chat's
 # id, and a chat's state for a manual sink with what “Reject” does there.
@@ -714,6 +732,8 @@ none = "none"
 name_placeholder = "personal"
 bank = "Bank"
 content = "Content"
+content_chat = "whole chats"
+content_summary = "summaries"
 remove_title = "Removes the entry from spine.toml; the key file stays"
 empty = "No banks."
 add = "Add bank"

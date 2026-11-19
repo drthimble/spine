@@ -5,7 +5,7 @@ not how the markup is built (stdlib html.parser, no dependency).
     card = page.one("[data-card=wiki]")
     assert card.one("[data-state]").text == "home (Arbeitskopie vorhanden)"
     assert notes(card) == [("ok", "Gespeichert.")]
-    assert "nur freigegebene · 2 offen" in card.one("[data-sink=team]").chips
+    assert "nur freigegebene · 2 Freigaben offen" in card.one("[data-sink=team]").chips
 
 Select by the pages' hooks and by what an element is, never by a CSS class or a wrapper:
 

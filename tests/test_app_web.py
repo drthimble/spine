@@ -392,7 +392,10 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     page = parse(response.get_data(as_text=True))
     assert n_chats > 0
     # The fixtures' chats are of June 2026, after TODAY: all of them count as this week's.
-    assert page.one("[data-card=chats]").text == f"Chats {n_chats} +{n_chats} diese Woche"
+    chats = page.one("[data-card=chats]")
+    assert chats.one(".k").text == "Chats in der Datenbank"
+    assert chats.one(".v").text == str(n_chats)
+    assert f"{n_chats} davon mit neuen Nachrichten in den letzten 7 Tagen" in chats.text
     assert re.fullmatch(f"Letzter Lauf Quellen eingelesen gestartet {re.escape(_started(inst))} "
                         r"· Dauer \d+ s fertig, ohne Fehler", _last_run(page).text)
     assert "Montag, 2. März" in page.text
@@ -618,16 +621,27 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     # By name, not by format; a hand-written path and Claude Code's folder are shown, the
     # instance's folders not (nor on hover).
     assert row["chats"].text == "claude.ai – Konsole (mit Anhängen) chats"
-    assert row["gone"].text == "Claude Code fehlt gone"
+    assert row["gone"].text == f"Claude Code {MISSING} gone"
     assert row["knowledge/claude-chat-export"].text == "claude.ai – offizieller Export"
     assert row["knowledge/claude-chat-export"].first("[title]") is None
     assert "claude-chat" not in sources.text and "claude-code" not in sources.text
     # A missing folder of the instance names itself on its chip only.
-    assert row["knowledge/chatgpt"].text == "ChatGPT fehlt"
+    assert row["knowledge/chatgpt"].text == f"ChatGPT {MISSING}"
     assert row["knowledge/chatgpt"].one("[data-chip]")["title"] == "knowledge/chatgpt fehlt"
-    assert [chip for source in row.values() for chip in source.chips] == ["fehlt", "fehlt"]
+    assert [chip for source in row.values() for chip in source.chips] == [MISSING, MISSING]
     own = page.one("[data-card=sinks]").one("[data-sink=own]")
-    assert own.text == "own Hindsight ganze Chats alle Chats http://h:1 · b"
+    assert own.text == "own Hindsight erhält ganze Chats alle Chats http://h:1 · b"
+
+
+MISSING = "Datei oder Ordner fehlt – wird nicht eingelesen"
+
+
+def test_a_missing_source_says_it_is_not_read_in(client, inst, secret):
+    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "gone"\n'
+                                'format = "claude-code"\n', encoding="utf-8")
+    [chip] = _page(log_in(client, secret)).one('[data-source="gone"]').all("[data-chip]")
+    assert chip.text == "Datei oder Ordner fehlt – wird nicht eingelesen"
+    assert not chip.has("title")        # a hand-written path stands beside it
 
 
 def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, inst, secret):
@@ -643,7 +657,7 @@ def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, in
     page = _page(log_in(client, secret))
     chats = page.one("[data-card=chats]")
     assert chats.one("a", text="0")["href"] == "/chats"
-    assert chats.one("a", text="0 warten auf Freigabe")["href"] == "/approvals"
+    assert "Freigabe" not in chats.text                 # none open: no line
     sources = page.one("[data-card=sources]")
     assert [a["href"] for a in sources.all("a")] == ["/settings/sources?open=sources#source-0",
                                                      "/settings/sources?open=sources#source-1"]
@@ -661,6 +675,62 @@ def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, in
     # Without a manual sink the tile has no line of approvals.
     inst.config_path.write_text(CONFIGURED, encoding="utf-8")
     assert "Freigabe" not in _page(client).one("[data-card=chats]").text
+
+
+@pytest.mark.parametrize("n, text", [(3, "3 Freigaben offen"), (1, "1 Freigabe offen"),
+                                     (0, None)])
+def test_open_approvals_read_as_freigaben_offen(client, inst, secret, monkeypatch, n, text):
+    # The tile's line and the navigation's badge say the same; with none open there is neither.
+    monkeypatch.setattr("spine_app.web.approvals.approvals_nav", lambda: n)
+    page = _page(log_in(client, secret))
+    chats = page.one("[data-card=chats]")
+    badge = page.one("nav").first(".badge")
+    if text is None:
+        assert "Freigabe" not in chats.text and badge is None
+        return
+    assert chats.one("a", text=text)["href"] == "/approvals"
+    assert (badge.text, badge["title"]) == (str(n), text)
+
+
+def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
+    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+    inst.config_path.write_text(CONFIGURED + team, encoding="utf-8")
+    pages = inst.home / "wikis" / "team" / "_meta" / "pages"
+    (pages / "ai").mkdir(parents=True)
+    (pages / "ai" / "a.json").write_text("{}", encoding="utf-8")
+    (pages / "b.json").write_text("{}", encoding="utf-8")
+    topics = _page(log_in(client, secret)).one("[data-card=topics]")
+    assert (topics.one(".k").text, topics.one(".v").text) == ("Themenseiten im Wiki „team“", "2")
+    assert topics.all(".s") == []
+    # The wiki has no page yet (no _meta/pages): "–" and why.
+    for path in sorted(pages.rglob("*"), reverse=True):
+        path.unlink() if path.is_file() else path.rmdir()
+    pages.rmdir()
+    topics = _page(client).one("[data-card=topics]")
+    assert topics.text == "Themenseiten im Wiki „team“ – noch keine Themenseite angelegt"
+    # No wiki maintains pages.
+    inst.config_path.write_text(CONFIGURED + team + "maintain_pages = false\n", encoding="utf-8")
+    topics = _page(client).one("[data-card=topics]")
+    assert topics.text == "Themenseiten – kein Wiki pflegt Themenseiten"
+    inst.config_path.write_text(CONFIGURED, encoding="utf-8")
+    assert _page(client).one("[data-card=topics]").text == \
+        "Themenseiten – kein Wiki pflegt Themenseiten"
+
+
+def test_sink_chips_say_what_the_sink_does(client, inst, secret, monkeypatch):
+    # The home wiki says so right after its provider; a manual sink counts its open approvals.
+    monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 3)
+    inst.config_path.write_text(
+        CONFIGURED +
+        '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
+        '[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+        'bank = "team"\napproval = "manual"\n', encoding="utf-8")
+    page = _page(log_in(client, secret))
+    assert _target(page, "home") == ["Wiki", "Home-Wiki", "alle Chats"]
+    assert _target(page, "team") == ["Hindsight", "erhält ganze Chats",
+                                     "nur freigegebene · 3 Freigaben offen"]
+    monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 1)
+    assert "nur freigegebene · 1 Freigabe offen" in _target(_page(client), "team")
 
 
 def _target(page: Node, name: str) -> list[str]:
@@ -684,13 +754,14 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         encoding="utf-8")
     page = _page(log_in(client, secret))
     # No filter: every area, no "Bereiche" chip.
-    assert _target(page, "wiki") == ["Wiki", "direkt nach main", "alle Chats", "mit Autor"]
+    assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
+                                     "alle Chats", "nennt den Autor"]
     # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
-    assert _target(page, "team-wiki") == ["Wiki", "Pull-Request",
+    assert _target(page, "team-wiki") == ["Wiki", "veröffentlicht per Pull-Request",
                                           "Bereiche: ai, homelab + ohne Bereich"]
     assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
-    assert _target(page, "own") == ["Hindsight", "ganze Chats", "alle Chats"]
-    assert _target(page, "team") == ["Hindsight", "Zusammenfassungen", "Bereiche: ai"]
+    assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats"]
+    assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Bereiche: ai"]
     assert _target(page, "r") == ["Radar", "alle Chats"]
 
 
@@ -741,8 +812,9 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
                                    "team-wiki": {"n_conversations": 1,
                                                  "finish": {"pull_request": pr}}}})
     page = _page(log_in(client, secret))
-    assert _target(page, "wiki") == ["Wiki", "Merge-Request", "alle Chats"]
-    assert _target(page, "team-wiki") == ["Wiki", "Pull-Request", "alle Chats"]
+    assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht per Merge-Request",
+                                     "alle Chats"]
+    assert _target(page, "team-wiki") == ["Wiki", "veröffentlicht per Pull-Request", "alle Chats"]
     assert _lines(page, "wiki") == [
         "Home-Wiki wiki: 1 Chat übertragen · als Merge-Request veröffentlicht"]
     assert _link(page, "wiki") == (mr, "Merge-Request")
@@ -757,18 +829,19 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     def mode(name):
         return options(edit(name).one("select[name=mode]"))
 
-    assert "Merge-Request" in card.one("[data-sink=wiki]").chips
+    assert "veröffentlicht per Merge-Request" in card.one("[data-sink=wiki]").chips
     assert "Pull-Request" not in card.one("[data-sink=wiki]").text
     assert mode("wiki") == [("direct_write", "direkt in den Zweig", False),
                             ("pr_only", "als Merge-Request", True)]
-    assert "Pull-Request" in card.one("[data-sink=team-wiki]").chips
+    assert "veröffentlicht per Pull-Request" in card.one("[data-sink=team-wiki]").chips
     assert "Merge-Request" not in card.one("[data-sink=team-wiki]").text
     assert mode("team-wiki") == [("direct_write", "direkt in den Zweig", False),
                                  ("pr_only", "als Pull-Request", True)]
     assert mode("") == [("direct_write", "direkt in den Zweig", True),         # new: Forgejo
                         ("pr_only", "als Pull-Request", False)]
     # The card's state line names the home wiki's way.
-    assert card.one("[data-state]").text.startswith("wiki (ohne Arbeitskopie) · Merge-Request")
+    assert card.one("[data-state]").text.startswith(
+        "wiki (ohne Arbeitskopie) · veröffentlicht per Merge-Request")
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[x", "http://[abc]/pulls/7"])
@@ -864,25 +937,29 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
     assert "hat noch keine Arbeitskopie" not in _page(client).text
 
 
-HOME_MISSING = ("Das Home-Wiki fehlt oder hat keine Arbeitskopie. Die App legt es beim Start "
-                "an; scheitert das, steht der Grund in logs/app.log.")
+HOME_REST = (" Solange halten andere Wikis und Ziele, die Zusammenfassungen brauchen, ihre Chats "
+             "zurück. Die App legt es beim Start an; scheitert das, steht der Grund in "
+             "logs/app.log.")
+HOME_NONE = "Es ist kein Home-Wiki eingetragen." + HOME_REST
+HOME_NO_COPY = "Das Home-Wiki „home“ hat keine Arbeitskopie." + HOME_REST
 
 
 def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(CONFIGURED + enrich, encoding="utf-8")
-    assert ("info", HOME_MISSING) in notes(_page(log_in(client, secret)))
+    assert ("info", HOME_NONE) in notes(_page(log_in(client, secret)))
     inst.config_path.write_text(
         CONFIGURED + enrich + '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
                               'home = true\nmaintain_pages = false\n', encoding="utf-8")
-    assert ("info", HOME_MISSING) in notes(_page(client))
+    page = _page(client)
+    assert ("info", HOME_NO_COPY) in notes(page) and HOME_NONE not in page.text
     (inst.home / "wikis" / "home").mkdir(parents=True)
     page = _page(client)
-    assert HOME_MISSING not in page.text and "keine Arbeitskopie" not in page.text
+    assert "Home-Wiki „home“" not in page.text and "keine Arbeitskopie" not in page.text
     # Without [enrich] there is nothing to miss.
     inst.config_path.write_text(CONFIGURED, encoding="utf-8")
-    assert HOME_MISSING not in _page(client).text
+    assert "kein Home-Wiki" not in _page(client).text
 
 
 def test_every_response_forbids_framing(client, secret):
@@ -1744,6 +1821,23 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
     assert page.one("#command").text == "spine ingest --config other.toml"
 
 
+def test_a_locked_update_button_says_why(run_client, runner, inst):
+    # While a job runs the button says so on hover; with an [app] the app cannot use, that.
+    _write_config(inst, enrich=True)
+    _scenario(inst, _portion(25, 0, wait_for="go"))
+    assert not _button(_page(run_client)).has("title")             # unlocked: no title
+    job = _start(run_client, runner)
+    button = _button(_page(run_client))
+    assert disabled(button) and button["title"] == "Gesperrt, solange ein Lauf läuft"
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 0\n")
+    button = _button(_page(run_client))
+    assert disabled(button) and button["title"] == "Gesperrt, bis [app] repariert ist"
+    page = english_page(in_english(run_client).get(f"{BASE}/"))
+    assert page.one("button", text="Update now")["title"] == "Locked until [app] is fixed"
+
+
 def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
     # A spine.toml the core rejects, or one without a source, opens the settings instead
     # (tests/test_app_settings_web.py); an [app] the app cannot use shows the overview, locked.
@@ -1778,8 +1872,9 @@ def test_overview_renders_in_english(client, inst, secret):
     assert page.one("button", text="Update now")
     assert page.one(".cmd").text.startswith("in a terminal: spine run")
     assert ("warn", "A run is already in progress.") in notes(page)
-    assert page.one("[data-card=chats]").text == "Chats 0 +0 this week"
-    assert page.one("[data-card=topics]").text == "Topics with a page –"
+    assert page.one("[data-card=chats]").text == (
+        "Chats in the database 0 0 of them with new messages in the last 7 days")
+    assert page.one("[data-card=topics]").text == "Topic pages – no wiki maintains topic pages"
     assert _last_run(page).text.startswith(
         f"Last run Update started {local_time('2026-11-14T08:00:00+00:00', 'en')} · took 1 min "
         "finished, with errors 1 warning w "
@@ -1790,7 +1885,7 @@ def test_overview_renders_in_english(client, inst, secret):
         "wiki: Publishing failed: denied. The next run tries again.",
         "wiki: 1 chat sent · published to the branch main · 2 topic pages not updated (error)"]
     assert _last_run(page).one('[data-reasons="sink:wiki"] summary').text == "Reasons"
-    assert page.one("[data-card=sources] .chip").text == "missing"
+    assert page.one("[data-card=sources] .chip").text == "file or folder missing – not read in"
     assert [card.one("h3").text for card in page.all("section.card")] == ["Sources", "Sinks"]
 
 
@@ -1806,8 +1901,9 @@ def test_overview_notes_render_in_english(client, inst, secret):
     assert any(text.startswith("The [app] table of spine.toml cannot be used") and
                "“Update now” works again once it is fixed: in the settings" in text
                for text in texts)
-    assert ("Your own wiki is missing or has no working copy. The app sets it up when it "
-            "starts; if that fails, logs/app.log says why.") in texts
+    assert ("There is no home wiki yet. Until there is, other wikis and the sinks that need "
+            "summaries hold their chats back. The app sets it up when it starts; if that fails, "
+            "logs/app.log says why.") in texts
     assert ("The wiki “wiki” has no working copy yet. In the settings, click “Create working "
             "copy”.") in texts
     assert ("No data yet “Update now” imports the sources and passes them on to the "
@@ -1913,7 +2009,7 @@ def test_the_shared_blocks_render_in_english(app):
     assert text["j"] == ("Areas x also chats without an area Locked until the Areas section has a "
                          "valid list; saving keeps the filter as it is.")
     assert text["k"] == "Claude Code 1 file p"
-    assert text["l"] == "Claude Code missing"
+    assert text["l"] == "Claude Code file or folder missing – not read in"
     assert page.one("#l .chip")["title"] == "p is missing"
 
 

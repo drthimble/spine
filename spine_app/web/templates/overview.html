@@ -7,7 +7,7 @@
 {% block title %}{{ t("overview.title") }}{% endblock %}
 {% block head %}
 {% call page_head(t("overview.title"), crumbs=[(day|long_date, none)]) %}
-    <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>{{ t("overview.update") }}</button></form>
+    <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled title="{{ t('overview.update_locked.running') if locked_reason == 'running' else t('overview.update_locked.config') }}"{% endif %}>{{ t("overview.update") }}</button></form>
     {% if command %}<div class="cmd" title="{{ t('overview.command_title') }}">{{ t("overview.command") }} <code id="command">{{ command }}</code> {{ copy_button("command") }}</div>{% endif %}
 {% endcall %}
 {% endblock %}
@@ -19,16 +19,17 @@
   <p>{{ t("overview.app_unusable_html", href=url_for('processing.page', open='enrich', _anchor='enrich')) }}</p>
 {% endcall %}
 {% endif %}
+{# The home wiki: none set, or set without its working copy (by its name). #}
 {% if ov.home_missing %}
-{{ note("info", text=t("overview.home_missing")) }}
+{{ note("info", text=t("overview.home_no_copy", name=ov.home_name) if ov.home_name else t("overview.home_none")) }}
 {% endif %}
 {% if ov.wiki_without_copy %}
 {% call note("info") %}<p>{{ t("overview.wiki_without_copy_html", name=ov.wiki_without_copy, href=url_for('sinks.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy)) }}</p>{% endcall %}
 {% endif %}
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
 {% set run = ov.last_run %}
-{# The tile "Chats" links to the chats, and while a sink takes approvals to the open ones
-   (approvals_nav, as the navigation counts them). #}
+{# The tile "Chats" links to the chats, and while chats are open for approval to them
+   (approvals_nav, as the navigation counts them; none open, no line). #}
 {% set open_approvals = approvals_nav() %}
 <div class="stats">
   <div class="stat" data-card="chats">
@@ -39,11 +40,18 @@
     <a class="v" href="{{ url_for('chats.page') }}">{{ ov.chats_total }}</a>
     <div class="s">{{ t("overview.this_week", n=ov.chats_this_week) }}</div>
     {% endif %}
-    {% if open_approvals is not none %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.awaiting_approval", count=open_approvals) }}</a></div>{% endif %}
+    {% if open_approvals %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.approvals_open", count=open_approvals) }}</a></div>{% endif %}
   </div>
+  {# The topic pages of the wiki that maintains them, by its name; "–" says why: no wiki
+     maintains pages, or it has none yet. #}
   <div class="stat" data-card="topics">
-    <div class="k">{{ t("overview.topics") }}</div>
-    <div class="v">{{ "–" if ov.topics is none else ov.topics }}</div>
+    <div class="k">{{ t("overview.topics", name=ov.topics_wiki) if ov.topics_wiki else t("overview.topics_plain") }}</div>
+    {% if ov.topics is none %}
+    <div class="v">–</div>
+    <div class="s">{{ t("overview.topics_no_pages") if ov.topics_wiki else t("overview.topics_no_wiki") }}</div>
+    {% else %}
+    <div class="v">{{ ov.topics }}</div>
+    {% endif %}
   </div>
   <div class="stat" data-card="last-run">
     <div class="k">{{ t("overview.last_run") }}</div>
@@ -129,9 +137,9 @@
   {% endcall %}
   {% call card(t("overview.sinks"), card="sinks") %}
     {# A wiki's and a bank's name links to its row in the settings; a sink the settings have no
-       form for (a radar) shows its name alone. #}
+       form for (a radar) shows its name alone. The home wiki says so after its provider. #}
     {% for sink in ov.sinks %}
-    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('sinks.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('sinks.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{% if sink.home %}<span class="chip" data-chip>{{ t("chips.home") }}</span>{% endif %}{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
     <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}

@@ -158,7 +158,7 @@ def test_the_navigation_counts_the_open_chats_of_the_manual_sinks(client, inst):
     for path in ("/", "/settings/sinks", "/approvals"):
         item = _item(_page(client, path))
         assert "Freigaben" in item.text and item.chips == ["2"]
-        assert item.one("[data-chip]")["title"] == "offene Freigaben"
+        assert item.one("[data-chip]")["title"] == "2 Freigaben offen"
         # the approvals page marks its own item, the others do not
         assert (item.get("aria-current") == "page") == (path == "/approvals"), path
     _decide(inst, BASE_ID, "approved")
@@ -321,12 +321,12 @@ def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst)
         page = _page(client, path)
         assert "alle Chats" in _sink_row(page, "main").chips
         team = _sink_row(page, "team")
-        assert _approvals_chip(team).text == "nur freigegebene · 2 offen"
+        assert _approvals_chip(team).text == "nur freigegebene · 2 Freigaben offen"
         assert _approvals_chip(team)["href"] == "/approvals#sink-team"     # at its card
         assert "alle Chats" not in team.chips
     _decide(inst, BASE_ID, "approved")
     team = _sink_row(_page(client, "/"), "team")
-    assert _approvals_chip(team).text == "nur freigegebene · 1 offen"
+    assert _approvals_chip(team).text == "nur freigegebene · 1 Freigabe offen"
 
 
 def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, inst):
@@ -1013,15 +1013,15 @@ def test_the_sink_chips_render_in_english(client, app, inst):
         raw = flask.render_template_string(template, rows=rows)
     assert not UMLAUT.search(raw), UMLAUT.search(raw)
     chips = {p["id"]: p.chips for p in parse(raw).all("p")}
-    assert chips == {"w": ["directly to main", "all chats", "with author"],
-                     "pr": ["merge request", "all chats"],
-                     "team": ["summaries", "approved only · 2 open"],
-                     "keyed": ["whole chats", "approved only"],
-                     "gone": ["whole chats", "approved only"],
-                     "tagged": ["whole chats", "Areas: ai, work + no area"]}
+    assert chips == {"w": ["publishes directly to main", "all chats", "names the author"],
+                     "pr": ["publishes as a merge request", "all chats"],
+                     "team": ["gets summaries", "approved only · 2 approvals open"],
+                     "keyed": ["gets whole chats", "approved only"],
+                     "gone": ["gets whole chats", "approved only"],
+                     "tagged": ["gets whole chats", "Areas: ai, work + no area"]}
     overview = english_page(in_english(client).get(f"{BASE}/"))
-    assert _sink_row(overview, "main").chips == ["Hindsight", "whole chats", "all chats"]
-    assert _approvals_chip(_sink_row(overview, "team")).text == "approved only · 2 open"
+    assert _sink_row(overview, "main").chips == ["Hindsight", "gets whole chats", "all chats"]
+    assert _approvals_chip(_sink_row(overview, "team")).text == "approved only · 2 approvals open"
 
 
 # --- editing a summary on the chat's page: `spine wiki edit` ------------------------------------

@@ -10,9 +10,12 @@ language = "Sprache"
 [base.nav]
 overview = "Übersicht"
 approvals = "Freigaben"
-approvals_open = "offene Freigaben"
 chats = "Chats"
 settings = "Einstellungen"
+
+[base.nav.approvals_open]
+one = "{count} Freigabe offen"
+other = "{count} Freigaben offen"
 
 # Datum und Namen der Filter (spine_app/web/filters.py), nie aus der Locale des Systems: die
 # Wochentage ab Montag, die Monate ab Januar.
@@ -93,7 +96,7 @@ unset = "nicht gesetzt"
 
 # Eine Quelle, wie die Übersicht und die Einstellungen sie zeigen.
 [forms.source]
-missing = "fehlt"
+missing = "Datei oder Ordner fehlt – wird nicht eingelesen"
 missing_title = "{path} fehlt"
 files_more = "mehr als {n} Dateien"
 
@@ -207,11 +210,15 @@ update = "Jetzt aktualisieren"
 command = "im Terminal:"
 command_title = "Dasselbe im Terminal, im Ordner der spine.toml"
 app_unusable_html = '„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{href}">Einstellungen</a> („Chats je Aktualisierung“ beim Sprachmodell) oder von Hand in der Datei.'
-home_missing = "Das Home-Wiki fehlt oder hat keine Arbeitskopie. Die App legt es beim Start an; scheitert das, steht der Grund in logs/app.log."
+home_none = "Es ist kein Home-Wiki eingetragen. Solange halten andere Wikis und Ziele, die Zusammenfassungen brauchen, ihre Chats zurück. Die App legt es beim Start an; scheitert das, steht der Grund in logs/app.log."
+home_no_copy = "Das Home-Wiki „{name}“ hat keine Arbeitskopie. Solange halten andere Wikis und Ziele, die Zusammenfassungen brauchen, ihre Chats zurück. Die App legt es beim Start an; scheitert das, steht der Grund in logs/app.log."
 wiki_without_copy_html = 'Das Wiki „{name}“ hat noch keine Arbeitskopie. In den <a href="{href}">Einstellungen</a> „Arbeitskopie anlegen“.'
-chats = "Chats"
-this_week = "+{n} diese Woche"
-topics = "Themen mit Seite"
+chats = "Chats in der Datenbank"
+this_week = "{n} davon mit neuen Nachrichten in den letzten 7 Tagen"
+topics = "Themenseiten im Wiki „{name}“"
+topics_plain = "Themenseiten"
+topics_no_wiki = "kein Wiki pflegt Themenseiten"
+topics_no_pages = "noch keine Themenseite angelegt"
 last_run = "Letzter Lauf"
 no_run = "Noch kein Lauf – „Jetzt aktualisieren“ startet den ersten."
 duration_s = "Dauer {n} s"
@@ -222,9 +229,15 @@ sources = "Quellen"
 sinks = "Ziele"
 none = "Keine eingetragen"
 
-[overview.awaiting_approval]
-one = "{count} wartet auf Freigabe"
-other = "{count} warten auf Freigabe"
+[overview.approvals_open]
+one = "{count} Freigabe offen"
+other = "{count} Freigaben offen"
+
+# Warum „Jetzt aktualisieren“ gesperrt ist: der Titel des Knopfs (locked_reason in
+# overview.page).
+[overview.update_locked]
+running = "Gesperrt, solange ein Lauf läuft"
+config = "Gesperrt, bis [app] repariert ist"
 
 [overview.warnings]
 one = "{count} Warnung"
@@ -303,14 +316,20 @@ other = "{count} Themenseiten nicht aktualisiert (Fehler)"
 
 # Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
 [chips]
-direct = "direkt nach {branch}"
-summaries = "Zusammenfassungen"
-whole_chats = "ganze Chats"
+home = "Home-Wiki"
+direct = "veröffentlicht direkt in {branch}"
+pull_request = "veröffentlicht per {pr}"
+summaries = "erhält Zusammenfassungen"
+whole_chats = "erhält ganze Chats"
 manual = "nur freigegebene"
-manual_open = "nur freigegebene · {n} offen"
 all_chats = "alle Chats"
 areas = "Bereiche: {areas}"
 untagged = "+ ohne Bereich"
+with_author = "nennt den Autor"
+
+[chips.manual_open]
+one = "nur freigegebene · {count} Freigabe offen"
+other = "nur freigegebene · {count} Freigaben offen"
 
 # Was die Seiten der Chats teilen (_chat.html): die Spalten ihrer Tabellen, der Name der Kennung
 # eines Chats und sein Stand bei einem Ziel mit Freigabe durch mich, mit dem, was „Ablehnen“
@@ -719,6 +738,8 @@ none = "keine"
 name_placeholder = "eigene"
 bank = "Bank"
 content = "Inhalt"
+content_chat = "ganze Chats"
+content_summary = "Zusammenfassungen"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt"
 empty = "Keine Bank."
 add = "Bank hinzufügen"
