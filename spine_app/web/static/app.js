@@ -97,7 +97,11 @@
   // The ticks of a backup's parts. A form with data-needs-tick (the Backup card's "Download")
   // has its button locked while none of its boxes is ticked; the server refuses it as well. A
   // box with data-repreview (the restore preview's) sends its form as it changes, so the preview
-  // follows the ticks; without JavaScript its "Update preview" button does that.
+  // follows the ticks; without JavaScript its "Update preview" button does that. Once sent, the
+  // form's fieldset is locked until the new page is there: a second tick changed meanwhile would
+  // abort the first request while the server still runs its preview, and the second would find
+  // the runner held. The form's data is taken as it is sent, so locking it afterwards is safe;
+  // a page the browser brings back from its cache (Back) is unlocked again.
   document.addEventListener("change", function (event) {
     var box = event.target;
     if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || box.form === null) {
@@ -116,6 +120,21 @@
       } else {
         form.submit();
       }
+      var fieldset = box.closest("fieldset");
+      if (fieldset !== null) {
+        fieldset.disabled = true;
+        fieldset.setAttribute("data-sent", "");
+      }
+    }
+  });
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) {
+      return;
+    }
+    var sent = document.querySelectorAll("fieldset[data-sent]");
+    for (var i = 0; i < sent.length; i++) {
+      sent[i].disabled = false;
+      sent[i].removeAttribute("data-sent");
     }
   });
 

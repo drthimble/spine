@@ -730,7 +730,9 @@ stale_preview = "Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwische
 title = "Wiederherstellen?"
 preview = "Vorschau"
 replaced = "Was ersetzt wird, bleibt daneben als …{suffix} liegen (nur das letzte)."
-missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen auch im Home-Wiki, bis der nächste Lauf sie schreibt. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
+# Was danach fehlt: mit dem Teil Datenbank (missing_db), mit dem Teil Home-Wiki (missing_wiki).
+missing_db = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
+missing_wiki = "Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach im Home-Wiki, bis der nächste Lauf sie schreibt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
 # Die Haken der Vorschau: ein Teil, den die Sicherung nicht hat, und der Knopf, der die Vorschau

@@ -50,12 +50,12 @@ import flask
 
 from spine.backup import RESTORE_ASK
 from spine.backup_wiki import backup_home
-from spine.backup_zip import BackupError, open_backup
+from spine.backup_zip import PARTS, BackupError, open_backup
 from spine.config import Config
 from spine.errtext import os_reason
-from spine.messages import coded_text
+from spine.messages import Message, coded_text
 from spine.wiki.git import WikiRepoError
-from spine_app.actions import Busy, restore_plan, run_spine
+from spine_app.actions import Busy, Held, restore_plan, run_spine
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import core_text, run_refusal, t
@@ -119,6 +119,9 @@ def backup():
     parts = _parts()
     if not parts:
         return render(422, "backup", t(NO_PART))
+    unknown = _unknown_part(parts)
+    if unknown is not None:
+        return render(422, "backup", unknown)
     try:
         with app_state().runner.hold("backup"):
             return _backup(parts)
@@ -185,12 +188,25 @@ def _restore():
 @bp.post("/settings/restore/preview")
 def repreview():
     """"Update preview": the preview of the upload anew, of the parts ticked (the form's
-    `parts`; _show_preview), for the upload the page showed alone (_not_previewed). The runner
-    is held for the preview."""
+    `parts`; _show_preview), for the upload the page showed alone (_not_previewed); a part the
+    page does not offer is refused at the card (_unknown_part). The runner is held for the
+    preview. Held by another short action (most likely this page's previous preview: two ticks
+    changed in a row), the page stays, its ticks as sent, with the note to try again and without
+    "Restore now": there is no other way back to the preview of this upload."""
+    path = _upload()
+    parts = _parts()
+    unknown = _unknown_part(parts)
+    if unknown is not None:
+        return render(422, "backup", unknown)
     try:
         with app_state().runner.hold("restore preview"):
-            path = _upload()
-            return _not_previewed(path) or _show_preview(path, _parts())
+            return _not_previewed(path) or _show_preview(path, parts)
+    except Held as exc:
+        in_backup = _parts_in(path)     # read, not written: the holder may be writing it
+        if in_backup is None:
+            return render(422, "backup", job_error(busy_code(exc)))
+        return _preview_page(422, path, in_backup, parts, refusal=job_error(busy_code(exc)),
+                             fingerprint=flask.request.form.get("fingerprint", ""))
     except Busy as exc:
         return render(422, "backup", job_error(busy_code(exc)))
 
@@ -226,12 +242,15 @@ def _show_preview(path: Path, parts: tuple[str, ...] | None):
 
 def _preview_page(status: int, path: Path, in_backup: tuple[str, ...],
                   chosen: tuple[str, ...], *, preview: list[str] | None = None,
-                  refusal: str | None = None):
+                  refusal: str | None = None, fingerprint: str | None = None):
     """restore.html for the upload at `path` whose stamp names the parts `in_backup`, the ticks
-    set for `chosen`: the `preview` (its lines), or the `refusal` instead."""
+    set for `chosen`: the `preview` (its lines), or the `refusal` instead. Its forms carry the
+    `fingerprint` (by default the upload's as it is now)."""
+    if fingerprint is None:
+        fingerprint = upload_fingerprint(path)
     return flask.render_template("restore.html", preview=preview, refusal=refusal,
                                  in_backup=in_backup, chosen=chosen,
-                                 fingerprint=upload_fingerprint(path)), status
+                                 fingerprint=fingerprint), status
 
 
 def _parts_in(path: Path) -> tuple[str, ...] | None:
@@ -258,6 +277,9 @@ def confirm_restore():
     parts = _parts()
     if not parts:
         return render(422, "backup", t(NO_PART))
+    unknown = _unknown_part(parts)
+    if unknown is not None:
+        return render(422, "backup", unknown)
     code = start_job(t(RESTORE_TITLE), restore_plan(path, parts))
     if code is None:        # to the run panel (the form's anchor is the card's)
         return flask.redirect(flask.url_for("data.page", _anchor="run"), code=303)
@@ -282,6 +304,17 @@ def _not_previewed(path: Path):
 def _parts() -> tuple[str, ...]:
     """The parts the form ticked (its `parts`), each once, in their order."""
     return tuple(dict.fromkeys(flask.request.form.getlist("parts")))
+
+
+def _unknown_part(parts: tuple[str, ...]) -> str | None:
+    """The refusal of the first of `parts` that is not one of PARTS (the core's text of
+    `backup.unknown_part`, in the page's language), None when all are: a part the page does not
+    offer is refused, never left out quietly."""
+    unknown = next((part for part in parts if part not in PARTS), None)
+    if unknown is None:
+        return None
+    return core_text(coded_text(Message("backup.unknown_part",
+                                        {"part": unknown, "parts": ", ".join(PARTS)})))
 
 
 def _discard_upload(path: Path) -> None:

@@ -725,7 +725,10 @@ stale_preview = "Not restored: this preview is out of date, as another backup ha
 title = "Restore?"
 preview = "Preview"
 replaced = "Whatever is replaced is kept beside it as …{suffix} (only the latest copy is kept)."
-missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. The chat files of chats imported since the backup are missing from the home wiki too, until the next run writes them. Approvals made since the backup are missing too: you will be asked about those chats again."
+# What is missing after: with the part database (missing_db), with the part home wiki
+# (missing_wiki).
+missing_db = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
+missing_wiki = "The chat files of chats imported since the backup will then be missing from the home wiki, until the next run writes them."
 confirm = "Restore now"
 cancel = "Cancel"
 # The ticks of the preview: a part the backup does not have, and the button that gets the preview

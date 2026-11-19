@@ -222,14 +222,14 @@ def test_download_without_a_tick_is_refused(client, inst):
         "No part chosen."]
 
 
-def test_an_unknown_part_is_refused_by_the_core(client, inst):
-    # A part the card does not offer is no tick left out quietly: the core refuses it.
+def test_an_unknown_part_is_refused(client, inst):
+    # A part the card does not offer is no tick left out quietly: it is refused.
     response = client.post(f"{BASE}/settings/backup", data={"parts": ["db", "raw"]},
                            headers=OWN)
     assert response.status_code == 422
     [refusal] = _warnings(_card(response.get_data(as_text=True)))
-    assert refusal == "Unbekannter Teil 'raw' (die Teile: db, wiki, config)"
-    assert list((inst.home / "backup-tmp").iterdir()) == []
+    assert refusal == UNKNOWN_PART
+    assert not (inst.home / "backup-tmp").exists()
 
 
 def test_a_failed_backup_shows_the_core_message_on_the_card(client, inst):
@@ -346,6 +346,12 @@ def test_download_needs_the_own_origin(client, inst):
 THIRD = Path(__file__).parent / "fixtures" / "chatgpt" / "linear.json"
 CONFIRM_TEXT = "Was ersetzt wird, bleibt daneben als ….before-restore liegen (nur das letzte)."
 NOT_IN_BACKUP = "nicht in der Sicherung"
+MISSING_DB = ("Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf "
+              "liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der "
+              "Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.")
+MISSING_WIKI = ("Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach "
+                "im Home-Wiki, bis der nächste Lauf sie schreibt.")
+UNKNOWN_PART = "Unbekannter Teil 'raw' (die Teile: db, wiki, config)"
 UPDATE = "Vorschau aktualisieren"
 
 
@@ -562,6 +568,61 @@ def test_a_refused_part_can_be_unticked(client, inst, tmp_path):
     assert response.status_code == 200
     page = parse(response.get_data(as_text=True))
     assert fields(form(page, "/settings/restore/confirm"))["parts"] == "db"
+
+
+def _notes(page: Node) -> list[str]:
+    """The paragraphs of the preview's warning (what is replaced, what is missing after)."""
+    return [p.text for note in page.all(".note.warn") for p in note.all("p")]
+
+
+def test_the_missing_notes_follow_the_previewed_parts(client, inst, home):
+    """What is missing after the restore: the SSOT's imports and approvals with the part db, the
+    home wiki's chat files with the part wiki, neither with the config alone."""
+    assert _upload(client, _download(client, ["db", "wiki", "config"])).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    for parts, missing in ((["db", "wiki", "config"], [MISSING_DB, MISSING_WIKI]),
+                           (["db"], [MISSING_DB]), (["wiki"], [MISSING_WIKI]),
+                           (["config"], [])):
+        response = _repreview(client, upload, parts)
+        assert response.status_code == 200, parts
+        assert _notes(parse(response.get_data(as_text=True))) == [CONFIRM_TEXT, *missing], parts
+
+
+def test_a_repreview_while_another_preview_holds_the_runner_stays_on_the_page(client, inst,
+                                                                               runner):
+    """Two ticks changed in a row: the second preview finds the first holding the runner. The
+    page stays (its ticks as sent, the note to try again, no "Restore now"), so the upload can
+    still be previewed without uploading it again."""
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    fingerprint = upload_fingerprint(upload)
+    with runner.hold("restore preview"):
+        response = _repreview(client, upload, ["db"])
+    assert response.status_code == 422
+    page = parse(response.get_data(as_text=True))
+    assert HELD in _warnings(page)
+    assert _ticked(page) == ["db"] and not disabled(_restore_ticks(page)["config"])
+    assert fields(form(page, "/settings/restore/preview")) == {
+        "fingerprint": fingerprint, "parts": "db"}
+    assert not page.all('form[action="/settings/restore/confirm"]')
+    assert upload.exists()
+    # Once the runner is free, the same form shows the preview.
+    response = _repreview(client, upload, ["db"])
+    assert response.status_code == 200
+    assert fields(form(parse(response.get_data(as_text=True)),
+                       "/settings/restore/confirm"))["parts"] == "db"
+
+
+def test_a_part_the_page_does_not_offer_is_refused(client, inst, runner):
+    # Fail loud: an unknown part is refused, not filtered out.
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    for response in (_repreview(client, upload, ["db", "raw"]),
+                     _confirm(client, upload, ["db", "raw"])):
+        assert response.status_code == 422
+        assert _warnings(_card(response.get_data(as_text=True))) == [UNKNOWN_PART]
+        assert upload.exists()
+    assert runner.current() is None
 
 
 def test_a_stale_repreview_is_refused(client, inst):
@@ -1031,10 +1092,8 @@ def test_restore_preview_renders_in_english(core_client, inst, core_runner):
     assert _warnings(page) == [
         "Whatever is replaced is kept beside it as ….before-restore (only the latest copy is "
         "kept). Anything imported since the backup will then be missing from the SSOT; the next "
-        "run imports it again, as long as the source files are still there. The chat files of "
-        "chats imported since the backup are missing from the home wiki too, until the next run "
-        "writes them. Approvals made since the backup are missing too: you will be asked about "
-        "those chats again."]
+        "run imports it again, as long as the source files are still there. Approvals made "
+        "since the backup are missing too: you will be asked about those chats again."]
     assert [box.closest("label").text for box in _restore_ticks(page).values()] == [
         "Database (SSOT)", "Home wiki", "Configuration (spine.toml)"]
     repreview = form(page, "/settings/restore/preview")
