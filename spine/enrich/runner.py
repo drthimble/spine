@@ -13,12 +13,13 @@ from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.log import EventLog, content_fingerprint
 from spine.messages import coded
 
-# progress(index, total, document_id, status, detail); status is "enriched", "skipped" (current,
-# no LLM call) or "failed". detail: what the enrichment took for "enriched"
+# progress(index, total, document_id, status, detail), one call per chat sent to the LLM: index
+# runs from 1 to total, the number of chats this run sends (the stale ones, at most `limit`), so
+# a progress bar fills; a current chat and one left over by `limit` get no call. status is
+# "enriched" or "failed". detail: what the enrichment took for "enriched"
 # ("parts=… repairs=… in=… out=… s=…", after repair rounds followed by "; repaired: " and every
 # error that triggered one, joined by " | "), the error for "failed" (holding the coded message
-# of the error it was raised from, spine.messages.coded), empty for "skipped". A chat
-# left over by `limit` gets no call.
+# of the error it was raised from, spine.messages.coded).
 ProgressFn = Callable[[int, int, str, str, str], None]
 
 
@@ -77,20 +78,22 @@ class EnrichRunner:
     def run(self, now: str) -> EnrichSummary:
         started = time.monotonic()
         candidates = self._candidates()
-        total = len(candidates)
-        summary = EnrichSummary(n_total=total)
-        sent = 0
-        for i, document_id in enumerate(candidates, start=1):
-            events = self.log.events_for_document(document_id)
-            content_fp = content_fingerprint([e.id for e in events])
+        summary = EnrichSummary(n_total=len(candidates))
+        # First the stale chats, so the counter runs over the chats this run sends.
+        stale = []
+        for document_id in candidates:
+            content_fp = content_fingerprint(self.log.event_ids_for_document(document_id))
             if not self.force and is_current(self.store.get(document_id), content_fp):
                 summary.n_skipped += 1
-                self._report(i, total, document_id, "skipped", "")
-                continue
-            if self.limit is not None and sent >= self.limit:
-                summary.n_left += 1
-                continue
-            sent += 1
+            else:
+                stale.append(document_id)
+        to_send = stale if self.limit is None else stale[:self.limit]
+        summary.n_left = len(stale) - len(to_send)
+        total = len(to_send)
+        for i, document_id in enumerate(to_send, start=1):
+            # Read again: the fingerprint stored is that of the events sent.
+            events = self.log.events_for_document(document_id)
+            content_fp = content_fingerprint([e.id for e in events])
             t0 = time.monotonic()
             try:
                 outcome = self.enricher.enrich(events)

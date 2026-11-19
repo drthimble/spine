@@ -3,6 +3,7 @@
 FakeChatClient (wiring.build_llm_client is patched); the runner's clock stands still, so the
 seconds in the output are exactly 0."""
 import json
+import re
 import shutil
 from dataclasses import fields
 from pathlib import Path
@@ -363,7 +364,7 @@ def test_enrich_failed_chat_is_rc2_and_the_other_is_stored(tmp_path, monkeypatch
     _client(monkeypatch, [HOMELAB])                        # the next run retries only that one
     assert main(["enrich", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        _enriched(2, 2, base), _summary(total=2, enriched=1, skipped=1, input_tokens=100,
+        _enriched(1, 1, base), _summary(total=2, enriched=1, skipped=1, input_tokens=100,
                                         output_tokens=10)]
     assert _stored(db) == {lora: ("ai",), base: ("homelab",)}
 
@@ -375,7 +376,7 @@ def test_enrich_ids_since_and_limit(tmp_path, monkeypatch, capsys):
     # --limit caps the chats sent to the LLM; the stale one after it is left for the next run.
     assert main(["enrich", "--limit", "1", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        _enriched(1, 2, lora), _summary(total=2, enriched=1, left=1, input_tokens=100,
+        _enriched(1, 1, lora), _summary(total=2, enriched=1, left=1, input_tokens=100,
                                         output_tokens=10)]
     assert _stored(db) == {lora: ("ai",)}
 
@@ -590,6 +591,18 @@ def _run_config(tmp_path):
                                  f'format = "perplexity"\n' + _HINDSIGHT)
 
 
+def _enrich_counters(out: str) -> list[tuple[int, int]]:
+    """The (i, n) of the counter lines in the `--- enrich ---` section of `out`, as the app reads
+    them (spine_app.actions.next_progress)."""
+    counters, inside = [], False
+    for line in out.splitlines():
+        if line.startswith("--- "):
+            inside = line == "--- enrich ---"
+        elif inside and (m := re.match(r"\[(\d+)/(\d+)\] ", line)):
+            counters.append((int(m[1]), int(m[2])))
+    return counters
+
+
 def test_run_limit_enriches_at_most_n_and_records_the_rest(tmp_path, monkeypatch, capsys):
     db, cfg = _run_config(tmp_path)
     posted = hindsight_posts(monkeypatch)
@@ -601,10 +614,13 @@ def test_run_limit_enriches_at_most_n_and_records_the_rest(tmp_path, monkeypatch
     assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 1)
     assert len(client.calls) == 1 and len(_stored(db)) == 1
     assert r.details["sinks"]["main"]["n_deferred"] == 1          # the other chat waits
+    # The counter runs over the chats this run sends, so the app's bar fills.
+    assert _enrich_counters(capsys.readouterr().out) == [(1, 1)]
 
     assert main(["run", "--enrich", "--limit", "1", "--config", str(cfg)]) == 0
     r = _last_run(db)
     assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 0)
+    assert _enrich_counters(capsys.readouterr().out) == [(1, 1)]  # the current chat: no line
     assert len(client.calls) == 2 and len(_stored(db)) == 2
     assert len(posted) == 2                                       # now both are delivered
 

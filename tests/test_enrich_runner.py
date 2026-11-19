@@ -116,7 +116,7 @@ def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock, c
     summary, client, progress = _run(log, store, [])
     assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
     assert (summary.input_tokens, summary.output_tokens, summary.seconds) == (0, 0, 0.0)
-    assert progress == [(1, 2, lora, "skipped", ""), (2, 2, base, "skipped", "")]
+    assert progress == []                    # a current chat reports no progress
 
 
 def test_grown_chat_is_reenriched(tmp_path, close_after):
@@ -125,7 +125,7 @@ def test_grown_chat_is_reenriched(tmp_path, close_after):
     ingest_copy(FIX / GROW, source="perplexity", log=log, now=GREW)
     summary, client, progress = _run(log, store, [VALID], now="2026-11-12T00:00:00+00:00")
     assert _counts(summary) == (2, 1, 1, 0, 0) and len(client.calls) == 1
-    assert _statuses(progress) == [(1, 2, base, "enriched"), (2, 2, lora, "skipped")]
+    assert _statuses(progress) == [(1, 1, base, "enriched")]
     grown = store.get(base)
     assert grown.content_fp == content_fingerprint(log.event_ids_for_document(base))
     assert grown.chat_date == GREW and grown.enriched_at == "2026-11-12T00:00:00+00:00"
@@ -167,18 +167,36 @@ def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path, close_
     old = _old_chat(log)
     summary, client, progress = _run(log, store, [VALID], limit=1)
     assert _counts(summary) == (3, 1, 0, 0, 2) and len(client.calls) == 1
-    assert _statuses(progress) == [(1, 3, lora, "enriched")]      # no line for the left ones
+    assert _statuses(progress) == [(1, 1, lora, "enriched")]      # no line for the left ones
     assert store.get(base) is None and store.get(old) is None
     # A failed chat went to the LLM too, so it counts toward the limit.
     summary, _, progress = _run(log, store, [RuntimeError("HTTP 500")], limit=1)
     assert _counts(summary) == (3, 0, 1, 1, 1)
-    assert _statuses(progress) == [(1, 3, lora, "skipped"), (2, 3, base, "failed")]
+    assert _statuses(progress) == [(1, 1, base, "failed")]
     # Past the limit a current chat still counts as skipped, not as left.
     _run(log, store, [VALID], document_ids=[old])
     summary, _, progress = _run(log, store, [VALID], limit=1)
     assert _counts(summary) == (3, 1, 2, 0, 0)
-    assert _statuses(progress) == [(1, 3, lora, "skipped"), (2, 3, base, "enriched"),
-                                   (3, 3, old, "skipped")]
+    assert _statuses(progress) == [(1, 1, base, "enriched")]
+
+
+@pytest.mark.parametrize("limit, sent", [(None, 2), (1, 1), (5, 2)])
+def test_the_counter_runs_over_the_chats_this_run_sends(tmp_path, close_after, limit, sent):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    old = _old_chat(log)
+    _run(log, store, [VALID], document_ids=[lora])       # one current, two stale
+    summary, client, progress = _run(log, store, [VALID] * 2, limit=limit)
+    assert [call[:2] for call in progress] == [(i, sent) for i in range(1, sent + 1)]
+    assert [call[2] for call in progress] == [base, old][:sent]          # newest first
+    assert len(client.calls) == sent and summary.n_left == 2 - sent
+    assert (summary.n_total, summary.n_skipped, summary.n_enriched) == (3, 1, sent)
+
+
+def test_no_counter_when_every_chat_is_current(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    _run(log, store, [VALID, VALID])
+    summary, client, progress = _run(log, store, [], limit=1)
+    assert progress == [] and client.calls == [] and summary.n_skipped == summary.n_total == 2
 
 
 def test_skip_leaves_chats_out_of_the_candidates(tmp_path, close_after):
@@ -191,7 +209,7 @@ def test_skip_leaves_chats_out_of_the_candidates(tmp_path, close_after):
     old = _old_chat(log)
     summary, client, progress = _run(log, store, [VALID], skip=[lora], limit=1)
     assert _counts(summary) == (2, 1, 1, 0, 0) and len(client.calls) == 1
-    assert _statuses(progress) == [(1, 2, base, "skipped"), (2, 2, old, "enriched")]
+    assert _statuses(progress) == [(1, 1, old, "enriched")]
     # Explicit ids: skip wins.
     summary, client, _ = _run(log, store, [], document_ids=[lora], skip=[lora])
     assert _counts(summary) == (0, 0, 0, 0, 0) and client.calls == []
@@ -206,7 +224,7 @@ def test_since_keeps_chats_active_on_or_after_the_date(tmp_path, close_after):
     # A chat whose last turn falls on the date itself is kept.
     summary, _, progress = _run(log, store, [VALID], since=ING[:10])
     assert _counts(summary) == (2, 1, 1, 0, 0)
-    assert _statuses(progress) == [(1, 2, lora, "skipped"), (2, 2, base, "enriched")]
+    assert _statuses(progress) == [(1, 1, base, "enriched")]
     summary, client, progress = _run(log, store, [], since="2026-06-09")
     assert _counts(summary) == (0, 0, 0, 0, 0) and progress == [] and client.calls == []
 
@@ -221,11 +239,11 @@ def test_explicit_ids_enrich_only_those(tmp_path, close_after):
     assert store.get(lora) is None
     summary, _, progress = _run(log, store, [VALID], document_ids=[lora, base])
     assert _counts(summary) == (2, 1, 1, 0, 0)
-    assert _statuses(progress) == [(1, 2, lora, "enriched"), (2, 2, base, "skipped")]
+    assert _statuses(progress) == [(1, 1, lora, "enriched")]
     # since narrows the IDs further: OLD's last turn is before it.
     summary, _, progress = _run(log, store, [], document_ids=[old, base], since=ING[:10])
     assert _counts(summary) == (1, 0, 1, 0, 0)
-    assert _statuses(progress) == [(1, 1, base, "skipped")]
+    assert progress == []
 
 
 def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_path, close_after):
@@ -243,7 +261,7 @@ def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_pat
 
     summary, _, progress = _run(log, store, [VALID])
     assert _counts(summary) == (2, 1, 1, 0, 0) and summary.failed == []
-    assert _statuses(progress) == [(1, 2, lora, "enriched"), (2, 2, base, "skipped")]
+    assert _statuses(progress) == [(1, 1, lora, "enriched")]
 
     # An endpoint error reports no tokens; a failed re-enrichment keeps the stored row.
     kept = store.get(lora)

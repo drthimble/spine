@@ -1389,7 +1389,7 @@ def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str)
         print(f"[{i}/{n}] {document_id} -> enriched {detail}")
     elif status == "failed":
         say(coded(f"[{i}/{n}] {document_id} -> FAILED: {detail}", detail))
-    # "skipped": current already, no LLM call -> nothing to report
+    # Called per chat sent to the LLM only: i/n run over those chats, so the app's bar fills.
 
 
 def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
