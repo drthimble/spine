@@ -114,8 +114,8 @@ count = "{done} of {total}"
 
 # How many chats an update left past its limit for the next click.
 [run.left]
-one = "{count} chat is still waiting: click “Update now” again to summarize it."
-other = "{count} chats are still waiting: click “Update now” again to summarize the next ones."
+one = "{count} chat is still waiting for the next click on “Update now”."
+other = "{count} chats are still waiting for the next click on “Update now”."
 
 # The state of the job, before the time it started.
 [run.state]

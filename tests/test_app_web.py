@@ -891,9 +891,8 @@ def test_update_starts_a_job_and_redirects(run_client, runner, inst):
 
 
 @pytest.mark.parametrize("n_left, text", [
-    (12, "12 Chats warten noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst die nächsten "
-         "zusammen."),
-    (1, "1 Chat wartet noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst ihn zusammen."),
+    (12, "12 Chats warten noch auf den nächsten Klick auf „Jetzt aktualisieren“."),
+    (1, "1 Chat wartet noch auf den nächsten Klick auf „Jetzt aktualisieren“."),
 ])
 def test_update_leaves_the_rest_for_the_next_click(run_client, runner, inst, n_left, text):
     # One click enriches one portion; the panel says how many chats wait for the next one.
@@ -1792,7 +1791,7 @@ def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
     assert run.one(".run-progress").text == "3 of 11 enriched · 1 failed"
     left = run.one(".run-left")
     assert (left["data-note"], left.text) == (
-        "info", "7 chats are still waiting: click “Update now” again to summarize the next ones.")
+        "info", "7 chats are still waiting for the next click on “Update now”.")
     job = _start(client, runner)
     client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"

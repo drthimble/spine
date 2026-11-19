@@ -199,7 +199,8 @@ to the sinks, by running the CLI in the folder of `spine.toml`:
   **Chats per update** (`[app] enrich_batch`, default 25). The enrichment takes the newest
   chats first and passes them on to the sinks; the chats past N wait for the next click. One
   click never enriches more: each enriched chat can bring approvals to decide, and clicking
-  again paces them. A chat whose enrichment failed is tried again by the next click;
+  again paces them. A chat whose enrichment failed is tried again by the next click and counts
+  toward N there too;
 - with a sink but no language model: one `spine run`;
 - without a sink: one `spine ingest` (the chats are read in, not enriched or sent).
 

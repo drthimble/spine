@@ -114,8 +114,8 @@ count = "{done} von {total}"
 
 # Wie viele Chats eine Aktualisierung über ihre Grenze hinaus für den nächsten Klick ließ.
 [run.left]
-one = "{count} Chat wartet noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst ihn zusammen."
-other = "{count} Chats warten noch: Ein weiterer Klick auf „Jetzt aktualisieren“ fasst die nächsten zusammen."
+one = "{count} Chat wartet noch auf den nächsten Klick auf „Jetzt aktualisieren“."
+other = "{count} Chats warten noch auf den nächsten Klick auf „Jetzt aktualisieren“."
 
 # Der Zustand des Auftrags, vor der Zeit, zu der er begann.
 [run.state]
