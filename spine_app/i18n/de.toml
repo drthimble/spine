@@ -268,6 +268,16 @@ other = "{count} noch nicht zusammengefasst"
 one = "{count} Chat zusammengefasst"
 other = "{count} Chats zusammengefasst"
 
+# Der Hilfetext am Ende der Karte „Letzter Lauf“ (nur mit Sprachmodell): was ein Klick tut
+# (mit der Zahl aus [app] enrich_batch; click_plain, solange [app] unbrauchbar ist) und was
+# „noch nicht zusammengefasst“ und „zurückgehalten“ heißen.
+[overview.help]
+title = "Was heißt das?"
+click = "Ein Klick auf „Jetzt aktualisieren“ liest die Quellen ein, fasst bis zu {batch} Chats zusammen, die noch nicht zusammengefasst sind, und überträgt die Chats an die Ziele."
+click_plain = "Ein Klick auf „Jetzt aktualisieren“ liest die Quellen ein, fasst so viele Chats zusammen, wie „Chats je Aktualisierung“ angibt, und überträgt die Chats an die Ziele."
+left = "„Noch nicht zusammengefasst“ heißt: Der Chat hat noch keine Zusammenfassung, oder seine Zusammenfassung ist veraltet, weil der Chat seitdem gewachsen ist oder Spine Zusammenfassungen inzwischen anders schreibt. Ziele, die ihn schon haben, haben ihn dann in der alten Fassung, bis er neu zusammengefasst ist."
+held = "„Zurückgehalten“ heißt: Ein Ziel gibt einen Chat noch nicht heraus, weil ihm etwas fehlt – seine Zusammenfassung oder seine Datei im Home-Wiki. Das ist kein Fehler: Sobald es da ist, überträgt der nächste Lauf den Chat."
+
 # Was der letzte Lauf getan hat, nach seinem Befehl (overview.COMMAND_LABELS).
 [overview.commands]
 run = "Aktualisierung"

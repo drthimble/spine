@@ -469,6 +469,41 @@ def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
     assert card.first("[title]") is None
 
 
+def test_the_overview_explains_its_words(client, inst, secret):
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 5\n")
+    page = _page(log_in(client, secret))
+    help = page.one('[data-help="overview"]')
+    assert help.tag == "details" and not help.has("open")
+    assert help.pos > _last_run(page).one(".v").pos                # at the end of the card
+    assert _last_run(page).first('[data-help="overview"]') is help
+    assert help.one("summary").text == "Was heißt das?"
+    assert [p.text for p in help.all("p")] == [
+        "Ein Klick auf „Jetzt aktualisieren“ liest die Quellen ein, fasst bis zu 5 Chats "
+        "zusammen, die noch nicht zusammengefasst sind, und überträgt die Chats an die Ziele.",
+        "„Noch nicht zusammengefasst“ heißt: Der Chat hat noch keine Zusammenfassung, oder seine "
+        "Zusammenfassung ist veraltet, weil der Chat seitdem gewachsen ist oder Spine "
+        "Zusammenfassungen inzwischen anders schreibt. Ziele, die ihn schon haben, haben ihn "
+        "dann in der alten Fassung, bis er neu zusammengefasst ist.",
+        "„Zurückgehalten“ heißt: Ein Ziel gibt einen Chat noch nicht heraus, weil ihm etwas "
+        "fehlt – seine Zusammenfassung oder seine Datei im Home-Wiki. Das ist kein Fehler: "
+        "Sobald es da ist, überträgt der nächste Lauf den Chat."]
+    # [app] unusable: no number, the setting by its name.
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 0\n")
+    help = _page(client).one('[data-help="overview"]')
+    assert ("fasst so viele Chats zusammen, wie „Chats je Aktualisierung“ angibt"
+            in help.text)
+    # Without a language model a click summarizes nothing: no help.
+    _write_config(inst, extra="[app]\nenrich_batch = 5\n")
+    assert _page(client).first('[data-help="overview"]') is None
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 5\n")
+    help = english_page(in_english(client).get(f"{BASE}/")).one('[data-help="overview"]')
+    assert help.one("summary").text == "What does this mean?"
+    assert [p.text.split(":")[0] for p in help.all("p")] == [
+        "A click on “Update now” reads the sources in, summarizes up to 5 chats that are not "
+        "summarized yet, and sends the chats to the sinks.", "“Not summarized yet” means",
+        "“Held back” means"]
+
+
 def test_a_chat_held_for_two_reasons_counts_in_both(client, inst, secret):
     # Review Focus 2: one chat held back for both reasons counts in both parts; a reason the app
     # does not know (a newer core) is a holding back without a reason, never its raw name.

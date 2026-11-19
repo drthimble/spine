@@ -70,9 +70,10 @@
 </details></section>
 {%- endmacro %}
 
-{# The rest of a help block, folded under `label` (details.more, no JavaScript). #}
-{% macro more(label=t("ui.more")) -%}
-<details class="more"><summary>{{ label }}</summary>
+{# The rest of a help block, folded under `label` (details.more, no JavaScript); `help` names it
+   as a help block of its own (data-help), for one that is all folded. #}
+{% macro more(label=t("ui.more"), help=none) -%}
+<details class="more"{% if help %} data-help="{{ help }}"{% endif %}><summary>{{ label }}</summary>
 {{ caller() }}
 </details>
 {%- endmacro %}

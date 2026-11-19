@@ -263,6 +263,16 @@ other = "{count} not summarized yet"
 one = "{count} chat summarized"
 other = "{count} chats summarized"
 
+# The help at the end of the card "Last run" (only with a language model): what a click does
+# (with the number from [app] enrich_batch; click_plain while [app] is unusable) and what
+# "not summarized yet" and "held back" mean.
+[overview.help]
+title = "What does this mean?"
+click = "A click on “Update now” reads the sources in, summarizes up to {batch} chats that are not summarized yet, and sends the chats to the sinks."
+click_plain = "A click on “Update now” reads the sources in, summarizes as many chats as “Chats per update” says, and sends the chats to the sinks."
+left = "“Not summarized yet” means: the chat has no summary yet, or its summary is out of date because the chat has grown since or Spine now writes summaries differently. Sinks that have it already keep the old version until it is summarized anew."
+held = "“Held back” means: a sink does not take a chat yet because something is missing – its summary, or its file in the home wiki. That is no error: once it is there, the next run sends the chat."
+
 # What the last run did, by its command (overview.COMMAND_LABELS).
 [overview.commands]
 run = "Update"

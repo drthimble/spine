@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_sink_chips.html" import sink_chips with context %}
-{% from "_ui.html" import page_head, note, db_state_note, config_error_note, card, copy_button %}
+{% from "_ui.html" import page_head, note, db_state_note, config_error_note, card, copy_button, more %}
 {% from "_forms.html" import source_line with context %}
 {% from "_run.html" import state_text %}
 {% set nav = "overview" %}
@@ -122,6 +122,16 @@
     {% else %}
     <div class="v">–</div>
     {% if not ov.db_error %}<div class="s">{{ t("overview.no_run") }}</div>{% endif %}
+    {% endif %}
+    {# What a click does and what the words above mean, folded; only with a language model: without
+       one a click summarizes nothing. The number is `batch` (none while [app] is unusable: the
+       setting by its name then). #}
+    {% if ov.enrich %}
+    <div class="help plain">{% call more(t("overview.help.title"), help="overview") %}
+      <p>{{ t("overview.help.click", batch=batch) if batch is not none else t("overview.help.click_plain") }}</p>
+      <p>{{ t("overview.help.left") }}</p>
+      <p>{{ t("overview.help.held") }}</p>
+    {% endcall %}</div>
     {% endif %}
   </div>
 </div>
