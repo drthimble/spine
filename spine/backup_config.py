@@ -10,13 +10,14 @@ from __future__ import annotations
 import os
 import shutil
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.backup import _SIDE_FILES, REPLACED_SUFFIX
-from spine.backup_zip import BackupError, BackupZip, _is_git
-from spine.config import Config, ConfigError, config_from_text, home_wiki
+from spine.backup_zip import BackupError, BackupZip, _is_git, _plain_relative
+from spine.config import Config, ConfigError, config_from_text, home_wiki, load_config
 from spine.fsio import replace_atomically
+from spine.wiki.init import init_local_wiki
 from spine.wiki.repo import LinkedFileError, refuse_linked, write_bytes_file
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
@@ -70,14 +71,17 @@ def config_files(cfg: Config, config_path: Path, *,
                  wiki_root: Path | None) -> ConfigFiles:
     """The files of the part `config` for the config `cfg` at `config_path`: spine.toml, then
     each existing file the settings NAMED_FILE_KEYS name ([enrich]'s, then each wiki sink's), once,
-    when it lies below the config's folder without a link on the way; one elsewhere (outside, or
-    behind a link) is named in `outside`, not taken. A file below `wiki_root` (the home wiki,
-    when its part goes into the same backup) is in neither: the part `wiki` holds it. A missing
-    file is in neither (`spine check` names it). A file to take that is forbidden
-    (forbidden_paths) raises BackupError `backup.secret_in_part`."""
+    when it lies below the config's folder without a link on the way. One elsewhere (outside, or
+    behind a link), or one whose name the zip cannot hold (spine.toml itself, a `:` or `\\`, a
+    name already taken but for case that is another file) is named in `outside`, not taken; a
+    second spelling of a file taken is left out. A file below `wiki_root` (the home wiki, when
+    its part goes into the same backup) is in neither: the part `wiki` holds it. A missing file
+    is in neither (`spine check` names it). A file to take that is forbidden (forbidden_paths)
+    raises BackupError `backup.secret_in_part`."""
     folder = Path(config_path).resolve().parent
     forbidden = forbidden_paths(cfg)
     files: list[tuple[str, Path]] = [(_CONFIG_NAME, Path(config_path))]
+    taken = {_CONFIG_NAME.casefold()}
     outside: list[str] = []
     for path in _named_paths(cfg):
         file = Path(path)
@@ -86,11 +90,19 @@ def config_files(cfg: Config, config_path: Path, *,
         if wiki_root is not None and file.resolve().is_relative_to(Path(wiki_root).resolve()):
             continue
         name = _name_below(path, folder)
-        if name is None or _linked(folder, name):
+        if (name is None or _linked(folder, name) or not _plain_relative(name)
+                or name.casefold() == _CONFIG_NAME.casefold()):
             outside.append(_shown(path, folder))
             continue
         if _is_forbidden(file, forbidden):
             raise BackupError("backup.secret_in_part", part="config", name=name)
+        if name.casefold() in taken:
+            earlier = next(src for taken_name, src in files
+                           if taken_name.casefold() == name.casefold())
+            if not os.path.samefile(earlier, file):
+                outside.append(_shown(path, folder))
+            continue
+        taken.add(name.casefold())
         files.append((name, folder / name))
     return ConfigFiles(files=tuple(files), outside=tuple(outside))
 
@@ -109,8 +121,9 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     whole and changing nothing. The zip's spine.toml must pass config_from_text at
     `config_path` (anchored there, whether a config stands there or not): else BackupError
     `restore.config_invalid` with the reason. Every other entry must be a name
-    allowed_config_names gives, and must not resolve to a forbidden path of the zip's config
-    (forbidden_paths), lie behind a link (refuse_linked, from the config's folder) or in a
+    allowed_config_names gives, and must not resolve to a forbidden path (forbidden_paths) of
+    the zip's config or of the config now at `config_path` (when that loads: a missing or broken
+    one forbids nothing), lie behind a link (refuse_linked, from the config's folder) or in a
     `.git`: else BackupError `restore.config_entry` naming it. Keys are looked for, never
     read: a `*_file` that does not exist, a `*_env` that is not set."""
     config_path = Path(config_path)
@@ -118,6 +131,10 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     folder = config_path.resolve().parent
     allowed = allowed_config_names(zip_cfg, config_path)
     forbidden = forbidden_paths(zip_cfg)
+    try:
+        forbidden |= forbidden_paths(load_config(config_path))
+    except ConfigError:
+        pass
     replaced: list[str] = []
     created: list[str] = []
     for name in _ordered(z.names("config")):
@@ -145,40 +162,77 @@ def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
     """Restore the part `config` of `z` to the config `config_path`, after the whole check of
     config_restore_preview (whose BackupError leaves everything as it was). Writes the files it
     replaces and creates, spine.toml last, each atomically and never through a link; a file in
-    the zip config's home wiki as a wiki file (write_bytes_file). A file it replaces is copied
-    to `<file>.before-restore` first (an earlier copy is replaced). Whatever fails or interrupts
-    (any BaseException), the files replaced so far get their copies back and the ones created
-    are removed, and the error goes on. Returns the names written, in the preview's order."""
+    the zip config's home wiki as a wiki file (write_bytes_file), after init_local_wiki made a
+    missing working copy of a home wiki without a forge a git repository. A file it replaces is
+    copied to `<file>.before-restore` first (an earlier copy is replaced).
+
+    Whatever fails or interrupts (any BaseException), what it did is undone: the files it
+    created are removed, and so is a working copy it made; the files it replaced get their
+    copies back; the folders it made are removed when empty. Then the error goes on, unless a
+    replaced file cannot be put back: then BackupError `restore.config_not_undone` (raised from
+    the error) names the copies that hold the good version. Returns the names written, in the
+    preview's order."""
     config_path = Path(config_path)
     preview = config_restore_preview(z, config_path)
     folder = config_path.resolve().parent
     home = home_wiki(preview.config)
     wiki_root = Path(os.path.normpath(home.repo)) if home is not None else None
     names = {*preview.replaced, *preview.created}
-    kept: list[tuple[Path, Path]] = []       # (a replaced file, its copy)
-    made: list[Path] = []
+    done = _Done()
     try:
         for name in sorted(names, key=lambda name: name == _CONFIG_NAME):   # spine.toml last
             data = z.read("config", name)
             target = _target(name, config_path, folder)
+            in_wiki = wiki_root is not None and _name_below(str(target), wiki_root) is not None
+            done.folders += _missing_folders(target.parent)
             if name in preview.replaced:
                 copy = Path(f"{target}{REPLACED_SUFFIX}")
                 replace_atomically(copy, lambda temp, src=target: shutil.copy2(src, temp),
                                    follow_symlinks=False)
-                kept.append((target, copy))
+                done.kept.append((target, copy))
             else:
-                made.append(target)
-            _write(name, target, data, folder, wiki_root)
-    except BaseException:
-        for target in made:
-            with suppress(OSError):
-                target.unlink(missing_ok=True)
-        for target, copy in reversed(kept):
-            with suppress(OSError):
-                replace_atomically(target, lambda temp, src=copy: shutil.copy2(src, temp),
-                                   follow_symlinks=False)
+                done.made.append(target)
+            if in_wiki and home.forge is None and not os.path.lexists(wiki_root):
+                done.repos.append(wiki_root)
+                init_local_wiki(wiki_root)
+            _write(name, target, data, folder, wiki_root if in_wiki else None)
+    except BaseException as exc:
+        lost = done.undo()
+        if lost:
+            raise BackupError("restore.config_not_undone", why=str(exc) or type(exc).__name__,
+                              copies=", ".join(str(copy) for copy in lost)) from exc
         raise
     return tuple(name for name in _ordered(z.names("config")) if name in names)
+
+
+@dataclass
+class _Done:
+    """What restore_config did so far, to undo: the files it replaced (with their copies), the
+    files it created, the working copies init_local_wiki made and the folders it made."""
+    kept: list[tuple[Path, Path]] = field(default_factory=list)
+    made: list[Path] = field(default_factory=list)
+    repos: list[Path] = field(default_factory=list)
+    folders: list[Path] = field(default_factory=list)
+
+    def undo(self) -> list[Path]:
+        """Undo it all, as far as it goes: the copies of the replaced files that could not be
+        put back (they hold the good version)."""
+        for target in self.made:
+            with suppress(OSError):
+                target.unlink(missing_ok=True)
+        for repo in self.repos:
+            shutil.rmtree(repo, ignore_errors=True)
+        lost = []
+        for target, copy in reversed(self.kept):
+            try:
+                replace_atomically(target, lambda temp, src=copy: shutil.copy2(src, temp),
+                                   follow_symlinks=False)
+            except OSError:
+                lost.append(copy)
+        for made in sorted(set(self.folders), key=lambda p: len(p.parts), reverse=True):
+            with suppress(OSError):
+                made.rmdir()                     # only when empty: else it is not ours alone
+        return lost
 
 
 def _zip_config(z: BackupZip, config_path: Path) -> Config:
@@ -198,20 +252,30 @@ def _zip_config(z: BackupZip, config_path: Path) -> Config:
 
 def _write(name: str, target: Path, data: bytes, folder: Path, wiki_root: Path | None) -> None:
     """Write `data` to `target` (the entry `name`) atomically, not through a link: spine.toml
-    where the config path says, a file below `wiki_root` as a wiki file, any other below the
-    config's `folder`, its missing folders made once refuse_linked found no link on the way."""
+    where the config path says, a file in the home wiki (`wiki_root` given) as a wiki file, any
+    other below the config's `folder`, its missing folders made once refuse_linked found no link
+    on the way."""
     def fill(temp: Path) -> None:
         temp.write_bytes(data)
 
     if name == _CONFIG_NAME:
         target.parent.mkdir(parents=True, exist_ok=True)
         replace_atomically(target, fill, follow_symlinks=False)
-    elif wiki_root is not None and _name_below(str(target), wiki_root) is not None:
+    elif wiki_root is not None:
         write_bytes_file(target, data, repo=wiki_root)
     else:
         refuse_linked(folder, target, name=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         replace_atomically(target, fill, follow_symlinks=False)
+
+
+def _missing_folders(folder: Path) -> list[Path]:
+    """`folder` and the folders above it that do not exist yet: what writing below it makes."""
+    missing = []
+    while not os.path.lexists(folder) and folder.parent != folder:
+        missing.append(folder)
+        folder = folder.parent
+    return missing
 
 
 def _named_paths(cfg: Config) -> list[str]:

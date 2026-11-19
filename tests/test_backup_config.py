@@ -10,6 +10,8 @@ from spine.backup_config import (allowed_config_names, config_files, config_rest
                                  forbidden_paths, restore_config)
 from spine.backup_zip import BackupError, BackupZip, Stamp, open_backup, write_backup_zip
 from spine.config import config_from_text, load_config
+from spine.wiki.repo import check_repo
+from tests.helpers import needs_git
 
 CREATED = "2026-11-19T10:00:00+00:00"
 ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\n'
@@ -111,6 +113,26 @@ def test_config_files_names_a_linked_file_without_taking_it(tmp_path):
     assert files.outside == ("prompts/p.md",)
 
 
+def test_config_files_takes_two_spellings_of_one_file_once(tmp_path):
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nprompt = "Areas.txt"\n'
+                  'merge_prompt = "./areas.txt"\n')
+    _write(tmp_path / "areas.txt", "Arbeit\n")      # Areas.txt: the same file, or none at all
+    files = config_files(load_config(toml), toml, wiki_root=None)
+    assert files.files == (("spine.toml", toml), ("areas.txt", tmp_path / "areas.txt"))
+    assert files.outside == ()
+
+
+@pytest.mark.parametrize("value", ["spine.toml", "a:b.txt", "back\\\\slash.txt"])
+def test_config_files_names_a_file_a_backup_cannot_hold_without_taking_it(tmp_path, value):
+    toml = _write(tmp_path / "spine.toml", ENRICH + f'areas = "{value}"\n')
+    named = value.replace("\\\\", "\\")
+    if named != "spine.toml":
+        _write(tmp_path / named, "Arbeit\n")
+    files = config_files(load_config(toml), toml, wiki_root=None)
+    assert files.files == (("spine.toml", toml),)
+    assert files.outside == (named,)
+
+
 @pytest.mark.parametrize("toml, named", [
     (ENRICH + 'api_key_file = "secrets/k"\nareas = "secrets/k"\n', "secrets/k"),
     ('db = "data/spine.db"\n' + ENRICH + 'areas = "data/spine.db-wal"\n', "data/spine.db-wal"),
@@ -184,6 +206,29 @@ def test_restore_preview_refuses_named_entries_that_are_secrets_or_in_git(tmp_pa
         config_restore_preview(z, tmp_path / "here" / "spine.toml")
     assert _code(exc) == "restore.config_entry"
     assert exc.value.message.params == {"name": name}
+
+
+def test_restore_preview_refuses_a_local_key_the_zip_does_not_name(tmp_path):
+    here = tmp_path / "here"
+    _write(here / "spine.toml", ENRICH + 'areas = "areas.txt"\napi_key_file = "secrets/k"\n')
+    _write(here / "secrets" / "k", "sk-local\n")
+    toml = ENRICH + 'areas = "secrets/k"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "secrets/k": "not a key\n"}) as z:
+        with pytest.raises(BackupError) as exc:
+            config_restore_preview(z, here / "spine.toml")
+        assert _code(exc) == "restore.config_entry"
+        assert exc.value.message.params == {"name": "secrets/k"}
+        with pytest.raises(BackupError):
+            restore_config(z, here / "spine.toml")
+    assert (here / "secrets" / "k").read_text() == "sk-local\n"
+
+
+def test_restore_preview_takes_only_the_zips_keys_beside_a_broken_config(tmp_path):
+    here = tmp_path / "here"
+    _write(here / "spine.toml", "db = 5\n")
+    with _backup(tmp_path, {"spine.toml": OLD_TOML, "areas.txt": "A\n"}) as z:
+        preview = config_restore_preview(z, here / "spine.toml")
+    assert (preview.replaced, preview.created) == (("spine.toml",), ("areas.txt",))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
@@ -276,7 +321,33 @@ def test_restore_config_writes_spine_toml_last_and_rolls_back(tmp_path, monkeypa
     assert "areas.txt" in written and "prompts/p.md" in written   # spine.toml came last
     assert (here / "spine.toml").read_text() == OLD_TOML
     assert (here / "areas.txt").read_text() == "old areas\n"
-    assert not (here / "prompts" / "p.md").exists()
+    assert not (here / "prompts").exists()               # the folder it made is gone too
+    assert (here / "areas.txt.before-restore").read_text() == "old areas\n"
+
+
+def test_restore_config_names_the_copy_when_it_cannot_undo(tmp_path, monkeypatch):
+    here = tmp_path / "here"
+    _write(here / "spine.toml", OLD_TOML)
+    _write(here / "areas.txt", "old areas\n")
+    real = spine.backup_config.replace_atomically
+    failed = []
+
+    def replace(path, fill, **kwargs):
+        if Path(path).name == "spine.toml" and not failed:
+            failed.append(OSError("disk full"))
+            raise failed[0]
+        if Path(path).name == "areas.txt" and failed:        # putting the old one back
+            raise OSError("disk gone")
+        real(path, fill, **kwargs)
+
+    monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
+    with _backup(tmp_path, {"spine.toml": NEW_TOML, "areas.txt": "zip areas\n"}) as z, \
+            pytest.raises(BackupError) as exc:
+        restore_config(z, here / "spine.toml")
+    assert _code(exc) == "restore.config_not_undone"
+    assert exc.value.message.params["copies"] == str(here / "areas.txt.before-restore")
+    assert exc.value.__cause__ is failed[0]
+    assert (here / "areas.txt.before-restore").read_text() == "old areas\n"
 
 
 def test_restore_config_into_a_folder_without_one(tmp_path):
@@ -289,6 +360,7 @@ def test_restore_config_into_a_folder_without_one(tmp_path):
     assert load_config(here / "spine.toml").enrich.areas == str(here / "areas.txt")
 
 
+@needs_git
 def test_restore_config_writes_a_file_in_the_home_wiki_as_a_wiki_file(tmp_path, monkeypatch):
     here = tmp_path / "here"
     calls = []
@@ -306,3 +378,38 @@ def test_restore_config_writes_a_file_in_the_home_wiki_as_a_wiki_file(tmp_path, 
     home = here / "wikis" / "home"
     assert calls == [(home / "_meta" / "p.md", home)]
     assert (home / "_meta" / "p.md").read_text() == "# {title}\n"
+
+
+@needs_git
+def test_restore_config_makes_a_missing_home_wiki_a_repo(tmp_path):
+    here = tmp_path / "here"
+    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
+                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
+        restore_config(z, here / "spine.toml")
+    home = here / "wikis" / "home"
+    assert check_repo(home) == home                         # the app's home wiki check passes
+    assert (home / "_meta" / "p.md").read_text() == "# {title}\n"
+
+
+@needs_git
+def test_restore_config_removes_the_home_wiki_it_made_when_it_fails(tmp_path, monkeypatch):
+    here = tmp_path / "here"
+    _write(here / "spine.toml", OLD_TOML)
+    real = spine.backup_config.replace_atomically
+    failed = []
+
+    def replace(path, fill, **kwargs):
+        if Path(path) == here / "spine.toml" and not failed:   # once: the rollback writes it
+            failed.append(path)
+            raise KeyboardInterrupt
+        real(path, fill, **kwargs)
+
+    monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
+    toml = ENRICH + 'areas = "areas.txt"\n' + HOME + 'page_template = "wikis/home/_meta/p.md"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
+                            "wikis/home/_meta/p.md": "# {title}\n"}) as z, \
+            pytest.raises(KeyboardInterrupt):
+        restore_config(z, here / "spine.toml")
+    assert sorted(p.name for p in here.iterdir()) == ["spine.toml", "spine.toml.before-restore"]
+    assert (here / "spine.toml").read_text() == OLD_TOML                 # no wikis/ left

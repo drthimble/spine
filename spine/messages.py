@@ -100,6 +100,11 @@ CODES: dict[str, str] = {
     "restore.config_entry": ("the backup's config may not restore {name!r}: only spine.toml and "
                              "the files it names as settings, never a key, the database or the "
                              "archive, nor into a .git or behind a link"),
+    # A restore of the part config that failed (`why`, the error as it is) and could not put
+    # back every file it had replaced: `copies` are their .before-restore copies, which hold the
+    # good version (spine.backup_config.restore_config).
+    "restore.config_not_undone": ("restoring the config failed ({why}) and could not be undone: "
+                                  "the good versions are in {copies}"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none
     # (spine.backup_zip.parse_parts).
     "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",
