@@ -123,10 +123,11 @@
     <div class="v">–</div>
     {% if not ov.db_error %}<div class="s">{{ t("overview.no_run") }}</div>{% endif %}
     {% endif %}
-    {# What a click does and what the words above mean, folded; only with a language model: without
-       one a click summarizes nothing. The number is `batch` (none while [app] is unusable: the
-       setting by its name then). #}
-    {% if ov.enrich %}
+    {# What a click does and what the words above mean, folded; only with a language model and a
+       sink: without a language model a click summarizes nothing, without a sink it only reads in
+       (update_command). The number is `batch` (none while [app] is unusable: the setting by its
+       name then). #}
+    {% if ov.enrich and ov.sinks %}
     <div class="help plain">{% call more(t("overview.help.title"), help="overview") %}
       <p>{{ t("overview.help.click", batch=batch) if batch is not none else t("overview.help.click_plain") }}</p>
       <p>{{ t("overview.help.left") }}</p>

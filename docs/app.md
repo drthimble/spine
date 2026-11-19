@@ -108,7 +108,7 @@ that folder.
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117)
-and `enrich_batch`, the chats one click on **Update now** enriches (default 25); see
+and `enrich_batch`, the chats one click on **Update now** summarizes (default 25); see
 `spine.toml.example`. If another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser.
 
@@ -116,7 +116,7 @@ A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
 you can repair the file while the app runs.
 
-Once `spine.toml` has `[enrich]`, the app sets up your own wiki, the home of the summaries,
+Once `spine.toml` has `[enrich]`, the app sets up the home wiki, the home of the summaries,
 whenever it starts (and when the language model is saved): see [the wiki](wiki.md). If that
 fails, the app starts all the same, and the reason is in `logs/app.log`.
 
@@ -163,28 +163,52 @@ The main labels:
 
 The overview shows the instance at a glance:
 
-- **Chats**: how many, how many had activity this week (today and the six days before), and,
-  while a sink takes approvals, how many wait for one. The numbers link to **Chats** and
-  **Approvals**.
-- **Topics with a page**: in the first wiki that maintains pages (your own wiki keeps none).
-- **Last run**: the command, when it started and how it ended ("no errors", "with issues", or
-  "running or cancelled" for a run that has not finished: it may run in a terminal, or it was
-  cancelled or killed; "running" when it is the app's own run). A run that enriched says how
-  many chats it enriched and how many it left for later. Each sink gets a line: the chats it
-  sent, those waiting for a precondition such as their enrichment (no error: a later run sends
-  them), its errors, and for a wiki where it published ("pushed to <branch>", or a link to the
-  pull request it opened; GitLab calls it a merge request) and the pages that failed. A sink
-  with nothing to do says "nothing new". Backups, previews of a deletion and successful
-  approval decisions do not count as the last run.
-- **Sources** and **Sinks** of `spine.toml`. Each wiki and Hindsight bank links to its row in
-  the settings and shows chips for what it does: how a wiki publishes ("directly to <branch>"
-  or "pull request"), what a bank gets ("whole chats" or "summaries"), "approved only · N open"
-  for a sink that takes only approved chats, "Areas: …" for an area filter, "all chats" for a
-  sink that takes everything, and "with author". A radar sink, which has no form, shows its
-  name alone.
+- **Chats in the database**: how many, and how many of them have new messages in the last 7 days
+  (today and the six days before: chats with activity, not new chats). While a sink takes
+  approvals and some are open, a line says how many ("3 approvals open"). The numbers link to
+  **Chats** and **Approvals**.
+- **Topic pages in the wiki "<name>"**: the topic pages of the first wiki that maintains pages
+  (the home wiki keeps none). A "–" says why there is no number: "no wiki maintains topic pages",
+  or "no topic page made yet".
+- **Last run**: what happened ("Update", "Sources read in", "Sending", "Summarizing", "Wiki
+  change", "Approval", …), when it started and how long it took, and its state, in the same
+  words as the run panel: "finished, no errors", "finished, with warnings", "finished, with
+  errors", "cancelled", "running" (the app's own run) or "not finished (running in a terminal,
+  or cancelled)" for a run that never ended: it may run in a terminal, or it was cancelled or
+  killed. Its warnings are a folded list ("2 warnings"), each with its text.
+
+  A run that summarized says "5 chats summarized" and how many are left: "84 not summarized
+  yet, the next 5 with the next click" (or "with the next click" when one click takes them
+  all). Chats whose summary failed show as "1 chat not summarized (error)", with the chat and
+  the reason under **Reasons**.
+
+  Each sink gets a line, by its name ("Home wiki home", "team (Wiki)", "notes (Hindsight)"):
+  "3 chats sent", the chats it held back and why ("2 chats held back, no summary yet" or "…, not
+  in the home wiki yet"; a chat held back for both counts in both), "1 chat not sent, approval
+  open", "1 chat not sent (error)" with the reasons under **Reasons**, and for a wiki where it
+  published ("published to the branch main", or a link to the pull request it opened; GitLab
+  calls it a merge request) and "2 topic pages not updated (error)". A sink with nothing to do
+  says "nothing to send". Backups, previews of a deletion and successful approval decisions do
+  not count as the last run.
+
+  With a language model and a sink, **What does this mean?** at the end of the card unfolds a
+  short help: what a click on **Update now** does (reads the sources in, summarizes up to N
+  chats, sends the chats to the sinks); that "not summarized yet" also means a summary out of
+  date because the chat has grown since or Spine now writes summaries differently, which the
+  sinks that have the chat keep in its old version until it is summarized anew; and that "held
+  back" is no error: a sink does not take a chat yet because the chat is missing its summary or
+  its file in the home wiki, and once that is there the next run sends it.
+- **Sources** and **Sinks** of `spine.toml`. A source shows how many files it has, or "file or
+  folder missing – not read in". Each wiki and Hindsight bank links to
+  its row in the settings and shows chips for what it does: "Home wiki", how a wiki publishes
+  ("publishes directly to <branch>" or "publishes as a pull request"), what a bank gets ("gets
+  whole chats" or "gets summaries"), "approved only · N approvals open" for a sink that takes
+  only approved chats, "Areas: …" (with "+ no area" when it also takes chats without one) for
+  an area filter, "all chats" for a sink that takes everything, and "names the author". A radar
+  sink, which has no form, shows its name alone.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
-[Sinks](#sinks)) and when your own wiki is missing.
+[Sinks](#sinks)) and when the home wiki is missing.
 
 The overview only reads: it never creates or changes the database. Until the instance is set
 up (while the core rejects `spine.toml`, or it has no source yet), the overview sends you to the
@@ -192,30 +216,34 @@ settings, which say what is missing.
 
 ## Update now
 
-The button at the top of the overview reads the sources, enriches the chats and passes them on
-to the sinks, by running the CLI in the folder of `spine.toml`:
+The button at the top of the overview reads the sources, summarizes the chats and passes them
+on to the sinks, by running the CLI in the folder of `spine.toml`:
 
 - with a language model (`[enrich]`) and a sink: one `spine run --enrich --limit N`, N being
-  **Chats per update** (`[app] enrich_batch`, default 25). The enrichment takes the newest
-  chats first and passes them on to the sinks; the chats past N wait for the next click. One
-  click never enriches more: each enriched chat can bring approvals to decide, and clicking
-  again paces them. A chat whose enrichment failed is tried again by the next click and counts
-  toward N there too;
+  **Chats per update** (`[app] enrich_batch`, default 25). It summarizes the newest chats first
+  and passes them on to the sinks; the chats past N stay not summarized yet until the next
+  click. One click never summarizes more: each summarized chat can bring approvals to decide,
+  and clicking again paces them. A chat whose summary failed is tried again by the next click
+  and counts toward N there too;
 - with a sink but no language model: one `spine run`;
-- without a sink: one `spine ingest` (the chats are read in, not enriched or sent).
+- without a sink: one `spine ingest` (the chats are read in, not summarized or sent).
 
 Beside the button the page names the same command for a terminal, with **Copy**: run it in the
 folder of `spine.toml`, where `spine` finds that file.
 
-While a run goes on, every page shows it under its head: the output live (the last 200 lines),
-folded under **Output**, a bar with the step it is in ("Reading sources", "Summaries",
-"Sending", "Archiving raw data", "Sending to <name>") and how far it got. Once an update with a
-language model ended, it shows "x of y enriched" (with "k failed") and how many chats still wait
-for the next click. Close the tab and the run goes on; the app shows it again
-when you come back. Once it ends, the page loads anew and shows the result; the output stays
-open after an error or a cancel. Under the output the page explains the messages it knows,
-such as a wiki without a working copy, or a language model that cut its answers off (press
-**Check** at the language model, see [Processing](#processing)).
+While a run goes on, every page shows it under its head, titled with what it does ("Update"):
+its state ("running · started …"), the output live (the last 200 lines), folded under
+**Output**, and a bar with the section it is in and how far it got, counted with a noun:
+"Reading sources", "Summarizing chats: 2 of 9 chats", "Sending to the sinks: 3 of 7 chats",
+"Sending to <name>: 1 of 200 chats", "Archiving raw data: 3 of 10 files". Once an update with
+a language model ended, it shows "x of y chats summarized that needed a new summary" (with "k
+chats not summarized (error)" and their reasons under **Reasons**) and, while some are left,
+how many are not summarized yet and how many more the next click summarizes (until then,
+the sinks that need summaries hold them back). Its state uses the overview's words; the return code is only in the state's tooltip. Close the tab and the run
+goes on; the app shows it again when you come back. Once it ends, the page loads anew and shows
+the result; the output stays open after an error or a cancel. Under the output the page explains
+the messages it knows, such as a wiki without a working copy, or a language model that cut its
+answers off (press **Check** at the language model, see [Processing](#processing)).
 
 **Cancel** ends the running command now. What it wrote until then stays.
 
@@ -228,14 +256,14 @@ output of each run is in `logs/run-<date>-<time>-<n>.log` (the newest 50 are kep
 
 **Approvals** is in the sidebar while `spine.toml` has a sink with `approval = "manual"`: a wiki
 or bank with **Approval: by me (approved chats only)**, or a radar sink written so by hand. Its
-number is the chats waiting for a decision. How manual approval works in the core is in
+number is how many approvals are open. How manual approval works in the core is in
 [sinks.md](sinks.md) and [wiki.md](wiki.md).
 
 The page has a card per such sink with "N open" and its open chats, newest activity first: the
 title (the chat's own and, below it, the title of its enrichment when that differs), the
 source, the date of the newest turn, and "new" (never decided) or "changed" (decided on an older
-state of the chat). Only chats the sink would get once approved are listed: one still waiting
-for its enrichment or for your own wiki, or one its area filter leaves out, is not. The filter
+state of the chat). Only chats the sink would get once approved are listed: one the sink still holds
+back (no summary yet, or not in the home wiki yet), or one its area filter leaves out, is not. The filter
 keeps the chats whose title or id contains its text; **also show decided chats** adds the
 approved and rejected ones. A card lists at most 200 chats. A sink that cannot be built (an
 unreadable key file, a wiki without its working copy, …) shows the core's message instead.
@@ -249,7 +277,7 @@ Approving only decides: the next **Update now** sends the chat. Rejecting remove
 this sink only: from a bank its documents, from a wiki its chat file in a commit that is
 published at once; a radar sink cannot delete, so a copy it got stays. To take an approval back,
 reject the chat. An approval covers the chat as it is now: when it grows it comes up again
-("changed"). A summary you correct in your own wiki reaches every sink that has the chat with
+("changed"). A summary you correct in the home wiki reaches every sink that has the chat with
 the next run, without a new approval.
 
 The decisions are kept in the SSOT under the sink's name. A sink removed and added again under
@@ -258,28 +286,28 @@ with **Approval: by me** cannot be renamed in its form.
 
 ## Chats
 
-**Chats** lists every chat of the SSOT, whatever the sinks: also one still waiting for its
-enrichment, and on an instance without a language model or without sinks. Newest activity
+**Chats** lists every chat of the SSOT, whatever the sinks: also one not summarized
+yet, and on an instance without a language model or without sinks. Newest activity
 first, each row has a checkbox, the title (as on the approvals page), the source, the date of
-the newest turn, whether your own wiki has its summary ("yes" or "not yet") and **View**. The
+the newest turn, whether the home wiki has its summary ("yes" or "not yet") and **View**. The
 list shows at most 200 chats. The filter keeps the chats whose title, id or summary contains its
 text, in any case ("ÄRZTIN" finds "Ärztin"): that is how a sensitive chat is found.
 
 ### A chat's page
 
-**View** opens the chat's page: its title, source, date and id, whether your own wiki has its
+**View** opens the chat's page: its title, source, date and id, whether the home wiki has its
 summary, and **Delete …**. Below:
 
 - **Approvals** (while a sink has **Approval: by me**): the chat's state for each such sink
   ("new", "changed", "approved", "rejected", or "not up for approval"), with **Approve** and
   **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**.
   **View** on the approvals page opens the chat with that preview.
-- **Summary**: the summary from your own wiki in a field. Correct it and **Save** (it runs
+- **Summary**: the summary from the home wiki in a field. Correct it and **Save** (it runs
   `spine wiki edit`). The summary belongs to the chat, not to a sink: every sink of summaries
   gets the corrected text, those that have the chat already with the next run, without a new
   approval. If the chat changed since the page was loaded and its summary was written anew, the
   save is refused and your text stays in the field; reload the page. There is no field while
-  your own wiki has no summary of the chat as it is now.
+  the home wiki has no summary of the chat as it is now.
 - **Conversation**, folded: the chat's main branch as text, to find what the summary leaves
   out.
 
@@ -420,9 +448,9 @@ while `extra_body` holds such a setting. Saving a new model or address takes the
 **Check** by itself. If the model must think, do not press **Check**. When nothing works, the
 card's help (under **More**) and [enrichment.md](enrichment.md) say what is left to set by hand.
 
-Saving the language model also sets up your own wiki ([Starting](#starting)); if that cannot be
+Saving the language model also sets up the home wiki ([Starting](#starting)); if that cannot be
 done right now, the card says so. **Remove** takes `[enrich]` out of `spine.toml`; the key file
-and `areas.txt` stay. Your own wiki stays in `spine.toml` too, and since a wiki needs the
+and `areas.txt` stay. The home wiki stays in `spine.toml` too, and since a wiki needs the
 enrichment, every run then reports it as an error and leaves it out, until you remove it under
 **Wiki**, which offers that once there is no language model.
 
@@ -446,10 +474,10 @@ common:
 **Author** sets the top-level `author` of `spine.toml`, the name every sink with **with author**
 sends. **Remove** works once no sink has **with author** any more.
 
-**Wiki** lists the wiki sinks, your own wiki first, each with **Check**, **Create working
-copy** (while its working copy is missing), **Remove** and **Edit**. Your own wiki says **Home of
+**Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
+copy** (while its working copy is missing), **Remove** and **Edit**. The home wiki says **Home of
 your summaries; stays on this computer**; it has no **Edit**, and **Remove** only while there is
-no language model (with one, the app would set it up again). What your own wiki is, and how
+no language model (with one, the app would set it up again). What the home wiki is, and how
 several wikis share the chat files, is in [the wiki](wiki.md).
 
 **Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
@@ -476,9 +504,9 @@ the form.
 At a sink's row the app notes areas worth a look: **The wiki has areas that your filter leaves
 out: …** with **Add**, which adds them to that sink's filter, and **No longer in the list: …**
 with **Remove**, which takes them out (**Remove (drops the filter)** when none would be left).
-Your own wiki has neither: its filter exists only by hand.
+The home wiki has neither: its filter exists only by hand.
 
-A wiki without a forge (your own wiki, or one written by hand) shows **local**; it has no form
+A wiki without a forge (the home wiki, or one written by hand) shows **local**; it has no form
 and is changed in `spine.toml` by hand.
 
 **Hindsight** lists the Hindsight banks, each with **Check**, **Remove** and **Edit**. **Add
@@ -486,7 +514,7 @@ bank** takes a name, the **Address** (`base_url`), the **Bank**, the **Content**
 chats** or **summaries**), the key if the Hindsight instance needs one, approval, areas and
 author. Your own bank is best given whole chats; a team bank the summaries with **Approval: by
 me**, so you approve exactly the text it gets ([sinks.md](sinks.md)). **Summaries** work once
-the language model is set up, since they come from your own wiki.
+the language model is set up, since they come from the home wiki.
 
 **Remove** of a wiki or bank takes its `[[sink]]` out of `spine.toml`; its key or token file,
 its working copy and its approvals stay. A radar sink has no form and does not show on this
@@ -498,7 +526,7 @@ page: it is written into `spine.toml` by hand.
 
 - **Database (SSOT)**: `spine.db`, with the chats, approvals, enrichments, the state of the
   sinks and the run log.
-- **Home wiki**: the files of your own wiki's working copy that git sees (tracked and new ones,
+- **Home wiki**: the files of the home wiki's working copy that git sees (tracked and new ones,
   not ignored ones), each as it is on disk, edits not committed yet included, but without its
   history (`.git`).
 - **Configuration (spine.toml)**: `spine.toml` as it is on disk, and each file it names as a

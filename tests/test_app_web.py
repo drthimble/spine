@@ -439,7 +439,9 @@ def _finished_run(inst, details) -> None:
 HELD_ENRICHMENT = "2 Chats zurückgehalten, noch ohne Zusammenfassung"
 
 
-def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
+def _spec_example(inst) -> None:
+    """The run of the spec's example: an update with three sinks (the home wiki, another wiki, a
+    bank) that summarized 5 chats, left 84 and held 2 back from each sink for their summary."""
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
         CONFIGURED +
@@ -455,6 +457,10 @@ def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
     _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 84},
                          "sinks": {name: held for name in ("home", "my-test-wiki",
                                                            "test-install")}})
+
+
+def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
+    _spec_example(inst)
     page = _page(log_in(client, secret))
     card = _last_run(page)
     assert card.one(".v").text == "Aktualisierung"
@@ -482,9 +488,9 @@ def test_the_overview_explains_its_words(client, inst, secret):
         "zusammen, die noch nicht zusammengefasst sind, und überträgt die Chats an die Ziele.",
         "„Noch nicht zusammengefasst“ heißt: Der Chat hat noch keine Zusammenfassung, oder seine "
         "Zusammenfassung ist veraltet, weil der Chat seitdem gewachsen ist oder Spine "
-        "Zusammenfassungen inzwischen anders schreibt. Ziele, die ihn schon haben, haben ihn "
-        "dann in der alten Fassung, bis er neu zusammengefasst ist.",
-        "„Zurückgehalten“ heißt: Ein Ziel gibt einen Chat noch nicht heraus, weil ihm etwas "
+        "Zusammenfassungen inzwischen anders schreibt. Ziele, die ihn schon haben, behalten "
+        "ihn in der alten Fassung, bis er neu zusammengefasst ist.",
+        "„Zurückgehalten“ heißt: Ein Ziel nimmt einen Chat noch nicht auf, weil dem Chat etwas "
         "fehlt – seine Zusammenfassung oder seine Datei im Home-Wiki. Das ist kein Fehler: "
         "Sobald es da ist, überträgt der nächste Lauf den Chat."]
     # [app] unusable: no number, the setting by its name.
@@ -492,8 +498,11 @@ def test_the_overview_explains_its_words(client, inst, secret):
     help = _page(client).one('[data-help="overview"]')
     assert ("fasst so viele Chats zusammen, wie „Chats je Aktualisierung“ angibt"
             in help.text)
-    # Without a language model a click summarizes nothing: no help.
+    # Without a language model a click summarizes nothing, without a sink it only reads in:
+    # no help either way.
     _write_config(inst, extra="[app]\nenrich_batch = 5\n")
+    assert _page(client).first('[data-help="overview"]') is None
+    _write_config(inst, sinks=False, enrich=True, extra="[app]\nenrich_batch = 5\n")
     assert _page(client).first('[data-help="overview"]') is None
     _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 5\n")
     help = english_page(in_english(client).get(f"{BASE}/")).one('[data-help="overview"]')
@@ -1964,6 +1973,29 @@ def test_overview_renders_in_english(client, inst, secret):
     assert [card.one("h3").text for card in page.all("section.card")] == ["Sources", "Sinks"]
 
 
+def test_the_spec_example_renders_in_english(client, inst, secret):
+    _spec_example(inst)
+    page = english_page(in_english(log_in(client, secret)).get(f"{BASE}/"))
+    card = _last_run(page)
+    assert card.one(".v").text == "Update"
+    assert "finished, no errors" in card.text
+    assert ("5 chats summarized · 84 not summarized yet, the next 5 with the next click"
+            in card.text)
+    held = "2 chats held back, no summary yet"
+    assert _lines(page, "home") == [f"Home wiki home: {held}"]
+    assert _lines(page, "my-test-wiki") == [f"my-test-wiki (Wiki): {held}"]
+    assert _lines(page, "test-install") == [f"test-install (Hindsight): {held}"]
+    help = page.one('[data-help="overview"]')
+    assert help.one("summary").text == "What does this mean?"
+    assert [p.text for p in help.all("p")][1:] == [
+        "“Not summarized yet” means: the chat has no summary yet, or its summary is out of date "
+        "because the chat has grown since or Spine now writes summaries differently. Sinks that "
+        "have it already keep the old version until it is summarized anew.",
+        "“Held back” means: a sink does not take a chat yet because the chat is missing "
+        "something – its summary, or its file in the home wiki. That is no error: once it is "
+        "there, the next run sends the chat."]
+
+
 def test_overview_notes_render_in_english(client, inst, secret):
     enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
@@ -2090,8 +2122,8 @@ def test_the_shared_blocks_render_in_english(app):
 
 
 def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
-    # "Update now" with `run --enrich`: its bar, "Cancel", its progress and the chats that wait
-    # for the next click once it ended; then a cancelled one.
+    # "Update now" with `run --enrich`: its bar, "Cancel", its progress and the chats not
+    # summarized yet once it ended; then a cancelled one.
     _write_config(inst, enrich=True)
     enrich = {"n_enriched": 3, "n_left": 7, "failed": [["A", "HTTP 500"]]}
     _scenario(inst, {"run": {"command": "run", "details": {"enrich": enrich}}, "wait_for": "go",

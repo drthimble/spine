@@ -3932,10 +3932,10 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
                  "sources")
     assert _warns(card) == ["A run is already in progress."]
     page = english_page(client.get(f"{BASE}/settings/sources?error=home"))
-    assert ("Your own wiki cannot be set up; logs/app.log says why. The app will try again the "
+    assert ("The home wiki cannot be set up; logs/app.log says why. The app will try again the "
             "next time it starts." in _warns(page))
     page = english_page(client.get(f"{BASE}/settings/sources?error=homelater"))
-    assert ("Your own wiki is not set up yet because a run or another action is in progress. The "
+    assert ("The home wiki is not set up yet because a run or another action is in progress. The "
             "app sets it up the next time it starts, or you can save here again later."
             in _warns(page))
 
@@ -4013,8 +4013,8 @@ def test_processing_renders_in_english(client, inst):
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert page.one("[data-part=processing] > [data-help]").text == (
         "The language model summarizes each chat and assigns it to areas. Each click on “Update "
-        "now” does this for as many chats as “Chats per update” says; the rest wait for the "
-        "next click. Without a language model, chats are imported and passed on but not "
+        "now” does this for as many chats as “Chats per update” says; the rest are not "
+        "summarized yet and get their turn with the next click. Without a language model, chats are imported and passed on but not "
         "summarized. Save the areas first, then the language model.")
     card = _card(page, "areas")
     assert card.one("h3").text == "Areas" and card.one("[data-state]").text == "none"
@@ -4042,7 +4042,9 @@ def test_processing_renders_in_english(client, inst):
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Language: the language of the summaries; empty means German.",
                  "Chats per update ([app] enrich_batch): at most this many chats one click on "
-                 "“Update now” summarizes; the rest wait for the next click.",
+                 "“Update now” summarizes; the rest are not summarized yet and get their turn "
+                 "with the next click. That way you decide how much goes to the language model "
+                 "at once and how many approvals are open afterwards.",
                  "The key is kept in the instance's secrets/llm-api-key, never in spine.toml",
                  "A new key replaces the old one, including an environment variable",
                  "Thinking: a model that thinks first uses up its output",
@@ -4139,7 +4141,7 @@ def test_sinks_renders_in_english(client, complete):
     page = english_page(client.get(f"{BASE}/settings/sinks"))
     help_ = page.one("[data-part=sinks] > [data-help]")
     assert help_.all("p")[0].text == (
-        "Where your chats go: into wikis (your own and others, such as a team wiki) and into "
+        "Where your chats go: into wikis (the home wiki and others, such as a team wiki) and into "
         "Hindsight banks. Each sink decides which chats it gets; the author applies to all of "
         "them.")
     shared = help_.one("summary", text="What both forms share").closest("details").text
@@ -4163,7 +4165,7 @@ def test_sinks_renders_in_english(client, complete):
         f"{HOME} (has working copy) · publishes directly to main · 2 more wikis · token not set: {HOME}, "
         "team")
     home = card.one(f"#sink-{HOME}")
-    assert home.one("[data-sink]").all("[data-chip]")[0].text == "your own wiki"
+    assert home.one("[data-sink]").all("[data-chip]")[0].text == "home wiki"
     assert "Token not set" in [chip.text for chip in home.all("[data-chip]")]
     assert home.first('button[title^="Removes"]') is None       # it stays with [enrich]
     row = card.one("#sink-team")
@@ -4205,7 +4207,7 @@ def test_sinks_renders_in_english(client, complete):
     assert form(adds, "/settings/wiki").one("input[name=web_url]")["placeholder"] == (
         "https://gitlab.com/group/project")
     help_ = _help(card)
-    assert help_.text.startswith("The app creates your own wiki once the language model is set "
+    assert help_.text.startswith("The app creates the home wiki once the language model is set "
                                  "up: the instance's wikis/home")
     assert help_.one("#wiki-name-help").text.startswith("Name: the sink's name in Spine")
     more = help_.one("summary", text="More").closest("details").text
@@ -4215,7 +4217,7 @@ def test_sinks_renders_in_english(client, complete):
                  "Publish: “directly to the branch” writes every change straight into it;",
                  "Maintain pages (maintain_pages): the wiki uses the language model",
                  "Page language: empty means the same as the language model;",
-                 "Several wikis: every additional wiki copies its chat files from your own",
+                 "Several wikis: every additional wiki copies its chat files from the home wiki",
                  "Remove only takes the entry out of spine.toml;",
                  "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "
                  "page_template); the form leaves them as they are.",
@@ -4257,7 +4259,7 @@ def test_sinks_renders_in_english(client, complete):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = english_page(client.get(f"{BASE}/settings/sinks"))
     assert _states(page)["wiki"] == "none" and _states(page)["hindsight"] == "none"
-    assert ("No wiki of your own yet. The app creates it once the language model is set up."
+    assert ("No home wiki yet. The app creates it once the language model is set up."
             in _card(page, "wiki").text)
     assert "No banks." in _card(page, "hindsight").text
 
@@ -4339,7 +4341,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write(HOME_WIKI + LLM)
     assert refused(client.post(f"{BASE}/settings/wiki/home/remove", headers=OWN), "wiki") == [
-        "Your own wiki stays: it is the home of your summaries, and the other wikis and the "
+        "The home wiki stays: it is the home of your summaries, and the other wikis and the "
         "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
         "at the next start."]
     assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [

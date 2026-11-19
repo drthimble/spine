@@ -935,7 +935,7 @@ BROKEN = ('\n[[sink]]\nname = "broken"\nprovider = "hindsight"\nbase_url = "http
           'bank = "b"\napproval = "manual"\napi_key_file = "no-such-key"\n')
 TAGGED = ('\n[[sink]]\nname = "tagged"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
           'bank = "t"\napproval = "manual"\ntags = ["ai"]\n')
-LIMITS_EN = ("In Git, the text stays in the history of your own wiki and of every forge wiki.",
+LIMITS_EN = ("In Git, the text stays in the history of the home wiki and of every forge wiki.",
              "A Radar sink cannot delete; a copy already sent stays.",
              "Older backups, exports and spine.db.before-restore still contain the chat.",
              "The source files and the archive kept by “Archive raw data” ([archive]) stay where "
@@ -1027,7 +1027,7 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     assert page.one("title").text == "Chat · Knowledge"
     assert page.one("h2").text == "Exporting chats" and page.one("[data-sub]").text == "Chat export"
     assert page.one(f'[data-chat="{EN_ID}"] [data-state]').text \
-        == "No summary in your own wiki yet"
+        == "No summary in the home wiki yet"
     assert page.one(f'[data-chat="{EN_ID}"] span[title=ID]').text == EN_ID
     assert disabled(form(page, "/chats/delete").one("button", text="Delete …"))
     assert ("info", "A run is in progress; Approve, Reject, Save and Delete become available once "
@@ -1041,8 +1041,8 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     assert targets.one("[data-sink=broken] [data-state]").text == "cannot be read"
     # A sink whose area filter keeps the chat away.
     assert targets.one("[data-sink=tagged] [data-state]").text == "not up for approval"
-    assert ("info", "Not up for approval: the chat is still waiting for its summary or for your "
-                    "own wiki, or the sink's area filter leaves it out.") in notes(targets)
+    assert ("info", "Not up for approval: the sink still holds the chat back (no summary yet, or "
+                    "not in the home wiki yet), or the sink's area filter leaves it out.") in notes(targets)
     assert page.one("[data-card=preview] h3").text == "What team would get"
     summary = page.one("[data-card=summary]")
     assert summary.one("h3").text == "Summary"
