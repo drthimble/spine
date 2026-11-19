@@ -61,11 +61,11 @@
     {% endif %}
     {% if run.error %}<div class="s err">{{ t("overview.error", error=core_text(run.error)) }}</div>{% endif %}
     {# Summarizing: how many chats, how many it left and when the next click takes them (`batch`:
-       [app] enrich_batch; None when [app] is unusable: no number then), the chats that failed
-       and why. #}
+       [app] enrich_batch; None when [app] is unusable: no number then; none left, no part), the
+       chats that failed and why. #}
     {% if run.enriched is not none or run.left is not none or run.enrich_failures %}
     {% set sep = joiner(" · ") %}
-    <div class="s">{% if run.enriched is not none %}{{ sep() }}{{ t("overview.enriched", count=run.enriched) }}{% endif %}{% if run.left is not none %}{{ sep() }}{% if batch is none or not run.left %}{{ t("overview.left_plain", count=run.left) }}{% elif run.left > batch %}{{ t("overview.left", count=run.left, batch=batch) }}{% else %}{{ t("overview.left_rest", count=run.left) }}{% endif %}{% endif %}{% if run.enrich_failures %}{{ sep() }}<span class="err" data-mark="error">{{ t("run.enrich_failed", count=run.enrich_failures|length) }}</span>{% endif %}</div>
+    <div class="s">{% if run.enriched is not none %}{{ sep() }}{{ t("overview.enriched", count=run.enriched) }}{% endif %}{% if run.left is not none and run.left > 0 %}{{ sep() }}{% if batch is none %}{{ t("overview.left_plain", count=run.left) }}{% elif run.left > batch %}{{ t("overview.left", count=run.left, batch=batch) }}{% else %}{{ t("overview.left_rest", count=run.left) }}{% endif %}{% endif %}{% if run.enrich_failures %}{{ sep() }}<span class="err" data-mark="error">{{ t("run.enrich_failed", count=run.enrich_failures|length) }}</span>{% endif %}</div>
     {% if run.enrich_failures %}
     <details class="reasons" data-reasons="enrich"><summary>{{ t("overview.reasons") }}</summary>
       <ul>{% for failure in run.enrich_failures %}<li>{{ failure.title }}: {{ core_text(failure.reason) }}</li>{% endfor %}</ul>
@@ -74,7 +74,7 @@
     {% endif %}
     {# Per sink, by its name (the home wiki, or with its provider while spine.toml has it): its
        errors each on a line of its own, then its counts above 0 (held back per reason,
-       held_keys: a reason the app does not know names none) and, for a wiki, where it published
+       held_keys; those for reasons the app does not know summed into one part without a reason) and, for a wiki, where it published
        (a pull request links only an http(s) address) and the pages that failed; below it the
        reasons of its failed chats and pages. Chats open for approval now are the targets'
        (below); `unapproved` are this run's. #}
@@ -93,7 +93,9 @@
     {% set sep = joiner(" · ") %}
     {% set pr_before, _, pr_after = t("overview.sink.pull_request", pr="{pr}").partition("{pr}") %}
     <div class="s" data-sink="{{ sink.name }}">{{ label }}: {% if sink.delivered %}{{ sep() }}{{ t("overview.sink.delivered", count=sink.delivered) }}{% endif %}
-      {%- for reason, n in sink.held_by %}{{ sep() }}<span class="wait" data-mark="held">{{ t(held_keys.get(reason, "overview.sink.held"), count=n) }}</span>{% endfor %}
+      {%- set unknown = namespace(n=0) %}
+      {%- for reason, n in sink.held_by %}{% if reason in held_keys %}{{ sep() }}<span class="wait" data-mark="held">{{ t(held_keys[reason], count=n) }}</span>{% else %}{% set unknown.n = unknown.n + n %}{% endif %}{% endfor %}
+      {%- if unknown.n %}{{ sep() }}<span class="wait" data-mark="held">{{ t("overview.sink.held", count=unknown.n) }}</span>{% endif %}
       {%- if sink.held and not sink.held_by %}{{ sep() }}<span class="wait" data-mark="held">{{ t("overview.sink.held", count=sink.held) }}</span>{% endif %}
       {%- if sink.unapproved %}{{ sep() }}{{ t("overview.sink.unapproved", count=sink.unapproved) }}{% endif %}
       {%- if sink.failed %}{{ sep() }}<span class="err" data-mark="error">{{ t("overview.sink.failed", count=sink.failed) }}</span>{% endif %}

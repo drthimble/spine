@@ -471,14 +471,21 @@ def test_a_chat_held_for_two_reasons_counts_in_both(client, inst, secret):
     # does not know (a newer core) is a holding back without a reason, never its raw name.
     own = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"enrichment": 1, "home wiki": 1}}
     other = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"later": 1}}
-    _finished_run(inst, {"sinks": {"own": own, "other": other}})
+    # Several reasons it does not know: one part, summed, after the known ones.
+    more = {"n_conversations": 4, "n_deferred": 4,
+            "n_waiting": {"later": 1, "enrichment": 1, "sooner": 2}}
+    _finished_run(inst, {"sinks": {"own": own, "other": other, "more": more}})
     page = _page(log_in(client, secret))
     assert _lines(page, "own") == ["own: 1 Chat zurückgehalten, noch ohne Zusammenfassung · "
                                    "1 Chat zurückgehalten, noch nicht im Home-Wiki"]
     assert _marks(page, "own") == [("held", "1 Chat zurückgehalten, noch ohne Zusammenfassung"),
                                    ("held", "1 Chat zurückgehalten, noch nicht im Home-Wiki")]
     assert _lines(page, "other") == ["other: 1 Chat zurückgehalten"]
-    assert "later" not in _last_run(page).text
+    assert _lines(page, "more") == ["more: 1 Chat zurückgehalten, noch ohne Zusammenfassung · "
+                                    "3 Chats zurückgehalten"]
+    assert _marks(page, "more") == [("held", "1 Chat zurückgehalten, noch ohne Zusammenfassung"),
+                                    ("held", "3 Chats zurückgehalten")]
+    assert "later" not in _last_run(page).text and "sooner" not in _last_run(page).text
 
 
 def test_overview_shows_enrich_and_sink_counts(client, inst, secret):
@@ -518,7 +525,10 @@ def test_failure_reasons_are_escaped_and_name_an_unknown_chat_by_its_id(client, 
     page = parse(raw)
     reasons = page.one('[data-reasons="enrich"]')
     assert reasons.one("summary").text == "Gründe" and "gone:1: <b>HTTP 500</b>" in reasons.text
-    assert "1 Chat nicht zusammengefasst (Fehler)" in _last_run(page).text
+    # None left: no part for it; the 0 summarized stays beside the failure.
+    assert ("0 Chats zusammengefasst · 1 Chat nicht zusammengefasst (Fehler)"
+            in _last_run(page).text)
+    assert "0 noch nicht" not in _last_run(page).text
     assert ("error", "1 Chat nicht zusammengefasst (Fehler)") in [
         (mark["data-mark"], mark.text) for mark in _last_run(page).all("[data-mark]")]
     sink = page.one('[data-reasons="sink:own"]')
@@ -533,6 +543,13 @@ def test_the_last_run_lists_its_warnings_in_the_page_language(client, inst, secr
     assert box.one("summary").text == "1 Warnung"
     assert box.one("li").text == ("Der Bereichsfilter des Ziels „team“ nennt Bereiche, die in "
                                   "keiner Liste stehen: x")
+
+
+def test_a_run_that_caught_up_names_nothing_left(client, inst, secret):
+    _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 0}})
+    text = _last_run(_page(log_in(client, secret))).text
+    assert "5 Chats zusammengefasst" in text
+    assert "noch nicht zusammengefasst" not in text and "beim nächsten Klick" not in text
 
 
 def test_left_without_a_usable_app_table_names_no_number(client, inst, secret):
