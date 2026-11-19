@@ -36,7 +36,7 @@ from spine.export import export_jsonl, load_dump, read_dump
 from spine.fsio import nothing_at
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
-from spine.messages import Message, coded, coded_text, emit, say
+from spine.messages import Message, coded, coded_text, emit, record_messages, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -717,7 +717,7 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
     stale = stale_tags(resolved.config.tags, areas.areas)
     if stale:                            # it runs: the filter works as written
         warning = stale_tags_warning(sink_cfg.name, stale)
-        print(f"  WARNING: {warning}")   # under the sink's header, so not via _warn
+        say(coded(f"  WARNING: {warning}", warning))   # under the sink's header, so not _warn
         args._run_details.setdefault("warnings", []).append(warning)
         rc = 2
     # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by the
@@ -1510,7 +1510,8 @@ def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
         run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
 
         def finish(rc: int) -> None:
-            runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
+            runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc,
+                          record_messages(args._run_details))
 
         try:
             rc = func(args)

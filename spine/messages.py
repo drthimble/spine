@@ -181,6 +181,10 @@ CODES: dict[str, str] = {
                            "are left out"),
     "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
                           "left out",
+    # A sink whose tags filter names areas in no area list: a warning, the sink runs and filters
+    # as written (spine.enrich.areas.stale_tags_warning; spine sync/run under the sink's header,
+    # spine check). `name` is the sink, `areas` those areas of its filter, joined by ", ".
+    "areas.sink.stale_tags": "sink {name!r}: tags filter names area(s) in no area list: {areas}",
     # The home wiki a sink copies from (another wiki, a summary sink) cannot be used
     # (spine.wiring.check_home), after `sink '<name>': `: its working copy is missing, or
     # check_repo's other reason (`why`, as it is).
@@ -381,6 +385,54 @@ def say(line: str, out: TextIO | None = None) -> None:
         for message in messages_of(line):
             print(message.json_line(), file=out, flush=True)
     print(line, file=out, flush=True)
+
+
+def record_messages(details: dict) -> dict:
+    """A flat copy of a run's `details` for its run record, with the key "messages": each text
+    in its values (in dicts, lists and tuples, at any depth) that holds coded messages (a
+    CodedText) -> those messages as `[{"code": …, "params": {…}}, …]`. JSON keeps the text of a
+    CodedText but not its messages, so the record keeps them here (recorded_text gives them
+    back). Without such a text the key is left out."""
+    found: dict[str, list[dict]] = {}
+    _record(details, found)
+    return {**details, "messages": found} if found else dict(details)
+
+
+def _record(value: object, found: dict[str, list[dict]]) -> None:
+    """Put the messages of each CodedText in `value` (record_messages) into `found`."""
+    if isinstance(value, CodedText):
+        if value.messages:
+            found[str(value)] = [{"code": m.code, "params": dict(m.params)}
+                                 for m in value.messages]
+    elif isinstance(value, dict):
+        for item in value.values():
+            _record(item, found)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _record(item, found)
+
+
+def recorded_text(text: str, records: object) -> str:
+    """`text` of a run record with the coded messages it held (its "messages", record_messages)
+    back: a CodedText when `records` is a dict that gives `text` a non-empty list of
+    `{"code": str, "params": {str: str}}`; `text` itself for anything else (an older record
+    without them, one broken by hand). Never raises."""
+    if not isinstance(records, dict):
+        return text
+    entries = records.get(text)
+    if not isinstance(entries, list) or not entries:
+        return text
+    held: list[Message] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return text
+        code, params = entry.get("code"), entry.get("params")
+        if not isinstance(code, str) or not isinstance(params, dict):
+            return text
+        if not all(isinstance(k, str) and isinstance(v, str) for k, v in params.items()):
+            return text
+        held.append(Message(code, params))
+    return CodedText(text, tuple(held))
 
 
 def emit(message: Message, out: TextIO | None = None) -> None:

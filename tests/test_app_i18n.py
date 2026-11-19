@@ -313,6 +313,18 @@ def test_core_text_of_a_sink_error_with_its_place_taken_off(app):
         assert language.core_text(messages.coded(error.removeprefix("sink 'x': "), error)) == german
 
 
+def test_core_text_takes_off_the_command_before_a_message(app):
+    # A run's error after its command (`run: <message>`): the card "Letzter Lauf" names the
+    # command itself.
+    m = messages.Message("areas.sink.no_copy", {"name": "home"})
+    with in_request(app, "de"):
+        german = language.t("core.areas.sink.no_copy", name="home")
+        for command in ("run", "ingest", "enrich", "import", "sync"):
+            assert language.core_text(messages.coded(f"{command}: {m.text}", m)) == german
+        # Another word before it is no command: as it is.
+        assert language.core_text(messages.coded(f"runs: {m.text}", m)) == f"runs: {m.text}"
+
+
 def test_core_text_keeps_any_other_text_as_it_is(app):
     other = messages.Message("config.app_not_table", {})
     with in_request(app, "de"):

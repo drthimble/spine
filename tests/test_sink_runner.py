@@ -1337,3 +1337,34 @@ def test_sync_of_a_sink_without_delivered_has_no_n_synced(tmp_path, close_after)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     assert _runner(db, log, FakeSink(), close_after).sync().n_synced is None
     log.close()
+
+
+def test_a_failed_chat_keeps_the_code_of_its_reason(tmp_path, close_after):
+    """A failed chat's reason keeps the code of the error it came from (raised or in its
+    chain), so the run log keeps it (record_messages) and the app can translate it."""
+    from spine.messages import CodedError, messages_of
+
+    class _NoChatFileSink(FakeSink):
+        def upsert(self, doc, *, async_=False):
+            raise CodedError("chat_file.missing")
+
+    class _WrappedSink(FakeSink):
+        def upsert(self, doc, *, async_=False):
+            try:
+                raise CodedError("chat_file.missing")
+            except CodedError as exc:
+                raise RuntimeError(f"{doc.document_id}: {exc}") from exc
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    s = _runner(db, log, _NoChatFileSink(), close_after).sync()
+    assert s.failed[0][1] == "no chat file in the home wiki yet"
+    assert messages_of(s.failed[0][1])[0].code == "chat_file.missing"
+    s = _runner(tmp_path / "u.db", log, _WrappedSink(), close_after).sync()
+    assert s.failed[0][1].endswith(": no chat file in the home wiki yet")
+    assert messages_of(s.failed[0][1])[0].code == "chat_file.missing"
+    # An error without a code stays a plain text.
+    s = _runner(tmp_path / "v.db", log, _FlakySink(s.failed[0][0]), close_after).sync()
+    assert s.failed[0][1] == "boom" and messages_of(s.failed[0][1]) == ()
+    log.close()

@@ -195,7 +195,10 @@ def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, monk
     assert capsys.readouterr().out.splitlines() == [f"enrich: {missing}"]
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"run: {missing}"]
-    assert _last_run(db).details == {"error": f"run: {missing}"}
+    error = f"run: {missing}"
+    assert _last_run(db).details == {"error": error, "messages": {error: [  # its code kept
+        {"code": "areas.own.unreadable",
+         "params": {"file": str(areas), "why": "No such file or directory"}}]}}
     assert _n_events(db) == 0                              # nothing was ingested
 
     areas.write_text("Medical\n", encoding="utf-8")        # readable, but not an area list
@@ -877,8 +880,16 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     (chat_file,) = home.glob("chats/*/perplexity-*.md")      # read in, enriched and synced
     r = _last_run(db)
     assert (r.command, r.rc) == ("run", 2)
-    assert list(r.details) == ["warnings", "ingest", "enrich", "sinks"]
+    coded = ["messages"] if left_out else []               # coded warnings: their codes
+    assert list(r.details) == ["warnings", "ingest", "enrich", "sinks", *coded]
     assert r.details["warnings"] == warnings("run")         # the sync does not repeat them
+    if left_out:
+        assert r.details["messages"] == {
+            f"run: {left_out[0]}": [{"code": "areas.sink.no_copy", "params": {"name": "team"}}],
+            warning("run"): [{"code": "wiki.no_working_copy",
+                              "params": {"path": str(tmp_path / "team")}}],
+            f"sink 'team': {reason}": [{"code": "wiki.no_working_copy",     # its sync's error
+                                        "params": {"path": str(tmp_path / "team")}}]}
     assert (r.details["ingest"]["n_new"], r.details["enrich"]["n_enriched"]) == (4, 1)
     assert r.details["sinks"]["wiki"]["n_items"] == 1
 
@@ -891,7 +902,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
     assert "ai/team-only" not in system
     r = _last_run(db)
-    assert (r.command, r.rc, list(r.details)) == ("enrich", 2, ["warnings", "enrich"])
+    assert (r.command, r.rc, list(r.details)) == ("enrich", 2, ["warnings", "enrich", *coded])
     assert r.details["warnings"] == warnings("enrich")
 
     # Nothing new to read in, nothing stale: the warning alone makes it rc 2.
@@ -996,7 +1007,13 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
             assert main([*argv, "--config", str(cfg)]) == 2
             error = f"{argv[0]}: sink 'wiki': {reason}"
             assert capsys.readouterr().out.splitlines() == [error]
-            assert _last_run(db).details == {"error": error}
+            details = _last_run(db).details
+            assert details["error"] == error
+            if reason.startswith("wiki repo"):              # a coded reason: its code kept
+                assert details["messages"] == {error: [{"code": "wiki.no_working_copy",
+                                                        "params": {"path": str(tmp_path / "wiki")}}]}
+            else:
+                assert set(details) == {"error"}
     assert client.calls == []
     assert _n_events(db) == 0 and _stored(db) == {}
 
@@ -1112,7 +1129,9 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
-        assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
+        assert _last_run(db).details == {"error": f"{argv[0]}: {error}", "messages": {
+            f"{argv[0]}: {error}": [{"code": "wiki.no_working_copy",
+                                     "params": {"path": str(tmp_path / "wiki")}}]}}
 
     # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
     forge = WIKI + 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'

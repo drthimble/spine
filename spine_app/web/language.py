@@ -72,10 +72,12 @@ def t(key: str, /, count: int | None = None, **params) -> str:
 # What the core puts before a coded message to say where it stands, which the page says itself
 # (a card names its sink, a form its command): `sink '<name>': ` (the name as its repr), `config
 # error: `, `<command> failed: `, `delete: `, `wiki: `, `wiki edit: ` (and the chat's id), the
-# key `[enrich] thinking_off: `. A message after anything else (`the home wiki 'x': <message>`)
-# is shown as the core says it: what stands before it may matter.
+# key `[enrich] thinking_off: `, and a run's command (`run: `, `sync: `, …: the card "Letzter
+# Lauf" names the command itself). A message after anything else (`the home wiki 'x':
+# <message>`) is shown as the core says it: what stands before it may matter.
 _PLACE = re.compile("|".join((
     "",
+    "(?:run|ingest|enrich|import|sync): ",
     r"""sink (?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"): """,
     "config error: ",
     "[a-z]+ failed: ",

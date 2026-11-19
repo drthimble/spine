@@ -815,6 +815,7 @@ invalid = "Die eigene Bereichsliste ist ungültig: {why}"
 unreadable = "Die Bereichsliste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why})"
 invalid = "Die Bereichsliste des Wikis „{name}“ ({file}) ist ungültig: {why}"
 no_copy = "Das Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); seine Bereiche fehlen in der Liste"
+stale_tags = "Der Bereichsfilter des Ziels „{name}“ nennt Bereiche, die in keiner Liste stehen: {areas}"
 
 # Die Liste eines weiteren Wikis: Seine Bereiche fehlen in der Liste.
 [core.areas.side]

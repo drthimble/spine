@@ -8,7 +8,7 @@ from pathlib import Path
 
 from spine.config import Config, home_wiki
 from spine.errtext import os_reason
-from spine.messages import Message
+from spine.messages import Message, coded_text
 from spine.wiki.repo import refuse_linked
 
 # An area name is structure, so it is an English lowercase slug (it also becomes a Hindsight tag
@@ -177,5 +177,5 @@ def stale_tags(tags: Sequence[str], areas: AreaList | None) -> tuple[str, ...]:
 
 def stale_tags_warning(name: str, stale: Sequence[str]) -> str:
     """The warning (not yet printed) for the sink `name` whose tags filter names the areas
-    `stale` (stale_tags)."""
-    return f"sink {name!r}: tags filter names area(s) in no area list: {', '.join(stale)}"
+    `stale` (stale_tags), holding its code (areas.sink.stale_tags)."""
+    return coded_text(Message("areas.sink.stale_tags", {"name": name, "areas": ", ".join(stale)}))

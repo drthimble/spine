@@ -92,3 +92,12 @@ def test_merge_of_a_list_without_hints_and_of_none():
 def test_merge_refuses_hints_that_do_not_match_the_names():
     with pytest.raises(ValueError):
         merge_area_lists([AreaList(("ai", "homelab"), "", (("models",),))])
+
+
+def test_stale_tags_warning_is_coded_and_reads_as_before():
+    from spine.enrich.areas import stale_tags_warning
+    from spine.messages import messages_of
+    w = stale_tags_warning("x", ["a", "b"])
+    assert w == "sink 'x': tags filter names area(s) in no area list: a, b"
+    assert messages_of(w)[0].code == "areas.sink.stale_tags"
+    assert messages_of(w)[0].params == {"name": "x", "areas": "a, b"}

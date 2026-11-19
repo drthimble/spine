@@ -9,6 +9,7 @@ from spine.approvals import ApprovalGate
 from spine.branches import enumerate_branches
 from spine.errtext import exc_text
 from spine.log import EventLog
+from spine.messages import coded
 from spine.sink.base import Sink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import Precondition
@@ -269,7 +270,7 @@ class SinkRunner:
                     sent += 1
         except Exception as exc:
             summary.n_failed += 1
-            summary.failed.append((document_id, str(exc)))
+            summary.failed.append((document_id, coded(str(exc), exc)))   # its code kept
             self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
             return sent, True
         return sent, False

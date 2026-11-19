@@ -808,6 +808,7 @@ invalid = "Your area list is invalid: {why}"
 unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})"
 invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}"
 no_copy = "The wiki “{name}” has no working copy (run spine wiki init); its areas are left out of the list"
+stale_tags = "The area filter of the sink “{name}” names areas that are in no list: {areas}"
 
 # A side wiki's list: its areas are left out of the list.
 [core.areas.side]

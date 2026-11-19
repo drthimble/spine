@@ -1925,7 +1925,9 @@ def test_cli_stats_marks_a_delete_preview(tmp_path, monkeypatch, capsys):
     # A preview that fails is a failure, not a preview.
     assert main(["delete", "perplexity:nope", "--config", str(cfg)]) == 2
     failed = runs(db)[0]
-    assert failed.details == {"error": "delete: unknown document: perplexity:nope"}
+    error = "delete: unknown document: perplexity:nope"
+    assert failed.details == {"error": error, "messages": {error: [
+        {"code": "chat.unknown", "params": {"document_id": "perplexity:nope"}}]}}
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
@@ -1954,13 +1956,12 @@ api_key_file = "no-such-key"
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 
-def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys):
-    """A tags filter naming an area in no area list (an old `tags = ["Medical"]` after the
-    switch to areas, an area a team removed from its list) is a warning, not the sink's error:
-    the sink runs and filters as written, the sync ends with rc 2."""
+def _stale_tag_setup(tmp_path, monkeypatch):
+    """An SSOT with one chat enriched under "ai", a config whose sink "med" filters on the area
+    "Medical" in no area list and whose sink "main" has no filter, FakeSinks for both by bank:
+    (db, cfg, sinks)."""
     from spine import wiring
     from tests.fakes import FakeSink
-    from spine.sink.cursor import CursorStore
 
     db = _ingest_one(tmp_path)
     enrich_now(db, ("ai",))
@@ -1980,6 +1981,16 @@ bank = "knowledge"
     sinks = {}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
+    return db, cfg, sinks
+
+
+def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys):
+    """A tags filter naming an area in no area list (an old `tags = ["Medical"]` after the
+    switch to areas, an area a team removed from its list) is a warning, not the sink's error:
+    the sink runs and filters as written, the sync ends with rc 2."""
+    from spine.sink.cursor import CursorStore
+
+    db, cfg, sinks = _stale_tag_setup(tmp_path, monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
@@ -1993,12 +2004,30 @@ bank = "knowledge"
     assert sinks["med"].docs == {}                         # ... and filtered as written
     assert sinks["knowledge"].calls == 1                   # main synced
     r = runs(db)[0]
-    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks", "warnings"})
+    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks", "warnings", "messages"})
     assert r.details["warnings"] == [warning.strip().removeprefix("WARNING: ")]  # app counts it
     med = r.details["sinks"]["med"]
     assert (med["stale_tags"], med["n_items"], med["n_excluded"]) == (["Medical"], 0, 1)
     assert "stale_tags" not in r.details["sinks"]["main"]
     assert r.details["sinks"]["main"]["n_items"] == 1
+
+
+def test_run_record_keeps_the_codes_of_its_texts(tmp_path, monkeypatch, capsys):
+    """The run record keeps the code of each coded text it holds (details["messages"]: text ->
+    its messages), so the app can show the stale-tags warning in its language; the app (with
+    SPINE_MESSAGES=json) gets the warning's JSON line right before its WARNING line."""
+    from spine.messages import MESSAGES_ENV
+
+    db, cfg, _ = _stale_tag_setup(tmp_path, monkeypatch)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    details = runs(db)[0].details
+    (warning,) = details["warnings"]
+    assert details["messages"] == {warning: [{"code": "areas.sink.stale_tags",
+                                              "params": {"name": "med", "areas": "Medical"}}]}
+    assert_said(out, "areas.sink.stale_tags", f"  WARNING: {warning}")
 
 
 def test_cli_missing_area_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
@@ -2047,7 +2076,7 @@ areas = "does-not-exist.txt"
     assert radar.calls == 1                                # the radar still ran
     (r,) = runs(db)
     assert (r.command, r.rc) == ("sync", 2)
-    assert set(r.details) == {"sinks"}
+    assert set(r.details) == {"sinks", "messages"}         # the sink's error is coded
     assert r.details["sinks"]["med"] == {"error": msg}
     assert r.details["sinks"]["main"]["n_deferred"] == 1   # parked, not an error
     assert "error" not in r.details["sinks"]["main"]
@@ -2114,7 +2143,9 @@ def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch)
     assert main(["delete", "perplexity:nope", "--yes", "--config", str(cfg)]) == 2
     r = runs(db)[0]
     assert (r.command, r.rc) == ("delete", 2)
-    assert r.details == {"error": "delete: unknown document: perplexity:nope"}
+    error = "delete: unknown document: perplexity:nope"
+    assert r.details == {"error": error, "messages": {error: [
+        {"code": "chat.unknown", "params": {"document_id": "perplexity:nope"}}]}}
 
 
 def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
@@ -2577,9 +2608,10 @@ def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
                           "left out; sink 'team': its area list _meta/areas.txt cannot be read "
                           "(Is a directory); its areas are left out; sink 'main': tags filter "
                           "names area(s) in no area list: nope")
-    assert_said(out, "areas.side.unreadable", areas)
+    assert_said(out, "areas.sink.stale_tags", areas)
     lines = out.splitlines()
-    assert parse_line(lines[lines.index(areas) - 2]).code == "areas.sink.no_copy"
+    assert parse_line(lines[lines.index(areas) - 2]).code == "areas.side.unreadable"
+    assert parse_line(lines[lines.index(areas) - 3]).code == "areas.sink.no_copy"
     # The home wiki's list that cannot be read, then is invalid: the error (no areas left out).
     home_list = tmp_path / "wiki" / "_meta" / "areas.txt"
     home_list.mkdir(parents=True)

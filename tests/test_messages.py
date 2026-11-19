@@ -361,3 +361,45 @@ def test_refusals_print_as_before():
 
 def _names(text: str) -> set[str]:
     return {field for _, field, _, _ in string.Formatter().parse(text) if field is not None}
+
+
+def _a_run_with_codes():
+    """A warning and a failed chat's reason that hold codes, in the details of a run, and those
+    details with their messages (record_messages)."""
+    from spine.messages import CodedText, coded_text, record_messages
+    w = coded_text(Message("areas.sink.stale_tags", {"name": "x", "areas": "a"}))
+    r = CodedText("cut", (Message("enrich.answer_cut", {"limit": ""}),))
+    details = {"warnings": [w], "enrich": {"failed": [("d", r)]}, "error": "plain"}
+    return w, details, record_messages(details)
+
+
+def test_record_messages_maps_each_coded_text_to_its_messages():
+    from spine.messages import record_messages
+    w, details, out = _a_run_with_codes()
+    assert out["messages"] == {
+        str(w): [{"code": "areas.sink.stale_tags", "params": {"name": "x", "areas": "a"}}],
+        "cut": [{"code": "enrich.answer_cut", "params": {"limit": ""}}]}
+    # A flat copy: the details themselves stay as they are, the other keys are theirs.
+    assert "messages" not in details
+    assert {key: out[key] for key in details} == details
+    assert "messages" not in record_messages({"error": "plain"})
+    assert "messages" not in record_messages({})
+
+
+@pytest.mark.parametrize("records", [None, [], {"t": 5}, {"t": [{"code": 1}]},
+                                     {"t": [{"code": "x", "params": {"a": 1}}]},
+                                     {"t": [{"code": "x"}]}, {"t": ["x"]},
+                                     {"t": [{"code": "x", "params": []}]}, {"u": []}])
+def test_recorded_text_gives_up_quietly(records):
+    from spine.messages import messages_of, recorded_text
+    text = recorded_text("t", records)
+    assert text == "t" and messages_of(text) == ()
+
+
+def test_recorded_text_gives_the_text_its_messages_back():
+    from spine.messages import messages_of, recorded_text
+    w, _, out = _a_run_with_codes()
+    records = json.loads(json.dumps(out["messages"]))     # as the run log stores them
+    assert messages_of(recorded_text(str(w), records)) == (w.messages[0],)
+    assert recorded_text(str(w), records) == str(w)
+    assert messages_of(recorded_text("plain", records)) == ()
