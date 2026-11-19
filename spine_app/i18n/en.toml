@@ -682,15 +682,15 @@ unlisted_areas = "These areas are not in the area list: {areas}. Add them in the
 [settings.data]
 help = "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and restore it, and see where the instance keeps its files."
 backup = "Backup"
-backup_state = "the whole SSOT as one file"
-backup_text = "Backs up the whole SSOT: chats, approvals, enrichments and the state of the sinks. Not included: spine.toml, keys and the wikis."
+backup_state = "database, home wiki and configuration"
+backup_text = "Saves the chosen parts in one zip. Not included: keys, other wikis and raw data."
 download = "Download"
 # The row, and the title of its job.
 restore = "Restore"
 restore_text = "Replaces the SSOT with a backup. The app first shows you what will change."
 restore_file = "Backup to restore"
 upload = "Upload"
-file_html = "The file is named <code>spine-&lt;date&gt;.db</code>. Keep it safe: it contains every chat word for word."
+file_html = "The file is named <code>spine-&lt;date&gt;.zip</code>. Keep it safe: it contains every chat word for word."
 limit_html = "The app accepts backups of up to {limit}. Restore a larger one in the terminal: <code>spine restore &lt;file&gt;</code>."
 instance = "Instance"
 
@@ -704,6 +704,14 @@ db = "Database (SSOT)"
 db_text = "Every imported chat; “Download” backs it up."
 logs = "Logs"
 logs_text = "The output of every run, and logs/app.log."
+
+# The parts of a backup (the ticks above "Download"), by their name in the core, and the line
+# under "Configuration".
+[settings.data.parts]
+db = "Database (SSOT)"
+wiki = "Home wiki"
+config = "Configuration (spine.toml)"
+config_hint = "With the configuration alone the backup holds no chats and can be passed on as a template."
 
 # Why a backup or a restore was refused (data.py).
 [settings.data.errors]
@@ -720,6 +728,8 @@ replaced = "The current database will be replaced and kept as spine.db{suffix} (
 missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
 confirm = "Restore now"
 cancel = "Cancel"
+# A download or a restore without a tick.
+no_part = "No part chosen."
 
 # The core's coded messages (spine.messages.CODES), by code: core.<code>, with the code's
 # parameters. A code without a text here shows the core's English text.

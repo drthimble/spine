@@ -687,15 +687,15 @@ unlisted_areas = "Diese Bereiche stehen nicht in der Bereichsliste: {areas}. Zue
 [settings.data]
 help = "Alles, was Spine eingelesen hat, steht in einer Datei, der SSOT. Hier sicherst du sie und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
 backup = "Sicherung"
-backup_state = "die ganze SSOT als eine Datei"
-backup_text = "Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. Nicht dabei: spine.toml, Schlüssel und die Wikis."
+backup_state = "Datenbank, Home-Wiki und Konfiguration"
+backup_text = "Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und Rohdaten."
 download = "Herunterladen"
 # Die Zeile, und der Titel ihres Auftrags.
 restore = "Wiederherstellen"
 restore_text = "Ersetzt die SSOT durch eine Sicherung. Vorher zeigt die App, was sich ändert."
 restore_file = "Sicherung zum Wiederherstellen"
 upload = "Hochladen"
-file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.db</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut."
+file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.zip</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut."
 limit_html = "Die App nimmt eine Sicherung bis höchstens {limit} an. Eine größere stellst du im Terminal wieder her: <code>spine restore &lt;Datei&gt;</code>."
 instance = "Instanz"
 
@@ -709,6 +709,14 @@ db = "Datenbank (SSOT)"
 db_text = "Jeder eingelesene Chat; sie sichert „Herunterladen“."
 logs = "Logs"
 logs_text = "Die Ausgabe jedes Laufs und logs/app.log."
+
+# Die Teile einer Sicherung (die Haken über „Herunterladen“), nach ihrem Namen im Kern, und der
+# Satz unter „Konfiguration“.
+[settings.data.parts]
+db = "Datenbank (SSOT)"
+wiki = "Home-Wiki"
+config = "Konfiguration (spine.toml)"
+config_hint = "Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage weitergeben."
 
 # Warum eine Sicherung oder ein Wiederherstellen abgelehnt wurde (data.py).
 [settings.data.errors]
@@ -725,6 +733,8 @@ replaced = "Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{suffix} 
 missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
+# Ein Herunterladen oder Wiederherstellen ohne Haken.
+no_part = "Kein Teil gewählt."
 
 # Die codierten Meldungen des Kerns (spine.messages.CODES), nach Code: core.<code>, mit den
 # Parametern des Codes. Ein Code ohne Text hier zeigt den englischen Text des Kerns.

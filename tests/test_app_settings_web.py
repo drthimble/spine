@@ -2306,7 +2306,7 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 CARDS = ["sources", "archive", "areas", "enrich", "author", "wiki", "hindsight", "backup"]
 CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
-BACKUP_STATE = "die ganze SSOT als eine Datei"         # the card "Sicherung" has no setup
+BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
 [[knowledge]]

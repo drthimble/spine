@@ -1,17 +1,21 @@
-"""The settings' page Data & instance: the Backup card, which downloads the whole SSOT and
-restores a backup, and the Instance card, where the instance keeps its files (page_context): its
-folder, spine.toml, the SSOT and the logs, shown here once.
+"""The settings' page Data & instance: the Backup card, which downloads a backup zip of the parts
+ticked (the database, the home wiki, the configuration) and restores one, and the Instance card,
+where the instance keeps its files (page_context): its folder, spine.toml, the SSOT and the logs,
+shown here once.
 
-"Download": `spine backup` writes the SSOT into a file of its own below the instance's
-backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one SQLite copy of a
-local file), and the page sends that file as spine-<date>.db and removes it once the response is
-closed; copies an app left (it ended mid-download) go when the app starts
-(instance.remove_ssot_copies). The core's refusal stands at the card (422).
-"Restore" takes a backup as an upload into the instance's restore_dir as RESTORE_FILE (an
+"Download": `spine backup <zip> --only <the ticked parts>` writes the zip into a file of its own
+below the instance's backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT:
+one SQLite copy of a local file and the text files of the wiki and the config), and the page
+sends that file as spine-<date>.zip and removes it once the response is closed; copies an app
+left (it ended mid-download) go when the app starts (instance.remove_ssot_copies). Without a
+tick nothing runs (NO_PART); the tick of the home wiki is greyed with the core's reason when the
+instance has none to save (page_context, spine.backup_wiki.backup_home). The core's refusal
+stands at the card (422).
+"Restore" takes a backup zip as an upload into the instance's restore_dir as RESTORE_FILE (an
 earlier one is replaced) and shows the preview of `spine restore` (run_spine, RESTORE_TIMEOUT) on a
 page of its own (restore.html), whose "Restore now" starts `spine restore <file> --yes` as a
 job (actions.restore_plan, which removes the file after it). A refusal of the core stands at the
-card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
+card, the file removed. The uploaded zip may hold an old SSOT in full, chats deleted since
 included: the job, a refusal and the preview's "Cancel" (cancel_restore, which also takes the
 file a cancelled job left) remove it, and the app's start removes restore_dir (a preview left
 without either button) and the copy a killed restore job left beside the SSOT
@@ -37,11 +41,15 @@ from pathlib import Path
 import flask
 
 from spine.backup import RESTORE_ASK
+from spine.backup_wiki import backup_home
+from spine.config import Config
 from spine.errtext import os_reason
+from spine.messages import coded_text
+from spine.wiki.git import WikiRepoError
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
-from spine_app.web.language import run_refusal, t
+from spine_app.web.language import core_text, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
@@ -59,36 +67,57 @@ def page():
 def page_context() -> dict:
     """What the page shows of the instance (the Instance card): its folder, its spine.toml, its
     SSOT (None while the core rejects spine.toml: its `db` cannot be known) and its logs
-    folder; and the upload limit of a backup to restore."""
+    folder; the upload limit of a backup to restore; and why the Backup card's tick of the home
+    wiki is greyed (_no_wiki_part), None when it is not."""
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
     return dict(upload_limit=upload_limit(), instance_home=instance.home,
                 db_path=None if cfg is None else Path(cfg.db),
-                logs_dir=instance.logs_dir)
+                logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg))
+
+
+def _no_wiki_part(cfg: Config | None) -> str | None:
+    """Why a backup of the instance with the config `cfg` (None: the core rejects it) has no
+    part `wiki`, in the page's language: the core's reason (backup_home: no home wiki, its
+    forge keeps it, no working copy; a working copy that is no repo top, as git says); None
+    when it has one. A home wiki without a file git sees is not told here: the core leaves the
+    part out and says so in its output."""
+    try:
+        _, why = backup_home(cfg)
+    except WikiRepoError as exc:
+        return core_text(str(exc))
+    return None if why is None else core_text(coded_text(why))
 
 BACKUP_TIMEOUT = 600
 # "Restore": the file of the upload in restore_dir (one at a time), how long the page waits for
 # the preview, and the key of the job's title (a job keeps the title of the language it was
 # started in).
-RESTORE_FILE = "upload.db"
+RESTORE_FILE = "upload.zip"
 RESTORE_TIMEOUT = 120
 RESTORE_TITLE = text_key("settings.data.restore")
 STALE_PREVIEW = text_key("settings.data.errors.stale_preview")
+# A download (or a restore) without a tick.
+NO_PART = text_key("settings.restore.no_part")
 
 
 @bp.post("/settings/backup")
 def backup():
-    """The whole SSOT as the download spine-<date>.db: `spine backup` into a new file below the
-    instance's backup_dir, sent and removed once the response is closed. The runner is held
-    until the copy is made; sending it reads the copy alone."""
+    """The parts ticked (the form's `parts`, each once) as the download spine-<date>.zip:
+    `spine backup <zip> --only <parts>` into a new file below the instance's backup_dir, sent
+    and removed once the response is closed. Without a part the card says so (NO_PART); a part
+    the card does not offer is the core's to refuse. The runner is held until the zip is made;
+    sending it reads the zip alone."""
+    parts = tuple(dict.fromkeys(flask.request.form.getlist("parts")))
+    if not parts:
+        return render(422, "backup", t(NO_PART))
     try:
         with app_state().runner.hold("backup"):
-            return _backup()
+            return _backup(parts)
     except Busy as exc:
         return render(422, "backup", job_error(busy_code(exc)))
 
 
-def _backup():
+def _backup(parts: tuple[str, ...]):
     state = app_state()
     folder = state.instance.backup_dir
     try:
@@ -96,15 +125,16 @@ def _backup():
     except OSError as exc:
         return render(422, "backup", t("settings.data.errors.no_backup",
                                        reason=os_reason(exc)))
-    out = folder / f"{uuid.uuid4().hex}.db"
-    rc, output, messages = run_spine(state.config_path, ("backup", str(out)),
+    out = folder / f"{uuid.uuid4().hex}.zip"
+    rc, output, messages = run_spine(state.config_path,
+                                     ("backup", str(out), "--only", ",".join(parts)),
                                      timeout=BACKUP_TIMEOUT)
     if rc != 0:
         out.unlink(missing_ok=True)
         return render(422, "backup", run_refusal(output, messages)
                       or f"spine backup ended with rc {rc}")
     response = flask.send_file(out, as_attachment=True,
-                               download_name=f"spine-{date.today():%Y-%m-%d}.db")
+                               download_name=f"spine-{date.today():%Y-%m-%d}.zip")
     # A passed-through response never calls its close functions (Werkzeug hands the server the
     # file wrapper alone), so the copy would stay; streamed, closing the response closes the
     # file first, then removes it (on Windows too).

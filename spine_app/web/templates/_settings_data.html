@@ -1,28 +1,38 @@
 {# The settings' page Data & instance (web.settings.data): its help, the Backup card and the
-   Instance card. "Download" waits for `spine backup` and sends the copy. "Upload" takes a backup
-   to restore and shows the preview of `spine restore` (restore.html). Both locked while a job
+   Instance card. "Download" waits for `spine backup --only <the ticked parts>` and sends the zip;
+   the tick of the home wiki is greyed, and not ticked, with the core's reason when the instance
+   has none to save (`no_wiki_part`). "Upload" takes a backup zip to restore and shows the preview of `spine restore` (restore.html). Both locked while a job
    runs, the upload also while tomllib cannot parse spine.toml (as every form: the core cannot run
    then); the core's refusal, and an upload above the app's limit, stand at the card. The
    Instance card names, once in the app, the files of the instance (data.page_context): its
    folder, spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
 {% from "_ui.html" import card %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
+{# A tick of the download: the part's name in the core (`part`), its label, and the line under
+   it (`why` it is greyed, else a `hint`). #}
+{% macro part_tick(part, label, why=none, hint=none) -%}
+<div class="tick"><label class="field check"><input type="checkbox" name="parts" value="{{ part }}"{% if why %} disabled{% else %} checked{% endif %}> {{ label }}</label>
+{%- if why or hint %}<div class="d list">{{ why or hint }}</div>{% endif %}</div>
+{%- endmacro %}
 <div class="help plain" data-help>
   <p>{{ t("settings.data.help") }}</p>
 </div>
 {% call settings_card("backup", t("settings.data.backup"), t("settings.data.backup_state")) %}
   {{ section_note("backup") }}
-  <div class="row">
-    <div class="grow"><div class="d">{{ t("settings.data.backup_text") }}</div></div>
-    <div class="acts">
-      <form method="post" action="{{ url_for('data.backup', _anchor='backup') }}"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>{{ t("settings.data.download") }}</button></form>
+  <div class="row"><div class="grow"><div class="d list">{{ t("settings.data.backup_text") }}</div></div></div>
+  <form class="row form" method="post" action="{{ url_for('data.backup', _anchor='backup') }}"><fieldset{% if running %} disabled{% endif %}>
+    <div class="ticks">
+      {{ part_tick("db", t("settings.data.parts.db")) }}
+      {{ part_tick("wiki", t("settings.data.parts.wiki"), why=no_wiki_part) }}
+      {{ part_tick("config", t("settings.data.parts.config"), hint=t("settings.data.parts.config_hint")) }}
     </div>
-  </div>
+    <button class="btn primary" type="submit">{{ t("settings.data.download") }}</button>
+  </fieldset></form>
   <div class="row">
     <div class="grow"><div class="t">{{ t("settings.data.restore") }}</div><div class="d">{{ t("settings.data.restore_text") }}</div></div>
     <div class="acts">
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('data.restore', _anchor='backup') }}"><fieldset{% if running or off %} disabled{% endif %}>
-        <input type="file" name="file" required aria-label="{{ t('settings.data.restore_file') }}">
+        <input type="file" name="file" accept=".zip" required aria-label="{{ t('settings.data.restore_file') }}">
         <button class="btn plain" type="submit">{{ t("settings.data.upload") }}</button>
       </fieldset></form>
     </div>

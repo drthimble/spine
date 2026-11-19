@@ -1,12 +1,15 @@
-"""spine_app: the card "Sicherung" of the settings page. "Herunterladen" runs `spine backup` (the
-real core, waited for in the request) into a temp file of the instance and sends that file as the
-download spine-<date>.db; the temp file is gone afterwards. "Hochladen" takes a backup into
-restore/upload.db, shows the preview of `spine restore` (the real core) and "Endgültig
-wiederherstellen" runs `spine restore --yes` as a job of the real core (core_runner); the upload is
-gone after the job, after a refusal and when the app starts. Locked while a job runs (the jobs of
-`runner` run tests/app_fake_spine.py in place of `python -m spine`)."""
+"""spine_app: the card "Sicherung" of the settings page. "Herunterladen" runs `spine backup --only
+<the ticked parts>` (the real core, waited for in the request) into a temp file of the instance
+and sends that file as the download spine-<date>.zip; the temp file is gone afterwards.
+"Hochladen" takes a backup zip into restore/upload.zip, shows the preview of `spine restore` (the
+real core) and "Endgültig wiederherstellen" runs `spine restore --yes` as a job of the real core
+(core_runner); the upload is gone after the job, after a refusal and when the app starts. Locked
+while a job runs (the jobs of `runner` run tests/app_fake_spine.py in place of `python -m
+spine`)."""
 import io
+import json
 import sqlite3
+import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -21,6 +24,7 @@ from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.settings.data import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
+from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                in_english, in_german, log_in, runner, secret, strict,
                                wait_until)
@@ -32,8 +36,15 @@ ING = "2026-06-06T00:00:00+00:00"
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
-SAVED_TEXT = ("Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. "
-              "Nicht dabei: spine.toml, Schlüssel und die Wikis.")
+SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "
+              "Rohdaten.")
+HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+        'maintain_pages = false\n')
+NO_HOME_WIKI = "Es gibt keine eigene Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
+CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
+               "weitergeben.")
+# What the browser sends of the card's ticks in `inst` (no home wiki: its tick is greyed).
+SHOWN = ["db", "config"]
 
 
 @pytest.fixture
@@ -86,6 +97,27 @@ def _chats(db: Path) -> set[str]:
 
 
 @pytest.fixture
+def home(inst):
+    """`inst` with a home wiki (no forge) whose working copy holds one file git sees."""
+    inst.config_path.write_text(SOURCE + HOME, encoding="utf-8")
+    repo = init_repo(inst.home / "wikis" / "home")
+    (repo / "note.md").write_text("# Note\n", encoding="utf-8")
+    return repo
+
+
+def _ticks(card: Node) -> dict[str, Node]:
+    """The ticks of the card's download form, by the part they choose."""
+    return {box["value"]: box
+            for box in form(card, "/settings/backup").all("input[type=checkbox][name=parts]")}
+
+
+def _zip(data: bytes) -> tuple[set[str], dict]:
+    """The names in the backup zip `data` and its stamp (backup.json)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        return set(zf.namelist()), json.loads(zf.read("backup.json"))
+
+
+@pytest.fixture
 def running_job(inst, runner):
     """A job that runs until the test ends."""
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
@@ -101,11 +133,41 @@ def running_job(inst, runner):
 def test_card_says_what_is_saved(client):
     card = _card(_page(client))
     assert card.one("h3").text == "Sicherung"
+    assert card.one("[data-state]").text == "Datenbank, Home-Wiki und Konfiguration"
     assert SAVED_TEXT in card.text
     download = form(card, "/settings/backup")
-    assert download["method"] == "post" and fields(download) == {}
+    assert download["method"] == "post"
+    ticks = _ticks(card)
+    assert list(ticks) == ["db", "wiki", "config"]
+    # Each part there is ticked; the greyed home wiki (`inst` has none) is not.
+    assert [part for part, box in ticks.items() if box.has("checked")] == SHOWN
+    assert [box.closest("label").text for box in ticks.values()] == [
+        "Datenbank (SSOT)", "Home-Wiki", "Konfiguration (spine.toml)"]
+    assert CONFIG_HINT in download.text
+    assert fields(download) == {"parts": SHOWN}
     button = download.one("button")
     assert button.text == "Herunterladen" and not disabled(button)
+
+
+def test_wiki_tick_is_greyed_without_a_home_wiki(client, inst):
+    # The core's reason (backup_home) stands under the greyed tick, in the page's language.
+    card = _card(_page(client))
+    ticks = _ticks(card)
+    assert disabled(ticks["wiki"]) and not ticks["wiki"].has("checked")
+    assert not disabled(ticks["db"]) and not disabled(ticks["config"])
+    assert NO_HOME_WIKI in form(card, "/settings/backup").text
+    page = english_page(in_english(client).get(f"{BASE}/settings/data"))
+    download = form(page.one("[data-card=backup]"), "/settings/backup")
+    assert "there is no home wiki (a wiki sink with home = true, or the only one)" \
+        in download.text
+
+
+def test_wiki_tick_is_open_with_a_home_wiki(client, inst, home):
+    card = _card(_page(client))
+    wiki = _ticks(card)["wiki"]
+    assert wiki.has("checked") and not disabled(wiki)
+    assert NO_HOME_WIKI not in card.text
+    assert fields(form(card, "/settings/backup")) == {"parts": ["db", "wiki", "config"]}
 
 
 def test_the_card_opens_when_the_address_names_it(client):
@@ -115,27 +177,65 @@ def test_the_card_opens_when_the_address_names_it(client):
 
 # --- downloading --------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
-def test_download_is_a_copy_of_the_ssot(client, inst, tmp_path):
-    response = client.post(f"{BASE}/settings/backup", headers=OWN)
+def test_download_is_a_zip_of_the_ticked_parts_with_the_ssot(client, inst, home, tmp_path):
+    response = client.post(f"{BASE}/settings/backup", data={"parts": ["db", "wiki", "config"]},
+                           headers=OWN)
     assert response.status_code == 200
     assert response.headers["Content-Disposition"] == (
-        f"attachment; filename=spine-{date.today():%Y-%m-%d}.db")
+        f"attachment; filename=spine-{date.today():%Y-%m-%d}.zip")
     data = response.get_data()
     response.close()
+    names, stamp = _zip(data)
+    assert stamp["parts"] == ["db", "wiki", "config"]
+    assert {"spine.db", "home/note.md", "config/spine.toml"} <= names
     got = tmp_path / "got.db"
-    got.write_bytes(data)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        got.write_bytes(zf.read("spine.db"))
     assert len(_chats(got)) == 2
     assert _events(got) == _events(inst.home / "spine.db")
     assert list((inst.home / "backup-tmp").iterdir()) == []
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
+def test_download_is_a_zip_with_the_ticked_parts(client, inst):
+    response = client.post(f"{BASE}/settings/backup", data={"parts": ["config"]}, headers=OWN)
+    assert response.status_code == 200
+    data = response.get_data()
+    response.close()
+    names, stamp = _zip(data)
+    assert stamp["parts"] == ["config"]
+    assert "spine.db" not in names and "config/spine.toml" in names
+    assert not any(name.startswith("home/") for name in names)
+    assert list((inst.home / "backup-tmp").iterdir()) == []
+
+
+def test_download_without_a_tick_is_refused(client, inst):
+    for data in ({}, {"parts": []}):
+        response = client.post(f"{BASE}/settings/backup", data=data, headers=OWN)
+        assert response.status_code == 422
+        card = _card(response.get_data(as_text=True))
+        assert _opened(card)
+        assert _warnings(card) == ["Kein Teil gewählt."]
+    assert not (inst.home / "backup-tmp").exists()
+    response = in_english(client).post(f"{BASE}/settings/backup", headers=OWN)
+    assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
+        "No part chosen."]
+
+
+def test_an_unknown_part_is_refused_by_the_core(client, inst):
+    # A part the card does not offer is no tick left out quietly: the core refuses it.
+    response = client.post(f"{BASE}/settings/backup", data={"parts": ["db", "raw"]},
+                           headers=OWN)
+    assert response.status_code == 422
+    [refusal] = _warnings(_card(response.get_data(as_text=True)))
+    assert refusal == "Unbekannter Teil 'raw' (die Teile: db, wiki, config)"
+    assert list((inst.home / "backup-tmp").iterdir()) == []
+
+
 def test_a_failed_backup_shows_the_core_message_on_the_card(client, inst):
     # The core's refusal (`backup failed: no database at …`, coded) in the page's language.
     db = inst.home / "spine.db"
     db.unlink()
-    response = client.post(f"{BASE}/settings/backup", headers=OWN)
+    response = client.post(f"{BASE}/settings/backup", data={"parts": SHOWN}, headers=OWN)
     body = response.get_data()
     response.close()                        # a download sent after all leaves no file open
     assert response.status_code == 422
@@ -144,22 +244,24 @@ def test_a_failed_backup_shows_the_core_message_on_the_card(client, inst):
     [refusal] = _warnings(card)
     assert refusal == f"Unter {db} liegt keine Datenbank"
     assert list((inst.home / "backup-tmp").iterdir()) == []
-    response = in_english(client).post(f"{BASE}/settings/backup", headers=OWN)
+    response = in_english(client).post(f"{BASE}/settings/backup", data={"parts": SHOWN},
+                                       headers=OWN)
     assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
         f"no database at {db}"]
 
 
 def test_download_locked_while_a_job_runs(client, inst, running_job):
     card = _card(_page(client))
-    assert disabled(form(card, "/settings/backup").one("button", text="Herunterladen"))
-    response = client.post(f"{BASE}/settings/backup", headers=OWN)
+    download = form(card, "/settings/backup")
+    assert disabled(download.one("button", text="Herunterladen"))
+    assert all(disabled(box) for box in _ticks(card).values())
+    response = client.post(f"{BASE}/settings/backup", data={"parts": SHOWN}, headers=OWN)
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
     assert _warnings(card) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "backup-tmp").exists()
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runner,
                                                               monkeypatch):
     """The download holds the runner (Runner.hold) from its check to its copy: a job started
@@ -172,7 +274,7 @@ def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runne
         return real(*args, **kwargs)
 
     monkeypatch.setattr(data, "run_spine", run_spine)
-    assert _download(client).startswith(b"SQLite format 3\x00")
+    assert _download(client).startswith(b"PK\x03\x04")
     [response] = refused
     assert response.status_code == 303 and response.headers["Location"] == "/?error=held"
     assert runner.current() is None
@@ -203,11 +305,11 @@ def test_a_job_started_while_the_restore_preview_is_made_is_refused(client, inst
 
 
 def test_backup_and_restore_refused_while_another_action_holds_the_runner(client, inst, runner):
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     with runner.hold("summary"):
-        response = client.post(f"{BASE}/settings/backup", headers=OWN)
+        response = client.post(f"{BASE}/settings/backup", data={"parts": SHOWN}, headers=OWN)
         assert response.status_code == 422
         assert _warnings(_card(response.get_data(as_text=True))) == [HELD]
         assert not (inst.home / "backup-tmp").exists()
@@ -224,7 +326,7 @@ def test_backup_and_restore_refused_while_another_action_holds_the_runner(client
 def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
     # An app that ended mid-download leaves its copy of the SSOT, chats deleted since included;
     # launcher.serve removes it before it serves (tests/test_app_launcher.py).
-    stale = inst.home / "backup-tmp" / "0123abcd.db"
+    stale = inst.home / "backup-tmp" / "0123abcd.zip"
     stale.parent.mkdir()
     stale.write_bytes(b"SQLite format 3\x00")
     remove_ssot_copies(inst)
@@ -233,7 +335,8 @@ def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
 
 def test_download_needs_the_own_origin(client, inst):
     for headers in ({}, {"Origin": "http://evil.example"}):
-        assert client.post(f"{BASE}/settings/backup", headers=headers).status_code == 403
+        assert client.post(f"{BASE}/settings/backup", data={"parts": SHOWN},
+                           headers=headers).status_code == 403
     assert not (inst.home / "backup-tmp").exists()
 
 
@@ -259,7 +362,7 @@ def core_client(inst, secret, core_runner):
     return log_in(app.test_client(), secret)
 
 
-def _upload(client, content: bytes, name: str = "spine-2026-11-17.db"):
+def _upload(client, content: bytes, name: str = "spine-2026-11-17.zip"):
     return client.post(f"{BASE}/settings/restore",
                        data={"file": (io.BytesIO(content), name)},
                        content_type="multipart/form-data", headers=OWN)
@@ -271,8 +374,9 @@ def _confirm(client, upload: Path):
                        data={"fingerprint": upload_fingerprint(upload)}, headers=OWN)
 
 
-def _download(client) -> bytes:
-    response = client.post(f"{BASE}/settings/backup", headers=OWN)
+def _download(client, parts=SHOWN) -> bytes:
+    """The download of the card with the ticks `parts` (by default what `inst` shows ticked)."""
+    response = client.post(f"{BASE}/settings/backup", data={"parts": list(parts)}, headers=OWN)
     assert response.status_code == 200
     data = response.get_data()
     response.close()
@@ -284,7 +388,7 @@ def test_the_card_offers_the_restore(client):
     upload = form(card, "/settings/restore")
     assert upload["method"] == "post" and upload["enctype"] == "multipart/form-data"
     file = upload.one("input[type=file][name=file]")
-    assert file.has("required") and not disabled(file)
+    assert file.has("required") and not disabled(file) and file["accept"] == ".zip"
     assert not disabled(upload.one("button", text="Hochladen"))
     assert "höchstens 512 MB" in card.text
 
@@ -309,7 +413,7 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
     # The button sends the fingerprint of the upload it previewed, the one in restore/.
     confirm = form(page, "/settings/restore/confirm")
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     assert confirm["method"] == "post"
     assert fields(confirm) == {"fingerprint": upload_fingerprint(upload)}
     assert confirm.one("button").text == "Endgültig wiederherstellen"
@@ -341,7 +445,7 @@ def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runn
     response = _upload(client, _download(client))
     assert response.status_code == 200
     previewed = fields(form(parse(response.get_data(as_text=True)), "/settings/restore/confirm"))
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.write_bytes(b"SQLite format 3\x00 of tab B")
     for data in (previewed, {}, {"fingerprint": ""}):
         response = client.post(f"{BASE}/settings/restore/confirm", data=data, headers=OWN)
@@ -353,20 +457,23 @@ def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runn
     assert len(_chats(inst.home / "spine.db")) == 2
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
-def test_restore_refusal_is_shown_on_the_card(client, inst):
-    response = _upload(client, b'{"document_id": "x"}\n', name="dump.jsonl")
+@pytest.mark.parametrize("content", [b"", b'{"document_id": "x"}\n'], ids=["db", "jsonl"])
+def test_a_bare_db_upload_is_refused_at_the_card(client, inst, content):
+    # A bare .db (a backup from before the zip) and any other file that is no zip.
+    content = content or (inst.home / "spine.db").read_bytes()
+    response = _upload(client, content, name="spine-2026-11-17.db")
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
     assert _opened(card)
     [refusal] = _warnings(card)
-    upload = inst.home / "restore" / "upload.db"
-    assert refusal == f"{upload} ist keine SQLite-Datenbank"
+    upload = inst.home / "restore" / "upload.zip"
+    assert refusal == (f"{upload} ist keine Spine-Sicherung (eine Sicherung von vor dem "
+                       "19.11.2026 ist eine nackte .db und wird nicht mehr gelesen)")
     assert not upload.exists()
     assert len(_chats(inst.home / "spine.db")) == 2
-    response = _upload(in_english(client), b'{"document_id": "x"}\n', name="dump.jsonl")
-    assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
-        f"{upload} is not a SQLite database"]
+    response = _upload(in_english(client), content, name="spine-2026-11-17.db")
+    [refusal] = _warnings(english_page(response, 422).one("[data-card=backup]"))
+    assert refusal.startswith(f"{upload} is no Spine backup")
 
 
 def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, inst,
@@ -381,7 +488,7 @@ def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, in
     card = _card(response.get_data(as_text=True))
     assert _warnings(card) == [output.replace("\n", " ")]
     assert not card.all('form[action="/settings/restore/confirm"]')
-    assert not (inst.home / "restore" / "upload.db").exists()
+    assert not (inst.home / "restore" / "upload.zip").exists()
 
 
 def test_a_line_after_the_coded_question_is_no_preview(client, inst, monkeypatch):
@@ -398,7 +505,7 @@ def test_a_line_after_the_coded_question_is_no_preview(client, inst, monkeypatch
     card = _card(response.get_data(as_text=True))
     assert _warnings(card) == [output.replace("\n", " ")]
     assert not card.all('form[action="/settings/restore/confirm"]')
-    assert not (inst.home / "restore" / "upload.db").exists()
+    assert not (inst.home / "restore" / "upload.zip").exists()
 
 
 def test_restore_without_a_file_is_refused(client, inst):
@@ -438,7 +545,7 @@ def test_restore_locked_while_a_job_runs(client, inst, running_job):
     assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "restore").exists()
     # A preview shown before the job started: its confirmation is refused, the upload goes.
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     response = _confirm(client, upload)
@@ -454,7 +561,7 @@ def test_a_refused_confirmation_leaves_an_upload_another_action_writes(client, i
     ended meanwhile and another tab's upload holds the runner (it writes that file now), the
     file stays."""
     from spine_app.web.settings import data
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     monkeypatch.setattr(data, "start_job", lambda title, plan: "busy")
@@ -469,7 +576,7 @@ def test_an_upload_a_refused_confirmation_cannot_remove_is_no_error(client, inst
                                                                     monkeypatch):
     # Windows: a file another process has open cannot be removed. The refusal stands, no 500.
     from spine_app.web.settings import data
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     monkeypatch.setattr(data, "start_job", lambda title, plan: "busy")
@@ -491,7 +598,7 @@ def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, ins
     """A double click: the second POST finds the restore of the first running and leaves its
     upload alone (the job's plan removes it)."""
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     assert _confirm(client, upload).status_code == 303
@@ -522,7 +629,7 @@ def test_too_large_upload_under_a_script_name_shows_on_the_backup_card(app, clie
 
 
 def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
-    stale = inst.home / "restore" / "upload.db"
+    stale = inst.home / "restore" / "upload.zip"
     stale.parent.mkdir()
     stale.write_bytes(b"SQLite format 3\x00")
     remove_ssot_copies(inst)
@@ -553,7 +660,7 @@ def test_restore_needs_the_own_origin(client, inst):
 
 
 def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
@@ -571,14 +678,14 @@ def test_the_preview_cancels_by_a_post(core_client, inst):
     cancel = form(parse(response.get_data(as_text=True)), "/settings/restore/cancel")
     assert cancel["method"] == "post" and fields(cancel) == {}
     assert cancel.one("button").text == "Abbrechen"
-    assert (inst.home / "restore" / "upload.db").exists()
+    assert (inst.home / "restore" / "upload.zip").exists()
     assert core_client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
-    assert not (inst.home / "restore" / "upload.db").exists()
+    assert not (inst.home / "restore" / "upload.zip").exists()
 
 
 def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
     # The running job may be the restore that reads the upload.
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
@@ -597,10 +704,15 @@ def test_data_renders_in_english(client, inst):
         "restore it, and see where the instance keeps its files.")
     card = page.one("[data-card=backup]")
     assert card.one("h3").text == "Backup"
-    assert card.one("[data-state]").text == "the whole SSOT as one file"
-    assert ("Backs up the whole SSOT: chats, approvals, enrichments and the state of the sinks. "
-            "Not included: spine.toml, keys and the wikis.") in card.text
-    assert form(card, "/settings/backup").one("button").text == "Download"
+    assert card.one("[data-state]").text == "database, home wiki and configuration"
+    assert ("Saves the chosen parts in one zip. Not included: keys, other wikis and raw "
+            "data.") in card.text
+    download = form(card, "/settings/backup")
+    assert [box.closest("label").text for box in _ticks(card).values()] == [
+        "Database (SSOT)", "Home wiki", "Configuration (spine.toml)"]
+    assert ("With the configuration alone the backup holds no chats and can be passed on as a "
+            "template.") in download.text
+    assert download.one("button").text == "Download"
     upload = form(card, "/settings/restore")
     assert upload.one("input[type=file]")["aria-label"] == "Backup to restore"
     assert upload.one("button").text == "Upload"
@@ -608,7 +720,7 @@ def test_data_renders_in_english(client, inst):
     assert "Replaces the SSOT with a backup. The app first shows you what will change." \
         in card.text
     assert [p.text for p in card.one("[data-help]").all("p")] == [
-        "The file is named spine-<date>.db. Keep it safe: it contains every chat word for word.",
+        "The file is named spine-<date>.zip. Keep it safe: it contains every chat word for word.",
         "The app accepts backups of up to 512 MB. Restore a larger one in the terminal: "
         "spine restore <file>."]
     instance = page.one("[data-card=instance]")
@@ -633,7 +745,8 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
         return text
 
     (inst.home / "backup-tmp").write_text("a file, no folder", encoding="utf-8")
-    assert refusal(client.post(f"{BASE}/settings/backup", headers=OWN)).startswith(
+    assert refusal(client.post(f"{BASE}/settings/backup", data={"parts": SHOWN},
+                               headers=OWN)).startswith(
         "The backup cannot be created: ")
     (inst.home / "restore").write_text("a file, no folder", encoding="utf-8")
     assert refusal(_upload(client, b"SQLite format 3\x00")).startswith(
@@ -645,7 +758,7 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
         == "Please choose a file."
     assert refusal(client.post(f"{BASE}/settings/restore/confirm", headers=OWN)) == (
         "There is no uploaded backup. Please upload the file again and check its preview.")
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     assert refusal(client.post(f"{BASE}/settings/restore/confirm",
@@ -653,7 +766,8 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
         "Not restored: this preview is out of date, as another backup has been uploaded since. "
         "Please look at that backup's preview, or upload the file again.")
     with runner.hold("summary"):
-        assert refusal(client.post(f"{BASE}/settings/backup", headers=OWN)) == (
+        assert refusal(client.post(f"{BASE}/settings/backup", data={"parts": SHOWN},
+                                   headers=OWN)) == (
             "Another short action, such as a backup or a preview, is in progress; please try "
             "again in a moment.")
     real = Path.unlink
@@ -702,7 +816,7 @@ def test_a_restore_started_in_english_keeps_its_upload_from_a_german_click(clien
     """A restore job keeps the title of its starter's language: a second click from a tab in
     German still finds it a restore, and leaves the upload it reads alone."""
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
-    upload = inst.home / "restore" / "upload.db"
+    upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
     assert _confirm(in_english(client), upload).status_code == 303
