@@ -108,7 +108,7 @@ that folder.
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117)
-and `enrich_batch`, the chats per batch of **Update now** (default 25); see
+and `enrich_batch`, the chats one click on **Update now** enriches (default 25); see
 `spine.toml.example`. If another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser.
 
@@ -150,7 +150,7 @@ The main labels:
 | Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
 | Cards: Sources, Raw data · Areas, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten · Bereiche, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
-| Update now · Stop · Cancel · Output · Copy | Jetzt aktualisieren · Anhalten · Abbrechen · Ausgabe · Kopieren |
+| Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
 | Add wiki · Add bank · Approval: automatic (all chats) / by me (approved chats only) | Wiki hinzufügen · Bank hinzufügen · Freigabe: automatisch (alle Chats) / durch mich (nur freigegebene) |
@@ -195,31 +195,28 @@ settings, which say what is missing.
 The button at the top of the overview reads the sources, enriches the chats and passes them on
 to the sinks, by running the CLI in the folder of `spine.toml`:
 
-- with a language model (`[enrich]`) and a sink: `spine run --enrich --limit N` in
-  **batches**, N being **Chats per batch** (`[app] enrich_batch`, default 25). Another batch
-  follows while the last one enriched chats and left some; the update ends once a batch
-  enriched nothing, failed, was cancelled or left no fewer chats than the batch before (a chat
-  still in use keeps growing and must not keep the update going). The enrichment takes the
-  newest chats first, and each batch also passes the chats on to the sinks. A chat whose
-  enrichment failed is skipped for the rest of the update and tried
-  again by the next one;
+- with a language model (`[enrich]`) and a sink: one `spine run --enrich --limit N`, N being
+  **Chats per update** (`[app] enrich_batch`, default 25). The enrichment takes the newest
+  chats first and passes them on to the sinks; the chats past N wait for the next click. One
+  click never enriches more: each enriched chat can bring approvals to decide, and clicking
+  again paces them. A chat whose enrichment failed is tried again by the next click;
 - with a sink but no language model: one `spine run`;
 - without a sink: one `spine ingest` (the chats are read in, not enriched or sent).
 
 Beside the button the page names the same command for a terminal, with **Copy**: run it in the
-folder of `spine.toml`, where `spine` finds that file. A terminal runs one batch.
+folder of `spine.toml`, where `spine` finds that file.
 
 While a run goes on, every page shows it under its head: the output live (the last 200 lines),
 folded under **Output**, a bar with the step it is in ("Reading sources", "Summaries",
-"Sending", "Archiving raw data", "Sending to <name>") and how far it got, and for the batches
-"x of y enriched" (with "k failed"). Close the tab and the run goes on; the app shows it again
+"Sending", "Archiving raw data", "Sending to <name>") and how far it got. Once an update with a
+language model ended, it shows "x of y enriched" (with "k failed") and how many chats still wait
+for the next click. Close the tab and the run goes on; the app shows it again
 when you come back. Once it ends, the page loads anew and shows the result; the output stays
 open after an error or a cancel. Under the output the page explains the messages it knows,
 such as a wiki without a working copy, or a language model that cut its answers off (press
 **Check** at the language model, see [Processing](#processing)).
 
-- **Stop** (only for the batches) lets the running batch finish and starts no further one.
-- **Cancel** ends the running command now. What it wrote until then stays.
+**Cancel** ends the running command now. What it wrote until then stays.
 
 One run at a time: while one runs (an update, a **Check**, **Create working copy**, approving,
 rejecting, deleting, restoring), the other buttons that start one are locked. A run that cannot
@@ -406,11 +403,11 @@ the app never writes a wiki's list ([enrichment.md](enrichment.md), [wiki.md](wi
 
 **Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the
 OpenAI API), **Model**, **Language** of the summaries (empty means German), **Key**, and
-**Chats per batch** (`[app] enrich_batch`, 1 to 10000). Save the areas first: without a valid
+**Chats per update** (`[app] enrich_batch`, 1 to 10000). Save the areas first: without a valid
 `areas.txt` the form is refused. Other keys of `[enrich]` you wrote by hand stay. When
 `[enrich]` names another area file (by hand), the card says so, and the box **Use areas from
 areas.txt** switches it to `areas.txt`. With address, model and language unchanged and no key
-typed in, the form changes only **Chats per batch**.
+typed in, the form changes only **Chats per update**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the

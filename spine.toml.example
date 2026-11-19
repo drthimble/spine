@@ -222,4 +222,4 @@ timeout = 120                            # seconds per request (default 120)
 # The local app's settings (docs/app.md); the app checks these keys.
 # [app]
 # port = 47117                            # on 127.0.0.1, 1024-65535 (default 47117); if busy, a free one
-# enrich_batch = 25                       # chats per batch of "Update now" (default 25)
+# enrich_batch = 25                       # chats one click on "Update now" enriches (default 25)

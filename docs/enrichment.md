@@ -73,11 +73,10 @@ not pick it up.
 - A chat above `max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn
   boundaries: one call per part, one call that merges them.
 - `run --enrich` still syncs when single chats failed (they wait there) and then ends with rc 2.
-  With `--limit N` it enriches in portions: the rest waits in every sink that needs the
+  With `--limit N` it enriches at most N chats: the rest waits in every sink that needs the
   enrichment until a later run enriches it. `--limit` and `--skip` on `run` need `--enrich`.
 - `--skip ID` leaves that chat out of this run altogether: it is not sent and not counted, and an
-  id of no chat is no error. The local app passes it for every chat that failed in an earlier
-  portion of the same update, so a chat that keeps failing costs one call per update.
+  id of no chat is no error.
 - Before the first LLM call `spine enrich` checks `[enrich]`, the key, the effective area list,
   both prompts, the vocabulary of every wiki sink, `--since`, `--limit` and every id; `--enrich`
   checks the same for the configuration before anything is read in. A problem is a message and
