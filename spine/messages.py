@@ -80,6 +80,20 @@ CODES: dict[str, str] = {
     # The copy of the backup (`path`, <db>.restore-tmp) removed while the delete list was caught
     # up in it (spine.backup.restore_database), after `restore failed: `.
     "restore.copy_removed": "{path} was removed during the restore; try again",
+    # A backup zip open_backup refuses (spine.backup_zip.BackupError): `path` is the zip,
+    # `name` an entry of it, `part` one of its parts, `format` the stamp's format and `known`
+    # the one Spine reads, `limit` the most it may unpack to (bytes).
+    "restore.not_a_backup": ("{path} is no Spine backup (a backup from before 2026-11-19 is a "
+                             "bare .db and is no longer read)"),
+    "restore.unknown_format": ("{path} is a backup of format {format}; this Spine reads "
+                               "format {known}"),
+    "restore.bad_stamp": "{path} has a broken backup.json, or one that does not match the backup",
+    "restore.unsafe_entry": "{path} holds an entry a backup may not hold: {name!r}",
+    "restore.too_large": "{path} unpacks to more than {limit} bytes",
+    "restore.no_entry": "{path} has no {name!r} in the part {part}",
+    # A part `spine backup --only` (or `spine restore --only`) names that is none
+    # (spine.backup_zip.parse_parts).
+    "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.

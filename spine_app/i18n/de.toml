@@ -759,6 +759,15 @@ in_use = "Die Datenbank {db} ist in Gebrauch oder lässt sich nicht öffnen: {wh
 # Die Kopie der Sicherung ({path}) wurde entfernt, während die Wiederherstellung lief (von einer
 # anderen Wiederherstellung oder einem Start der App).
 copy_removed = "{path} wurde während der Wiederherstellung entfernt; erneut versuchen"
+# Ein Sicherungs-Zip, das abgewiesen wird ({name}: ein Eintrag darin, {part}: ein Teil,
+# {format}: sein Format, {known}: das, das Spine liest, {limit}: wie viel es höchstens entpackt,
+# in Bytes).
+not_a_backup = "{path} ist keine Spine-Sicherung (eine Sicherung von vor dem 19.11.2026 ist eine nackte .db und wird nicht mehr gelesen)"
+unknown_format = "{path} ist eine Sicherung im Format {format}; dieses Spine liest Format {known}"
+bad_stamp = "{path} hat eine kaputte backup.json oder eine, die nicht zur Sicherung passt"
+unsafe_entry = "{path} enthält einen Eintrag, den eine Sicherung nicht enthalten darf: '{name}'"
+too_large = "{path} entpackt zu mehr als {limit} Bytes"
+no_entry = "{path} hat im Teil {part} kein '{name}'"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
@@ -879,6 +888,8 @@ unusable = "Die Datenbank {db} lässt sich nicht verwenden: {why}"
 [core.backup]
 copy_failed = "Kopieren von {db} nach {out} gescheitert: {why}"
 failed = "Sicherung gescheitert: {why}"
+# Ein Teil, den --only nennt und den es nicht gibt ({parts}: die Teile, die es gibt).
+unknown_part = "Unbekannter Teil '{part}' (die Teile: {parts})"
 
 # Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).

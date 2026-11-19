@@ -754,6 +754,14 @@ in_use = "the database {db} is in use or cannot be opened: {why}; try again"
 # The copy of the backup ({path}) removed while the restore ran (by another restore or an app
 # starting).
 copy_removed = "{path} was removed during the restore; try again"
+# A backup zip that is refused ({name}: an entry of it, {part}: a part, {format}: its format,
+# {known}: the one Spine reads, {limit}: the most it may unpack to, in bytes).
+not_a_backup = "{path} is no Spine backup (a backup from before 2026-11-19 is a bare .db and is no longer read)"
+unknown_format = "{path} is a backup of format {format}; this Spine reads format {known}"
+bad_stamp = "{path} has a broken backup.json, or one that does not match the backup"
+unsafe_entry = "{path} holds an entry a backup may not hold: '{name}'"
+too_large = "{path} unpacks to more than {limit} bytes"
+no_entry = "{path} has no '{name}' in the part {part}"
 failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a
@@ -873,6 +881,8 @@ unusable = "cannot use the database {db}: {why}"
 [core.backup]
 copy_failed = "copying {db} to {out} failed: {why}"
 failed = "backup failed: {why}"
+# A part --only names that is none ({parts}: the parts there are).
+unknown_part = "unknown part '{part}' (the parts: {parts})"
 
 # The home wiki a sink copies from cannot be used ({why}: the reason as it is).
 [core.sink.home]
