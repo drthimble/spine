@@ -413,3 +413,19 @@ def test_restore_config_removes_the_home_wiki_it_made_when_it_fails(tmp_path, mo
         restore_config(z, here / "spine.toml")
     assert sorted(p.name for p in here.iterdir()) == ["spine.toml", "spine.toml.before-restore"]
     assert (here / "spine.toml").read_text() == OLD_TOML                 # no wikis/ left
+
+
+def test_restore_preview_refuses_a_file_for_a_forge_wiki_without_its_clone(tmp_path):
+    here = tmp_path / "here"
+    toml = (ENRICH + 'areas = "areas.txt"\n' + HOME + 'forge = "forgejo"\n'
+            'web_url = "https://git.example/Karl/wiki"\npage_template = "wikis/home/_meta/p.md"\n')
+    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
+                            "wikis/home/_meta/p.md": "# {title}\n"}) as z:
+        with pytest.raises(BackupError) as exc:
+            config_restore_preview(z, here / "spine.toml")
+        assert _code(exc) == "restore.config_wiki_not_cloned"
+        assert exc.value.message.params == {"name": "wikis/home/_meta/p.md",
+                                            "repo": str(here / "wikis" / "home")}
+        with pytest.raises(BackupError):
+            restore_config(z, here / "spine.toml")
+    assert not here.exists()                                    # nothing written

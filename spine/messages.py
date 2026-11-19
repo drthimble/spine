@@ -103,6 +103,11 @@ CODES: dict[str, str] = {
     # A restore of the part config that failed (`why`, the error as it is) and could not put
     # back every file it had replaced: `copies` are their .before-restore copies, which hold the
     # good version (spine.backup_config.restore_config).
+    # A file of the part config for the home wiki (`repo`) whose forge clone is missing: the
+    # restore does not clone (spine.backup_config.config_restore_preview).
+    "restore.config_wiki_not_cloned": ("the backup's config would write {name!r} into the home "
+                                       "wiki {repo}, which is not cloned yet: run spine wiki "
+                                       "init first"),
     "restore.config_not_undone": ("restoring the config failed ({why}) and could not be undone: "
                                   "the good versions are in {copies}"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none

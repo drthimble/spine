@@ -771,10 +771,11 @@ no_entry = "{path} hat im Teil {part} kein '{name}'"
 # Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
 # Konfiguration, wie er ist, {name}: ein Eintrag des Teils) oder nach einem Fehler nicht
 # rückgängig gemacht ({why}: der Fehler, {copies}: die .before-restore-Kopien mit der guten
-# Fassung).
+# Fassung) oder in eine eigene Wiki ({repo}) schreiben würde, deren Klon fehlt.
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
 config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in ein .git oder hinter einen Link"
 config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
+config_wiki_not_cloned = "Die Konfiguration der Sicherung würde '{name}' in die eigene Wiki {repo} schreiben, die noch nicht geklont ist: zuerst spine wiki init ausführen"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene

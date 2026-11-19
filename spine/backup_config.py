@@ -124,8 +124,11 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     allowed_config_names gives, and must not resolve to a forbidden path (forbidden_paths) of
     the zip's config or of the config now at `config_path` (when that loads: a missing or broken
     one forbids nothing), lie behind a link (refuse_linked, from the config's folder) or in a
-    `.git`: else BackupError `restore.config_entry` naming it. Keys are looked for, never
-    read: a `*_file` that does not exist, a `*_env` that is not set."""
+    `.git`: else BackupError `restore.config_entry` naming it. An entry in the zip config's home
+    wiki when that has a forge and no working copy is BackupError
+    `restore.config_wiki_not_cloned`: `spine wiki init` clones it first (a restore never does).
+    Keys are looked for, never read: a `*_file` that does not exist, a `*_env` that is not
+    set."""
     config_path = Path(config_path)
     zip_cfg = _zip_config(z, config_path)
     folder = config_path.resolve().parent
@@ -135,6 +138,9 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
         forbidden |= forbidden_paths(load_config(config_path))
     except ConfigError:
         pass
+    home = home_wiki(zip_cfg)
+    not_cloned = (home is not None and home.forge is not None
+                and not os.path.lexists(home.repo))       # a forge wiki whose clone is missing
     replaced: list[str] = []
     created: list[str] = []
     for name in _ordered(z.names("config")):
@@ -143,6 +149,8 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
                 any(_is_git(part) for part in name.split("/"))
                 or _is_forbidden(target, forbidden) or _linked(folder, name))):
             raise BackupError("restore.config_entry", name=name)
+        if not_cloned and _name_below(str(target), Path(os.path.normpath(home.repo))) is not None:
+            raise BackupError("restore.config_wiki_not_cloned", name=name, repo=home.repo)
         try:
             same = target.read_bytes() == z.read("config", name)
         except FileNotFoundError:
