@@ -95,8 +95,9 @@ config/<pfad>      # Teil „config“: die Dateien, die spine.toml nennt (unten
   die `spine.toml` als eigene Einstellung nennt: `[enrich]` `areas`, `prompt`, `merge_prompt` und
   `thinking_off`, an den Wiki-Sinks `chat_template`, `page_template`, `page_prompt` und
   `split_prompt`. Mit dabei ist eine solche Datei nur, wenn sie im Ordner der `spine.toml` oder
-  darunter liegt und nicht schon im Teil „wiki“ steckt. Eine Datei außerhalb des Ordners nennt
-  `backup` in einer Zeile, sichert sie aber nicht.
+  darunter liegt und nicht in einem Wiki-Ordner (irgendeiner Wiki, Entscheidung 9). Eine Datei
+  außerhalb des Ordners oder in einem Wiki-Ordner nennt `backup` in einer Zeile, sichert sie aber
+  nicht als Konfiguration; der Restore schreibt nie in einen Wiki-Ordner.
   **Nie dabei:** `api_key_file` und `token_file` (Schlüssel), die Quellen (`[[knowledge]] path`), die
   Wiki-Repos (`repo`), die Datenbank (`db`) und das Archiv. Das sind Daten, nicht Einstellungen.
 - Symlinks und Dateien außerhalb der Arbeitskopie des Home-Wikis werden abgewiesen (der vorhandene
@@ -338,3 +339,7 @@ Tests:
    Schlüssel. Beim Wiederherstellen wählt man die Teile (CLI `--only`, App: Haken in der Vorschau).
 8. Auch beim Sichern wählt man die Teile (CLI `--only`, App: Haken beim Download, anfangs alle).
    So bekommt ein anderer Nutzer für Fall 4 eine Sicherung nur mit der Konfiguration, ohne Chats.
+9. (Nachtrag beim Bau) Dateien in einem Wiki-Ordner gehören nie zur Konfiguration: Sie sind Inhalt
+   dieser Wiki, dort versioniert; das Home-Wiki bringt sie im Teil „wiki“ mit, eine Wiki mit Forge
+   beim Klonen. So schreibt ein Restore nie in einen Wiki-Ordner, und ein späterer Klon scheitert
+   nicht an einem schon belegten Ordner.

@@ -148,7 +148,7 @@ Task 2 legt `write_bytes_file` in `spine/wiki/repo.py` an (Signatur unter Task 3
   - `config_from_text(text: str, path: Path) -> Config` in `spine/config.py`. `load_config(path)` liest die Datei und ruft das auf; alle Pfade werden an `path.resolve().parent` verankert, auch wenn `path` nicht existiert (verankert wird am Elternordner).
   - `NAMED_FILE_KEYS`: die Felder, deren Dateien mitkommen. Aus `EnrichConfig`: `areas`, `prompt`, `merge_prompt`, `thinking_off`. Aus `SinkConfig` (provider `wiki`): `chat_template`, `page_template`, `page_prompt`, `split_prompt`.
   - `@dataclass(frozen=True) class ConfigFiles: files: tuple[tuple[str, Path], ...]; outside: tuple[str, ...]`. `files` beginnt mit `("spine.toml", path)`. `outside` sind die Werte, wie sie in spine.toml stehen.
-  - `config_files(cfg: Config, config_path: Path, *, wiki_root: Path | None) -> ConfigFiles`: nur existierende Dateien unter `config_path.parent`, nicht unter `wiki_root`. `wiki_root` wird nur übergeben, wenn der Teil `wiki` in **dieses** Zip kommt; bei `--only config` kommt also auch ein `page_template` unter `wikis/home` mit. Eine fehlende Datei ist weder in `files` noch in `outside`; das zeigt `spine check` ohnehin.
+  - `config_files(cfg: Config, config_path: Path) -> ConfigFiles`: nur existierende Dateien unter `config_path.parent`. Eine Datei im Repo-Ordner irgendeiner Wiki geht nach `ConfigFiles.in_wiki` (Sink-Name, Wert wie angezeigt), nie in `files` (Spec, Entscheidung 9). Eine fehlende Datei ist weder in `files` noch in `outside`; das zeigt `spine check` ohnehin.
   - `forbidden_paths(cfg: Config) -> frozenset[Path]`: alle aufgelösten `api_key_file`/`token_file`, dazu `db` (mit `-wal`/`-shm`/`-journal`) und der Archiv-Ordner. Task 3 und Task 4 brechen mit `backup.secret_in_part` ab, wenn eine Quelldatei auf einen davon auflöst oder darunter liegt.
   - `allowed_config_names(zip_cfg: Config, config_path: Path) -> frozenset[str]`: `spine.toml` plus die Namen (relativ zu `config_path.parent`, mit `/`) der Dateien, die `zip_cfg` über `NAMED_FILE_KEYS` nennt und die unter dem Ordner liegen.
   - `@dataclass(frozen=True) class ConfigPreview: replaced: tuple[str, ...]; created: tuple[str, ...]; missing_secrets: tuple[str, ...]; missing_sources: tuple[str, ...]; author: str | None; config: Config`
@@ -165,7 +165,7 @@ def test_config_from_text_anchors_to_the_given_path(tmp_path):
 def test_config_files_takes_named_files_below_the_folder_and_never_secrets(tmp_path):
     # spine.toml: [enrich] areas="areas.txt", api_key_file="secrets/k", prompt="/abs/elsewhere.md";
     # [[sink]] wiki home repo="wikis/home" page_template="wikis/home/_meta/page.md"
-    files = config_files(cfg, toml, wiki_root=tmp_path / "wikis" / "home")
+    files = config_files(cfg, toml)   # page_template in wikis/home → files.in_wiki
     assert [n for n, _ in files.files] == ["spine.toml", "areas.txt"]
     assert files.outside == ("/abs/elsewhere.md",)
 
@@ -175,7 +175,7 @@ def test_restore_preview_refuses_a_config_the_core_rejects(tmp_path):    # code 
 def test_restore_preview_refuses_config_entries_the_toml_does_not_name(tmp_path, name):  # "restore.config_entry"
 def test_restore_preview_refuses_a_named_file_in_a_linked_folder(tmp_path):  # prompts -> /elsewhere
 def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path):      # areas = "secrets/k" → "backup.secret_in_part"
-def test_config_only_takes_a_template_inside_the_wiki(tmp_path):            # wiki_root=None → wikis/home/_meta/page.md included
+def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):      # → in_wiki
 def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monkeypatch):
     # api_key_env="NOPE" unset, token_file="secrets/t" absent, knowledge path "/no/such"
     assert p.missing_secrets == ("[enrich]: api_key_env NOPE", "[[sink]] w: token_file secrets/t")
