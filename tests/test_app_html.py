@@ -8,7 +8,7 @@ PAGE = """<!DOCTYPE html><html><head><title>Titel</title><script>var x = "<b>";<
 <body><nav><a class="on" aria-current="page" href="/">Übersicht</a><a href="/a">Freigaben<span
  class="badge" data-chip>2</span></a></nav>
 <section id="wiki" data-card="wiki"><details class="fold" open><summary><h3>Wiki</h3><span
- data-state>home · 1 weitere</span></summary>
+ data-state>home · 1 weiteres</span></summary>
 <div class="note ok" data-note="ok" role="status"><p>Gespeichert.</p></div>
 <div class="row" data-sink="team"><div class="t">team<span data-chip>Hindsight</span><span
  data-chip>nur freigegebene · 2 offen</span></div><div class="d">Pfad <code>wikis/team</code>.
@@ -60,7 +60,7 @@ def test_raw_text_keeps_the_text_as_it_stands(page):
 
 def test_selectors(page):
     assert page.one("nav a[aria-current=page]")["href"] == "/"
-    assert page.one('[data-card="wiki"] [data-state]').text == "home · 1 weitere"
+    assert page.one('[data-card="wiki"] [data-state]').text == "home · 1 weiteres"
     assert page.one("[data-card=wiki] > details").tag == "details"
     assert page.all("section > summary") == []                 # not a child of the section
     assert [n.text for n in page.all("[data-chip]")] == ["2", "Hindsight",

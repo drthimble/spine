@@ -620,7 +620,7 @@ init_local = "Legt die Arbeitskopie als git-Repository an (spine wiki init)"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben"
 remove_local_title = "Entfernt den Eintrag aus der spine.toml; die Arbeitskopie bleibt"
 next_clone = "Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
-next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt es als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
+next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
 language_hint_html = "Die Seiten dieses Wikis sind nicht deutsch ({language}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht das Wiki eine eigene Seitenvorlage, <code>page_template</code> in seinem <code>[[sink]]</code> (von Hand)."
 empty = "Kein Home-Wiki. Die App legt es an, sobald das Sprachmodell eingerichtet ist."
 add = "Wiki hinzufügen"
@@ -648,7 +648,7 @@ more_local_html = "<b>Lokal:</b> Ein Wiki ohne Forge bleibt auf diesem Rechner u
 
 # Die Wikis nach dem Home-Wiki, in der Zustandszeile der Karte Wiki.
 [settings.sinks.wiki.others]
-one = "{count} weitere"
+one = "{count} weiteres"
 other = "{count} weitere"
 
 # Die Karte Hindsight.

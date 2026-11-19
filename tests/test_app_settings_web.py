@@ -1774,9 +1774,9 @@ WEB = "https://forgejo.example/me/wiki"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
              "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es "
              "mitbringt.")
-NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt es als git-Repository an; erst dann "
-              "schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, "
-              "die es mitbringt.")
+NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie als git-Repository "
+              "an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch "
+              "die Bereiche, die es mitbringt.")
 
 
 def _wiki(client, **fields):
@@ -2421,7 +2421,7 @@ def test_the_state_lines(client, complete):
     assert read_settings(inst).config_error is None
     states = _states(page)
     assert states["sources"] == f"{CHAT}, Claude Code"        # each format once, by its name
-    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · direkt nach main · 1 weitere"
+    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · direkt nach main · 1 weiteres"
     assert states["hindsight"] == "2 Banken"
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
     _edit(inst, 'model = "ExampleLLM"\n', "")
@@ -2547,7 +2547,7 @@ def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complet
     assert "Token gesetzt" in _row(card, HOME).chips
     # Without a forge there is nothing to clone: the line says what to do instead.
     assert _infos(card) == [NEXT_LOCAL]
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · 1 weitere"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · 1 weiteres"
     (complete.home / "wikis" / "teamwiki").mkdir()
     page = _page(client)
     assert _opened(page) == set() and NEXT_LOCAL not in page.text
@@ -2814,7 +2814,7 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "Zusammenfassungen" in own and "Bereiche: homelab" in own
     assert "mit Autor" in own and "ohne Bereich" not in _chips(_card(page, "hindsight"), "own")
     assert "alle Chats" not in _chips(_card(page, "hindsight"), "own")
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · Pull-Request · 1 weitere"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · Pull-Request · 1 weiteres"
 
 
 def test_the_settings_read_what_the_sinks_do_as_written(inst):
