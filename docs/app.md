@@ -149,7 +149,7 @@ The main labels:
 |---|---|
 | Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Raw data · Areas, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten · Bereiche, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
+| Cards: Sources, Archive raw data · Areas, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten archivieren · Bereiche, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
@@ -307,7 +307,7 @@ deleting does in the core is in [deleting.md](deleting.md).
 
 | Page | Address | Cards |
 |---|---|---|
-| **Sources** | `/settings/sources` | **Sources**, **Raw data** |
+| **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Areas**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
 | **Data & instance** | `/settings/data` | **Backup**, **Instance** |
@@ -371,11 +371,13 @@ its folder is there and how many files are waiting. **Add source** offers:
 Each format can be added once, Claude Code once per folder. **Remove** takes the entry out of
 `spine.toml`; its files stay.
 
-**Raw data**, the box **Keep all raw data**, switches the raw-file archive
-([sources.md](sources.md)): from then on a run packs a copy of every upload into it before
-deleting it, and mirrors the Claude Code folders. Ticked, it writes `[archive]` with `path =
-"knowledge/archive"`; unticked, `[archive]` goes, but the archive on disk stays: Spine never
-deletes from it, not even when a chat is deleted. The card shows the archive's folder and size.
+**Archive raw data**, the box **Archive every imported file**, switches the raw-file archive
+([sources.md](sources.md#keeping-the-raw-files)). It is for further development, so that chats
+can be imported again from the original once importing has been improved; normally it stays off.
+Ticked, a run packs a copy of every upload into it before deleting it, and mirrors the Claude
+Code folders; it writes `[archive]` with `path = "knowledge/archive"`. Unticked, `[archive]`
+goes, but the archive on disk stays: it grows with every import and Spine never cleans it up, not
+even when a chat is deleted. The card shows the archive's folder and size.
 
 #### Fetching the claude.ai export
 
@@ -512,8 +514,8 @@ the state of the sinks and the run log. It does not hold `spine.toml`, the keys 
   database or, between its two moves, the database only as `spine.db.before-restore`.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
-again from its source files (an upload folder is empty once read, unless **Raw data** keeps a
-copy), and the approvals since the backup are asked again. The sinks get the difference once
+again from its source files (an upload folder is empty once read, unless **Archive raw data** keeps
+a copy), and the approvals since the backup are asked again. The sinks get the difference once
 more with the next run.
 
 Download, upload with the preview of a restore, the preview of a deletion and saving a summary

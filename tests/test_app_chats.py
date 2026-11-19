@@ -610,8 +610,8 @@ LIMITS = ("Im Git bleibt der Text in der Historie der eigenen Wiki und jeder For
           "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.",
           "Ältere Sicherungen, Exporte und spine.db.before-restore enthalten den Chat "
           "weiter.",
-          "Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat "
-          "wird aber nie wieder eingelesen).")
+          "Die Quelldateien und das Archiv von „Rohdaten archivieren“ ([archive]) bleiben, wo sie "
+          "sind (der Chat wird aber nie wieder eingelesen).")
 
 
 def _delete(client, ids, path="/chats/delete", **form):
@@ -938,8 +938,8 @@ TAGGED = ('\n[[sink]]\nname = "tagged"\nprovider = "hindsight"\nbase_url = "http
 LIMITS_EN = ("In Git, the text stays in the history of your own wiki and of every forge wiki.",
              "A Radar sink cannot delete; a copy already sent stays.",
              "Older backups, exports and spine.db.before-restore still contain the chat.",
-             "The source files and the raw data archive ([archive]) stay where they are (but the "
-             "chat is never imported again).")
+             "The source files and the archive of “Archive raw data” ([archive]) stay where they "
+             "are (but the chat is never imported again).")
 
 
 def _english_chat(inst) -> None:

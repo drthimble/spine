@@ -1363,7 +1363,7 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     (("check", "--enrich"), ["[enrich] ok"], {"done": None, "total": None, "text": None}),
     (("run",), ["--- wiki pages ---"], {"done": None, "total": None, "text": "wiki pages"}),
     pytest.param(("ingest",), ["--- archive ---", "[3/10] claude-code/p/s.jsonl -> archived"],
-                 {"done": 3, "total": 10, "text": "Rohdaten sichern: 3 von 10"}, id="archive"),
+                 {"done": 3, "total": 10, "text": "Rohdaten archivieren: 3 von 10"}, id="archive"),
 ])
 def test_the_bar_names_the_running_section(runner, inst, german, argv, lines, bar):
     _scenario(inst, {"lines": lines, "wait_for": "go"})

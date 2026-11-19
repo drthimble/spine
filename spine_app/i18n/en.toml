@@ -378,7 +378,7 @@ stays = "What stays"
 stays_git = "In Git, the text stays in the history of your own wiki and of every forge wiki."
 stays_radar = "A Radar sink cannot delete; a copy already sent stays."
 stays_backups = "Older backups, exports and spine.db{suffix} still contain the chat."
-stays_sources = "The source files and the raw data archive ([archive]) stay where they are (but the chat is never imported again)."
+stays_sources = "The source files and the archive of “Archive raw data” ([archive]) stay where they are (but the chat is never imported again)."
 no_reach = "No sink can be reached"
 no_reach_text = "Nothing can be deleted until at least one sink can be reached; each sink above says why (see the wiki or bank in the settings)."
 delete_reachable = "Delete from the reachable sinks"
@@ -461,9 +461,9 @@ remove_title = "Takes these areas out of this sink's filter"
 remove_filter = "Remove (drops the filter)"
 
 # The Sources page (_settings_sources.html, spine_app/web/settings/sources.py): the Sources and
-# Raw data cards.
+# Archive raw data cards.
 [settings.sources]
-help = "Where your chats come from: each source is a way they come in, and “Update now” on the overview imports them. “Raw data” decides whether Spine keeps the imported files."
+help = "Where your chats come from: each source is a way they come in, and “Update now” on the overview imports them. “Archive raw data” is for further development and normally stays off."
 sources = "Sources"
 no_sources = "none"
 manifest_file = "Manifest file"
@@ -487,13 +487,13 @@ more_code_config_dir_html = "<b>{name}</b>: Spine reads <code>{path}</code> (the
 more_code_html = '<b>{name}</b>: Spine reads <code>{path}</code> (on Windows <code>%USERPROFILE%\.claude\projects</code>; if <code>CLAUDE_CONFIG_DIR</code> is set, its <code>projects</code> folder) directly, without copying anything.'
 more_code_cleanup_html = "Claude Code deletes transcripts after <code>cleanupPeriodDays</code> days (30 by default, set in <code>{settings}</code>), and Spine only reads them on “Update now”, never in the background: if you update less often than every <code>cleanupPeriodDays</code> days, you lose chats. The app does not change that file; raise the value there yourself if needed. If the transcripts are somewhere else, enter the folder under “Other folder…”."
 more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the import time is used. {hermes}: <code>session_export*.jsonl</code>."
-archive = "Raw data"
+archive = "Archive raw data"
 archive_on = "on"
 archive_off = "off"
 under_mb = "under 1 MB"
 mb = "{n} MB"
-keep = "Keep all raw data"
-archive_help = "Spine keeps a compressed copy of every imported file in the archive before deleting it, and mirrors the Claude Code folders in full. Spine never deletes anything from the archive, not even when a chat is deleted."
+keep = "Archive every imported file"
+archive_help = "For further development: Spine archives a compressed copy of every imported file, so that chats can be imported again from the original once importing has been improved. The archive grows with every import and is never cleaned up, not even when you delete a chat. Normally not needed; then the box stays unticked."
 archive_off_help = "While the box is unticked, imported uploads do not go into the archive; once imported, they are gone."
 
 # The manifest entries without a claude.ai link.
@@ -680,7 +680,7 @@ unlisted_areas = "These areas are not in the area list: {areas}. Add them in the
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and
 # Instance cards.
 [settings.data]
-help = "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and restore it, and see where the instance keeps its files."
+help = "Here you back up and restore the database, the home wiki and the configuration, and see where the instance keeps its files."
 backup = "Backup"
 backup_state = "database, home wiki and configuration"
 backup_text = "Saves the chosen parts in one zip. Not included: keys, other wikis and raw data."

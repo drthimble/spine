@@ -130,7 +130,7 @@ done = "fertig"
 read = "Quellen einlesen"
 enrich = "Zusammenfassungen"
 sync = "Übertragen"
-archive = "Rohdaten sichern"
+archive = "Rohdaten archivieren"
 sink = "Übertragen nach {name}"
 
 # Warum ein Auftrag nicht gestartet ist (run_panel.JOB_ERRORS).
@@ -382,7 +382,7 @@ stays = "Was bleibt"
 stays_git = "Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki."
 stays_radar = "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt."
 stays_backups = "Ältere Sicherungen, Exporte und spine.db{suffix} enthalten den Chat weiter."
-stays_sources = "Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen)."
+stays_sources = "Die Quelldateien und das Archiv von „Rohdaten archivieren“ ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen)."
 no_reach = "Kein Ziel ist erreichbar"
 no_reach_text = "So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es."
 delete_reachable = "Aus den erreichbaren Zielen löschen"
@@ -465,9 +465,9 @@ remove_title = "Nimmt diese Bereiche aus dem Filter dieses Ziels"
 remove_filter = "Entfernen (Filter fällt weg)"
 
 # Die Seite Eingang (_settings_sources.html, spine_app/web/settings/sources.py): die Karten
-# Quellen und Rohdaten.
+# Quellen und Rohdaten archivieren.
 [settings.sources]
-help = "Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten“ legt fest, ob Spine die eingelesenen Dateien aufbewahrt."
+help = "Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten archivieren“ ist für die Weiterentwicklung da und bleibt im Normalfall aus."
 sources = "Quellen"
 no_sources = "keine"
 manifest_file = "Manifest-Datei"
@@ -491,13 +491,13 @@ more_code_config_dir_html = "<b>{name}</b>: Spine liest <code>{path}</code> (der
 more_code_html = '<b>{name}</b>: Spine liest <code>{path}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>) direkt, ohne etwas zu kopieren.'
 more_code_cleanup_html = "Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{settings}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an."
 more_older_html = "<b>Ältere Formate</b> (fallen wahrscheinlich weg): {chatgpt}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {perplexity}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {hermes}: <code>session_export*.jsonl</code>."
-archive = "Rohdaten"
+archive = "Rohdaten archivieren"
 archive_on = "an"
 archive_off = "aus"
 under_mb = "unter 1 MB"
 mb = "{n} MB"
-keep = "Alle Rohdaten behalten"
-archive_help = "Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch nicht beim Löschen eines Chats."
+keep = "Jede eingelesene Datei archivieren"
+archive_help = "Für die Weiterentwicklung: Spine archiviert jede eingelesene Datei gepackt, damit sich Chats nach einer Verbesserung des Einlesens aus dem Original neu einlesen lassen. Das Archiv wächst mit jedem Einlesen und wird nie aufgeräumt, auch nicht, wenn du einen Chat löschst. Im Normalfall nicht nötig, dann bleibt der Haken aus."
 archive_off_help = "Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind danach gelöscht."
 
 # Die Einträge des Manifests ohne Link von claude.ai.
@@ -685,7 +685,7 @@ unlisted_areas = "Diese Bereiche stehen nicht in der Bereichsliste: {areas}. Zue
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten
 # Sicherung und Instanz.
 [settings.data]
-help = "Alles, was Spine eingelesen hat, steht in einer Datei, der SSOT. Hier sicherst du sie und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
+help = "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
 backup = "Sicherung"
 backup_state = "Datenbank, Home-Wiki und Konfiguration"
 backup_text = "Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und Rohdaten."

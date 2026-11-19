@@ -26,10 +26,15 @@ way. `--strict` stops at the first rejection instead and names the file.
 
 ## Keeping the raw files
 
-Spine deletes an upload once it is in the SSOT, and Claude Code deletes its own transcripts after
-~30 days: what a normalizer drops or misreads is gone then. With an `[archive]` table in
-`spine.toml` (in the app the card **Raw data**, see [The settings](app.md#the-settings)), Spine
-keeps every raw file it reads, each packed on its own with xz, on `spine ingest` and `spine run`:
+The archive is for further development, not for everyday use. Spine deletes an upload once it
+is in the SSOT, and Claude Code deletes its own transcripts after ~30 days: what a normalizer drops
+or misreads is gone then. The archive keeps the originals, so that chats can be imported again
+from them once importing has been improved. It grows with every import, and Spine never cleans it
+up, not even when a chat is deleted. Most instances never need it, and it may stay off.
+
+With an `[archive]` table in `spine.toml` (in the app the card **Archive raw data**, see
+[The settings](app.md#the-settings)), Spine keeps every raw file it reads, each packed on its own
+with xz, on `spine ingest` and `spine run`:
 
 ```toml
 [archive]

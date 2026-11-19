@@ -2388,7 +2388,7 @@ def test_a_fresh_instance_opens_the_sources_only(client):
                              "backup": BACKUP_STATE}
     # The head of each card, which shows while it is closed: its title and its state.
     assert [_fold(_card(page, card)).one("summary h3").text for card in CARDS] == [
-        "Quellen", "Rohdaten", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight",
+        "Quellen", "Rohdaten archivieren", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight",
         "Sicherung"]
 
 
@@ -3713,11 +3713,12 @@ def test_wiki_help_names_both_forges(client, inst):
     assert "Merge-Request" in help
 
 
-# --- Rohdaten: the raw-file archive ([archive]) -----------------------------------------------
+# --- Rohdaten archivieren: the raw-file archive ([archive]) ---------------------------------------
 
-ARCHIVE_HELP = ("Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und "
-                "spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch "
-                "nicht beim Löschen eines Chats.")
+ARCHIVE_HELP = ("Für die Weiterentwicklung: Spine archiviert jede eingelesene Datei gepackt, damit "
+                "sich Chats nach einer Verbesserung des Einlesens aus dem Original neu einlesen "
+                "lassen. Das Archiv wächst mit jedem Einlesen und wird nie aufgeräumt, auch nicht, "
+                "wenn du einen Chat löschst. Im Normalfall nicht nötig, dann bleibt der Haken aus.")
 ARCHIVE_OFF = ("Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind "
                "danach gelöscht.")
 
@@ -3728,9 +3729,9 @@ def _archive(client, keep: bool):
 
 
 def _keep(card: Node) -> bool:
-    """Whether the box "Alle Rohdaten behalten" is ticked (the form sends `keep`)."""
+    """Whether the box "Jede eingelesene Datei archivieren" is ticked (the form sends `keep`)."""
     box = form(card, "/settings/archive").one("input[type=checkbox][name=keep]")
-    assert box.closest("label").text == "Alle Rohdaten behalten"
+    assert box.closest("label").text == "Jede eingelesene Datei archivieren"
     return fields(form(card, "/settings/archive")).get("keep") == "on"
 
 
@@ -3850,7 +3851,8 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     page = english_page(client.get(f"{BASE}/settings/sources"))
     assert page.all("[data-help]")[0].text == (
         "Where your chats come from: each source is a way they come in, and “Update now” on the "
-        "overview imports them. “Raw data” decides whether Spine keeps the imported files.")
+        "overview imports them. “Archive raw data” is for further development and normally stays "
+        "off.")
     card = _card(page, "sources")
     assert card.one("h3").text == "Sources" and card.one("[data-state]").text == "none"
     adds = form(card, "/settings/sources/add")
@@ -3875,8 +3877,9 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
                  "Older formats (likely to go): ChatGPT: the conversations.json"):
         assert text in more, text
     archive = _card(page, "archive")
-    assert archive.one("h3").text == "Raw data" and archive.one("[data-state]").text == "off"
-    assert archive.one("label").text == "Keep all raw data"
+    assert archive.one("h3").text == "Archive raw data"
+    assert archive.one("[data-state]").text == "off"
+    assert archive.one("label").text == "Archive every imported file"
     assert archive.one("button[type=submit]").text == "Save"
     assert ("While the box is unticked, imported uploads do not go into the archive; once "
             "imported, they are gone." in _help(archive).text)

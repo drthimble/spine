@@ -1,14 +1,14 @@
 """The settings' page Sources (blueprint "sources"): the sources ([[knowledge]]: add, remove,
-upload files, read a manifest) and the raw-file archive ([archive], the Raw data card).
+upload files, read a manifest) and the raw-file archive ([archive], the Archive raw data card).
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
 (claude-chat-export) also takes the export's manifest: the page then lists its links to the chat
 files at the source (manifest_links), the manifest is never stored.
 
-The Raw data card switches the raw-file archive: its box writes [archive] with ARCHIVE_FOLDER
-(and makes the folder) or takes the table out; a table written by hand stays as it is, and the
-archive on disk is never touched (save_archive).
+The Archive raw data card switches the raw-file archive: its box writes [archive] with
+ARCHIVE_FOLDER (and makes the folder) or takes the table out; a table written by hand stays as it
+is, and the archive on disk is never touched (save_archive).
 
 A refusal's text is made in the request's language; the constants below are its keys."""
 from __future__ import annotations
@@ -69,8 +69,8 @@ NO_CHAT_FILES = text_key("settings.sources.errors.no_chat_files")
 MANIFEST_TOO_LARGE = text_key("settings.sources.errors.manifest_too_large")
 NOT_AN_EXPORT = text_key("settings.sources.errors.not_an_export")
 
-# The folder of the raw-file archive the Raw data card writes into a new [archive] (relative:
-# anchored to the folder of spine.toml, as the core does).
+# The folder of the raw-file archive the Archive raw data card writes into a new [archive]
+# (relative: anchored to the folder of spine.toml, as the core does).
 ARCHIVE_FOLDER = "knowledge/archive"
 
 # The console script of claude-chat, a static file of the app (so in the wheel): the row of such
@@ -248,7 +248,7 @@ def read_manifest(index: int):
 
 @bp.post("/settings/archive")
 def save_archive():
-    # The box "Keep all raw data" (`keep`, sent only while ticked). Ticked, a missing
+    # The box "Archive every imported file" (`keep`, sent only while ticked). Ticked, a missing
     # [archive] is written with ARCHIVE_FOLDER, which is made first (as a source's folder: a
     # folder left by a refused save is empty and harmless); a table already there stays as
     # written, its own path and level too (and anything else under `archive` is the core's to

@@ -132,7 +132,11 @@ def running_job(inst, runner):
 # --- the card -----------------------------------------------------------------------------------
 
 def test_card_says_what_is_saved(client):
-    card = _card(_page(client))
+    page = _page(client)
+    assert parse(page).one("[data-part=data] > [data-help]").text == (
+        "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und "
+        "hier steht, wo die Instanz ihre Dateien hat.")
+    card = _card(page)
     assert card.one("h3").text == "Sicherung"
     assert card.one("[data-state]").text == "Datenbank, Home-Wiki und Konfiguration"
     assert SAVED_TEXT in card.text
@@ -992,8 +996,8 @@ def test_data_renders_in_english(client, inst):
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/data", query_string={"open": "backup"}))
     assert page.one("[data-part=data] > [data-help]").text == (
-        "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and "
-        "restore it, and see where the instance keeps its files.")
+        "Here you back up and restore the database, the home wiki and the configuration, and see "
+        "where the instance keeps its files.")
     card = page.one("[data-card=backup]")
     assert card.one("h3").text == "Backup"
     assert card.one("[data-state]").text == "database, home wiki and configuration"
