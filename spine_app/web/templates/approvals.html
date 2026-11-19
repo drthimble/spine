@@ -13,8 +13,9 @@
    cannot be built shows the core's message instead of its list. The reject hint says what
    "Reject" does to the sink. A card folds as in the settings (details.fold): open while its
    sink has open chats or an error, and every card while a filter is set, so the filter's answer
-   shows in each; folded, its head keeps the kind and "N open". The help above shows what an
-   approval does in one sentence; how it binds and what the list leaves out fold below it. #}
+   shows in each; folded, its head keeps the kind and "N approvals open". The help above shows
+   what an approval does in one sentence; how it binds and what the list leaves out fold below
+   it. #}
 {% block head %}{{ page_head(t("approvals.title"), crumbs=[(t("approvals.crumb"), none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
@@ -36,7 +37,7 @@
 {% endcall %}
 <div class="stack">
 {% for sink in view.sinks %}
-{% set chips = [sink.provider|provider_name] + ([t("approvals.open", n=sink.open)] if sink.open is not none else []) %}
+{% set chips = [sink.provider|provider_name] + ([t("approvals.open", count=sink.open)] if sink.open is not none else []) %}
 {% call fold(sink.name, open=sink.error or sink.open or match or include_decided, id="sink-" ~ sink.name, sink=sink.name, chips=chips) %}
   {% if sink.error %}
   {{ note("warn", text=core_text(sink.error), inset=true) }}

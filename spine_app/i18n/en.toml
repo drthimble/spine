@@ -131,8 +131,8 @@ other = "{count} chats not summarized (error)"
 # How many chats an update left past its limit for the next click, and how many the next click
 # summarizes (batch).
 [run.left]
-one = "{count} chat is not summarized yet. The next click summarizes up to {batch} more; until then, sinks that need summaries hold it back."
-other = "{count} chats are not summarized yet. The next click summarizes up to {batch} more; until then, sinks that need summaries hold them back."
+one = "{count} chat is not summarized yet. The next click summarizes up to {batch} more."
+other = "{count} chats are not summarized yet. The next click summarizes up to {batch} more."
 
 # The state of a run, in the same words on the overview and in the run panel (_run.html
 # state_text).
@@ -381,7 +381,6 @@ no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only
 filter = "Filter: title or ID contains"
 reset = "Open chats only, no filter"
 include_decided = "also show decided chats"
-open = "{n} open"
 state = "Status"
 preview = "Preview"
 approve = "Approve"
@@ -391,6 +390,11 @@ reject_selected = "Reject selected"
 no_match = "No chat matches this filter."
 no_chats = "No chats."
 no_open = "No open chats."
+
+# In the head of a sink's card: how many of its chats wait for an approval.
+[approvals.open]
+one = "{count} approval open"
+other = "{count} approvals open"
 
 # Why nothing was decided (approvals.ERRORS).
 [approvals.errors]
@@ -629,7 +633,7 @@ key_not_saved = "The key cannot be saved: {reason}"
 # The Processing page (_settings_processing.html, spine_app/web/settings/processing.py): the
 # Areas and Language model cards.
 [settings.processing]
-help = "The language model summarizes each chat and assigns it to areas. Each click on “Update now” does this for as many chats as “Chats per update” says; the rest are not summarized yet and get their turn with the next click. Without a language model, chats are imported and passed on but not summarized. Save the areas first, then the language model."
+help = "The language model summarizes each chat and assigns it to areas. Each click on “Update now” does this for as many chats as “Chats per update” says; the rest are not summarized yet and get their turn with the following clicks. Without a language model, chats are imported and passed on but not summarized. Save the areas first, then the language model."
 areas = "Areas"
 areas_none = "none"
 areas_invalid = "list invalid"
@@ -657,7 +661,7 @@ batch = "Chats per update"
 own_areas = "Use areas from {file}"
 help_html = 'An endpoint that speaks the OpenAI API (such as LiteLLM or Ollama), at its address <code>http(s)://host[:port][/path]</code> without user name or password. It summarizes the chats and assigns them to areas, so the areas must be saved first (<code>areas = "{file}"</code>).'
 more_language_html = "<b>Language:</b> the language of the summaries; empty means <code>{german}</code>."
-more_batch_html = "<b>Chats per update</b> (<code>[app] enrich_batch</code>): at most this many chats one click on “Update now” summarizes; the rest are not summarized yet and get their turn with the next click. That way you decide how much goes to the language model at once and how many approvals are open afterwards. If the address, model and language stay as they are and no key is entered, the form changes only this value; the same goes without a language model, as long as the address and model are empty."
+more_batch_html = "<b>Chats per update</b> (<code>[app] enrich_batch</code>): at most this many chats one click on “Update now” summarizes; the rest are not summarized yet and get their turn with the following clicks. That way you decide how much goes to the language model at once and how many approvals are open afterwards. If the address, model and language stay as they are and no key is entered, the form changes only this value; the same goes without a language model, as long as the address and model are empty."
 more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</code>, never in spine.toml, and is never shown. Leaving the field empty keeps the current value; if you'd rather not type the key into the browser, create the file yourself and save with the field empty."
 more_new_key_html = "A new key replaces the old one, including an environment variable (<code>api_key_env</code>). Other settings in <code>[enrich]</code> (such as <code>timeout</code>) are set by hand; the form leaves them as they are."
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."

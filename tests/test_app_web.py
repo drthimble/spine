@@ -419,7 +419,7 @@ def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
     assert f"gestartet {local_time(started, 'de')} · Dauer 1 min fertig, mit Fehlern" in card.text
     assert card.one('[data-reasons="warnings"] summary').text == "2 Warnungen"
     assert [li.text for li in card.all('[data-reasons="warnings"] li')] == ["a", "b"]
-    assert "Abgebrochen mit Fehler: connection refused" in card.text
+    assert "Beendet mit Fehler: connection refused" in card.text
     with closing(RunLog(db)) as runs:
         runs.start("run", "2026-11-14T09:00:00+00:00")
     assert _last_run(_page(client)).text == (
@@ -775,6 +775,14 @@ def test_sink_chips_say_what_the_sink_does(client, inst, secret, monkeypatch):
                                      "nur freigegebene · 3 Freigaben offen"]
     monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 1)
     assert "nur freigegebene · 1 Freigabe offen" in _target(_page(client), "team")
+    # Nothing open: the chip says what the sink takes, without "· 0 Freigaben offen", and
+    # still links to the sink's card.
+    monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 0)
+    page = _page(client)
+    assert _target(page, "team") == ["Hindsight", "erhält ganze Chats", "nur freigegebene"]
+    chip = page.one("[data-card=sinks]").one('[data-sink="team"] a[data-chip]')
+    assert chip.text == "nur freigegebene" and chip["href"] == "/approvals#sink-team"
+    assert not chip.has("title")
 
 
 def _target(page: Node, name: str) -> list[str]:
@@ -1155,11 +1163,23 @@ def test_update_starts_a_job_and_redirects(run_client, runner, inst):
     assert run.first(".run-left") is None                # nothing waits
 
 
+def test_update_without_chats_to_summarize_names_no_progress(run_client, runner, inst):
+    # Nothing needed a summary: no "0 von 0 Chats zusammengefasst …".
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 7\n")
+    _scenario(inst, _portion(0, 0))
+    job = _start(run_client, runner)
+    assert job.wait(TIMEOUT)
+    run = _panel(run_client)
+    assert _state(run).startswith("fertig, ohne Fehler · gestartet ")
+    assert run.first(".run-progress") is None and "0 von 0" not in run.text
+    assert run.first(".run-left") is None
+
+
 @pytest.mark.parametrize("n_left, text", [
     (12, "12 Chats sind noch nicht zusammengefasst. Der nächste Klick fasst bis zu 7 weitere "
-         "zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, sie zurück."),
+         "zusammen."),
     (1, "1 Chat ist noch nicht zusammengefasst. Der nächste Klick fasst bis zu 7 weitere "
-        "zusammen; bis dahin halten Ziele, die Zusammenfassungen brauchen, ihn zurück."),
+        "zusammen."),
 ])
 def test_update_leaves_the_rest_for_the_next_click(run_client, runner, inst, n_left, text):
     # One click summarizes one portion; the panel says how many chats are not summarized yet
@@ -2144,8 +2164,7 @@ def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
     assert "A: HTTP 500" in run.one('[data-reasons="enrich"]').text
     left = run.one(".run-left")
     assert (left["data-note"], left.text) == (
-        "info", "7 chats are not summarized yet. The next click summarizes up to 25 more; until "
-                "then, sinks that need summaries hold them back.")
+        "info", "7 chats are not summarized yet. The next click summarizes up to 25 more.")
     job = _start(client, runner)
     client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"

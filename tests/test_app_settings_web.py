@@ -2806,7 +2806,7 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "Pull-Request" not in _chips(card, "teamwiki")
     assert "direkt" not in _chips(card, "teamwiki")
     approvals = team.one("a[data-chip]")                    # the chip links to the approvals
-    assert approvals.text == "nur freigegebene · 0 Freigaben offen"
+    assert approvals.text == "nur freigegebene"                 # no "· 0 Freigaben offen"
     assert approvals["href"] == "/approvals#sink-teamwiki"           # at the sink's card
     assert "Bereiche: ai" in team.chips                     # manual and filtered
     assert "nennt den Autor" not in _chips(card, "teamwiki")
@@ -4014,8 +4014,9 @@ def test_processing_renders_in_english(client, inst):
     assert page.one("[data-part=processing] > [data-help]").text == (
         "The language model summarizes each chat and assigns it to areas. Each click on “Update "
         "now” does this for as many chats as “Chats per update” says; the rest are not "
-        "summarized yet and get their turn with the next click. Without a language model, chats are imported and passed on but not "
-        "summarized. Save the areas first, then the language model.")
+        "summarized yet and get their turn with the following clicks. Without a language model, "
+        "chats are imported and passed on but not summarized. Save the areas first, then the "
+        "language model.")
     card = _card(page, "areas")
     assert card.one("h3").text == "Areas" and card.one("[data-state]").text == "none"
     areas = form(card, "/settings/areas")
@@ -4043,7 +4044,7 @@ def test_processing_renders_in_english(client, inst):
     for text in ("Language: the language of the summaries; empty means German.",
                  "Chats per update ([app] enrich_batch): at most this many chats one click on "
                  "“Update now” summarizes; the rest are not summarized yet and get their turn "
-                 "with the next click. That way you decide how much goes to the language model "
+                 "with the following clicks. That way you decide how much goes to the language model "
                  "at once and how many approvals are open afterwards.",
                  "The key is kept in the instance's secrets/llm-api-key, never in spine.toml",
                  "A new key replaces the old one, including an environment variable",

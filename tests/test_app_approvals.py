@@ -373,7 +373,8 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     # an auto sink takes no approvals; the cards stand in spine.toml's order
     assert [card["data-sink"] for card in page.all("[data-sink]")] == ["team", "radar"]
     team = _card(page, "team")
-    assert _head(team).one("h3").text == "team" and _head(team).chips == ["Hindsight", "2 offen"]
+    assert _head(team).one("h3").text == "team"
+    assert _head(team).chips == ["Hindsight", "2 Freigaben offen"]
     # newest activity first (equal times: by document_id), as `spine approvals` lists them
     assert _ids(team) == [BASE_ID, LORA_ID]
     box = _row(team, BASE_ID).one("input[type=checkbox]")
@@ -387,7 +388,7 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     # The title opens the chat as well: on a narrow window "Ansehen" may lie off screen.
     assert _row(team, BASE_ID).one("td.title a", text=BASE_TITLE)["href"] == link["href"]
     radar = _card(page, "radar")
-    assert _head(radar).chips == ["Radar", "1 offen"]
+    assert _head(radar).chips == ["Radar", "1 Freigabe offen"]
     assert _ids(radar) == [BASE_ID]
 
 
@@ -441,10 +442,10 @@ def test_a_changed_chat_is_named(client, inst):
 def test_the_filter_and_the_decided_chats(client, inst):
     _decide(inst, BASE_ID, "approved")
     team = _card(_page(client), "team")
-    assert _ids(team) == [LORA_ID] and "1 offen" in _head(team).chips
+    assert _ids(team) == [LORA_ID] and "1 Freigabe offen" in _head(team).chips
     team = _card(_page(client, all="1"), "team")
     assert BASE_ID in _ids(team) and _row(team, BASE_ID).one("[data-state]").text == "freigegeben"
-    assert "1 offen" in _head(team).chips                 # the count stays the open ones
+    assert "1 Freigabe offen" in _head(team).chips          # the count stays the open ones
     team = _card(_page(client, match="lora", all="1"), "team")
     assert _ids(team) == [LORA_ID]
     page = _page(client, match="nichts davon")
@@ -468,7 +469,7 @@ def test_a_card_lists_at_most_max_rows_and_points_to_the_filter(client, inst, mo
     assert len(team.all("input[type=checkbox]")) == 1 and _ids(team) == [BASE_ID]
     assert notes(team) == [
         ("info", "2 Chats: Die Tabelle zeigt die neuesten 1. Der Filter grenzt sie ein.")]
-    assert "2 offen" in _head(team).chips
+    assert "2 Freigaben offen" in _head(team).chips
     team = _card(_page(client, match="lora"), "team")
     assert "Die Tabelle zeigt" not in team.text
 
@@ -529,7 +530,7 @@ def test_without_a_database_the_page_says_so(client, inst):
     (inst.home / "spine.db").unlink()
     page = _page(client)
     assert _note(page, "Noch keine Daten eingelesen")[0] == "info"
-    assert "0 offen" in _head(_card(page, "team")).chips
+    assert "0 Freigaben offen" in _head(_card(page, "team")).chips
     assert _item(page).chips == []
     assert not (inst.home / "spine.db").exists()        # reading never creates it
 
@@ -538,7 +539,7 @@ def test_a_database_without_chats_counts_none(client, inst):
     (inst.home / "spine.db").unlink()
     RunLog(inst.home / "spine.db").close()              # a first run that failed early
     page = _page(client)
-    assert "0 offen" in _head(_card(page, "team")).chips
+    assert "0 Freigaben offen" in _head(_card(page, "team")).chips
     assert "Keine offenen Chats." in page.text and "lässt sich nicht lesen" not in page.text
     assert _card(_page(client, all="1"), "team").one(".d").text == "Keine Chats."
 
@@ -581,7 +582,7 @@ def test_a_card_with_open_chats_is_open(client, inst):
     team = _card(_page(client), "team")
     assert is_open(_fold(team))
     head = _head(team)
-    assert head.one("h3").text == "team" and "2 offen" in head.chips
+    assert head.one("h3").text == "team" and "2 Freigaben offen" in head.chips
 
 
 def test_a_card_without_open_chats_is_folded_and_its_head_says_so(client, inst):
@@ -590,7 +591,7 @@ def test_a_card_without_open_chats_is_folded_and_its_head_says_so(client, inst):
     team = _card(_page(client), "team")
     assert not is_open(_fold(team))
     head = _head(team)
-    assert head.one("h3").text == "team" and head.chips == ["Hindsight", "0 offen"]
+    assert head.one("h3").text == "team" and head.chips == ["Hindsight", "0 Freigaben offen"]
     # a summary holds a heading and phrasing content only
     assert head.all("div, p, section, table, form, ul") == []
 
@@ -743,7 +744,8 @@ def test_approve_runs_spine_approve_as_a_job(client, inst, runner):
     # The real CLI takes that argv (the app adds --config): it approves both chats.
     assert main([*argv, "--config", str(inst.config_path)]) == 0
     team = _card(_page(client, all="1"), "team")
-    assert _states(team) == ["freigegeben", "freigegeben"] and "0 offen" in _head(team).chips
+    assert _states(team) == ["freigegeben", "freigegeben"]
+    assert "0 Freigaben offen" in _head(team).chips
 
 
 def test_reject_runs_spine_reject_as_a_job(client, inst, runner, capsys):
@@ -759,7 +761,7 @@ def test_reject_runs_spine_reject_as_a_job(client, inst, runner, capsys):
     assert "radar cannot delete" in capsys.readouterr().out
     radar = _card(_page(client, all="1"), "radar")
     assert _row(radar, BASE_ID).one("[data-state]").text == "abgelehnt"
-    assert "1 offen" in _head(radar).chips
+    assert "1 Freigabe offen" in _head(radar).chips
 
 
 def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
@@ -940,7 +942,7 @@ def test_approvals_renders_in_english(client, inst):
     assert "also show decided chats" in filter_.text
     assert filter_.one("a", text="Open chats only, no filter")
     team = _card(page, "team")
-    assert _head(team).chips == ["Hindsight", "1 open"]
+    assert _head(team).chips == ["Hindsight", "1 approval open"]
     assert [th.text for th in team.all("th")] == ["Select", "Title", "Source", "Date", "Status",
                                                   "Preview"]
     assert dict(zip(_ids(team), _states(team))) == {BASE_ID: "approved", LORA_ID: "new"}

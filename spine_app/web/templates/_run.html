@@ -13,10 +13,10 @@
    stay where they are. The hints explain the core's coded messages and the app's notes of
    the job (run_panel.RUN_HINTS); they stay outside the fold. The state reads as the overview's
    last run (state_text; run_panel.job_outcome), with the return code only in its title. An
-   "Update now" names the chats it summarized of those that needed it and those that failed,
-   with their reasons folded under "Reasons" (by title, else by id: run.failure_titles); once
-   it ended with chats past its --limit, a note says how many are not summarized yet and how
-   many the next click takes (run.progress.left, run.progress.batch). #}
+   "Update now" names the chats it summarized of those that needed it (nothing when none did)
+   and those that failed, with their reasons folded under "Reasons" (by title, else by id:
+   run.failure_titles); once it ended with chats past its --limit, a note says how many are not
+   summarized yet and how many the next click takes (run.progress.left, run.progress.batch). #}
 {% from "_ui.html" import copy_button, note %}
 {% macro back_fields(run) -%}
 <input type="hidden" name="back" value="{{ run.back }}">
@@ -48,7 +48,7 @@
       {{ copy_button("run-out") }}
     </div>
   </div>
-  {% if run.progress %}
+  {% if run.progress and run.progress.total %}
   <div class="run-progress">{{ t("run.progress", enriched=run.progress.enriched, count=run.progress.total) }}{% if run.progress.failed %} · <span class="err" data-mark="error">{{ t("run.enrich_failed", count=run.progress.failed) }}</span>{% endif %}</div>
   {% if run.progress.failures %}
   <details class="reasons" data-reasons="enrich"><summary>{{ t("overview.reasons") }}</summary>

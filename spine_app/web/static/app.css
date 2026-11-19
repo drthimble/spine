@@ -199,7 +199,7 @@ form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-fold
 
 /* --- folds (no JavaScript). A card of the settings or the approvals folds (details.fold): its
    summary is the card's head, a marker, the title and, while closed, one line of state (the
-   approvals' head shows its kind and "N offen" open or closed). Open or closed the head keeps its
+   approvals' head shows its kind and "N Freigaben offen" open or closed). Open or closed the head keeps its
    height, so it does not jump. "Check" (card-tools) is in the card's body, placed in the head's
    row: a control inside <summary> would be invalid; it shows while the card is open. A sink's
    form folds under "Edit" (details.edit), the one that adds a sink under "Add …"; a

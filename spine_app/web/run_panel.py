@@ -1,9 +1,9 @@
 """The run panel (_run.html), which base.html shows under the head of every page: starting a job
 (start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
 of the runner's job (run_context: its output, how it ended (job_outcome), the hints its messages
-and notes give, the bar of its running step; page_run for the page of the request) and its routes: GET /run, which htmx
-polls while the job runs, and "Cancel" (POST /run/cancel). Its texts are in the request's
-language, so what makes them (run_context) runs in a request."""
+and notes give, the bar of its running step; page_run for the page of the request) and its
+routes: GET /run, which htmx polls while the job runs, and "Cancel" (POST /run/cancel). Its
+texts are in the request's language, so what makes them (run_context) runs in a request."""
 from __future__ import annotations
 
 import logging

@@ -199,13 +199,13 @@ The overview shows the instance at a glance:
   back" is no error: a sink does not take a chat yet because the chat is missing its summary or
   its file in the home wiki, and once that is there the next run sends it.
 - **Sources** and **Sinks** of `spine.toml`. A source shows how many files it has, or "file or
-  folder missing – not read in". Each wiki and Hindsight bank links to
-  its row in the settings and shows chips for what it does: "Home wiki", how a wiki publishes
-  ("publishes directly to <branch>" or "publishes as a pull request"), what a bank gets ("gets
-  whole chats" or "gets summaries"), "approved only · N approvals open" for a sink that takes
-  only approved chats, "Areas: …" (with "+ no area" when it also takes chats without one) for
-  an area filter, "all chats" for a sink that takes everything, and "names the author". A radar
-  sink, which has no form, shows its name alone.
+  folder missing – not read in". Each wiki and Hindsight bank links to its row in the settings
+  and shows chips for what it does: "Home wiki", how a wiki publishes ("publishes directly to
+  <branch>" or "publishes as a pull request"), what a bank gets ("gets whole chats" or "gets
+  summaries"), "approved only · N approvals open" for a sink that takes only approved chats
+  (just "approved only" while none are open), "Areas: …" (with "+ no area" when it also takes
+  chats without one) for an area filter, "all chats" for a sink that takes everything, and
+  "names the author". A radar sink, which has no form, shows its name alone.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
 [Sinks](#sinks)) and when the home wiki is missing.
@@ -221,10 +221,10 @@ on to the sinks, by running the CLI in the folder of `spine.toml`:
 
 - with a language model (`[enrich]`) and a sink: one `spine run --enrich --limit N`, N being
   **Chats per update** (`[app] enrich_batch`, default 25). It summarizes the newest chats first
-  and passes them on to the sinks; the chats past N stay not summarized yet until the next
-  click. One click never summarizes more: each summarized chat can bring approvals to decide,
-  and clicking again paces them. A chat whose summary failed is tried again by the next click
-  and counts toward N there too;
+  and passes them on to the sinks; the chats past N stay not summarized yet and get their turn
+  with the following clicks, up to N each. One click never summarizes more: each summarized chat
+  can bring approvals to decide, and clicking again paces them. A chat whose summary failed is
+  tried again by the next click and counts toward N there too;
 - with a sink but no language model: one `spine run`;
 - without a sink: one `spine ingest` (the chats are read in, not summarized or sent).
 
@@ -238,8 +238,8 @@ its state ("running · started …"), the output live (the last 200 lines), fold
 "Sending to <name>: 1 of 200 chats", "Archiving raw data: 3 of 10 files". Once an update with
 a language model ended, it shows "x of y chats summarized that needed a new summary" (with "k
 chats not summarized (error)" and their reasons under **Reasons**) and, while some are left,
-how many are not summarized yet and how many more the next click summarizes (until then,
-the sinks that need summaries hold them back). Its state uses the overview's words; the return code is only in the state's tooltip. Close the tab and the run
+how many are not summarized yet and how many more the next click summarizes. Its state uses
+the overview's words; the return code is only in the state's tooltip. Close the tab and the run
 goes on; the app shows it again when you come back. Once it ends, the page loads anew and shows
 the result; the output stays open after an error or a cancel. Under the output the page explains
 the messages it knows, such as a wiki without a working copy, or a language model that cut its
@@ -259,14 +259,15 @@ or bank with **Approval: by me (approved chats only)**, or a radar sink written 
 number is how many approvals are open. How manual approval works in the core is in
 [sinks.md](sinks.md) and [wiki.md](wiki.md).
 
-The page has a card per such sink with "N open" and its open chats, newest activity first: the
-title (the chat's own and, below it, the title of its enrichment when that differs), the
-source, the date of the newest turn, and "new" (never decided) or "changed" (decided on an older
-state of the chat). Only chats the sink would get once approved are listed: one the sink still holds
-back (no summary yet, or not in the home wiki yet), or one its area filter leaves out, is not. The filter
-keeps the chats whose title or id contains its text; **also show decided chats** adds the
-approved and rejected ones. A card lists at most 200 chats. A sink that cannot be built (an
-unreadable key file, a wiki without its working copy, …) shows the core's message instead.
+The page has a card per such sink with "N approvals open" and its open chats, newest activity
+first: the title (the chat's own and, below it, the title of its enrichment when that differs),
+the source, the date of the newest turn, and "new" (never decided) or "changed" (decided on an
+older state of the chat). Only chats the sink would get once approved are listed: one the sink
+still holds back (no summary yet, or not in the home wiki yet), or one its area filter leaves
+out, is not. The filter keeps the chats whose title or id contains its text; **also show decided
+chats** adds the approved and rejected ones. A card lists at most 200 chats. A sink that cannot
+be built (an unreadable key file, a wiki without its working copy, …) shows the core's message
+instead.
 
 - **View** (or the title) opens the chat's page with what this sink would get
   ([A chat's page](#a-chats-page)).
