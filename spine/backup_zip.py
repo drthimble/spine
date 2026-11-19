@@ -272,6 +272,15 @@ def _is_iso_time(value: object) -> bool:
     return True
 
 
+def first_unsafe_name(part: str, names: Sequence[str]) -> str | None:
+    """The first of the `names` of the part `part` (`wiki` or `config`, without its folder)
+    that write_backup_zip would refuse, as open_backup would (not plainly relative, a `.git`, a
+    twin but for case), or None: so a caller names it with its own coded error first."""
+    folder = _FOLDERS[part]
+    bad = _first_unsafe([folder + name for name in names])
+    return None if bad is None else bad.removeprefix(folder)
+
+
 def _first_unsafe(names: list[str]) -> str | None:
     """The first of the entry names `names` a backup may not hold (open_backup; a symlink is
     checked apart), or None."""

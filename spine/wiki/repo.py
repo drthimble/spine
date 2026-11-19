@@ -162,6 +162,23 @@ def commit_all(repo: Path, message: str) -> bool:
     return True
 
 
+def commit_everything(repo: Path, message: str) -> bool:
+    """Stage everything in the working copy `repo` (`git add -A`: new, changed and deleted
+    files, ignored ones left out) and commit it as one commit with `message`; False, without a
+    commit, when nothing differs from HEAD (or, without commits yet, nothing is there). Unlike
+    commit_all it takes what spine never commits too (topics.toml, notes/): the restore of a
+    backup records the whole state. Raises WikiRepoError when git fails (no committer identity
+    included)."""
+    git.output(repo, "add", "-A")
+    done = git.run(repo, "diff", "--cached", "--quiet")
+    if done.returncode == 0:
+        return False
+    if done.returncode != 1:
+        raise git.error(done)
+    git.output(repo, "commit", "-q", "-m", message)
+    return True
+
+
 def _present(repo) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names

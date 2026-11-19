@@ -776,6 +776,12 @@ config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfigura
 config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in ein .git oder hinter einen Link"
 config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
 config_wiki_not_cloned = "Die Konfiguration der Sicherung würde '{name}' in die eigene Wiki {repo} schreiben, die noch nicht geklont ist: zuerst spine wiki init ausführen"
+# Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es keine eigene
+# Wiki gibt, in die er zurückkann, wie der Kern es sagt; {repo}: ihre Arbeitskopie; {name}: eine
+# Datei, die er schreiben oder entfernen würde).
+wiki_target = "Der Teil wiki lässt sich nicht wiederherstellen: {why}"
+wiki_locked = "Die eigene Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.git/index.lock); bitte erneut versuchen, wenn er fertig ist"
+wiki_entry = "Das Wiederherstellen der eigenen Wiki würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei oder ein Schlüssel, die Datenbank oder das Archiv"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
@@ -901,6 +907,13 @@ unknown_part = "Unbekannter Teil '{part}' (die Teile: {parts})"
 # Eine Datei, die ein Teil mitnehmen würde und die ein Schlüssel, die Datenbank oder das Archiv
 # ist ({part}: der Teil, {name}: die Datei darin).
 secret_in_part = "Der Teil {part} würde '{name}' mitnehmen, ein Schlüssel, die Datenbank oder das Archiv; das kommt nie in eine Sicherung"
+# Warum eine Sicherung keinen Teil wiki hat ({name}: das Ziel der eigenen Wiki, {repo}: ihre
+# Arbeitskopie).
+no_home_wiki = "Es gibt keine eigene Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
+home_wiki_forge = "Die eigene Wiki {name} hat einen Forge, der ihre Dateien hält"
+home_wiki_missing = "Die eigene Wiki {name} hat keine Arbeitskopie unter {repo}"
+# Eine Datei der eigenen Wiki ({name}), die der Teil wiki nicht mitnehmen kann.
+wiki_entry = "'{name}' aus der eigenen Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
 
 # Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).

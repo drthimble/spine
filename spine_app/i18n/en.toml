@@ -770,6 +770,11 @@ config_invalid = "the backup's spine.toml is no valid config here: {why}"
 config_entry = "the backup's config may not restore '{name}': only spine.toml and the files it names as settings, never a key, the database or the archive, nor into a .git or behind a link"
 config_not_undone = "restoring the config failed ({why}) and could not be undone: the good versions are in {copies}"
 config_wiki_not_cloned = "the backup's config would write '{name}' into the home wiki {repo}, which is not cloned yet: run spine wiki init first"
+# The wiki part of a backup that is not restored ({why}: why there is no home wiki to restore
+# into, as the core says it; {repo}: its working copy; {name}: a file it would write or remove).
+wiki_target = "the part wiki cannot be restored: {why}"
+wiki_locked = "the home wiki {repo} is locked by another git command (.git/index.lock); try again when it is done"
+wiki_entry = "restoring the home wiki would write or remove '{name}', which is a link, lies behind one, is no plain file, or is a key, the database or the archive"
 failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a
@@ -894,6 +899,12 @@ unknown_part = "unknown part '{part}' (the parts: {parts})"
 # A file a part would take that is a key, the database or the archive ({part}: the part, {name}:
 # the file in it).
 secret_in_part = "the part {part} would take '{name}', which is a key, the database or the archive; it never goes into a backup"
+# Why a backup has no wiki part ({name}: the home wiki's sink, {repo}: its working copy).
+no_home_wiki = "there is no home wiki (a wiki sink with home = true, or the only one)"
+home_wiki_forge = "the home wiki {name} has a forge, which keeps its files"
+home_wiki_missing = "the home wiki {name} has no working copy at {repo}"
+# A file of the home wiki ({name}) the wiki part cannot take.
+wiki_entry = "the home wiki's '{name}' cannot go into a backup: it is no plain file, or a restore would refuse its name (a : or \\, a .git, a twin but for case, not UTF-8)"
 
 # The home wiki a sink copies from cannot be used ({why}: the reason as it is).
 [core.sink.home]

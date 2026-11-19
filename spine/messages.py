@@ -110,6 +110,17 @@ CODES: dict[str, str] = {
                                        "init first"),
     "restore.config_not_undone": ("restoring the config failed ({why}) and could not be undone: "
                                   "the good versions are in {copies}"),
+    # The part wiki of a backup a restore refuses (spine.backup_wiki): no home wiki to restore
+    # into (`why`: a backup.* text below, or why its working copy is no repo top), another git
+    # command holding the index of its working copy `repo`, a file `name` it would write or
+    # remove that is a link, lies behind one, is no plain file, or is a key, the database or the
+    # archive.
+    "restore.wiki_target": "the part wiki cannot be restored: {why}",
+    "restore.wiki_locked": ("the home wiki {repo} is locked by another git command "
+                            "(.git/index.lock); try again when it is done"),
+    "restore.wiki_entry": ("restoring the home wiki would write or remove {name!r}, which is a "
+                           "link, lies behind one, is no plain file, or is a key, the database "
+                           "or the archive"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none
     # (spine.backup_zip.parse_parts).
     "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",
@@ -117,6 +128,16 @@ CODES: dict[str, str] = {
     # database or the archive (spine.backup_config.forbidden_paths).
     "backup.secret_in_part": ("the part {part} would take {name!r}, which is a key, the database "
                               "or the archive; it never goes into a backup"),
+    # Why a backup has no part wiki (spine.backup_wiki.backup_home): no home wiki, one whose
+    # forge (`name`: its sink) keeps its files, or one without a working copy at `repo`.
+    "backup.no_home_wiki": "there is no home wiki (a wiki sink with home = true, or the only one)",
+    "backup.home_wiki_forge": "the home wiki {name} has a forge, which keeps its files",
+    "backup.home_wiki_missing": "the home wiki {name} has no working copy at {repo}",
+    # A file `name` of the home wiki the part wiki cannot take: no plain file (a nested
+    # repository), a name a restore would refuse, or one git could not give as UTF-8.
+    "backup.wiki_entry": ("the home wiki's {name!r} cannot go into a backup: it is no plain file, "
+                          "or a restore would refuse its name (a : or \\, a .git, a twin but "
+                          "for case, not UTF-8)"),
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.
