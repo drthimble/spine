@@ -191,10 +191,10 @@ def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
     _config(inst, HOME, WIKI, ENRICH)
     repo = inst.home / "wikis" / "team"
     [(kind, text)] = notes(_card(_page(client), "wiki"))
-    assert (kind, text) == ("warn", f"Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki "
+    assert (kind, text) == ("warn", f"Die Arbeitskopie des Wikis unter {repo} fehlt (spine wiki "
                                     f"init ausführen)")
     # The chat's page: the sink's state and its preview say the same.
-    german = f"Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki init ausführen)"
+    german = f"Die Arbeitskopie des Wikis unter {repo} fehlt (spine wiki init ausführen)"
     chat = _page(client, "/chats/chat", id=BASE_ID, sink="wiki")
     assert chat.text.count(german) == 2
     # The preview of a deletion names the sink that cannot be reached, and why.
@@ -211,7 +211,7 @@ def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, SUMMARY, ENRICH)
     repo = inst.home / "wikis" / "home"
-    german = (f"Die eigene Wiki „home“, von der dieses Ziel kopiert, hat keine Arbeitskopie "
+    german = (f"Das Home-Wiki „home“, von dem dieses Ziel kopiert, hat keine Arbeitskopie "
               f"unter {repo} (spine wiki init ausführen)")
     english = (f"the home wiki 'home' this sink copies from has no working copy at {repo} (run "
                f"spine wiki init)")
@@ -222,7 +222,7 @@ def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
     response = client.post(f"{BASE}/chats/delete", data={"id": [BASE_ID]}, headers=OWN)
     targets = parse(response.get_data(as_text=True)).one("[data-card=targets]").text
     assert "summary löscht den Chat" in targets
-    assert (f"home nicht erreichbar: Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki "
+    assert (f"home nicht erreichbar: Die Arbeitskopie des Wikis unter {repo} fehlt (spine wiki "
             f"init ausführen)") in targets
     page = english_page(in_english(client).get(f"{BASE}/approvals"))
     assert notes(_card(page, "summary")) == [("warn", english)]
@@ -242,7 +242,7 @@ def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(cli
     page = _page(client)                                # the page itself says why it is empty
     kind, text = _note(page, "Kein Ziel hat „Freigabe: durch mich“")
     assert kind == "info"
-    assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in text
+    assert "Ein Wiki oder eine Bank mit „Freigabe: durch mich (nur freigegebene)“" in text
     note = page.one("[data-note=info]")
     assert [a["href"] for a in note.all("a")] == [                  # each opens its card
         "/settings/sinks?open=wiki#wiki", "/settings/sinks?open=hindsight#hindsight"]

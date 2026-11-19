@@ -144,7 +144,7 @@ log = "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht 
 # Was codierte Meldungen des Kerns und die Notizen der App in einem Auftrag bedeuten
 # (run_panel.RUN_HINTS).
 [run.hints]
-wiki_init = "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki „Arbeitskopie anlegen“."
+wiki_init = "Die Arbeitskopie des Wikis fehlt noch: in den Einstellungen beim Wiki „Arbeitskopie anlegen“."
 cut_off = "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."
 thinking_off = "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] extra_body."
 raised = "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf {raise_to}."
@@ -195,8 +195,8 @@ update = "Jetzt aktualisieren"
 command = "im Terminal:"
 command_title = "Dasselbe im Terminal, im Ordner der spine.toml"
 app_unusable_html = '„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{href}">Einstellungen</a> („Chats je Aktualisierung“ beim Sprachmodell) oder von Hand in der Datei.'
-home_missing = "Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log."
-wiki_without_copy_html = 'Die Wiki „{name}“ hat noch keine Arbeitskopie. In den <a href="{href}">Einstellungen</a> „Arbeitskopie anlegen“.'
+home_missing = "Das Home-Wiki fehlt oder hat keine Arbeitskopie. Die App legt es beim Start an; scheitert das, steht der Grund in logs/app.log."
+wiki_without_copy_html = 'Das Wiki „{name}“ hat noch keine Arbeitskopie. In den <a href="{href}">Einstellungen</a> „Arbeitskopie anlegen“.'
 chats = "Chats"
 this_week = "+{n} diese Woche"
 topics = "Themen mit Seite"
@@ -280,11 +280,11 @@ title = "Freigaben"
 crumb = "Ziele mit „Freigabe: durch mich“"
 help = "Ein Ziel mit „Freigabe: durch mich“ bekommt nur die Chats, die du hier freigibst; der nächste Lauf („Jetzt aktualisieren“ in der Übersicht) überträgt sie. „Ablehnen“ entfernt einen Chat aus diesem einen Ziel; eine Freigabe zurücknehmen heißt: ablehnen."
 how = "Wie Freigaben funktionieren"
-binds = "Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“); ebenso ein abgelehnter, der sich ändert. Eine korrigierte Zusammenfassung in der eigenen Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jede weitere Wiki, die den Chat schon hat, bekommt sie am Ende des nächsten Laufs."
-listed = "Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder die eigene Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. Der Titel oder „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jede Wiki und jede Bank mit Zusammenfassungen. Aus einer Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird."
+binds = "Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“); ebenso ein abgelehnter, der sich ändert. Eine korrigierte Zusammenfassung im Home-Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jedes weitere Wiki, das den Chat schon hat, bekommt sie am Ende des nächsten Laufs."
+listed = "Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder das Home-Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. Der Titel oder „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jedes Wiki und jede Bank mit Zusammenfassungen. Aus einem Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird."
 terminal_html = 'Dasselbe im Terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> und <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
 no_sink = "Kein Ziel hat „Freigabe: durch mich“"
-no_sink_text_html = 'Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{wiki_href}">Wiki</a> oder <a href="{hindsight_href}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.'
+no_sink_text_html = 'Ein Wiki oder eine Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{wiki_href}">Wiki</a> oder <a href="{hindsight_href}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.'
 filter = "Filter: Titel oder Kennung enthält"
 reset = "Nur offene, ohne Filter"
 include_decided = "auch entschiedene zeigen"
@@ -311,7 +311,7 @@ unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Gr
 [chats]
 title = "Chats"
 crumb = "Alles, was eingelesen ist"
-help = "Jeder eingelesene Chat, auch einer ohne Zusammenfassung. Der Titel oder „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel."
+help = "Jeder eingelesene Chat, auch einer ohne Zusammenfassung. Der Titel oder „Ansehen“ zeigt die Zusammenfassung aus dem Home-Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel."
 filter = "Filter: Titel, ID oder Text der Zusammenfassung"
 reset = "Ohne Filter"
 summary = "Zusammenfassung"
@@ -334,15 +334,15 @@ noreach = "Kein Ziel ist erreichbar; es wurde nichts gelöscht. Die Vorschau von
 [chats.chat]
 title = "Chat"
 missing = "Diesen Chat gibt es nicht"
-with_summary = "Zusammenfassung in der eigenen Wiki"
-without_summary = "Noch keine Zusammenfassung in der eigenen Wiki"
+with_summary = "Zusammenfassung im Home-Wiki"
+without_summary = "Noch keine Zusammenfassung im Home-Wiki"
 delete = "Löschen …"
 on_delete_list = "Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn."
 # Die Aktionen, die auf einen Lauf warten: „Freigeben, Ablehnen und Speichern“.
 and = "{items} und {last}"
 unreadable = "lässt sich nicht lesen"
 not_listed = "steht nicht zur Freigabe an"
-not_listed_note = "Steht nicht zur Freigabe an: Der Chat wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus."
+not_listed_note = "Steht nicht zur Freigabe an: Der Chat wartet noch auf seine Zusammenfassung oder das Home-Wiki, oder der Bereichsfilter des Ziels schließt ihn aus."
 preview_missing = "Diesen Chat gibt es für dieses Ziel nicht"
 preview_error = "Was das Ziel bekäme, lässt sich nicht zeigen"
 preview_title = "Das bekäme {sink}"
@@ -379,12 +379,12 @@ deletes = "löscht den Chat"
 cannot_delete = "kann nicht löschen; eine übertragene Kopie bleibt"
 no_sinks = "Diese Instanz hat keine Ziele: Gelöscht wird nur in der SSOT."
 stays = "Was bleibt"
-stays_git = "Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki."
+stays_git = "Im Git bleibt der Text in der Historie des Home-Wikis und jedes Forge-Wikis."
 stays_radar = "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt."
 stays_backups = "Ältere Sicherungen, Exporte und spine.db{suffix} enthalten den Chat weiter."
 stays_sources = "Die Quelldateien und das Archiv von „Rohdaten archivieren“ ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen)."
 no_reach = "Kein Ziel ist erreichbar"
-no_reach_text = "So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es."
+no_reach_text = "So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen beim Wiki oder bei der Bank), geht es."
 delete_reachable = "Aus den erreichbaren Zielen löschen"
 delete_all = "Endgültig löschen"
 cancel = "Abbrechen"
@@ -444,10 +444,10 @@ areas_removed = "Bereiche entfernt."
 checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
 unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
 
-# Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): die eigene Wiki ließ sich nicht anlegen.
+# Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]
-home = "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. Die App versucht es beim nächsten Start wieder."
-homelater = "Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere Aktion läuft. Die App legt sie beim nächsten Start an, oder später hier noch einmal speichern."
+home = "Das Home-Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. Die App versucht es beim nächsten Start wieder."
+homelater = "Das Home-Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere Aktion läuft. Die App legt es beim nächsten Start an, oder später hier noch einmal speichern."
 
 # Ein abgelehntes Formular füllt kein Geheimnis wieder ein: was seine Meldung anfügt, wenn eins eingegeben war.
 [settings.not_kept]
@@ -456,7 +456,7 @@ key = "Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim nächsten 
 
 # Die Bereiche in der Zeile eines Ziels (_settings_parts.html).
 [settings.area_notes]
-missing = "Die Wiki führt Bereiche, die dein Filter nicht enthält: {areas}"
+missing = "Das Wiki führt Bereiche, die dein Filter nicht enthält: {areas}"
 take_in = "Aufnehmen"
 take_in_title = "Nimmt diese Bereiche in den Filter dieses Ziels auf"
 stale = "Nicht mehr in der Liste: {areas}"
@@ -541,7 +541,7 @@ help = "Das Sprachmodell fasst jeden Chat zusammen und ordnet ihn den Bereichen 
 areas = "Bereiche"
 areas_none = "keine"
 areas_invalid = "Liste ungültig"
-areas_wiki_invalid = "Liste einer Wiki ungültig"
+areas_wiki_invalid = "Liste eines Wikis ungültig"
 areas_elsewhere_html = "Das Sprachmodell liest die Bereiche zurzeit aus <code>{elsewhere}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{file}</code>; das Sprachmodell nimmt sie, sobald es mit „Bereiche aus {file} nehmen“ gespeichert ist."
 areas_label_html = "Ein Bereich je Zeile, in <code>{file}</code> der Instanz"
 areas_aria = "Bereiche: ein Bereich je Zeile, in {file} der Instanz"
@@ -588,12 +588,12 @@ sentence = "{message}."
 # Die Seite Ziele (_settings_sinks.html, spine_app/web/settings/sinks.py): die Karten Autor, Wiki
 # und Hindsight.
 [settings.sinks]
-help = "Wohin deine Chats gehen: in Wikis (die eigene und weitere, etwa eine Team-Wiki) und in Hindsight-Banken. Jedes Ziel legt fest, welche Chats es bekommt; der Autor gilt für alle."
+help = "Wohin deine Chats gehen: in Wikis (das Home-Wiki und weitere, etwa ein Team-Wiki) und in Hindsight-Banken. Jedes Ziel legt fest, welche Chats es bekommt; der Autor gilt für alle."
 shared = "Was beide Formulare gemeinsam haben"
 shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt. Umbenennen geht dann nicht, denn die Freigaben hängen am Namen.'
 shared_areas_html = "<b>Bereiche</b> (<code>tags</code>): Nur Chats, die das Sprachmodell einem angehakten Bereich zuordnet, kommen hinein, mit „auch Chats ohne Bereich“ auch die ohne; keiner angehakt heißt alle. Schon Übertragenes bleibt."
 shared_author_html = '<b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus <a href="{href}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.'
-shared_secrets_html = "<b>Token und Schlüssel</b> liegen in <code>secrets/</code> der Instanz (das Token einer Wiki in <code>secrets/wiki-&lt;name&gt;-token</code>, der Schlüssel einer Bank in <code>secrets/hindsight-&lt;name&gt;-key</code>), nie in der spine.toml, und werden nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
+shared_secrets_html = "<b>Token und Schlüssel</b> liegen in <code>secrets/</code> der Instanz (das Token eines Wikis in <code>secrets/wiki-&lt;name&gt;-token</code>, der Schlüssel einer Bank in <code>secrets/hindsight-&lt;name&gt;-key</code>), nie in der spine.toml, und werden nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
 author = "Autor"
 no_author = "kein Autor"
 author_remove_title = "Entfernt author aus der spine.toml"
@@ -612,17 +612,17 @@ title = "Wiki"
 none = "keine"
 working_copy = "Arbeitskopie vorhanden"
 no_working_copy = "ohne Arbeitskopie"
-home = "eigene Wiki"
+home = "Home-Wiki"
 local = "lokal"
 home_line = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
 init_clone = "Klont das Repository aus {forge} in die Arbeitskopie (spine wiki init)"
 init_local = "Legt die Arbeitskopie als git-Repository an (spine wiki init)"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben"
 remove_local_title = "Entfernt den Eintrag aus der spine.toml; die Arbeitskopie bleibt"
-next_clone = "Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, die sie mitbringt."
-next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, die sie mitbringt."
-language_hint_html = "Die Seiten dieser Wiki sind nicht deutsch ({language}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand)."
-empty = "Keine eigene Wiki. Die App legt sie an, sobald das Sprachmodell eingerichtet ist."
+next_clone = "Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
+next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt es als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
+language_hint_html = "Die Seiten dieses Wikis sind nicht deutsch ({language}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht das Wiki eine eigene Seitenvorlage, <code>page_template</code> in seinem <code>[[sink]]</code> (von Hand)."
+empty = "Kein Home-Wiki. Die App legt es an, sobald das Sprachmodell eingerichtet ist."
 add = "Wiki hinzufügen"
 unknown_forge = "{forge} (unbekannt)"
 web_url = "Adresse des Repositorys (web_url)"
@@ -634,19 +634,19 @@ publish = "Veröffentlichen"
 direct = "direkt in den Zweig"
 pr = "als {pr}"
 maintain_pages = "Seitenpflege"
-help_html = "Die eigene Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; sie bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa eine Team-Wiki."
+help_html = "Das Home-Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; es bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa ein Team-Wiki."
 name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys. Ein neuer Name behält Arbeitskopie und Token-Datei."
-more_setup_html = "<b>Einrichten:</b> Eine weitere Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
+more_setup_html = "<b>Einrichten:</b> Ein weiteres Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository; bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es liegt in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: ein Token mit der Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit der Arbeitskopie selbst; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request."
 more_publish_html = "<b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich hinein; ist der Zweig geschützt, kommt sie als Pull-Request. „als Pull-Request“ schlägt jede Änderung aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in der Forge mergt; das braucht das Token. GitLab sagt Merge-Request."
-more_pages_html = "<b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats mit dem Sprachmodell Themenseiten und Übersichten. Ohne Haken schreibt sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt."
+more_pages_html = "<b>Seitenpflege</b> (<code>maintain_pages</code>): Das Wiki schreibt aus seinen Chats mit dem Sprachmodell Themenseiten und Übersichten. Ohne Haken schreibt es nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten eines Team-Wikis pflegt."
 more_language_html = "<b>Sprache der Seiten:</b> leer heißt wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht."
-more_several_html = "<b>Mehrere Wikis:</b> Jede weitere Wiki kopiert ihre Chat-Dateien aus der eigenen (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus."
-more_remove_html = "<b>Entfernen</b> nimmt nur den Eintrag aus der spine.toml; Token-Datei und Arbeitskopie bleiben liegen. Die eigene Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt sie sich entfernen."
-more_local_html = "<b>Lokal:</b> Eine Wiki ohne Forge bleibt auf diesem Rechner und lässt sich nur in der spine.toml ändern, denn das Formular richtet nur Wikis mit einer Forge (Forgejo oder GitLab) ein; „Arbeitskopie anlegen“ macht ihren Ordner zu einem git-Repository."
+more_several_html = "<b>Mehrere Wikis:</b> Jedes weitere Wiki kopiert seine Chat-Dateien aus dem Home-Wiki (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt das Home-Wiki nur bestimmte Bereiche, nimmt das weitere nur Bereiche daraus."
+more_remove_html = "<b>Entfernen</b> nimmt nur den Eintrag aus der spine.toml; Token-Datei und Arbeitskopie bleiben liegen. Das Home-Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt es sich entfernen."
+more_local_html = "<b>Lokal:</b> Ein Wiki ohne Forge bleibt auf diesem Rechner und lässt sich nur in der spine.toml ändern, denn das Formular richtet nur Wikis mit einer Forge (Forgejo oder GitLab) ein; „Arbeitskopie anlegen“ macht seinen Ordner zu einem git-Repository."
 
-# Die Wikis nach der eigenen, in der Zustandszeile der Karte Wiki.
+# Die Wikis nach dem Home-Wiki, in der Zustandszeile der Karte Wiki.
 [settings.sinks.wiki.others]
 one = "{count} weitere"
 other = "{count} weitere"
@@ -660,9 +660,9 @@ content = "Inhalt"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt"
 empty = "Keine Bank."
 add = "Bank hinzufügen"
-help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus der eigenen Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt."
+help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus dem Home-Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt."
 name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight. Ein neuer Name behält die Schlüsseldatei."
-more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann die eigene Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
+more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann das Home-Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
 more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>."
 
 [settings.sinks.hindsight.banks]
@@ -674,8 +674,8 @@ other = "{count} Banken"
 name_rule = "Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit einem Bindestrich beginnen und höchstens 40 Zeichen lang sein."
 for_example = "Zum Beispiel: „{name}“."
 taken = "Der Name „{name}“ ist schon vergeben: Jeder Eintrag [[sink]] braucht einen eigenen Namen."
-no_home_removal = "Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus der spine.toml, legt die App sie beim nächsten Start wieder an."
-no_local_edit = "Diese Wiki hat keine Forge: Das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein; eine Wiki ohne Forge ändert man von Hand in der spine.toml."
+no_home_removal = "Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus der spine.toml, legt die App es beim nächsten Start wieder an."
+no_local_edit = "Dieses Wiki hat keine Forge: Das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein; ein Wiki ohne Forge ändert man von Hand in der spine.toml."
 unknown_forge = "Unbekannte Forge: Die App richtet Wikis mit {forges} ein."
 no_author = "Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel „mit Autor“ hat)."
 no_area_list = "Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche speichern (Abschnitt „Bereiche“)."
@@ -745,7 +745,7 @@ no_part = "Kein Teil gewählt."
 # Die codierten Meldungen des Kerns (spine.messages.CODES), nach Code: core.<code>, mit den
 # Parametern des Codes. Ein Code ohne Text hier zeigt den englischen Text des Kerns.
 [core.wiki]
-no_working_copy = "Die Arbeitskopie der Wiki unter {path} fehlt (spine wiki init ausführen)"
+no_working_copy = "Die Arbeitskopie des Wikis unter {path} fehlt (spine wiki init ausführen)"
 
 [core.enrich]
 answer_cut = "Ausgabe bei max_output_tokens{limit} abgeschnitten: spine check --enrich ausführen (es findet, was den Denkmodus des Modells abschaltet, oder sagt, was bleibt), oder [enrich] max_output_tokens erhöhen"
@@ -796,30 +796,30 @@ part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
 config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in einen Wiki-Ordner, in ein .git oder hinter einen Link"
 config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
-# Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es keine eigene
-# Wiki gibt, in die er zurückkann, wie der Kern es sagt; {repo}: ihre Arbeitskopie; {name}: eine
+# Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es kein
+# Home-Wiki gibt, in das er zurückkann, wie der Kern es sagt; {repo}: seine Arbeitskopie; {name}: eine
 # Datei, die er schreiben oder entfernen würde).
 wiki_target = "Der Teil wiki lässt sich nicht wiederherstellen: {why}"
-wiki_locked = "Die eigene Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.git/index.lock); bitte erneut versuchen, wenn er fertig ist"
-wiki_entry = "Das Wiederherstellen der eigenen Wiki würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei, ein Schlüssel, die Datenbank oder das Archiv, oder einer Datei im Weg, die git ignoriert"
+wiki_locked = "Das Home-Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.git/index.lock); bitte erneut versuchen, wenn er fertig ist"
+wiki_entry = "Das Wiederherstellen des Home-Wikis würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei, ein Schlüssel, die Datenbank oder das Archiv, oder einer Datei im Weg, die git ignoriert"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
-# Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer Arbeitskopie). Die Karte
+# Liste oder die eines Wikis ({name}, {file}: die Liste in seiner Arbeitskopie). Die Karte
 # „Bereiche“ macht einen Satz daraus (settings.processing.area_messages).
 [core.areas.own]
 unreadable = "Die eigene Bereichsliste ('{file}') lässt sich nicht lesen ({why})"
 invalid = "Die eigene Bereichsliste ist ungültig: {why}"
 
 [core.areas.sink]
-unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why})"
-invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}"
-no_copy = "Die Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); ihre Bereiche fehlen in der Liste"
+unreadable = "Die Bereichsliste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why})"
+invalid = "Die Bereichsliste des Wikis „{name}“ ({file}) ist ungültig: {why}"
+no_copy = "Das Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); seine Bereiche fehlen in der Liste"
 
-# Die Liste einer weiteren Wiki: Ihre Bereiche fehlen in der Liste.
+# Die Liste eines weiteren Wikis: Seine Bereiche fehlen in der Liste.
 [core.areas.side]
-unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why}); ihre Bereiche fehlen in der Liste"
-invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}; ihre Bereiche fehlen in der Liste"
+unreadable = "Die Bereichsliste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why}); seine Bereiche fehlen in der Liste"
+invalid = "Die Bereichsliste des Wikis „{name}“ ({file}) ist ungültig: {why}; seine Bereiche fehlen in der Liste"
 
 # Was an einer spine.toml nicht stimmt (spine.config.ConfigError), wie der Kern es sagt. {where}
 # ist die Tabelle, wie die spine.toml sie nennt („[[sink]] 'x':“, „[enrich]“); {why} und
@@ -851,7 +851,7 @@ not_a_branch = "{where} branch {branch} ist kein Branch-Name"
 forge_without_web_url = "{where} forge und web_url gehören zusammen"
 pr_only = "{where} mode = \"pr_only\" braucht forge, web_url und ein Token (token_env oder token_file)"
 forge_keys_unused = "{where} {keys} ohne forge und web_url nicht genutzt"
-forge_name = "{where} Eine Wiki mit Forge braucht einen Namen aus Buchstaben, Ziffern, '.', '_' und '-' (er benennt den Branch spine/NAME)"
+forge_name = "{where} Ein Wiki mit Forge braucht einen Namen aus Buchstaben, Ziffern, '.', '_' und '-' (er benennt den Branch spine/NAME)"
 sink_without_name = "[[sink]] #{number} braucht einen nicht leeren Text als `name`"
 sink_without_provider = "[[sink]] '{name}' braucht einen Anbieter (provider); gültig: {valid}"
 unknown_provider = "{where} unbekannter Anbieter {provider}; gültig: {valid}"
@@ -866,17 +866,17 @@ extra_body_not_table = "[enrich] extra_body muss eine Tabelle sein"
 split_budget = "[enrich] max_input_tokens * chars_per_token muss mindestens 1 Zeichen und endlich sein"
 archive_not_table = "[archive] muss eine Tabelle sein"
 archive_level = "[archive] level muss eine ganze Zahl von 0 bis 9 sein"
-same_repo = "[[sink]] '{name}': dasselbe Repo wie '{other}'; jede Wiki braucht ein eigenes Repo"
-same_branch = "[[sink]] '{name}': derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jede Wiki braucht einen eigenen Branch"
-no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einer setzen (deiner eigenen Wiki, der Heimat deiner Zusammenfassungen)"
+same_repo = "[[sink]] '{name}': dasselbe Repo wie '{other}'; jedes Wiki braucht ein eigenes Repo"
+same_branch = "[[sink]] '{name}': derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jedes Wiki braucht einen eigenen Branch"
+no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einem setzen (deinem Home-Wiki, der Heimat deiner Zusammenfassungen)"
 two_homes = "[[sink]] '{name}': home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
-only_wiki_not_home = "[[sink]] '{name}': Das einzige Wiki-Ziel ist die eigene Wiki; home = false entfernen"
-summary_without_wiki = "[[sink]] '{name}': content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien der eigenen Wiki)"
-chat_template_not_home = "[[sink]] '{name}': chat_template gehört zur eigenen Wiki '{home}': Diese Wiki kopiert ihre Chatdateien"
-wiki_without_tags = "[[sink]] '{name}': Die eigene Wiki '{home}' nimmt nur die Bereiche {areas}; dieser Wiki einen Bereichsfilter darin geben"
-sink_without_tags = "[[sink]] '{name}': Die eigene Wiki '{home}' nimmt nur die Bereiche {areas}; diesem Ziel einen Bereichsfilter darin geben"
-areas_not_home = "[[sink]] '{name}': Bereiche {outside} nicht in der eigenen Wiki '{home}' (tags {areas})"
-untagged_not_home = "[[sink]] '{name}': include_untagged braucht include_untagged auch bei der eigenen Wiki '{home}'"
+only_wiki_not_home = "[[sink]] '{name}': Das einzige Wiki-Ziel ist das Home-Wiki; home = false entfernen"
+summary_without_wiki = "[[sink]] '{name}': content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien des Home-Wikis)"
+chat_template_not_home = "[[sink]] '{name}': chat_template gehört zum Home-Wiki '{home}': Dieses Wiki kopiert seine Chatdateien"
+wiki_without_tags = "[[sink]] '{name}': Das Home-Wiki '{home}' nimmt nur die Bereiche {areas}; diesem Wiki einen Bereichsfilter darin geben"
+sink_without_tags = "[[sink]] '{name}': Das Home-Wiki '{home}' nimmt nur die Bereiche {areas}; diesem Ziel einen Bereichsfilter darin geben"
+areas_not_home = "[[sink]] '{name}': Bereiche {outside} nicht im Home-Wiki '{home}' (tags {areas})"
+untagged_not_home = "[[sink]] '{name}': include_untagged braucht include_untagged auch beim Home-Wiki '{home}'"
 db_not_string = "`db` muss ein nicht leerer Text sein"
 author_not_string = "`author` muss ein nicht leerer Text sein"
 knowledge_not_array = "knowledge muss eine Liste von Tabellen sein ([[knowledge]])"
@@ -896,16 +896,16 @@ app_not_table = "[app] muss eine Tabelle sein"
 unknown = "Unbekannter Chat: {document_id}"
 deleted = "{document_id} ist gelöscht"
 
-# Warum die Chatdatei der eigenen Wiki zum Chat, wie er jetzt ist, fehlt ({why}: der Grund, wie
+# Warum die Chatdatei des Home-Wikis zum Chat, wie er jetzt ist, fehlt ({why}: der Grund, wie
 # er ist).
 [core.chat_file]
-unreadable = "Die Chatdatei der eigenen Wiki lässt sich nicht lesen ({why})"
-missing = "Noch keine Chatdatei in der eigenen Wiki"
-stale = "Die Chatdatei der eigenen Wiki ist von einem älteren Stand des Chats"
+unreadable = "Die Chatdatei des Home-Wikis lässt sich nicht lesen ({why})"
+missing = "Noch keine Chatdatei im Home-Wiki"
+stale = "Die Chatdatei des Home-Wikis ist von einem älteren Stand des Chats"
 
 # Was das Speichern einer korrigierten Zusammenfassung (`spine wiki edit`) ablehnt.
 [core.wiki.edit]
-no_home = "Die spine.toml hat keine eigene Wiki"
+no_home = "Die spine.toml hat kein Home-Wiki"
 changed = "Der Chat hat sich inzwischen geändert; seine Zusammenfassung wurde neu geschrieben, bitte neu laden"
 empty_body = "Der Text ist leer"
 unreadable = "{file} lässt sich nicht lesen: {why}"
@@ -927,16 +927,16 @@ unknown_part = "Unbekannter Teil '{part}' (die Teile: {parts})"
 # Eine Datei, die ein Teil mitnehmen würde und die ein Schlüssel, die Datenbank oder das Archiv
 # ist ({part}: der Teil, {name}: die Datei darin).
 secret_in_part = "Der Teil {part} würde '{name}' mitnehmen, ein Schlüssel, die Datenbank oder das Archiv; das kommt nie in eine Sicherung"
-# Warum eine Sicherung keinen Teil wiki hat ({name}: das Ziel der eigenen Wiki, {repo}: ihre
+# Warum eine Sicherung keinen Teil wiki hat ({name}: das Ziel des Home-Wikis, {repo}: seine
 # Arbeitskopie).
 no_home_wiki = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
-home_wiki_forge = "Das Home-Wiki {name} hat einen Forge, der seine Dateien hält"
+home_wiki_forge = "Das Home-Wiki {name} hat eine Forge, die seine Dateien hält"
 home_wiki_missing = "Das Home-Wiki {name} hat keine Arbeitskopie unter {repo}"
 home_wiki_empty = "Das Home-Wiki {name} hat noch keine Dateien"
-# Eine Datei der eigenen Wiki ({name}), die der Teil wiki nicht mitnehmen kann.
-wiki_entry = "'{name}' aus der eigenen Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
-# Ein Link in der eigenen Wiki, an dem eine Sicherung abbricht ({name}: die Datei).
-wiki_link = "'{name}' aus der eigenen Wiki ist ein symbolischer Link oder liegt hinter einem: Eine Sicherung nimmt keine Links mit (durch die Datei ersetzen oder entfernen)"
+# Eine Datei des Home-Wikis ({name}), die der Teil wiki nicht mitnehmen kann.
+wiki_entry = "'{name}' aus dem Home-Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
+# Ein Link im Home-Wiki, an dem eine Sicherung abbricht ({name}: die Datei).
+wiki_link = "'{name}' aus dem Home-Wiki ist ein symbolischer Link oder liegt hinter einem: Eine Sicherung nimmt keine Links mit (durch die Datei ersetzen oder entfernen)"
 # Keine Konfiguration für den Teil config.
 no_config = "Es gibt keine spine.toml: keine im aktuellen Ordner, kein --config"
 # Keiner der gewählten Teile ist da ({why}: jeder Teil mit seinem Grund).
@@ -944,8 +944,8 @@ nothing = "Nichts zu sichern: {why}"
 # Die Ausgabedatei ({out}) ist eine Datei, die die Sicherung liest ({name} im Teil {part}).
 out_is_source = "{out} ist '{name}' aus dem Teil {part}: Die Sicherung würde sie ersetzen"
 
-# Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
+# Das Home-Wiki, von dem ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).
 [core.sink.home]
-no_working_copy = "Die eigene Wiki „{home}“, von der dieses Ziel kopiert, hat keine Arbeitskopie unter {path} (spine wiki init ausführen)"
-unusable = "Die eigene Wiki „{home}“, von der dieses Ziel kopiert, lässt sich nicht verwenden: {why}"
+no_working_copy = "Das Home-Wiki „{home}“, von dem dieses Ziel kopiert, hat keine Arbeitskopie unter {path} (spine wiki init ausführen)"
+unusable = "Das Home-Wiki „{home}“, von dem dieses Ziel kopiert, lässt sich nicht verwenden: {why}"

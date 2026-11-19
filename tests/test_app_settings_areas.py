@@ -203,7 +203,7 @@ def test_take_in_adds_the_areas_to_the_filter(client, inst):
     assert text == (SOURCE + HOME + TEAM + 'tags = ["ai", "kunden", "netz"]  # mine\n')
     page = _page(client, "?saved=wiki")
     assert ("ok", "Gespeichert.") in notes(page.one("[data-card=wiki]"))
-    assert "Die Wiki führt Bereiche" not in page.text
+    assert "Das Wiki führt Bereiche" not in page.text
 
 
 def test_take_in_shows_the_coverage_refusal(client, inst):
@@ -213,7 +213,7 @@ def test_take_in_shows_the_coverage_refusal(client, inst):
     response = _post(client, "team", "take-in", ["kunden"])
     assert response.status_code == 422
     [refusal] = _warnings(parse(response.get_data(as_text=True)).one("[data-card=wiki]"))
-    assert refusal.startswith("[[sink]] 'team': Bereiche kunden nicht in der eigenen Wiki")
+    assert refusal.startswith("[[sink]] 'team': Bereiche kunden nicht im Home-Wiki")
     assert inst.config_path.read_text(encoding="utf-8") == config
 
 
@@ -308,10 +308,10 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     # wikis/other has no working copy: its own row says what to do and that its areas are
     # missing until then, not the card "Bereiche".
     assert _warnings(areas) == []
-    assert "Bis dahin fehlen auch die Bereiche, die sie mitbringt." in page.one("#sink-other").text
+    assert "Bis dahin fehlen auch die Bereiche, die es mitbringt." in page.one("#sink-other").text
     # The team's row: the gap with "Aufnehmen", the stale area with "Entfernen".
     wiki = page.one("[data-card=wiki]")
-    assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in wiki.text
+    assert "Das Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in wiki.text
     take_in = form(wiki, "/settings/sinks/team/areas/take-in")
     assert fields(take_in) == {"areas": ["homelab", "kunden"]}
     assert take_in.one("button").text == "Aufnehmen"
@@ -344,10 +344,10 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     # The own list is valid; the home wiki's makes the effective list invalid.
     _setup(inst, SOURCE + HOME, home="Not A Slug\n")
     page = _page(client)
-    assert _areas_state(page) == "Liste einer Wiki ungültig"
+    assert _areas_state(page) == "Liste eines Wikis ungültig"
     # The core's message in German, its reason as the core gives it.
     [error] = _warnings(page.one("[data-card=areas]"))
-    assert error.startswith("Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: ")
+    assert error.startswith("Die Bereichsliste des Wikis „home“ (_meta/areas.txt) ist ungültig: ")
     assert "'Not A Slug' is not a lowercase slug" in error
     # The own list invalid: that is the list of the card itself.
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
@@ -371,13 +371,13 @@ OWN_UNREADABLE = Message("areas.own.unreadable", {"file": "/i/areas.txt",
 
 
 @pytest.mark.parametrize("core, shown", [
-    (SIDE_UNREADABLE, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht "
-                      "lesen (No such file); ihre Bereiche fehlen in der Liste."),
-    (SIDE_INVALID, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) ist ungültig: x:1: "
-                   "duplicate area 'a'; ihre Bereiche fehlen in der Liste."),
-    (HOME_UNREADABLE, "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht "
+    (SIDE_UNREADABLE, "Die Bereichsliste des Wikis „team“ (_meta/areas.txt) lässt sich nicht "
+                      "lesen (No such file); seine Bereiche fehlen in der Liste."),
+    (SIDE_INVALID, "Die Bereichsliste des Wikis „team“ (_meta/areas.txt) ist ungültig: x:1: "
+                   "duplicate area 'a'; seine Bereiche fehlen in der Liste."),
+    (HOME_UNREADABLE, "Die Bereichsliste des Wikis „team“ (_meta/areas.txt) lässt sich nicht "
                       "lesen (No such file)."),
-    (HOME_INVALID, "Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: x:2: "
+    (HOME_INVALID, "Die Bereichsliste des Wikis „home“ (_meta/areas.txt) ist ungültig: x:2: "
                    "duplicate area 'b'."),
     (NO_COPY, None),
     (OWN_INVALID, "Die eigene Bereichsliste ist ungültig: x:1: no areas."),

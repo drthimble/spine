@@ -714,7 +714,7 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
         CONFIGURED + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
                      'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
         encoding="utf-8")
-    note = ("Die Wiki „wiki“ hat noch keine Arbeitskopie. In den Einstellungen „Arbeitskopie "
+    note = ("Das Wiki „wiki“ hat noch keine Arbeitskopie. In den Einstellungen „Arbeitskopie "
             "anlegen“.")
     page = _page(log_in(client, secret))
     link = page.one("[data-note]", text=note).one("a")
@@ -725,7 +725,7 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
     assert "hat noch keine Arbeitskopie" not in _page(client).text
 
 
-HOME_MISSING = ("Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start "
+HOME_MISSING = ("Das Home-Wiki fehlt oder hat keine Arbeitskopie. Die App legt es beim Start "
                 "an; scheitert das, steht der Grund in logs/app.log.")
 
 
@@ -1134,7 +1134,7 @@ WIKI_LINE = "sink 'home': " + WIKI_MESSAGE.text
 TOKENS_LINE = "[2/3] A -> FAILED: " + TOKENS_MESSAGE.text
 WIKI_LINES = [WIKI_MESSAGE.json_line(), WIKI_LINE]
 TOKENS_LINES = [TOKENS_MESSAGE.json_line(), TOKENS_LINE]
-WIKI_HINT = ("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
+WIKI_HINT = ("Die Arbeitskopie des Wikis fehlt noch: in den Einstellungen beim Wiki "
              "„Arbeitskopie anlegen“.")
 TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim "
                "Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die "
@@ -1153,8 +1153,8 @@ def test_run_hints_name_each_known_message_once(german):
 
 
 @pytest.mark.parametrize("code, hint", [
-    ("wiki.no_working_copy", "Die Arbeitskopie der Wiki fehlt noch"),
-    ("areas.sink.no_copy", "Die Arbeitskopie der Wiki fehlt noch"),
+    ("wiki.no_working_copy", "Die Arbeitskopie des Wikis fehlt noch"),
+    ("areas.sink.no_copy", "Die Arbeitskopie des Wikis fehlt noch"),
     ("enrich.answer_cut", "Das Sprachmodell hat Antworten abgeschnitten"),
     ("check.thinking.direct", "Das Modell antwortet direkt."),
     ("check.thinking.forced", "Das Modell denkt und lässt sich nicht abschalten")])

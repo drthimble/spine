@@ -367,7 +367,7 @@ def test_chat_page_shows_transcript_folded(client, inst):
     assert "Nebenzweig-Antwort" not in raw
     assert page.one("h2").text == "Verzweigt"
     assert page.one('[data-chat="perplexity:branched"] [data-state]').text \
-        == "Noch keine Zusammenfassung in der eigenen Wiki"
+        == "Noch keine Zusammenfassung im Home-Wiki"
     assert not page.all("textarea")                             # no home wiki: no field
 
 
@@ -393,7 +393,7 @@ def test_chat_page_shows_the_summary_in_a_field(client, inst, wiki):
     assert not page.all("[name=sink]")
     assert page.one("[data-sub]").text == "T"                   # the enrichment's title
     assert page.one(f'[data-chat="{BASE_ID}"] [data-state]').text \
-        == "Zusammenfassung in der eigenen Wiki"
+        == "Zusammenfassung im Home-Wiki"
     # LORA_ID has no chat file: no field.
     assert not _get(client, "/chats/chat", id=LORA_ID).all("textarea")
     assert read_chat_page(inst.config_path, LORA_ID).editable is None
@@ -606,7 +606,7 @@ KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http:/
 ASK = "re-run with --yes to delete"
 # The core's last lines of a preview of deleting: the code of its question, then the question.
 ASKED = [Message("delete.ask", {}).json_line(), ASK]
-LIMITS = ("Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.",
+LIMITS = ("Im Git bleibt der Text in der Historie des Home-Wikis und jedes Forge-Wikis.",
           "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.",
           "Ältere Sicherungen, Exporte und spine.db.before-restore enthalten den Chat "
           "weiter.",

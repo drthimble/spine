@@ -995,10 +995,10 @@ def test_the_run_panel_of_the_settings_has_its_hints_and_copy_button(client, ins
     assert client.post(f"{BASE}/settings/check/sink-own", headers=OWN).status_code == 303
     assert runner.current().wait(TIMEOUT)
     page = _page(client)
-    assert page.text.count("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der "
+    assert page.text.count("Die Arbeitskopie des Wikis fehlt noch: in den Einstellungen beim "
                            "Wiki „Arbeitskopie anlegen“.") == 1
     run = _run(page)
-    assert "Die Arbeitskopie der Wiki fehlt noch" in " ".join(_infos(run))
+    assert "Die Arbeitskopie des Wikis fehlt noch" in " ".join(_infos(run))
     copy = run.one("button", text="Kopieren")
     assert copy["type"] == "button" and copy["data-copy"] == "run-out"
     assert line in run.one("pre#run-out").raw_text           # what it copies: the output
@@ -1772,11 +1772,11 @@ TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
-             "„Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, die sie "
+             "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es "
              "mitbringt.")
-NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann "
-              "schreibt „Jetzt aktualisieren“ in diese Wiki. Bis dahin fehlen auch die Bereiche, "
-              "die sie mitbringt.")
+NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt es als git-Repository an; erst dann "
+              "schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, "
+              "die es mitbringt.")
 
 
 def _wiki(client, **fields):
@@ -1801,7 +1801,7 @@ def _bank(client, **fields):
 def test_wiki_saved_with_forge_and_token_file(client, inst):
     inst.config_path.write_text("# mine\n" + SOURCE, encoding="utf-8")
     card = _card(_page(client), "wiki")
-    assert "Keine eigene Wiki" in card.text and "leeres Repository" in _more(card).text
+    assert "Kein Home-Wiki" in card.text and "leeres Repository" in _more(card).text
     response = _wiki(client, token=TOKEN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=wiki#wiki"
@@ -2662,7 +2662,7 @@ def test_the_wiki_folds_its_form(client, complete):
     # Without a wiki its form adds one, open: there is nothing else in the card.
     complete.config_path.write_text(SOURCE, encoding="utf-8")
     wiki = _card(_page(client), "wiki")
-    assert _forms(wiki) == [("Wiki hinzufügen", True)] and "Keine eigene Wiki." in wiki.text
+    assert _forms(wiki) == [("Wiki hinzufügen", True)] and "Kein Home-Wiki." in wiki.text
 
 
 def test_the_banks_fold_their_forms(client, complete):
@@ -3189,9 +3189,9 @@ HOME_WIKI = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nh
 # With a language model the home wiki stays (the app would set it up again); without, it can go.
 LLM = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
 HOME_LINE = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
-NO_HOME_REMOVAL = ("Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die "
-                   "weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus "
-                   "der spine.toml, legt die App sie beim nächsten Start wieder an.")
+NO_HOME_REMOVAL = ("Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die "
+                   "weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus "
+                   "der spine.toml, legt die App es beim nächsten Start wieder an.")
 FORGE_ONLY = "Wikis mit einer Forge (Forgejo oder GitLab) ein"
 
 
@@ -3230,10 +3230,10 @@ def test_several_wikis_add_change_remove(client, inst):
         assert any(chip.startswith("Token ") for chip in row.chips)
         assert _form_of(card, name)                       # its form "Ändern"
     home = _row(card, "home")
-    assert "eigene Wiki" in home.chips and HOME_LINE in home.text
+    assert "Home-Wiki" in home.chips and HOME_LINE in home.text
     assert home.all('form[action*="/remove"]') == []
     assert card.all('input[name=original_name][value=home]') == []      # no form of its own
-    assert "eigene Wiki" not in _row(card, "team").chips
+    assert "Home-Wiki" not in _row(card, "team").chips
     assert _states(page)["wiki"] == ("home (ohne Arbeitskopie) · 2 weitere"
                                      " · Token nicht gesetzt: wiki")
     # A third: still only the home wiki has home = true.
@@ -3282,8 +3282,8 @@ def test_the_rules_of_several_wikis_show_at_the_form(client, inst):
     before = inst.config_path.read_bytes()
     for sent, message in (
             ({"web_url": WEB, "tags": ["ai"]}, "derselbe Forge-Branch"),
-            ({"web_url": TEAM_WEB}, "dieser Wiki einen Bereichsfilter darin geben"),
-            ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab nicht in der eigenen Wiki")):
+            ({"web_url": TEAM_WEB}, "diesem Wiki einen Bereichsfilter darin geben"),
+            ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab nicht im Home-Wiki")):
         response = _wiki(client, name="team", **sent)
         assert response.status_code == 422, sent
         card = _card(_parsed(response), "wiki")
@@ -3356,7 +3356,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     response = _wiki(client, original_name="local", name="local", web_url=TEAM_WEB)
     assert response.status_code == 422 and runner.current() is None
     [refusal] = _warns(_card(_parsed(response), "wiki"))
-    assert refusal.startswith("Diese Wiki hat keine Forge") and FORGE_ONLY in refusal
+    assert refusal.startswith("Dieses Wiki hat keine Forge") and FORGE_ONLY in refusal
     assert inst.config_path.read_bytes() == before
     assert _remove_wiki(client, "local").status_code == 303
     assert set(load_config(inst.config_path).sinks) == {HOME, "own"}
@@ -3364,7 +3364,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
 
 # --- the home wiki ----------------------------------------------------------------------------
 
-HOME_FAILED = ("Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
+HOME_FAILED = ("Das Home-Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
                "Die App versucht es beim nächsten Start wieder.")
 
 
@@ -3406,8 +3406,8 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
     assert runner.current().wait(TIMEOUT)
 
 
-HOME_LATER = ("Die eigene Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere "
-              "Aktion läuft. Die App legt sie beim nächsten Start an, oder später hier noch "
+HOME_LATER = ("Das Home-Wiki ist noch nicht angelegt, weil gerade ein Lauf oder eine andere "
+              "Aktion läuft. Die App legt es beim nächsten Start an, oder später hier noch "
               "einmal speichern.")
 
 
@@ -3479,7 +3479,7 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
                                 f'web_url = "{WEB}"\n', encoding="utf-8")
     response = _wiki(client, name="team", web_url=TEAM_WEB)
     assert response.status_code == 422
-    assert "home = true bei genau einer setzen" in " ".join(
+    assert "home = true bei genau einem setzen" in " ".join(
         _warns(_card(_parsed(response), "wiki")))
     assert _lines(inst, "home") == []
 
@@ -3532,7 +3532,7 @@ def test_a_local_wiki_without_working_copy_gets_one_from_the_cli(client, inst, r
 
 def test_the_hindsight_help_names_no_condition_of_a_wiki(client, complete):
     banks = _card(_page(client), "hindsight").text
-    assert "wenn eine Wiki eingerichtet ist" not in banks
+    assert "wenn ein Wiki eingerichtet ist" not in banks
     assert "gibt es, sobald das Sprachmodell eingerichtet ist" in banks
 
 

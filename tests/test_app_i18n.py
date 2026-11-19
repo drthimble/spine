@@ -306,7 +306,7 @@ def test_core_text_of_a_sink_error_with_its_place_taken_off(app):
     # coded(error.removeprefix("sink 'x': "), error)) keeps the message translatable.
     home = messages.Message("sink.home.no_working_copy", {"home": "h", "path": "/w"})
     error = messages.coded(f"sink 'x': {home.text}", home)
-    german = ("Die eigene Wiki „h“, von der dieses Ziel kopiert, hat keine Arbeitskopie unter /w "
+    german = ("Das Home-Wiki „h“, von dem dieses Ziel kopiert, hat keine Arbeitskopie unter /w "
               "(spine wiki init ausführen)")
     with in_request(app, "de"):
         assert language.core_text(error) == german
