@@ -768,6 +768,10 @@ bad_stamp = "{path} hat eine kaputte backup.json oder eine, die nicht zur Sicher
 unsafe_entry = "{path} enthält einen Eintrag, den eine Sicherung nicht enthalten darf: '{name}'"
 too_large = "{path} entpackt zu mehr als {limit} Bytes"
 no_entry = "{path} hat im Teil {part} kein '{name}'"
+# Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
+# Konfiguration, wie er ist, {name}: ein Eintrag des Teils).
+config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
+config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in ein .git oder hinter einen Link"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
@@ -890,6 +894,9 @@ copy_failed = "Kopieren von {db} nach {out} gescheitert: {why}"
 failed = "Sicherung gescheitert: {why}"
 # Ein Teil, den --only nennt und den es nicht gibt ({parts}: die Teile, die es gibt).
 unknown_part = "Unbekannter Teil '{part}' (die Teile: {parts})"
+# Eine Datei, die ein Teil mitnehmen würde und die ein Schlüssel, die Datenbank oder das Archiv
+# ist ({part}: der Teil, {name}: die Datei darin).
+secret_in_part = "Der Teil {part} würde '{name}' mitnehmen, ein Schlüssel, die Datenbank oder das Archiv; das kommt nie in eine Sicherung"
 
 # Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).

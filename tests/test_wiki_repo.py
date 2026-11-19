@@ -12,7 +12,8 @@ from spine.sink.wiki import WikiSink
 from spine.wiki import git as spine_git
 from spine.wiki import repo as repo_module
 from spine.wiki.git import WikiRepoError
-from spine.wiki.repo import WIKI_PATHS, check_repo, commit_all, write_file
+from spine.wiki.repo import (WIKI_PATHS, LinkedFileError, check_repo, commit_all,
+                             write_bytes_file, write_file)
 from tests.helpers import needs_git
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -431,3 +432,21 @@ def test_write_file_replaces_a_link_that_appears_after_the_check(tmp_path, monke
     assert not path.is_symlink()
     assert path.read_text(encoding="utf-8") == "ours\n"
     assert victim.read_text(encoding="utf-8") == "theirs\n"
+
+
+def test_write_bytes_file_writes_the_bytes_as_they_are(tmp_path):
+    path = tmp_path / "_meta" / "page.md"
+    data = b"line\r\n\xff\x00"                              # CRLF and no UTF-8: kept
+    assert write_bytes_file(path, data, repo=tmp_path) is True
+    assert path.read_bytes() == data
+    assert write_bytes_file(path, data, repo=tmp_path) is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_write_bytes_file_refuses_a_linked_folder(tmp_path):
+    outside = tmp_path / "outside"; outside.mkdir()
+    repo = tmp_path / "wiki"; repo.mkdir()
+    (repo / "_meta").symlink_to(outside)
+    with pytest.raises(LinkedFileError, match="_meta/page.md"):
+        write_bytes_file(repo / "_meta" / "page.md", b"x", repo=repo)
+    assert list(outside.iterdir()) == []

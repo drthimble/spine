@@ -762,6 +762,10 @@ bad_stamp = "{path} has a broken backup.json, or one that does not match the bac
 unsafe_entry = "{path} holds an entry a backup may not hold: '{name}'"
 too_large = "{path} unpacks to more than {limit} bytes"
 no_entry = "{path} has no '{name}' in the part {part}"
+# The config part of a backup that is not restored ({why}: the config error as it is, {name}:
+# an entry of the part).
+config_invalid = "the backup's spine.toml is no valid config here: {why}"
+config_entry = "the backup's config may not restore '{name}': only spine.toml and the files it names as settings, never a key, the database or the archive, nor into a .git or behind a link"
 failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a
@@ -883,6 +887,9 @@ copy_failed = "copying {db} to {out} failed: {why}"
 failed = "backup failed: {why}"
 # A part --only names that is none ({parts}: the parts there are).
 unknown_part = "unknown part '{part}' (the parts: {parts})"
+# A file a part would take that is a key, the database or the archive ({part}: the part, {name}:
+# the file in it).
+secret_in_part = "the part {part} would take '{name}', which is a key, the database or the archive; it never goes into a backup"
 
 # The home wiki a sink copies from cannot be used ({why}: the reason as it is).
 [core.sink.home]

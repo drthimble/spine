@@ -112,16 +112,20 @@ def check_repo(path: str | Path) -> Path:
 
 
 def write_file(path: Path, text: str, *, repo: Path) -> bool:
-    """Write `text` (UTF-8) to `path` in the working copy `repo`, making missing folders: into a
-    temp file in the same folder, then `os.replace`, so a reader or an aborted run never sees a
+    """Write `text` (UTF-8) to `path` in the working copy `repo`, as write_bytes_file does."""
+    return write_bytes_file(path, text.encode("utf-8"), repo=repo)
+
+
+def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
+    """Write `data` to `path` in the working copy `repo`, making missing folders: into a temp
+    file in the same folder, then `os.replace`, so a reader or an aborted run never sees a
     half-written file. A `path` that is a symbolic link, lies in a linked folder or outside `repo`
     raises LinkedFileError naming it (refuse_linked), before anything is read or written.
-    False, without writing, when the file already holds exactly this text. A file that is
+    False, without writing, when the file already holds exactly these bytes. A file that is
     replaced keeps its mode; a new one gets the mode the umask gives. When writing fails, the old
     file stays as it was, no temp file is left, and the error propagates."""
     path = Path(path)
     refuse_linked(repo, path, name=True)
-    data = text.encode("utf-8")
     try:
         if path.read_bytes() == data:
             return False

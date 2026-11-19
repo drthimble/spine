@@ -603,8 +603,9 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
 
 
 def load_config(path) -> Config:
-    """Parse + validate a spine.toml. Raises ConfigError on a missing file, one that cannot be
-    read (`cannot read <path>: <why>`) or is no UTF-8 text (`<path> is not UTF-8 text`),
+    """Read, parse + validate a spine.toml (config_from_text). Raises ConfigError on a missing
+    file, one that cannot be read (`cannot read <path>: <why>`) or is no UTF-8 text (`<path> is
+    not UTF-8 text`),
     malformed TOML, an unknown key in any table, a `db` that is no non-empty string, an
     incomplete [[knowledge]] entry, one whose path is no non-empty string or whose format is no
     string, an unknown format, a [[sink]] without a provider or with an unknown one, a
@@ -636,6 +637,15 @@ def load_config(path) -> Config:
         raise ConfigError("config.not_utf8", path=p) from None
     except OSError as exc:
         raise ConfigError("config.unreadable", path=p, why=os_reason(exc)) from exc
+    return config_from_text(text, p)
+
+
+def config_from_text(text: str, path) -> Config:
+    """The Config of the spine.toml `text`, checked as load_config checks it, as if it stood at
+    `path`: every path is anchored to `path.resolve().parent`, whether `path` exists or not (a
+    restore checks the backup's spine.toml where it is going to stand), and a message names
+    `path`. Reads no file."""
+    p = Path(path)
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

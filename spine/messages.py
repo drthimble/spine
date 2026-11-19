@@ -92,9 +92,21 @@ CODES: dict[str, str] = {
     "restore.unsafe_entry": "{path} holds an entry a backup may not hold: {name!r}",
     "restore.too_large": "{path} unpacks to more than {limit} bytes",
     "restore.no_entry": "{path} has no {name!r} in the part {part}",
+    # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
+    # the core rejects where it would stand (`why`, the config error as it is), an entry `name`
+    # that is not spine.toml or a file it names as a setting, or would land on a key, the
+    # database or the archive, in a .git or behind a link.
+    "restore.config_invalid": "the backup's spine.toml is no valid config here: {why}",
+    "restore.config_entry": ("the backup's config may not restore {name!r}: only spine.toml and "
+                             "the files it names as settings, never a key, the database or the "
+                             "archive, nor into a .git or behind a link"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none
     # (spine.backup_zip.parse_parts).
     "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",
+    # A file the part `part` of a backup would take (`name`, as in the part) that is a key, the
+    # database or the archive (spine.backup_config.forbidden_paths).
+    "backup.secret_in_part": ("the part {part} would take {name!r}, which is a key, the database "
+                              "or the archive; it never goes into a backup"),
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.
