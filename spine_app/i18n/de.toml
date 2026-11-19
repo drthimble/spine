@@ -692,7 +692,7 @@ backup_text = "Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel,
 download = "Herunterladen"
 # Die Zeile, und der Titel ihres Auftrags.
 restore = "Wiederherstellen"
-restore_text = "Ersetzt die SSOT durch eine Sicherung. Vorher zeigt die App, was sich ändert."
+restore_text = "Ersetzt die gewählten Teile durch eine Sicherung. Vorher zeigt die App, was sich ändert."
 restore_file = "Sicherung zum Wiederherstellen"
 upload = "Hochladen"
 file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.zip</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut."
@@ -706,7 +706,7 @@ home_text = "Hier liegen auch die Schlüssel (secrets/) und die Wikis (wikis/)."
 config = "Einstellungen"
 config_text = "Die spine.toml, die diese Seiten schreiben."
 db = "Datenbank (SSOT)"
-db_text = "Jeder eingelesene Chat; sie sichert „Herunterladen“."
+db_text = "Jeder eingelesene Chat; „Herunterladen“ sichert sie mit dem Haken „Datenbank (SSOT)“."
 logs = "Logs"
 logs_text = "Die Ausgabe jedes Laufs und logs/app.log."
 
@@ -729,10 +729,14 @@ stale_preview = "Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwische
 [settings.restore]
 title = "Wiederherstellen?"
 preview = "Vorschau"
-replaced = "Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{suffix} liegen (nur die letzte)."
-missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
+replaced = "Was ersetzt wird, bleibt daneben als …{suffix} liegen (nur das letzte)."
+missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen auch im Home-Wiki, bis der nächste Lauf sie schreibt. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
+# Die Haken der Vorschau: ein Teil, den die Sicherung nicht hat, und der Knopf, der die Vorschau
+# mit den gesetzten Haken neu holt.
+not_in_backup = "nicht in der Sicherung"
+repreview = "Vorschau aktualisieren"
 # Ein Herunterladen oder Wiederherstellen ohne Haken.
 no_part = "Kein Teil gewählt."
 
@@ -772,7 +776,7 @@ copy_removed = "{path} wurde während der Wiederherstellung entfernt; erneut ver
 # Ein Sicherungs-Zip, das abgewiesen wird ({name}: ein Eintrag darin, {part}: ein Teil,
 # {format}: sein Format, {known}: das, das Spine liest, {limit}: wie viel es höchstens entpackt,
 # in Bytes).
-not_a_backup = "{path} ist keine Spine-Sicherung (eine Sicherung von vor dem 19.11.2026 ist eine nackte .db und wird nicht mehr gelesen)"
+not_a_backup = "{path} ist keine Spine-Sicherung (ein Zip von spine backup)"
 unknown_format = "{path} ist eine Sicherung im Format {format}; dieses Spine liest Format {known}"
 bad_stamp = "{path} hat eine kaputte backup.json oder eine, die nicht zur Sicherung passt"
 unsafe_entry = "{path} enthält einen Eintrag, den eine Sicherung nicht enthalten darf: '{name}'"
@@ -920,10 +924,10 @@ unknown_part = "Unbekannter Teil '{part}' (die Teile: {parts})"
 secret_in_part = "Der Teil {part} würde '{name}' mitnehmen, ein Schlüssel, die Datenbank oder das Archiv; das kommt nie in eine Sicherung"
 # Warum eine Sicherung keinen Teil wiki hat ({name}: das Ziel der eigenen Wiki, {repo}: ihre
 # Arbeitskopie).
-no_home_wiki = "Es gibt keine eigene Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
-home_wiki_forge = "Die eigene Wiki {name} hat einen Forge, der ihre Dateien hält"
-home_wiki_missing = "Die eigene Wiki {name} hat keine Arbeitskopie unter {repo}"
-home_wiki_empty = "Die eigene Wiki {name} hat noch keine Dateien"
+no_home_wiki = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
+home_wiki_forge = "Das Home-Wiki {name} hat einen Forge, der seine Dateien hält"
+home_wiki_missing = "Das Home-Wiki {name} hat keine Arbeitskopie unter {repo}"
+home_wiki_empty = "Das Home-Wiki {name} hat noch keine Dateien"
 # Eine Datei der eigenen Wiki ({name}), die der Teil wiki nicht mitnehmen kann.
 wiki_entry = "'{name}' aus der eigenen Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
 # Ein Link in der eigenen Wiki, an dem eine Sicherung abbricht ({name}: die Datei).

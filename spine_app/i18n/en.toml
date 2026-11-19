@@ -687,7 +687,7 @@ backup_text = "Saves the chosen parts in one zip. Not included: keys, other wiki
 download = "Download"
 # The row, and the title of its job.
 restore = "Restore"
-restore_text = "Replaces the SSOT with a backup. The app first shows you what will change."
+restore_text = "Replaces the chosen parts with a backup. The app first shows you what will change."
 restore_file = "Backup to restore"
 upload = "Upload"
 file_html = "The file is named <code>spine-&lt;date&gt;.zip</code>. Keep it safe: it contains every chat word for word."
@@ -701,7 +701,7 @@ home_text = "The keys (secrets/) and the wikis (wikis/) are kept here too."
 config = "Settings"
 config_text = "The spine.toml these pages write."
 db = "Database (SSOT)"
-db_text = "Every imported chat; “Download” backs it up."
+db_text = "Every imported chat; “Download” backs it up with the tick “Database (SSOT)”."
 logs = "Logs"
 logs_text = "The output of every run, and logs/app.log."
 
@@ -724,10 +724,14 @@ stale_preview = "Not restored: this preview is out of date, as another backup ha
 [settings.restore]
 title = "Restore?"
 preview = "Preview"
-replaced = "The current database will be replaced and kept as spine.db{suffix} (only the latest copy is kept)."
-missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
+replaced = "Whatever is replaced is kept beside it as …{suffix} (only the latest copy is kept)."
+missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. The chat files of chats imported since the backup are missing from the home wiki too, until the next run writes them. Approvals made since the backup are missing too: you will be asked about those chats again."
 confirm = "Restore now"
 cancel = "Cancel"
+# The ticks of the preview: a part the backup does not have, and the button that gets the preview
+# anew with the ticks set.
+not_in_backup = "not in the backup"
+repreview = "Update preview"
 # A download or a restore without a tick.
 no_part = "No part chosen."
 
@@ -766,7 +770,7 @@ in_use = "the database {db} is in use or cannot be opened: {why}; try again"
 copy_removed = "{path} was removed during the restore; try again"
 # A backup zip that is refused ({name}: an entry of it, {part}: a part, {format}: its format,
 # {known}: the one Spine reads, {limit}: the most it may unpack to, in bytes).
-not_a_backup = "{path} is no Spine backup (a backup from before 2026-11-19 is a bare .db and is no longer read)"
+not_a_backup = "{path} is no Spine backup (a zip made by spine backup)"
 unknown_format = "{path} is a backup of format {format}; this Spine reads format {known}"
 bad_stamp = "{path} has a broken backup.json, or one that does not match the backup"
 unsafe_entry = "{path} holds an entry a backup may not hold: '{name}'"

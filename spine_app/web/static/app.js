@@ -1,10 +1,10 @@
-// The app's own script, beside htmx: the "Copy" buttons, no poll of the run panel while text in
-// it is selected, its "Copy" is in use or its "Output" is being pressed, and the run panel's
-// folded output kept as the user set it across the poll, its state said to a screen reader
-// when the poll changes it, and a summary not saved yet kept when the job ends. A file, no
-// inline script, no inline handler, no text of its own: what a button says comes from its data-
-// attributes, in the page's language. The listeners sit on the document, so they hold for the
-// run panel htmx puts in anew every second.
+// The app's own script, beside htmx: the "Copy" buttons, the ticks of a backup's parts, no poll
+// of the run panel while text in it is selected, its "Copy" is in use or its "Output" is being
+// pressed, and the run panel's folded output kept as the user set it across the poll, its state
+// said to a screen reader when the poll changes it, and a summary not saved yet kept when the
+// job ends. A file, no inline script, no inline handler, no text of its own: what a button says
+// comes from its data- attributes, in the page's language. The listeners sit on the document,
+// so they hold for the run panel htmx puts in anew every second.
 (function () {
   "use strict";
 
@@ -91,6 +91,31 @@
       });
     } else if (copyBySelection(element)) {
       showCopied(button);
+    }
+  });
+
+  // The ticks of a backup's parts. A form with data-needs-tick (the Backup card's "Download")
+  // has its button locked while none of its boxes is ticked; the server refuses it as well. A
+  // box with data-repreview (the restore preview's) sends its form as it changes, so the preview
+  // follows the ticks; without JavaScript its "Update preview" button does that.
+  document.addEventListener("change", function (event) {
+    var box = event.target;
+    if (!(box instanceof HTMLInputElement) || box.type !== "checkbox" || box.form === null) {
+      return;
+    }
+    var form = box.form;
+    if (form.hasAttribute("data-needs-tick")) {
+      var button = form.querySelector("button[type=submit]");
+      if (button !== null) {
+        button.disabled = form.querySelector("input[type=checkbox]:checked") === null;
+      }
+    }
+    if (box.hasAttribute("data-repreview")) {
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit();
+      } else {
+        form.submit();
+      }
     }
   });
 

@@ -178,7 +178,7 @@ def open_backup(src: Path) -> BackupZip:
     """Open the backup `src` and check it whole before it is returned (a refused zip is closed
     again); an OSError of opening it goes on as it is. Raises BackupError:
 
-    - `restore.not_a_backup`: no zip (a bare .db, a backup from before 2026-11-19), or no stamp;
+    - `restore.not_a_backup`: no zip (a bare .db, say), or no stamp;
     - `restore.unknown_format`: a stamp of another format;
     - `restore.bad_stamp`: a stamp that is broken or does not match the entries (a part it lists
       without entries, entries of a part it does not list, a wrong number of files);

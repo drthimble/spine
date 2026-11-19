@@ -497,8 +497,7 @@ def test_restore_refuses_a_bare_db(tmp_path, capsys, monkeypatch):
     bare = tmp_path / "old-backup.db"
     backup_database(db, bare)
     before = db.read_bytes()
-    line = (f"restore failed: {bare} is no Spine backup (a backup from before 2026-11-19 is a "
-            f"bare .db and is no longer read)")
+    line = (f"restore failed: {bare} is no Spine backup (a zip made by spine backup)")
     for yes in ([], ["--yes"]):
         rc, lines = _restore(capsys, str(bare), "--db", str(db), *yes)
         assert (rc, lines) == (2, [line])

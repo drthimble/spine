@@ -84,8 +84,7 @@ CODES: dict[str, str] = {
     # A backup zip open_backup refuses (spine.backup_zip.BackupError): `path` is the zip,
     # `name` an entry of it, `part` one of its parts, `format` the stamp's format and `known`
     # the one Spine reads, `limit` the most it may unpack to (bytes).
-    "restore.not_a_backup": ("{path} is no Spine backup (a backup from before 2026-11-19 is a "
-                             "bare .db and is no longer read)"),
+    "restore.not_a_backup": "{path} is no Spine backup (a zip made by spine backup)",
     "restore.unknown_format": ("{path} is a backup of format {format}; this Spine reads "
                                "format {known}"),
     "restore.bad_stamp": "{path} has a broken backup.json, or one that does not match the backup",

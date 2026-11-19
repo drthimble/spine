@@ -483,8 +483,7 @@ def test_restore_refuses_a_jsonl_dump(tmp_path, capsys, in_tmp, yes):      # Rev
     argv = (str(dump), "--db", str(db), *yes)
     rc, lines = _restore(*argv, capsys=capsys)
     _assert_refused(db, before, rc, lines,
-                    f"restore failed: {dump} is no Spine backup (a backup from before 2026-11-19 "
-                    f"is a bare .db and is no longer read)",
+                    f"restore failed: {dump} is no Spine backup (a zip made by spine backup)",
                     code="restore.not_a_backup", argv=argv, capsys=capsys)
 
 
@@ -585,8 +584,7 @@ def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a
     argv = (str(src), "--db", str(db), "--yes")
     rc, lines = _restore(*argv, capsys=capsys)
     _assert_refused(db, before, rc, lines,
-                    f"restore failed: {src} is no Spine backup (a backup from before 2026-11-19 "
-                    f"is a bare .db and is no longer read)",
+                    f"restore failed: {src} is no Spine backup (a zip made by spine backup)",
                     code="restore.not_a_backup", argv=argv, capsys=capsys)
     with pytest.raises(RestoreRefused) as refused:
         check_backup(src, db)

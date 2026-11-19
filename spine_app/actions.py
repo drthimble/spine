@@ -548,14 +548,15 @@ def one_step(argv: Sequence[str]) -> Plan:
     return lambda job: None if job.steps else step
 
 
-def restore_plan(path: Path) -> Plan:
-    """The plan of "Restore": one step, `spine restore <path> --yes`, after which `path`
-    (the uploaded backup, a full copy of an old SSOT) is removed, whatever the step's rc. A file
+def restore_plan(path: Path, parts: tuple[str, ...]) -> Plan:
+    """The plan of "Restore": one step, `spine restore <path> --only <parts> --yes`, after
+    which `path` (the uploaded backup zip, perhaps a full copy of an old SSOT) is removed,
+    whatever the step's rc. A file
     that cannot be removed is a line of the job, not an error of it. A cancelled job never asks
     its plan again: its file stays until "Cancel" or the next upload, or the app starts anew."""
     def plan(job: Job) -> tuple[str, ...] | None:
         if not job.steps:
-            return ("restore", str(path), "--yes")
+            return ("restore", str(path), "--only", ",".join(parts), "--yes")
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:

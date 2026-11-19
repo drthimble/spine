@@ -1,11 +1,13 @@
 {# The settings' page Data & instance (web.settings.data): its help, the Backup card and the
-   Instance card. "Download" waits for `spine backup --only <the ticked parts>` and sends the zip;
-   the tick of the home wiki is greyed, and not ticked, with the core's reason when the instance
-   has none to save (`no_wiki_part`). "Upload" takes a backup zip to restore and shows the preview of `spine restore` (restore.html). Both locked while a job
-   runs, the upload also while tomllib cannot parse spine.toml (as every form: the core cannot run
-   then); the core's refusal, and an upload above the app's limit, stand at the card. The
-   Instance card names, once in the app, the files of the instance (data.page_context): its
-   folder, spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
+   Instance card. "Download" waits for `spine backup --only <the ticked parts>` and sends the
+   zip; the tick of the home wiki is greyed, and not ticked, with the core's reason when the
+   instance has none to save (`no_wiki_part`); without a tick app.js locks the button
+   (data-needs-tick), and the server refuses it too. "Upload" takes a backup zip to restore and
+   shows the preview of `spine restore` (restore.html). Both locked while a job runs, the
+   upload also while tomllib cannot parse spine.toml (as every form: the core cannot run then);
+   the core's refusal, and an upload above the app's limit, stand at the card. The Instance
+   card names, once in the app, the files of the instance (data.page_context): its folder,
+   spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
 {% from "_ui.html" import card %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 {# A tick of the download: the part's name in the core (`part`), its label, and the line under
@@ -20,7 +22,7 @@
 {% call settings_card("backup", t("settings.data.backup"), t("settings.data.backup_state")) %}
   {{ section_note("backup") }}
   <div class="row"><div class="grow"><div class="d list">{{ t("settings.data.backup_text") }}</div></div></div>
-  <form class="row form" method="post" action="{{ url_for('data.backup', _anchor='backup') }}"><fieldset{% if running %} disabled{% endif %}>
+  <form class="row form" method="post" action="{{ url_for('data.backup', _anchor='backup') }}" data-needs-tick><fieldset{% if running %} disabled{% endif %}>
     <div class="ticks">
       {{ part_tick("db", t("settings.data.parts.db")) }}
       {{ part_tick("wiki", t("settings.data.parts.wiki"), why=no_wiki_part) }}

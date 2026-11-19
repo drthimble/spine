@@ -8,6 +8,7 @@ while a job runs (the jobs of `runner` run tests/app_fake_spine.py in place of `
 spine`)."""
 import io
 import json
+import shutil
 import sqlite3
 import zipfile
 from datetime import date
@@ -26,8 +27,8 @@ from spine_app.web.settings.data import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
-                               in_english, in_german, log_in, runner, secret, strict,
-                               wait_until)
+                               in_english, in_german, log_in, runner, secret, settings_raw,
+                               strict, wait_until)
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, parse)
 
@@ -40,7 +41,7 @@ SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel,
               "Rohdaten.")
 HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
         'maintain_pages = false\n')
-NO_HOME_WIKI = "Es gibt keine eigene Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
+NO_HOME_WIKI = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
                "weitergeben.")
 # What the browser sends of the card's ticks in `inst` (no home wiki: its tick is greyed).
@@ -343,8 +344,9 @@ def test_download_needs_the_own_origin(client, inst):
 # --- restoring ----------------------------------------------------------------------------------
 
 THIRD = Path(__file__).parent / "fixtures" / "chatgpt" / "linear.json"
-CONFIRM_TEXT = ("Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.before-restore "
-                "liegen (nur die letzte).")
+CONFIRM_TEXT = "Was ersetzt wird, bleibt daneben als ….before-restore liegen (nur das letzte)."
+NOT_IN_BACKUP = "nicht in der Sicherung"
+UPDATE = "Vorschau aktualisieren"
 
 
 @pytest.fixture
@@ -368,10 +370,42 @@ def _upload(client, content: bytes, name: str = "spine-2026-11-17.zip"):
                        content_type="multipart/form-data", headers=OWN)
 
 
-def _confirm(client, upload: Path):
-    """"Endgültig wiederherstellen" of a preview of `upload` as it is now."""
+def _confirm(client, upload: Path, parts=SHOWN):
+    """"Endgültig wiederherstellen" of a preview of `upload` as it is now, of the `parts`."""
     return client.post(f"{BASE}/settings/restore/confirm",
-                       data={"fingerprint": upload_fingerprint(upload)}, headers=OWN)
+                       data={"fingerprint": upload_fingerprint(upload), "parts": list(parts)},
+                       headers=OWN)
+
+
+def _repreview(client, upload: Path, parts):
+    """"Vorschau aktualisieren" of the preview of `upload` as it is now, with the ticks `parts`."""
+    return client.post(f"{BASE}/settings/restore/preview",
+                       data={"fingerprint": upload_fingerprint(upload), "parts": list(parts)},
+                       headers=OWN)
+
+
+def _restore_ticks(page: Node) -> dict[str, Node]:
+    """The ticks of the preview's form, by the part they choose."""
+    return {box["value"]: box for box in
+            form(page, "/settings/restore/preview").all("input[type=checkbox][name=parts]")}
+
+
+def _ticked(page: Node) -> list[str]:
+    return [part for part, box in _restore_ticks(page).items()
+            if box.has("checked") and not disabled(box)]
+
+
+def _zip_of(path: Path, *, db: Path | None = None, config: str | None = None) -> Path:
+    """A backup zip at `path` made by the core's writer: the database `db`, a spine.toml with
+    the text `config`."""
+    from spine.backup_zip import write_backup_zip
+    toml = None
+    if config is not None:
+        toml = path.parent / "zip-spine.toml"
+        toml.write_text(config, encoding="utf-8")
+    write_backup_zip(path, created="2026-11-19T00:00:00+00:00", db_file=db, wiki=(),
+                     config=[("spine.toml", toml)] if toml is not None else ())
+    return path
 
 
 def _download(client, parts=SHOWN) -> bytes:
@@ -391,6 +425,8 @@ def test_the_card_offers_the_restore(client):
     assert file.has("required") and not disabled(file) and file["accept"] == ".zip"
     assert not disabled(upload.one("button", text="Hochladen"))
     assert "höchstens 512 MB" in card.text
+    assert "Ersetzt die gewählten Teile durch eine Sicherung. Vorher zeigt die App, was sich " \
+        "ändert." in card.text
 
 
 def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner):
@@ -410,12 +446,14 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert "current: chats=3 " in preview
     assert f"only in the current database: 1 chats ({new})" in preview
     assert "re-run with --yes" not in page.text and "spine-message" not in page.text
+    assert "--- db ---" in preview and "--- config ---" in preview
     assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
-    # The button sends the fingerprint of the upload it previewed, the one in restore/.
+    # The button sends the fingerprint of the upload it previewed, the one in restore/, and the
+    # parts it previewed.
     confirm = form(page, "/settings/restore/confirm")
     upload = inst.home / "restore" / "upload.zip"
     assert confirm["method"] == "post"
-    assert fields(confirm) == {"fingerprint": upload_fingerprint(upload)}
+    assert fields(confirm) == {"fingerprint": upload_fingerprint(upload), "parts": SHOWN}
     assert confirm.one("button").text == "Endgültig wiederherstellen"
     assert upload.read_bytes() == backup
     assert _chats(db) == before | {new}         # the preview changes nothing
@@ -427,10 +465,201 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert job.title == "Wiederherstellen"
     assert job.wait(TIMEOUT)
     assert job.rc == 0, job.tail(50)
-    assert [step.argv for step in job.steps] == [("restore", str(upload), "--yes")]
+    assert [step.argv for step in job.steps] == [
+        ("restore", str(upload), "--only", "db,config", "--yes")]
     assert _chats(db) == before
     assert new in _chats(inst.home / "spine.db.before-restore")
     assert not upload.exists()
+
+
+def test_upload_takes_a_zip_and_shows_ticks_for_its_parts(client, inst):
+    response = _upload(client, _download(client))
+    assert response.status_code == 200
+    page = parse(response.get_data(as_text=True))
+    upload = inst.home / "restore" / "upload.zip"
+    ticks = _restore_ticks(page)
+    assert list(ticks) == ["db", "wiki", "config"]
+    assert [box.closest("label").text for box in ticks.values()] == [
+        "Datenbank (SSOT)", "Home-Wiki", "Konfiguration (spine.toml)"]
+    assert all(box.has("data-repreview") for box in ticks.values())
+    # The parts of the stamp, ticked as previewed; the home wiki is not in the zip.
+    assert _ticked(page) == SHOWN
+    assert disabled(ticks["wiki"]) and not ticks["wiki"].has("checked")
+    repreview = form(page, "/settings/restore/preview")
+    assert NOT_IN_BACKUP in repreview.text
+    assert repreview["method"] == "post"
+    assert fields(repreview) == {"fingerprint": upload_fingerprint(upload), "parts": SHOWN}
+    assert repreview.one("button").text == UPDATE
+    assert "parts: db, config" in page.one("[data-card=preview] pre").raw_text
+
+
+def test_parts_not_in_the_backup_are_greyed(client, inst):
+    response = _upload(client, _download(client, ["config"]))
+    assert response.status_code == 200
+    page = parse(response.get_data(as_text=True))
+    ticks = _restore_ticks(page)
+    assert disabled(ticks["db"]) and disabled(ticks["wiki"]) and not disabled(ticks["config"])
+    assert _ticked(page) == ["config"]
+    assert form(page, "/settings/restore/preview").text.count(NOT_IN_BACKUP) == 2
+    assert fields(form(page, "/settings/restore/confirm"))["parts"] == "config"
+
+
+def test_repreview_runs_the_preview_with_the_ticked_parts(client, inst, monkeypatch):
+    from spine_app.web.settings import data
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    real, argvs = data.run_spine, []
+
+    def run_spine(config_path, argv, **kwargs):
+        argvs.append(tuple(argv))
+        return real(config_path, argv, **kwargs)
+
+    monkeypatch.setattr(data, "run_spine", run_spine)
+    response = _repreview(client, upload, ["db"])
+    assert response.status_code == 200
+    assert argvs == [("restore", str(upload), "--only", "db")]
+    page = parse(response.get_data(as_text=True))
+    preview = page.one("[data-card=preview] pre").raw_text
+    assert "not chosen: config" in preview and "--- config ---" not in preview
+    # The ticks as previewed: config is in the backup, so it can be ticked again.
+    assert _ticked(page) == ["db"]
+    assert not disabled(_restore_ticks(page)["config"])
+    assert fields(form(page, "/settings/restore/confirm")) == {
+        "fingerprint": upload_fingerprint(upload), "parts": "db"}
+    assert upload.exists()
+
+
+def test_repreview_without_a_tick_shows_no_confirmation(client, inst):
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    response = _repreview(client, upload, [])
+    assert response.status_code == 422
+    page = parse(response.get_data(as_text=True))
+    assert "Kein Teil gewählt." in _warnings(page)
+    assert _ticked(page) == []
+    assert not page.all('form[action="/settings/restore/confirm"]')
+    assert form(page, "/settings/restore/cancel")
+    assert upload.exists()
+
+
+def test_a_refused_part_can_be_unticked(client, inst, tmp_path):
+    """A part the core refuses (here a spine.toml that is no valid configuration here) leaves
+    the preview's page with the refusal and the ticks, no confirmation: without that part the
+    preview shows, and the rest can be restored."""
+    backup = _zip_of(tmp_path / "b.zip", db=inst.home / "spine.db", config="db = 1\n")
+    response = _upload(client, backup.read_bytes())
+    assert response.status_code == 422
+    page = parse(response.get_data(as_text=True))
+    # The core's line holds two codes (config_invalid and the config's own), so it stands as the
+    # core wrote it.
+    assert _warnings(page) == ["restore failed: the backup's spine.toml is no valid config here: "
+                               "`db` must be a non-empty string"]
+    assert not page.all('form[action="/settings/restore/confirm"]')
+    assert _ticked(page) == SHOWN
+    upload = inst.home / "restore" / "upload.zip"
+    assert upload.exists()
+    response = _repreview(client, upload, ["db"])
+    assert response.status_code == 200
+    page = parse(response.get_data(as_text=True))
+    assert fields(form(page, "/settings/restore/confirm"))["parts"] == "db"
+
+
+def test_a_stale_repreview_is_refused(client, inst):
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    response = client.post(f"{BASE}/settings/restore/preview",
+                           data={"fingerprint": "0-0", "parts": ["db"]}, headers=OWN)
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True))
+    assert _opened(card) and _warnings(card) == [STALE_PREVIEW]
+    assert upload.exists()
+    upload.unlink()
+    response = _repreview(client, upload, ["db"])
+    assert response.status_code == 422
+    [refusal] = _warnings(_card(response.get_data(as_text=True)))
+    assert "noch einmal hochladen" in refusal
+
+
+def test_repreview_locked_while_a_job_runs(client, inst, running_job):
+    upload = inst.home / "restore" / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = _repreview(client, upload, ["db"])
+    assert response.status_code == 422
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
+    assert upload.read_bytes() == b"PK of a preview"
+
+
+def test_confirm_restores_exactly_the_previewed_parts(client, inst, runner):
+    upload = inst.home / "restore" / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = _confirm(client, upload, ["config"])
+    assert response.status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    assert [step.argv for step in job.steps] == [
+        ("restore", str(upload), "--only", "config", "--yes")]
+    assert not upload.exists()
+
+
+def test_confirm_without_parts_is_refused(client, inst, runner):
+    upload = inst.home / "restore" / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = _confirm(client, upload, [])
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True))
+    assert _opened(card) and _warnings(card) == ["Kein Teil gewählt."]
+    assert runner.current() is None
+    assert upload.exists()
+
+
+HINDSIGHT = ('\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+             'bank = "main"\napi_key_file = "secrets/hindsight-main-key"\n')
+
+
+def test_settings_show_the_core_complaint_after_a_config_restore(core_client, inst,
+                                                                  core_runner):
+    """The app reads spine.toml at every request: once a config is restored, the settings
+    show what the core finds missing in it (here the key of a sink)."""
+    inst.config_path.write_text(SOURCE + HINDSIGHT, encoding="utf-8")
+    backup = _download(core_client, ["config"])
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    state = "[data-card=hindsight] [data-state]"
+    assert parse(settings_raw(core_client, parts=("sinks",))).one(state).text == "keine"
+    response = _upload(core_client, backup)
+    assert response.status_code == 200
+    confirm = fields(form(parse(response.get_data(as_text=True)), "/settings/restore/confirm"))
+    assert confirm["parts"] == "config"
+    assert core_client.post(f"{BASE}/settings/restore/confirm", data=confirm,
+                            headers=OWN).status_code == 303
+    job = core_runner.current()
+    assert job.wait(TIMEOUT) and job.rc == 0, job.tail(50)
+    page = parse(settings_raw(core_client, parts=("sinks",)))
+    assert page.one(state).text == "1 Bank · Schlüssel nicht gesetzt"
+
+
+def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
+    """A restored config names a home wiki whose working copy is gone: the restore makes it
+    (the part wiki), and the app's next start (ensure_home_wiki) finds it there: no second
+    repository, no error."""
+    from spine.cli import main
+    from spine_app.home_wiki import ensure_home_wiki
+    from tests.app_helpers import FAKE
+    from tests.wiki_helpers import commits
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n')
+    out = inst.home / "b.zip"
+    config = str(inst.config_path)
+    assert main(["backup", str(out), "--config", config]) == 0
+    shutil.rmtree(home)
+    assert main(["restore", str(out), "--yes", "--config", config]) == 0
+    assert (home / "note.md").read_text(encoding="utf-8") == "# Note\n"
+    assert ensure_home_wiki(inst.config_path, command=FAKE) is None
+    assert [path.parent for path in inst.home.rglob(".git")] == [home]
+    assert commits(home)
 
 
 STALE_PREVIEW = ("Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine "
@@ -457,23 +686,23 @@ def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runn
     assert len(_chats(inst.home / "spine.db")) == 2
 
 
-@pytest.mark.parametrize("content", [b"", b'{"document_id": "x"}\n'], ids=["db", "jsonl"])
-def test_a_bare_db_upload_is_refused_at_the_card(client, inst, content):
-    # A bare .db (a backup from before the zip) and any other file that is no zip.
-    content = content or (inst.home / "spine.db").read_bytes()
+@pytest.mark.parametrize("kind", ["db", "jsonl"])
+def test_a_bare_db_upload_is_refused_at_the_card(client, inst, kind):
+    # A bare .db (the SSOT file itself) and any other file that is no zip.
+    content = ((inst.home / "spine.db").read_bytes() if kind == "db"
+               else b'{"document_id": "x"}\n')
     response = _upload(client, content, name="spine-2026-11-17.db")
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
     assert _opened(card)
     [refusal] = _warnings(card)
     upload = inst.home / "restore" / "upload.zip"
-    assert refusal == (f"{upload} ist keine Spine-Sicherung (eine Sicherung von vor dem "
-                       "19.11.2026 ist eine nackte .db und wird nicht mehr gelesen)")
+    assert refusal == f"{upload} ist keine Spine-Sicherung (ein Zip von spine backup)"
     assert not upload.exists()
     assert len(_chats(inst.home / "spine.db")) == 2
     response = _upload(in_english(client), content, name="spine-2026-11-17.db")
-    [refusal] = _warnings(english_page(response, 422).one("[data-card=backup]"))
-    assert refusal.startswith(f"{upload} is no Spine backup")
+    assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
+        f"{upload} is no Spine backup (a zip made by spine backup)"]
 
 
 def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, inst,
@@ -656,6 +885,8 @@ def test_restore_needs_the_own_origin(client, inst):
         assert client.post(f"{BASE}/settings/restore", headers=headers).status_code == 403
         assert client.post(f"{BASE}/settings/restore/confirm", headers=headers).status_code == 403
         assert client.post(f"{BASE}/settings/restore/cancel", headers=headers).status_code == 403
+        assert client.post(f"{BASE}/settings/restore/preview",
+                           headers=headers).status_code == 403
     assert not (inst.home / "restore").exists()
 
 
@@ -717,7 +948,7 @@ def test_data_renders_in_english(client, inst):
     assert upload.one("input[type=file]")["aria-label"] == "Backup to restore"
     assert upload.one("button").text == "Upload"
     assert "Restore" in [row.text for row in card.all(".t")]
-    assert "Replaces the SSOT with a backup. The app first shows you what will change." \
+    assert "Replaces the chosen parts with a backup. The app first shows you what will change." \
         in card.text
     assert [p.text for p in card.one("[data-help]").all("p")] == [
         "The file is named spine-<date>.zip. Keep it safe: it contains every chat word for word.",
@@ -731,7 +962,8 @@ def test_data_renders_in_english(client, inst):
         ("Instance folder", "The keys (secrets/) and the wikis (wikis/) are kept here too.",
          str(inst.home)),
         ("Settings", "The spine.toml these pages write.", str(inst.config_path)),
-        ("Database (SSOT)", "Every imported chat; “Download” backs it up.",
+        ("Database (SSOT)", "Every imported chat; “Download” backs it up with the tick "
+         "“Database (SSOT)”.",
          str((inst.home / "spine.db").resolve())),
         ("Logs", "The output of every run, and logs/app.log.", str(inst.logs_dir))]
 
@@ -797,11 +1029,17 @@ def test_restore_preview_renders_in_english(core_client, inst, core_runner):
     assert page.one("[data-card=preview] h3").text == "Preview"
     assert "backup: chats=2 " in page.one("[data-card=preview] pre").raw_text
     assert _warnings(page) == [
-        "The current database will be replaced and kept as spine.db.before-restore "
-        "(only the latest copy is kept). Anything imported since the backup will then be missing "
-        "from the SSOT; the next run imports it again, as long as the source files are still "
-        "there. Approvals made since the backup are missing too: you will be asked about those "
-        "chats again."]
+        "Whatever is replaced is kept beside it as ….before-restore (only the latest copy is "
+        "kept). Anything imported since the backup will then be missing from the SSOT; the next "
+        "run imports it again, as long as the source files are still there. The chat files of "
+        "chats imported since the backup are missing from the home wiki too, until the next run "
+        "writes them. Approvals made since the backup are missing too: you will be asked about "
+        "those chats again."]
+    assert [box.closest("label").text for box in _restore_ticks(page).values()] == [
+        "Database (SSOT)", "Home wiki", "Configuration (spine.toml)"]
+    repreview = form(page, "/settings/restore/preview")
+    assert "not in the backup" in repreview.text
+    assert repreview.one("button").text == "Update preview"
     confirm = form(page, "/settings/restore/confirm")
     assert confirm.one("button").text == "Restore now"
     assert form(page, "/settings/restore/cancel").one("button").text == "Cancel"
