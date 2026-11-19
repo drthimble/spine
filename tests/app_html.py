@@ -24,8 +24,10 @@ Select by the pages' hooks and by what an element is, never by a CSS class or a 
     data-chip            a short label of the item it is in (a sink's chips, a badge, a count)
     data-sub             the second title below a chat's own one (its enrichment's)
     data-help            the help block of a card or page
-    data-mark="error|wait"  text the page marks (in red, in grey) as an error or as waiting: the
-                         overview's last run
+    data-mark="error|held"  text the page marks (in red, in grey) as an error or as held back:
+                         the overview's last run
+    data-reasons="<what>"  the fold of the reasons or warnings of a part of the overview's last
+                         run: warnings, enrich, sink:<name>
 
 and by ids, roles, aria-labels, aria-current, form actions, field names and the elements that
 carry behaviour (form, button, input, select, option, textarea, a, details, summary, pre, nav,

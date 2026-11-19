@@ -111,16 +111,28 @@ progress = "{enriched} of {total} enriched"
 progress_failed = "{failed} failed"
 # How far the running step got.
 count = "{done} of {total}"
+# When a run started (overview and run panel).
+started = "started {time}"
+
+# The chats a run could not summarize (overview and run panel).
+[run.enrich_failed]
+one = "{count} chat not summarized (error)"
+other = "{count} chats not summarized (error)"
 
 # How many chats an update left past its limit for the next click.
 [run.left]
 one = "{count} chat is still waiting for the next click on “Update now”."
 other = "{count} chats are still waiting for the next click on “Update now”."
 
-# The state of the job, before the time it started.
+# The state of a run, in the same words on the overview and in the run panel (_run.html
+# state_text).
 [run.state]
 running = "running"
 cancelled = "cancelled"
+unfinished = "not finished (running in a terminal, or cancelled)"
+ok = "finished, no errors"
+warnings = "finished, with warnings"
+errors = "finished, with errors"
 failed = "finished with errors (rc {rc})"
 done = "finished"
 
@@ -198,9 +210,11 @@ chats = "Chats"
 this_week = "+{n} this week"
 topics = "Topics with a page"
 last_run = "Last run"
-no_run = "none yet"
-enriched = "{n} enriched"
-left = "{n} left"
+no_run = "No run yet – “Update now” starts the first."
+duration_s = "took {n} s"
+duration_min = "took {n} min"
+error = "Stopped with an error: {error}"
+reasons = "Reasons"
 sources = "Sources"
 sinks = "Sinks"
 none = "None added"
@@ -213,28 +227,76 @@ other = "{count} waiting for approval"
 one = "{count} warning"
 other = "{count} warnings"
 
-# The last run's state.
-[overview.state]
-unfinished = "running or cancelled"
-ok = "no errors"
-issues = "with issues"
+# How many chats are not summarized yet (one form for both numbers).
+[overview.left]
+one = "{count} not summarized yet, the next {batch} with the next click"
+other = "{count} not summarized yet, the next {batch} with the next click"
+
+[overview.left_rest]
+one = "{count} not summarized yet, with the next click"
+other = "{count} not summarized yet, with the next click"
+
+[overview.left_plain]
+one = "{count} not summarized yet"
+other = "{count} not summarized yet"
+
+[overview.enriched]
+one = "{count} chat summarized"
+other = "{count} chats summarized"
+
+# What the last run did, by its command (overview.COMMAND_LABELS).
+[overview.commands]
+run = "Update"
+ingest = "Sources read in"
+sync = "Sending"
+enrich = "Summarizing"
+delete = "Deleting"
+wiki = "Wiki change"
+approve = "Approval"
+reject = "Rejection"
+import = "Import"
+restore = "Restore"
 
 # What a sink did in the last run.
 [overview.sink]
-publish_failed = "Publishing failed: {error}"
-delivered = "{n} sent"
-waiting = "{n} waiting"
-pushed = "pushed to {branch}"
+home = "Home wiki {name}"
+named = "{name} ({provider})"
+error = "not sent (error): {error}"
+finish_error = "finishing failed: {error}"
+publish_failed = "Publishing failed: {error}. The next run tries again."
+pushed = "published to the branch {branch}"
+pull_request = "published as a {pr}"
 protected = "(branch protected)"
-nothing_new = "nothing new"
+nothing_new = "nothing to send"
+
+[overview.sink.delivered]
+one = "{count} chat sent"
+other = "{count} chats sent"
+
+# Held back, per precondition (overview.HELD_KEYS); held without a known reason.
+[overview.sink.held_enrichment]
+one = "{count} chat held back, no summary yet"
+other = "{count} chats held back, no summary yet"
+
+[overview.sink.held_home]
+one = "{count} chat held back, not in the home wiki yet"
+other = "{count} chats held back, not in the home wiki yet"
+
+[overview.sink.held]
+one = "{count} chat held back"
+other = "{count} chats held back"
+
+[overview.sink.unapproved]
+one = "{count} chat not sent, approval open"
+other = "{count} chats not sent, approval open"
 
 [overview.sink.failed]
-one = "{count} error"
-other = "{count} errors"
+one = "{count} chat not sent (error)"
+other = "{count} chats not sent (error)"
 
 [overview.sink.pages_failed]
-one = "{count} page failed"
-other = "{count} pages failed"
+one = "{count} topic page not updated (error)"
+other = "{count} topic pages not updated (error)"
 
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]

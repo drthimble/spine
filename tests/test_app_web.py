@@ -19,11 +19,13 @@ from types import SimpleNamespace                               # noqa: E402
 
 from spine.check import _thinking_result                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
+from spine.enrich.areas import stale_tags_warning              # noqa: E402
 from spine.enrich.llm import AnswerCutOff                       # noqa: E402
 from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
-from spine.messages import MESSAGE_LINE, Message, coded, messages_of  # noqa: E402
+from spine.messages import (MESSAGE_LINE, Message, coded, messages_of,  # noqa: E402
+                            record_messages)
 from spine.messages import parse_line as parse_message          # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
@@ -122,7 +124,7 @@ def _lines(page: Node, sink: str) -> list[str]:
 
 def _marks(page: Node, sink: str) -> list[tuple[str, str]]:
     """What the lines of the sink `sink` in the overview's last run mark as an error (red) or as
-    waiting (grey): (the mark, the text marked), in their order; a whole line or a part of it."""
+    held back (grey): (the mark, the text marked), in their order; a whole line or a part of it."""
     return [(marked["data-mark"], marked.text)
             for line in _last_run(page).all(f'[data-sink="{sink}"]')
             for marked in ([line] if line.has("data-mark") else line.all("[data-mark]"))]
@@ -391,7 +393,8 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     assert n_chats > 0
     # The fixtures' chats are of June 2026, after TODAY: all of them count as this week's.
     assert page.one("[data-card=chats]").text == f"Chats {n_chats} +{n_chats} diese Woche"
-    assert _last_run(page).text == f"Letzter Lauf ingest {_started(inst)} ohne Fehler"
+    assert re.fullmatch(f"Letzter Lauf Quellen eingelesen gestartet {re.escape(_started(inst))} "
+                        r"· Dauer \d+ s fertig, ohne Fehler", _last_run(page).text)
     assert "Montag, 2. März" in page.text
     row = page.one("[data-card=sources]").one(f'[data-source="{FIX_CLAUDE_CODE}"]')
     assert row.text == f"Claude Code {FIX_CLAUDE_CODE}"
@@ -408,12 +411,17 @@ def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
     log_in(client, secret)
     # The page shows the start in local time (in Anchorage that is the 13th): the expected text
     # comes from the template's own filter, so the test holds in every time zone.
-    assert _last_run(_page(client)).text == (f"Letzter Lauf sync {local_time(started, 'de')} "
-                                             "mit Meldungen · 2 Warnungen connection refused")
+    card = _last_run(_page(client))
+    assert card.one(".v").text == "Übertragen"
+    assert f"gestartet {local_time(started, 'de')} · Dauer 1 min fertig, mit Fehlern" in card.text
+    assert card.one('[data-reasons="warnings"] summary').text == "2 Warnungen"
+    assert [li.text for li in card.all('[data-reasons="warnings"] li')] == ["a", "b"]
+    assert "Abgebrochen mit Fehler: connection refused" in card.text
     with closing(RunLog(db)) as runs:
         runs.start("run", "2026-11-14T09:00:00+00:00")
     assert _last_run(_page(client)).text == (
-        f"Letzter Lauf run {local_time('2026-11-14T09:00:00+00:00', 'de')} läuft oder abgebrochen")
+        f"Letzter Lauf Aktualisierung gestartet {local_time('2026-11-14T09:00:00+00:00', 'de')} "
+        "nicht beendet (läuft im Terminal oder wurde abgebrochen)")
 
 
 def _finished_run(inst, details) -> None:
@@ -425,27 +433,134 @@ def _finished_run(inst, details) -> None:
         runs.finish(run_id, "2026-11-14T08:01:00+00:00", 0, details)
 
 
+HELD_ENRICHMENT = "2 Chats zurückgehalten, noch ohne Zusammenfassung"
+
+
+def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    inst.config_path.write_text(
+        CONFIGURED +
+        '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+        'maintain_pages = false\n'
+        '[[sink]]\nname = "my-test-wiki"\nprovider = "wiki"\nrepo = "wikis/my"\n'
+        'maintain_pages = false\n'
+        '[[sink]]\nname = "test-install"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+        'bank = "b"\n'
+        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+        "[app]\nenrich_batch = 5\n", encoding="utf-8")
+    held = {"n_conversations": 2, "n_deferred": 2, "n_waiting": {"enrichment": 2, "home wiki": 0}}
+    _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 84},
+                         "sinks": {name: held for name in ("home", "my-test-wiki",
+                                                           "test-install")}})
+    page = _page(log_in(client, secret))
+    card = _last_run(page)
+    assert card.one(".v").text == "Aktualisierung"
+    assert f"gestartet {_started(inst)} · Dauer 1 min" in card.text
+    assert "fertig, ohne Fehler" in card.text
+    assert ("5 Chats zusammengefasst · 84 noch nicht zusammengefasst, die nächsten 5 beim "
+            "nächsten Klick") in card.text
+    assert _lines(page, "home") == [f"Home-Wiki home: {HELD_ENRICHMENT}"]
+    assert _lines(page, "my-test-wiki") == [f"my-test-wiki (Wiki): {HELD_ENRICHMENT}"]
+    assert _lines(page, "test-install") == [f"test-install (Hindsight): {HELD_ENRICHMENT}"]
+    assert _marks(page, "home") == [("held", HELD_ENRICHMENT)]
+    assert card.first("[title]") is None
+
+
+def test_a_chat_held_for_two_reasons_counts_in_both(client, inst, secret):
+    # Review Focus 2: one chat held back for both reasons counts in both parts; a reason the app
+    # does not know (a newer core) is a holding back without a reason, never its raw name.
+    own = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"enrichment": 1, "home wiki": 1}}
+    other = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"later": 1}}
+    _finished_run(inst, {"sinks": {"own": own, "other": other}})
+    page = _page(log_in(client, secret))
+    assert _lines(page, "own") == ["own: 1 Chat zurückgehalten, noch ohne Zusammenfassung · "
+                                   "1 Chat zurückgehalten, noch nicht im Home-Wiki"]
+    assert _marks(page, "own") == [("held", "1 Chat zurückgehalten, noch ohne Zusammenfassung"),
+                                   ("held", "1 Chat zurückgehalten, noch nicht im Home-Wiki")]
+    assert _lines(page, "other") == ["other: 1 Chat zurückgehalten"]
+    assert "later" not in _last_run(page).text
+
+
 def test_overview_shows_enrich_and_sink_counts(client, inst, secret):
     own = {"n_conversations": 5, "n_failed": 1, "n_deferred": 0, "n_excluded": 0,
            "n_unapproved": 2}
     _finished_run(inst, {"enrich": {"n_enriched": 3, "n_left": 7}, "sinks": {"own": own}})
     page = _page(log_in(client, secret))
-    assert "3 angereichert, 7 offen" in _last_run(page).text
-    # The run's unapproved chats are left out: the targets show the chats open now (plan R2).
-    assert _lines(page, "own") == ["own: 2 übertragen · 1 Fehler"]
-    assert _marks(page, "own") == [("error", "1 Fehler")]
+    text = _last_run(page).text
+    assert "3 Chats zusammengefasst · 7 noch nicht zusammengefasst, beim nächsten Klick" in text
+    assert _lines(page, "own") == ["own: 2 Chats übertragen · 2 Chats nicht übertragen, "
+                                   "Freigabe offen · 1 Chat nicht übertragen (Fehler)"]
+    assert _marks(page, "own") == [("error", "1 Chat nicht übertragen (Fehler)")]
     # Only counts above 0.
-    assert "wartet" not in _last_run(page).text and "ohne Freigabe" not in page.text
+    assert "zurückgehalten" not in text and "zusammengefasst (Fehler)" not in text
 
 
-def test_deferred_shows_as_waiting_not_error(client, inst, secret):
+def test_deferred_shows_as_held_not_error(client, inst, secret):
+    # A record from before n_waiting: held back, without a reason.
     own = {"n_conversations": 3, "n_failed": 0, "n_deferred": 3, "n_excluded": 0,
            "n_unapproved": 0, "finish_error": None}
     _finished_run(inst, {"sinks": {"own": own}})
     page = _page(log_in(client, secret))
-    assert _lines(page, "own") == ["own: 3 wartet"]
-    assert _marks(page, "own") == [("wait", "3 wartet")]                # not an error
-    assert _last_run(page).text == f"Letzter Lauf run {_started(inst)} ohne Fehler own: 3 wartet"
+    assert _lines(page, "own") == ["own: 3 Chats zurückgehalten"]
+    assert _marks(page, "own") == [("held", "3 Chats zurückgehalten")]          # not an error
+    assert "fertig, ohne Fehler" in _last_run(page).text
+
+
+def test_failure_reasons_are_escaped_and_name_an_unknown_chat_by_its_id(client, inst, secret):
+    # Review Focus 4: a reason with HTML in it, of a chat that is not in the SSOT.
+    failed = [["gone:1", "<b>HTTP 500</b>"]]
+    _finished_run(inst, {"enrich": {"n_enriched": 0, "n_left": 0, "n_failed": 1,
+                                    "failed": failed},
+                         "sinks": {"own": {"n_conversations": 1, "n_failed": 1,
+                                           "failed": failed}}})
+    raw = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "&lt;b&gt;HTTP 500&lt;/b&gt;" in raw and "<b>HTTP 500</b>" not in raw
+    page = parse(raw)
+    reasons = page.one('[data-reasons="enrich"]')
+    assert reasons.one("summary").text == "Gründe" and "gone:1: <b>HTTP 500</b>" in reasons.text
+    assert "1 Chat nicht zusammengefasst (Fehler)" in _last_run(page).text
+    assert ("error", "1 Chat nicht zusammengefasst (Fehler)") in [
+        (mark["data-mark"], mark.text) for mark in _last_run(page).all("[data-mark]")]
+    sink = page.one('[data-reasons="sink:own"]')
+    assert sink.one("summary").text == "Gründe" and "gone:1: <b>HTTP 500</b>" in sink.text
+    assert _lines(page, "own") == ["own: 1 Chat nicht übertragen (Fehler)"]
+
+
+def test_the_last_run_lists_its_warnings_in_the_page_language(client, inst, secret):
+    _finished_run(inst, record_messages({"warnings": [stale_tags_warning("team", ["x"])]}))
+    page = _page(log_in(client, secret))
+    box = page.one('[data-reasons="warnings"]')
+    assert box.one("summary").text == "1 Warnung"
+    assert box.one("li").text == ("Der Bereichsfilter des Ziels „team“ nennt Bereiche, die in "
+                                  "keiner Liste stehen: x")
+
+
+def test_left_without_a_usable_app_table_names_no_number(client, inst, secret):
+    inst.config_path.write_text(CONFIGURED + "[app]\nenrich_batch = 0\n", encoding="utf-8")
+    _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 84}})
+    text = _last_run(_page(log_in(client, secret))).text
+    assert "84 noch nicht zusammengefasst" in text and "beim nächsten Klick" not in text
+
+
+def test_the_duration_is_shown_only_for_a_time_that_adds_up(client, inst, secret):
+    db = inst.home / "spine.db"
+    EventLog(db).close()
+    with closing(RunLog(db)) as runs:
+        run_id = runs.start("ingest", "2026-11-14T08:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:00:42+00:00", 0, {})
+    page = _page(log_in(client, secret))
+    assert _last_run(page).one(".v").text == "Quellen eingelesen"
+    assert "· Dauer 42 s" in _last_run(page).text
+    with closing(RunLog(db)) as runs:     # a clock that went back: no duration
+        run_id = runs.start("wiki", "2026-11-14T09:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:59:00+00:00", 0, {})
+    card = _last_run(_page(client))
+    assert card.one(".v").text == "Wiki-Änderung" and "Dauer" not in card.text
+    with closing(RunLog(db)) as runs:     # a command the app has no word for
+        run_id = runs.start("frobnicate", "2026-11-14T10:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T10:01:30+00:00", 0, {})
+    card = _last_run(_page(client))
+    assert card.one(".v").text == "frobnicate" and "· Dauer 2 min" in card.text
 
 
 def test_sink_error_is_shown(client, inst, secret):
@@ -454,18 +569,19 @@ def test_sink_error_is_shown(client, inst, secret):
     raw = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert "cannot reach &lt;hindsight&gt;" in raw and "<hindsight>" not in raw     # escaped
     page = parse(raw)
-    # A sink with an error has its error, not "nichts Neues".
-    assert _lines(page, "own") == ["own: cannot reach <hindsight>"]
-    assert _lines(page, "wiki") == ["wiki: push failed"]
-    assert _marks(page, "own") == [("error", "own: cannot reach <hindsight>")]
-    assert _marks(page, "wiki") == [("error", "wiki: push failed")]
-    assert "nichts Neues" not in _last_run(page).text
+    # A sink with an error has its error, not "nichts zu übertragen".
+    assert _lines(page, "own") == ["own: nicht übertragen (Fehler): cannot reach <hindsight>"]
+    assert _lines(page, "wiki") == ["wiki: Abschluss gescheitert: push failed"]
+    assert _marks(page, "own") == [
+        ("error", "own: nicht übertragen (Fehler): cannot reach <hindsight>")]
+    assert _marks(page, "wiki") == [("error", "wiki: Abschluss gescheitert: push failed")]
+    assert "nichts zu übertragen" not in _last_run(page).text
 
 
 def test_overview_says_when_a_sink_had_nothing_to_do(client, inst, secret):
     _finished_run(inst, {"sinks": {"own": {"n_conversations": 0}}})
     page = _page(log_in(client, secret))
-    assert _lines(page, "own") == ["own: nichts Neues"] and _marks(page, "own") == []
+    assert _lines(page, "own") == ["own: nichts zu übertragen"] and _marks(page, "own") == []
 
 
 def test_overview_lists_sources_and_sinks(client, inst, secret):
@@ -577,17 +693,18 @@ def _link(page: Node, sink: str) -> tuple[str, str]:
 def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True, "page_failures": []})
     page = _page(log_in(client, secret))
-    assert _lines(page, "wiki") == ["wiki: 1 übertragen · nach main gepusht"]
+    assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · im Zweig main veröffentlicht"]
     url = "https://forgejo.example/me/wiki/pulls/7"
     _wiki_finish(inst, {"pull_request": url, "updated": True})
     page = _page(client)
-    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request"]
+    assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · als Pull-Request veröffentlicht"]
     assert _link(page, "wiki") == (url, "Pull-Request")
-    assert "Zweig geschützt" not in page.text and "gepusht" not in page.text
+    assert "Zweig geschützt" not in page.text and "im Zweig" not in page.text
     # The push to the protected branch was refused: the pull request instead.
     _wiki_finish(inst, {"pull_request": url, "fallback": True})
     page = _page(client)
-    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request (Zweig geschützt)"]
+    assert _lines(page, "wiki") == [
+        "wiki: 1 Chat übertragen · als Pull-Request veröffentlicht (Zweig geschützt)"]
     assert _link(page, "wiki") == (url, "Pull-Request")
 
 
@@ -609,9 +726,11 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     page = _page(log_in(client, secret))
     assert _target(page, "wiki") == ["Wiki", "Merge-Request", "alle Chats"]
     assert _target(page, "team-wiki") == ["Wiki", "Pull-Request", "alle Chats"]
-    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Merge-Request"]
+    assert _lines(page, "wiki") == [
+        "Home-Wiki wiki: 1 Chat übertragen · als Merge-Request veröffentlicht"]
     assert _link(page, "wiki") == (mr, "Merge-Request")
-    assert _lines(page, "team-wiki") == ["team-wiki: 1 übertragen · Pull-Request"]
+    assert _lines(page, "team-wiki") == [
+        "team-wiki (Wiki): 1 Chat übertragen · als Pull-Request veröffentlicht"]
     assert _link(page, "team-wiki") == (pr, "Pull-Request")
     card = _page(client, "/settings/sinks").one("[data-card=wiki]")
 
@@ -644,7 +763,7 @@ def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst
     raw = response.get_data(as_text=True)
     assert url not in raw
     page = parse(raw)
-    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request"]
+    assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · als Pull-Request veröffentlicht"]
     assert _last_run(page).one("[data-sink=wiki]").first("a") is None
 
 
@@ -656,35 +775,38 @@ def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, ins
     assert "&lt;denied&gt;" in raw and "<denied>" not in raw                    # escaped
     assert "&lt;invalid&gt;" in raw and "<invalid>" not in raw
     page = parse(raw)
+    published = ("wiki: Veröffentlichen gescheitert: git push to main failed: <denied>. Der "
+                 "nächste Lauf versucht es erneut.")
     assert _lines(page, "wiki") == [
-        "wiki: Veröffentlichen gescheitert: git push to main failed: <denied>",
-        "wiki: 1 übertragen · 2 Seiten gescheitert"]
+        published, "wiki: 1 Chat übertragen · 2 Themenseiten nicht aktualisiert (Fehler)"]
     assert _marks(page, "wiki") == [
-        ("error", "wiki: Veröffentlichen gescheitert: git push to main failed: <denied>"),
-        ("error", "2 Seiten gescheitert")]
-    # The failures with their reasons in the title (shown on hover), one per line.
-    failed = _last_run(page).one("[data-sink=wiki] [title]")
-    assert failed.text == "2 Seiten gescheitert"
-    assert failed["title"] == "ai/x: timed out\nai/y: <invalid> page"
+        ("error", published), ("error", "2 Themenseiten nicht aktualisiert (Fehler)")]
+    # The failures with their reasons fold out under the line, one per line; no title.
+    reasons = _last_run(page).one('[data-reasons="sink:wiki"]')
+    assert reasons.one("summary").text == "Gründe"
+    assert [li.text for li in reasons.all("li")] == ["ai/x: timed out", "ai/y: <invalid> page"]
+    assert _last_run(page).first("[data-sink=wiki] [title]") is None
     _wiki_finish(inst, {"pages_failed": 1, "page_failures": ["ai/x: timed out"]},
                  n_conversations=0)
     page = _page(client)
-    assert _lines(page, "wiki") == ["wiki: 1 Seite gescheitert"]
-    assert _marks(page, "wiki") == [("error", "1 Seite gescheitert")]
-    assert _last_run(page).one("[data-sink=wiki] [title]")["title"] == "ai/x: timed out"
-    assert "nichts Neues" not in _last_run(page).text
+    assert _lines(page, "wiki") == ["wiki: 1 Themenseite nicht aktualisiert (Fehler)"]
+    assert _marks(page, "wiki") == [("error", "1 Themenseite nicht aktualisiert (Fehler)")]
+    assert [li.text for li in _last_run(page).all('[data-reasons="sink:wiki"] li')] == [
+        "ai/x: timed out"]
+    assert "nichts zu übertragen" not in _last_run(page).text
 
 
 def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
     _wiki_finish(inst, {"publish_error": "boom"}, n_conversations=0)
     page = _page(log_in(client, secret))
-    assert _lines(page, "wiki") == ["wiki: Veröffentlichen gescheitert: boom"]
-    assert "nichts Neues" not in _last_run(page).text
+    assert _lines(page, "wiki") == [
+        "wiki: Veröffentlichen gescheitert: boom. Der nächste Lauf versucht es erneut."]
+    assert "nichts zu übertragen" not in _last_run(page).text
 
 
 def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secret):
     _wiki_finish(inst, "pushed=main")
-    assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 übertragen"]
+    assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 Chat übertragen"]
 
 
 def test_the_files_of_the_instance_are_named_once_on_the_page_data(client, inst, secret):
@@ -1473,11 +1595,13 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
               {"wait_for": "go2"},
               {"run": {"command": "sync", "details": {}}, "wait_for": "go3"})
     job = _start(run_client, runner)                    # its run is in the run log, unfinished
-    assert _last_run(_page(run_client)).text == f"Letzter Lauf run {_started(inst)} läuft"
+    assert _last_run(_page(run_client)).text == (
+        f"Letzter Lauf Aktualisierung gestartet {_started(inst)} läuft")
     run_client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"
     # Unfinished, and the app runs nothing: it may still run in a terminal, or was cancelled.
-    unfinished = f"Letzter Lauf run {_started(inst)} läuft oder abgebrochen"
+    unfinished = (f"Letzter Lauf Aktualisierung gestartet {_started(inst)} nicht beendet "
+                  "(läuft im Terminal oder wurde abgebrochen)")
     assert _last_run(_page(run_client)).text == unfinished
     # The next `spine run` of the app, before its child recorded its run: the cancelled run of
     # the same command is still the last one, and it started before this job.
@@ -1495,7 +1619,8 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
     wait_until(lambda: "waiting" in job.tail(100))
     page = _page(run_client)
     assert page.one("[data-card=run]")["hx-trigger"] == "every 1s"
-    assert _last_run(page).text == f"Letzter Lauf sync {_started(inst)} läuft oder abgebrochen"
+    assert _last_run(page).text == (f"Letzter Lauf Übertragen gestartet {_started(inst)} "
+                                    "nicht beendet (läuft im Terminal oder wurde abgebrochen)")
     (inst.home / "go3").touch()
     assert job.wait(TIMEOUT)
 
@@ -1639,11 +1764,15 @@ def test_overview_renders_in_english(client, inst, secret):
     assert page.one("[data-card=chats]").text == "Chats 0 +0 this week"
     assert page.one("[data-card=topics]").text == "Topics with a page –"
     assert _last_run(page).text.startswith(
-        f"Last run run {local_time('2026-11-14T08:00:00+00:00', 'en')} with issues · 1 warning "
-        "3 enriched, 7 left")
-    assert _lines(page, "h") == ["h: 3 sent · 1 waiting · 1 error"]
-    assert _lines(page, "wiki") == ["wiki: Publishing failed: denied",
-                                    "wiki: 1 sent · pushed to main · 2 pages failed"]
+        f"Last run Update started {local_time('2026-11-14T08:00:00+00:00', 'en')} · took 1 min "
+        "finished, with errors 1 warning w "
+        "3 chats summarized · 7 not summarized yet, with the next click")
+    assert _lines(page, "h") == [
+        "h (Hindsight): 3 chats sent · 1 chat held back · 1 chat not sent (error)"]
+    assert _lines(page, "wiki") == [
+        "wiki: Publishing failed: denied. The next run tries again.",
+        "wiki: 1 chat sent · published to the branch main · 2 topic pages not updated (error)"]
+    assert _last_run(page).one('[data-reasons="sink:wiki"] summary').text == "Reasons"
     assert page.one("[data-card=sources] .chip").text == "missing"
     assert [card.one("h3").text for card in page.all("section.card")] == ["Sources", "Sinks"]
 

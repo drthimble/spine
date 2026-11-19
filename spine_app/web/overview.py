@@ -10,12 +10,33 @@ import flask
 
 from spine_app.actions import ActionError, Job, NoSource, update_command, update_plan_for
 from spine_app.app_table import read_app_settings
+from spine_app.i18n import text_key
 from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.web.language import t
 from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("overview", __name__)
+
+# What the last run did, by its command, on the card "Letzter Lauf"; a command not named here
+# shows as it is.
+COMMAND_LABELS = {
+    "run": text_key("overview.commands.run"),
+    "ingest": text_key("overview.commands.ingest"),
+    "sync": text_key("overview.commands.sync"),
+    "enrich": text_key("overview.commands.enrich"),
+    "delete": text_key("overview.commands.delete"),
+    "wiki": text_key("overview.commands.wiki"),
+    "approve": text_key("overview.commands.approve"),
+    "reject": text_key("overview.commands.reject"),
+    "import": text_key("overview.commands.import"),
+    "restore": text_key("overview.commands.restore"),
+}
+# Why a sink held chats back, by the precondition's name in the run's n_waiting (the core's
+# Precondition.name); a name not here (a newer core's) is held back without a reason
+# (overview.sink.held), never shown by its name.
+HELD_KEYS = {"enrichment": text_key("overview.sink.held_enrichment"),
+             "home wiki": text_key("overview.sink.held_home")}
 
 
 @bp.get("/")
@@ -29,12 +50,13 @@ def page():
     if ov.config_error is not None or not ov.sources:
         args = {"error": error} if error in JOB_ERRORS else {}
         return flask.redirect(flask.url_for("settings.page", **args), code=303)
-    settings_error, command = _settings_and_command(ov)
+    settings_error, command, batch = _settings_and_command(ov)
     run = page_run()
     locked = settings_error is not None or run["running"]
     return flask.render_template(
         "overview.html", day=day, config_path=state.config_path, ov=ov,
-        settings_error=settings_error, command=command, locked=locked,
+        settings_error=settings_error, command=command, locked=locked, batch=batch,
+        command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
         last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error))
 
 
@@ -57,15 +79,16 @@ def update():
     return _to_page(error=code) if code else _to_page()
 
 
-def _settings_and_command(ov: Overview) -> tuple[str | None, str | None]:
-    """The message of an [app] table the app cannot use, and the CLI command of "Update now"
-    (None then). `ov` is of a spine.toml the core accepts."""
+def _settings_and_command(ov: Overview) -> tuple[str | None, str | None, int | None]:
+    """The message of an [app] table the app cannot use, the CLI command of "Update now" and
+    the chats one click summarizes ([app] enrich_batch); both None with that message. `ov` is of
+    a spine.toml the core accepts."""
     config_path = app_state().config_path
     settings = read_app_settings(config_path)
     if settings.error is not None:
-        return settings.error, None
+        return settings.error, None, None
     argv = update_command(enrich=ov.enrich, sinks=bool(ov.sinks), batch=settings.enrich_batch)
-    return None, cli_command(argv, config_path.name)
+    return None, cli_command(argv, config_path.name), settings.enrich_batch
 
 
 def cli_command(argv: list[str], config_name: str) -> str:

@@ -18,6 +18,15 @@
 <input type="hidden" name="back" value="{{ run.back }}">
 {%- for name, value in run.back_args.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
 {%- endmacro %}
+{# A run's state in words, the same on the overview and in the panel: `state` is "running",
+   "cancelled", "unfinished" (RunInfo.state: still going on, or killed), "ok", "warnings" or
+   "errors" (queries.overview.run_outcome). #}
+{% macro state_text(state) -%}
+{%- set words = {"running": t("run.state.running"), "cancelled": t("run.state.cancelled"),
+                 "unfinished": t("run.state.unfinished"), "ok": t("run.state.ok"),
+                 "warnings": t("run.state.warnings"), "errors": t("run.state.errors")} -%}
+{{ words[state] }}
+{%- endmacro %}
 {# The state of the job of `run`, in words, with the time it started. #}
 {% macro run_state(run) -%}
 {% set job = run.job %}

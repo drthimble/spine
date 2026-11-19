@@ -111,16 +111,28 @@ progress = "{enriched} von {total} angereichert"
 progress_failed = "{failed} gescheitert"
 # Wie weit der laufende Schritt ist.
 count = "{done} von {total}"
+# Wann ein Lauf begann (Übersicht und Laufpanel).
+started = "gestartet {time}"
+
+# Die Chats, die ein Lauf nicht zusammenfassen konnte (Übersicht und Laufpanel).
+[run.enrich_failed]
+one = "{count} Chat nicht zusammengefasst (Fehler)"
+other = "{count} Chats nicht zusammengefasst (Fehler)"
 
 # Wie viele Chats eine Aktualisierung über ihre Grenze hinaus für den nächsten Klick ließ.
 [run.left]
 one = "{count} Chat wartet noch auf den nächsten Klick auf „Jetzt aktualisieren“."
 other = "{count} Chats warten noch auf den nächsten Klick auf „Jetzt aktualisieren“."
 
-# Der Zustand des Auftrags, vor der Zeit, zu der er begann.
+# Der Zustand eines Laufs, in Übersicht und Laufpanel mit denselben Wörtern (_run.html
+# state_text).
 [run.state]
 running = "läuft"
 cancelled = "abgebrochen"
+unfinished = "nicht beendet (läuft im Terminal oder wurde abgebrochen)"
+ok = "fertig, ohne Fehler"
+warnings = "fertig, mit Warnungen"
+errors = "fertig, mit Fehlern"
 failed = "fertig, mit Fehlern (rc {rc})"
 done = "fertig"
 
@@ -201,9 +213,11 @@ chats = "Chats"
 this_week = "+{n} diese Woche"
 topics = "Themen mit Seite"
 last_run = "Letzter Lauf"
-no_run = "noch keiner"
-enriched = "{n} angereichert"
-left = "{n} offen"
+no_run = "Noch kein Lauf – „Jetzt aktualisieren“ startet den ersten."
+duration_s = "Dauer {n} s"
+duration_min = "Dauer {n} min"
+error = "Abgebrochen mit Fehler: {error}"
+reasons = "Gründe"
 sources = "Quellen"
 sinks = "Ziele"
 none = "Keine eingetragen"
@@ -216,28 +230,76 @@ other = "{count} warten auf Freigabe"
 one = "{count} Warnung"
 other = "{count} Warnungen"
 
-# Der Zustand des letzten Laufs.
-[overview.state]
-unfinished = "läuft oder abgebrochen"
-ok = "ohne Fehler"
-issues = "mit Meldungen"
+# Wie viele Chats noch nicht zusammengefasst sind (eine Form für beide Zahlen).
+[overview.left]
+one = "{count} noch nicht zusammengefasst, die nächsten {batch} beim nächsten Klick"
+other = "{count} noch nicht zusammengefasst, die nächsten {batch} beim nächsten Klick"
+
+[overview.left_rest]
+one = "{count} noch nicht zusammengefasst, beim nächsten Klick"
+other = "{count} noch nicht zusammengefasst, beim nächsten Klick"
+
+[overview.left_plain]
+one = "{count} noch nicht zusammengefasst"
+other = "{count} noch nicht zusammengefasst"
+
+[overview.enriched]
+one = "{count} Chat zusammengefasst"
+other = "{count} Chats zusammengefasst"
+
+# Was der letzte Lauf getan hat, nach seinem Befehl (overview.COMMAND_LABELS).
+[overview.commands]
+run = "Aktualisierung"
+ingest = "Quellen eingelesen"
+sync = "Übertragen"
+enrich = "Zusammenfassen"
+delete = "Löschen"
+wiki = "Wiki-Änderung"
+approve = "Freigabe"
+reject = "Ablehnung"
+import = "Import"
+restore = "Wiederherstellen"
 
 # Was ein Ziel im letzten Lauf getan hat.
 [overview.sink]
-publish_failed = "Veröffentlichen gescheitert: {error}"
-delivered = "{n} übertragen"
-waiting = "{n} wartet"
-pushed = "nach {branch} gepusht"
+home = "Home-Wiki {name}"
+named = "{name} ({provider})"
+error = "nicht übertragen (Fehler): {error}"
+finish_error = "Abschluss gescheitert: {error}"
+publish_failed = "Veröffentlichen gescheitert: {error}. Der nächste Lauf versucht es erneut."
+pushed = "im Zweig {branch} veröffentlicht"
+pull_request = "als {pr} veröffentlicht"
 protected = "(Zweig geschützt)"
-nothing_new = "nichts Neues"
+nothing_new = "nichts zu übertragen"
+
+[overview.sink.delivered]
+one = "{count} Chat übertragen"
+other = "{count} Chats übertragen"
+
+# Zurückgehalten, je Vorbedingung (overview.HELD_KEYS); held ohne bekannten Grund.
+[overview.sink.held_enrichment]
+one = "{count} Chat zurückgehalten, noch ohne Zusammenfassung"
+other = "{count} Chats zurückgehalten, noch ohne Zusammenfassung"
+
+[overview.sink.held_home]
+one = "{count} Chat zurückgehalten, noch nicht im Home-Wiki"
+other = "{count} Chats zurückgehalten, noch nicht im Home-Wiki"
+
+[overview.sink.held]
+one = "{count} Chat zurückgehalten"
+other = "{count} Chats zurückgehalten"
+
+[overview.sink.unapproved]
+one = "{count} Chat nicht übertragen, Freigabe offen"
+other = "{count} Chats nicht übertragen, Freigabe offen"
 
 [overview.sink.failed]
-one = "{count} Fehler"
-other = "{count} Fehler"
+one = "{count} Chat nicht übertragen (Fehler)"
+other = "{count} Chats nicht übertragen (Fehler)"
 
 [overview.sink.pages_failed]
-one = "{count} Seite gescheitert"
-other = "{count} Seiten gescheitert"
+one = "{count} Themenseite nicht aktualisiert (Fehler)"
+other = "{count} Themenseiten nicht aktualisiert (Fehler)"
 
 # Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
 [chips]

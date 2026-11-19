@@ -148,6 +148,10 @@ details.run-out>summary{display:flex;align-items:center;gap:10px;list-style:none
 .stat .s{font-size:12px;color:var(--faint)}
 .stat .err{color:var(--red);overflow-wrap:anywhere}
 .stat .wait{color:var(--faint)}
+/* The last run's warnings and the reasons of what failed fold out under their line. */
+.stat details.reasons{font-size:12px;color:var(--faint)}
+.stat details.reasons>summary{cursor:pointer;color:var(--muted)}
+.stat details.reasons ul{margin:2px 0 4px;padding-left:18px;overflow-wrap:anywhere}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .cols>*,.stats>*{min-width:0}
 
