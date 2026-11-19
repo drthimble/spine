@@ -52,8 +52,9 @@ none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `si
 - `cli.py`: the `spine` commands. `config.py`: `spine.toml` into a `Config`. `wiring.py`: from
   the config to built sinks, their gates and the LLM client.
 - `check.py` (`spine check`), `approval_view.py` (what `spine approvals` and the app show),
-  `delete.py`, `backup.py` (backup, restore), `export.py` (export, import), `archive.py` (the
-  raw-file archive).
+  `delete.py`, `backup_run.py` (backup, restore: the zip of `backup_zip.py` with the parts of
+  `backup.py`, the SSOT file, `backup_wiki.py`, the home wiki, and `backup_config.py`, the
+  config), `export.py` (export, import), `archive.py` (the raw-file archive).
 
 **Ingest**: `ingest.py`; `normalizer/`, one module per format, with `base.py` (the
 `Normalizer` protocol and the tree helpers) and `NORMALIZERS` in `__init__.py`; `branches.py`, a
@@ -326,9 +327,10 @@ Every `ingest`, `import`, `sync`, `run`, `enrich`, `delete`, `wiki`, `approve` a
 writes one row into the `runs` table: command, start, end, rc, and a JSON object with the
 summary of each stage that ran (per sink under `sinks`), the error of a command that stopped
 early, and its warnings. `run` is one row. A row without an end is a run still going or one that
-was killed. `backup` and `restore` record their own row once done (`restore` into the restored
-database). A config error is not recorded. `spine stats` shows the last run; `spine export`
-leaves the run log out. The app reads it to follow its jobs.
+was killed. `backup` (with the part `db`) and `restore` record their own row once done
+(`restore` into the restored database, or the one there). A config error is not recorded.
+`spine stats` shows the last run; `spine export` leaves the run log out. The app reads it to
+follow its jobs.
 
 ## Message codes
 
@@ -388,11 +390,24 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
   log is gone.
 - **The backup is `spine backup`, not `spine export`.** A dump holds the events and the delete
   list only, no enrichments, approvals, cursors or run log; `import` checks every line (it
-  recomputes each id) before it writes anything. `spine backup FILE` copies the whole SSOT file
-  consistently while others use it. `spine restore FILE` previews; with `--yes` it replaces the
-  SSOT, keeping the old file as `<db>.before-restore`. It refuses a file that is no SQLite
-  database, fails the integrity check, has no events, is a V1 SSOT or is the database itself.
-  It catches up the delete list: a chat deleted since the backup does not come back (unless the
-  current database cannot be read; the preview says so). What was ingested since the backup is
-  missing until an ingest reads its files again, where they still exist; the sinks get the
+  recomputes each id) before it writes anything. `spine backup FILE [--only db,wiki,config]`
+  writes one zip of the parts chosen (all there are without `--only`), its stamp `backup.json`
+  first: `db`, the whole SSOT file, copied consistently while others use it; `wiki`, the home
+  wiki's files that git sees, as they are on disk, without `.git`; `config`, `spine.toml` and the
+  files it names below its folder, never one in a wiki's folder. A key, another wiki, a home wiki
+  with a forge and the archive are never in it. A part that is not there (no home wiki, say) is
+  left out with a line; a key or the database in a part, or a link in the home wiki, stops the
+  backup (rc 2) before anything is written. `spine restore FILE [--only …]` checks every part
+  chosen and previews; with `--yes` it restores them in the order config, db, wiki, so a
+  restored config names where the database and the home wiki go. It keeps each replaced config
+  file as `<name>.before-restore` and the SSOT as `<db>.before-restore`; the home wiki commits
+  uncommitted changes first (`State before restore`), then the restored files as `Restore from
+  backup <created>`, into a new repo when the working copy is missing (which purges a chat from
+  its history, [deleting](deleting.md#purging-a-chat-from-the-home-wikis-history)). It refuses a
+  file that is no backup zip or has an entry outside its part, and an SSOT file that fails the
+  integrity check, has no events, is a V1 SSOT or is the database itself. It catches up the
+  delete list: a chat deleted since the backup comes back neither into the SSOT nor as a file
+  into the home wiki (unless the current database cannot be read). A part that fails after
+  others leaves those restored (rc 2, the line names them). What was ingested since the backup
+  is missing until an ingest reads its files again, where they still exist; the sinks get the
   difference again.

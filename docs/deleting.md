@@ -62,10 +62,46 @@ What deletion does **not** reach (accepted limits):
 
 - Hindsight's Knowledge Pages and Mental Models keep the information until they are next
   refreshed.
-- git history and backups (older `spine export` dumps, copies of `spine.db`) keep what they
-  already hold — the wiki's git history and its clones (a forge, the knowledge-proxy's mirror)
-  too.
+- git history and backups (older `spine backup` zips, `spine.db.before-restore`, `spine export`
+  dumps) keep what they already hold — the wiki's git history and its clones (a forge, the
+  knowledge-proxy's mirror) too. The home wiki's history can be purged with a backup, see
+  [below](#purging-a-chat-from-the-home-wikis-history).
 - The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
   only the delete list keeps it out of the SSOT. The raw-file archive keeps the chat too, if
   `[archive]` is on ([Keeping the raw files](sources.md#keeping-the-raw-files)): Spine never
   deletes anything there.
+
+## Purging a chat from the home wiki's history
+
+Deleting removes the chat's file from the home wiki with a commit, but its text stays in the
+wiki's git history. When a chat has to be gone from there too, rebuild the home wiki from a
+backup: a backup holds the home wiki's files without their history (`.git`), and a restore into
+a missing working copy makes a new repo with a single commit.
+
+1. Delete the chat: on the **Chats** page of the app, or with `spine delete <id> --yes`.
+2. If your home wiki maintains topic pages, run once (**Update now**, or `spine sync`): the
+   pages that had the chat as a source are rebuilt without it. Check `notes/` and anything else
+   you wrote yourself for the chat's text; the backup takes every file git sees.
+3. Make a backup with the home wiki: **Download** on the **Backup** card with **Home wiki**
+   ticked, or `spine backup purge.zip --only wiki`.
+4. Delete the home wiki's folder: `wikis/home` in the instance folder the **Instance** card
+   shows, or the `repo` of the home wiki in `spine.toml`.
+5. Restore the home wiki from that backup: upload it on the **Backup** card and tick **Home
+   wiki** alone (the configuration and the database are not needed for this), or
+   `spine restore purge.zip --only wiki`, then the same with `--yes`. The preview says `working
+   copy missing: a new repo is made`. The restore leaves out the chat file of every chat on the
+   delete list, should the backup hold one.
+
+Afterwards `git log` in the home wiki's folder shows a single commit, `Restore from backup <time
+of the backup>`. If the app starts while the folder is missing, it makes an empty repo there;
+the restore then commits onto that empty repo, with the same result.
+
+This purges the home wiki alone. It does not reach:
+
+- wikis with a forge (a home wiki with a forge too: it is never in a backup) and team wikis:
+  their history lies on the forge and in its clones;
+- Hindsight: see the limits above;
+- the raw-file archive: with `[archive]` the chat's raw file is still there, and Spine never
+  deletes anything from it; remove it by hand (an upload's archive file holds every chat of that
+  upload);
+- older backups and `spine.db.before-restore`: delete those that still hold the chat.
