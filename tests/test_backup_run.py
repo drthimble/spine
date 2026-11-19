@@ -287,3 +287,72 @@ def test_backup_records_the_parts_in_the_run(instance, capsys):
     with zipfile.ZipFile(out) as zf:
         stamp = json.loads(zf.read("backup.json"))
     assert stamp["parts"] == ["db", "config"]
+
+
+# --- out is never a file the backup reads ------------------------------------------------------
+
+@pytest.mark.parametrize("through_a_link", [False, True])
+@pytest.mark.parametrize("only", ["config", "wiki", "wiki,config"])
+def test_backup_without_the_db_part_never_replaces_the_database(instance, capsys, only,
+                                                                through_a_link):
+    db = instance / "spine.db"
+    out = db
+    if through_a_link:
+        out = instance / "b" / "latest.zip"
+        out.symlink_to(db)
+    before = db.read_bytes()
+    rc, lines = _run(capsys, str(out), "--only", only)
+    assert rc == 2
+    line = f"backup failed: {out} is the database {db}"
+    assert lines == [line]
+    assert_said(_said(capsys, str(out), "--only", only), "database.is_output", line)
+    assert db.read_bytes() == before
+
+
+@pytest.mark.parametrize("name, only", [("spine.toml", "config"), ("areas.txt", "config"),
+                                        ("wikis/home/SCHEMA.md", "wiki"),
+                                        ("spine.toml", None)])
+def test_backup_never_replaces_a_file_it_takes(instance, capsys, name, only):
+    out = instance / name
+    before = out.read_bytes()
+    argv = [str(out)] + (["--only", only] if only else [])
+    rc, lines = _run(capsys, *argv)
+    assert rc == 2
+    (line,) = lines
+    assert line.startswith(f"backup failed: {out} is ")
+    assert_said(_said(capsys, *argv), "backup.out_is_source", line)
+    assert out.read_bytes() == before
+
+
+def test_backup_never_replaces_the_wal_of_the_database(instance, capsys):
+    wal = instance / "spine.db-wal"
+    wal.write_bytes(b"wal")
+    rc, lines = _run(capsys, str(wal), "--only", "config")
+    assert rc == 2 and lines[0].startswith(f"backup failed: {wal} is ")
+    assert wal.read_bytes() == b"wal"
+
+
+def test_backup_never_takes_the_database_given_by_db_into_the_wiki(instance, capsys):
+    """--db names the database the backup copies: a part must not take it (nor its -wal),
+    whatever spine.toml's db says."""
+    db = _ssot(instance / "wikis" / "home" / "data" / "x.db")
+    out = instance / "b" / "x.zip"
+    rc, lines = _run(capsys, str(out), "--db", str(db))
+    assert rc == 2
+    assert lines == ["backup failed: the part wiki would take 'data/x.db', which is a key, the "
+                     "database or the archive; it never goes into a backup"]
+    assert not out.exists()
+
+
+def test_backup_never_takes_the_database_given_by_db_into_the_config(instance, capsys):
+    toml = instance / "spine.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace('areas = "areas.txt"',
+                                                             'areas = "other.db"'),
+                    encoding="utf-8")
+    db = _ssot(instance / "other.db")
+    out = instance / "b" / "x.zip"
+    rc, lines = _run(capsys, str(out), "--db", str(db))
+    assert rc == 2
+    assert lines == ["backup failed: the part config would take 'other.db', which is a key, "
+                     "the database or the archive; it never goes into a backup"]
+    assert not out.exists()

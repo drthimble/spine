@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.backup import SsotCounts, backup_database
+from spine.backup import _SIDE_FILES, SsotCounts, backup_database
 from spine.backup_config import config_files, forbidden_paths
 from spine.backup_wiki import backup_home, wiki_files
 from spine.backup_zip import BackupError, Stamp, write_backup_zip
@@ -59,10 +59,22 @@ def make_backup(out: Path, *, db: str, cfg: Config | None, config_path: Path | N
     git that fails. The database is copied with backup_database into a temp file
     `.<out-name>.<random>.db.tmp` beside `out` (private, removed whatever happens); its OSError
     and a write of the zip that fails raise OSError `cannot write <out>: …`, its SQLite error
-    goes on as it is. A database that is a folder, or `out` that is the database, is the
-    caller's check (spine.cli._refuse_database)."""
+    goes on as it is. A database that is a folder is the caller's check
+    (spine.cli._refuse_database).
+
+    `out` is never a file the backup reads, whatever the parts: BackupError `database.is_output`
+    when it is the database `db` (also through a link), `backup.out_is_source` when it is one of
+    its side files (`-wal`, `-shm`, `-journal`) or a file a part takes. The database `db` and its
+    side files are forbidden in every part, besides forbidden_paths(cfg) (--db may name another
+    than the config's)."""
     out = Path(out)
     created = datetime.now(timezone.utc).isoformat()
+    if _same(out, db):
+        raise BackupError("database.is_output", out=out, db=db)
+    side = next((db + suffix for suffix in _SIDE_FILES if _same(out, db + suffix)), None)
+    if side is not None:
+        raise BackupError("backup.out_is_source", out=out, name=side, part="db")
+    db_paths = frozenset(Path(db + suffix).resolve() for suffix in ("", *_SIDE_FILES))
     skipped: list[tuple[str, str]] = []
     take_db = False
     if "db" in parts:
@@ -79,7 +91,7 @@ def make_backup(out: Path, *, db: str, cfg: Config | None, config_path: Path | N
             skipped.append(("wiki", coded_text(why)))
         else:
             try:
-                wiki = wiki_files(repo, forbidden=forbidden_paths(cfg))
+                wiki = wiki_files(repo, forbidden=forbidden_paths(cfg) | db_paths)
             except LinkedFileError as exc:
                 raise BackupError("backup.wiki_link", name=exc.filename) from exc
             if not wiki:                  # a working copy git sees no file in: no part
@@ -92,7 +104,11 @@ def make_backup(out: Path, *, db: str, cfg: Config | None, config_path: Path | N
                 raise BackupError("backup.no_config")
             skipped.append(("config", coded_text(Message("backup.no_config", {}))))
         else:
-            found = config_files(cfg, Path(config_path))
+            found = config_files(cfg, Path(config_path), also_forbidden=db_paths)
+    for part, files in (("wiki", wiki), ("config", found.files if found is not None else ())):
+        name = next((name for name, src in files if _same(out, src)), None)
+        if name is not None:
+            raise BackupError("backup.out_is_source", out=out, name=name, part=part)
     if not (take_db or wiki or found is not None):
         raise BackupError("backup.nothing", why="; ".join(
             f"{PART_LABELS[part]}: {reason}" for part, reason in skipped))
@@ -133,6 +149,14 @@ def skipped_line(part: str, reason: str) -> str:
     """The line of a part left out: `<label>: not saved (<reason>)`, holding the reason's
     coded message (spine.messages.say prints its JSON line)."""
     return coded(f"{PART_LABELS[part]}: not saved ({reason})", reason)
+
+
+def _same(out: Path, path: str | Path) -> bool:
+    """Whether `out` is the file `path` (also through a link); False when either is missing."""
+    try:
+        return os.path.samefile(out, path)
+    except OSError:
+        return False
 
 
 def _exists(db: str) -> bool:

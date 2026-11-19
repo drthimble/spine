@@ -910,6 +910,8 @@ wiki_link = "the home wiki's '{name}' is a symbolic link or lies behind one: a b
 no_config = "there is no spine.toml: none in the current folder, no --config"
 # None of the chosen parts is there ({why}: each part with its reason).
 nothing = "nothing to back up: {why}"
+# The output file ({out}) is a file the backup reads ({name} in the part {part}).
+out_is_source = "{out} is '{name}' of the part {part}: the backup would replace it"
 
 # The home wiki a sink copies from cannot be used ({why}: the reason as it is).
 [core.sink.home]

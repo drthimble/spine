@@ -145,6 +145,9 @@ CODES: dict[str, str] = {
     # A backup none of whose chosen parts is there (`why`: each part with its reason): no zip
     # is written (spine.backup_run.make_backup).
     "backup.nothing": "nothing to back up: {why}",
+    # The output file `out` of a backup that is a file it reads: `name` (as in the part `part`;
+    # for `db` a side file of the database). Writing the zip would replace it.
+    "backup.out_is_source": "{out} is {name!r} of the part {part}: the backup would replace it",
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.

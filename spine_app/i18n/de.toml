@@ -920,6 +920,8 @@ wiki_link = "'{name}' aus der eigenen Wiki ist ein symbolischer Link oder liegt 
 no_config = "Es gibt keine spine.toml: keine im aktuellen Ordner, kein --config"
 # Keiner der gewählten Teile ist da ({why}: jeder Teil mit seinem Grund).
 nothing = "Nichts zu sichern: {why}"
+# Die Ausgabedatei ({out}) ist eine Datei, die die Sicherung liest ({name} im Teil {part}).
+out_is_source = "{out} ist '{name}' aus dem Teil {part}: Die Sicherung würde sie ersetzen"
 
 # Die eigene Wiki, von der ein Ziel kopiert, lässt sich nicht verwenden ({why}: der Grund, wie er
 # ist).

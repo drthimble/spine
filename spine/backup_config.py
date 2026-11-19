@@ -69,7 +69,8 @@ def forbidden_paths(cfg: Config) -> frozenset[Path]:
     return frozenset(Path(path).resolve() for path in paths if path is not None)
 
 
-def config_files(cfg: Config, config_path: Path) -> ConfigFiles:
+def config_files(cfg: Config, config_path: Path, *,
+                 also_forbidden: frozenset[Path] = frozenset()) -> ConfigFiles:
     """The files of the part `config` for the config `cfg` at `config_path`: spine.toml, then
     each existing file the settings NAMED_FILE_KEYS name ([enrich]'s, then each wiki sink's), once,
     when it lies below the config's folder without a link on the way. One in the folder of a
@@ -77,10 +78,11 @@ def config_files(cfg: Config, config_path: Path) -> ConfigFiles:
     (outside, or behind a link), or one whose name the zip cannot hold (spine.toml itself, a `:`
     or `\\`, a name already taken but for case that is another file) is named in `outside`, not
     taken; a second spelling of a file taken is left out. A missing file is in none of them
-    (`spine check` names it). A file to take that is forbidden (forbidden_paths) raises
-    BackupError `backup.secret_in_part`."""
+    (`spine check` names it). A file to take that is forbidden (forbidden_paths, and the
+    resolved paths `also_forbidden`: the database a backup copies when --db names another)
+    raises BackupError `backup.secret_in_part`."""
     folder = Path(config_path).resolve().parent
-    forbidden = forbidden_paths(cfg)
+    forbidden = forbidden_paths(cfg) | also_forbidden
     files: list[tuple[str, Path]] = [(_CONFIG_NAME, Path(config_path))]
     taken = {_CONFIG_NAME.casefold()}
     outside: list[str] = []
