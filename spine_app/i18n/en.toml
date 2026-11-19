@@ -774,7 +774,7 @@ config_wiki_not_cloned = "the backup's config would write '{name}' into the home
 # into, as the core says it; {repo}: its working copy; {name}: a file it would write or remove).
 wiki_target = "the part wiki cannot be restored: {why}"
 wiki_locked = "the home wiki {repo} is locked by another git command (.git/index.lock); try again when it is done"
-wiki_entry = "restoring the home wiki would write or remove '{name}', which is a link, lies behind one, is no plain file, or is a key, the database or the archive"
+wiki_entry = "restoring the home wiki would write or remove '{name}', which is a link, lies behind one, is no plain file, is a key, the database or the archive, or is in the way of a file git ignores"
 failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a

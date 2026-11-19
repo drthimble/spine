@@ -114,13 +114,13 @@ CODES: dict[str, str] = {
     # into (`why`: a backup.* text below, or why its working copy is no repo top), another git
     # command holding the index of its working copy `repo`, a file `name` it would write or
     # remove that is a link, lies behind one, is no plain file, or is a key, the database or the
-    # archive.
+    # archive, or whose path holds a file or folder git ignores.
     "restore.wiki_target": "the part wiki cannot be restored: {why}",
     "restore.wiki_locked": ("the home wiki {repo} is locked by another git command "
                             "(.git/index.lock); try again when it is done"),
     "restore.wiki_entry": ("restoring the home wiki would write or remove {name!r}, which is a "
-                           "link, lies behind one, is no plain file, or is a key, the database "
-                           "or the archive"),
+                           "link, lies behind one, is no plain file, is a key, the database or "
+                           "the archive, or is in the way of a file git ignores"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none
     # (spine.backup_zip.parse_parts).
     "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",

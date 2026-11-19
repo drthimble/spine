@@ -178,6 +178,34 @@ def test_restore_over_a_repo_commits_uncommitted_edits_first(repo, tmp_path):
     assert "notes/n.md" in git.output(repo, "ls-tree", "-r", "--name-only", "HEAD~1")
 
 
+def test_restore_commits_untracked_files_first_whatever_status_shows(repo, tmp_path):
+    git.output(repo, "config", "status.showUntrackedFiles", "no")
+    with _backup(tmp_path, {"SCHEMA.md": "schema\n", ".gitignore": ".cache/\n"}) as z:
+        preview = wiki_restore_preview(z, _cfg(tmp_path), frozenset())
+        assert preview.uncommitted is True
+        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    assert _log(repo) == [RESTORED, "State before restore", "start"]
+    assert git.output(repo, "show", "HEAD~1:notes/n.md") == "note\n"
+
+
+@pytest.mark.parametrize("name", [".cache/x", ".cache", ".cache/x/y.md"])
+def test_preview_refuses_a_zip_file_in_the_way_of_an_ignored_one(repo, tmp_path, name):
+    with _backup(tmp_path, {"SCHEMA.md": "schema\n", ".gitignore": ".cache/\n",
+                            name: "theirs\n"}) as z:
+        with pytest.raises(BackupError) as exc:
+            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    assert _code(exc) == "restore.wiki_entry" and exc.value.message.params == {"name": name}
+    assert (repo / ".cache" / "x").read_text() == "ignored\n"
+    assert _log(repo) == ["start"]
+
+
+def test_restore_writes_a_folder_where_a_removed_file_was(repo, tmp_path):
+    with _backup(tmp_path, {"SCHEMA.md/inner.md": "inner\n", ".gitignore": ".cache/\n"}) as z:
+        preview = restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    assert (preview.added, preview.removed) == (1, 3)
+    assert (repo / "SCHEMA.md" / "inner.md").read_text() == "inner\n"
+
+
 def test_restore_removes_files_not_in_the_zip_and_keeps_ignored(repo, tmp_path):
     _write(repo / "pages" / "deep" / "p.md", "page\n")
     commit_everything(repo, "pages")

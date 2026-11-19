@@ -781,7 +781,7 @@ config_wiki_not_cloned = "Die Konfiguration der Sicherung würde '{name}' in die
 # Datei, die er schreiben oder entfernen würde).
 wiki_target = "Der Teil wiki lässt sich nicht wiederherstellen: {why}"
 wiki_locked = "Die eigene Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.git/index.lock); bitte erneut versuchen, wenn er fertig ist"
-wiki_entry = "Das Wiederherstellen der eigenen Wiki würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei oder ein Schlüssel, die Datenbank oder das Archiv"
+wiki_entry = "Das Wiederherstellen der eigenen Wiki würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei, ein Schlüssel, die Datenbank oder das Archiv, oder einer Datei im Weg, die git ignoriert"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene

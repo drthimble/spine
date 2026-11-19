@@ -97,7 +97,9 @@ def wiki_restore_preview(z: BackupZip, cfg: Config, deleted_ids: frozenset[str])
     with a forge, or a working copy that is there but no repo top; `restore.wiki_locked` while
     another git command holds its index; `restore.wiki_entry` naming a file it would write or
     remove that is a link, lies behind one, is no plain file, or is a key, the database or the
-    archive (forbidden_paths)."""
+    archive (forbidden_paths), or a file of the zip whose path holds something git ignores (an
+    ignored file or folder there, or an ignored file where a folder of it goes: _in_the_way;
+    ignored files are never touched)."""
     return _plan(z, cfg, deleted_ids).preview
 
 
@@ -115,7 +117,9 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
     repo = plan.preview.repo
     if plan.preview.created_repo:
         init_local_wiki(repo)
-    if plan.preview.uncommitted:
+    else:
+        # Always: commit_everything decides itself whether anything differs, so no config of
+        # git status can leave a file out of every commit before it is removed or replaced.
         commit_everything(repo, BEFORE_RESTORE)
     kept = set(plan.kept)
     for name in plan.current:
@@ -151,12 +155,14 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
         try:
             repo = check_repo(home.repo)
         except WikiRepoError as exc:
-            raise BackupError("restore.wiki_target", why=exc) from exc
+            raise BackupError("restore.wiki_target", why=str(exc)) from exc
         lock = repo / git.output(repo, "rev-parse", "--git-path", "index.lock").strip()
         if os.path.lexists(lock):
             raise BackupError("restore.wiki_locked", repo=repo)
         current = [name for name in _listed(repo) if os.path.lexists(repo / name)]
-        uncommitted = git.output(repo, "status", "--porcelain").strip() != ""
+        # Untracked files counted whatever status.showUntrackedFiles says, as _listed sees them.
+        uncommitted = git.output(repo, "status", "--porcelain",
+                                 "--untracked-files=all").strip() != ""
     skipped, kept = [], []
     for name in z.names("wiki"):
         deleted = _is_chat_file(name) and _chat_id(z.read("wiki", name)) in deleted_ids
@@ -170,6 +176,10 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
             raise BackupError("restore.wiki_entry", name=name) from None
         if _is_forbidden(path, forbidden) or (name in current and not path.is_file()):
             raise BackupError("restore.wiki_entry", name=name)
+    removed = set(current) - set(kept)
+    for name in kept:
+        if name not in current and _in_the_way(repo, name, removed):
+            raise BackupError("restore.wiki_entry", name=name)
     now = set(current)
     preview = WikiPreview(
         repo=repo, created_repo=created_repo,
@@ -179,6 +189,21 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
         removed=len(now - set(kept)), uncommitted=uncommitted,
         skipped_deleted=tuple(sorted(skipped)))
     return _Plan(preview=preview, current=tuple(current), kept=tuple(kept))
+
+
+def _in_the_way(repo: Path, name: str, removed: set[str]) -> bool:
+    """Whether writing the zip's `name` (no file git sees now) would touch something git does
+    not see: an ignored file or folder at its path, or a folder of its path that is a file (an
+    ignored one, or one git sees that the restore keeps). A file the restore removes is not in
+    the way."""
+    if os.path.lexists(repo / name):
+        return True
+    parts = name.split("/")
+    for depth in range(1, len(parts)):
+        folder = "/".join(parts[:depth])
+        if os.path.lexists(repo / folder) and not (repo / folder).is_dir():
+            return folder not in removed
+    return False
 
 
 def _listed(repo: Path) -> list[str]:
