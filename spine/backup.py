@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.approvals import ApprovalStore
+from spine.backup_zip import BackupError
 from spine.config import Config
 from spine.delete import V1Database, refuse_v1_database
 from spine.enrich.store import EnrichStore
@@ -22,7 +23,7 @@ from spine.messages import CodedError, Message
 
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
 # database's may end up beside the restored one, where SQLite would apply them to it.
-_SIDE_FILES = ("-wal", "-shm", "-journal")
+SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
 REPLACED_SUFFIX = ".before-restore"
 # The question that ends the preview of `spine restore` without --yes, its last line: the app
@@ -148,10 +149,16 @@ def restore_preview(src: str | Path, db: str | Path, cfg: Config | None) -> Rest
     return _preview(src, _current(db), cfg)
 
 
-def deleted_ids(db: str | Path) -> frozenset[str]:
+def deleted_ids(db: str | Path, *, refuse_unreadable: bool = False) -> frozenset[str]:
     """The chats on the delete list of the SSOT file `db`, read-only: none when it is missing
-    or unreadable; RestoreRefused `restore.in_use` when it is in use (_current)."""
-    return frozenset(deleted.document_id for deleted in _current(db).deleted)
+    or unreadable; RestoreRefused `restore.in_use` when it is in use (_current). With
+    `refuse_unreadable` a file there that cannot be read (no SQLite database, malformed) raises
+    BackupError `restore.no_delete_list` instead: the home wiki restored without the part db
+    would bring its deleted chats back as files."""
+    current = _current(db)
+    if refuse_unreadable and current.error is not None:
+        raise BackupError("restore.no_delete_list", db=db, why=current.error)
+    return frozenset(deleted.document_id for deleted in current.deleted)
 
 
 def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
@@ -220,7 +227,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     try:
         if moved is not None:
             os.replace(db, old)
-            for side in _SIDE_FILES:
+            for side in SIDE_FILES:
                 with suppress(FileNotFoundError):
                     os.replace(f"{db}{side}", f"{old}{side}")
         os.replace(tmp, db)
@@ -356,7 +363,7 @@ def _roll_back(db: Path, tmp: Path, old: Path, exc: BaseException) -> None:
     side files and raise. If even that fails, the restored copy `tmp` is kept and the error
     names both files."""
     try:
-        for side in _SIDE_FILES:
+        for side in SIDE_FILES:
             with suppress(FileNotFoundError):
                 os.replace(f"{old}{side}", f"{db}{side}")
         os.replace(old, db)
@@ -376,7 +383,7 @@ def _discard(tmp: Path) -> None:
 
 
 def _remove_side_files(path: Path) -> None:
-    for side in _SIDE_FILES:
+    for side in SIDE_FILES:
         with suppress(FileNotFoundError):
             os.remove(f"{path}{side}")
 

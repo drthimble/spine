@@ -78,6 +78,10 @@ CODES: dict[str, str] = {
     "restore.v1_database": ("{path}: this SSOT still has the V1 append-only trigger; import it "
                             "into a fresh V2 database first"),
     "restore.in_use": "the database {db} is in use or cannot be opened: {why}; try again",
+    # The part wiki chosen without the part db over a database `db` there whose delete list
+    # cannot be read (`why`: no SQLite database, malformed) (spine.backup.deleted_ids).
+    "restore.no_delete_list": ("the delete list of {db} cannot be read ({why}); restore the part "
+                               "db too, or repair the database"),
     # The copy of the backup (`path`, <db>.restore-tmp) removed while the delete list was caught
     # up in it (spine.backup.restore_database), after `restore failed: `.
     "restore.copy_removed": "{path} was removed during the restore; try again",

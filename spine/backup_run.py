@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.backup import (_SIDE_FILES, RestorePreview, SsotCounts, backup_database,
+from spine.backup import (SIDE_FILES, RestorePreview, SsotCounts, backup_database,
                           check_backup, deleted_ids, restore_database, restore_preview)
 from spine.backup_config import (ConfigPreview, config_files, config_restore_preview,
                                  forbidden_paths, restore_config)
@@ -28,6 +28,7 @@ from spine.backup_wiki import (WikiPreview, backup_home, restore_home_wiki, wiki
 from spine.backup_zip import BackupError, BackupZip, Stamp, open_backup, write_backup_zip
 from spine.config import DEFAULT_DB, Config, home_wiki
 from spine.errtext import os_reason
+from spine.fsio import missing_folders, nothing_at
 from spine.messages import Message, coded, coded_text
 from spine.runlog import RunLog
 from spine.wiki.repo import LinkedFileError
@@ -81,14 +82,14 @@ def make_backup(out: Path, *, db: str, cfg: Config | None, config_path: Path | N
     created = datetime.now(timezone.utc).isoformat()
     if _same(out, db):
         raise BackupError("database.is_output", out=out, db=db)
-    side = next((db + suffix for suffix in _SIDE_FILES if _same(out, db + suffix)), None)
+    side = next((db + suffix for suffix in SIDE_FILES if _same(out, db + suffix)), None)
     if side is not None:
         raise BackupError("backup.out_is_source", out=out, name=side, part="db")
-    db_paths = frozenset(Path(db + suffix).resolve() for suffix in ("", *_SIDE_FILES))
+    db_paths = frozenset(Path(db + suffix).resolve() for suffix in ("", *SIDE_FILES))
     skipped: list[tuple[str, str]] = []
     take_db = False
     if "db" in parts:
-        if _exists(db):
+        if not nothing_at(db):     # one that cannot be looked at: copying it tells why
             take_db = True
         elif explicit:
             raise BackupError("database.missing", db=db)
@@ -169,18 +170,6 @@ def _same(out: Path, path: str | Path) -> bool:
         return False
 
 
-def _exists(db: str) -> bool:
-    """Whether something is at `db`, as spine.cli._no_database sees it: a place that cannot be
-    looked at counts as there (copying it tells why it cannot be used)."""
-    try:
-        os.lstat(db)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return True
-
-
 # --- spine restore -----------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -212,7 +201,8 @@ def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path
 
     Raises BackupError (a coded `restore.*`): what open_backup refuses, `restore.no_backup`
     when there is no file `src`, `restore.unreadable` when it cannot be opened, and
-    `restore.part_not_in_backup` for a part chosen the stamp lacks; a part's refusal
+    `restore.part_not_in_backup` for a part chosen the stamp lacks, `restore.no_delete_list`
+    for the part wiki without the part db over a database that cannot be read; a part's refusal
     (config_restore_preview, check_backup as RestoreRefused naming the zip,
     wiki_restore_preview; `restore.wiki_target` without a config). The database of the zip is
     unpacked for its preview only (_unpacked_db), and removed afterwards."""
@@ -227,8 +217,10 @@ def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path
         cfg_after = config.config if config is not None else cfg
         db_path = _db_path(db_override, cfg_after)
         # The delete list the home wiki is restored against: read only for the part wiki (a
-        # database that cannot be read for it refuses nothing else).
-        deleted = deleted_ids(db_path) if "wiki" in parts else frozenset()
+        # database that cannot be read for it refuses nothing else). Without the part db it is
+        # the current one's alone, so one there that cannot be read refuses the restore.
+        deleted = (deleted_ids(db_path, refuse_unreadable="db" not in parts)
+                   if "wiki" in parts else frozenset())
         db = None
         if "db" in parts:
             with _unpacked_db(z, db_path, keep_folders=False) as unpacked:
@@ -256,10 +248,15 @@ def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
 
     The database of the zip is unpacked beside `plan.db_path` (_unpacked_db) and removed
     afterwards, whatever happens. The chats left out of the home wiki are those on the delete
-    list of the database as it is after the part db (the current one without it).
+    list of the database as it is after the part db (the current one without it, which must
+    be readable when it is there: BackupError `restore.no_delete_list`).
     `on_wiki_start()` is called right before the home wiki is changed (the CLI ignores SIGTERM
     from then on). Returns `plan` with the previews the parts db and wiki acted on."""
     db, wiki = plan.db, plan.wiki
+    # Without the part db the current delete list is read before any part is restored: one that
+    # cannot be read now refuses before the config is touched.
+    deleted = (deleted_ids(plan.db_path, refuse_unreadable=True)
+               if "wiki" in plan.parts and "db" not in plan.parts else None)
     with _open(src) as z:
         if "config" in plan.parts:
             restore_config(z, plan.config_path)
@@ -269,7 +266,9 @@ def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
                 db = restore_database(unpacked, plan.db_path, plan.cfg_after, shown_as=str(src))
             done.append("db")
         if "wiki" in plan.parts:
-            wiki = restore_home_wiki(z, _wiki_config(plan.cfg_after), deleted_ids(plan.db_path),
+            if deleted is None:                         # the restored database's
+                deleted = deleted_ids(plan.db_path)
+            wiki = restore_home_wiki(z, _wiki_config(plan.cfg_after), deleted,
                                      plan.stamp.created, on_start=on_wiki_start)
             done.append("wiki")
     return replace(plan, db=db, wiki=wiki)
@@ -339,7 +338,7 @@ def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[
     preview) those left empty are removed again. remove_restore_leftovers, which
     restore_database calls, never takes this file."""
     target = Path(db_path)
-    made = _missing_folders(target.parent)
+    made = missing_folders(target.parent)
     temp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -357,12 +356,3 @@ def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[
             for folder in made:                          # deepest first
                 with suppress(OSError):
                     folder.rmdir()
-
-
-def _missing_folders(folder: Path) -> list[Path]:
-    """`folder` and the folders above it that are not there yet, deepest first."""
-    missing = []
-    while not os.path.lexists(folder) and folder.parent != folder:
-        missing.append(folder)
-        folder = folder.parent
-    return missing

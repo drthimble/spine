@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.backup_config import _is_forbidden, forbidden_paths
+from spine.backup_config import is_forbidden, forbidden_paths
 from spine.backup_zip import BackupError, BackupZip, first_unsafe_name
 from spine.config import Config, home_wiki
 from spine.messages import Message
@@ -65,7 +65,7 @@ def wiki_files(repo: Path, *, forbidden: frozenset[Path]) -> tuple[tuple[str, Pa
                 raise BackupError("backup.wiki_entry", name=name)
             continue
         refuse_linked(repo, path, name=True)
-        if _is_forbidden(path, forbidden):
+        if is_forbidden(path, forbidden):
             raise BackupError("backup.secret_in_part", part="wiki", name=name)
         if not path.is_file():
             raise BackupError("backup.wiki_entry", name=name)
@@ -181,7 +181,7 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
             refuse_linked(repo, path)
         except LinkedFileError:
             raise BackupError("restore.wiki_entry", name=name) from None
-        if _is_forbidden(path, forbidden) or (name in current and not path.is_file()):
+        if is_forbidden(path, forbidden) or (name in current and not path.is_file()):
             raise BackupError("restore.wiki_entry", name=name)
     removed = set(current) - set(kept)
     for name in kept:

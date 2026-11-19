@@ -1,6 +1,7 @@
 # spine/fsio.py
 """The file writes the core shares: the process umask and the atomic replace of a file (the
-export, the backup, the wiki's files and the raw archive write through it)."""
+export, the backup, the wiki's files and the raw archive write through it), and what they look at
+before: whether anything is at a path, the folders a write below one makes."""
 from __future__ import annotations
 
 import errno
@@ -13,7 +14,29 @@ from pathlib import Path
 
 # What chmod raises on a file system that keeps no Unix modes (a vfat USB stick): there is no
 # mode to give the file, so it is written without one.
-_NO_MODES = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
+NO_MODES = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
+
+
+def nothing_at(path: str | Path) -> bool:
+    """Whether nothing is at `path` (not even a broken link). A place that cannot be looked at
+    (another OSError) counts as there: using it tells why it cannot be used."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def missing_folders(folder: Path) -> list[Path]:
+    """`folder` and the folders above it that are not there yet, deepest first: what writing
+    below it makes."""
+    missing = []
+    while not os.path.lexists(folder) and folder.parent != folder:
+        missing.append(folder)
+        folder = folder.parent
+    return missing
 
 
 def umask() -> int:
@@ -77,12 +100,12 @@ def replace_atomically(path: str | Path, fill: Callable[[Path], None], *,
 
 def _set_mode(fd: int, temp: Path, mode: int) -> None:
     """Give the open temp file `mode`: by its descriptor, or by its name where os.fchmod is
-    missing (Windows before Python 3.13). A file system without modes is no error (_NO_MODES)."""
+    missing (Windows before Python 3.13). A file system without modes is no error (NO_MODES)."""
     try:
         if hasattr(os, "fchmod"):
             os.fchmod(fd, mode)
         else:
             os.chmod(temp, mode)
     except OSError as exc:
-        if exc.errno not in _NO_MODES:
+        if exc.errno not in NO_MODES:
             raise

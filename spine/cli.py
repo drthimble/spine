@@ -33,6 +33,7 @@ from spine.enrich.areas import EffectiveAreas, area_list, stale_tags, stale_tags
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
+from spine.fsio import nothing_at
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
 from spine.messages import Message, coded, coded_text, emit, say
@@ -101,27 +102,14 @@ def _resolve_db(args) -> str:
     return DEFAULT_DB
 
 
-def _no_database(db: str) -> bool:
-    """Whether nothing is at `db`: a command that only reads refuses it instead of creating an
-    empty database (a mistyped --db). A place that cannot be looked at counts as there: opening
-    it tells why it cannot be used."""
-    try:
-        os.lstat(db)
-    except FileNotFoundError:
-        return True
-    except OSError:
-        return False
-    return False
-
-
 def _refuse_database(cmd: str, db: str, out: str | None = None) -> int | None:
     """The pre-check of a command that never creates its database (stats, docs, export, backup),
-    before anything is opened: rc 2 after one line when nothing is at `db` (_no_database: `<cmd>
-    failed: no database at <db>`), when `db` is a folder (`cannot use the database <db>: is a
-    folder`, as every command says it) or when its output file `out` is the database itself,
-    also through a symlink (`<cmd> failed: <out> is the database <db>`: the output would
-    replace it); else None."""
-    if _no_database(db):
+    before anything is opened: rc 2 after one line when nothing is at `db` (nothing_at: `<cmd>
+    failed: no database at <db>`, instead of creating an empty database for a mistyped --db),
+    when `db` is a folder (`cannot use the database <db>: is a folder`, as every command says
+    it) or when its output file `out` is the database itself, also through a symlink (`<cmd>
+    failed: <out> is the database <db>`: the output would replace it); else None."""
+    if nothing_at(db):
         missing = Message("database.missing", {"db": db})
         say(coded(f"{cmd} failed: {missing.text}", missing))
         return 2
@@ -337,7 +325,7 @@ def _cmd_backup(args) -> int:
     explicit = args.only is not None
     cfg = args._config
     db = _resolve_db(args)
-    if "db" in parts and (explicit or args.db is not None or not _no_database(db)):
+    if "db" in parts and (explicit or args.db is not None or not nothing_at(db)):
         # A missing database is a failure when it was chosen, by --only or by --db (a mistyped
         # --db is never left out quietly); else it is a part left out (make_backup).
         refused = _refuse_database("backup", db, args.out)

@@ -80,8 +80,10 @@ a missing working copy makes a new repo with a single commit.
 
 1. Delete the chat: on the **Chats** page of the app, or with `spine delete <id> --yes`.
 2. If your home wiki maintains topic pages, run once (**Update now**, or `spine sync`): the
-   pages that had the chat as a source are rebuilt without it. Check `notes/` and anything else
-   you wrote yourself for the chat's text; the backup takes every file git sees.
+   pages that had the chat as a source are rebuilt without it. Make sure the run printed no
+   `PAGE FAILED` line: a failed page keeps its old text ([wiki](wiki.md)); otherwise fix it and
+   run again before step 3. Check `notes/` and anything else you wrote yourself for the chat's
+   text; the backup takes every file git sees.
 3. Make a backup with the home wiki: **Download** on the **Backup** card with **Home wiki**
    ticked, or `spine backup purge.zip --only wiki`.
 4. Delete the home wiki's folder: `wikis/home` in the instance folder the **Instance** card

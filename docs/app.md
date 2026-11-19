@@ -526,12 +526,14 @@ wiki's folder.
   folder>/spine.toml` in a terminal prints those lines (`config: not saved (outside the folder):
   …`, `config: not saved (in wiki <name>): …`).
 - **Restore**: choose a backup zip and **Upload** (up to 512 MB; restore a larger one with
-  `spine restore <file>` in a terminal). A page shows a tick per part and, under them, the
-  preview of `spine restore`. The parts the backup holds are ticked at first; a part it does not
-  hold is greyed, **not in the backup**. Changing a tick shows the preview anew for the parts
-  ticked (as **Update preview** does), without uploading the file again: a restored
-  configuration names where the database and the home wiki go, so their preview can change with
-  it. The preview has a block per part:
+  `spine restore <file>` in a terminal). While `spine.toml` cannot be parsed (no valid TOML),
+  the upload is locked, as every form is; repair it from a backup in a terminal with `spine
+  restore <zip> --only config --config <instance folder>/spine.toml`, then the same with
+  `--yes`. A page shows a tick per part and, under them, the preview of `spine restore`. The
+  parts the backup holds are ticked at first; a part it does not hold is greyed, **not in the
+  backup**. Changing a tick shows the preview anew for the parts ticked (as **Update preview**
+  does), without uploading the file again: a restored configuration names where the database
+  and the home wiki go, so their preview can change with it. The preview has a block per part:
   - **config**: the files replaced and created; then what this computer still lacks for the
     restored configuration: each key whose file or environment variable is missing
     (`missing key: … — create it before the next run`) and each source whose path is missing

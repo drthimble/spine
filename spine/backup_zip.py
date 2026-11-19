@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from spine.export import write_output
-from spine.fsio import _NO_MODES
+from spine.fsio import NO_MODES
 from spine.messages import CodedError
 
 # The parts of a backup, in the order they are listed (and chosen with --only).
@@ -101,7 +101,7 @@ def write_backup_zip(out: Path, *, created: str, db_file: Path | None,
             try:
                 os.chmod(temp, 0o600)
             except OSError as exc:
-                if exc.errno not in _NO_MODES:      # a file system without modes: no mode
+                if exc.errno not in NO_MODES:      # a file system without modes: no mode
                     raise
         # strict_timestamps=False: a file older than 1980 gets 1980, not a ValueError.
         with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
@@ -288,23 +288,23 @@ def _first_unsafe(names: list[str]) -> str | None:
     for name in names:
         folder = next((f for f in _FOLDERS.values() if name.startswith(f)), None)
         safe = name in (_STAMP, _DB) or (folder is not None
-                                         and _plain_relative(name.removeprefix(folder)))
+                                         and plain_relative(name.removeprefix(folder)))
         if not safe or name.casefold() in seen:
             return name
         seen.add(name.casefold())
     return None
 
 
-def _plain_relative(rel: str) -> bool:
+def plain_relative(rel: str) -> bool:
     """Whether `rel` is a plain relative path with `/`: no empty, `.` or `..` part, no `\\` or
     `:` (a Windows separator, a drive, a stream), and no part that is, or on Windows stands
     for, `.git`."""
     if "\\" in rel or ":" in rel:
         return False
-    return all(part not in ("", ".", "..") and not _is_git(part) for part in rel.split("/"))
+    return all(part not in ("", ".", "..") and not is_git_name(part) for part in rel.split("/"))
 
 
-def _is_git(part: str) -> bool:
+def is_git_name(part: str) -> bool:
     """Whether the name `part` is `.git` to some file system: in any case, with the dots and
     spaces Windows drops at the end, or as its short name (`GIT~1`)."""
     folded = part.casefold()

@@ -690,7 +690,7 @@ restore = "Restore"
 restore_text = "Replaces the chosen parts with a backup. The app first shows you what will change."
 restore_file = "Backup to restore"
 upload = "Upload"
-file_html = "The file is named <code>spine-&lt;date&gt;.zip</code>. Keep it safe: it contains every chat word for word."
+file_html = "The file is called <code>spine-&lt;date&gt;.zip</code>. With the database or the home wiki it holds every chat word for word; keep it safe."
 limit_html = "The app accepts backups of up to {limit}. Restore a larger one in the terminal: <code>spine restore &lt;file&gt;</code>."
 instance = "Instance"
 
@@ -768,6 +768,9 @@ integrity = "{path} failed the integrity check: {result}"
 no_events = "{path} has no events table"
 v1_database = "{path}: this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
 in_use = "the database {db} is in use or cannot be opened: {why}; try again"
+# The wiki part chosen without the db part over a database ({db}) whose delete list cannot be
+# read ({why}: the reason as the core says it).
+no_delete_list = "the delete list of {db} cannot be read ({why}); restore the part db too, or repair the database"
 # The copy of the backup ({path}) removed while the restore ran (by another restore or an app
 # starting).
 copy_removed = "{path} was removed during the restore; try again"

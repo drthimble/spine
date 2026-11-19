@@ -15,10 +15,10 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spine.backup import _SIDE_FILES, REPLACED_SUFFIX
-from spine.backup_zip import BackupError, BackupZip, _is_git, _plain_relative
+from spine.backup import REPLACED_SUFFIX, SIDE_FILES
+from spine.backup_zip import BackupError, BackupZip, is_git_name, plain_relative
 from spine.config import Config, ConfigError, config_from_text, load_config
-from spine.fsio import replace_atomically
+from spine.fsio import missing_folders, replace_atomically
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
@@ -59,11 +59,11 @@ def forbidden_paths(cfg: Config) -> frozenset[Path]:
     """The resolved paths no part of a backup may take, nor a restore write: every key file
     (`api_key_file`, `token_file`), the database with its side files (`-wal`, `-shm`,
     `-journal`) and the archive's folder. A file that resolves to one of them, or lies below
-    one, is refused (_is_forbidden)."""
+    one, is refused (is_forbidden)."""
     paths = [cfg.enrich.api_key_file] if cfg.enrich is not None else []
     for sink in cfg.sinks.values():
         paths += [sink.api_key_file, sink.token_file]
-    paths += [cfg.db + suffix for suffix in ("", *_SIDE_FILES)]
+    paths += [cfg.db + suffix for suffix in ("", *SIDE_FILES)]
     if cfg.archive is not None:
         paths.append(cfg.archive.path)
     return frozenset(Path(path).resolve() for path in paths if path is not None)
@@ -96,11 +96,11 @@ def config_files(cfg: Config, config_path: Path, *,
             in_wiki.append((wiki, _shown(path, folder)))
             continue
         name = _name_below(path, folder)
-        if (name is None or _linked(folder, name) or not _plain_relative(name)
+        if (name is None or _linked(folder, name) or not plain_relative(name)
                 or name.casefold() == _CONFIG_NAME.casefold()):
             outside.append(_shown(path, folder))
             continue
-        if _is_forbidden(file, forbidden):
+        if is_forbidden(file, forbidden):
             raise BackupError("backup.secret_in_part", part="config", name=name)
         if name.casefold() in taken:
             earlier = next(src for taken_name, src in files
@@ -154,8 +154,8 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     for name in _ordered(z.names("config")):
         target = _target(name, config_path, folder)
         if name not in allowed or (name != _CONFIG_NAME and (
-                any(_is_git(part) for part in name.split("/"))
-                or _is_forbidden(target, forbidden) or _linked(folder, name))):
+                any(is_git_name(part) for part in name.split("/"))
+                or is_forbidden(target, forbidden) or _linked(folder, name))):
             raise BackupError("restore.config_entry", name=name)
         try:
             same = target.read_bytes() == z.read("config", name)
@@ -193,7 +193,7 @@ def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
         for name in sorted(names, key=lambda name: name == _CONFIG_NAME):   # spine.toml last
             data = z.read("config", name)
             target = _target(name, config_path, folder)
-            done.folders += _missing_folders(target.parent)
+            done.folders += missing_folders(target.parent)
             if name in preview.replaced:
                 copy = Path(f"{target}{REPLACED_SUFFIX}")
                 replace_atomically(copy, lambda temp, src=target: shutil.copy2(src, temp),
@@ -277,15 +277,6 @@ def _wiki_of(path: str, cfg: Config) -> str | None:
                  and resolved.is_relative_to(Path(sink.repo).resolve())), None)
 
 
-def _missing_folders(folder: Path) -> list[Path]:
-    """`folder` and the folders above it that do not exist yet: what writing below it makes."""
-    missing = []
-    while not os.path.lexists(folder) and folder.parent != folder:
-        missing.append(folder)
-        folder = folder.parent
-    return missing
-
-
 def _named_paths(cfg: Config) -> list[str]:
     """The (anchored) paths the settings NAMED_FILE_KEYS of `cfg` name: [enrich]'s, then each
     wiki sink's in declaration order, each once."""
@@ -350,7 +341,7 @@ def _linked(folder: Path, name: str) -> bool:
     return False
 
 
-def _is_forbidden(path: Path, forbidden: frozenset[Path]) -> bool:
+def is_forbidden(path: Path, forbidden: frozenset[Path]) -> bool:
     """Whether `path` resolves to one of the `forbidden` paths or below one."""
     resolved = path.resolve()
     return any(resolved.is_relative_to(other) for other in forbidden)

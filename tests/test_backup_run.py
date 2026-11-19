@@ -982,7 +982,7 @@ def test_a_database_whose_delete_list_cannot_be_read_refuses_only_the_wiki(insta
     from spine.backup import RestoreRefused
     out = _backup(capsys, instance)
 
-    def locked(db):
+    def locked(db, **kwargs):
         raise RestoreRefused("restore.in_use", db=db, why="database is locked")
 
     monkeypatch.setattr(backup_run, "deleted_ids", locked)
@@ -990,3 +990,40 @@ def test_a_database_whose_delete_list_cannot_be_read_refuses_only_the_wiki(insta
     assert rc == 2 and lines[-1] == ASK, lines
     rc, lines = _restore(capsys, str(out), "--only", f"{only},wiki")
     assert rc == 2 and lines[0].startswith("restore failed: the database "), lines
+
+
+def test_a_wiki_only_restore_over_an_unreadable_database_is_refused(instance, capsys):
+    """Without the part db the home wiki is restored against the current delete list: a
+    database there that cannot be read (malformed) refuses the restore, preview and --yes alike,
+    and changes nothing (it would bring deleted chats back as files); restore_all checks again
+    before the wiki step. A missing database (a new PC) has no delete list and is no refusal."""
+    from spine import backup_run
+    from spine.backup_zip import BackupError
+    from spine.config import load_config
+    out = _backup(capsys, instance)
+    toml = instance / "spine.toml"
+    plan = backup_run.restore_preview_all(out, parts=("wiki",), config_path=toml,
+                                          db_override=None, cfg=load_config(toml))
+    db = Path(plan.db_path)
+    db.write_bytes(b"not a database\n" * 100)
+    before = _tree(instance)
+    head = _head(instance / "wikis" / "home")
+    line = (f"restore failed: the delete list of {db} cannot be read (file is not a "
+            "database); restore the part db too, or repair the database")
+    for yes in ([], ["--yes"]):
+        rc, lines = _restore(capsys, str(out), "--only", "wiki", *yes)
+        assert (rc, lines) == (2, [line])
+    _assert_coded(_restore_said(capsys, str(out), "--only", "wiki"), "restore.no_delete_list",
+                  line)
+    with pytest.raises(BackupError) as caught:
+        backup_run.restore_all(out, plan, done=[], on_wiki_start=lambda: None)
+    assert caught.value.message.code == "restore.no_delete_list"
+    assert _tree(instance) == before
+    assert _head(instance / "wikis" / "home") == head
+    # With the part db the restored database's delete list is read instead.
+    rc, lines = _restore(capsys, str(out), "--only", "db,wiki")
+    assert rc == 2 and lines[-1] == ASK, lines
+    # No database at all: nothing to read, no refusal.
+    db.unlink()
+    rc, lines = _restore(capsys, str(out), "--only", "wiki")
+    assert rc == 2 and lines[-1] == ASK, lines

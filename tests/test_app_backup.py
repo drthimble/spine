@@ -1016,7 +1016,8 @@ def test_data_renders_in_english(client, inst):
     assert "Replaces the chosen parts with a backup. The app first shows you what will change." \
         in card.text
     assert [p.text for p in card.one("[data-help]").all("p")] == [
-        "The file is named spine-<date>.zip. Keep it safe: it contains every chat word for word.",
+        "The file is called spine-<date>.zip. With the database or the home wiki it holds every "
+        "chat word for word; keep it safe.",
         "The app accepts backups of up to 512 MB. Restore a larger one in the terminal: "
         "spine restore <file>."]
     instance = page.one("[data-card=instance]")

@@ -114,8 +114,8 @@ def backup():
     """The parts ticked (the form's `parts`, each once) as the download spine-<date>.zip:
     `spine backup <zip> --only <parts>` into a new file below the instance's backup_dir, sent
     and removed once the response is closed. Without a part the card says so (NO_PART); a part
-    the card does not offer is the core's to refuse. The runner is held until the zip is made;
-    sending it reads the zip alone."""
+    the card does not offer it refuses before the core runs (_unknown_part). The runner is held
+    until the zip is made; sending it reads the zip alone."""
     parts = _parts()
     if not parts:
         return render(422, "backup", t(NO_PART))

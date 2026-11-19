@@ -695,7 +695,7 @@ restore = "Wiederherstellen"
 restore_text = "Ersetzt die gewählten Teile durch eine Sicherung. Vorher zeigt die App, was sich ändert."
 restore_file = "Sicherung zum Wiederherstellen"
 upload = "Hochladen"
-file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.zip</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut."
+file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.zip</code>. Mit Datenbank oder Home-Wiki enthält sie jeden Chat im Wortlaut; bewahre sie gut auf."
 limit_html = "Die App nimmt eine Sicherung bis höchstens {limit} an. Eine größere stellst du im Terminal wieder her: <code>spine restore &lt;Datei&gt;</code>."
 instance = "Instanz"
 
@@ -772,6 +772,9 @@ integrity = "{path} hat die Integritätsprüfung nicht bestanden: {result}"
 no_events = "{path} hat keine Tabelle events"
 v1_database = "{path}: Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie erst in eine neue V2-Datenbank importieren"
 in_use = "Die Datenbank {db} ist in Gebrauch oder lässt sich nicht öffnen: {why}; später erneut versuchen"
+# Der Teil wiki ohne den Teil db gewählt, über einer Datenbank ({db}), deren Löschliste sich
+# nicht lesen lässt ({why}: der Grund, wie der Kern ihn sagt).
+no_delete_list = "Die Löschliste von {db} lässt sich nicht lesen ({why}); stelle den Teil Datenbank mit wieder her oder repariere die Datenbank"
 # Die Kopie der Sicherung ({path}) wurde entfernt, während die Wiederherstellung lief (von einer
 # anderen Wiederherstellung oder einem Start der App).
 copy_removed = "{path} wurde während der Wiederherstellung entfernt; erneut versuchen"
