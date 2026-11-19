@@ -34,7 +34,9 @@ class Verdict:
 class SyncSummary:
     """The counts of one SinkRunner.sync. The `n_*` counts and `failed` cover the delivery loop;
     a sink with `delivered` (a summary sink) adds its correction pass: `n_synced`, plus its
-    failed chats in `n_failed`/`failed` and a failed listing in `finish_error`."""
+    failed chats in `n_failed`/`failed` and a failed listing in `finish_error`. The app reads
+    the held-back chats per precondition from `n_waiting`; `warnings` are for the terminal
+    alone."""
     n_new_events: int = 0
     n_conversations: int = 0      # documents processed this run (new + retried failures)
     n_items: int = 0              # branch documents upserted
@@ -46,6 +48,9 @@ class SyncSummary:
     # `delivered`, so it does not sync with what it already holds
     n_synced: int | None = None
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
+    # every precondition of the gate (Gate.waiting_counts) -> the deferred chats waiting for
+    # it, also 0; set on every sync ({} for a gate without preconditions)
+    n_waiting: dict[str, int] = field(default_factory=dict)
     # what the deferred chats wait for, one line per precondition, when nothing was delivered
     # or sent again
     warnings: list[str] = field(default_factory=list)
@@ -126,6 +131,14 @@ class Gate:
                 warnings.append(p.waiting.format(n=n))
         return warnings
 
+    def waiting_counts(self, waiting: Counter[str]) -> dict[str, int]:
+        """Every precondition of this gate (`preconditions`, then `delivery_preconditions`; a
+        name shared by two once, at its first place) -> the deferred chats waiting for it
+        (`waiting`, as for waiting_warnings), also 0. A chat that waits for two counts for
+        both."""
+        return {p.name: waiting.get(p.name, 0)
+                for p in (*self.preconditions, *self.delivery_preconditions)}
+
 
 def render_items(sink: Sink, document_id: str, events: list, tags: tuple[str, ...]) -> list:
     """What `sink.upsert` receives for this chat (`events`, all of it), one item per branch. A
@@ -166,8 +179,9 @@ class SinkRunner:
     def sync(self) -> SyncSummary:
         """One run: deliver every chat touched by new events or on the retry list (as the gate
         decides), advance the cursor, run the correction pass (_sync_delivered, for a sink with
-        `delivered`), call the sink's optional finish() (_run_finish), and warn about deferred
-        chats when nothing was delivered or sent again."""
+        `delivered`), call the sink's optional finish() (_run_finish), count the deferred chats
+        per precondition in `n_waiting` (always; the app reads it), and warn about them in
+        `warnings` (for the terminal) when nothing was delivered or sent again."""
         ns = self.sink.namespace
         from_offset = self.cursor.get(self.provider, ns)
         head = self.log.max_offset()
@@ -234,6 +248,7 @@ class SinkRunner:
         self.cursor.set(self.provider, ns, head)
         self._sync_delivered(summary, set(ordered))
         self._run_finish(summary)
+        summary.n_waiting = self.gate.waiting_counts(waiting)
         if summary.n_deferred and summary.n_items == 0 and not summary.n_synced:
             summary.warnings.extend(self.gate.waiting_warnings(waiting))
         return summary

@@ -564,6 +564,48 @@ def test_the_waiting_text_comes_from_the_precondition(tmp_path, close_after):
     log.close()
 
 
+def test_n_waiting_counts_each_precondition_also_when_chats_went_out(tmp_path, close_after):
+    """The app reads `n_waiting`, set on every sync: each precondition of the gate with the
+    held-back chats waiting for it, also 0 and also when chats went out (no warning then)."""
+    db = tmp_path / "t.db"
+    log = _two_docs(db)                                         # s:med, s:gar
+    put_enrichment(db, log, "s:med", areas=("medical",))        # s:gar never enriched
+    # s:med enriched and in the home wiki -> sent; s:gar not enriched -> held for its enrichment
+    home = _Gate({"s:med"}, "home wiki")
+    s = _runner(db, log, FakeSink(), close_after, enriched=True,
+                delivery_preconditions=[home]).sync()
+    assert s.n_items > 0 and s.n_deferred == 1
+    assert s.n_waiting == {"enrichment": 1, "home wiki": 0}
+    assert list(s.n_waiting) == ["enrichment", "home wiki"]     # in the gate's order
+    assert s.warnings == []                      # the terminal warning is unchanged
+    log.close()
+
+
+def test_n_waiting_counts_a_chat_for_every_precondition_it_waits_for(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log = _two_docs(db)                                         # s:med, s:gar
+    s = SinkRunner(log, close_after(CursorStore(db)), FakeSink(), provider="other",
+                   gate=Gate(log, preconditions=[_Gate(name="a"), _Gate(name="b")])).sync()
+    assert s.n_deferred == 2 and s.n_waiting == {"a": 2, "b": 2}
+    log.close()
+
+
+def test_n_waiting_is_empty_for_a_gate_without_preconditions(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    assert _runner(db, log, FakeSink(), close_after).sync().n_waiting == {}
+    log.close()
+
+
+def test_waiting_counts_name_a_shared_precondition_once_at_its_first_place(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    gate = Gate(log, preconditions=[_Gate(name="a"), _Gate(name="b")],
+                delivery_preconditions=[_Gate(name="c"), _Gate(name="a")])
+    counts = gate.waiting_counts(Counter({"c": 3, "a": 1}))
+    assert counts == {"a": 1, "b": 0, "c": 3} and list(counts) == ["a", "b", "c"]
+    log.close()
+
+
 def _two_docs(db):
     """Append two linear conversations 's:med' and 's:gar' and return the EventLog."""
     log = EventLog(db)

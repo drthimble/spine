@@ -1903,7 +1903,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert sync.details == {"sinks": {"main": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
         "n_excluded": 0, "n_unapproved": 0, "n_synced": None, "n_failed": 0, "failed": [],
-        "warnings": [], "finish_error": None, "finish": None}}}
+        "n_waiting": {}, "warnings": [], "finish_error": None, "finish": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
@@ -2099,6 +2099,7 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     counts = runs(db)[0].details["sinks"]["med"]
     assert (counts["n_deferred"], counts["failed"]) == (1, [])
     assert counts["warnings"] == [_WAITING_WARNING.removeprefix("  WARNING: ")]
+    assert counts["n_waiting"] == {"enrichment": 1}
 
 
 def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch):
