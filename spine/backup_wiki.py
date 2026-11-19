@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,7 +105,8 @@ def wiki_restore_preview(z: BackupZip, cfg: Config, deleted_ids: frozenset[str])
 
 
 def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
-                      created: str) -> WikiPreview:
+                      created: str, *,
+                      on_start: Callable[[], None] | None = None) -> WikiPreview:
     """Restore the part `wiki` of `z` into the home wiki of `cfg`, after the checks of
     wiki_restore_preview (whose BackupError changes nothing), as the spec's steps 3.1-3.5: a
     missing working copy is made (init_local_wiki); what is not committed is committed as
@@ -112,9 +114,14 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
     is removed, with the folders that leaves empty; every other file of the zip is written;
     then all of it is committed as `Restore from backup <created>` (no commit when nothing
     changed). `.git` and ignored files stay as they are. A git failure (no committer identity
-    in an existing repo too) raises WikiRepoError. Returns the preview it acted on."""
+    in an existing repo too) raises WikiRepoError. Returns the preview it acted on.
+
+    `on_start()` is called once the checks have passed, right before the first change (the
+    CLI ignores SIGTERM from then on, so no git command is killed in the middle of a commit)."""
     plan = _plan(z, cfg, deleted_ids)
     repo = plan.preview.repo
+    if on_start is not None:
+        on_start()
     if plan.preview.created_repo:
         init_local_wiki(repo)
     else:

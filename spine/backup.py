@@ -10,7 +10,6 @@ import shutil
 import sqlite3
 from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.approvals import ApprovalStore
@@ -20,7 +19,6 @@ from spine.enrich.store import EnrichStore
 from spine.export import write_output
 from spine.log import DeletedDocument, EventLog, connect, no_such_table
 from spine.messages import CodedError, Message
-from spine.runlog import RunLog
 
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
 # database's may end up beside the restored one, where SQLite would apply them to it.
@@ -98,18 +96,21 @@ class RestoreRefused(CodedError):
     """A backup that is not restored: a coded message (`restore.*`), whose text says why."""
 
 
-def check_backup(src: str | Path, db: str | Path) -> None:
+def check_backup(src: str | Path, db: str | Path, *, shown_as: str | None = None) -> None:
     """Raise RestoreRefused unless `src` is a backup that may replace the SSOT file `db`: a file,
     not `db` itself (also through a symlink), a readable SQLite database that passes PRAGMA
-    integrity_check, with an events table and without V1's trigger. `src` is only read."""
+    integrity_check, with an events table and without V1's trigger. `src` is only read. A
+    message names `src` as `shown_as` when it is given (the backup zip `src` was unpacked
+    from)."""
+    shown = src if shown_as is None else shown_as
     if not os.path.isfile(src):                 # never raises
-        raise RestoreRefused("restore.no_backup", path=src)
+        raise RestoreRefused("restore.no_backup", path=shown)
     try:
         same = os.path.samefile(src, db)
     except OSError:                             # no database yet
         same = False
     if same:
-        raise RestoreRefused("restore.is_database", path=src, db=db)
+        raise RestoreRefused("restore.is_database", path=shown, db=db)
     try:
         with closing(connect(src, "", readonly=True)) as con:
             (result,) = con.execute("PRAGMA integrity_check").fetchone()
@@ -117,18 +118,18 @@ def check_backup(src: str | Path, db: str | Path) -> None:
                                      "AND name = 'events'").fetchone() is not None
     except sqlite3.DatabaseError as exc:
         if type(exc) is sqlite3.DatabaseError:  # "file is not a database"
-            raise RestoreRefused("restore.not_sqlite", path=src) from exc
-        raise RestoreRefused("restore.unreadable", path=src, why=exc) from exc
+            raise RestoreRefused("restore.not_sqlite", path=shown) from exc
+        raise RestoreRefused("restore.unreadable", path=shown, why=exc) from exc
     if result != "ok":
-        raise RestoreRefused("restore.integrity", path=src, result=result)
+        raise RestoreRefused("restore.integrity", path=shown, result=result)
     if not has_events:
-        raise RestoreRefused("restore.no_events", path=src)
+        raise RestoreRefused("restore.no_events", path=shown)
     with closing(EventLog(src, readonly=True)) as log:
         try:
             refuse_v1_database(log)
         except V1Database:
             # From None: its own code says it all; delete.v1_database would be a second.
-            raise RestoreRefused("restore.v1_database", path=src) from None
+            raise RestoreRefused("restore.v1_database", path=shown) from None
 
 
 @dataclass(frozen=True)
@@ -147,9 +148,17 @@ def restore_preview(src: str | Path, db: str | Path, cfg: Config | None) -> Rest
     return _preview(src, _current(db), cfg)
 
 
-def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> RestorePreview:
-    """Replace the SSOT file `db` with the backup `src` (checked by check_backup first; it is
-    only read) and return the preview it acted on (record_restore then records it):
+def deleted_ids(db: str | Path) -> frozenset[str]:
+    """The chats on the delete list of the SSOT file `db`, read-only: none when it is missing
+    or unreadable; RestoreRefused `restore.in_use` when it is in use (_current)."""
+    return frozenset(deleted.document_id for deleted in _current(db).deleted)
+
+
+def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
+                     shown_as: str | None = None) -> RestorePreview:
+    """Replace the SSOT file `db` with the backup `src` (checked by check_backup first, whose
+    messages name it as `shown_as` when given; it is only read) and return the preview it acted
+    on (spine.backup_run.record_restore then records it):
 
     1. What an earlier restore that was killed left is removed (remove_restore_leftovers); then
        `src` is copied with SQLite's backup API (backup_database, in steps) to
@@ -176,7 +185,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     it. Raises RestoreRefused (also for a current database that is in use or cannot be opened,
     see _current), OSError (`cannot write <db>.restore-tmp: …` from the copy) or
     sqlite3.Error."""
-    check_backup(src, db)
+    check_backup(src, db, shown_as=shown_as)
     current = _current(db)
     preview = _preview(src, current, cfg)
     db = Path(db)
@@ -252,19 +261,6 @@ def remove_restore_leftovers(db: str | Path) -> None:
         if name.startswith(prefix) and name.endswith(suffix) \
                 and len(name) > len(prefix) + len(suffix):
             _discard(target.parent / name)
-
-
-def record_restore(db: str | Path, src: str | Path, preview: RestorePreview, *,
-                   started_at: str) -> None:
-    """Record the restore of `src` (restore_database, which returned `preview`) in the run log
-    of the new SSOT file `db`: command "restore", started at `started_at`. Raises sqlite3.Error;
-    the restore is done all the same."""
-    with closing(RunLog(db)) as runlog:
-        runlog.finish(runlog.start("restore", started_at),
-                      datetime.now(timezone.utc).isoformat(), 0,
-                      {"restore": {"from": str(src), "chats": preview.backup.chats,
-                                   "events": preview.backup.events,
-                                   "deleted_again": len(preview.redelete)}})
 
 
 def _current(db: str | Path) -> _Current:

@@ -768,6 +768,8 @@ bad_stamp = "{path} hat eine kaputte backup.json oder eine, die nicht zur Sicher
 unsafe_entry = "{path} enthält einen Eintrag, den eine Sicherung nicht enthalten darf: '{name}'"
 too_large = "{path} entpackt zu mehr als {limit} Bytes"
 no_entry = "{path} hat im Teil {part} kein '{name}'"
+# Ein gewählter Teil ({part}), den die Sicherung nicht hat.
+part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 # Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
 # Konfiguration, wie er ist, {name}: ein Eintrag des Teils) oder nach einem Fehler nicht
 # rückgängig gemacht ({why}: der Fehler, {copies}: die .before-restore-Kopien mit der guten

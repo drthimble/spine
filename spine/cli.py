@@ -18,11 +18,12 @@ from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
-from spine.backup import (REPLACED_SUFFIX, RESTORE_ASK, RestorePreview, RestoreRefused, SsotCounts,
-                          check_backup, record_restore, restore_database,
-                          restore_preview)
-from spine.backup_run import make_backup, skipped_line
-from spine.backup_zip import BackupError, parse_parts
+from spine.backup import (REPLACED_SUFFIX, RESTORE_ASK, RestorePreview, RestoreRefused,
+                          SsotCounts)
+from spine.backup_config import ConfigPreview
+from spine.backup_run import (RestorePlan, make_backup, record_restore, restore_all,
+                              restore_preview_all, skipped_line)
+from spine.backup_zip import BackupError, open_backup, parse_parts
 from spine.check import iter_checks
 from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
@@ -404,58 +405,103 @@ def _cmd_backup(args) -> int:
 
 
 def _cmd_restore(args) -> int:
-    """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
-    preview is printed (rc 2). With --yes, SIGTERM (the app's "Cancel") ends the restore like
-    Ctrl-C, so restore_database removes its temp file or moves the database back: `restore
-    cancelled`, rc 130. Once restore_database has returned, a SIGTERM comes too late and is
-    ignored for the rest of the command: the database is replaced, and the restore ends as a
-    success. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
-    (record_restore); a record that cannot be written is a line after the success line, not a
-    failure, since the database is replaced already (a retry would replace the only copy of the
-    old one, spine.db.before-restore)."""
-    db = _resolve_db(args)
+    """Restore the parts args.only names (else every part the zip has) from the backup zip
+    args.file (spine.backup_run): the config to args.config (or ./spine.toml, also when there
+    is no file yet), the database to --db or to the db of the config that holds afterwards, the
+    home wiki of that config. Every part is checked before any is changed. Without --yes only
+    the preview is printed (rc 2), its last line RESTORE_ASK.
+
+    A current config that main could not load (args._config_error) stops the restore with that
+    error (rc 2), unless the part config is restored, which replaces it.
+
+    With --yes, SIGTERM (the app's "Cancel") ends the restore like Ctrl-C, so each part cleans up
+    after itself: `restore cancelled` (`restore cancelled after <parts done>` once a part is
+    restored), rc 130. Once the home wiki is being replaced (restore_all's on_wiki_start), or
+    every part is done, a SIGTERM comes too late and is ignored for the rest of the command. A
+    part that fails after another was restored ends it with `restore stopped after <parts
+    done>: <why>`, rc 2: what is done stays done. Not one of _RECORDED_COMMANDS: the run is
+    recorded once all parts are restored (record_restore), in the database restored or the one
+    there; a record that cannot be written is a line after the success lines, not a failure."""
+    try:
+        chosen = parse_parts(args.only) if args.only is not None else None
+    except BackupError as exc:
+        say(coded(f"restore failed: {exc}", exc))
+        return 2
+    src = Path(args.file)
+    config_path = Path(args.config) if args.config is not None else Path(DEFAULT_CONFIG)
     started_at = datetime.now(timezone.utc).isoformat()
-    preview = None                              # set once the restore (or preview) is done
+    done: list[str] = []
+    state = {"plan": None, "wiki": False}
+
+    def too_late() -> bool:
+        plan = state["plan"]
+        return state["wiki"] or (plan is not None and len(done) == len(plan.parts))
+
+    def wiki_started() -> None:
+        state["wiki"] = True
+
     with ExitStack() as stack:
         if args.yes:
-            stack.enter_context(_sigterm_interrupts(until=lambda: preview is not None))
+            stack.enter_context(_sigterm_interrupts(until=too_late))
         try:
+            if args._config_error is not None \
+                    and "config" not in (chosen or _stamp_parts(src)):
+                exc = args._config_error
+                say(coded(f"config error: {exc}", exc))
+                return 2
+            plan = restore_preview_all(src, parts=chosen, config_path=config_path,
+                                       db_override=args.db, cfg=args._config)
+            state["plan"] = plan
             if args.yes:
-                preview = restore_database(args.file, db, args._config)
-            else:
-                check_backup(args.file, db)
-                preview = restore_preview(args.file, db, args._config)
+                plan = restore_all(src, plan, done=done, on_wiki_start=wiki_started)
         except KeyboardInterrupt:
-            print("restore cancelled")
+            print(f"restore cancelled after {', '.join(done)}" if done else "restore cancelled")
             return 130
-        except RestoreRefused as exc:
-            say(coded(f"restore failed: {exc}", exc))
-            return 2
-        except OSError as exc:
-            emit(Message("restore.failed", {"why": exc}))
-            return 2
-        except sqlite3.Error as exc:
-            if not _database_unusable(exc):
+        except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
+            if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
                 raise
-            emit(Message("restore.failed", {"why": exc}))
+            if done:
+                say(coded(f"restore stopped after {', '.join(done)}: {exc}", exc))
+            elif isinstance(exc, (OSError, sqlite3.Error)):
+                emit(Message("restore.failed", {"why": exc}))
+            else:
+                say(coded(f"restore failed: {exc}", exc))
             return 2
-        for line in _restore_lines(preview):
-            print(line)
+        for line in _restore_lines(plan):
+            say(line)
         if not args.yes:
             emit(RESTORE_ASK)
             return 2
         try:
-            record_restore(db, args.file, preview, started_at=started_at)
+            record_restore(plan.db_path, src, plan, started_at=started_at)
         except sqlite3.Error as exc:
             unrecorded = exc
         else:
             unrecorded = None
-        replaced = ("" if preview.current_missing
-                    else f"; the replaced database is {db}{REPLACED_SUFFIX}")
-        print(f"restored {db} from {args.file}{replaced}")
+        print(f"restored {', '.join(plan.parts)} from {args.file}")
+        if plan.db is not None and not plan.db.current_missing:
+            print(f"the replaced database is {plan.db_path}{REPLACED_SUFFIX}")
+        if plan.config is not None and plan.config.replaced:
+            # Where restore_config wrote: spine.toml at the config path, the others below its
+            # folder.
+            folder = plan.config_path.resolve().parent
+            targets = [os.path.abspath(plan.config_path) if name == "spine.toml"
+                       else folder / name for name in plan.config.replaced]
+            copies = [f"{target}{REPLACED_SUFFIX}" for target in targets]
+            print(f"the replaced config files are {', '.join(copies)}")
         if unrecorded is not None:
             print(f"the run could not be recorded: {unrecorded}")
         return 0
+
+
+def _stamp_parts(src: Path) -> tuple[str, ...]:
+    """The parts the stamp of the backup `src` names; () for a file open_backup refuses or
+    cannot open (restore_preview_all then says why)."""
+    try:
+        with open_backup(src) as z:
+            return z.stamp.parts
+    except (BackupError, OSError):
+        return ()
 
 
 @contextmanager
@@ -480,9 +526,49 @@ def _sigterm_interrupts(until: Callable[[], bool] = lambda: False) -> Iterator[N
         signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
 
 
-def _restore_lines(preview: RestorePreview) -> list[str]:
-    """The preview of `spine restore` (the app shows it as it is); a list that is empty leaves
-    its line out."""
+def _restore_lines(plan: RestorePlan) -> list[str]:
+    """The preview of `spine restore` (the app shows it as it is): the parts, those of the zip
+    not chosen, then a block per part in the order they are restored, each under its head
+    (`--- <part> ---`). A list that is empty leaves its line out."""
+    lines = [f"parts: {', '.join(plan.parts)}"]
+    if plan.not_chosen:
+        lines.append(f"not chosen: {', '.join(plan.not_chosen)}")
+    if plan.config is not None:
+        lines += ["--- config ---", *_config_lines(plan.config)]
+    if plan.db is not None:
+        lines += ["--- db ---", *_db_lines(plan.db)]
+    if plan.wiki is not None:
+        wiki = plan.wiki
+        lines += ["--- wiki ---", f"home wiki {wiki.repo}: {wiki.added} new, "
+                                  f"{wiki.changed} changed, {wiki.removed} removed"]
+        if wiki.uncommitted:
+            lines.append('uncommitted changes are committed first ("State before restore")')
+        if wiki.created_repo:
+            lines.append("working copy missing: a new repo is made")
+        if wiki.skipped_deleted:
+            lines.append(f"deleted chats left out: {len(wiki.skipped_deleted)}")
+    return lines
+
+
+def _config_lines(config: ConfigPreview) -> list[str]:
+    """The block of the part config (spine.backup_config.ConfigPreview)."""
+    lines = []
+    if config.replaced:
+        lines.append(f"replaced: {', '.join(config.replaced)}")
+    if config.created:
+        lines.append(f"created: {', '.join(config.created)}")
+    if not (config.replaced or config.created):
+        lines.append("unchanged: the config is as in the backup")
+    lines += [f"missing key: {key} — create it before the next run"
+              for key in config.missing_secrets]
+    lines += [f"missing source: {source}" for source in config.missing_sources]
+    if config.author is not None:
+        lines.append(f"author: {config.author}")
+    return lines
+
+
+def _db_lines(preview: RestorePreview) -> list[str]:
+    """The block of the part db, as the restore of the database alone printed it."""
     def counts(c: SsotCounts) -> str:
         return (f"chats={c.chats} events={c.events} approvals={c.approvals} "
                 f"newest={c.newest_ts or 'none'}")
@@ -1463,10 +1549,12 @@ def _build_parser() -> argparse.ArgumentParser:
     add_common(pb)
     pb.set_defaults(func=_cmd_backup)
 
-    pr = command("restore", help="replace the SSOT file with a backup of `spine backup`; "
-                                 "without --yes only a preview")
+    pr = command("restore", help="restore the parts of a backup zip of `spine backup` (config, "
+                                 "then db, then wiki); without --yes only a preview")
     pr.add_argument("file")
-    pr.add_argument("--yes", action="store_true", help="really replace the database")
+    pr.add_argument("--only", default=None, metavar="PARTS",
+                    help="comma-separated parts: db,wiki,config (default: all in the backup)")
+    pr.add_argument("--yes", action="store_true", help="really restore")
     add_common(pr)
     pr.set_defaults(func=_cmd_restore)
 
@@ -1621,11 +1709,15 @@ def main(argv=None) -> int:
     inside its run record. A config error and a database the command cannot use end it with
     one line and rc 2."""
     args = _build_parser().parse_args(argv)
+    args._config_error = None
     try:
         args._config = _resolve_config(args)
     except ConfigError as exc:
-        say(coded(f"config error: {exc}", exc))
-        return 2
+        if args.cmd != "restore":
+            say(coded(f"config error: {exc}", exc))
+            return 2
+        # restore says it itself, unless it restores the part config, which replaces it.
+        args._config, args._config_error = None, exc
     args._run_details = {}
     # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it
     # with one line wherever it shows, also while the run log is opened.

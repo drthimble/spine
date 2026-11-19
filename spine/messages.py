@@ -92,6 +92,8 @@ CODES: dict[str, str] = {
     "restore.unsafe_entry": "{path} holds an entry a backup may not hold: {name!r}",
     "restore.too_large": "{path} unpacks to more than {limit} bytes",
     "restore.no_entry": "{path} has no {name!r} in the part {part}",
+    # A part `spine restore --only` names that the backup lacks (spine.backup_run).
+    "restore.part_not_in_backup": "the backup has no part {part}",
     # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
     # the core rejects where it would stand (`why`, the config error as it is), an entry `name`
     # that is not spine.toml or a file it names as a setting, or would land on a key, the

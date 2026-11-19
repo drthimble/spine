@@ -3,23 +3,33 @@
 the database (spine.backup.backup_database), the home wiki's files (spine.backup_wiki) and the
 config with the files it names (spine.backup_config). Every part's files are collected and
 checked before the database is copied and before a byte of the zip is written: a part that
-refuses (a key in it, a link in the home wiki) leaves no zip and an earlier one as it was."""
+refuses (a key in it, a link in the home wiki) leaves no zip and an earlier one as it was.
+
+`spine restore <zip> [--only db,wiki,config]`: every part chosen is checked and previewed
+(restore_preview_all) before any is restored, then they are restored in the order config → db →
+wiki (restore_all). A restored config names where the database and the home wiki are, so the
+preview reckons with it already."""
 from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Sequence
-from contextlib import suppress
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager, suppress
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.backup import _SIDE_FILES, SsotCounts, backup_database
-from spine.backup_config import config_files, forbidden_paths
-from spine.backup_wiki import backup_home, wiki_files
-from spine.backup_zip import BackupError, Stamp, write_backup_zip
-from spine.config import Config, home_wiki
+from spine.backup import (_SIDE_FILES, RestorePreview, SsotCounts, backup_database,
+                          check_backup, deleted_ids, restore_database, restore_preview)
+from spine.backup_config import (ConfigPreview, config_files, config_restore_preview,
+                                 forbidden_paths, restore_config)
+from spine.backup_wiki import (WikiPreview, backup_home, restore_home_wiki, wiki_files,
+                               wiki_restore_preview)
+from spine.backup_zip import BackupError, BackupZip, Stamp, open_backup, write_backup_zip
+from spine.config import DEFAULT_DB, Config, home_wiki
+from spine.errtext import os_reason
 from spine.messages import Message, coded, coded_text
+from spine.runlog import RunLog
 from spine.wiki.repo import LinkedFileError
 
 # How the output names each part (the lines of `spine backup`, the reason of backup.nothing).
@@ -169,3 +179,182 @@ def _exists(db: str) -> bool:
     except OSError:
         return True
     return True
+
+
+# --- spine restore -----------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RestorePlan:
+    """A restore checked and previewed (restore_preview_all): the zip's stamp; the parts chosen
+    and those the zip has but that were not chosen (both in the order of PARTS); each chosen
+    part's preview (None for a part not chosen); the database `db_path` and the config path
+    `config_path` it restores to; and the config that holds once it is done (`cfg_after`: the
+    zip's with the part config, else the current one, None without one)."""
+    stamp: Stamp
+    parts: tuple[str, ...]
+    not_chosen: tuple[str, ...]
+    config: ConfigPreview | None
+    db: RestorePreview | None
+    wiki: WikiPreview | None
+    db_path: str
+    config_path: Path
+    cfg_after: Config | None
+
+
+def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path: Path,
+                        db_override: str | None, cfg: Config | None) -> RestorePlan:
+    """Check and preview the restore of the backup `src`, changing nothing (spec Teil 3,
+    "Prüfungen"): the `parts` chosen (None: every part the stamp names), the config restored to
+    `config_path` (whether a file is there or not), the database to `db_override` (--db) or the
+    `db` of the config that holds afterwards (`cfg_after`: the zip's when the part config is
+    chosen, else `cfg`, the current one), DEFAULT_DB without either. That config also names the
+    home wiki and the sinks the database preview compares with.
+
+    Raises BackupError (a coded `restore.*`): what open_backup refuses, `restore.no_backup`
+    when there is no file `src`, `restore.unreadable` when it cannot be opened, and
+    `restore.part_not_in_backup` for a part chosen the stamp lacks; a part's refusal
+    (config_restore_preview, check_backup as RestoreRefused naming the zip,
+    wiki_restore_preview; `restore.wiki_target` without a config). The database of the zip is
+    unpacked for its preview only (_unpacked_db), and removed afterwards."""
+    with _open(src) as z:
+        stamp = z.stamp
+        if parts is None:
+            parts = stamp.parts
+        missing = next((part for part in parts if part not in stamp.parts), None)
+        if missing is not None:
+            raise BackupError("restore.part_not_in_backup", part=missing)
+        config = config_restore_preview(z, config_path) if "config" in parts else None
+        cfg_after = config.config if config is not None else cfg
+        db_path = _db_path(db_override, cfg_after)
+        deleted = deleted_ids(db_path)
+        db = None
+        if "db" in parts:
+            with _unpacked_db(z, db_path, keep_folders=False) as unpacked:
+                check_backup(unpacked, db_path, shown_as=str(src))
+                db = restore_preview(unpacked, db_path, cfg_after)
+                # Afterwards the delete list holds the backup's and the current one's chats.
+                deleted |= deleted_ids(unpacked)
+        wiki = None
+        if "wiki" in parts:
+            wiki = wiki_restore_preview(z, _wiki_config(cfg_after), deleted)
+    return RestorePlan(stamp=stamp, parts=parts,
+                       not_chosen=tuple(part for part in stamp.parts if part not in parts),
+                       config=config, db=db, wiki=wiki, db_path=db_path,
+                       config_path=Path(config_path), cfg_after=cfg_after)
+
+
+def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
+                on_wiki_start: Callable[[], None]) -> RestorePlan:
+    """Restore the parts of `plan` (restore_preview_all) from the backup `src`, in the order
+    config → db → wiki, appending each part to `done` once it is restored: whatever stops the
+    restore (an error, KeyboardInterrupt) leaves the parts in `done` restored and the others as
+    they were, so the caller can name them. Each part checks itself again before it changes
+    anything (restore_config, restore_database, restore_home_wiki) and raises as they do.
+
+    The database of the zip is unpacked beside `plan.db_path` (_unpacked_db) and removed
+    afterwards, whatever happens. The chats left out of the home wiki are those on the delete
+    list of the database as it is after the part db (the current one without it).
+    `on_wiki_start()` is called right before the home wiki is changed (the CLI ignores SIGTERM
+    from then on). Returns `plan` with the previews the parts db and wiki acted on."""
+    db, wiki = plan.db, plan.wiki
+    with _open(src) as z:
+        if "config" in plan.parts:
+            restore_config(z, plan.config_path)
+            done.append("config")
+        if "db" in plan.parts:
+            with _unpacked_db(z, plan.db_path, keep_folders=True) as unpacked:
+                db = restore_database(unpacked, plan.db_path, plan.cfg_after, shown_as=str(src))
+            done.append("db")
+        if "wiki" in plan.parts:
+            wiki = restore_home_wiki(z, _wiki_config(plan.cfg_after), deleted_ids(plan.db_path),
+                                     plan.stamp.created, on_start=on_wiki_start)
+            done.append("wiki")
+    return replace(plan, db=db, wiki=wiki)
+
+
+def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *,
+                   started_at: str) -> None:
+    """Record the restore of `src` (restore_all, which returned `plan`) in the run log of the
+    SSOT file `db`: command "restore", started at `started_at`, with the parts and per part
+    what it brought (the database's chats, events and chats deleted again; the files of the
+    parts wiki and config). Without the part db it goes into the database that is there, and
+    without one there is no record (no database is made for it). Raises sqlite3.Error; the
+    restore is done all the same."""
+    if plan.db is None and not os.path.isfile(db):
+        return
+    details: dict = {"from": str(src), "parts": list(plan.parts)}
+    if plan.db is not None:
+        details.update(chats=plan.db.backup.chats, events=plan.db.backup.events,
+                       deleted_again=len(plan.db.redelete))
+    if plan.wiki is not None:
+        details["wiki_files"] = plan.stamp.files["wiki"] - len(plan.wiki.skipped_deleted)
+    if plan.config is not None:
+        details["config_files"] = plan.stamp.files["config"]
+    with closing(RunLog(db)) as runlog:
+        runlog.finish(runlog.start("restore", started_at),
+                      datetime.now(timezone.utc).isoformat(), 0, {"restore": details})
+
+
+def _open(src: Path) -> BackupZip:
+    """open_backup, with what keeps `src` from being opened as a coded refusal: no file
+    (`restore.no_backup`), one that cannot be read (`restore.unreadable`)."""
+    if not os.path.isfile(src):                         # never raises
+        raise BackupError("restore.no_backup", path=src)
+    try:
+        return open_backup(Path(src))
+    except OSError as exc:
+        raise BackupError("restore.unreadable", path=src, why=os_reason(exc)) from exc
+
+
+def _db_path(db_override: str | None, cfg: Config | None) -> str:
+    """The database a restore writes, as spine.cli._resolve_db finds it, but with the config
+    that holds afterwards."""
+    if db_override is not None:
+        return db_override
+    return cfg.db if cfg is not None else DEFAULT_DB
+
+
+def _wiki_config(cfg: Config | None) -> Config:
+    """`cfg`, the config whose home wiki the part wiki restores; without one the part is
+    refused (`restore.wiki_target`)."""
+    if cfg is None:
+        raise BackupError("restore.wiki_target", why=Message("backup.no_home_wiki", {}).text)
+    return cfg
+
+
+@contextmanager
+def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[Path]:
+    """The database of `z` unpacked into a private temp file `.<db-name>.restore-zip.<random>.tmp`
+    beside the database `db_path` (on its file system, where the app's start removes one a
+    killed restore left: spine_app.instance.remove_ssot_copies), removed when the block ends,
+    whatever happens. Missing folders of `db_path` are made; without `keep_folders` (a
+    preview) those left empty are removed again. remove_restore_leftovers, which
+    restore_database calls, never takes this file."""
+    target = Path(db_path)
+    made = _missing_folders(target.parent)
+    temp = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.restore-zip.", suffix=".tmp",
+                                    dir=target.parent)
+        os.close(fd)
+        temp = Path(name)
+        z.extract_db(temp)
+        yield temp
+    finally:
+        if temp is not None:
+            with suppress(OSError):
+                temp.unlink()
+        if not keep_folders:
+            for folder in made:                          # deepest first
+                with suppress(OSError):
+                    folder.rmdir()
+
+
+def _missing_folders(folder: Path) -> list[Path]:
+    """`folder` and the folders above it that are not there yet, deepest first."""
+    missing = []
+    while not os.path.lexists(folder) and folder.parent != folder:
+        missing.append(folder)
+        folder = folder.parent
+    return missing

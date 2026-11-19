@@ -762,6 +762,8 @@ bad_stamp = "{path} has a broken backup.json, or one that does not match the bac
 unsafe_entry = "{path} holds an entry a backup may not hold: '{name}'"
 too_large = "{path} unpacks to more than {limit} bytes"
 no_entry = "{path} has no '{name}' in the part {part}"
+# A part chosen ({part}) that the backup lacks.
+part_not_in_backup = "the backup has no part {part}"
 # The config part of a backup that is not restored ({why}: the config error as it is, {name}:
 # an entry of the part), or not undone after a failure ({why}: the error, {copies}: the
 # .before-restore copies that hold the good version).

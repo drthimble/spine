@@ -9,7 +9,7 @@ import pytest
 import spine.log
 from spine.approvals import Approval, ApprovalStore
 from spine.backup import SsotCounts, _counts, backup_database
-from spine.backup_zip import open_backup
+from spine.backup_zip import open_backup, write_backup_zip
 from spine.cli import main
 from spine.config import DEFAULT_DB
 from spine.delete import delete_document
@@ -270,6 +270,24 @@ def _backup_of(db: Path, out: Path) -> Path:
     return out
 
 
+def _zip(src: Path) -> Path:
+    """The backup zip of the part db alone (spine backup --only db) holding the database `src`,
+    beside it with the suffix .zip."""
+    out = src.with_suffix(".zip")
+    write_backup_zip(out, created=ING, db_file=src, wiki=(), config=())
+    return out
+
+
+def _db_lines(lines: list[str]) -> list[str]:
+    """The lines of the block of the part db of a restore's output (after `--- db ---`, up to
+    the next block or the question)."""
+    start = lines.index("--- db ---") + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("---")
+                or lines[i] == "re-run with --yes to restore" or lines[i].startswith("restored ")),
+               len(lines))
+    return lines[start:end]
+
+
 def _old(db: Path) -> Path:
     return Path(f"{db}.before-restore")
 
@@ -295,10 +313,10 @@ def test_restore_preview_puts_the_code_before_its_question(tmp_path, capsys, in_
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     monkeypatch.delenv(MESSAGES_ENV, raising=False)
-    rc, plain = _restore(str(src), "--db", str(db), capsys=capsys)
+    rc, plain = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert rc == 2 and plain[-1] == "re-run with --yes to restore"
     monkeypatch.setenv(MESSAGES_ENV, "json")
-    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert rc == 2
     assert lines == [*plain[:-1], Message("restore.ask", {}).json_line(), plain[-1]]
 
@@ -307,12 +325,13 @@ def test_restore_preview_changes_nothing(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     before = db.read_bytes()
-    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert rc == 2
-    assert lines == [_counts_line("backup", src), _counts_line("current", db),
-                     "re-run with --yes to restore"]
+    assert lines == ["parts: db", "--- db ---", _counts_line("backup", src),
+                     _counts_line("current", db), "re-run with --yes to restore"]
     assert db.read_bytes() == before
     assert not _old(db).exists() and not Path(f"{db}.restore-tmp").exists()
+    assert not [p for p in tmp_path.iterdir() if ".restore-zip." in p.name]
 
 
 def test_restore_replaces_and_keeps_the_old_database(tmp_path, capsys, in_tmp):
@@ -323,18 +342,19 @@ def test_restore_replaces_and_keeps_the_old_database(tmp_path, capsys, in_tmp):
         ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     src = _backup_of(one, tmp_path / "b" / "one.db")
     current_events = _rows(db, "events")
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
-    assert lines[-1] == f"restored {db} from {src}; the replaced database is {_old(db)}"
+    assert lines[-2:] == [f"restored db from {_zip(src)}",
+                          f"the replaced database is {_old(db)}"]
     assert _rows(db, "events") == _rows(src, "events")
     assert _rows(_old(db), "events") == current_events
     restored_events = _rows(db, "events")
     # A second restore replaces the earlier `.before-restore`.
     src2 = _backup_of(_old(db), tmp_path / "b" / "old.db")
-    assert main(["restore", str(src2), "--db", str(db), "--yes"]) == 0
+    assert main(["restore", str(_zip(src2)), "--db", str(db), "--yes"]) == 0
     assert _rows(_old(db), "events") == restored_events
     assert _rows(db, "events") == current_events
-    leftovers = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db"))
+    leftovers = sorted(p.name for p in tmp_path.iterdir() if "spine.db" in p.name)
     assert leftovers == ["spine.db", "spine.db.before-restore"]
 
 
@@ -349,7 +369,7 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
         delete_document(second, log=log, sinks=[], deleted_at=LATER, enrichments=enrich,
                         approvals=approvals)
         listed = log.get_deleted(second)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
     assert f"deleted again: 1 ({second})" in lines
     with closing(EventLog(db, readonly=True)) as log:
@@ -372,7 +392,7 @@ def test_restore_keeps_an_incomplete_deletion_incomplete(tmp_path, capsys, in_tm
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log:
         log.mark_deleted(second, ["b1"], LATER)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
     assert f"deleted again: 1 ({second})" in lines
     with closing(EventLog(db, readonly=True)) as log:
@@ -397,7 +417,7 @@ def test_restore_finishes_a_deletion_that_was_incomplete_in_the_backup(tmp_path,
     with closing(EventLog(db)) as log, closing(ApprovalStore(db)) as approvals:
         log.purge_document(second)
         approvals.forget(second)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
     assert not any(line.startswith("deleted again") for line in lines)
     with closing(EventLog(db, readonly=True)) as log:
@@ -409,13 +429,13 @@ def test_restore_without_current_database_warns(tmp_path, capsys, in_tmp):
     src = _backup_of(_ssot(tmp_path), tmp_path / "b" / "copy.db")
     db = tmp_path / "new" / "spine.db"
     db.parent.mkdir()
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
-    assert lines[1] == ("current: none (missing) — chats deleted since the backup are not known "
-                        "and come back; delete them again by hand")
-    assert lines[-1] == f"restored {db} from {src}"
+    assert _db_lines(lines)[1] == ("current: none (missing) — chats deleted since the backup "
+                                   "are not known and come back; delete them again by hand")
+    assert lines[-1] == f"restored db from {_zip(src)}"
     assert _rows(db, "events") == _rows(src, "events")
-    assert sorted(p.name for p in db.parent.iterdir()) == ["spine.db"]
+    assert sorted(p.name for p in db.parent.iterdir()) == ["spine.db"]     # no unpacked copy
 
 
 def test_restore_over_an_unreadable_database(tmp_path, capsys, in_tmp):
@@ -423,9 +443,9 @@ def test_restore_over_an_unreadable_database(tmp_path, capsys, in_tmp):
     db = tmp_path / "broken" / "spine.db"
     db.parent.mkdir()
     db.write_bytes(b"garbage, not a database" * 100)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
-    assert lines[1].startswith("current: none (file is not a database) — ")
+    assert _db_lines(lines)[1].startswith("current: none (file is not a database) — ")
     assert _old(db).read_bytes() == b"garbage, not a database" * 100
     assert _rows(db, "events") == _rows(src, "events")
 
@@ -438,6 +458,7 @@ def _assert_refused(db: Path, before: bytes, rc: int, lines: list[str], line: st
     assert lines == [line]
     assert db.read_bytes() == before
     assert not _old(db).exists() and not Path(f"{db}.restore-tmp").exists()
+    assert not [p for p in db.parent.iterdir() if ".restore-zip." in p.name]
     assert_said(_said(["restore", *argv], capsys), code, line)
     assert db.read_bytes() == before
 
@@ -461,7 +482,23 @@ def test_restore_refuses_a_jsonl_dump(tmp_path, capsys, in_tmp, yes):      # Rev
     before = db.read_bytes()
     argv = (str(dump), "--db", str(db), *yes)
     rc, lines = _restore(*argv, capsys=capsys)
-    _assert_refused(db, before, rc, lines, f"restore failed: {dump} is not a SQLite database",
+    _assert_refused(db, before, rc, lines,
+                    f"restore failed: {dump} is no Spine backup (a backup from before 2026-11-19 "
+                    f"is a bare .db and is no longer read)",
+                    code="restore.not_a_backup", argv=argv, capsys=capsys)
+
+
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+def test_restore_refuses_a_zip_whose_database_is_none(tmp_path, capsys, in_tmp, yes):
+    db = _ssot(tmp_path)
+    src = tmp_path / "b" / "garbage.db"
+    src.parent.mkdir()
+    src.write_bytes(b"garbage, not a database" * 100)
+    before = db.read_bytes()
+    argv = (str(_zip(src)), "--db", str(db), *yes)
+    rc, lines = _restore(*argv, capsys=capsys)
+    _assert_refused(db, before, rc, lines,
+                    f"restore failed: {_zip(src)} is not a SQLite database",
                     code="restore.not_sqlite", argv=argv, capsys=capsys)
 
 
@@ -474,18 +511,21 @@ def test_restore_refuses_v1_and_missing_events_table(tmp_path, capsys, in_tmp, k
         src.parent.mkdir()
         with closing(sqlite3.connect(src)) as con:
             con.execute("CREATE TABLE approvals (sink TEXT)")
-        expected, code = f"restore failed: {src} has no events table", "restore.no_events"
+        expected, code = f"restore failed: {_zip(src)} has no events table", "restore.no_events"
     elif kind == "v1":
         _backup_of(db, src)
         with closing(sqlite3.connect(src)) as con:
             con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
                         "BEGIN SELECT RAISE(ABORT, 'x'); END;")
             con.commit()
-        expected = (f"restore failed: {src}: this SSOT still has the V1 append-only trigger; "
+        expected = (f"restore failed: {_zip(src)}: this SSOT still has the V1 append-only "
+                    f"trigger; "
                     f"import it into a fresh V2 database first")
         code = "restore.v1_database"
     else:
         expected, code = f"restore failed: no backup at {src}", "restore.no_backup"
+    if kind != "missing":
+        src = _zip(src)                     # the line names the zip, not its database
     before = db.read_bytes()
     argv = (str(src), "--db", str(db), *yes)
     rc, lines = _restore(*argv, capsys=capsys)
@@ -506,10 +546,10 @@ def test_restore_refuses_a_backup_that_fails_the_integrity_check(tmp_path, capsy
                     "WHERE name = 't_a'")
         con.commit()
     before = db.read_bytes()
-    argv = (str(src), "--db", str(db), *yes)
+    argv = (str(_zip(src)), "--db", str(db), *yes)
     rc, lines = _restore(*argv, capsys=capsys)
     _assert_refused(db, before, rc, lines,
-                    f"restore failed: {src} failed the integrity check: "
+                    f"restore failed: {_zip(src)} failed the integrity check: "
                     f"row 1 missing from index t_a", code="restore.integrity", argv=argv,
                     capsys=capsys)
 
@@ -519,14 +559,14 @@ def test_restore_refuses_a_backup_that_fails_the_integrity_check(tmp_path, capsy
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
 def test_restore_refuses_a_backup_it_cannot_read(tmp_path, capsys, in_tmp, yes):
     db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    src = _zip(_backup_of(db, tmp_path / "b" / "copy.db"))
     src.chmod(0)
     before = db.read_bytes()
     argv = (str(src), "--db", str(db), *yes)
     try:
         rc, lines = _restore(*argv, capsys=capsys)
         _assert_refused(db, before, rc, lines,
-                        f"restore failed: cannot read {src}: unable to open database file",
+                        f"restore failed: cannot read {src}: Permission denied",
                         code="restore.unreadable", argv=argv, capsys=capsys)
     finally:
         src.chmod(0o600)
@@ -534,6 +574,8 @@ def test_restore_refuses_a_backup_it_cannot_read(tmp_path, capsys, in_tmp, yes):
 
 @pytest.mark.parametrize("through_a_link", [False, True])
 def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a_link):
+    # The database is a bare .db, no backup zip; check_backup still refuses it as `db` itself.
+    from spine.backup import RestoreRefused, check_backup
     db = _ssot(tmp_path)
     src = db
     if through_a_link:
@@ -542,8 +584,13 @@ def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a
     before = db.read_bytes()
     argv = (str(src), "--db", str(db), "--yes")
     rc, lines = _restore(*argv, capsys=capsys)
-    _assert_refused(db, before, rc, lines, f"restore failed: {src} is the database {db}",
-                    code="restore.is_database", argv=argv, capsys=capsys)
+    _assert_refused(db, before, rc, lines,
+                    f"restore failed: {src} is no Spine backup (a backup from before 2026-11-19 "
+                    f"is a bare .db and is no longer read)",
+                    code="restore.not_a_backup", argv=argv, capsys=capsys)
+    with pytest.raises(RestoreRefused) as refused:
+        check_backup(src, db)
+    assert refused.value.message.code == "restore.is_database"
 
 
 def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Review Focus 2
@@ -559,7 +606,7 @@ def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Re
         writer._con.execute("PRAGMA wal_autocheckpoint=0")
         ingest_copy(FIX / LORA, source="perplexity", log=writer, now=ING)
         assert Path(f"{db}-wal").stat().st_size > 0
-        rc, _ = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+        rc, _ = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
         assert rc == 0
         wal = Path(f"{db}-wal")
         assert not wal.exists() or wal.stat().st_size == 0
@@ -591,9 +638,9 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
     src = _backup_of(one, tmp_path / "b" / "copy.db")
     cfg = toml(tmp_path, ONE_SINK + WIKI)
     lora = second if first == base else first
-    rc, lines = _restore(str(src), "--db", str(db), "--config", str(cfg), capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--config", str(cfg), capsys=capsys)
     assert rc == 2
-    assert lines[2:] == [
+    assert lines[4:] == [
         "deleted again: 1 (gone)",                  # listed in the current database only
         f"only in the current database: 1 chats ({lora}) — gone from the SSOT afterwards; they "
         f"come back only if their source files are still there; one that does not may still be "
@@ -607,11 +654,11 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
 def test_restore_records_its_run_in_the_new_database(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
-    assert main(["restore", str(src), "--db", str(db), "--yes"]) == 0
+    assert main(["restore", str(_zip(src)), "--db", str(db), "--yes"]) == 0
     with closing(RunLog(db, readonly=True)) as runlog:
         (run,) = [r for r in runlog.last(10) if r.command == "restore"]
     assert run.rc == 0 and run.finished_at is not None
-    assert run.details == {"restore": {"from": str(src), "chats": 2,
+    assert run.details == {"restore": {"from": str(_zip(src)), "parts": ["db"], "chats": 2,
                                        "events": _count(src, "events"), "deleted_again": 0}}
     with closing(RunLog(_old(db), readonly=True)) as runlog:
         assert [r for r in runlog.last(10) if r.command == "restore"] == []
@@ -621,7 +668,7 @@ def test_restore_keeps_the_mode_of_the_database(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     db.chmod(0o600)
-    assert main(["restore", str(src), "--db", str(db), "--yes"]) == 0
+    assert main(["restore", str(_zip(src)), "--db", str(db), "--yes"]) == 0
     assert db.stat().st_mode & 0o777 == 0o600
 
 
@@ -640,8 +687,8 @@ def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes, monkey
     try:
         locker.execute("PRAGMA locking_mode=EXCLUSIVE")
         locker.execute("BEGIN EXCLUSIVE")
-        rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
-        said = _said(["restore", str(src), "--db", str(db), *yes], capsys)
+        rc, lines = _restore(str(_zip(src)), "--db", str(db), *yes, capsys=capsys)
+        said = _said(["restore", str(_zip(src)), "--db", str(db), *yes], capsys)
     finally:
         locker.close()
     assert rc == 2
@@ -673,11 +720,11 @@ def test_a_failing_swap_puts_the_old_database_back(tmp_path, capsys, in_tmp, mon
         log.mark_deleted("later", ["later"], LATER)        # differs from the backup
     before = _rows(db, "deleted_documents")
     _failing_replace(monkeypatch, ".restore-tmp")
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 2
     assert lines == [f"restore failed: cannot replace {db}: disk hiccup; it was left as it was"]
-    assert_said(_said(["restore", str(src), "--db", str(db), "--yes"], capsys), "restore.failed",
-                lines[0])
+    assert_said(_said(["restore", str(_zip(src)), "--db", str(db), "--yes"], capsys),
+                "restore.failed", lines[0])
     assert _rows(db, "deleted_documents") == before
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db")) == \
         ["spine.db"]
@@ -685,17 +732,17 @@ def test_a_failing_swap_puts_the_old_database_back(tmp_path, capsys, in_tmp, mon
 
 def test_an_sqlite_failure_of_a_restore_says_its_code(tmp_path, capsys, in_tmp, monkeypatch):
     # A database SQLite cannot use while previewing: `restore failed: <SQLite's reason>`, coded.
-    from spine import cli
+    from spine import backup_run
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
 
     def broken(*args):
         raise sqlite3.OperationalError("disk I/O error")
 
-    monkeypatch.setattr(cli, "restore_preview", broken)
-    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    monkeypatch.setattr(backup_run, "restore_preview", broken)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert (rc, lines) == (2, ["restore failed: disk I/O error"])
-    assert_said(_said(["restore", str(src), "--db", str(db)], capsys), "restore.failed",
+    assert_said(_said(["restore", str(_zip(src)), "--db", str(db)], capsys), "restore.failed",
                 "restore failed: disk I/O error")
 
 
@@ -705,7 +752,7 @@ def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     old, tmp = _old(db), Path(f"{db}.restore-tmp")
     _failing_replace(monkeypatch, ".restore-tmp", ".before-restore")
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 2
     assert lines == [f"restore failed: replacing {db} failed halfway (disk hiccup) and it could "
                      f"not be moved back (disk hiccup): the old database is {old}, the restored "
@@ -776,7 +823,7 @@ def test_restore_removes_what_a_killed_restore_left(tmp_path, capsys, in_tmp):
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     unrelated = _stale_restore_files(tmp_path)
-    rc, _ = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, _ = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
     assert _restore_temp_files(tmp_path) == []
     assert unrelated.read_text(encoding="utf-8") == "unrelated"
@@ -874,10 +921,11 @@ def test_cli_a_sigterm_after_the_restore_returned_is_ignored(tmp_path, capsys, i
 
     monkeypatch.setattr(cli, "record_restore", record_restore)
     before = signal.getsignal(signal.SIGTERM)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert signal.getsignal(signal.SIGTERM) == before
     assert rc == 0
-    assert lines[-1] == f"restored {db} from {src}; the replaced database is {_old(db)}"
+    assert lines[-2:] == [f"restored db from {_zip(src)}",
+                          f"the replaced database is {_old(db)}"]
     assert _rows(db, "events") == _rows(src, "events")
     with closing(RunLog(db, readonly=True)) as runlog:
         assert [r.command for r in runlog.last(1)] == ["restore"]
@@ -922,10 +970,10 @@ def test_cli_a_copy_removed_during_the_restore_says_its_code(tmp_path, capsys, i
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     before = db.read_bytes()
     _removing_the_copy_in_the_catch_up(monkeypatch, db)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     line = f"restore failed: {db}.restore-tmp was removed during the restore; try again"
     assert (rc, lines) == (2, [line])
-    assert_said(_said(["restore", str(src), "--db", str(db), "--yes"], capsys),
+    assert_said(_said(["restore", str(_zip(src)), "--db", str(db), "--yes"], capsys),
                 "restore.copy_removed", line)
     assert db.read_bytes() == before
 
@@ -1010,15 +1058,15 @@ def test_restore_preview_names_incomplete_deletions(tmp_path, capsys, in_tmp):
     src = _backup_of(one, tmp_path / "b" / "one.db")
     with closing(EventLog(db)) as log:
         log.mark_deleted(lora, ["b1"], LATER)
-    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert rc == 2
-    assert lines[2:] == [
+    assert lines[4:] == [
         f"deleted again: 2 (gone, {lora})",
         f"deletion incomplete: 1 chats ({lora}) — finish it with spine delete before restoring; "
         f"afterwards it stays on the delete list until spine delete finishes it, without its "
         f"events if the backup lacks the chat (the app then no longer lists it)",
         "re-run with --yes to restore"]
-    assert main(["restore", str(src), "--db", str(db), "--yes"]) == 0
+    assert main(["restore", str(_zip(src)), "--db", str(db), "--yes"]) == 0
     with closing(EventLog(db, readonly=True)) as log:
         assert log.events_for_document(lora) == []
         assert log.get_deleted(lora).branch_ids == ("b1",)
@@ -1028,7 +1076,7 @@ def test_restore_preview_without_incomplete_deletions_has_no_such_line(tmp_path,
     """A chat deleted completely (no events left) is deleted again, not incomplete."""
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
-    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), capsys=capsys)
     assert rc == 2
     assert not any(line.startswith("deletion incomplete") for line in lines)
 
@@ -1043,7 +1091,7 @@ def test_a_run_log_that_cannot_be_written_after_the_restore_is_no_failure(tmp_pa
     """The database is replaced already: a run record that cannot be written is a line after
     the success line, rc 0 (a retry would move the restored database onto the only copy of the
     original)."""
-    from spine import backup
+    from spine import backup_run
 
     db = _ssot(tmp_path)
     one = tmp_path / "one" / "spine.db"
@@ -1052,10 +1100,11 @@ def test_a_run_log_that_cannot_be_written_after_the_restore_is_no_failure(tmp_pa
         ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     src = _backup_of(one, tmp_path / "b" / "one.db")
     original = _rows(db, "events")
-    monkeypatch.setattr(backup, "RunLog", _NoRunLog)
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    monkeypatch.setattr(backup_run, "RunLog", _NoRunLog)
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
-    assert lines[-2:] == [f"restored {db} from {src}; the replaced database is {_old(db)}",
+    assert lines[-3:] == [f"restored db from {_zip(src)}",
+                          f"the replaced database is {_old(db)}",
                           "the run could not be recorded: disk I/O error"]
     assert _rows(db, "events") == _rows(src, "events")
     assert _rows(_old(db), "events") == original
@@ -1135,7 +1184,7 @@ def test_sigterm_during_the_restore_leaves_the_database_as_it_was(tmp_path, wher
     root = Path(__file__).resolve().parent.parent
     env = {**os.environ, "PYTHONPATH": str(root)}
     child = subprocess.Popen([sys.executable, str(script), str(ready), where, "restore",
-                              str(src), "--db", str(db), "--yes"], cwd=tmp_path / "b",
+                              str(_zip(src)), "--db", str(db), "--yes"], cwd=tmp_path / "b",
                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         deadline = time.monotonic() + 30

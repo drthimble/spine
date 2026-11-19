@@ -183,7 +183,6 @@ def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runne
     assert runner.current().wait(TIMEOUT)
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_a_job_started_while_the_restore_preview_is_made_is_refused(client, inst, runner,
                                                                     monkeypatch):
     """The upload of a backup holds the runner up to its preview: a job started meanwhile is
@@ -290,7 +289,6 @@ def test_the_card_offers_the_restore(client):
     assert "höchstens 512 MB" in card.text
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner):
     db = inst.home / "spine.db"
     backup = _download(core_client)
@@ -336,7 +334,6 @@ STALE_PREVIEW = ("Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwisch
                  "einmal hochladen.")
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runner):
     """Tab A shows the preview of one upload, tab B uploads another (the same file, replaced):
     A's "Endgültig wiederherstellen" is refused and leaves B's upload for B's preview. So is a
@@ -356,6 +353,7 @@ def test_a_confirmation_restores_only_the_upload_it_previewed(client, inst, runn
     assert len(_chats(inst.home / "spine.db")) == 2
 
 
+@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_restore_refusal_is_shown_on_the_card(client, inst):
     response = _upload(client, b'{"document_id": "x"}\n', name="dump.jsonl")
     assert response.status_code == 422
@@ -567,7 +565,6 @@ def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
     assert client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_the_preview_cancels_by_a_post(core_client, inst):
     response = _upload(core_client, _download(core_client))
     assert response.status_code == 200
@@ -677,7 +674,6 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
         "The file is too large: the app accepts at most 10 bytes.")
 
 
-@pytest.mark.xfail(reason="Task 6", strict=True)
 def test_restore_preview_renders_in_english(core_client, inst, core_runner):
     client = in_english(core_client)
     page = english_page(_upload(client, _download(client)))

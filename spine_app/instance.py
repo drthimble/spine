@@ -6,6 +6,7 @@ spine.toml is the instance, so the app and the CLI can point at the same one."""
 from __future__ import annotations
 
 import contextlib
+import glob
 import hashlib
 import hmac
 import logging
@@ -260,9 +261,11 @@ def remove_ssot_copies(instance: Instance) -> None:
     (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Then
     what a restore job killed in its copy (SIGKILL after the grace of Cancel) left beside the SSOT
     of the instance's spine.toml (spine.backup.remove_restore_leftovers): a copy of the backup,
-    chats deleted since included; a spine.toml the core rejects names no SSOT and is passed
-    over. Called as the app starts, when no download, upload or job can be in flight; a folder
-    or file that cannot be removed is logged, never a reason not to start."""
+    chats deleted since included, and the database a restore unpacked from the backup zip
+    beside it (`.<db-name>.restore-zip.<random>.tmp`, spine.backup_run); a spine.toml the core
+    rejects names no SSOT and is passed over. Called as the app starts, when no download,
+    upload or job can be in flight; a folder or file that cannot be removed is logged, never a
+    reason not to start."""
     for folder in (instance.backup_dir, instance.restore_dir):
         try:
             shutil.rmtree(folder)
@@ -275,5 +278,8 @@ def remove_ssot_copies(instance: Instance) -> None:
         return
     try:
         remove_restore_leftovers(cfg.db)
+        db = Path(cfg.db)
+        for unpacked in db.parent.glob(f".{glob.escape(db.name)}.restore-zip.*.tmp"):
+            unpacked.unlink(missing_ok=True)
     except OSError as exc:
         log.error("cannot remove what a restore left beside %s: %s", cfg.db, exc)
