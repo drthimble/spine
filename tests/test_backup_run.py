@@ -637,7 +637,7 @@ def test_cancel_after_config_names_the_finished_parts(instance, capsys, monkeypa
     from spine import backup_run
     out = _backup(capsys, instance)
     _change_everything(instance)
-    db_before = (instance / "spine.db").read_bytes()
+    events = _events(instance / "spine.db")         # the run record is the only change
 
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
@@ -648,7 +648,8 @@ def test_cancel_after_config_names_the_finished_parts(instance, capsys, monkeypa
     assert lines == ["restore cancelled after config"]
     assert (instance / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
     assert (instance / "areas.txt.before-restore").read_text(encoding="utf-8") == "Freizeit\n"
-    assert (instance / "spine.db").read_bytes() == db_before
+    assert _events(instance / "spine.db") == events
+    assert not (instance / "spine.db.before-restore").exists()
     assert [p.name for p in instance.iterdir() if ".restore-zip." in p.name] == []
 
 
@@ -915,3 +916,78 @@ def test_the_preview_leaves_out_what_the_restored_database_lists_as_deleted(inst
     rc, lines = _restore(capsys, str(out), "--yes")
     assert rc == 0, lines
     assert not (repo / "chats" / "2026" / "gone.md").exists()
+
+
+def _restore_runs(db: Path) -> list:
+    with closing(RunLog(db, readonly=True)) as runlog:
+        return [run for run in runlog.last(10) if run.command == "restore"]
+
+
+def test_a_partial_restore_records_the_parts_done(instance, capsys, monkeypatch):
+    from spine import backup_wiki
+    out = _backup(capsys, instance)
+    _change_everything(instance)
+
+    def failing(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(backup_wiki, "write_bytes_file", failing)
+    rc, lines = _restore(capsys, str(out), "--yes")
+    assert rc == 2
+    (run,) = _restore_runs(instance / "spine.db")
+    assert run.rc == 2
+    assert run.details["restore"]["parts"] == ["db", "config"]      # in the order of PARTS
+    assert run.details["restore"]["config_files"] == 2 and run.details["restore"]["chats"] == 2
+    assert "wiki_files" not in run.details["restore"]
+    assert run.details["error"] == lines[0]
+
+
+def test_a_cancelled_restore_records_the_parts_done(instance, capsys, monkeypatch):
+    from spine import backup_run
+    out = _backup(capsys, instance)
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup_run, "restore_database", interrupted)
+    rc, _ = _restore(capsys, str(out), "--yes")
+    assert rc == 130
+    (run,) = _restore_runs(instance / "spine.db")
+    assert (run.rc, run.details) == (130, {"restore": {"from": str(out), "parts": ["config"],
+                                                       "config_files": 2},
+                                           "error": "restore cancelled after config"})
+
+
+def test_an_unexpected_error_after_a_part_names_the_parts_done(instance, capsys, monkeypatch):
+    from spine import backup_wiki
+    out = _backup(capsys, instance)
+
+    def bug(*args, **kwargs):
+        raise ValueError("a bug")
+
+    monkeypatch.setattr(backup_wiki, "write_bytes_file", bug)
+    capsys.readouterr()
+    with pytest.raises(ValueError):
+        main(["restore", str(out), "--yes"])
+    assert capsys.readouterr().out.splitlines() == ["restore stopped after config, db: a bug"]
+    (run,) = _restore_runs(instance / "spine.db")
+    assert run.rc == 2 and run.details["restore"]["parts"] == ["db", "config"]
+
+
+@pytest.mark.parametrize("only", ["config", "db"])
+def test_a_database_whose_delete_list_cannot_be_read_refuses_only_the_wiki(instance, capsys,
+                                                                          monkeypatch, only):
+    """The current delete list is read for the part wiki alone: a database that cannot be read
+    for it (locked) does not refuse a restore without that part."""
+    from spine import backup_run
+    from spine.backup import RestoreRefused
+    out = _backup(capsys, instance)
+
+    def locked(db):
+        raise RestoreRefused("restore.in_use", db=db, why="database is locked")
+
+    monkeypatch.setattr(backup_run, "deleted_ids", locked)
+    rc, lines = _restore(capsys, str(out), "--only", only)
+    assert rc == 2 and lines[-1] == ASK, lines
+    rc, lines = _restore(capsys, str(out), "--only", f"{only},wiki")
+    assert rc == 2 and lines[0].startswith("restore failed: the database "), lines

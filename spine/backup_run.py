@@ -226,14 +226,17 @@ def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path
         config = config_restore_preview(z, config_path) if "config" in parts else None
         cfg_after = config.config if config is not None else cfg
         db_path = _db_path(db_override, cfg_after)
-        deleted = deleted_ids(db_path)
+        # The delete list the home wiki is restored against: read only for the part wiki (a
+        # database that cannot be read for it refuses nothing else).
+        deleted = deleted_ids(db_path) if "wiki" in parts else frozenset()
         db = None
         if "db" in parts:
             with _unpacked_db(z, db_path, keep_folders=False) as unpacked:
                 check_backup(unpacked, db_path, shown_as=str(src))
                 db = restore_preview(unpacked, db_path, cfg_after)
                 # Afterwards the delete list holds the backup's and the current one's chats.
-                deleted |= deleted_ids(unpacked)
+                if "wiki" in parts:
+                    deleted |= deleted_ids(unpacked)
         wiki = None
         if "wiki" in parts:
             wiki = wiki_restore_preview(z, _wiki_config(cfg_after), deleted)
@@ -272,27 +275,32 @@ def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
     return replace(plan, db=db, wiki=wiki)
 
 
-def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *,
-                   started_at: str) -> None:
+def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, started_at: str,
+                   done: Sequence[str] | None = None, rc: int = 0,
+                   error: str | None = None) -> None:
     """Record the restore of `src` (restore_all, which returned `plan`) in the run log of the
     SSOT file `db`: command "restore", started at `started_at`, with the parts and per part
     what it brought (the database's chats, events and chats deleted again; the files of the
-    parts wiki and config). Without the part db it goes into the database that is there, and
-    without one there is no record (no database is made for it). Raises sqlite3.Error; the
-    restore is done all the same."""
-    if plan.db is None and not os.path.isfile(db):
+    parts wiki and config). A restore that stopped or was cancelled after some parts records
+    only the parts `done` (in the order of PARTS), its `rc` and why it stopped (`error`, the
+    run's "error"). Only into a database that is there (the one restored, or without the part
+    db the one at `db`): without one there is no record, no database is made for it. Raises
+    sqlite3.Error; what is restored stays restored all the same."""
+    if not os.path.isfile(db):
         return
-    details: dict = {"from": str(src), "parts": list(plan.parts)}
-    if plan.db is not None:
+    parts = plan.parts if done is None else tuple(part for part in plan.parts if part in done)
+    details: dict = {"from": str(src), "parts": list(parts)}
+    if plan.db is not None and "db" in parts:
         details.update(chats=plan.db.backup.chats, events=plan.db.backup.events,
                        deleted_again=len(plan.db.redelete))
-    if plan.wiki is not None:
+    if plan.wiki is not None and "wiki" in parts:
         details["wiki_files"] = plan.stamp.files["wiki"] - len(plan.wiki.skipped_deleted)
-    if plan.config is not None:
+    if plan.config is not None and "config" in parts:
         details["config_files"] = plan.stamp.files["config"]
+    record = {"restore": details} if error is None else {"restore": details, "error": error}
     with closing(RunLog(db)) as runlog:
         runlog.finish(runlog.start("restore", started_at),
-                      datetime.now(timezone.utc).isoformat(), 0, {"restore": details})
+                      datetime.now(timezone.utc).isoformat(), rc, record)
 
 
 def _open(src: Path) -> BackupZip:

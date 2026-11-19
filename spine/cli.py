@@ -419,9 +419,11 @@ def _cmd_restore(args) -> int:
     restored), rc 130. Once the home wiki is being replaced (restore_all's on_wiki_start), or
     every part is done, a SIGTERM comes too late and is ignored for the rest of the command. A
     part that fails after another was restored ends it with `restore stopped after <parts
-    done>: <why>`, rc 2: what is done stays done. Not one of _RECORDED_COMMANDS: the run is
-    recorded once all parts are restored (record_restore), in the database restored or the one
-    there; a record that cannot be written is a line after the success lines, not a failure."""
+    done>: <why>`, rc 2: what is done stays done (an unexpected error, a bug, prints that line
+    too before its traceback). Not one of _RECORDED_COMMANDS: the run is recorded
+    (record_restore) once all parts are restored, or with the parts done, the rc and why after a
+    part, in the database restored or the one there; a record that cannot be written is a line
+    after the others, not a failure."""
     try:
         chosen = parse_parts(args.only) if args.only is not None else None
     except BackupError as exc:
@@ -455,18 +457,28 @@ def _cmd_restore(args) -> int:
             if args.yes:
                 plan = restore_all(src, plan, done=done, on_wiki_start=wiki_started)
         except KeyboardInterrupt:
-            print(f"restore cancelled after {', '.join(done)}" if done else "restore cancelled")
+            if not done:
+                print("restore cancelled")
+                return 130
+            line = f"restore cancelled after {', '.join(done)}"
+            print(line)
+            _record_partial(src, state["plan"], done, started_at, 130, line)
             return 130
         except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
             if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
+                _stopped(src, state["plan"], done, started_at, exc)
                 raise
             if done:
-                say(coded(f"restore stopped after {', '.join(done)}: {exc}", exc))
+                _stopped(src, state["plan"], done, started_at, exc)
             elif isinstance(exc, (OSError, sqlite3.Error)):
                 emit(Message("restore.failed", {"why": exc}))
             else:
                 say(coded(f"restore failed: {exc}", exc))
             return 2
+        except Exception as exc:
+            # A bug: its traceback stays, but the parts done are named and recorded first.
+            _stopped(src, state["plan"], done, started_at, exc)
+            raise
         for line in _restore_lines(plan):
             say(line)
         if not args.yes:
@@ -492,6 +504,30 @@ def _cmd_restore(args) -> int:
         if unrecorded is not None:
             print(f"the run could not be recorded: {unrecorded}")
         return 0
+
+
+def _stopped(src: Path, plan: RestorePlan | None, done: list[str], started_at: str,
+             exc: BaseException) -> None:
+    """A restore that failed after the parts `done` (none: nothing to say here): `restore
+    stopped after <done>: <why>` (with the codes the error holds), recorded with rc 2."""
+    if not done:
+        return
+    line = coded(f"restore stopped after {', '.join(done)}: {exc_text(exc)}", exc)
+    say(line)
+    _record_partial(src, plan, done, started_at, 2, str(line))
+
+
+def _record_partial(src: Path, plan: RestorePlan | None, done: list[str], started_at: str,
+                    rc: int, error: str) -> None:
+    """Record a restore that ended after the parts `done` (record_restore with rc `rc` and
+    `error`); a record that cannot be written is a line, what is restored stays restored."""
+    if plan is None:
+        return
+    try:
+        record_restore(plan.db_path, src, plan, started_at=started_at, done=done, rc=rc,
+                       error=error)
+    except sqlite3.Error as exc:
+        print(f"the run could not be recorded: {exc}")
 
 
 def _stamp_parts(src: Path) -> tuple[str, ...]:
