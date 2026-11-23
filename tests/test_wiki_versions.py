@@ -149,3 +149,34 @@ def test_repo_without_commits_raises(tmp_path):
     write(repo, chat_text("A."))
     with pytest.raises(WikiRepoError, match="git log failed"):
         chat_versions(repo, PATH, body("A."), limit=10)
+
+
+def test_a_non_ascii_path_has_its_versions(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    path = "chats/2026/ä ö.md"
+    brought = commit(repo, chat_text("A."), path=path)
+    commit(repo, chat_text("B."), path=path)
+    versions = chat_versions(repo, path, body("B."), limit=10)
+    assert [(v.commit, v.body) for v in versions.versions] == [(brought, body("A."))]
+
+
+def test_a_path_is_no_glob(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    path = "chats/2026/c-?.md"
+    commit(repo, chat_text("Other."))
+    commit(repo, chat_text("A."), path=path)
+    commit(repo, chat_text("B."), path=path)
+    commit(repo, chat_text("Other, later."))
+    assert bodies(chat_versions(repo, path, body("B."), limit=10)) == [body("A.")]
+
+
+def test_a_copy_is_not_followed(tmp_path):
+    # --follow finds copies from any file of the parent commit: a new chat file much like
+    # another one would list that one's texts.
+    repo = init_repo(tmp_path / "wiki")
+    path = "chats/2026/c-2.md"
+    commit(repo, chat_text("Other."))
+    brought = commit(repo, chat_text("A."), path=path)
+    commit(repo, chat_text("B."), path=path)
+    versions = chat_versions(repo, path, body("B."), limit=10)
+    assert [(v.commit, v.body) for v in versions.versions] == [(brought, body("A."))]
