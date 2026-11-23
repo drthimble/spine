@@ -1,6 +1,7 @@
 # spine/backup_config.py
-"""The part `config` of a backup (spine.backup_zip): spine.toml as it stands on disk, and the
-files it names as settings of its own (NAMED_FILE_KEYS) that lie in its folder or below it. Never
+"""The part `config` of a backup (spine.backup_zip): spine.toml as it stands on disk, the files
+it names as settings of its own (NAMED_FILE_KEYS) that lie in its folder or below it, and the files
+of the language packs it chooses below `languages/` (a shipped pack has none there). Never
 a key (`api_key_file`, `token_file`), the database or the archive: those are data or secrets, not
 settings (forbidden_paths); and never a file in a wiki's folder: that is the wiki's content,
 versioned there (the part `wiki` carries the home wiki's, a forge wiki brings its own on clone).
@@ -17,8 +18,9 @@ from pathlib import Path
 
 from spine.backup import REPLACED_SUFFIX, SIDE_FILES
 from spine.backup_zip import BackupError, BackupZip, is_git_name, plain_relative
-from spine.config import Config, ConfigError, config_from_text, load_config
+from spine.config import Config, ConfigError, chosen_languages, config_from_text, load_config
 from spine.fsio import missing_folders, replace_atomically
+from spine.wiki.language import PACK_FILES
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
@@ -72,9 +74,10 @@ def forbidden_paths(cfg: Config) -> frozenset[Path]:
 def config_files(cfg: Config, config_path: Path, *,
                  also_forbidden: frozenset[Path] = frozenset()) -> ConfigFiles:
     """The files of the part `config` for the config `cfg` at `config_path`: spine.toml, then
-    each existing file the settings NAMED_FILE_KEYS name ([enrich]'s, then each wiki sink's), once,
-    when it lies below the config's folder without a link on the way. One in the folder of a
-    wiki sink's repo (resolved) is named in `in_wiki` with that sink, not taken. One elsewhere
+    each existing file the settings NAMED_FILE_KEYS name ([enrich]'s, then each wiki sink's) and
+    each existing file of a language pack it chooses (_named_paths), once, when it lies below the
+    config's folder without a link on the way. One in the folder of a wiki sink's repo
+    (resolved) is named in `in_wiki` with that sink, not taken. One elsewhere
     (outside, or behind a link), or one whose name the zip cannot hold (spine.toml itself, a `:`
     or `\\`, a name already taken but for case that is another file) is named in `outside`, not
     taken; a second spelling of a file taken is left out. A missing file is in none of them
@@ -116,10 +119,10 @@ def config_files(cfg: Config, config_path: Path, *,
 def allowed_config_names(zip_cfg: Config, config_path: Path, *,
                          current: Config | None = None) -> frozenset[str]:
     """The names the part `config` may hold for the config `zip_cfg` at `config_path`:
-    spine.toml, and each file its settings NAMED_FILE_KEYS name below the config's folder
-    (relative to it, with `/`), whether it exists or not, but none in the folder of a wiki
-    sink's repo of `zip_cfg` or of the `current` config there: a restore never writes into a
-    wiki."""
+    spine.toml, and each file its settings NAMED_FILE_KEYS name and each file of a language pack
+    it chooses (_named_paths) below the config's folder (relative to it, with `/`), whether it
+    exists or not, but none in the folder of a wiki sink's repo of `zip_cfg` or of the
+    `current` config there: a restore never writes into a wiki."""
     folder = Path(config_path).resolve().parent
     configs = [zip_cfg] if current is None else [zip_cfg, current]
     names = (_name_below(path, folder) for path in _named_paths(zip_cfg)
@@ -279,11 +282,16 @@ def _wiki_of(path: str, cfg: Config) -> str | None:
 
 def _named_paths(cfg: Config) -> list[str]:
     """The (anchored) paths the settings NAMED_FILE_KEYS of `cfg` name: [enrich]'s, then each
-    wiki sink's in declaration order, each once."""
+    wiki sink's in declaration order; then, with the folder of the own language packs
+    (Config.languages), the files PACK_FILES of each pack it chooses (chosen_languages) there,
+    whether an own pack stands there or not; each once."""
     tables = [(cfg.enrich, NAMED_FILE_KEYS["enrich"])] if cfg.enrich is not None else []
     tables += [(sink, NAMED_FILE_KEYS["wiki"]) for sink in cfg.sinks.values()
                if sink.provider == "wiki"]
-    paths = (getattr(table, key) for table, keys in tables for key in keys)
+    paths = [getattr(table, key) for table, keys in tables for key in keys]
+    if cfg.languages is not None:
+        paths += [str(Path(cfg.languages) / pack_id / name)
+                  for pack_id in chosen_languages(cfg) for name in PACK_FILES]
     return list(dict.fromkeys(path for path in paths if path is not None))
 
 

@@ -10,6 +10,8 @@ from spine.backup_config import (allowed_config_names, config_files, config_rest
                                  forbidden_paths, restore_config)
 from spine.backup_zip import BackupError, BackupZip, Stamp, open_backup, write_backup_zip
 from spine.config import config_from_text, load_config
+from spine.wiki.language import PACK_FILES
+from tests.wiki_helpers import copy_pack
 
 CREATED = "2026-11-19T10:00:00+00:00"
 ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\n'
@@ -46,6 +48,10 @@ def _unchecked(tmp_path: Path, config: dict[str, str | bytes]) -> BackupZip:
     stamp = Stamp(format=1, created=CREATED, parts=("config",),
                   files={"wiki": 0, "config": len(config)})
     return BackupZip(zipfile.ZipFile(out), out, stamp)
+
+
+def _pack_names(pack_id: str) -> list[str]:
+    return [f"languages/{pack_id}/{name}" for name in PACK_FILES]
 
 
 def _files_in(folder: Path) -> list[str]:
@@ -177,7 +183,8 @@ def test_allowed_config_names_are_spine_toml_and_the_named_files_below_the_folde
     cfg = config_from_text(ENRICH + 'areas = "areas.txt"\nprompt = "/elsewhere/p.md"\n'
                            'thinking_off = "sub/../t.toml"\napi_key_file = "secrets/k"\n'
                            + HOME + 'split_prompt = "wikis/home/_meta/split.md"\n', path)
-    assert allowed_config_names(cfg, path) == {"spine.toml", "areas.txt", "t.toml"}
+    assert allowed_config_names(cfg, path) == {"spine.toml", "areas.txt", "t.toml",
+                                               *_pack_names("de")}
 
 
 # --- config_restore_preview ---------------------------------------------------------------------
@@ -401,3 +408,66 @@ def test_restore_config_into_a_folder_without_one(tmp_path):
         assert restore_config(z, here / "spine.toml") == ("spine.toml", "areas.txt")
     assert _files_in(here) == ["areas.txt", "spine.toml"]
     assert load_config(here / "spine.toml").enrich.areas == str(here / "areas.txt")
+
+
+# --- own language packs -------------------------------------------------------------------------
+
+def test_the_config_part_takes_the_chosen_own_pack(tmp_path):
+    copy_pack(tmp_path / "languages" / "fr")
+    copy_pack(tmp_path / "languages" / "xx")                    # an own pack nothing chooses
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "fr"\n')
+    _write(tmp_path / "areas.txt", "Arbeit\n")
+    names = [name for name, _ in config_files(load_config(toml), toml).files]
+    assert sorted(n for n in names if n.startswith("languages/")) == sorted(_pack_names("fr"))
+    assert names[:2] == ["spine.toml", "areas.txt"]
+
+
+def test_a_shipped_pack_brings_no_file(tmp_path):
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "en"\n')
+    _write(tmp_path / "areas.txt", "Arbeit\n")
+    assert [n for n, _ in config_files(load_config(toml), toml).files] == ["spine.toml",
+                                                                         "areas.txt"]
+
+
+def test_allowed_config_names_take_each_chosen_pack_whether_it_exists_or_not(tmp_path):
+    # [enrich] chooses en, the home wiki fr, the team wiki none: [enrich]'s; without [enrich] a
+    # wiki without language gets de.
+    path = tmp_path / "spine.toml"
+    cfg = config_from_text(ENRICH + 'areas = "a.txt"\nlanguage = "en"\n'
+                           + HOME + 'home = true\nlanguage = "fr"\n'
+                           '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n',
+                           path)
+    assert allowed_config_names(cfg, path) == {"spine.toml", "a.txt", *_pack_names("en"),
+                                               *_pack_names("fr")}
+    assert allowed_config_names(config_from_text(HOME, path), path) == {"spine.toml",
+                                                                        *_pack_names("de")}
+
+
+def test_restore_writes_the_chosen_pack_and_the_config_loads(tmp_path):
+    source = tmp_path / "src"
+    copy_pack(source / "languages" / "fr")
+    toml = _write(source / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "fr"\n')
+    _write(source / "areas.txt", "Arbeit\n")
+    out = tmp_path / "backup.zip"
+    write_backup_zip(out, created=CREATED, db_file=None, wiki=[],
+                     config=list(config_files(load_config(toml), toml).files))
+    here = tmp_path / "here"
+    with open_backup(out) as z:
+        restore_config(z, here / "spine.toml")
+    assert load_config(here / "spine.toml").enrich.language == "fr"
+    assert _files_in(here / "languages") == sorted(f"fr/{name}" for name in PACK_FILES)
+    assert all((here / "languages" / "fr" / name).read_bytes()
+               == (source / "languages" / "fr" / name).read_bytes() for name in PACK_FILES)
+
+
+def test_restore_refuses_a_pack_file_the_config_does_not_choose(tmp_path):
+    here = tmp_path / "here"
+    toml = ENRICH + 'areas = "areas.txt"\nlanguage = "en"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n",
+                            "languages/fr/pack.toml": "x"}) as z:
+        with pytest.raises(BackupError, match="languages/fr/pack.toml") as exc:
+            config_restore_preview(z, here / "spine.toml")
+        assert _code(exc) == "restore.config_entry"
+        with pytest.raises(BackupError):
+            restore_config(z, here / "spine.toml")
+    assert not here.exists()                                    # nothing written
