@@ -166,7 +166,7 @@ def _read(pack_id: str, folder: Path) -> LanguagePack:
 
 
 class _Broken(Exception):
-    """Why a pack is broken, within _check."""
+    """Why a pack is broken (within _check) or why no own pack can be used (_folders)."""
 
 
 def _check(pack_id: str, folder: Path) -> LanguagePack:

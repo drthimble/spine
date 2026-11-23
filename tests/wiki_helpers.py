@@ -21,11 +21,10 @@ from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import Slug, slug
-from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template, read_front_matter
+from spine.wiki.chatfile import read_front_matter
 from spine.wiki.forge import ForgeError, ForgejoForge
-from spine.wiki.language import DEFAULT_LLM_LANGUAGE, SHIPPED_LANGUAGES
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
-                                 parse_page_data, ref_of, template_headings)
+from spine.wiki.language import SHIPPED_LANGUAGES, LanguagePack, find_pack
+from spine.wiki.pagefile import data_path, parse_page_data, ref_of, template_headings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
@@ -44,9 +43,11 @@ ING = "2026-06-06T00:00:00+00:00"
 TODAY = "2026-11-12"
 # One chat on one day promotes its topic: every topic gets a page.
 PROMOTE = Rules(promote_chats=1, promote_days=0)
-# The shipped chat and page templates and wiki prompts, as wiring reads them.
-CHAT_TEMPLATE = load_chat_template(DEFAULT_CHAT_TEMPLATE)
-PAGE_TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
+# The shipped pack de, its chat and page templates and the shipped wiki prompts, as wiring
+# reads them.
+GERMAN = find_pack("de", None)
+CHAT_TEMPLATE = GERMAN.chat
+PAGE_TEMPLATE = GERMAN.page
 PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
 SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
 HEADINGS = template_headings(PAGE_TEMPLATE)
@@ -80,13 +81,13 @@ class UnreachableLLM:
 def page_setup(client=None, *, page_rules: PageRules = PageRules(),
                template: str = PAGE_TEMPLATE,
                chars_per_token: float = EnrichConfig.chars_per_token,
-               language: str = DEFAULT_LLM_LANGUAGE, slug: Slug = slug,
+               pack: LanguagePack = GERMAN, slug: Slug = slug,
                progress=None) -> PageSetup:
     """The PageSetup of a wiki that maintains its pages, as wiring._prepare_wiki builds it with
-    the shipped prompts: the LLM `client` (None: UnreachableLLM)."""
+    the shipped prompts: the LLM `client` (None: UnreachableLLM), the language pack `pack`."""
     return PageSetup.build(client if client is not None else UnreachableLLM(),
                            template=template, page_prompt=PAGE_PROMPT,
-                           split_prompt=SPLIT_PROMPT, language=language,
+                           split_prompt=SPLIT_PROMPT, pack=pack,
                            chars_per_token=chars_per_token, page_rules=page_rules, slug=slug,
                            progress=progress)
 

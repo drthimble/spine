@@ -42,8 +42,6 @@ MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
 # The area file the form "Areas" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"
-# The values of `language` that mean the shipped page template's language (German headings).
-_GERMAN_NAMES = frozenset({"de"})
 # The page counts a source's files on every load: it stops at COUNT_LIMIT files ("more than"), and
 # skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
 # path such as the home folder).
@@ -112,8 +110,6 @@ class WikiForm:
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
-    language_hint: bool     # it writes pages, they are not German, and it has no page_template
-                            # of its own
     # With a forge: how it publishes, "direct_write" or "pr_only" (DEFAULT_MODE when absent), and
     # the branch (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere)
     # and for a mode the core does not know.
@@ -226,7 +222,6 @@ def read_settings(instance: Instance) -> SettingsView:
     sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
-    enrich_language = _str(enrich or {}, "language") or DEFAULT_LANGUAGE
     effective = _effective_areas(wikis, config_dir)
     names = None if effective.areas is None else effective.areas.names
     archive = data.get("archive")
@@ -237,9 +232,8 @@ def read_settings(instance: Instance) -> SettingsView:
         areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
         area_names=names,
         areas_elsewhere=_areas_elsewhere(enrich, config_dir),
-        wiki=None if home is None else _wiki(home, instance, enrich_language, effective,
-                                             is_home=True),
-        other_wikis=tuple(_wiki(w, instance, enrich_language, effective, is_home=False)
+        wiki=None if home is None else _wiki(home, instance, effective, is_home=True),
+        other_wikis=tuple(_wiki(w, instance, effective, is_home=False)
                           for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance, effective)
                         for s in sinks if s.get("provider") == "hindsight"),
@@ -504,8 +498,8 @@ def _home_wiki(wikis: list[dict]) -> dict | None:
     return home_of(wikis, lambda wiki: wiki.get("home") is True)
 
 
-def _wiki(table: dict, instance: Instance, enrich_language: str,
-          effective: EffectiveAreas, *, is_home: bool) -> WikiForm:
+def _wiki(table: dict, instance: Instance, effective: EffectiveAreas, *,
+          is_home: bool) -> WikiForm:
     """The form of the wiki sink `table`; `is_home`: it is the home wiki (_home_wiki), whose
     filter the app never edits (no missing or stale areas)."""
     name = _str(table, "name")
@@ -526,9 +520,6 @@ def _wiki(table: dict, instance: Instance, enrich_language: str,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
-                    language_hint=(maintain_pages
-                                   and (language or enrich_language) not in _GERMAN_NAMES
-                                   and "page_template" not in table),
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     maintain_pages=maintain_pages,

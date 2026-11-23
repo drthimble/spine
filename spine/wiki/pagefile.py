@@ -28,7 +28,6 @@ from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_l
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
-DEFAULT_PAGE_TEMPLATE = Path(__file__).parent / "lang" / "de" / "page.md"
 # Both are copied into the wiki repo as they are.
 SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
 WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
@@ -43,7 +42,7 @@ _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
 # A date YYYY-MM-DD: `[0-9]`, since `\d` would take the digits of other scripts too.
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
-# The placeholders of a page template, in the order of the shipped one, and the required ones.
+# The placeholders of a page template, in the order of the shipped ones, and the required ones.
 _PLACEHOLDERS = ("title", "overview", "chat_count", "first", "last", "related", "contents",
                  "state", "sections", "subtopics", "decisions", "rejected", "history", "sources")
 _REQUIRED = ("overview", "state", "sections", "sources")

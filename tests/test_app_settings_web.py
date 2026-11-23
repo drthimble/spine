@@ -1879,34 +1879,15 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
 
 
-def test_wiki_language_hint(client, inst):
+def test_a_wikis_language_is_saved(client, inst):
+    # The form writes the wiki's `language`; empty takes the key out (like [enrich]).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    hint = "deutsche Überschriften"
     assert _wiki(client, language="en").status_code == 303
     assert load_config(inst.config_path).sinks["wiki"].language == "en"
-    card = _card(_page(client), "wiki")
-    [note] = [text for text in _infos(card) if hint in text]
-    assert "page_template" in note and "(en)" in note
-    assert fields(_form_of(card, "wiki"))["language"] == "en"
+    assert fields(_form_of(_card(_page(client), "wiki"), "wiki"))["language"] == "en"
     assert _wiki(client, original_name="wiki", language="").status_code == 303
-    assert load_config(inst.config_path).sinks["wiki"].language is None    # like [enrich]
+    assert load_config(inst.config_path).sinks["wiki"].language is None
     assert "language" not in inst.config_path.read_text(encoding="utf-8")
-    assert hint not in _page(client).text
-    # Empty follows [enrich] language; a page_template of its own needs no hint.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
-    text = inst.config_path.read_text(encoding="utf-8")
-    inst.config_path.write_text(
-        text.replace(SOURCE, SOURCE + '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\n'
-                                      'areas = "areas.txt"\nlanguage = "en"\n'),
-        encoding="utf-8")
-    assert load_config(inst.config_path).enrich.language == "en"
-    assert hint in " ".join(_infos(_card(_page(client), "wiki")))
-    assert _wiki(client, original_name="wiki", language="de").status_code == 303
-    assert hint not in _page(client).text
-    with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('page_template = "mine.md"\n')
-    assert _wiki(client, original_name="wiki", language="en").status_code == 303
-    assert hint not in _page(client).text
 
 
 def test_the_name_of_a_sink_is_explained(client, inst):
@@ -2241,20 +2222,6 @@ def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_tabl
     assert german in " ".join(_warns(_page(client)))
     page = english_page(in_english(client).get(f"{BASE}/settings/sources"))
     assert english in " ".join(_warns(page))
-
-
-def test_wiki_language_hint_only_for_a_wiki_that_maintains_pages(inst):
-    # Pages in English without a page_template of their own: the hint, unless the wiki writes
-    # no pages (the home wiki, maintain_pages = false).
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
-    inst.config_path.write_text(
-        SOURCE + HOME_WIKI + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
-        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-        'language = "en"\n', encoding="utf-8")
-    view = read_settings(inst)
-    assert view.config_error is None
-    assert view.wiki.name == "home" and view.wiki.language_hint is False
-    assert [(w.name, w.language_hint) for w in view.other_wikis] == [("wiki", True)]
 
 
 def test_source_count_stops_at_the_limit(client, inst, chat_folder, monkeypatch):
@@ -4175,8 +4142,6 @@ def test_sinks_renders_in_english(client, complete):
     assert _infos(row)[0] == (
         "Next: “Create working copy” clones the repository; only then does “Update now” write "
         "to this wiki. Until then, the areas it brings are missing too.")
-    assert ("This wiki's pages are not in German (en), but the bundled page template has "
-            "German headings:" in row.text)
     assert "No longer in the list: old" in row.text
     local = card.one("#sink-local")
     assert [chip.text for chip in local.all("[data-chip]")][:2] == ["local", "no working copy"]
@@ -4212,7 +4177,7 @@ def test_sinks_renders_in_english(client, complete):
                  "GitLab: the first push to an empty project needs a Maintainer",
                  "Publish: “directly to the branch” writes every change straight into it;",
                  "Maintain pages (maintain_pages): the wiki uses the language model",
-                 "Page language: empty means the same as the language model;",
+                 "Page language: empty means the same as the language model.",
                  "Several wikis: every additional wiki copies its chat files from the home wiki",
                  "Remove only takes the entry out of spine.toml;",
                  "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "

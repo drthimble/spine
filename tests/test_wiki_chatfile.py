@@ -7,7 +7,6 @@ import pytest
 from spine.log import EventLog
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import (
-    DEFAULT_CHAT_TEMPLATE,
     NONE,
     ChatFile,
     FrontMatterError,
@@ -28,6 +27,7 @@ from spine.wiki.chatfile import (
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
 from tests.helpers import ingest_copy
+from tests.wiki_helpers import CHAT_TEMPLATE
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -49,7 +49,7 @@ def _chat(tmp_path, **kwargs):
 
 
 def _default():
-    return load_chat_template(DEFAULT_CHAT_TEMPLATE)
+    return CHAT_TEMPLATE
 
 
 def _front_matter(**values) -> str:
@@ -97,7 +97,7 @@ def test_chat_paths_grow_8_12_full(tmp_path):
 
 def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
     doc, events, enrichment = _chat(tmp_path, title="Chats exportieren – Übersicht")
-    cf = render_chat_file(enrichment, events, load_chat_template(DEFAULT_CHAT_TEMPLATE))
+    cf = render_chat_file(enrichment, events, CHAT_TEMPLATE)
     assert isinstance(cf, ChatFile)
     assert (cf.path, cf.chat_id, cf.content_fp) == (
         "chats/2026/perplexity-bfaa5514.md", doc, enrichment.content_fp)

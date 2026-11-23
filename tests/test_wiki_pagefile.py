@@ -10,7 +10,6 @@ from spine.wiki.anchors import gitlab_slug
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
-    DEFAULT_PAGE_TEMPLATE,
     SCHEMA_MD,
     WIKI_SCHEMA,
     Dated,
@@ -38,6 +37,7 @@ from spine.wiki.pagefile import (
     validate_page,
 )
 from spine.wiki.topics import ChatRecord
+from tests.wiki_helpers import PAGE_TEMPLATE
 
 WHERE = "_meta/pages/ai/hermes-agent.json"
 
@@ -78,7 +78,7 @@ def _ctx(**kwargs) -> PageContext:
 
 
 def _template() -> str:
-    return load_page_template(DEFAULT_PAGE_TEMPLATE)
+    return PAGE_TEMPLATE
 
 
 def _body(text: str) -> str:

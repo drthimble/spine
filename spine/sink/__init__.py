@@ -55,9 +55,9 @@ def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
 
 
 def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
-    """The WikiSink of a resolved wiki [[sink]]: from its config the repo and the thresholds
-    `wiki_rules`; the home wiki's working copy (`resolved.home`'s repo: another wiki copies
-    from it; None for the home wiki) and the author of a `with_author` wiki; the rest from
+    """The WikiSink of a resolved wiki [[sink]]: from its config the name, the repo and the
+    thresholds `wiki_rules`; the home wiki's working copy (`resolved.home`'s repo: another wiki
+    copies from it; None for the home wiki) and the author of a `with_author` wiki; the rest from
     `prepared`, what wiring._prepare_wiki returns (wiring._prepare_wiki_forge to delete or
     check). For a config with a `forge`, prepared's `forge`, `token` and `token_source` build
     the Publisher (a KeyError where they are missing), with the sink's name, `branch` and
@@ -75,7 +75,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
                               branch=c.branch, mode=c.mode, push_attempts=c.push_attempts)
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), publisher=publisher,
                     home=resolved.home.repo if resolved.home is not None else None,
-                    author=resolved.author, **keywords)
+                    author=resolved.author, name=c.name, **keywords)
 
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s

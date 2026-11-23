@@ -535,9 +535,8 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     import json
     from spine import wiring
     from tests.fakes import FakeSink
-    from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
     from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
-    from tests.wiki_helpers import commits, init_repo, page_reply
+    from tests.wiki_helpers import PAGE_TEMPLATE, commits, init_repo, page_reply
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
     cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI + _PROMOTE
@@ -550,9 +549,9 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     llm = _LLM(monkeypatch)
     template, page_prompt, split_prompt = (tmp_path / name for name in (
         "page.md", "page-prompt.md", "split-prompt.md"))
-    shipped = {file: default.read_text(encoding="utf-8") for file, default in (
-        (template, DEFAULT_PAGE_TEMPLATE), (page_prompt, DEFAULT_PAGE_PROMPT),
-        (split_prompt, DEFAULT_SPLIT_PROMPT))}
+    shipped = {template: PAGE_TEMPLATE,
+               page_prompt: DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8"),
+               split_prompt: DEFAULT_SPLIT_PROMPT.read_text(encoding="utf-8")}
     cases = [
         (template, None, f"sink 'wiki': the page template {str(template)!r} cannot be read "
                          f"(No such file or directory)"),
@@ -1358,24 +1357,69 @@ def _page_system(prepared, llm) -> str:
 
 
 @needs_git
-def test_prepare_wiki_writes_pages_in_the_wikis_language(tmp_path, monkeypatch, close_after):
+def test_prepare_wiki_writes_pages_in_the_wikis_pack(tmp_path, monkeypatch, close_after):
+    # The wiki's pack gives the page template and the language of the page prompt; the home
+    # wiki's chat template comes from the pack of [enrich] language.
+    from spine.wiki.pagefile import template_headings
     prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
                                           language="en")
-    assert error is None
+    assert error is None and prepared["pages"].pack.id == "en"
+    assert template_headings(prepared["pages"].template)[0] == "Current state"
     system = _page_system(prepared, llm)
     assert "all text is in English" in system and "German" not in system
+    assert "## Zusammenfassung" in prepared["chat_template"]
 
 
 @needs_git
-def test_prepare_wiki_falls_back_to_the_enrich_language(tmp_path, monkeypatch, close_after):
-    # The prompt names the pack's llm_language, never its id; an own pack is found.
+def test_prepare_wiki_falls_back_to_the_summary_pack(tmp_path, monkeypatch, close_after):
+    # Without its own language the wiki takes [enrich] language's pack, an own one found among
+    # `languages`: its chat and page template, and its llm_language (never its id) in the prompt.
+    from spine.wiki.pagefile import template_headings
     from tests.wiki_helpers import SHIPPED_LANGUAGES, copy_pack
-    toml = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8")
-    copy_pack(tmp_path / "languages" / "fr",
-              **{"pack.toml": toml.replace('llm_language = "English"', 'llm_language = "French"')})
+    en = SHIPPED_LANGUAGES / "en"
+    copy_pack(tmp_path / "languages" / "fr", **{
+        "pack.toml": (en / "pack.toml").read_text(encoding="utf-8").replace(
+            'llm_language = "English"', 'llm_language = "French"'),
+        "chat.md": "## Résumé\n\n$summary\n",
+        "page.md": (en / "page.md").read_text(encoding="utf-8").replace("## History",
+                                                                         "## Historique")})
     prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "fr",
                                           languages=str(tmp_path / "languages"))
-    assert error is None and "all text is in French" in _page_system(prepared, llm)
+    assert error is None and prepared["pages"].pack.id == "fr"
+    assert prepared["chat_template"] == "## Résumé\n\n$summary\n"
+    assert "Historique" in template_headings(prepared["pages"].template)
+    assert "all text is in French" in _page_system(prepared, llm)
+
+
+@needs_git
+def test_an_own_page_template_wins_over_the_pack(tmp_path, monkeypatch, close_after):
+    # page_template and chat_template of the [[sink]] win; the pack still gives the language.
+    from spine.wiki.pagefile import template_headings
+    (tmp_path / "mine.md").write_text("# $title\n\n$overview\n\n## Mine\n\n$state\n\n"
+                                      "$sections\n\n$sources\n", encoding="utf-8")
+    (tmp_path / "chat.md").write_text("$summary\n\n(my template)\n", encoding="utf-8")
+    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
+                                          language="en", page_template=str(tmp_path / "mine.md"),
+                                          chat_template=str(tmp_path / "chat.md"))
+    assert error is None and prepared["pages"].pack.id == "en"
+    assert template_headings(prepared["pages"].template) == ("Mine",)
+    assert prepared["chat_template"] == "$summary\n\n(my template)\n"
+    assert "all text is in English" in _page_system(prepared, llm)
+
+
+@needs_git
+def test_the_home_wikis_chat_files_follow_the_summary_language(tmp_path, monkeypatch, capsys):
+    # The chat files hold the summary: their headings are in [enrich] language, not the wiki's.
+    from tests.wiki_helpers import page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys=_PROMOTE + 'language = "de"\n',
+                                     enrich_keys='language = "en"\n')
+    _LLM(monkeypatch).replies = [page_reply(_TOPIC, _ref(doc))]
+    assert main(["sync", "--config", str(cfg)]) == 0
+    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
+    text = path.read_text(encoding="utf-8")
+    assert "## Summary" in text and "## Zusammenfassung" not in text
+    page = (repo / "pages" / "ai" / "topic-layer.md").read_text(encoding="utf-8")
+    assert "## Aktueller Stand" in page
 
 
 @needs_git
@@ -1426,20 +1470,28 @@ def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch
 def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_path, monkeypatch,
                                                                        close_after):
     """A template linking its punctuated heading by GitLab's anchor passes for a GitLab wiki and
-    is refused for a wiki without a forge (Forgejo's rule)."""
-    from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
+    is refused for a wiki without a forge (Forgejo's rule). A pack's page template is checked
+    the same way: one linking by Forgejo's anchor (as the pack's own check does) is refused for
+    a GitLab wiki, the message naming the pack's page.md."""
+    from tests.wiki_helpers import PAGE_TEMPLATE, copy_pack
     template = tmp_path / "page.md"
-    template.write_text(DEFAULT_PAGE_TEMPLATE.read_text(encoding="utf-8")
-                        + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n", encoding="utf-8")
+    template.write_text(PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n",
+                        encoding="utf-8")
+    gitlab = {"forge": "gitlab", "web_url": "https://gitlab.example/g/p"}
     prepared, error, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de",
-                                        page_template=str(template), forge="gitlab",
-                                        web_url="https://gitlab.example/g/p")
+                                        page_template=str(template), **gitlab)
     assert error is None and prepared["forge"].full_name == "g/p"
     assert prepared["pages"].slug is prepared["forge"].slug
     _, error, _ = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
                                  page_template=str(template))
     assert error == (f"sink 'wiki': the page template is invalid: {template}: "
                      "anchor #faq--hinweise not found")
+    pack = copy_pack(tmp_path / "languages" / "fr", "de", **{
+        "page.md": PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"})
+    _, error, _ = _prepared_wiki(tmp_path / "pack", monkeypatch, close_after, "de",
+                                 language="fr", languages=str(tmp_path / "languages"), **gitlab)
+    assert error == (f"sink 'wiki': the page template is invalid: {pack / 'page.md'}: "
+                     "anchor #faq-hinweise not found")
 
 
 @needs_git

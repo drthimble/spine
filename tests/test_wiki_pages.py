@@ -9,20 +9,20 @@ import pytest
 
 from spine.enrich.llm import Completion, LLMTally
 from spine.wiki.chatfile import body_fingerprint, parse_front_matter, replace_body
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageContent, data_path, load_page_template,
-                                 page_path, parse_page_data, template_headings, validate_page)
+from spine.wiki.pagefile import (PageContent, data_path, page_path, parse_page_data,
+                                 template_headings, validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
-from tests.wiki_helpers import UNREACHABLE, UnreachableLLM, page_setup
+from tests.wiki_helpers import PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_setup
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
 RULES = Rules()                                # 3 chats over 14 days promote a topic
-TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
+TEMPLATE = PAGE_TEMPLATE
 HEADINGS = template_headings(TEMPLATE)
 # A page of a topic in PageBot.big is about 1000 tokens (3 characters each), any other one
 # below 100: with SPLIT, only the big ones are due for a split.

@@ -22,6 +22,7 @@ from spine.wiki import anchors
 from spine.wiki.anchors import Slug
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
                                  read_front_matter, rewrite_topics, split_labels)
+from spine.wiki.language import LanguagePack
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data, page_path,
                                  parse_page_data, ref_of, render_page, template_headings,
@@ -42,13 +43,15 @@ ALL = object()
 class PageSetup:
     """What the page step of a wiki works with, the same in every run: the LLM side (`writer`
     folds and rebuilds pages, `splitter` proposes splits), the checked page `template`, the
-    thresholds `page_rules`, the token estimate `chars_per_token` (characters per token), the
-    heading anchor rule `slug` (the forge's, Forgejo's without one) and `progress`, which gets a
-    line per page fold or rebuild and per split check. Built once per sink (build); a WikiSink
-    without one maintains no pages."""
+    wiki's language pack `pack` (the LLM writes in its llm_language), the thresholds
+    `page_rules`, the token estimate `chars_per_token` (characters per token), the heading anchor
+    rule `slug` (the forge's, Forgejo's without one) and `progress`, which gets a line per page
+    fold or rebuild and per split check. Built once per sink (build); a WikiSink without one
+    maintains no pages."""
     writer: PageWriter
     splitter: Splitter
     template: str
+    pack: LanguagePack
     page_rules: PageRules
     chars_per_token: float
     slug: Slug = anchors.slug
@@ -56,19 +59,20 @@ class PageSetup:
 
     @classmethod
     def build(cls, client: ChatClient, *, template: str, page_prompt: str, split_prompt: str,
-              language: str, chars_per_token: float, page_rules: PageRules,
+              pack: LanguagePack, chars_per_token: float, page_rules: PageRules,
               slug: Slug = anchors.slug,
               progress: Callable[[str], None] | None = None) -> PageSetup:
         """The setup whose writer and splitter call `client` with the checked prompts
-        `page_prompt` and `split_prompt` (synth.load_wiki_prompt), in `language`; a section
-        of a page may not take a heading of `template` (template_headings)."""
-        writer = PageWriter(client, page_prompt, language=language,
+        `page_prompt` and `split_prompt` (synth.load_wiki_prompt), in the llm_language of
+        `pack`; a section of a page may not take a heading of `template` (template_headings),
+        which is the pack's page template or the wiki's own."""
+        writer = PageWriter(client, page_prompt, language=pack.llm_language,
                             chars_per_token=chars_per_token,
                             batch_tokens=page_rules.batch_tokens,
                             reserved=template_headings(template))
-        splitter = Splitter(client, split_prompt, language=language,
+        splitter = Splitter(client, split_prompt, language=pack.llm_language,
                             excerpt_chars=page_rules.split_excerpt_chars)
-        return cls(writer, splitter, template, page_rules, chars_per_token, slug, progress)
+        return cls(writer, splitter, template, pack, page_rules, chars_per_token, slug, progress)
 
 
 @dataclass(frozen=True)

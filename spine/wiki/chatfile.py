@@ -31,9 +31,7 @@ from spine.template import load_template
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
-DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "lang" / "de" / "chat.md"
-
-# The placeholders of a chat template, in the order of the shipped one; $summary is required.
+# The placeholders of a chat template, in the order of the shipped ones; $summary is required.
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
                  "rejected", "open_questions", "hard_facts")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)

@@ -34,7 +34,6 @@ import flask
 from spine.errtext import os_reason
 from spine.config import DEFAULT_MAINTAIN_PAGES
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
-from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.i18n import text_key
@@ -88,7 +87,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     names = view.area_names
     wikis = _wikis(view)
     return dict(
-        forges=FORGE_CHOICES, new_forge=NEW_FORGE, default_language=DEFAULT_LANGUAGE,
+        forges=FORGE_CHOICES, new_forge=NEW_FORGE,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))

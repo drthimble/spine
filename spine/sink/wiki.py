@@ -61,11 +61,11 @@ class WikiSink:
     default the date in UTC, asked once per run.
 
     `pages` is how the page step writes the pages (pages.PageSetup: the LLM, the page template,
-    the thresholds, the anchor rule, the progress line). With None another instance maintains
-    the pages (`maintain_pages = false`): `finish` commits the chat files and publishes, and
-    touches nothing else (no topics.toml read, no page, derived file or LLM call); `regenerate`
-    and `relabel` are a ValueError. `upsert` still keeps the labels a split gave a chat file,
-    from the state that instance commits.
+    the wiki's language pack, the thresholds, the anchor rule, the progress line). With None
+    another instance maintains the pages (`maintain_pages = false`): `finish` commits the chat
+    files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
+    LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
+    split gave a chat file, from the state that instance commits.
 
     With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
     `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
@@ -76,7 +76,8 @@ class WikiSink:
     wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
     rendering it (the chat template is not used), and every finish first makes the copies equal to
     the home wiki's files (_sync_from_home). `author` (`with_author`) is set in every chat file this
-    wiki writes; without it, a copy keeps the home file's `author` line as it is."""
+    wiki writes; without it, a copy keeps the home file's `author` line as it is. `name` is the
+    name of its [[sink]]."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -84,8 +85,10 @@ class WikiSink:
                  pages: PageSetup | None, rules: Rules = Rules(),
                  chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
-                 home: str | Path | None = None, author: str | None = None) -> None:
+                 home: str | Path | None = None, author: str | None = None,
+                 name: str = "wiki") -> None:
         self.repo = Path(repo)
+        self.name = name
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
         self.enrichment_of = enrichment_of

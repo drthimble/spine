@@ -8,8 +8,8 @@ import pytest
 from spine.enrich.llm import Completion, LLMTally
 
 from spine.template import TemplateFileError
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
-                                 Rejection, Section, Statement, load_page_template, page_path,
+from spine.wiki.pagefile import (Dated, PageContent, PageContext, PageData, Rejection, Section,
+                                 Statement, page_path,
                                  path_of, render_page, template_headings, validate_page)
 from spine.wiki.plan import PageRules
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
@@ -18,10 +18,10 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageErr
 from spine.wiki.topics import ChatRecord
 from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, REPAIR
-from tests.wiki_helpers import PAGE_PROMPT
+from tests.wiki_helpers import PAGE_PROMPT, PAGE_TEMPLATE
 
 TOPIC = "ai/hermes-agent"
-TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
+TEMPLATE = PAGE_TEMPLATE
 RESERVED = template_headings(TEMPLATE)
 
 
