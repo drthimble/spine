@@ -68,11 +68,12 @@ chat's branches and how a turn is labelled, for the sinks and the enrichment.
 `runner.py` (the sync loop and its gate), `render.py`, `preconditions.py`, `base.py` (the `Sink`
 protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
-**The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), topics and the topic
-model (`topics.py`, `state.py`), topic pages (`plan.py`, `pages.py`, `synth.py`, `pagefile.py`),
-`README.md`, `INDEX.md`, the year lists and `review.md` (`report.py`), the language packs
-(`language.py`, the shipped ones in `lang/`), the repo and git (`repo.py`, `git.py`, `init.py`),
-the forge (`remote.py`, `publish.py`, `forge.py`, `anchors.py`), `templates/`, `prompts/`.
+**The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
+versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
+(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), `README.md`, `INDEX.md`, the year lists and
+`review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
+repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
+`anchors.py`), `templates/`, `prompts/`.
 
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).

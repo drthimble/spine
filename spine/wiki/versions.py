@@ -12,6 +12,12 @@ from spine.wiki.chatfile import FrontMatterError, chat_file_body
 # What `git log` writes per commit: a record separator, then hash, committer date (strict ISO
 # 8601) and subject, split by a unit separator.
 LOG_FORMAT = "--format=%x1e%H%x1f%cI%x1f%s"
+# The subjects of the commits whose versions are not a run's (version_kind), written by
+# `spine wiki edit` (spine/cli.py), by the wiki sink before it rewrites a chat file that git does
+# not hold as it is (spine/sink/wiki.py) and by a restore (spine/backup_wiki.py).
+EDIT_SUBJECT = "spine: edit {name}"
+KEEP_SUBJECT = "spine: keep {name} as it was before rewriting it"
+RESTORE_SUBJECT = "Restore from backup {created}"
 
 
 @dataclass(frozen=True)
@@ -33,16 +39,21 @@ class ChatVersions:
 
 
 def version_kind(subject: str) -> str:
-    """The kind of a version by the subject of its commit: `edit` (`spine: edit <path>`, a
-    correction by hand), `keep` (`spine: keep <path> as it was before rewriting it`), `restore`
-    (`Restore from backup <created>`), else `run`."""
-    if subject.startswith("spine: edit "):
-        return "edit"
-    if subject.startswith("spine: keep ") and subject.endswith(" before rewriting it"):
-        return "keep"
-    if subject.startswith("Restore from backup "):
-        return "restore"
+    """The kind of a version by the subject of its commit: `edit` (EDIT_SUBJECT, a correction by
+    hand), `keep` (KEEP_SUBJECT), `restore` (RESTORE_SUBJECT), else `run`."""
+    for kind, template in (("edit", EDIT_SUBJECT), ("keep", KEEP_SUBJECT),
+                           ("restore", RESTORE_SUBJECT)):
+        if _fits(subject, template):
+            return kind
     return "run"
+
+
+def _fits(subject: str, template: str) -> bool:
+    """Whether `subject` is `template` with something in its one `{…}` field."""
+    head, _, rest = template.partition("{")
+    tail = rest.partition("}")[2]
+    return (len(subject) > len(head) + len(tail) and subject.startswith(head)
+            and subject.endswith(tail))
 
 
 def chat_versions(repo: Path, path: str, current_body: str, limit: int) -> ChatVersions:

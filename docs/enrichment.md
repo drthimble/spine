@@ -115,7 +115,8 @@ correction you made survives the chat's next enrichment (when it grows, or with 
   state of the chat. Without a home wiki, and while the home wiki has no file for the chat (not
   synced yet, or deleted), it is the `summary` of the chat's stored enrichment; without that too,
   there is none. A previous summary of whitespace only counts as none. `spine run --enrich`
-  enriches before it pulls the wikis: an edit pushed from elsewhere counts from the next run on.
+  enriches before it pulls the wikis: an edit pushed from elsewhere counts from the chat's next
+  enrichment on; if this run rewrites the chat's file, the edit is among its earlier versions.
 - **A file that cannot be read** under one of the chat's names (its front matter broken by hand,
   say) fails the chat: `FAILED <document_id>: the home wiki's chat file cannot be read (…)`,
   nothing is stored, and the next run tries again once you fixed or deleted the file.

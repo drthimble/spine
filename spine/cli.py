@@ -51,6 +51,7 @@ from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
+from spine.wiki.versions import EDIT_SUBJECT
 
 DEFAULT_CONFIG = "spine.toml"
 
@@ -966,7 +967,7 @@ def _cmd_wiki_edit(args) -> int:
     args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
                                  "result": result}
     try:
-        commit_file(repo, name, f"spine: edit {name}")
+        commit_file(repo, name, EDIT_SUBJECT.format(name=name))
     except WikiRepoError as exc:
         not_committed = Message("wiki.edit.not_committed", {"file": file, "why": str(exc)})
         return _error(args, coded(f"wiki edit: {not_committed.text}", not_committed))

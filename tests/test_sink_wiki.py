@@ -9,12 +9,14 @@ from spine.enrich.llm import Completion
 
 from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import WikiSink
-from spine.wiki.chatfile import body_fingerprint, read_front_matter, rewrite_topics
+from spine.wiki.chatfile import (body_fingerprint, chat_file_body, read_front_matter,
+                                 rewrite_topics)
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import find_pack
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
+from spine.wiki.versions import chat_versions
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNREACHABLE,
@@ -793,6 +795,30 @@ def test_grown_chat_keeps_a_ticked_fact_and_its_note(wiki, value, line):
     assert wiki.text(path) == rewrite_topics(rendered, ["ai/x/sub"]).replace(
         line.replace("[x]", "[ ]").removesuffix(" stimmt"), line)
     assert git(wiki.repo, "show", f"HEAD~1:{path}").stdout == ticked
+
+
+def test_hand_ticked_fact_survives_a_rewrite_and_is_an_earlier_version(wiki):
+    """The whole story: a fact ticked by hand with a note (not committed), the chat grows and
+    syncs; the tick and the note survive the rewrite, and the chat's earlier versions are the
+    hand-ticked text (kept before rewriting) and the first run's."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    ticked = wiki.text(path).replace(old, old.replace("[ ]", "[x]") + " stimmt")
+    (wiki.repo / path).write_text(ticked, encoding="utf-8")
+
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Grown", hard_facts=[{**FACT, "status": "discussed"}])
+    wiki.runner.sync()
+    now = wiki.text(path)
+    assert ("- [x] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed) stimmt"
+            in now)
+    versions = chat_versions(wiki.repo, path, chat_file_body(now), limit=10)
+    assert [v.kind for v in versions.versions] == ["keep", "run"]
+    assert versions.versions[0].body == chat_file_body(ticked)
+
 
 def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)

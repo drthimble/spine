@@ -4,7 +4,8 @@ from __future__ import annotations
 import pytest
 
 from spine.wiki.git import WikiRepoError
-from spine.wiki.versions import ChatVersions, chat_versions, version_kind
+from spine.wiki.versions import (EDIT_SUBJECT, KEEP_SUBJECT, RESTORE_SUBJECT, ChatVersions,
+                                 chat_versions, version_kind)
 from tests.wiki_helpers import git, init_repo
 
 PATH = "chats/2026/c-1.md"
@@ -40,9 +41,9 @@ def bodies(versions: ChatVersions) -> list[str]:
 
 
 def test_version_kind():
-    assert version_kind(f"spine: edit {PATH}") == "edit"
-    assert version_kind(f"spine: keep {PATH} as it was before rewriting it") == "keep"
-    assert version_kind("Restore from backup 2026-11-20T10:00:00+00:00") == "restore"
+    assert version_kind(EDIT_SUBJECT.format(name=PATH)) == "edit"
+    assert version_kind(KEEP_SUBJECT.format(name=PATH)) == "keep"
+    assert version_kind(RESTORE_SUBJECT.format(created="2026-11-20T10:00:00+00:00")) == "restore"
     assert version_kind("spine: 1 new, 0 rewritten chats") == "run"
     assert version_kind(f"spine: keep {PATH}") == "run"
 

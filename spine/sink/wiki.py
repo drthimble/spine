@@ -37,6 +37,7 @@ from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file
 from spine.wiki.report import render_index, render_readme, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
+from spine.wiki.versions import KEEP_SUBJECT
 
 # A year folder below chats/: only there does spine write (and remove) a year list README.md.
 _YEAR = re.compile(r"\d{4}")
@@ -220,7 +221,7 @@ class WikiSink:
         folder in another letter case too: commit_file) raises RuntimeError: the chat fails, its
         file is not rewritten, and the runner retries it."""
         try:
-            commit_file(self.repo, name, f"spine: keep {name} as it was before rewriting it")
+            commit_file(self.repo, name, KEEP_SUBJECT.format(name=name))
         except WikiRepoError as exc:
             raise RuntimeError(
                 f"{name}: cannot commit it as it was before rewriting it ({exc})") from exc

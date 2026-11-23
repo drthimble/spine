@@ -22,10 +22,11 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_local_wiki
 from spine.wiki.repo import (LinkedFileError, MissingWorkingCopy, check_repo, commit_everything,
                              refuse_linked, write_bytes_file)
+from spine.wiki.versions import RESTORE_SUBJECT
 
-# The commits a restore makes in the home wiki.
+# The commit of what was not committed yet a restore makes first in the home wiki (then
+# RESTORE_SUBJECT).
 BEFORE_RESTORE = "State before restore"
-RESTORED = "Restore from backup {created}"
 # A chat_id line of a chat file whose front matter cannot be read (_chat_id).
 _CHAT_ID_LINE = re.compile(r"^chat_id:\s*[\"']?([^\"'\n]+?)[\"']?\s*$", re.MULTILINE)
 
@@ -135,7 +136,7 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
             _remove_empty_folders(repo, (repo / name).parent)
     for name in plan.kept:
         write_bytes_file(repo / name, z.read("wiki", name), repo=repo)
-    commit_everything(repo, RESTORED.format(created=created))
+    commit_everything(repo, RESTORE_SUBJECT.format(created=created))
     return plan.preview
 
 

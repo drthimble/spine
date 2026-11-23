@@ -320,8 +320,9 @@ summary, and **Delete …**. Below:
   Unfolding keeps what you typed. **Put into the field** replaces the field's text with that
   version; nothing is saved until **Save**, which makes it the current summary. The current
   summary is not listed, nor a version equal to it; at most `summary_versions` of `[app]` are
-  (default 10), and the older ones stay in the git history. If git cannot read the history, a
-  note says why and the field stays.
+  (default 10), and the older ones stay in the git history. With a forge, edits in an editor
+  that the pull before a run commits (`spine: changes from an unfinished run`) are listed as
+  written by a run. If git cannot read the history, a note says why and the field stays.
 - **Conversation**, folded: the chat's main branch as text, to find what the summary leaves
   out.
 

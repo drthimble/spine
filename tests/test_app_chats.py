@@ -448,7 +448,7 @@ def test_the_page_reads_as_many_versions_as_app_says(client, inst, wiki, monkeyp
 @pytest.mark.parametrize("raised, error", [
     (WikiRepoError("git log failed: no commits"), "git log failed: no commits"),
     (OSError("disk gone"), "the home wiki's chat file cannot be read (disk gone)"),
-    (FrontMatterError("no front matter"), 
+    (FrontMatterError("no front matter"),
      "the home wiki's chat file cannot be read (no front matter)")])
 def test_versions_error_keeps_the_field(client, inst, wiki, monkeypatch, raised, error):
     # A home wiki whose git fails (or a chat file that cannot be read a second time, changed
