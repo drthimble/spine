@@ -22,6 +22,7 @@ import flask
 
 from spine.delete import DELETE_ASK
 from spine_app.actions import Busy, one_step, run_spine
+from spine_app.app_table import read_app_settings
 from spine_app.i18n import text_key
 from spine_app.queries.chats import (deletable, delete_targets, editable_chat, read_chat_page,
                                      read_chats)
@@ -172,8 +173,11 @@ def chat_url(document_id: str, sink: str = "", **args: str) -> str:
 def _render_chat(document_id: str, sink: str, status: int | None = None, **extra):
     """chat.html of the chat `document_id`, with the preview of the manual sink `sink` (none for
     "") and `extra`, with `status` (by default 404 for a chat that is missing, else 200); a
-    spine.toml the core rejects leads to the settings."""
-    chat_page = read_chat_page(app_state().config_path, document_id, sink or None)
+    spine.toml the core rejects leads to the settings. It lists as many earlier versions of the
+    summary as [app] summary_versions says."""
+    config_path = app_state().config_path
+    chat_page = read_chat_page(config_path, document_id, sink or None,
+                               versions_limit=read_app_settings(config_path).summary_versions)
     if chat_page.config_error is not None:
         return flask.redirect(flask.url_for("settings.page"), code=303)
     if status is None:

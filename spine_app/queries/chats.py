@@ -1,11 +1,11 @@
-"""The page "Chats": every chat of the SSOT of one spine.toml, whatever its sinks, with the title
-of its enrichment and whether the home wiki has its summary (read_chats), and one chat with that
-summary to correct, its main branch as text, its state for each sink with approval = "manual" and
-what one of them would get (read_chat_page). The list comes from the SSOT, not
-from the wiki, so a chat without a summary (waiting for its enrichment, or an instance without
-[enrich]) is there too. The SSOT is opened read-only, as for the overview: reading never writes
-it, nor waits for a CLI run that writes it, and never creates it. A chat on the delete list whose
-events are still there (`spine delete` could not delete it from every sink) is listed, marked
+"""The page "Chats": every chat of the SSOT of one spine.toml, whatever its sinks, with the title of
+its enrichment and whether the home wiki has its summary (read_chats), and one chat with that
+summary to correct with that summary's earlier versions, its main branch as text, its state for each
+sink with approval = "manual" and what one of them would get (read_chat_page). The list comes from
+the SSOT, not from the wiki, so a chat without a summary (waiting for its enrichment, or an instance
+without [enrich]) is there too. The SSOT is opened read-only, as for the overview: reading never
+writes it, nor waits for a CLI run that writes it, and never creates it. A chat on the delete list
+whose events are still there (`spine delete` could not delete it from every sink) is listed, marked
 with the sinks that still have it, from the run log. Correcting and deleting stay with the CLI
 (`spine wiki edit`, `spine delete`), which the page runs; deletable and delete_targets say what it
 may send to `spine delete`."""
@@ -23,10 +23,14 @@ from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title
 from spine.messages import Message, coded, coded_text
 from spine.runlog import RunLog
+from spine.schema import Event
 from spine.sink import DELETING_PROVIDERS
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
                                  read_front_matter)
+from spine.wiki.git import WikiRepoError
+from spine.wiki.versions import ChatVersions, chat_versions
 from spine.wiring import sink_for
+from spine_app.app_table import DEFAULT_SUMMARY_VERSIONS
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, Ssot, checked_ssot, db_message,
                                     missing_table, read_only)
 
@@ -97,7 +101,9 @@ class Editable:
 @dataclass(frozen=True)
 class ChatPage:
     """One chat: its row, the summary to correct (None without a home wiki, without a current
-    chat file there, and for a deleted chat), the turns of its main branch in order, as
+    chat file there, and for a deleted chat), the earlier versions of that summary in the home
+    wiki's git history (`versions`; with `editable` only, else None) or why they cannot be read
+    (`versions_error`, the field stays), the turns of its main branch in order, as
     (role, content); role "" for a turn without one; its state for each manual sink of
     spine.toml (`targets`, in its order; none for a deleted chat) and what the sink the page
     asks for would get (`preview`, None when it asks for none). `missing` is why there is no
@@ -106,6 +112,8 @@ class ChatPage:
     missing: str | None = None
     row: ChatRow | None = None
     editable: Editable | None = None
+    versions: ChatVersions | None = None
+    versions_error: str | None = None
     transcript: tuple[tuple[str, str], ...] = ()
     error: str | None = None
     db_path: Path | None = None             # the SSOT the page reads (for error)
@@ -157,12 +165,14 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
     return ChatsView(rows=tuple(rows), listed=listed)
 
 
-def read_chat_page(config_path: Path, document_id: str, sink: str | None = None) -> ChatPage:
+def read_chat_page(config_path: Path, document_id: str, sink: str | None = None, *,
+                   versions_limit: int = DEFAULT_SUMMARY_VERSIONS) -> ChatPage:
     """The chat `document_id` of the SSOT of the spine.toml at `config_path`: its row (as
     read_chats has it), its main branch (the branch that carries the chat's own id,
     enumerate_branches) and, for a chat not deleted, the summary of the home wiki's chat file
-    of the chat as it is now, to correct (`spine wiki edit --fingerprint`), and its state for
-    each manual sink (_targets). With `sink`, what that sink would get for it (_preview).
+    of the chat as it is now, to correct (`spine wiki edit --fingerprint`), at most
+    `versions_limit` of its earlier versions (_versions), and its state for each manual sink
+    (_targets). With `sink`, what that sink would get for it (_preview).
     `missing` names an unknown chat (also without an SSOT file) or one deleted whose events are
     gone."""
     try:
@@ -197,7 +207,10 @@ def read_chat_page(config_path: Path, document_id: str, sink: str | None = None)
     main = next((b for b in branches if b.fork_doc_id == document_id), branches[0])
     editable = (None if deleted or text is None
                 else Editable(chat_file_body(text), read_front_matter(text)["content_fingerprint"]))
-    return ChatPage(row=row, editable=editable,
+    versions, versions_error = (
+        (None, None) if editable is None
+        else _versions(home_repo, document_id, events, editable.body, versions_limit))
+    return ChatPage(row=row, editable=editable, versions=versions, versions_error=versions_error,
                     transcript=tuple((turn.role or "", turn.content) for turn in main.turns),
                     targets=() if deleted else _targets(ssot.config, ssot.path, document_id),
                     preview=None if sink is None else _preview(ssot.config, ssot.path, sink,
@@ -348,6 +361,24 @@ def _home_repo(ssot: Ssot) -> Path | None:
     """The working copy of the home wiki of `ssot`'s spine.toml (home_wiki); None without one."""
     home = home_wiki(ssot.config)
     return None if home is None else Path(home.repo)
+
+
+def _versions(home_repo: Path, document_id: str, events: list[Event], current_body: str,
+              limit: int) -> tuple[ChatVersions | None, str | None]:
+    """The earlier versions of the home wiki's chat file of the chat (chat_versions of the path
+    find_chat_file finds; `current_body` its body as it is now), else (None, why not): git
+    fails (WikiRepoError: no git, no commit yet), or the file cannot be read again (READ_ERRORS:
+    it changed since it was read, the coded chat_file.unreadable). (None, None) when the file
+    is gone since."""
+    try:
+        found = find_chat_file(home_repo, document_id, min(event.ts for event in events))
+        if found is None:
+            return None, None
+        return chat_versions(home_repo, found[0], current_body, limit), None
+    except WikiRepoError as exc:
+        return None, str(exc)
+    except READ_ERRORS as exc:
+        return None, coded_text(Message("chat_file.unreadable", {"why": exc}))
 
 
 def _home_text(home_repo: Path | None, log: EventLog, document_id: str) -> str | None:

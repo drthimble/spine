@@ -107,9 +107,11 @@ that folder.
 - **With `--config PATH`** the folder of that `spine.toml` is the instance, so the app shows the
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
-The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117)
-and `enrich_batch`, the chats one click on **Update now** summarizes (default 25); see
-`spine.toml.example`. If another program holds the port, the app takes a free one and says so.
+The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
+`enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
+`summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,
+default 10; the home wiki's git history holds the older ones); see `spine.toml.example`. If
+another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop

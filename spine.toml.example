@@ -225,3 +225,4 @@ timeout = 120                            # seconds per request (default 120)
 # [app]
 # port = 47117                            # on 127.0.0.1, 1024-65535 (default 47117); if busy, a free one
 # enrich_batch = 25                       # chats one click on "Update now" enriches, 1-10000 (default 25)
+# summary_versions = 10                   # earlier summary versions a chat's page lists, 1-100 (default 10)

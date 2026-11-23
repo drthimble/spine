@@ -20,7 +20,8 @@ from spine.cli import main                                      # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.messages import Message                              # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiki.chatfile import replace_body                    # noqa: E402
+from spine.wiki.chatfile import FrontMatterError, replace_body  # noqa: E402
+from spine.wiki.git import WikiRepoError                        # noqa: E402
 from spine_app import actions                                   # noqa: E402
 from spine_app.actions import one_step                         # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
@@ -31,7 +32,7 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
                             notes, parse)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
-from tests.wiki_helpers import init_repo                        # noqa: E402
+from tests.wiki_helpers import git, init_repo                   # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
                                in_english, runner, secret, wait_until)
 
@@ -397,6 +398,69 @@ def test_chat_page_shows_the_summary_in_a_field(client, inst, wiki):
     # LORA_ID has no chat file: no field.
     assert not _get(client, "/chats/chat", id=LORA_ID).all("textarea")
     assert read_chat_page(inst.config_path, LORA_ID).editable is None
+
+
+def _commit_body(wiki: Path, body: str, message: str) -> None:
+    """The home chat file at `wiki` with the body `body`, committed with `message`."""
+    _set_body(wiki, body)
+    git(wiki.parent, "commit", "-q", "-am", message)
+
+
+@needs_git
+def test_chat_page_lists_earlier_versions(client, inst, wiki):
+    # The run's body, then a correction by hand, then the body as it is now (not committed):
+    # the two earlier ones, newest first; the current one is not listed.
+    first = read_chat_page(inst.config_path, BASE_ID).editable.body
+    path = wiki.relative_to(inst.home / "wikis" / "home").as_posix()
+    _commit_body(wiki, "# T\n\nVon Hand.\n", f"spine: edit {path}")
+    _set_body(wiki, "# T\n\nJetzt.\n")
+    chat_page = read_chat_page(inst.config_path, BASE_ID)
+    assert chat_page.editable.body == "# T\n\nJetzt.\n"
+    assert chat_page.versions_error is None
+    assert [(v.kind, v.body) for v in chat_page.versions.versions] \
+        == [("edit", "# T\n\nVon Hand.\n"), ("run", first)]
+    assert chat_page.versions.more is False
+    limited = read_chat_page(inst.config_path, BASE_ID, versions_limit=1).versions
+    assert [v.body for v in limited.versions] == ["# T\n\nVon Hand.\n"]
+    assert limited.more is True
+    # Without a summary to correct, no versions either.
+    lora = read_chat_page(inst.config_path, LORA_ID)
+    assert (lora.editable, lora.versions, lora.versions_error) == (None, None, None)
+
+
+@needs_git
+def test_the_page_reads_as_many_versions_as_app_says(client, inst, wiki, monkeypatch):
+    asked = []
+
+    def spy(*args, **kwargs):
+        asked.append(kwargs.get("versions_limit"))
+        return read_chat_page(*args, **kwargs)
+    monkeypatch.setattr(chats_web, "read_chat_page", spy)
+    _get(client, "/chats/chat", id=BASE_ID)
+    with inst.config_path.open("a", encoding="utf-8") as config:
+        config.write("\n[app]\nsummary_versions = 3\n")
+    _get(client, "/chats/chat", id=BASE_ID)
+    assert asked == [10, 3]
+
+
+@needs_git
+@pytest.mark.parametrize("raised, error", [
+    (WikiRepoError("git log failed: no commits"), "git log failed: no commits"),
+    (OSError("disk gone"), "the home wiki's chat file cannot be read (disk gone)"),
+    (FrontMatterError("no front matter"), 
+     "the home wiki's chat file cannot be read (no front matter)")])
+def test_versions_error_keeps_the_field(client, inst, wiki, monkeypatch, raised, error):
+    # A home wiki whose git fails (or a chat file that cannot be read a second time, changed
+    # in between): the summary to correct stays, the versions give way to why, no 500.
+    def fail(*args):
+        raise raised
+    target = "chat_versions" if isinstance(raised, WikiRepoError) else "find_chat_file"
+    monkeypatch.setattr(chats, target, fail)
+    chat_page = read_chat_page(inst.config_path, BASE_ID)
+    assert chat_page.editable is not None
+    assert (chat_page.versions, chat_page.versions_error) == (None, error)
+    page = _get(client, "/chats/chat", id=BASE_ID)
+    assert _field(page) == chat_page.editable.body
 
 
 # --- saving a corrected summary ---------------------------------------------------------------

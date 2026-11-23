@@ -12,7 +12,8 @@ import pytest
 
 from spine.config import load_config
 from spine.messages import messages_of
-from spine_app.app_table import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
+from spine_app.app_table import (DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, AppSettings,
+                                 read_app_settings)
 from spine_app.i18n import KeyedText
 from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
                                 load_or_create_secret, locate_instance, open_instance, try_lock)
@@ -228,7 +229,8 @@ BATCH_MESSAGE = "[app] enrich_batch must be a positive integer up to 10000"
 def _fallback(config) -> str:
     """The error of read_app_settings for `config`, which falls back to the defaults."""
     settings = read_app_settings(config)
-    assert (settings.port, settings.enrich_batch) == (47117, DEFAULT_ENRICH_BATCH)
+    assert (settings.port, settings.enrich_batch, settings.summary_versions) \
+        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS)
     assert settings.error is not None
     return settings.error
 
@@ -241,7 +243,8 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     config.write_text("[app\nport = 8123\n", encoding="utf-8")
     assert _fallback(config).startswith(f"invalid TOML in {config}: ")
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
-    assert _fallback(config) == "[app]: unknown key(s): foo; valid: enrich_batch, port"
+    assert _fallback(config) \
+        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions"
     config.write_text("app = 5\n", encoding="utf-8")
     assert _fallback(config) == "[app] must be a table"
     # A spine.toml that cannot be read (here a folder) as well, naming the path.
@@ -263,7 +266,9 @@ def test_read_app_settings_errors_carry_their_codes_or_keys(tmp_path):
     assert [message.code for message in messages_of(_fallback(config))] == ["config.not_utf8"]
     for text, key, params in (("[app]\nport = 80\n", "app_table.port", {}),
                               ("[app]\nenrich_batch = 0\n", "app_table.enrich_batch",
-                               {"max": "10000"})):
+                               {"max": "10000"}),
+                              ("[app]\nsummary_versions = 0\n", "app_table.summary_versions",
+                               {"max": "100"})):
         config.write_text(text, encoding="utf-8")
         error = _fallback(config)
         assert isinstance(error, KeyedText) and (error.key, error.params) == (key, params)
@@ -282,6 +287,25 @@ def test_read_app_settings_enrich_batch(tmp_path):
     # A good port next to a bad enrich_batch falls back as well: one default, not a mix.
     config.write_text("[app]\nport = 8123\nenrich_batch = 0\n", encoding="utf-8")
     assert _fallback(config) == BATCH_MESSAGE
+
+
+VERSIONS_MESSAGE = "[app] summary_versions must be an integer from 1 to 100"
+
+
+def test_summary_versions_default_and_bounds(tmp_path):
+    config = tmp_path / "spine.toml"
+    assert read_app_settings(config).summary_versions == DEFAULT_SUMMARY_VERSIONS == 10
+    config.write_text("[app]\nsummary_versions = 3\n", encoding="utf-8")
+    assert read_app_settings(config) == AppSettings(summary_versions=3)
+    config.write_text("[app]\nsummary_versions = 100\n", encoding="utf-8")
+    assert read_app_settings(config).summary_versions == 100
+    for bad in ("0", "101", "-1", "true", '"5"', "5.0"):
+        config.write_text(f"[app]\nsummary_versions = {bad}\n", encoding="utf-8")
+        assert _fallback(config) == VERSIONS_MESSAGE
+    # Good neighbours next to a bad summary_versions fall back as well: one default, not a mix.
+    config.write_text("[app]\nport = 8123\nenrich_batch = 5\nsummary_versions = 0\n",
+                      encoding="utf-8")
+    assert _fallback(config) == VERSIONS_MESSAGE
 
 
 def test_read_app_settings(tmp_path):

@@ -1206,9 +1206,9 @@ def test_a_refusal_keeps_the_text_when_the_chat_is_no_longer_one_to_correct(clie
     # enrichment). The message and the text stay.
     edits.answer = (2, "wiki edit: the chat changed since\n")
     read_chat_page = chats_web.read_chat_page
-    monkeypatch.setattr(chats_web, "read_chat_page", lambda *args: dataclasses.replace(
-        read_chat_page(*args), editable=None,
-        targets=tuple(dataclasses.replace(t, chat=None) for t in read_chat_page(*args).targets)))
+    monkeypatch.setattr(chats_web, "read_chat_page", lambda *args, **kwargs: dataclasses.replace(
+        read_chat_page(*args, **kwargs), editable=None, targets=tuple(
+            dataclasses.replace(t, chat=None) for t in read_chat_page(*args, **kwargs).targets)))
     response = _edit(client, fingerprint="posted", body="Mein Text.\n")
     assert response.status_code == 422
     page = parse(response.get_data(as_text=True))
