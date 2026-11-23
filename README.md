@@ -4,7 +4,7 @@
 into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
 a news radar (a separate project) that proposes questions from your own turns, and git
-[wikis](docs/wiki.md): your own, one on a Forgejo or GitLab forge, one shared with colleagues.
+[wikis](docs/wiki.md): your home wiki, one on a Forgejo or GitLab forge, one shared with colleagues.
 An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, areas, topics and a
 summary; the areas route chats to sinks, and the wikis are built from the summaries.
 

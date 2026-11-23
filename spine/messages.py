@@ -250,7 +250,7 @@ CODES: dict[str, str] = {
                          "its own"),
     "config.same_branch": ("[[sink]] {name!r}: same forge branch as {other!r} ({web_url} "
                            "{branch}); every wiki needs a branch of its own"),
-    "config.no_home_wiki": ("wiki sinks {names}: set home = true on exactly one (your own wiki, "
+    "config.no_home_wiki": ("wiki sinks {names}: set home = true on exactly one (the home wiki, "
                             "the home of the summaries)"),
     "config.two_homes": ("[[sink]] {name!r}: home = true on more than one wiki sink (already "
                          "{other!r})"),

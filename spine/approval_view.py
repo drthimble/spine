@@ -150,12 +150,12 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
     it is. A chat that waits ("deferred") is shown as what it waits for (the verdict's
     `waiting`): while it waits for its enrichment its tags are not known yet, and the tags line
     says so; a chat file is made from the enrichment alone, so it is not shown then: one text
-    `(waiting for the enrichment: …)` instead, also when the sink cannot render the chat
+    `(not summarized yet: …)` instead, also when the sink cannot render the chat
     without an enrichment (RuntimeError, WikiSink.render_chat), and for every sink with a
     `home` (another wiki, a summary sink), whose item follows the enrichment through the home
     wiki; the enrichment's state is read from the gate's EnrichmentCurrent, so it needs
-    nothing of the sink. While such a sink's chat waits for the home wiki: `(waiting for the
-    home wiki: <reason>)`, the reason render_chat gives (no file there yet, one that cannot be
+    nothing of the sink. While such a sink's chat waits for the home wiki: `(not in the
+    home wiki yet: <reason>)`, the reason render_chat gives (no file there yet, one that cannot be
     read, or one of an older state of the chat). The sink is built (wiring.gate_for) before
     the chat is looked at. Raises ApprovalError (manual_sink, chat_error), SinkError (the sink
     cannot be built or gated), as list_chats."""
@@ -222,20 +222,21 @@ def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
         enrichment = next(p for p in gate.preconditions if isinstance(p, EnrichmentCurrent))
         why = ("no enrichment to write" if enrichment.store.get(document_id) is None
                else "the stored enrichment is not current")
-        return [f"(waiting for the enrichment: {document_id}: {why})\n"]
+        return [f"(not summarized yet: {document_id}: {why})\n"]
     try:
         items = render_items(sink, document_id, log.events_for_document(document_id),
                              verdict.tags)
     except RuntimeError as exc:
-        what = "the home wiki" if HomeWikiCurrent.name in verdict.waiting else "the enrichment"
-        return [f"(waiting for {what}: {exc})\n"]
+        what = ("not in the home wiki yet" if HomeWikiCurrent.name in verdict.waiting
+                else "not summarized yet")
+        return [f"({what}: {exc})\n"]
     return [_text(item, deferred=verdict.kind == "deferred") for item in items]
 
 
 def _text(item, *, deferred: bool) -> str:
     """One item as preview gives it (`deferred`: its chat waits for a precondition)."""
     if isinstance(item, SinkDocument):
-        shown = "(waiting for the enrichment)" if deferred else ", ".join(item.tags) or "(none)"
+        shown = "(not summarized yet)" if deferred else ", ".join(item.tags) or "(none)"
         # "(none)" as on the tags line: an empty context is left out of the entry
         # (HindsightSink.upsert), so the bank gets none; never Python's "None".
         context = item.context or "(none)"
@@ -245,7 +246,7 @@ def _text(item, *, deferred: bool) -> str:
     if isinstance(item, ChatFile):
         if deferred:
             # Made from the stored enrichment, which is stale: never its old summary.
-            return (f"(waiting for the enrichment: {item.chat_id}: the stored enrichment is not "
+            return (f"(not summarized yet: {item.chat_id}: the stored enrichment is not "
                     f"current)\n")
         return item.text if item.text.endswith("\n") else item.text + "\n"
     return json.dumps(item, ensure_ascii=False, indent=2) + "\n"

@@ -1178,10 +1178,10 @@ def _cmd_approve(args) -> int:
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
     now and put it on the sink's retry list, so the next sync delivers it. A chat that waits
-    ("deferred") is marked with what it waits for (the verdict's `waiting`): `(waits for its
-    enrichment)`, delivered by the first sync after the enrichment is current — unless its
-    areas then miss the sink's tags filter — or, for a sink with a `home` (another wiki, a
-    summary sink), `(waits for the home wiki)`, delivered by the first sync after the home wiki
+    ("deferred") is marked with what it waits for (the verdict's `waiting`): `(not summarized
+    yet)`, delivered by the first sync after the enrichment is current — unless its areas then
+    miss the sink's tags filter — or, for a sink with a `home` (another wiki, a
+    summary sink), `(not in the home wiki yet)`, delivered by the first sync after the home wiki
     has its file for the chat as it is now. No network. The run's "approve" names the sink and
     the chats."""
     ids = list(dict.fromkeys(args.document_ids))
@@ -1209,8 +1209,8 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         n_next += not waits
         note = ""
         if waits:
-            note = ("  (waits for the home wiki)" if HomeWikiCurrent.name in verdict.waiting
-                    else "  (waits for its enrichment)")
+            note = ("  (not in the home wiki yet)" if HomeWikiCurrent.name in verdict.waiting
+                    else "  (not summarized yet)")
         print(f"approved {document_id}  {_chat_title(log, document_id)}{note}")
     print(f"next sync delivers {n_next} chat(s) to {name}")
     return 0

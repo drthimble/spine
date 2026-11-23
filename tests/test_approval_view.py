@@ -335,7 +335,7 @@ def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
         assert approval_view.list_chats(with_enrich, "team", db, readonly=True) == []
         assert approval_view.open_counts(with_enrich, db) == {"team": 0}
         (text,) = approval_view.preview(with_enrich, "team", db, base, readonly=True)
-        assert "\ntags: (waiting for the enrichment)\n" in text
+        assert "\ntags: (not summarized yet)\n" in text
     finally:
         writer.rollback()
         writer.close()

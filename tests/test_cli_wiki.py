@@ -222,7 +222,7 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert path.read_text(encoding="utf-8") == shown
 
-    # Waiting for the enrichment: LORA has none, BASE grew past its enrichment.
+    # Not summarized yet: LORA has none, BASE grew past its enrichment.
     log = EventLog(db)
     try:
         ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
@@ -235,7 +235,7 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     for chat, why in ((lora, "no enrichment to write"),
                       (doc, "the stored enrichment is not current")):
         assert main(["approvals", "--sink", "wiki", "--show", chat, "--config", str(cfg)]) == 0
-        assert capsys.readouterr().out == f"(waiting for the enrichment: {chat}: {why})\n"
+        assert capsys.readouterr().out == f"(not summarized yet: {chat}: {why})\n"
     assert commits(repo) == before and path.read_text(encoding="utf-8") == shown
     assert [client.calls for client in llm.clients] == [[]] * len(llm.clients)
 
@@ -1670,7 +1670,7 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
 
 @needs_git
 def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypatch, capsys):
-    """Review Focus 1 end to end: you correct a shared summary in your own wiki and the chat does
+    """Review Focus 1 end to end: you correct a shared summary in your home wiki and the chat does
     not change. The next sync takes the correction into the team wiki (its own commit), without
     an LLM call; a second sync changes nothing."""
     from spine.wiki.chatfile import set_author
@@ -2153,7 +2153,7 @@ def test_sync_before_any_approval_is_quiet(tmp_path, monkeypatch, capsys):
 @needs_git
 def test_a_correction_in_the_home_wiki_replaces_the_summary_document(tmp_path, monkeypatch,
                                                                      capsys):
-    """You correct the summary in your own wiki and the chat does not change: the next sync sends
+    """You correct the summary in your home wiki and the chat does not change: the next sync sends
     the summary document again, with the corrected body, once (` synced=1`); a third sync sends
     nothing (` synced=0`)."""
     from spine.wiki.chatfile import chat_file_body

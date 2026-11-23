@@ -567,7 +567,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
 [sinks.md](sinks.md)), copies them from the home wiki's working copy.
 
 - **Which one.** With two or more wiki sinks exactly one has `home = true` (else a config error:
-  `wiki sinks 'home', 'team-ada': set home = true on exactly one (your own wiki, the home of the
+  `wiki sinks 'home', 'team-ada': set home = true on exactly one (the home wiki, the home of the
   summaries)`). A single wiki sink is the home wiki without it, and `home = false` on it is an
   error. The home wiki the app sets up is local, without a forge and without pages
   (`maintain_pages = false`); spine does not require that, so a single wiki on a forge with pages
@@ -637,16 +637,16 @@ not seen the chat as it is now. It does not help when
   [Pulling before every run](#pulling-before-every-run)).
 
 While a chat waits for the home wiki, `spine approvals` does not list it; `spine approvals --sink
-team-ada --show <id>` names the reason (`(waiting for the home wiki: <id>: no chat file in the
+team-ada --show <id>` names the reason (`(not in the home wiki yet: <id>: no chat file in the
 home wiki yet)`, or that the file cannot be read or is of an older state of the chat), and
-`spine approve` takes it all the same and marks it `(waits for the home wiki)`; the first sync
+`spine approve` takes it all the same and marks it `(not in the home wiki yet)`; the first sync
 after the home wiki has the file delivers it.
 
 ### A shared wiki
 
 A wiki you share with colleagues lives on a forge; every member's instance gives it a `[[sink]]`
 of its own, with the same `web_url` and `branch`, and copies its chat files from that member's
-own home wiki. Yours, beside your home wiki and your own wiki with pages:
+own home wiki. Yours, beside your home wiki and your wiki with pages on your forge:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author
@@ -780,7 +780,7 @@ Two switches of every wiki, the home wiki as well as any other:
   line), `spine approve <id> --sink wiki` lets the next sync write it, and
   `spine reject <id> --sink wiki` keeps it out and removes its file (see
   [Deleting a chat](#deleting-a-chat)). A chat whose enrichment is not current yet shows
-  `(waiting for the enrichment: …)`: approve after `spine enrich`, or you approve a summary
+  `(not summarized yet: …)`: approve after `spine enrich`, or you approve a summary
   nobody has seen.
 - **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages: this
   one writes, commits and publishes the chat files only, with no topic pages, no `mapping.toml`,

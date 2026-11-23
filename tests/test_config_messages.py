@@ -170,7 +170,7 @@ CASES = {
                                           "(https://git.example/o/r main); every wiki needs a "
                                           "branch of its own"),
     "no_home_wiki": (_wiki("a", "w1") + _wiki(ODD_TOML, "w2"), "config.no_home_wiki",
-                     "wiki sinks 'a', \"o'n\\\\x\": set home = true on exactly one (your own "
+                     "wiki sinks 'a', \"o'n\\\\x\": set home = true on exactly one (the home "
                      "wiki, the home of the summaries)"),
     "two_homes": (_wiki("a", "w1", "home = true\n") + _wiki("b", "w2", "home = true\n"),
                   "config.two_homes", "[[sink]] 'b': home = true on more than one wiki sink "

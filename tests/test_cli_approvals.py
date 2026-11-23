@@ -389,7 +389,7 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     headers = [l for l in out if l.startswith("=== ")]
     assert len(headers) == 2 and headers[0] == f"=== {base_doc} ==="
     assert [l for l in out if l.startswith("tags: ")] == [
-        "tags: (waiting for the enrichment)"] * 2                   # not enriched yet
+        "tags: (not summarized yet)"] * 2                   # not enriched yet
 
     enrich_now(db, ("medical", "ai"), base_doc, lora_doc)
     capsys.readouterr()
@@ -447,7 +447,7 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
                      "--config", str(cfg)]) == 0
         return [l for l in capsys.readouterr().out.splitlines() if l.startswith("tags: ")]
 
-    assert tags_lines() == ["tags: (waiting for the enrichment)"]
+    assert tags_lines() == ["tags: (not summarized yet)"]
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == ["0 open for team"]   # waiting: not listed
 
@@ -456,7 +456,7 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
     log = EventLog(db)
     ingest_copy(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
     log.close()
-    assert tags_lines() == ["tags: (waiting for the enrichment)"]
+    assert tags_lines() == ["tags: (not summarized yet)"]
     enrich_now(db, (), base_doc)                                 # current, but without areas
     assert tags_lines() == ["tags: (none)"]
 
@@ -512,7 +512,7 @@ def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatc
 
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (waits for its enrichment)",
+        f"approved {base_doc}  {_title(db, base_doc)}  (not summarized yet)",
         f"approved {lora_doc}  {_title(db, lora_doc)}",
         "next sync delivers 1 chat(s) to team"]
     assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc, lora_doc}
@@ -735,19 +735,19 @@ def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeyp
 @needs_git
 def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsys):
     """While the home wiki has no file of a chat's current state, `--show` says
-    `(waiting for the home wiki: <reason>)` and `approve` `(waits for the home wiki)`; a chat
+    `(not in the home wiki yet: <reason>)` and `approve` `(not in the home wiki yet)`; a chat
     whose enrichment is not current waits for that (the gate's order), never for the home wiki,
     as before. Nothing is written into the team wiki."""
     from spine.wiki.chatfile import set_author
     db, cfg, own, team, base_doc, lora_doc, clients = _wikis(tmp_path, monkeypatch)
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the home wiki: {base_doc}: no chat file in the home wiki yet)\n")
+        f"(not in the home wiki yet: {base_doc}: no chat file in the home wiki yet)\n")
     assert _show(cfg, lora_doc, capsys) == (
-        f"(waiting for the enrichment: {lora_doc}: no enrichment to write)\n")
+        f"(not summarized yet: {lora_doc}: no enrichment to write)\n")
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (waits for the home wiki)",
-        f"approved {lora_doc}  {_title(db, lora_doc)}  (waits for its enrichment)",
+        f"approved {base_doc}  {_title(db, base_doc)}  (not in the home wiki yet)",
+        f"approved {lora_doc}  {_title(db, lora_doc)}  (not summarized yet)",
         "next sync delivers 0 chat(s) to team"]
 
     # The home wiki gets BASE; then BASE grows: first its enrichment is stale, then (enriched
@@ -757,13 +757,13 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
     ingest_copy(GROW, source="perplexity", log=log, now=ING)
     log.close()
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
+        f"(not summarized yet: {base_doc}: the stored enrichment is not current)\n")
     enrich_now(db, ("ai",), base_doc)
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the home wiki: {base_doc}: the home wiki's chat file is of an older "
+        f"(not in the home wiki yet: {base_doc}: the home wiki's chat file is of an older "
         f"state of the chat)\n")
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[0].endswith("  (waits for the home wiki)")
+    assert capsys.readouterr().out.splitlines()[0].endswith("  (not in the home wiki yet)")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     assert _show(cfg, base_doc, capsys) == set_author(text(chat_files(own)[base_doc]), _AUTHOR)
     assert chat_files(team) == {} and all(client.calls == [] for client in clients)
@@ -953,13 +953,13 @@ def test_show_of_a_summary_sink_names_the_enrichment_while_it_waits(tmp_path, mo
     a traceback. Nothing is sent."""
     db, cfg, own, bank, base_doc, lora_doc, _ = _summary(tmp_path, monkeypatch)
     assert _show(cfg, lora_doc, capsys) == (
-        f"(waiting for the enrichment: {lora_doc}: no enrichment to write)\n")
+        f"(not summarized yet: {lora_doc}: no enrichment to write)\n")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
     ingest_copy(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
     log.close()
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
+        f"(not summarized yet: {base_doc}: the stored enrichment is not current)\n")
     assert bank.requests == []
 
 
@@ -970,14 +970,14 @@ def test_show_of_a_summary_sink_names_the_home_wiki_while_it_waits(tmp_path, mon
     now: `--show` gives render_chat's reason (none there yet, one of an older state)."""
     db, cfg, own, bank, base_doc, _, _ = _summary(tmp_path, monkeypatch)
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the home wiki: {base_doc}: no chat file in the home wiki yet)\n")
+        f"(not in the home wiki yet: {base_doc}: no chat file in the home wiki yet)\n")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
     ingest_copy(GROW, source="perplexity", log=log, now=ING)
     log.close()
     enrich_now(db, ("garden",), base_doc)                          # current again; home is older
     assert _show(cfg, base_doc, capsys) == (
-        f"(waiting for the home wiki: {base_doc}: the home wiki's chat file is of an older state "
+        f"(not in the home wiki yet: {base_doc}: the home wiki's chat file is of an older state "
         f"of the chat)\n")
     assert bank.requests == []
 
@@ -993,8 +993,8 @@ def test_approve_for_a_summary_sink_marks_a_chat_that_waits_for_the_home_wiki(tm
     capsys.readouterr()
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (waits for the home wiki)",
-        f"approved {lora_doc}  {_title(db, lora_doc)}  (waits for its enrichment)",
+        f"approved {base_doc}  {_title(db, base_doc)}  (not in the home wiki yet)",
+        f"approved {lora_doc}  {_title(db, lora_doc)}  (not summarized yet)",
         "next sync delivers 0 chat(s) to team"]
     assert bank.requests == []
     assert main(["sync", "--config", str(cfg)]) == 0

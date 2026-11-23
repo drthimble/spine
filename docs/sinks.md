@@ -120,10 +120,10 @@ spine sync                                   # delivers them
 - `--show ID` prints what the sink would get: per branch the document id, `context`,
   `timestamp`, `tags` and the transcript (with `content = "summary"` the one summary document).
   `context` reads `(none)` when the sink sends none; `tags` reads `(none)` for a chat without
-  areas and `(waiting for the enrichment)` while its enrichment is not current.
+  areas and `(not summarized yet)` while its enrichment is not current.
 - `approve` approves the chat as it is at that moment, so `--show` right before is the check of
   what you share. It sends nothing: the next `sync` delivers it. A chat still waiting for its
-  enrichment is approved all the same and marked `(waits for its enrichment)`; the first sync
+  enrichment is approved all the same and marked `(not summarized yet)`; the first sync
   after its enrichment is current delivers it, unless its areas then miss the sink's filter. One
   id that is unknown, deleted or excluded by the filter approves nothing (rc 2).
 - A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
@@ -187,7 +187,7 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   the chat as it is now; until then it waits on the sink's retry list, as in another wiki (see
   [Chats that wait for the home wiki](wiki.md#chats-that-wait-for-the-home-wiki)). `sync` runs
   the home wiki first, so one run writes the file and sends it. `approvals --show` names what the
-  chat waits for, and `approve` marks such a chat `(waits for the home wiki)`.
+  chat waits for, and `approve` marks such a chat `(not in the home wiki yet)`.
 - **Corrections.** At the end of every run the sink sends again every delivered chat whose chat
   file in the home wiki changed (a correction by hand), without a new approval; ` synced=<n>` at
   the end of its summary line counts them. A chat that grew and is not approved again keeps its
@@ -210,7 +210,7 @@ attachments left out) to `POST <base_url>/intake`; the radar skips a turn it alr
 sending again is harmless. `bank` only names the sync cursor. A radar sink cannot delete, so
 `spine delete` and `spine reject` leave its copy, and `spine check` does not reach it (`skip`).
 
-## Your own wiki
+## Wikis
 
 A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a git repo and,
 where it maintains pages, one page per topic through the `[enrich]` LLM; with a forge (Forgejo or

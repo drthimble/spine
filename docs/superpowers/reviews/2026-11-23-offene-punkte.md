@@ -20,6 +20,10 @@ Stand des Codes: `v2/develop` 170d299, auf forgejo gepusht.
   draußen. Der Export-Job auf dem Hermes-Host ist Sache des Nutzers; wie er aussehen soll, steht
   in `docs/sources.md` unter „Hermes: the export job“.
 
+- **Kerntexte im Terminal (23.11.):** Statt „your own wiki“ heißt es „the home wiki“. Die
+  Freigabe-Vorschau und `spine approve` sagen „(not summarized yet)“ und „(not in the home wiki
+  yet)“, wie die App.
+
 ## Offen, nach Priorität
 
 ### 1. OpenWebUI (wartet auf das Gespräch mit dem Admin)
@@ -73,16 +77,6 @@ Spine schlägt Fakten aus Chats für das Fakten-Wiki vor.
 Der Mini läuft noch mit V1 (`main`). Gebraucht wird ein einmaliger Weg, dessen Daten nach V2 zu
 bringen, eventuell durch erneutes Einlesen der Rohdaten. Der V1-Schutz bleibt bis dahin. Offen ist
 auch, wo V2 produktiv laufen soll; davon hängt ab, wohin der Hermes-Export geliefert wird.
-
-### 5. Klein: Kerntexte im Terminal
-
-Die englischen Kerntexte sagen noch „your own wiki“:
-- `config.no_home_wiki` in `spine/messages.py`;
-- `docs/wiki.md` und `docs/sinks.md`;
-- die README.
-
-Die Freigabe-Vorschau (`spine/approval_view.py`) druckt „(waiting for the enrichment)“. In der App
-erscheinen diese Stellen schon übersetzt; betroffen ist nur die Ausgabe im Terminal.
 
 ## Vormerken, nicht entschieden
 

@@ -642,7 +642,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", (),
         str(tmp_path / "chat-template.md"))
     assert home_wiki(cfg) is home
-    # Then your own wiki on a forge, with pages, a further wiki that copies from the home wiki.
+    # Then your wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
     assert (wiki.provider, wiki.repo, wiki.chat_template, wiki.home) == (
         "wiki", str(Path.home() / "wiki"), None, None)
@@ -1049,7 +1049,7 @@ def test_several_wiki_sinks_with_one_home(tmp_path):
 
 
 def test_several_wiki_sinks_need_exactly_one_home(tmp_path):
-    none = ("wiki sinks {}: set home = true on exactly one (your own wiki, the home of the "
+    none = ("wiki sinks {}: set home = true on exactly one (the home wiki, the home of the "
             "summaries)")
     assert _config_error(tmp_path, _wiki_on("own") + _wiki_on("team")) == (
         none.format("'own', 'team'"))

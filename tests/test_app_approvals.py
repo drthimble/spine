@@ -724,7 +724,7 @@ def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     inst.config_path.write_text(SOURCE + TEAM + '\n[enrich]\nbase_url = "http://x"\n'
                                 'model = "m"\nareas = "areas.txt"\n', encoding="utf-8")
     page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
-    assert "(waiting for the enrichment)" in page.one("pre#preview").raw_text
+    assert "(not summarized yet)" in page.one("pre#preview").raw_text
     assert page.all("[formaction]") == []
     assert _target(page, "team").one("[data-state]").text == "steht nicht zur Freigabe an"
     assert _note(page, "Das Ziel hält den Chat noch zurück (noch ohne Zusammenfassung")[0] == "info"
