@@ -688,6 +688,7 @@ not_set_up_text = "Nicht eingerichtet: Die Chats werden eingelesen und weitergeg
 model = "Modell"
 batch = "Chats je Aktualisierung"
 own_areas = "Bereiche aus {file} nehmen"
+language_at_home = "Die Sprache der Zusammenfassungen wählst du am Home-Wiki (Ziele)."
 help_html = 'Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{file}"</code>).'
 more_batch_html = "<b>Chats je Aktualisierung</b> (<code>[app] enrich_batch</code>): So viele Chats fasst ein Klick auf „Jetzt aktualisieren“ höchstens zusammen; die übrigen sind noch nicht zusammengefasst und kommen mit den nächsten Klicks an die Reihe. So bestimmst du, wie viel auf einmal ans Sprachmodell geht und wie viele Freigaben danach offen sind. Bleiben Adresse und Modell, wie sie stehen, und ist kein Schlüssel eingegeben, ändert das Formular nur diesen Wert; ohne Sprachmodell ebenso, solange Adresse und Modell leer sind."
 more_key_html = "Der Schlüssel liegt in <code>secrets/{key_name}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
@@ -747,9 +748,12 @@ home = "Home-Wiki"
 local = "lokal"
 home_line = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
 # Die Sprache der Zusammenfassungen ([enrich] language) in der Zeile des Home-Wikis; darunter, was
-# ein Wechsel tut, und eine eigene Sprache des Home-Wikis von Hand ({name}: ihr Sprachpaket).
+# ein Wechsel tut, und eine eigene Sprache des Home-Wikis mit Seitenpflege von Hand ({name}: ihr
+# Sprachpaket).
 summary_language = "Sprache der Zusammenfassungen und des Home-Wikis"
-summary_language_change_html = "Ein Wechsel gilt für die Zusammenfassungen neuer und wachsender Chats; bestehende Zusammenfassungen bleiben. Im Home-Wiki stehen <code>README.md</code>, <code>INDEX.md</code>, die Jahreslisten und die Überschriften der Seiten beim nächsten Lauf in der neuen Sprache; den Text einer Seite schreibt erst ihr nächster Neubau in der neuen Sprache, alle Seiten auf einmal <code>spine wiki regen --all</code>."
+summary_language_change = "Ein Wechsel gilt für die Zusammenfassungen neuer und wachsender Chats; bestehende Zusammenfassungen bleiben."
+# Nur für ein Home-Wiki mit Seitenpflege, das der Sprache der Zusammenfassungen folgt.
+summary_language_pages_html = "Im Home-Wiki stehen <code>README.md</code>, <code>INDEX.md</code>, die Jahreslisten und die Überschriften der Seiten beim nächsten Lauf in der neuen Sprache; den Text einer Seite schreibt erst ihr nächster Neubau in der neuen Sprache, alle Seiten auf einmal <code>spine wiki regen --all</code>."
 home_language_by_hand = "Das Home-Wiki hat in der spine.toml eine eigene Sprache ({name}); sie gilt für seine Seiten statt dieser."
 init_clone = "Klont das Repository aus {forge} in die Arbeitskopie (spine wiki init)"
 init_local = "Legt die Arbeitskopie als git-Repository an (spine wiki init)"

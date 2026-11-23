@@ -451,12 +451,13 @@ the app never writes a wiki's list ([enrichment.md](enrichment.md), [wiki.md](wi
 
 **Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the OpenAI
 API), **Model**, **Key**, and **Chats per update** (`[app] enrich_batch`, 1 to 10000). The
-language of the summaries is chosen at the home wiki ([Sinks](#sinks)): this form leaves
-`[enrich] language` as it is, and a new `[enrich]` gets none (the default `de` applies). Save the
-areas first: without a valid `areas.txt` the form is refused. Other keys of `[enrich]` you wrote
-by hand stay. When `[enrich]` names another area file (by hand), the card says so, and the box
-**Use areas from areas.txt** switches it to `areas.txt`. With address and model unchanged and no
-key typed in, the form changes only **Chats per update**.
+language of the summaries is chosen at the home wiki ([Sinks](#sinks)), as the card's help says:
+this form leaves `[enrich] language` as it is, and a new `[enrich]` gets none (the default `de`
+applies); one written by hand that is no pack refuses this form too, until it is repaired at the
+home wiki. Save the areas first: without a valid `areas.txt` the form is refused. Other keys of
+`[enrich]` you wrote by hand stay. When `[enrich]` names another area file (by hand), the card
+says so, and the box **Use areas from areas.txt** switches it to `areas.txt`. With address and
+model unchanged and no key typed in, the form changes only **Chats per update**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
@@ -502,14 +503,17 @@ With a language model, the home wiki's row has **Language of the summaries and t
 (`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki.md#languages)
 by their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
 `languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
-summaries of new and growing chats, and existing summaries stay as they are; in the home wiki,
+summaries of new and growing chats, and existing summaries stay as they are. Only for a home wiki
+with pages (`maintain_pages = true`, by hand; the app sets it up without) does it add that
 `README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text
 of a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The
-home wiki has no `language` of its own; one written by hand wins for its pages, the row says so,
-and a save leaves it. A language written by hand that is no pack shows as `<id> (unknown)`: the
-core refuses it until another is chosen. A pack that cannot be used is not in the choice: the
-card names it with the reason, as it does a folder `languages/` that is a file or cannot be read.
-Without a language model there are no summaries and no choice; the default `de` applies.
+home wiki has no `language` of its own, and its own form (a forge, by hand) has no language
+field. One written by hand counts only with pages: then it wins for its pages, the row says so
+(and leaves out the sentence on the pages), and a save keeps it. A language written by hand that
+is no pack shows as `<id> (unknown)`: the core refuses it until another is chosen. A pack that
+cannot be used is not in the choice: the card names it with the reason, as it does a folder
+`languages/` that is a file or cannot be read. Without a language model there are no summaries
+and no choice (the default `de` applies), and the only wiki's form keeps its own language.
 
 **Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
 

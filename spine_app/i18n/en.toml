@@ -681,6 +681,7 @@ not_set_up_text = "Not set up: chats are imported and passed on but not summariz
 model = "Model"
 batch = "Chats per update"
 own_areas = "Use areas from {file}"
+language_at_home = "You choose the language of the summaries at the home wiki (Sinks)."
 help_html = 'An endpoint that speaks the OpenAI API (such as LiteLLM or Ollama), at its address <code>http(s)://host[:port][/path]</code> without user name or password. It summarizes the chats and assigns them to areas, so the areas must be saved first (<code>areas = "{file}"</code>).'
 more_batch_html = "<b>Chats per update</b> (<code>[app] enrich_batch</code>): at most this many chats one click on “Update now” summarizes; the rest are not summarized yet and get their turn with the following clicks. That way you decide how much goes to the language model at once and how many approvals are open afterwards. If the address and model stay as they are and no key is entered, the form changes only this value; the same goes without a language model, as long as the address and model are empty."
 more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</code>, never in spine.toml, and is never shown. Leaving the field empty keeps the current value; if you'd rather not type the key into the browser, create the file yourself and save with the field empty."
@@ -740,9 +741,11 @@ home = "home wiki"
 local = "local"
 home_line = "Home of your summaries; stays on this computer"
 # The language of the summaries ([enrich] language) in the home wiki's row; below it what a
-# change does, and a language of the home wiki's own, by hand ({name}: its language pack).
+# change does, and a language of the home wiki's own with pages, by hand ({name}: its pack).
 summary_language = "Language of the summaries and the home wiki"
-summary_language_change_html = "A change applies to the summaries of new and growing chats; existing summaries stay as they are. In the home wiki, <code>README.md</code>, <code>INDEX.md</code>, the year lists and the page headings are in the new language with the next run; the text of a page follows when the page is next rebuilt, all pages at once with <code>spine wiki regen --all</code>."
+summary_language_change = "A change applies to the summaries of new and growing chats; existing summaries stay as they are."
+# Only for a home wiki with pages that follows the language of the summaries.
+summary_language_pages_html = "In the home wiki, <code>README.md</code>, <code>INDEX.md</code>, the year lists and the page headings are in the new language with the next run; the text of a page follows when the page is next rebuilt, all pages at once with <code>spine wiki regen --all</code>."
 home_language_by_hand = "The home wiki has a language of its own in spine.toml ({name}); it applies to its pages instead of this one."
 init_clone = "Clones the repository from {forge} into the working copy (spine wiki init)"
 init_local = "Creates the working copy as a git repository (spine wiki init)"

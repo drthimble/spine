@@ -1537,8 +1537,29 @@ def test_the_language_model_s_form_has_no_language(client, inst):
     page = _page(client, part="processing")
     card = _card(page, "enrich")
     assert _enrich_form(page).first("select[name=language]") is None
-    assert "Sprache" not in card.text
+    # Only its pointer to the home wiki names the language.
+    assert "Sprache" not in card.text.replace(LANGUAGE_AT_HOME, "")
     assert "language" not in _shown(client)
+
+
+LANGUAGE_AT_HOME = "Die Sprache der Zusammenfassungen wählst du am Home-Wiki (Ziele)."
+
+
+def test_the_language_model_points_at_the_home_wiki_for_the_language(client, inst):
+    assert LANGUAGE_AT_HOME in _help(_card(_page(client, part="processing"), "enrich")).text
+
+
+@pytest.mark.parametrize("sent", [{}, {"model": "other"}, {"enrich_batch": "7"}])
+def test_a_language_by_hand_outside_the_packs_refuses_the_language_model(client, inst, sent):
+    # The form leaves the language as written; the core refuses it all the same, and nothing is
+    # written (it is repaired at the home wiki).
+    _enrich_toml(inst, "m", 'language = "German"\n')
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich", data=_shown(client) | sent, headers=OWN)
+    assert response.status_code == 422
+    assert "Sprache 'German' ist kein Sprachpaket" in " ".join(
+        _warns(_card(_parsed(response), "enrich")))
+    assert inst.config_path.read_bytes() == before
 
 
 @pytest.mark.parametrize("sent", [{}, {"model": "other"}, {"language": "de"}])
@@ -1563,19 +1584,25 @@ def test_a_new_language_model_writes_no_language(client, inst):
 # --- the language of the summaries: chosen at the home wiki -----------------------------------
 
 SUMMARY_LANGUAGE = "Sprache der Zusammenfassungen und des Home-Wikis"
-SUMMARY_LANGUAGE_HINT = (
-    "Ein Wechsel gilt für die Zusammenfassungen neuer und wachsender Chats; bestehende "
-    "Zusammenfassungen bleiben. Im Home-Wiki stehen README.md, INDEX.md, die Jahreslisten und "
-    "die Überschriften der Seiten beim nächsten Lauf in der neuen Sprache; den Text einer Seite "
-    "schreibt erst ihr nächster Neubau in der neuen Sprache, alle Seiten auf einmal spine wiki "
-    "regen --all.")
+SUMMARY_LANGUAGE_HINT = ("Ein Wechsel gilt für die Zusammenfassungen neuer und wachsender Chats; "
+                         "bestehende Zusammenfassungen bleiben.")
+# Only for a home wiki with pages that follows the summaries' language.
+SUMMARY_PAGES_HINT = (
+    "Im Home-Wiki stehen README.md, INDEX.md, die Jahreslisten und die Überschriften der Seiten "
+    "beim nächsten Lauf in der neuen Sprache; den Text einer Seite schreibt erst ihr nächster "
+    "Neubau in der neuen Sprache, alle Seiten auf einmal spine wiki regen --all.")
+HOME_OVERRIDE = ("Das Home-Wiki hat in der spine.toml eine eigene Sprache (English); sie gilt für "
+                 "seine Seiten statt dieser.")
 
 
-def _home_toml(inst, enrich: str = "", home: str = "") -> None:
-    """spine.toml with a source, [enrich] (`enrich` lines) and the home wiki (`home` lines)."""
+def _home_toml(inst, enrich: str = "", home: str = "", *, pages: bool = False) -> None:
+    """spine.toml with a source, [enrich] (`enrich` lines) and the home wiki (`home` lines), as
+    the app sets it up (without pages) or with `pages` (maintain_pages = true, by hand)."""
     _enrich_toml(inst, "m", enrich)
+    home_wiki = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true") if pages \
+        else HOME_WIKI
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(HOME_WIKI + home)
+        fh.write(home_wiki + home)
 
 
 def _summary_form(node: Node) -> Node | None:
@@ -1658,15 +1685,26 @@ def test_a_language_outside_the_packs_shows_as_unknown_and_saving_repairs_it(cli
     assert load_config(inst.config_path).enrich.language == "de"
 
 
-def test_the_summary_language_says_what_changes_when(client, inst):
-    # The hint stands right after the field, which points at it, and names its subject.
-    _home_toml(inst)
+def _summary_hint(client) -> Node:
+    """The hint of the summaries' language: right after the field, which points at it."""
     form_ = _summary_form(_page(client, part="sinks"))
     select = form_.one("select[name=language]")
     hint = form_.one(f'#{select["aria-describedby"]}')
-    assert hint.text == SUMMARY_LANGUAGE_HINT
     fields_ = [child for child in select.closest("fieldset").children if isinstance(child, Node)]
     assert fields_[fields_.index(select.closest("label")) + 1] is hint
+    return hint
+
+
+@pytest.mark.parametrize("pages, own, hint", [
+    (False, "", SUMMARY_LANGUAGE_HINT),                     # as the app sets it up: no pages
+    (False, 'language = "en"\n', SUMMARY_LANGUAGE_HINT),
+    (True, "", f"{SUMMARY_LANGUAGE_HINT} {SUMMARY_PAGES_HINT}"),
+    (True, 'language = "en"\n', SUMMARY_LANGUAGE_HINT),     # its pages follow its own language
+])
+def test_the_summary_language_says_what_changes_when(client, inst, pages, own, hint):
+    # The hint names its subject; the home wiki's files only where they follow the choice.
+    _home_toml(inst, home=own, pages=pages)
+    assert _summary_hint(client).text == hint
 
 
 def test_without_a_language_model_there_is_no_summary_language(client, inst):
@@ -1682,18 +1720,52 @@ def test_without_a_language_model_there_is_no_summary_language(client, inst):
     assert inst.config_path.read_bytes() == before
 
 
-def test_a_home_wiki_language_by_hand_is_said_and_kept(client, inst):
+@pytest.mark.parametrize("pages, own, said", [
+    (True, 'language = "en"\n', [HOME_OVERRIDE]),
+    (False, 'language = "en"\n', []),          # without pages its own language does nothing
+    (True, "", []),
+])
+def test_a_home_wiki_language_by_hand_is_said_and_kept(client, inst, pages, own, said):
     # The home wiki's own language (by hand) wins for its pages: the row says so, and saving
     # the summaries' language leaves it.
-    _home_toml(inst, home='language = "en"\n')
+    _home_toml(inst, home=own, pages=pages)
     card = _card(_page(client, part="sinks"), "wiki")
-    assert _infos(card.one("#summary-language")) == [
-        "Das Home-Wiki hat in der spine.toml eine eigene Sprache (English); sie gilt für seine "
-        "Seiten statt dieser."]
+    assert _infos(card.one("#summary-language")) == said
     assert _summary_language(client, "de").status_code == 303
+    assert load_config(inst.config_path).sinks["home"].language == ("en" if own else None)
+
+
+HOME_FORGE = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+              'forge = "forgejo"\nweb_url = "https://forgejo.example/me/home"\n'
+              'language = "en"\n')
+TEAM = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "forgejo"\n'
+        'web_url = "https://forgejo.example/me/team"\n')
+
+
+def test_the_home_wiki_s_form_has_no_language_of_its_own(client, inst):
+    # The summaries' language is set once, at the home wiki's row: the home wiki's own form
+    # (a forge and pages, by hand) has no language, and saving it keeps one set by hand.
+    # Another wiki keeps its own.
+    _enrich_toml(inst, "m")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(HOME_FORGE + TEAM)
+    card = _card(_page(client, part="sinks"), "wiki")
+    assert _form_of(card, "home").first("select[name=language]") is None
+    assert _form_of(card, "team").first("select[name=language]") is not None
+    assert _form_of(card).first("select[name=language]") is not None     # the one that adds
+    sent = fields(_form_of(card, "home"))
+    assert "language" not in sent
+    response = client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
     assert load_config(inst.config_path).sinks["home"].language == "en"
-    _home_toml(inst)
-    assert _infos(_card(_page(client, part="sinks"), "wiki").one("#summary-language")) == []
+
+
+def test_without_a_language_model_the_only_wiki_keeps_its_language(client, inst):
+    # No [enrich]: no choice at the row, so the wiki's own form keeps its language.
+    inst.config_path.write_text(SOURCE + HOME_FORGE, encoding="utf-8")
+    card = _card(_page(client, part="sinks"), "wiki")
+    assert _summary_form(card) is None
+    assert _form_of(card, "home").first("select[name=language]") is not None
 
 
 def test_a_broken_pack_is_named_once(client, inst):
@@ -2089,9 +2161,10 @@ def test_the_wiki_language_offers_same_as_the_summaries_first(client, inst):
             ("en", "English", False)]
     # The summaries' language is [enrich] language, named by its pack.
     _enrich_toml(inst, "m", 'language = "en"\n')
-    # _enrich_toml writes spine.toml anew: the wiki goes back in, to show its form.
+    # _enrich_toml writes spine.toml anew: the wiki goes back in, beside the home wiki (whose
+    # form has no language with a language model), to show its form.
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+        fh.write(HOME_WIKI + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
                  f'forge = "forgejo"\nweb_url = "{WEB}"\n')
     assert options(_wiki_language(client))[0] == ("", "wie die Zusammenfassung (English)", True)
 
@@ -4302,6 +4375,7 @@ def test_processing_renders_in_english(client, inst):
     assert help_.text.startswith("An endpoint that speaks the OpenAI API (such as LiteLLM or "
                                  "Ollama), at its address http(s)://host[:port][/path]")
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
+    assert "You choose the language of the summaries at the home wiki (Sinks)." in help_.text
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Chats per update ([app] enrich_batch): at most this many chats one click on "
                  "“Update now” summarizes; the rest are not summarized yet and get their turn "
@@ -4351,19 +4425,22 @@ def test_processing_renders_in_english(client, inst):
 def test_the_language_choice_renders_in_english(client, inst):
     # The language of the summaries at the home wiki: its label, hint, an unknown language, a
     # broken pack, the home wiki's own language by hand, and an own packs' folder that is a file.
-    _home_toml(inst, 'language = "German"\n', 'language = "en"\n')
-    copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
+    _home_toml(inst, 'language = "German"\n', pages=True)
     client = in_english(client)
+    changes = ("A change applies to the summaries of new and growing chats; existing summaries "
+               "stay as they are.")
+    assert _summary_hint(client).text == (
+        f"{changes} In the home wiki, README.md, INDEX.md, the year lists and the page headings "
+        "are in the new language with the next run; the text of a page follows when the page is "
+        "next rebuilt, all pages at once with spine wiki regen --all.")
+    _home_toml(inst, 'language = "German"\n', 'language = "en"\n', pages=True)
+    copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
     card = _card(english_page(client.get(f"{BASE}/settings/sinks")), "wiki")
     form_ = _summary_form(card)
     select = form_.one("select[name=language]")
     assert select.closest("label").text.startswith("Language of the summaries and the home wiki")
     assert select.one("option[selected]").text == "German (unknown)"
-    assert form_.one(f'#{select["aria-describedby"]}').text == (
-        "A change applies to the summaries of new and growing chats; existing summaries stay as "
-        "they are. In the home wiki, README.md, INDEX.md, the year lists and the page headings "
-        "are in the new language with the next run; the text of a page follows when the page is "
-        "next rebuilt, all pages at once with spine wiki regen --all.")
+    assert form_.one(f'#{select["aria-describedby"]}').text == changes
     assert _infos(card.one("#summary-language")) == [
         "The home wiki has a language of its own in spine.toml (English); it applies to its "
         "pages instead of this one."]

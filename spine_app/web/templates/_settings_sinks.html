@@ -49,7 +49,8 @@
    summaries" first) only for a wiki with pages (as saved, or as sent): without the field a save
    leaves it as it is. Its hint, what a switch does, is the form's own (an id per form,
    none of the sink-<name> ids of the rows). A refused form that also unticked the pages hides
-   it too: its next save sends no language, which stays as stored. #}
+   it too: its next save sends no language, which stays as stored. So does the home wiki's form
+   while its row chooses the summaries' language (form.own_language false). #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
     {{ text_field(form, t("settings.sinks.name"), "name", "wiki", also="wiki-name-help") }}
@@ -58,7 +59,7 @@
     </label>
     {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow") }}
     {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
-    {% if form.maintain_pages %}
+    {% if form.maintain_pages and form.own_language %}
     {% set help_id = "language-help-" ~ form.at %}
     {{ select_field(form, t("settings.sinks.wiki.language"), "language", form.languages, also=help_id) }}
     <span class="hint wide" id="{{ help_id }}">{{ t("settings.sinks.wiki.language_change_html") }}</span>
@@ -101,14 +102,15 @@
   {# The language of the summaries ([enrich] language), chosen at the home wiki's row (with
      [enrich]: without it there are no summaries), a form of its own (summary-language, its
      anchor and the place of its message): the packs, and what a switch does right after the
-     field. The home wiki follows it; a `language` of its own, by hand, wins for its pages, and
-     the row says so (home_language: its pack's name). #}
+     field; its files only for a home wiki with pages that follows it (home_pages_follow). A
+     `language` of its own, by hand, wins for its pages, and the row says so (home_language: its
+     pack's name, only with pages: without, it does nothing). #}
   {% set form = summary_form %}
   <div id="summary-language">
   {{ form_note(refusal, "summary-language") }}
   <form class="row form" method="post" action="{{ url_for('sinks.save_summary_language', _anchor='summary-language') }}"><fieldset{% if off %} disabled{% endif %}>
     {{ select_field(form, t("settings.sinks.wiki.summary_language"), "language", form.languages, also="summary-language-help") }}
-    <span class="hint wide" id="summary-language-help">{{ t("settings.sinks.wiki.summary_language_change_html") }}</span>
+    <span class="hint wide" id="summary-language-help">{{ t("settings.sinks.wiki.summary_language_change") }}{% if home_pages_follow %} {{ t("settings.sinks.wiki.summary_language_pages_html") }}{% endif %}</span>
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   {% if home_language %}{{ note("info", text=t("settings.sinks.wiki.home_language_by_hand", name=home_language), inset=true) }}{% endif %}

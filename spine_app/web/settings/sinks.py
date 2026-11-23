@@ -23,9 +23,10 @@ compute the areas anew first: other ones than shown (another tab, a changed file
 The home wiki has neither: its filter exists only by hand, the app never edits it.
 
 The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as
-there is an [enrich] (save_summary_language): the home wiki follows it, having no `language` of its
-own (one set by hand wins for its pages; the row says so, the form leaves it). The form of the
-language model has no language.
+there is an [enrich] (save_summary_language): the home wiki follows it, and its own form (a forge,
+by hand) then has no language. A `language` of its own, by hand, counts only for its pages (with
+maintain_pages): the row says so then, and no form changes it. The form of the language model has
+no language.
 
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
@@ -100,15 +101,21 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
         language=view.enrich.language if view.enrich else DEFAULT_LANGUAGE))
     summary_form.languages = language_choices(view.languages, summary_form.language)
-    home_language = view.wiki.language if view.wiki else ""
+    # A home wiki's own `language` (by hand) counts only for its pages: with maintain_pages.
+    home = view.wiki
+    home_pages = home is not None and home.maintain_pages
+    home_language = home.language if home_pages else ""
     return dict(
         summary_form=summary_form,
         home_language=dict(view.languages).get(home_language, home_language),
+        home_pages_follow=home_pages and not home_language,
         forges=FORGE_CHOICES, new_forge=NEW_FORGE,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
+        # The home wiki's form has no language while its row chooses the summaries' language.
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"),
-                                          languages)
+                                          languages,
+                                          own_language=not (view.enrich and wiki is view.wiki))
                     for wiki in wikis},
         new_wiki=_wiki_form(refusal, None, names, None, languages, add_first=not wikis,
                             new_name="" if wikis else DEFAULT_WIKI),
@@ -128,12 +135,14 @@ def _wiki_languages(view) -> tuple[tuple[str, str], tuple[tuple[str, str], ...]]
 
 
 def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, languages, *,
-               add_first: bool = False, new_name: str = "") -> SimpleNamespace:
+               add_first: bool = False, new_name: str = "",
+               own_language: bool = True) -> SimpleNamespace:
     """The values of the form of the wiki `wiki` (a WikiForm; None: the form that adds one, its
     name first `new_name`), and the choices of its language (`languages`: _wiki_languages, and
     the form's language when it is none of them, language_choices). The forge is the one sent,
     else the wiki's, else NEW_FORGE; the language the one sent, else the wiki's (a form without
-    the field: a wiki without pages)."""
+    the field: a wiki without pages, or the home wiki, whose row chooses the language instead:
+    not `own_language`)."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
                       branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
@@ -150,6 +159,7 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
         form.language = values["language"]
     same, packs = languages
     form.languages = [same, *language_choices(packs, form.language)]
+    form.own_language = own_language
     return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
 
