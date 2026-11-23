@@ -9,7 +9,8 @@ split gave it (keep_split_labels). Another wiki copies the chat file of the home
 (home_chat_file), with its own author line (set_author) and the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
 the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
-chat file (replace_body)."""
+chat file (replace_body). A home wiki's chat file written anew for a grown chat keeps the ticks
+of its hard facts and the notes behind them (keep_ticks)."""
 from __future__ import annotations
 
 import hashlib
@@ -231,6 +232,66 @@ def replace_body(text: str, body: str) -> str:
         raise EmptyBody()
     eol = "\r\n" if lines[0].endswith("\r") else "\n"
     return "\n".join(lines[:end + 1]) + "\n" + eol + body.replace("\n", eol) + eol
+
+
+def keep_ticks(new_text: str, old_text: str) -> str:
+    """`new_text` (a chat file written anew for a grown chat) with the ticks of `old_text` (the
+    file it replaces) put back, in the body only; the front matter stays byte for byte. A line
+    `- [ ] <rest>` of the new body whose `rest` ends in a closed group of parentheses (a hard
+    fact: `(kind; scope; status; origin)`) has a head: everything before the ` (` that opens that
+    group, counted from the back, i.e. `` `topic` key: `value` `` (`` key: `value` `` without
+    a topic). The first line of the old body (`\\r` dropped) that is `- [x] ` or `- [X] `, the
+    head, ` (` and a group closing it (counted forward) gives the line its tick and its note,
+    the rest of that line behind the group, as written: the line becomes `- [x] <rest><note>`.
+    So a fact keeps tick and note while its topic, key and value stay, whatever its group says;
+    another value loses them. Only a line starting with `- [ ] ` is ticked (an indented one is
+    not), and a note on a line of its own is not carried over. Raises FrontMatterError when
+    either text has no front matter."""
+    old_lines, old_end = _front_matter(old_text)
+    ticked = [line.removesuffix("\r") for line in old_lines[old_end + 1:]
+              if line.startswith(("- [x] ", "- [X] "))]
+    lines, end = _front_matter(new_text)
+    for i in range(end + 1, len(lines)):
+        if not lines[i].startswith("- [ ] "):
+            continue
+        rest = lines[i][len("- [ ] "):]
+        head = _fact_head(rest)
+        if head is None:
+            continue
+        note = next((n for n in (_note_after(old, head) for old in ticked) if n is not None),
+                    None)
+        if note is not None:
+            lines[i] = f"- [x] {rest}{note}"
+    return "\n".join(lines)
+
+
+def _fact_head(rest: str) -> str | None:
+    """Everything of `rest` before the ` (` that opens the group of parentheses it ends in,
+    counted from the back; None when it ends in none or no space comes before its `(`."""
+    if not rest.endswith(")"):
+        return None
+    depth = 0
+    for i in range(len(rest) - 1, -1, -1):
+        depth += {")": 1, "(": -1}.get(rest[i], 0)
+        if depth == 0:
+            return rest[:i - 1] if i and rest[i - 1] == " " else None
+    return None
+
+
+def _note_after(line: str, head: str) -> str | None:
+    """The rest of `line` behind the group of parentheses that closes the ` (` after
+    `- [x] <head>` (or `- [X] `), counted forward; None when the line does not start so or the
+    group never closes."""
+    start = next((p + head + " (" for p in ("- [x] ", "- [X] ")
+                  if line.startswith(p + head + " (")), None)
+    if start is None:
+        return None
+    depth = 1
+    for j in range(len(start), len(line)):
+        depth += {"(": 1, ")": -1}.get(line[j], 0)
+        if depth == 0:
+            return line[j + 1:]
+    return None
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:

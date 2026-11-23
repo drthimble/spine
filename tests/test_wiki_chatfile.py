@@ -15,6 +15,7 @@ from spine.wiki.chatfile import (
     chat_labels,
     chat_paths,
     find_chat_file,
+    keep_ticks,
     load_chat_template,
     parse_front_matter,
     read_front_matter,
@@ -578,3 +579,57 @@ def test_replace_body_of_its_own_body_gives_the_rendered_file_back(tmp_path):
     _, events, e = _chat(tmp_path)
     rendered = render_chat_file(e, events, _default())
     assert replace_body(rendered.text, chat_file_body(rendered.text)) == rendered.text
+
+
+def _file(body: str, front: str = 'chat_id: "c:1"\n') -> str:
+    """A file with the front matter lines `front` and the body `body`."""
+    return f"---\n{front}---\n\n{body}"
+
+
+def test_ticked_fact_with_note_keeps_tick_and_note():
+    old = _file("## Fakten\n\n"
+                "- [x] `homelab/x` port: `30009` (port; mini; confirmed; observed) stimmt\n")
+    new = _file("## Fakten\n\n"
+                "- [ ] `homelab/x` port: `30009` (port; mini; discussed; observed)\n")
+    assert keep_ticks(new, old) == _file(
+        "## Fakten\n\n"
+        "- [x] `homelab/x` port: `30009` (port; mini; discussed; observed) stimmt\n")
+
+
+def test_changed_value_loses_the_tick():
+    old = _file("- [x] `homelab/x` port: `30009` (port; mini; confirmed; observed) stimmt\n")
+    new = _file("- [ ] `homelab/x` port: `30010` (port; mini; confirmed; observed)\n")
+    assert keep_ticks(new, old) == new
+
+
+def test_tick_variants():
+    """Review Focus 2: `[X]`, an old file with CRLF, a scope with parentheses, a fact without a
+    topic and a new status at the same value keep tick and note; an old line not ticked sets
+    nothing, a ticked one of another topic neither, and the front matter stays as it is."""
+    old = ("---\r\nchat_id: \"c:1\"\r\n---\r\n\r\n"
+           "- [X] `ai/a` port: `1` (port; mini (test); confirmed; observed) (siehe a)\r\n"
+           "- [x] key: `v (2)` (path; confirmed; user)\r\n"
+           "- [ ] `ai/c` port: `3` (port; confirmed; observed) offen\r\n"
+           "- [x] `ai/other` port: `4` (port; confirmed; observed) fremd\r\n")
+    new = _file("- [ ] `ai/a` port: `1` (port; mini (test); discussed; observed)\n"
+                "- [ ] key: `v (2)` (path; confirmed; user)\n"
+                "- [ ] `ai/c` port: `3` (port; confirmed; observed)\n"
+                "- [ ] `ai/d` port: `4` (port; confirmed; observed)\n",
+                front='chat_id: "c:1"\ntitle: "- [ ] key: `v (2)` (path; confirmed; user)"\n')
+    assert keep_ticks(new, old) == _file(
+        "- [x] `ai/a` port: `1` (port; mini (test); discussed; observed) (siehe a)\n"
+        "- [x] key: `v (2)` (path; confirmed; user)\n"
+        "- [ ] `ai/c` port: `3` (port; confirmed; observed)\n"
+        "- [ ] `ai/d` port: `4` (port; confirmed; observed)\n",
+        front='chat_id: "c:1"\ntitle: "- [ ] key: `v (2)` (path; confirmed; user)"\n')
+
+
+def test_the_first_ticked_line_gives_the_note_and_both_need_front_matter():
+    old = _file("- [x] k: `v` (port; confirmed; observed) eins\n"
+                "- [x] k: `v` (port; confirmed; observed) zwei\n")
+    new = _file("- [ ] k: `v` (port; confirmed; observed)\n")
+    assert keep_ticks(new, old) == _file("- [x] k: `v` (port; confirmed; observed) eins\n")
+    with pytest.raises(FrontMatterError):
+        keep_ticks("- [ ] k: `v` (port; confirmed; observed)\n", old)
+    with pytest.raises(FrontMatterError):
+        keep_ticks(new, "- [x] k: `v` (port; confirmed; observed)\n")

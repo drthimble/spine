@@ -24,9 +24,9 @@ from spine.log import content_fingerprint
 from spine.messages import coded
 from spine.schema import Event
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths, home_chat_file,
-                                 keep_split_labels, parse_front_matter, read_front_matter,
-                                 relabel_chats, render_chat_file, rewrite_topics, scan_chats,
-                                 set_author)
+                                 keep_split_labels, keep_ticks, parse_front_matter,
+                                 read_front_matter, relabel_chats, render_chat_file,
+                                 rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA
 from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
@@ -170,7 +170,9 @@ class WikiSink:
         ("rewritten"), and else left as it is, hand edits and all ("unchanged"); a name holding
         another chat's file is skipped. A rewritten file keeps the labels a split gave the old
         one (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
-        state for the topics of the labels, and a broken topics.toml fails the chat). Without a
+        state for the topics of the labels, and a broken topics.toml fails the chat), and, in
+        the home wiki, the ticked hard facts of the old one with their notes (keep_ticks;
+        another wiki's copy is the home wiki's file, ticks and all). Without a
         file of the chat, it is written under the first free name ("new"). Before a rewrite, a
         file git does not hold as it is (a hand edit not committed yet) is committed alone
         (_keep_hand_edit), so the edit stays in the history. A file that cannot be read is never
@@ -186,7 +188,8 @@ class WikiSink:
                     free = name
                 continue
             try:
-                front = read_front_matter(read_wiki_file(self.repo, file))
+                old = read_wiki_file(self.repo, file)
+                front = read_front_matter(old)
             except READ_ERRORS as exc:
                 raise RuntimeError(f"{name}: cannot read its front matter ({exc}); "
                                    f"fix or delete the file") from exc
@@ -196,7 +199,10 @@ class WikiSink:
                 self._counts["unchanged"] += 1
             else:
                 self._keep_hand_edit(name)
-                write_file(file, self._keep_splits(item.text, front["topics"]), repo=self.repo)
+                text = self._keep_splits(item.text, front["topics"])
+                if self.home is None:
+                    text = keep_ticks(text, old)
+                write_file(file, text, repo=self.repo)
                 self._counts["rewritten"] += 1
             return
         if free is None:

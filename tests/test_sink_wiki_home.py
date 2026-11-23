@@ -631,3 +631,25 @@ def test_regenerate_and_relabel_sync_first(wikis):
     (user,) = user_messages(llm)
     assert "Corrected once more." in user
     assert text(wikis.team_repo / path) == set_author(again, AUTHOR)
+
+
+def test_a_copy_wiki_takes_ticks_from_home_only(wikis):
+    """A hard fact ticked by hand in another wiki's copy is not ticked in the home wiki: when the
+    chat grows, the copy written anew is the home file's, its fact not ticked."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    copy = wikis.team_repo / wikis.names(doc)[0]
+    line = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    assert line in text(copy)
+    copy.write_text(text(copy).replace(line, line.replace("[ ]", "[x]") + " team"),
+                    encoding="utf-8")
+
+    assert wikis.ingest(GROW) is None
+    put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",))
+    assert wikis.home_runner.sync().finish["chats_rewritten"] == 1
+    assert line in text(wikis.home_repo / wikis.names(doc)[0])
+    item = wikis.render(wikis.team, doc)
+    assert line in item.text
+    wikis.team.upsert(item)        # before finish, which would make the copy equal to home's
+    assert text(copy) == item.text

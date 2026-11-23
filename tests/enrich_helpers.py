@@ -66,12 +66,14 @@ def put_enrichment(db: str | Path, log: EventLog, document_id: str, *,
                    areas: tuple[str, ...] = ("ai",), title: str = "T",
                    version: int = ENRICH_VERSION, content_fp: str | None = None,
                    topics: tuple[str, ...] = (),
-                   chat_date: str = "2026-06-06T00:00:00+00:00") -> Enrichment:
+                   chat_date: str = "2026-06-06T00:00:00+00:00",
+                   hard_facts: list[dict] | None = None) -> Enrichment:
     """Store an enrichment of `document_id` in the SSOT file `db` as `spine enrich` would, current
     unless told otherwise: the chat's content fingerprint of today (or `content_fp`) and
     `version`. Its result has exactly `areas` and `topics` (raw labels, the first one primary,
-    none known; the records file under the first one, "" without topics); it is not run through
-    validate_result, which would add the areas of the topics."""
+    none known; the records file under the first one, "" without topics), and `hard_facts` when
+    given (else valid_result's); it is not run through validate_result, which would add the
+    areas of the topics."""
     if content_fp is None:
         content_fp = content_fingerprint(log.event_ids_for_document(document_id))
     raws = [{"raw": raw, "role": "primary" if i == 0 else "secondary", "known": False}
@@ -80,7 +82,9 @@ def put_enrichment(db: str | Path, log: EventLog, document_id: str, *,
         document_id=document_id, content_fp=content_fp, enrich_version=version,
         chat_date=chat_date, model="fake-model",
         enriched_at="2026-11-11T00:00:00+00:00", parts=1, input_tokens=100, output_tokens=10,
-        seconds=1.0, result=valid_result(areas=list(areas), title=title, topics=raws))
+        seconds=1.0, result=valid_result(areas=list(areas), title=title, topics=raws,
+                                         **({} if hard_facts is None
+                                            else {"hard_facts": hard_facts})))
     store = EnrichStore(db)
     try:
         store.put(enrichment)

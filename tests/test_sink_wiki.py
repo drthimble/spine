@@ -762,6 +762,38 @@ def test_grown_chat_keeps_its_split_label(wiki):
     assert wiki.today_calls == 3                      # once per run, rewrite or not
 
 
+# The hard fact of every fixture enrichment (valid_result) of a chat with the topic ai/x.
+FACT = {"topic": "ai/x", "kind": "port", "key": "llama.cpp reranker", "value": "30009",
+        "scope": "mini", "status": "confirmed", "origin": "observed"}
+
+
+@pytest.mark.parametrize(("value", "line"), [
+    ("30009", "- [x] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed) stimmt"),
+    ("30010", "- [ ] `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; observed)")])
+def test_grown_chat_keeps_a_ticked_fact_and_its_note(wiki, value, line):
+    """The hard fact is ticked by hand with a note and a split moved the chat; the chat grows and
+    its file is written anew: the fact keeps tick and note while its value stays (its status
+    may change), and the split label stays too. Another value loses both."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    assert old in wiki.text(path)
+    ticked = rewrite_topics(wiki.text(path), ["ai/x/sub"]).replace(
+        old, old.replace("[ ]", "[x]") + " stimmt")
+    (wiki.repo / path).write_text(ticked, encoding="utf-8")
+
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Grown",
+                hard_facts=[{**FACT, "value": value, "status": "discussed"}])
+    assert wiki.runner.sync().finish["chats_rewritten"] == 1
+    rendered = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))[0].text
+    assert line.replace("[x]", "[ ]").removesuffix(" stimmt") in rendered
+    assert wiki.text(path) == rewrite_topics(rendered, ["ai/x/sub"]).replace(
+        line.replace("[x]", "[ ]").removesuffix(" stimmt"), line)
+    assert git(wiki.repo, "show", f"HEAD~1:{path}").stdout == ticked
+
 def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")
