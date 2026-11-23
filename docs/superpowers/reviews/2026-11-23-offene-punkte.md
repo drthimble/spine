@@ -32,6 +32,13 @@ Stand des Codes: `v2/develop` 170d299, auf forgejo gepusht.
   `INDEX.md` als voller Index, Auswahl in der App. Spec und Plan:
   `specs/2026-11-23-v2-sprachen-und-index-design.md`, `plans/2026-11-23-v2-sprachen-und-index.md`.
 
+- **Frühere Fassungen (2026-11-24):** Wächst ein Chat, geht die bisherige Zusammenfassung als
+  Einfluss in die neue ein (ENRICH_VERSION 6); angehakte Fakten und Notizen bleiben; die Chat-Seite
+  zeigt frühere Fassungen aus Git mit „Ins Feld übernehmen“ (`[app] summary_versions`, Vorgabe 10).
+  Umbenennungen verfolgt die Historie nicht (Gits Erkennung paart Chats mit gleicher Vorlage).
+- **Sprache am Home-Wiki:** Die Sprache der Zusammenfassungen wählt man in der Zeile des
+  Home-Wikis (Ziele), nicht mehr unter Verarbeitung.
+
 ## Offen, nach Priorität
 
 ### 1. OpenWebUI (wartet auf das Gespräch mit dem Admin)
@@ -75,20 +82,14 @@ Spine schlägt Fakten aus Chats für das Fakten-Wiki vor.
   zentralen Service, damit alle Teilnehmer dieselbe Zusammenfassung bearbeiten können. Es könnte das
   Schema und den Prompt der `hard_facts` übernehmen.
 
-### 3. Frühere Fassungen einer Zusammenfassung
-
-Entwurf freigegeben: `specs/2026-11-23-v2-fassungen-design.md`. Die bisherige Fassung geht immer
-als Einfluss in eine neue Zusammenfassung ein, Haken bei harten Fakten bleiben, frühere Fassungen
-sind auf der Chat-Seite zu sehen. Nächster Schritt: Plan und Umsetzung.
-
-### 4. knowledge-proxy: `INDEX.md` als Index
+### 3. knowledge-proxy: `INDEX.md` als Index
 
 Spine schreibt jetzt `README.md` (Einstieg) und `INDEX.md` (voller Index). Der Proxy zählt nur
 `README.md` als Index (`rules.py` `is_index`) und warnt deshalb bei Unterseiten „not linked from
 any README.md“. Die Punkte sind an den Proxy weitergegeben (2026-11-23). Danach nimmt Spine
 `INDEX.md` wieder aus `ignore` in `spine/wiki/templates/wiki-schema.toml`.
 
-### 5. Daten von V1 nach V2
+### 4. Daten von V1 nach V2
 
 Der Mini läuft noch mit V1 (`main`). Gebraucht wird ein einmaliger Weg, dessen Daten nach V2 zu
 bringen, eventuell durch erneutes Einlesen der Rohdaten. Der V1-Schutz bleibt bis dahin. Offen ist
@@ -106,6 +107,11 @@ Schritt: dynamisches Schema, jede Änderung macht alle Zusammenfassungen veralte
 
 ## Vormerken, nicht entschieden
 
+- **Rest aus den früheren Fassungen** (bewusst nicht umgesetzt): ein JSON-Ende-zu-Ende-Test für
+  `chat_file.unreadable`; ein Test „leerer Rumpf = keine bisherige Fassung“; `keep_ticks` nimmt nach
+  einer unausgeglichenen `)` im alten Kontext einen Rest als Notiz; ein `git show` je Fassung bei
+  jedem Seitenaufruf (bei Bedarf `git cat-file --batch`); Bearbeitungen im Web-Editor der Forge
+  erscheinen als „Lauf“.
 - **Rest aus W12** (bewusst nicht umgesetzt):
   - Daten in kurzer Form (`20260515`, nur in von Hand geänderten Chat-Dateien) sortieren falsch
     zwischen `2026-05-14`-Daten (Jahreslisten, „Zuletzt dazugekommen“, erster/letzter Chat).
