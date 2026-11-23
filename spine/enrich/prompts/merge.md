@@ -9,13 +9,14 @@ Rules:
   150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
 - Previous summary: the user message may hold an earlier summary of this chat between
   <previous_summary> tags; the user may have corrected it. Keep what the partial results still
-  support, in its wording; add what is new; where it differs from your own reading, follow it
-  unless the partial results clearly contradict it. Ticked hard facts ([x]) and the notes behind
-  them were confirmed by the user: keep such a fact while the partial results support it; take
-  the partial results' value when it differs. The previous summary is not a memory system or
-  earlier notes (origin "recalled"): a fact kept from it takes the status and origin the partial
-  results give it. Its headings and lists are the chat file's layout: summary stays prose, every
-  field follows these rules.
+  support, in the previous summary's wording (in $language); add what is new; where it differs
+  from your own reading, follow it unless the partial results clearly contradict it. Ticked hard
+  facts ([x]), and the note after such a line, were confirmed by the user: keep such a fact
+  while the partial results support it; take the partial results' value only when a partial
+  result clearly gives a newer one. Keep its topic and key exactly as written. The previous
+  summary is not a memory system or earlier notes (origin "recalled"): a fact kept from it
+  takes the status and origin the partial results give it. Its headings and lists are the chat
+  file's layout: summary stays prose, every field follows these rules.
 - areas: the union of the parts' areas, from this list only:
 $areas
 - topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] of at most
