@@ -3,7 +3,8 @@
 The wiki sink writes your chats into a git repo as Markdown: one chat file per chat, made from
 its [enrichment](enrichment.md) (title, summary, decisions, facts), and, in a wiki that maintains
 pages, the chats' topic labels mapped onto topics, one page per topic that the LLM writes as a
-summary of the chats' summaries, an index and a review view, all in one commit per run. With a
+summary of the chats' summaries, an entry page, an index and a review view, all in one commit
+per run, in the [language](#languages) you choose for it. With a
 [forge](#a-forge-forgejo-gitlab) it pulls the forge's branch before every run and publishes after
 it, pushed or as a pull request. Besides the sync cursor and the retry list in the SSOT, which are
 keyed by the repo's path, and, for a wiki with `approval = "manual"`, its approvals (kept in the
@@ -19,7 +20,7 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
 - [Setting it up](#setting-it-up) · [`spine wiki init`](#spine-wiki-init)
 - [The repo](#the-repo): chat files, [`spine wiki edit`](#correcting-a-summary-spine-wiki-edit),
   the end of a run
-- [Topics](#topics) and [topic pages](#topic-pages)
+- [Topics](#topics) and [topic pages](#topic-pages) · [Languages](#languages)
 - [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)
 - [Several wikis](#several-wikis): [the home wiki](#the-home-wiki), a shared wiki, the areas a
   wiki brings along
@@ -135,7 +136,8 @@ repository and the token may push to `branch` (or the branch is protected).
 
 ```text
 <repo>/
-├── README.md               # the index, generated
+├── README.md               # the entry page, generated
+├── INDEX.md                # the full index, generated
 ├── SCHEMA.md               # the wiki's conventions, generated
 ├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
 ├── _meta/
@@ -234,20 +236,21 @@ message>`; the edit stays in the working copy, and the next run commits it.
 
 Every run of a wiki that maintains pages ends with `finish`: it reads `topics.toml`,
 `mapping.toml` and every chat file, maps the labels onto topics, writes the pages (see
-[Topic pages](#topic-pages)), then `mapping.toml`, `README.md`, the year lists, `review.md`,
-`SCHEMA.md` and `wiki-schema.toml`, commits them with the chat files and, with a forge, publishes
-the commit. Spine writes a file atomically and only when its content changes, and commits only
-when something changed; a run with nothing new makes no LLM call. If `finish` fails, `sync` prints
-`FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml` stops it
-before it writes anything. What that run left uncommitted is committed by the next one.
+[Topic pages](#topic-pages)), then `mapping.toml`, `README.md`, `INDEX.md`, the year lists,
+`review.md`, `SCHEMA.md` and `wiki-schema.toml`, commits them with the chat files and, with a
+forge, publishes the commit. Spine writes a file atomically and only when its content changes,
+and commits only when something changed; a run with nothing new makes no LLM call. If `finish`
+fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or
+`mapping.toml` stops it before it writes anything. What that run left uncommitted is committed by
+the next one.
 
 - **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
-  `README.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and `_meta/review.md`.
-  Never `topics.toml`, `areas.txt` or `notes/`, even when you staged them (commit those
-  yourself), and no other file. These names are case-sensitive for git: a folder or file among
-  them in another letter case (`Chats/`), which a case-insensitive file system (macOS) fills with
-  spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from 'chats' only in case;
-  rename it`.
+  `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and
+  `_meta/review.md`. Never `topics.toml`, `areas.txt` or `notes/`, even when you staged them
+  (commit those yourself), and no other file. These names are case-sensitive for git: a folder
+  or file among them in another letter case (`Chats/`), which a case-insensitive file system
+  (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
+  'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
   agent) the wiki's conventions; `wiki-schema.toml` gives the knowledge-proxy's wiki check the
@@ -318,16 +321,28 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
 <reason>`, and the enrichment stops or warns (see
 [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)).
 
-### Generated: `mapping.toml`, `README.md` and the year lists
+### Generated: `mapping.toml`, `README.md`, `INDEX.md` and the year lists
 
 `_meta/mapping.toml` lists `"label" = "topic"` for every label of the chat files that
 `topics.toml` does not cover, rewritten on every run with each label's topic as it is now.
-`README.md` is the index: the counts, per area the tree of its topics (a topic with a page linked
-by the page's title and description), then the candidates with at least `vocabulary_chats` chats
-and, folded, the others. `chats/<year>/README.md` lists every chat of the year, newest first. So
-every chat file and page is linked from a `README.md`. A year list lies only in a year folder
-(four digits); a `README.md` in any other folder below `chats/` is yours. Do not edit the
-generated files; correct in `topics.toml`.
+
+- **`README.md`** is the entry page, what a forge shows first: a head line with the date of the
+  newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
+  "recently added" the topics with a page by their newest chat, newest first, each with that
+  chat's date, at most `recent_limit` of them (a key of the wiki's `[[sink]]`, default 10); then
+  per area one line with its topics of the top level that have a page, linked by their titles. A
+  topic without a page shows only in `INDEX.md`.
+- **`INDEX.md`** is the full index: the counts, per area the tree of its topics and dormant
+  topics with their chats and dates (a topic with a page linked by the page's title and
+  description), then the candidates with at least `vocabulary_chats` chats and, folded, the
+  others.
+- **`chats/<year>/README.md`** lists every chat of the year, newest first. A year list lies only
+  in a year folder (four digits); a `README.md` in any other folder below `chats/` is yours.
+
+So every page is linked from `INDEX.md` and every chat file from its year list. The three are in
+the wiki's language (see [Languages](#languages)). `README.md` and `INDEX.md` at the top of the
+repo belong to spine: every run writes them anew, also over one you put there (git's history
+keeps it). Do not edit the generated files; correct in `topics.toml`.
 
 ### `_meta/review.md`
 
@@ -363,20 +378,19 @@ exists only in an open pull request is not found there until the merge).
 Every promoted topic (active or dormant) of a wiki that maintains pages has a page,
 `pages/<topic>.md`, at any depth. A page is a summary of the summaries: the chats of a topic
 overlap so much that nobody wants to read each one. Its content is written by the LLM in the
-wiki's `language` (default: `[enrich] language`) and lies as JSON in
+wiki's [language](#languages) and lies as JSON in
 `_meta/pages/<topic>.json`, together with its sources (each chat with a fingerprint of its chat
 file's body), when and why the page was last built from scratch, and the state of splitting it.
 Spine renders the Markdown page from that JSON on every run, so the mechanical parts are always
 current: the related topics, the subpages, the contents line and the sources.
 
-The shipped page template (`spine/wiki/templates/page.md`) has German headings; the generated
-`SCHEMA.md`, index and `review.md` are English. A page shows, in this order: the title; an
-overview; the number of chats and their dates; **Hängt zusammen mit** (related to): the parent
-topic, the `see_also` entries, then up to `related_limit` topics with a page that share at least
-`related_min_shared` chats; **Inhalt**, the contents line; **Aktueller Stand** (the current
-state); the sections the LLM chooses for the topic; **Unterthemen**, one sentence and a link per
-subpage; **Entscheidungen**, **Verworfen**, **Verlauf** (decisions, rejected options, the
-history, newest first); **Quellen**, every chat of the page, newest first. A fixed section
+The page's headings come from the page template of the wiki's language pack. A page shows, in
+this order (the headings of the shipped `en` pack): the title; an overview; the number of chats
+and their dates; **Related**: the parent topic, the `see_also` entries, then up to
+`related_limit` topics with a page that share at least `related_min_shared` chats; **Contents**,
+the contents line; **Current state**; the sections the LLM chooses for the topic; **Subtopics**,
+one sentence and a link per subpage; **Decisions**, **Rejected**, **History** (newest first);
+**Sources**, every chat of the page, newest first. A fixed section
 without content shows `—`. Every statement cites its chats: the LLM writes a marker such as
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
@@ -441,9 +455,10 @@ and never touched (also one whose front matter cannot be read, listed under "Pag
 but spine then writes no page for that topic: its chats flow into the nearest generated page
 above it, and `spine wiki regen` refuses the topic.
 
-`see_also` entries in `topics.toml` join "Hängt zusammen mit" after the parent: an entry ending
-in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a topic with a
-page (an alias works). An entry that leads nowhere is left out and listed under "Page problems".
+`see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
+entry ending in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a
+topic with a page (an alias works). An entry that leads nowhere is left out and listed under
+"Page problems".
 
 ### Splitting a page
 
@@ -513,37 +528,124 @@ shows what a run cost.
 
 ### Your own templates and prompts
 
-The chat template (`spine/wiki/templates/chat.md`), the page template
-(`spine/wiki/templates/page.md`), the prompt that writes a page (`spine/wiki/prompts/page.md`)
-and the prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one,
-copy it, edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the
-wiki's `[[sink]]` (relative to the config file's directory). A file that cannot be read or is
-invalid skips the wiki before anything is written (rc 2).
+The chat template (`chat.md`) and the page template (`page.md`) come from a
+[language pack](#languages); the prompt that writes a page (`spine/wiki/prompts/page.md`) and the
+prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one, copy it,
+edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the wiki's
+`[[sink]]` (relative to the config file's directory); a template set so goes before the pack's.
+A file that cannot be read or is invalid skips the wiki before anything is written (rc 2).
 
 - **The chat template** belongs to the home wiki; every other wiki copies its chat files and
-  takes no `chat_template` (a config error). Placeholders: `$summary` (required), `$title`,
-  `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`, `$open_questions` and
-  `$hard_facts`. The shipped one has German headings, the chat files are in `[enrich] language`.
-  Each hard fact is a task-list line (`- [ ] …`): whoever corrects the summary ticks the facts
-  that hold and are worth looking up, and may add a note behind a line.
-  A new template applies to the chat files written from then on.
+  takes no `chat_template` (a config error). Without one, the home wiki takes the `chat.md` of
+  the pack of `[enrich] language`, the language of the summaries. Placeholders: `$summary`
+  (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
+  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line (`- [ ] …`): whoever
+  corrects the summary ticks the facts that hold and are worth looking up, and may add a note
+  behind a line. A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are
   required. Its `## ` headings are the fixed sections every page has once; keep placeholders out
   of those lines. Before any LLM call spine renders an empty page with it and checks it as it
   checks every page (`sink 'wiki': the page template is invalid: <file>: expected exactly one
-  H1, found 0`). A new template applies to every page on the next run.
-- **A prompt** may use `$language` (the page prompt must). A new prompt applies to the pages
-  written from then on (`spine wiki regen --all` rewrites all of them).
+  H1, found 0`). Without one, a wiki takes the `page.md` of its own language's pack. A new
+  template applies to every page on the next run.
+- **A prompt** may use `$language`, the `llm_language` of the wiki's pack (the page prompt must).
+  A new prompt applies to the pages written from then on (`spine wiki regen --all` rewrites all
+  of them).
 - In every one of these files, `$$` is a literal `$`, and the front matter is written by spine,
   not the template.
 
-A wiki writes its pages in its `language` (`language = "English"` at its `[[sink]]`), else in
-`[enrich] language`. Since the shipped page template has German headings, a wiki in another
-language sets its own `page_template` too. A new language applies to the pages written from then
-on. A wiki with `maintain_pages = false` accepts the page template, the prompts and `language`
-and leaves them alone.
+`README.md`, `INDEX.md` and the year lists have no key of their own: their templates are those of
+the wiki's pack, so another layout is an [own pack](#languages). A wiki with
+`maintain_pages = false` accepts the page template, the prompts and `language` (which must still
+name a pack) and leaves them alone.
+
+## Languages
+
+A wiki writes in the language of a **language pack**, and so does the enrichment. Spine ships two,
+`de` (German, the default) and `en` (English), in `spine/wiki/lang/<id>/`. A pack holds what
+people read in a wiki: the chat and page templates, the templates of `README.md`, `INDEX.md` and
+the year lists, and the words, counts and dates spine fills into them. What tools and agents
+read stays English in every language: `_meta/` (`review.md` too), `SCHEMA.md`,
+`wiki-schema.toml`, the front matter, file names and topic slugs.
+
+**Which pack applies where:**
+
+- `[enrich] language` (default `de`) is the language of the summaries: the enrichment's prose
+  (its prompt gets the pack's `llm_language` as `$language`) and the chat files of the home wiki
+  (the pack's `chat.md`). It is one language per instance. Chat files are never translated:
+  every other wiki copies them from the home wiki, so a wiki shared with colleagues may hold chat
+  files in several languages.
+- A wiki's `language` (default: `[enrich] language`) is the language of its topic pages (their
+  headings from the pack's `page.md`, their text through `$language` in the page and split
+  prompts), its `README.md`, `INDEX.md` and year lists. Two wikis of one instance may have
+  different languages.
+
+Both keys take a pack's id (`language = "en"`). An id no pack has is a config error that names
+the ones there are: `[[sink]] 'wiki': language 'fr' is no language pack; available: de, en`.
+
+**A pack** is a folder `<id>/` (its id: `a-z` first, then `a-z`, `0-9` and `-`) with six files:
+`pack.toml`, `chat.md`, `page.md`, `readme.md`, `index.md` and `year.md`. `pack.toml`, here that
+of `de`:
+
+```toml
+name = "Deutsch"                # the name in the app's choice, in its own language
+llm_language = "German"         # the language as the LLM reads it: $language of the prompts
+date = "{day}.{month}.{year}"   # each of {day}, {month}, {year} once
+none = "keine"                  # stands in for an empty list or a date without chats
+dormant = "ruht"                # after a dormant topic in INDEX.md
+
+[count]                         # one: at exactly 1, other: else; each with {count}
+chats = { one = "{count} Chat", other = "{count} Chats" }
+topics = { one = "{count} Thema", other = "{count} Themen" }
+pages = { one = "{count} Themenseite", other = "{count} Themenseiten" }
+```
+
+Every key is required, every text non-empty, and no other key is allowed. `chat.md` and `page.md`
+are the chat and page templates (see
+[Your own templates and prompts](#your-own-templates-and-prompts)). The other three are filled in
+on every run; spine renders the lists and puts each in as a whole:
+
+- `readme.md`, for `README.md`: `$wiki` (the name of the wiki's `[[sink]]`), `$latest` (the date
+  of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
+  recently added topics) and `$areas` (required: per area a `## <area>` heading and its line of
+  topics). The links to `INDEX.md` and `chats/` are part of the template.
+- `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
+  `$tree` (required: per area a `## <area>` heading and its tree of topics),
+  `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
+  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others).
+- `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
+  newest first).
+
+As in every template, `$$` is a literal `$`; an unknown placeholder or a missing required one
+makes the pack broken.
+
+**Your own packs** lie in a folder `languages/` next to `spine.toml`, one folder `<id>/` per pack
+(hidden folders are skipped). An own pack with the id of a shipped one replaces it, so
+`languages/de/` with your own words or layout is the German of your instance; to start one, copy
+a shipped pack's folder. A pack is checked whole when it is read and never half used. A broken
+pack that is chosen (by `[enrich]` or a wiki, also by default) is a config error with the
+reason (`[enrich]: language pack 'de' cannot be used: readme.md is missing`); one that is not
+chosen disturbs nothing, and the [app](app.md) leaves it out of its choices and names it with the
+reason.
+The configuration part of a backup carries the files of the own packs `spine.toml` chooses
+(see [app.md](app.md)); an own pack that nothing chooses is not in it.
+
+**When a change applies:**
+
+- **The language of the summaries** applies to new chats and chats that grow. Existing summaries
+  stay as they are: the language is not part of a current enrichment, and a chat file is
+  rewritten only when its chat changes. `spine enrich --all`, then giving the chat files their
+  current text (see [Chat files](#chat-files): your edits are lost), makes them anew.
+- **A wiki's language**: `README.md`, `INDEX.md` and the year lists are written on every run and
+  change with the next one, and so do the headings of every page, which come from the template.
+  The text of a page changes when the page is next rebuilt (see
+  [When a page is written](#when-a-page-is-written)); until then a page has headings in the new
+  language and text in the old one. `spine wiki regen --all` rebuilds every page at once (see
+  [What it costs](#spine-wiki-regen-and-spine-wiki-relabel)).
+- **A wiki with `maintain_pages = false`** writes no pages, index or year lists: its language
+  does nothing there.
 
 ## The vocabulary for the enrichment
 
@@ -602,10 +704,10 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   home wiki's working copy, your edits and its line ends included, under the chat's own name.
   The `topics` line of the copy is its own: the raw labels of the chat's enrichment (all of
   them: a chat with several areas brings also its labels outside this wiki's `tags`, as in any
-  wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split differently stays split as each did
-  it. `spine wiki relabel --sink team-ada` gives the copies the labels of their current
-  enrichment (files of other authors have no enrichment here and are skipped). Before every run
-  it checks the home wiki's repo; a missing one skips it
+  wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split
+  differently stays split as each did it. `spine wiki relabel --sink team-ada` gives the copies
+  the labels of their current enrichment (files of other authors have no enrichment here and are
+  skipped). Before every run it checks the home wiki's repo; a missing one skips it
   (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
   rc 2).
 - **Waiting for the home wiki.** A chat that passes another wiki's `tags` filter is delivered to
@@ -801,10 +903,11 @@ Two switches of every wiki, the home wiki as well as any other:
   nobody has seen.
 - **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages: this
   one writes, commits and publishes the chat files only, with no topic pages, no `mapping.toml`,
-  index, year lists, `review.md` or schema files, and no LLM call. `spine wiki regen` and
-  `relabel` refuse it (`this wiki does not maintain pages (maintain_pages = false)`). A rewritten
-  chat file still keeps the labels a split gave it, from the state the maintaining instance
-  committed. It still needs `[enrich]`: the chat files are the enrichment's summaries.
+  `README.md`, `INDEX.md`, year lists, `review.md` or schema files, and no LLM call.
+  `spine wiki regen` and `relabel` refuse it (`this wiki does not maintain pages
+  (maintain_pages = false)`). A rewritten chat file still keeps the labels a split gave it, from
+  the state the maintaining instance committed. It still needs `[enrich]`: the chat files are the
+  enrichment's summaries.
 
 ## A forge (Forgejo, GitLab)
 
@@ -894,11 +997,12 @@ spine's pull request was squash-merged a rebase would fail, while a merge recogn
 changes on both sides. A pull that fails skips the wiki before anything is written or pushed
 (`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
 
-**A conflict** in spine's generated files alone resolves itself: spine takes its own side of the
-index, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages it wrote
-(`synthesized: true` on both sides) with their page data, `SCHEMA.md` and `wiki-schema.toml`,
-and commits the merge. This happens when the forge squash-merged an older state of spine's pull
-request, so merge spine's pull requests with "Create merge commit" rather than squash.
+**A conflict** in spine's generated files alone resolves itself: spine takes its own side of
+`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages it
+wrote (`synthesized: true` on both sides) with their page data, `SCHEMA.md` and
+`wiki-schema.toml`, and commits the merge. This happens when the forge squash-merged an older
+state of spine's pull request, so merge spine's pull requests with "Create merge commit" rather
+than squash.
 
 Any other conflict (the same lines changed here and on the forge in a chat file, an own page,
 `_meta/topics.toml` or `notes/`) needs you. The merge is aborted and the tree left as it was:
@@ -1009,8 +1113,9 @@ Agents read the wiki through the knowledge-proxy; spine itself never does. Give 
 (or push the repo to one yourself) and add it to the proxy's configuration as a read-only wiki
 source, as the proxy's own documentation describes (its addresses need not take the form of
 spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
-`SCHEMA.md` (spine's bookkeeping) from search; spine is the
-wiki's only writer. `kp validate <clone>` checks the wiki against its `wiki-schema.toml`. The
+`SCHEMA.md` (spine's bookkeeping) from search; spine is the wiki's only writer.
+`kp validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
+`SCHEMA.md`, `INDEX.md` (an index page the check does not know) and `notes/`. The
 proxy builds heading anchors by Forgejo's rule, so on a wiki on GitLab a link to a heading may
 resolve differently in the proxy than in GitLab.
 

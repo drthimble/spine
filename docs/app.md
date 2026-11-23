@@ -434,13 +434,19 @@ Below the field the card shows, read-only, the areas each wiki brings along in i
 cannot be used. The language model and the area filters of the sinks use all of them together;
 the app never writes a wiki's list ([enrichment.md](enrichment.md), [wiki.md](wiki.md)).
 
-**Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the
-OpenAI API), **Model**, **Language** of the summaries (empty means German), **Key**, and
-**Chats per update** (`[app] enrich_batch`, 1 to 10000). Save the areas first: without a valid
-`areas.txt` the form is refused. Other keys of `[enrich]` you wrote by hand stay. When
-`[enrich]` names another area file (by hand), the card says so, and the box **Use areas from
-areas.txt** switches it to `areas.txt`. With address, model and language unchanged and no key
-typed in, the form changes only **Chats per update**.
+**Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the OpenAI
+API), **Model**, **Language** of the summaries, **Key**, and **Chats per update**
+(`[app] enrich_batch`, 1 to 10000). **Language** is a choice of the [language
+packs](wiki.md#languages) by their names, the shipped ones (**Deutsch**, the default, and
+**English**) and your own in `languages/` next to `spine.toml`; below it the card says that a
+change applies to new and growing chats and that existing summaries stay as they are. A language
+written by hand that is no pack shows as `<id> (unknown)`: the core refuses it until another is
+chosen. A pack that cannot be used is not in the choice: the card names it with the reason, as it
+does a folder `languages/` that is a file or cannot be read. Save the areas first: without a valid
+`areas.txt` the form is refused. Other keys of `[enrich]` you wrote by hand stay. When `[enrich]`
+names another area file (by hand), the card says so, and the box **Use areas from areas.txt**
+switches it to `areas.txt`. With address, model and language unchanged and no key typed in, the
+form changes only **Chats per update**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
@@ -487,9 +493,9 @@ several wikis share the chat files, is in [the wiki](wiki.md).
 1. Create an empty repository on the forge (on GitLab a project), without a README.
 2. Choose the **Forge**, enter the repository's address (`https://host/owner/repo` on Forgejo,
    `https://host/group/project` on GitLab, subgroups too; no `.git`, no user or password), a
-   name, the branch (default `main`), the **Page language** (empty: that of the language model),
-   the token, how it publishes, **Maintain pages**, approval, areas and author, and save. The
-   card's help says which token each forge needs, and what GitLab needs for the first push.
+   name, the branch (default `main`), the **Language of the wiki**, the token, how it
+   publishes, **Maintain pages**, approval, areas and author, and save. The card's help says
+   which token each forge needs, and what GitLab needs for the first push.
 3. **Create working copy** clones the repository into `wikis/<name>` of the instance (`spine
    wiki init`). Only then does **Update now** write into that wiki.
 
@@ -497,11 +503,21 @@ several wikis share the chat files, is in [the wiki](wiki.md).
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
 change from the branch `spine/<name>`, for you or your team to merge on the forge.
 Unticking **Maintain pages** makes the wiki write only its chat files, no topic pages, as when
-another instance maintains the pages of a team wiki. The shipped page template has German
-headings: for pages in another language the row says that the wiki needs a `page_template` of
-its own (by hand). The core checks the rules of several wikis on every save (each needs a
-repository or branch of its own, and more; see [the wiki](wiki.md)), and its message stands at
-the form.
+another instance maintains the pages of a team wiki.
+
+**Language of the wiki** (`language`) is a choice of the language packs, first **as the
+summaries (…)**, which names the language of the summaries and leaves `language` out of the
+`[[sink]]`. It is the language of the wiki's topic pages, `README.md`, `INDEX.md` and year lists;
+the chat files stay in the language of their summary. Below the choice the form says what a
+change does: `README.md`, `INDEX.md`, the year lists and the page headings are in the new
+language with the next run, the text of a page when the page is next rebuilt, all pages at once
+with `spine wiki regen --all` ([Languages](wiki.md#languages)). A wiki without **Maintain
+pages** has no choice: its language does nothing, and a save keeps it as it stands. A language
+that is no pack is refused, and a pack that cannot be used is named with the reason below the
+card's forms, as under **Language model**.
+
+The core checks the rules of several wikis on every save (each needs a repository or branch of
+its own, and more; see [the wiki](wiki.md)), and its message stands at the form.
 
 At a sink's row the app notes areas worth a look: **The wiki has areas that your filter leaves
 out: …** with **Add**, which adds them to that sink's filter, and **No longer in the list: …**
@@ -531,10 +547,12 @@ page: it is written into `spine.toml` by hand.
 - **Home wiki**: the files of the home wiki's working copy that git sees (tracked and new ones,
   not ignored ones), each as it is on disk, edits not committed yet included, but without its
   history (`.git`).
-- **Configuration (spine.toml)**: `spine.toml` as it is on disk, and each file it names as a
+- **Configuration (spine.toml)**: `spine.toml` as it is on disk, each file it names as a
   setting of its own (`[enrich]` `areas`, `prompt`, `merge_prompt` and `thinking_off`; a wiki
   sink's `chat_template`, `page_template`, `page_prompt` and `split_prompt`) that lies in the
-  folder of `spine.toml` or below it.
+  folder of `spine.toml` or below it, and the files of each own
+  [language pack](wiki.md#languages) in `languages/<id>/` that `spine.toml` chooses. An own pack
+  nothing chooses stays out.
 
 Never in a backup: the keys (`api_key_file`, `token_file`, the files in `secrets/`), the other
 wikis (a team wiki, a wiki with a forge, and a home wiki with a forge too: its forge keeps it)

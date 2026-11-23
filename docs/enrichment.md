@@ -3,8 +3,9 @@
 One LLM call per chat (the whole chat, on the branch with the newest turn) yields its title,
 `areas`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions, state
 changes, rejected options, open questions and hard facts. JSON keys and slugs stay English; all
-prose is in `[enrich] language`. The result is stored per chat in the `enrichments` table of the
-SSOT file, never in `events`. How a run goes, step by step, is in
+prose is in `[enrich] language`, the id of a [language pack](wiki.md#languages): `de` (the
+default), `en` or one of your own. The result is stored per chat in the `enrichments` table of
+the SSOT file, never in `events`. How a run goes, step by step, is in
 [architecture.md](architecture.md#enrich-path-optional).
 
 ## Setting it up
@@ -30,10 +31,11 @@ SSOT file, never in `events`. How a run goes, step by step, is in
    emphases in the summary), copy it next to `spine.toml`, edit it and set
    `prompt = "enrich-prompt.md"` (or `merge_prompt`), then run `spine enrich --all` and
    `spine sync --replay --sink NAME`. Placeholders: `$areas` (required in both), `$topics` (the
-   known topics; required in `prompt`, optional in `merge_prompt`) and `$language` (optional);
-   `$$` is a literal `$`, and braces need no escaping, so JSON examples can stand as they are. Any
-   other placeholder, a `$` that starts none, or a missing required one is an error before the
-   first LLM call. The result's fields stay fixed; the prompt steers what goes into them.
+   known topics; required in `prompt`, optional in `merge_prompt`) and `$language` (optional:
+   the `llm_language` of the pack, such as `German`); `$$` is a literal `$`, and braces need no
+   escaping, so JSON examples can stand as they are. Any other placeholder, a `$` that starts
+   none, or a missing required one is an error before the first LLM call. The result's fields
+   stay fixed; the prompt steers what goes into them.
 
 ## Running it
 
@@ -54,11 +56,13 @@ schema, the message layout, the branch choice and turn labels, and the validatio
 files). A change to any of these raises it, which makes every stored enrichment stale once: the
 next `spine enrich` sends every chat to the LLM again, at the cost of a full run. `spine enrich`
 skips a current chat without an LLM call, so running it again is cheap; a chat that grows becomes
-stale and is enriched again. A **different model does not make an enrichment stale**, nor does a change to
-`language`, to the area list or to a prompt file: after changing one, run `spine enrich --all`
-(narrowed with `--since` or ids, if you like), then `spine sync --replay --sink NAME` for each
-sink, since a new enrichment of an unchanged chat appends no events and an incremental sync does
-not pick it up.
+stale and is enriched again. A **different model does not make an enrichment stale**, nor does
+a change to `language`, to the area list or to a prompt file. A new `language` applies to new
+chats and chats that grow; the existing summaries stay as they are. To redo them all after any
+of these changes, run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
+`spine sync --replay --sink NAME` for each sink, since a new enrichment of an unchanged chat
+appends no events and an incremental sync does not pick it up (a wiki's chat files stay too: see
+[Chat files](wiki.md#chat-files)).
 
 - Each chat sent to the LLM prints a line `[i/n] <document_id> -> enriched …` (its parts,
   repair rounds, tokens and seconds) or `-> FAILED: <reason>`; a current chat prints nothing.

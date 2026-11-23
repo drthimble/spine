@@ -123,7 +123,7 @@ timeout = 120                            # seconds per request (default 120)
 # repo           = "wikis/home"           # a git repo of its own (required)
 # home           = true
 # maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
-# chat_template  = "chat-template.md"     # the home wiki only: your copy of spine/wiki/templates/chat.md
+# chat_template  = "chat-template.md"     # the home wiki only: your copy of a pack's chat.md
 
 # Another wiki, here your own on a forge, with topic pages written by the [enrich] LLM. It
 # copies its chat files from the home wiki. Without a forge it is a local repo.
@@ -133,7 +133,7 @@ timeout = 120                            # seconds per request (default 120)
 # repo          = "~/wiki"
 # approval      = "manual"
 # maintain_pages = true                   # false: chat files only; another instance writes the pages
-# language      = "en"                    # its pages (default: [enrich] language)
+# language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich] language)
 # The forge: `repo` is then a clone (`spine wiki init --sink wiki` makes it); every command that
 # writes into the wiki pulls first and publishes after. The token's rights: docs/wiki.md.
 # forge         = "forgejo"               # or
@@ -146,8 +146,8 @@ timeout = 120                            # seconds per request (default 120)
 # mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
 # push_attempts = 3                       # pushes in all while the branch moves on (default 3)
 # With a forge, `name` may hold only A-Z a-z 0-9 . _ - (it names the branch spine/<name>).
-# Your own copies of the shipped files (the shipped page template has German headings):
-# page_template = "page-template.md"      # spine/wiki/templates/page.md
+# Your own copies of the shipped files; page_template goes before the language pack's page.md:
+# page_template = "page-template.md"      # spine/wiki/lang/<id>/page.md
 # page_prompt   = "page-prompt.md"        # spine/wiki/prompts/page.md
 # split_prompt  = "split-prompt.md"       # spine/wiki/prompts/split.md
 # The topic model (the defaults):
@@ -158,6 +158,7 @@ timeout = 120                            # seconds per request (default 120)
 # merge_overlap    = 0.6                  # suggest a merge from this share of shared chats (0 < x <= 1)
 # merge_min_shared = 5                    # ... and from this many shared chats
 # review_limit     = 30                   # lines per section of _meta/review.md
+# recent_limit     = 10                   # topics under "recently added" in README.md
 # The topic pages (the defaults; tokens estimated with [enrich] chars_per_token):
 # page_batch_tokens   = 20_000            # chats folded onto a page per LLM call
 # split_tokens        = 4000              # a larger page is split into subpages
@@ -184,9 +185,9 @@ timeout = 120                            # seconds per request (default 120)
 # The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
 # endpoint gives its title, areas, topics, summary, decisions and facts.
 # `spine enrich`, and `--enrich` on ingest, import and run, use it. Without [enrich] nothing is
-# enriched, and a wiki or a sink with `tags` is a config error. After changing the model,
-# `language`, the area list or a prompt: `spine enrich --all`, then
-# `spine sync --replay --sink NAME`.
+# enriched, and a wiki or a sink with `tags` is a config error. A new `language` applies to new
+# and growing chats. To redo every summary after changing the model, `language`, the area list
+# or a prompt: `spine enrich --all`, then `spine sync --replay --sink NAME`.
 # [enrich]
 # base_url = "http://localhost:4000/v1"   # required
 # model    = "qwen3-32b"                  # required
@@ -194,7 +195,7 @@ timeout = 120                            # seconds per request (default 120)
 # provider = "openai"                     # the adapter (default and only one: "openai")
 # api_key_file = "secrets/llm.key"        # omit for an open endpoint
 #   api_key_env = "LLM_KEY"               # or the variable that holds it
-# language = "de"                         # its prose (default de); JSON keys stay English
+# language = "de"                         # its prose: a language pack (de, en, or languages/<id>/)
 # Budget per call: a chat above max_input_tokens is split into parts, one call each plus one that
 # merges them. Tokens are estimated as characters / chars_per_token (no tokenizer). To fit a
 # model: its context minus 2 * max_output_tokens minus about 4096 for the prompt.

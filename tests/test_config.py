@@ -665,7 +665,8 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         True, str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
-                               "merge_min_shared": 5, "review_limit": 30}
+                               "merge_min_shared": 5, "review_limit": 30,
+                               "recent_limit": 10}
     from spine.wiki.topics import Rules
     assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
     assert (wiki.page_template, wiki.page_prompt, wiki.split_prompt) == (
