@@ -78,7 +78,10 @@ Kompaktierung). Sie liegen nur lokal und werden nicht eingecheckt.
 ### 5.1 Benennung und Verdrahtung
 - `spine/normalizer/hermes_legacy.py`: der bisherige Code, Klasse `HermesLegacyNormalizer`,
   Registerschlüssel `hermes-legacy`, `source = "hermes"`, `files_glob = "session_export*.jsonl"`.
-  Inhaltlich unverändert (nur Name, Fehlermeldung nennt `hermes-legacy`).
+  Inhaltlich unverändert (nur Name, Fehlermeldung nennt `hermes-legacy`). Die gemeinsamen
+  Bausteine (Denylist, Id-Prüfung) liegen im neuen `hermes.py`; das alte Modul importiert sie von
+  dort (es ist das, was wegfallen soll). Damit greift `[ASYNC DELEGATION COMPLETE` auch im alten
+  Format; das ist gewollt.
 - `spine/normalizer/hermes.py`: neu, `HermesNormalizer`, Registerschlüssel `hermes`,
   `source = "hermes"`, `files_glob = "session_export*.jsonl"`, `consume = True`. (Der Nutzer
   bekommt den Export per E-Mail und speichert ihn unter diesem Muster; bestätigt.)
@@ -126,12 +129,19 @@ Nachricht ohne nicht-leeren String `message_uid`.
    Nutzertext: alles nach Zeile 4 bis vor die Schlusszeile, gestrippt. Bleibt nichts, fällt die
    Nachricht weg. Passt die Form nicht, bleibt der Text unverändert (lieber zu viel als stiller
    Verlust).
-6. Reasoning-Felder und `api_content` werden ignoriert.
+6. **`[PRIOR CONTEXT …]`:** Fehlt das Original einer Wiederholung in der Datei (dann ist die
+   Wiederholung das erste Vorkommen), bleibt nur der Originaltext: Beginnt der Text mit der Zeile
+   `[PRIOR CONTEXT` … und enthält eine Zeile `[END OF PRIOR CONTEXT` …, bleibt das dazwischen,
+   gestrippt; die Zusammenfassung danach fällt weg. Andere Form: unverändert.
+7. Reasoning-Felder und `api_content` werden ignoriert.
 
 ### 5.5 Ereignisse
 Wie beim alten Normalizer: `document_id = compute_document_id("hermes", session.id)`,
 `key = f"{session_id}:{message.id}"`, `parent_key` = Schlüssel der vorigen behaltenen Nachricht,
-`ts` aus `timestamp` (`ts_fields`). `meta` mit denselben Schlüsseln wie bisher:
+`ts` aus `timestamp`: der Export liefert Epoch-Sekunden (float), die als ISO-8601 in UTC
+(`datetime.fromtimestamp(x, tz=timezone.utc).isoformat()`, wie bei ChatGPT) ins Ereignis gehen;
+`ts_fields` allein nimmt nur Strings und würde sonst die Einlesezeit setzen. Die Umrechnung aus
+`chatgpt.py` (`_iso`) wandert dafür als gemeinsame Funktion nach `spine/normalizer/base.py`. `meta` mit denselben Schlüsseln wie bisher:
 `session_id`, `surface` (= `source`), `model`, `title`, `message_id`, `finish_reason`,
 `source_file`.
 
