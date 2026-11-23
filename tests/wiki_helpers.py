@@ -6,6 +6,7 @@ import http.server
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
 import urllib.request
@@ -22,6 +23,7 @@ from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template, read_front_matter
 from spine.wiki.forge import ForgeError, ForgejoForge
+from spine.wiki.language import SHIPPED_LANGUAGES
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.pages import PageSetup
@@ -50,6 +52,19 @@ SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQU
 HEADINGS = template_headings(PAGE_TEMPLATE)
 # Why a page fails whose LLM is UnreachableLLM.
 UNREACHABLE = "the LLM is out of reach"
+
+
+def copy_pack(folder, source: str = "en", **files: str | None) -> Path:
+    """Copy the shipped language pack `source` to `folder` (made with its parents) and write each
+    of `files` (file name -> text) into it; None removes that file. Returns `folder`."""
+    folder = Path(folder)
+    shutil.copytree(SHIPPED_LANGUAGES / source, folder)
+    for name, text in files.items():
+        if text is None:
+            (folder / name).unlink()
+        else:
+            (folder / name).write_text(text, encoding="utf-8")
+    return folder
 
 
 class UnreachableLLM:

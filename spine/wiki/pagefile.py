@@ -28,7 +28,7 @@ from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_l
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
-DEFAULT_PAGE_TEMPLATE = _TEMPLATES / "page.md"
+DEFAULT_PAGE_TEMPLATE = Path(__file__).parent / "lang" / "de" / "page.md"
 # Both are copied into the wiki repo as they are.
 SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
 WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"

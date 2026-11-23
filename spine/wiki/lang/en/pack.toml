@@ -1,0 +1,10 @@
+name = "English"
+llm_language = "English"
+date = "{year}-{month}-{day}"
+none = "none"
+dormant = "dormant"
+
+[count]
+chats = { one = "{count} chat", other = "{count} chats" }
+topics = { one = "{count} topic", other = "{count} topics" }
+pages = { one = "{count} topic page", other = "{count} topic pages" }

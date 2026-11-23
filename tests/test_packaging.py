@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,16 @@ def test_app_script_and_extra_declared():
     assert {"templates/*.html", "static/*.css", "static/*.js"} <= set(patterns)
 
 
+def test_every_language_pack_file_is_package_data():
+    from spine.wiki.language import SHIPPED_LANGUAGES
+    patterns = _pyproject()["tool"]["setuptools"]["package-data"]["spine.wiki"]
+    files = [file for file in (ROOT / "spine" / "wiki" / "lang").rglob("*") if file.is_file()]
+    assert files and SHIPPED_LANGUAGES == ROOT / "spine" / "wiki" / "lang"
+    for file in files:
+        rel = file.relative_to(ROOT / "spine" / "wiki").as_posix()
+        assert any(fnmatch(rel, pattern) for pattern in patterns), rel
+
+
 def _build_dependency_not_cached(stderr: str) -> bool:
     """Whether a failed `uv build --offline` failed for a build dependency missing from uv's
     cache (it says so: "… was not found in the cache …", "… the network was disabled …"), not
@@ -92,7 +103,8 @@ def test_wheel_ships_the_app_files(tmp_path):
     assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
             "spine_app/web/static/app.js",
             "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
-            "spine_app/web/templates/overview.html", "spine/enrich/thinking_off.json"} <= names
+            "spine_app/web/templates/overview.html", "spine/enrich/thinking_off.json",
+            "spine/wiki/lang/de/pack.toml", "spine/wiki/lang/en/year.md"} <= names
 
 
 def test_a_missing_build_dependency_is_told_apart_from_a_build_error():

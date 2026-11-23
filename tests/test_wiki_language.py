@@ -1,0 +1,125 @@
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from spine.wiki.language import (PACK_FILES, SHIPPED_LANGUAGES, BrokenPack, UnknownPack,
+                                 find_pack, list_packs)
+from spine.wiki.pagefile import template_headings
+from tests.wiki_helpers import copy_pack
+
+EN_TOML = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8")
+
+
+def own_pack(tmp_path, pack_id, **files):
+    """The English pack copied to `tmp_path/languages/<pack_id>`, with `files` written over it."""
+    return copy_pack(tmp_path / "languages" / pack_id, **files)
+
+
+def test_the_shipped_packs_are_de_and_en():
+    listed = list_packs(None)
+    assert [(p.id, p.name, p.llm_language) for p in listed.packs] == [
+        ("de", "Deutsch", "German"), ("en", "English", "English")]
+    assert listed.broken == ()
+    assert sorted(f.name for f in (SHIPPED_LANGUAGES / "de").iterdir()) == sorted(PACK_FILES)
+
+
+def test_a_pack_formats_dates_and_counts():
+    de, en = find_pack("de", None), find_pack("en", None)
+    assert de.date("2026-11-15T09:30:00Z") == "15.11.2026" and en.date("2026-11-15") == "2026-11-15"
+    assert (de.count("chats", 1), de.count("chats", 7)) == ("1 Chat", "7 Chats")
+    assert (en.count("pages", 1), en.count("pages", 0)) == ("1 topic page", "0 topic pages")
+    assert (de.none, de.dormant, en.none, en.dormant) == ("keine", "ruht", "none", "dormant")
+
+
+def test_the_shipped_headings_follow_the_language():
+    assert "## Decisions" in find_pack("en", None).chat
+    assert "## Entscheidungen" in find_pack("de", None).chat
+    assert template_headings(find_pack("en", None).page)[0] == "Current state"
+    assert template_headings(find_pack("de", None).page)[0] == "Aktueller Stand"
+    assert "$list" in find_pack("de", None).year and "$areas" in find_pack("en", None).readme
+
+
+def test_an_own_pack_is_listed_and_replaces_a_shipped_one(tmp_path):
+    own_pack(tmp_path, "fr", **{"pack.toml": EN_TOML.replace('"English"', '"Français"', 1)})
+    own_pack(tmp_path, "de", **{"pack.toml": EN_TOML.replace('"English"', '"Mein Deutsch"', 1)})
+    listed = list_packs(tmp_path / "languages")
+    assert [(p.id, p.name) for p in listed.packs] == [
+        ("de", "Mein Deutsch"), ("en", "English"), ("fr", "Français")]
+    assert find_pack("de", tmp_path / "languages").folder == tmp_path / "languages" / "de"
+
+
+def test_a_missing_own_folder_lists_the_shipped_packs(tmp_path):
+    assert [p.id for p in list_packs(tmp_path / "languages").packs] == ["de", "en"]
+
+
+@pytest.mark.parametrize("files, why", [
+    ({"year.md": None}, "year.md is missing"),
+    ({"pack.toml": "name = "}, "pack.toml"),
+    ({"pack.toml": 'extra = "x"\n' + EN_TOML}, "unknown key(s): extra"),
+    ({"pack.toml": EN_TOML + 'extra = "x"\n'}, "unknown key(s): count.extra"),   # in [count]
+    ({"pack.toml": EN_TOML.replace('none = "none"\n', "")}, "none is missing"),
+    ({"pack.toml": EN_TOML.replace('"dormant"', '""')}, "dormant must be a non-empty string"),
+    ({"pack.toml": EN_TOML.replace("{day}", "{dy}")}, "date"),
+    ({"pack.toml": EN_TOML.replace("{day}", "{day}{day}")}, "date"),
+    ({"pack.toml": EN_TOML.replace("{day}", "{day:>3}")}, "date"),
+    ({"pack.toml": EN_TOML.replace('one = "{count} chat"', 'one = "chat"')}, "{count}"),
+    ({"pack.toml": EN_TOML.replace('one = "{count} chat"', 'one = "{count} {n}"')}, "{count}"),
+    ({"pack.toml": EN_TOML.replace("topics = ", "themes = ")}, "unknown key(s): count.themes"),
+    ({"pack.toml": EN_TOML.replace('one = "{count} chat"', 'single = "{count} chat"')},
+     "unknown key(s): count.chats.single"),
+    ({"chat.md": "# $title\n"}, "$summary is missing"),
+    ({"readme.md": "# $wiki\n"}, "$areas is missing"),
+    ({"index.md": "$tree $oops\n"}, "unknown placeholder(s): $oops"),
+    ({"year.md": "# $year $chats\n"}, "unknown placeholder(s): $chats"),
+    ({"page.md": "$overview $state $sections $sources\n"}, "H1"),   # page_template_findings
+])
+def test_a_broken_pack_is_listed_with_its_reason_and_hides_a_shipped_one(tmp_path, files, why):
+    own_pack(tmp_path, "de", **files)                     # None: the file is removed
+    listed = list_packs(tmp_path / "languages")
+    assert [p.id for p in listed.packs] == ["en"]
+    assert listed.broken[0][0] == "de" and why in listed.broken[0][1]
+    with pytest.raises(BrokenPack, match=re.escape(why)) as caught:
+        find_pack("de", tmp_path / "languages")
+    assert str(caught.value).startswith(f"language pack 'de' ({tmp_path / 'languages' / 'de'}): ")
+    assert caught.value.pack_id == "de" and caught.value.why == listed.broken[0][1]
+
+
+def test_a_file_that_is_no_utf8_names_the_file(tmp_path):
+    folder = own_pack(tmp_path, "de")
+    (folder / "year.md").write_bytes(b"\xff")
+    assert list_packs(tmp_path / "languages").broken[0][1].startswith("year.md: 'utf-8' codec")
+
+
+def test_a_folder_that_is_no_id_is_broken_and_files_are_ignored(tmp_path):
+    (tmp_path / "languages" / "Fr").mkdir(parents=True)
+    (tmp_path / "languages" / ".hidden").mkdir()
+    (tmp_path / "languages" / "notes.txt").write_text("x")
+    assert [id for id, _ in list_packs(tmp_path / "languages").broken] == ["Fr"]
+    with pytest.raises(BrokenPack, match="not a language id"):
+        find_pack("Fr", tmp_path / "languages")
+
+
+def test_an_unknown_id_names_the_available_ones(tmp_path):
+    with pytest.raises(UnknownPack,
+                       match=r"no language pack 'German'; available: de, en$") as caught:
+        find_pack("German", None)
+    assert caught.value.pack_id == "German" and caught.value.valid == ("de", "en")
+    own_pack(tmp_path, "fr")
+    own_pack(tmp_path, "xx", **{"year.md": None})
+    with pytest.raises(UnknownPack, match=r"available: de, en, fr$"):
+        find_pack("it", tmp_path / "languages")
+
+
+def test_the_module_imports_first_without_the_config():
+    # spine.config imports spine.wiki.language: the language module must not pull the config
+    # (through spine.wiki.chatfile -> spine.enrich) in at import, or the two import each other.
+    for probe in ("import sys, spine.wiki.language\n"
+                  "assert 'spine.config' not in sys.modules, 'spine.config'\n"
+                  "assert 'spine.enrich' not in sys.modules, 'spine.enrich'",
+                  "import spine.config, spine.wiki.language"):
+        out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent,
+                             capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr
