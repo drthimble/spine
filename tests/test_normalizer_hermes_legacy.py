@@ -198,3 +198,13 @@ def test_kept_messages_without_an_id_reject_the_file():
     tool_without_id = [{"id": 1, "role": "user", "content": "Hi"}, {"role": "tool", "content": "x"}]
     events = HermesLegacyNormalizer().parse(None, _session("a", tool_without_id))
     assert [e.key for e in events] == ["a:1"]
+
+
+def test_async_delegation_notice_dropped():
+    """The denylist is shared with the hermes normalizer: a finished subagent's notice is
+    dropped in the old format too."""
+    messages = [{"id": 1, "role": "user", "content": "Hi"},
+                {"id": 2, "role": "user",
+                 "content": "[ASYNC DELEGATION COMPLETE — deleg_1]\nThe subagent finished."}]
+    events = HermesLegacyNormalizer().parse(None, _session("a", messages))
+    assert [e.key for e in events] == ["a:1"]

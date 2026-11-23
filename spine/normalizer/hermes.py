@@ -47,7 +47,8 @@ _UNKNOWN_SHAPE = (": the hermes normalizer does not know this shape (a truncated
 
 
 def has_id(value) -> bool:
-    """A message id as Hermes writes it: an int (not a bool) or a non-empty string."""
+    """A message id as Hermes writes it: an int (not a bool) or a non-empty string. Kept here
+    for hermes_legacy (the official export needs an int, `_int_id`)."""
     return (isinstance(value, int) and not isinstance(value, bool)) or (
         isinstance(value, str) and bool(value))
 

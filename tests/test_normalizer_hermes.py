@@ -234,3 +234,23 @@ def test_rejects_before_any_event():
     events = HermesNormalizer().parse(None, "\n".join([good, cron]))
     with pytest.raises(NormalizationError, match="messages without a message_uid: 1"):
         next(events)
+
+
+@pytest.mark.parametrize("kind,role", [
+    ("internal_notification", "user"), ("hidden", "assistant"), ("failed_turn", "assistant")])
+def test_runtime_display_kinds_dropped_by_kind_alone(kind, role):
+    """A runtime message is dropped by its `display_kind` alone: a text no denylist prefix
+    matches, no `interrupted`."""
+    runtime = _m(id=2, role=role, content="A background job finished.", message_uid="u2",
+                 display_kind=kind)
+    evs = HermesNormalizer().parse(None, _line("a", [_m(), runtime]))
+    assert [e.key for e in evs] == ["a:1"]
+
+
+def test_async_delegation_notice_dropped():
+    """A finished subagent's notice under the user role is Hermes' own text, also without a
+    `display_kind`."""
+    notice = _m(id=2, content="[ASYNC DELEGATION COMPLETE — deleg_1]\nThe subagent finished.",
+                message_uid="u2")
+    evs = HermesNormalizer().parse(None, _line("a", [_m(), notice]))
+    assert [e.key for e in evs] == ["a:1"]
