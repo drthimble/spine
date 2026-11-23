@@ -6,6 +6,8 @@
 local = "lokal"
 quit = "Beenden"
 language = "Sprache"
+fold = "Seitenleiste einklappen"
+unfold = "Seitenleiste ausklappen"
 
 [base.nav]
 overview = "Übersicht"

@@ -19,29 +19,37 @@
 </head>
 <body>
 {% block page %}
-<div class="window">
+{# Folded (sidebar.template_context), the sidebar is a rail of icons: the texts of the links and
+   of "Quit" are for screen readers only, a link names itself in its title, the language
+   switcher waits until it is unfolded again (app.css). #}
+<div class="window{% if folded %} folded{% endif %}">
   <aside class="side">
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5L8 2.8l5.5 2.7L8 8.2z"/><path d="M2.5 8.3L8 11l5.5-2.7"/><path d="M2.5 11L8 13.7l5.5-2.7"/></svg></div>
-      <div><b>Knowledge</b><small>{{ t("base.local") }}</small></div>
+      <div class="label"><b>Knowledge</b><small>{{ t("base.local") }}</small></div>
+      {% set fold_label = t("base.unfold") if folded else t("base.fold") %}
+      <form class="fold" method="post" action="{{ url_for('sidebar.fold') }}">
+        <input type="hidden" name="next" value="{{ here }}">
+        <button class="icon" type="submit" name="folded" value="{{ '0' if folded else '1' }}" aria-label="{{ fold_label }}" title="{{ fold_label }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
+      </form>
     </div>
     {# "Approvals" only while a sink of a spine.toml the core accepts has approval = "manual"; its
        number is the open chats (approvals.approvals_nav, read once per page load). The icons draw
        lines only (no fill), so they look the same on any background. #}
     {% set open_approvals = approvals_nav() %}
     <nav class="nav">
-      <a{% if nav == "overview" %} class="on" aria-current="page"{% endif %} href="{{ url_for('overview.page') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></svg>{{ t("base.nav.overview") }}</a>
+      <a{% if nav == "overview" %} class="on" aria-current="page"{% endif %} href="{{ url_for('overview.page') }}"{% if folded %} title="{{ t('base.nav.overview') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></svg><span class="label">{{ t("base.nav.overview") }}</span></a>
       {% if open_approvals is not none %}
-      <a{% if nav == "approvals" %} class="on" aria-current="page"{% endif %} href="{{ url_for('approvals.page') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/></svg>{{ t("base.nav.approvals") }}{% if open_approvals %}<span class="badge" data-chip title="{{ t('base.nav.approvals_open', count=open_approvals) }}">{{ open_approvals }}</span>{% endif %}</a>
+      <a{% if nav == "approvals" %} class="on" aria-current="page"{% endif %} href="{{ url_for('approvals.page') }}"{% if folded %} title="{{ t('base.nav.approvals') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/></svg><span class="label">{{ t("base.nav.approvals") }}</span>{% if open_approvals %}<span class="badge" data-chip title="{{ t('base.nav.approvals_open', count=open_approvals) }}">{{ open_approvals }}</span>{% endif %}</a>
       {% endif %}
-      <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg>{{ t("base.nav.chats") }}</a>
-      <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg>{{ t("base.nav.settings") }}</a>
+      <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"{% if folded %} title="{{ t('base.nav.chats') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg><span class="label">{{ t("base.nav.chats") }}</span></a>
+      <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"{% if folded %} title="{{ t('base.nav.settings') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg><span class="label">{{ t("base.nav.settings") }}</span></a>
     </nav>
     {# The switcher names each language in its own name; it returns `here` (this page, or the
        start for a page a form's POST showed: language.template_context). #}
     <div class="side-foot">
       <form method="post" action="{{ url_for('session.quit') }}">
-        <button class="btn plain" type="submit">{{ t("base.quit") }}</button>
+        <button class="btn plain quit" type="submit"{% if folded %} title="{{ t('base.quit') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
       </form>
       <form class="lang" method="post" action="{{ url_for('language.switch') }}" aria-label="{{ t('base.language') }}">
         <input type="hidden" name="next" value="{{ here }}">

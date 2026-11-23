@@ -151,7 +151,7 @@ def _here() -> str:
     return request.path
 
 
-def _local_target(target: str) -> str:
+def local_target(target: str) -> str:
     """`target` when it is a path of this app, else "/": no other host (//host, or /\\host and a
     path with a tab or line break, which browsers turn into //host) and no scheme."""
     if (not target.startswith("/") or target.startswith("//") or "\\" in target
@@ -166,7 +166,7 @@ def switch():
     lang = flask.request.form.get("lang")
     if lang not in LANGUAGES:
         flask.abort(400)
-    response = flask.redirect(_local_target(flask.request.form.get("next", "/")), code=303)
+    response = flask.redirect(local_target(flask.request.form.get("next", "/")), code=303)
     response.set_cookie(language_cookie(app_state().instance), lang, max_age=COOKIE_MAX_AGE,
                         path="/", httponly=True, samesite="Strict")
     return response

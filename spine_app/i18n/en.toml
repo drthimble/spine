@@ -7,6 +7,8 @@
 local = "local"
 quit = "Quit"
 language = "Language"
+fold = "Collapse sidebar"
+unfold = "Expand sidebar"
 
 [base.nav]
 overview = "Overview"
