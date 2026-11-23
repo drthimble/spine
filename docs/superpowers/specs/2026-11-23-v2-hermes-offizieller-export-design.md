@@ -45,8 +45,10 @@ Kompaktierung). Sie liegen nur lokal und werden nicht eingecheckt.
 - Ein neuer Normalizer `hermes` liest das offizielle Format.
 - Der bisherige heißt `hermes-legacy` und verhält sich unverändert.
 - Beide schreiben die Quelle `hermes`, die Dokumentkennung aus der Session-`id` und den
-  Ereignisschlüssel `<session_id>:<message id>`. Dieselbe Session gibt in beiden Formaten
-  dieselben Dokumente: man kann frei umschalten (wie `claude-chat` / `claude-chat-export`).
+  Ereignisschlüssel `<session_id>:<message id>`. Dieselbe Session landet in beiden Formaten
+  im selben Dokument (wie `claude-chat` / `claude-chat-export`). Wo die beiden Leser einen Turn
+  verschieden lesen (Steer-Umschläge, Hermes-eigene Laufzeittexte, Wiederholungen nach einer
+  Kompaktierung), verzweigt der Chat ab diesem Turn.
 - Die volle Historie einer Session kommt ins SSOT, ohne Wiederholungen und ohne Hermes-eigene
   Laufzeittexte.
 
@@ -66,7 +68,7 @@ Kompaktierung). Sie liegen nur lokal und werden nicht eingecheckt.
 ## 4. Ansätze
 
 1. **Neuer Normalizer neben dem alten, gleiche Quelle `hermes`** (gewählt). Klar getrennte
-   Formate, frei umschaltbar, der alte kann später ohne Eingriff ins neue wegfallen. Gemeinsame
+   Formate, dieselben Dokumente, der alte kann später ohne Eingriff ins neue wegfallen. Gemeinsame
    Bausteine (Denylist, Id-Prüfung) teilt sich das neue Modul mit dem alten.
 2. **Ein Normalizer, der beide Formate erkennt.** Weniger Einträge, aber das Entfernen des alten
    Formats würde später in den neuen Code eingreifen, und die App könnte die Formate nicht

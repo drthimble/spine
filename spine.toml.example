@@ -18,7 +18,8 @@ db = "knowledge/spine.db"
 # --- Sources: [[knowledge]] --------------------------------------------------------------------
 # The folders to import, each with its format. A folder is searched by the format's pattern:
 # perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
-# claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl.
+# claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl,
+# hermes-legacy (the old Hermes export) session_export*.jsonl.
 # Every format but claude-code deletes a file once its chats are in the SSOT, so point those at a
 # folder of their own, not at a single file. Where each export comes from: docs/sources.md.
 [[knowledge]]
