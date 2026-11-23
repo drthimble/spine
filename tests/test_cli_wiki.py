@@ -2280,12 +2280,13 @@ def _edit(cfg, doc, *flags) -> int:
 @needs_git
 def test_wiki_edit_replaces_body(tmp_path, capsys):
     """The chat file of the home wiki gets the new body (umlauts as written), its front matter
-    stays byte for byte, nothing is committed; the matching --fingerprint lets it through. The
-    run is recorded as the run's "wiki"."""
+    stays byte for byte, and it is committed at once, alone; the matching --fingerprint lets it
+    through. The run is recorded as the run's "wiki"."""
     from spine.wiki.chatfile import read_front_matter
-    from tests.wiki_helpers import commits
+    from tests.wiki_helpers import commits, committed_files, git
     db, doc, repo, cfg = _edit_setup(tmp_path)
     path = chat_files(repo)[doc]
+    name = path.relative_to(repo).as_posix()
     before = text(path)
     front = before[:before.index("\n---\n") + len("\n---\n")]
     n_commits = len(commits(repo))
@@ -2296,7 +2297,11 @@ def test_wiki_edit_replaces_body(tmp_path, capsys):
     assert _edit(cfg, doc, "--fingerprint", fingerprint, "--file", str(body)) == 0
     assert capsys.readouterr().out == f"wiki edit: {path} written\n"
     assert text(path) == front + "\n" + _BODY
-    assert len(commits(repo)) == n_commits
+    assert commits(repo)[0] == f"spine: edit {name}"
+    assert len(commits(repo)) == n_commits + 1
+    assert committed_files(repo) == [name]
+    assert git(repo, "show", f"HEAD:{name}").stdout == front + "\n" + _BODY
+    assert git(repo, "status", "--porcelain").stdout == ""
     r = runs(db)[0]
     assert (r.command, r.rc) == ("wiki", 0)
     assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
@@ -2354,8 +2359,9 @@ def test_wiki_edit_stdin_that_is_no_utf8_is_rc2(tmp_path, monkeypatch, capsys):
 @needs_git
 def test_wiki_edit_unchanged(tmp_path, capsys):
     """The body the file has already (here with CRLF and blank lines around it): rc 0,
-    `unchanged`, the file not written again."""
+    `unchanged`, the file not written again, no commit."""
     from spine.wiki.chatfile import chat_file_body
+    from tests.wiki_helpers import commits
     db, doc, repo, cfg = _edit_setup(tmp_path)
     path = chat_files(repo)[doc]
     before, mtime = text(path), path.stat().st_mtime_ns
@@ -2363,10 +2369,127 @@ def test_wiki_edit_unchanged(tmp_path, capsys):
     body.write_bytes(("\r\n" + chat_file_body(before).replace("\n", "\r\n") + "\r\n")
                      .encode("utf-8"))
     capsys.readouterr()
+    n_commits = len(commits(repo))
     assert _edit(cfg, doc, "--file", str(body)) == 0
     assert capsys.readouterr().out == f"wiki edit: {path} unchanged\n"
     assert text(path) == before and path.stat().st_mtime_ns == mtime
     assert runs(db)[0].details["wiki"]["result"] == "unchanged"
+    assert len(commits(repo)) == n_commits                # nothing to commit, no commit
+
+
+@needs_git
+def test_wiki_edit_commits_nothing_else(tmp_path, capsys):
+    """What the user staged (topics.toml) or left untracked (notes/) stays as it is and out of
+    the edit's commit."""
+    from tests.wiki_helpers import committed_files, git
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    name = chat_files(repo)[doc].relative_to(repo).as_posix()
+    (repo / "_meta").mkdir(exist_ok=True)
+    (repo / "_meta" / "topics.toml").write_text("# mine\n", encoding="utf-8")
+    git(repo, "add", "_meta/topics.toml")
+    (repo / "notes").mkdir()
+    (repo / "notes" / "mine.md").write_text("mine\n", encoding="utf-8")
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert committed_files(repo) == [name]
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == [
+        "A  _meta/topics.toml", "?? notes/"]
+
+
+@needs_git
+def test_wiki_edit_that_cannot_be_committed_is_rc2(tmp_path, monkeypatch, capsys):
+    """The file is written, but git refuses the commit (here a hook; as well a missing
+    committer identity): rc 2 with the coded `wiki.edit.not_committed`; the edit stays in the
+    working copy (the next run commits it) and the run's "wiki" says it was written."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'no commit today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    n_commits = len(commits(repo))
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    error = (f"wiki edit: {path} saved, but not committed (the next run commits it): "
+             f"git commit failed: no commit today")
+    assert_said(capsys.readouterr().out, "wiki.edit.not_committed", error)
+    assert text(path).endswith("---\n\n" + _BODY)
+    assert len(commits(repo)) == n_commits
+    r = runs(db)[0]
+    assert r.rc == 2 and r.details["error"] == error
+    assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
+                                 "result": "written"}
+    # Saved again with the same text: `unchanged`, and still refused while git refuses.
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert_said(capsys.readouterr().out, "wiki.edit.not_committed", error)
+    # Once git takes commits again, the same text unchanged gets the commit it missed.
+    hook.unlink()
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert capsys.readouterr().out.endswith(f"wiki edit: {path} unchanged\n")
+    name = path.relative_to(repo).as_posix()
+    assert commits(repo)[0] == f"spine: edit {name}"
+    assert len(commits(repo)) == n_commits + 1
+    assert runs(db)[0].details["wiki"]["result"] == "unchanged"
+
+
+@needs_git
+def test_wiki_edit_checks_the_repo_first(tmp_path, monkeypatch, capsys):
+    """A home wiki that is no git work tree of its own (here a plain folder inside another one,
+    whose repo the commit would land in) or is missing: rc 2, nothing written or committed; a
+    missing one says its code (`wiki.no_working_copy`)."""
+    import shutil
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits, init_repo
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    shutil.rmtree(repo / ".git")
+    outer = init_repo(tmp_path)
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    out = capsys.readouterr().out
+    assert out.startswith(f"wiki edit: wiki repo {repo} is not the top of a git work tree")
+    assert text(path) == before
+    assert commits(outer) == []
+    shutil.rmtree(repo)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert_said(capsys.readouterr().out, "wiki.no_working_copy",
+                f"wiki edit: wiki repo {repo} does not exist (run spine wiki init)")
+
+
+@needs_git
+def test_wiki_edit_refuses_a_chats_folder_in_another_letter_case(tmp_path, monkeypatch,
+                                                                 capsys):
+    """On a case-insensitive file system a `Chats/` still shows the chat file, but git would
+    commit nothing of it: rc 2 with the coded `wiki.case`, the file not written."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]                       # chats/<year>/<file>.md
+    (repo / "chats").rename(repo / "chats-renamed")
+    (repo / "chats-renamed").rename(repo / "Chats")
+    if not path.exists():
+        pytest.skip("the file system is case-sensitive")
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert_said(capsys.readouterr().out, "wiki.case",
+                "wiki edit: 'Chats' differs from 'chats' only in case; rename it")
+    assert text(path) == before
 
 
 @needs_git

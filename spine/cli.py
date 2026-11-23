@@ -47,7 +47,7 @@ from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_local_wiki, init_wiki
-from spine.wiki.repo import check_repo, write_file
+from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 
@@ -900,26 +900,42 @@ def _cmd_wiki_init(args) -> int:
 def _cmd_wiki_edit(args) -> int:
     """`spine wiki edit <document_id> --file PATH|-` replaces the body of the chat's file in the
     home wiki's working copy (chatfile.replace_body: the front matter stays byte for byte),
-    written atomically; `-` reads the body from stdin. Only the home wiki, never another (they
-    copy it); no pull, no commit (the next run's commit takes it), no [enrich]. rc 2, nothing
-    written, on: no home wiki, a chat that is unknown or deleted (approval_view.chat_error), no
-    readable file of the chat's current state (chatfile.home_chat_file's reason), a
-    --fingerprint other than the file's `content_fingerprint` (a run wrote it anew for a grown
-    chat while the old text was being edited), a body file that cannot be read or is no UTF-8
-    (read as bytes, stdin too, whatever the locale; a BOM is dropped), an empty body, a write
-    that fails. Prints `wiki edit: <file> written` (or `unchanged`, the file then not
-    written) and records the run's "wiki": the action, the sink, the chat and the result."""
+    written atomically, and commits that file alone (`spine: edit <its path in the repo>`;
+    whatever else is staged or changed stays out), so a run that rewrites the file for a grown
+    chat never overwrites an edit git does not hold. The commit is made whenever the file is
+    saved, also when its body was that already (`unchanged`): a file that differs from HEAD (an
+    earlier commit failed) is committed then, a clean one is not, so saving ten times makes at
+    most one commit. `-` reads the body from stdin. Only the home wiki, never another (they copy
+    it); no pull, no push (the next run publishes the commit), no [enrich]. rc 2, nothing
+    written, on: no home wiki, a repo that is not the top of a git work tree of its own
+    (check_repo: else the commit would land in the repo around it; a missing one is coded
+    `wiki.no_working_copy`) or has a wiki folder or file in another letter case (check_case,
+    `wiki.case`: git would commit nothing of it), a chat that is unknown or deleted
+    (approval_view.chat_error), no readable file of the chat's current state
+    (chatfile.home_chat_file's reason), a --fingerprint other than the file's
+    `content_fingerprint` (a run wrote it anew for a grown chat while the old text was being
+    edited), a body file that cannot be read or is no UTF-8 (read as bytes, stdin too, whatever
+    the locale; a BOM is dropped), an empty body, a write that fails. rc 2 too when the file is
+    saved but its commit fails (no committer identity, a hook): `wiki.edit.not_committed`, the
+    edit left in the working copy for the next run's commit. Prints `wiki edit: <file> written`
+    (or `unchanged`, the file then not written) and records the run's "wiki": the action, the
+    sink, the chat and the result."""
     home = home_wiki(args._config) if args._config is not None else None
     if home is None:
         no_home = Message("wiki.edit.no_home", {})
         return _error(args, coded(f"wiki: {no_home.text}", no_home))
+    repo = Path(home.repo)
+    try:
+        check_repo(repo)
+        check_case(repo)
+    except WikiRepoError as exc:          # MissingWorkingCopy and WrongCase hold their codes
+        return _error(args, coded(f"wiki edit: {exc}", exc))
     doc = args.document_id
     with closing(EventLog(_resolve_db(args))) as log:
         error = approval_view.chat_error(log, doc)
         if error is not None:
             return _error(args, coded(f"wiki edit: {error}", error))
         events = log.events_for_document(doc)
-    repo = Path(home.repo)
     text, reason = chatfile.home_chat_file(repo, doc, events)
     if reason is not None:
         return _error(args, coded(f"wiki edit: {doc}: {reason}", reason))
@@ -948,6 +964,11 @@ def _cmd_wiki_edit(args) -> int:
     result = "written" if written else "unchanged"
     args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
                                  "result": result}
+    try:
+        commit_file(repo, name, f"spine: edit {name}")
+    except WikiRepoError as exc:
+        not_committed = Message("wiki.edit.not_committed", {"file": file, "why": str(exc)})
+        return _error(args, coded(f"wiki edit: {not_committed.text}", not_committed))
     print(f"wiki edit: {file} {result}")
     return 0
 

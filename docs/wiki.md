@@ -172,8 +172,15 @@ home wiki the whole file is a copy of the home wiki's (see [The home wiki](#the-
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay, also through `spine enrich --all`, a new `ENRICH_VERSION` or
 `sync --replay`; another wiki's copies follow the home wiki's file instead, so correct a summary
-in the home wiki. Edits go into the next spine commit. Its `topics` line changes in two cases
-only: a [split](#splitting-a-page) moves the chat to a subtopic, and
+in the home wiki. An edit made with [`spine wiki edit`](#correcting-a-summary-spine-wiki-edit)
+(the app's field on a chat's page uses it) is committed at once; one made in an editor goes into
+the next spine commit. When the chat has grown and a run is about to rewrite a file that holds an
+edit git does not have yet, it first commits that file on its own (`spine: keep <file> as it was
+before rewriting it`), so the edit stays in the history; if that commit fails, the chat fails and
+its file is left as it is. With a forge the run's [pull](#pulling-before-every-run) has already
+committed such edits at its start (`spine: changes from an unfinished run`), so this commit shows
+up mainly in wikis without a forge. Its `topics` line changes in two cases only: a
+[split](#splitting-a-page) moves the chat to a subtopic, and
 [`spine wiki relabel`](#spine-wiki-regen-and-spine-wiki-relabel) gives it the labels of its
 current enrichment; a rewritten file keeps the labels a split gave it. To give every chat file
 the text of its current enrichment, delete `chats/` and run `spine sync --replay --sink NAME`:
@@ -199,19 +206,29 @@ replaces the body of the chat's file in the home wiki's working copy with the te
 (UTF-8 whatever the locale, a byte order mark dropped; `-` reads stdin). The front matter stays
 byte for byte, the line ends of the file stay (CRLF stays CRLF), and the file is written
 atomically. It prints `wiki edit: <file> written`, or `unchanged` when the file has that body
-already. It needs no `[enrich]`, pulls nothing and commits nothing: the change goes into the next
-run's commit like any hand edit, and the next run of the wiki that maintains pages rebuilds the
-chat's pages (see [Correcting a page](#correcting-a-page)). Any editor on
-`<home repo>/chats/<year>/<file>.md` does the same.
+already. The file is committed at once, on its own (`spine: edit chats/<year>/<file>.md`), also
+when it was `unchanged` but git does not hold it yet (an earlier commit failed); a file git holds
+as it is makes no commit. Whatever else you staged or changed stays out of that commit, and a run
+that rewrites the file for a grown chat soon after cannot overwrite an edit git does not hold.
+It needs no `[enrich]` and
+pulls and pushes nothing: the next run publishes the commit (with a forge), and the next run of
+the wiki that maintains pages rebuilds the chat's pages (see
+[Correcting a page](#correcting-a-page)). Any editor on `<home repo>/chats/<year>/<file>.md` does
+the same, except that its edit waits uncommitted for the next run's commit.
 
 `--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`, so a form that
 stayed open while a run wrote the summary anew for a grown chat cannot put the old text under the
 new front matter (`the chat changed since; its summary was written anew, reload it`).
 
-It ends with rc 2 and writes nothing when there is no home wiki, the chat is unknown or deleted,
-the home wiki has no readable file of the chat as it is now (it waits for its enrichment or the
-next run), `--fingerprint` differs, `--file` cannot be read or is no UTF-8, the body is empty, or
-the write fails.
+It ends with rc 2 and writes nothing when there is no home wiki, its repo is missing or not the
+top of a git work tree of its own (a plain folder inside another repo would get the commit), a
+wiki folder or file is in another letter case (`'Chats' differs from 'chats' only in case; rename
+it`: git would commit nothing of it), the chat is unknown or deleted, the home wiki has no
+readable file of the chat as it is now (it waits for its enrichment or the next run),
+`--fingerprint` differs, `--file` cannot be read or is no UTF-8, the body is empty, or the write
+fails. It ends with rc 2 too when the file is saved but git refuses the commit (no committer
+identity, a hook): `wiki edit: <file> saved, but not committed (the next run commits it): <git's
+message>`; the edit stays in the working copy, and the next run commits it.
 
 ### The end of a run
 

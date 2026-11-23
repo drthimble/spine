@@ -1,5 +1,6 @@
 """The wiki's git repo (v2-wiki-team-app-design §5.5, §5.5.3): check that a path is the top of a git
-work tree, write files atomically, and commit the paths spine writes, once per run. Local only:
+work tree, write files atomically, and commit the paths spine writes, once per run (one chat file
+alone: commit_file, for `spine wiki edit` and a hand edit a run is to rewrite). Local only:
 fetch, merge and push are spine/wiki/remote.py. git runs as spine/wiki/git.py runs it, without the
 variables that would point it at another repo or change how it reads pathspecs, so `-C <repo>`
 really means that repo and WIKI_PATHS mean what they say."""
@@ -9,6 +10,7 @@ import functools
 import itertools
 import os
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from spine.fsio import replace_atomically
@@ -37,6 +39,14 @@ class MissingWorkingCopy(CodedError, WikiRepoError):
 
 # Why refuse_linked refused a file: the whole message, never with the file's content or target.
 LINKED_FILE = "it is a symbolic link or lies outside the working copy"
+
+
+class WrongCase(CodedError, WikiRepoError):
+    """check_case's refusal of a wiki folder or file in another letter case: the coded message
+    `wiki.case` (`'<found>' differs from '<expected>' only in case; rename it`)."""
+
+    def __init__(self, found: str, expected: str) -> None:
+        super().__init__("wiki.case", found=found, expected=expected)
 
 
 class LinkedFileError(OSError):
@@ -146,19 +156,42 @@ def commit_all(repo: Path, message: str) -> bool:
     hand are committed too) or the working tree has an untracked, not ignored one, as one
     `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
     files) is left out, since `git commit -- <it>` would fail. Raises WikiRepoError when git
-    fails or a wiki folder or file is in another letter case (_check_case), before anything is
+    fails or a wiki folder or file is in another letter case (check_case), before anything is
     staged."""
     paths = _present(repo)
     if not paths:
-        # `git add -A --` without a path would stage the whole work tree.
         return False
-    git.output(repo, "add", "-A", "--", *paths)
-    done = git.run(repo, "diff", "--cached", "--quiet", "--", *paths)
+    return commit_paths(repo, paths, message)
+
+
+def commit_file(repo: Path, name: str, message: str) -> bool:
+    """Commit the one file `name` (relative to `repo`) as it is in the working tree (new,
+    changed, staged or deleted) with `message`, as commit_paths does: nothing else staged or
+    changed goes into the commit. Its name is taken literally (`:(literal)`), so a `*` or `[` in
+    it is no wildcard. False, without a commit, when the file does not differ from HEAD. First
+    check_case: in a `Chats/` the file would be committed under no name and nothing said, so a
+    wiki folder or file in another letter case raises WrongCase, before anything is staged."""
+    check_case(repo)
+    return commit_paths(repo, [f":(literal){Path(name).as_posix()}"], message)
+
+
+def commit_paths(repo: Path, pathspecs: Sequence[str], message: str) -> bool:
+    """Stage the git `pathspecs` in `repo` (`git add -A`: new, changed and deleted files) and
+    commit exactly them as one commit with `message`; False, without a commit, when they hold
+    nothing that differs from HEAD. Every git command names the pathspecs, so whatever else the
+    user staged or changed stays as it is and out of the commit. Each pathspec must match a file
+    the index tracks or an untracked one (`git add` fails on one that matches none). Raises
+    ValueError without a pathspec (`git add -A --` without one would stage the whole work tree)
+    and WikiRepoError when git fails (no committer identity, a hook that refuses the commit)."""
+    if not pathspecs:
+        raise ValueError("commit_paths needs at least one pathspec")
+    git.output(repo, "add", "-A", "--", *pathspecs)
+    done = git.run(repo, "diff", "--cached", "--quiet", "--", *pathspecs)
     if done.returncode == 0:
         return False
     if done.returncode != 1:
         raise git.error(done)
-    git.output(repo, "commit", "-q", "-m", message, "--", *paths)
+    git.output(repo, "commit", "-q", "-m", message, "--", *pathspecs)
     return True
 
 
@@ -183,16 +216,16 @@ def _present(repo) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names
     unquoted, umlauts included), each listed file matched to the paths by _matches. First
-    _check_case: a wiki folder or file in another letter case raises WikiRepoError."""
-    _check_case(repo)
+    check_case: a wiki folder or file in another letter case raises WikiRepoError."""
+    check_case(repo)
     listed = git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
                         "--", *WIKI_PATHS).split("\0")
     files = [file for file in listed if file]
     return [spec for spec in WIKI_PATHS if any(_matches(spec, file) for file in files)]
 
 
-def _check_case(repo) -> None:
-    """Raise WikiRepoError `'<found>' differs from '<expected>' only in case; rename it` when a
+def check_case(repo) -> None:
+    """Raise WrongCase `'<found>' differs from '<expected>' only in case; rename it` when a
     folder or file of the literal start of a wiki path (chats, pages, _meta, _meta/pages and the
     generated files) is found in `repo` under another letter case. On a case-insensitive file
     system (macOS) a `Chats/` takes the files spine writes below chats/, but `git ls-files`
@@ -211,8 +244,7 @@ def _check_case(repo) -> None:
                 found = next((entry for entry in names if entry.casefold() == name.casefold()),
                              name)
                 expected = "/".join(literal[:depth + 1])
-                raise WikiRepoError(f"{'/'.join([*literal[:depth], found])!r} differs from "
-                                    f"{expected!r} only in case; rename it")
+                raise WrongCase("/".join([*literal[:depth], found]), expected)
             if not path.is_dir():
                 break
             folder = path

@@ -12,8 +12,8 @@ from spine.sink.wiki import WikiSink
 from spine.wiki import git as spine_git
 from spine.wiki import repo as repo_module
 from spine.wiki.git import WikiRepoError
-from spine.wiki.repo import (WIKI_PATHS, LinkedFileError, check_repo, commit_all,
-                             write_bytes_file, write_file)
+from spine.wiki.repo import (WIKI_PATHS, LinkedFileError, check_repo, commit_all, commit_file,
+                             commit_paths, write_bytes_file, write_file)
 from tests.helpers import needs_git
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -373,6 +373,107 @@ def test_commit_all_reports_a_failing_git(tmp_path):
         commit_all(repo, "spine: locked")
     assert str(exc.value).startswith("git add failed: ")
     assert "index.lock" in str(exc.value)
+
+
+def _failing_hook(repo, says: str = "no commit today") -> None:
+    """A pre-commit hook in `repo` that refuses every commit, saying `says`."""
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(f"#!/bin/sh\necho '{says}' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+
+def test_commit_file_commits_that_file_alone(tmp_path):
+    """Whatever else is staged (topics.toml), changed (another chat file) or untracked stays as
+    it is and out of the commit."""
+    repo = init_repo(tmp_path / "wiki")
+    for path in ("chats/2026/a.md", "chats/2026/b.md", "README.md"):
+        _write(repo, path)
+    commit_all(repo, "first")
+    _write(repo, "chats/2026/a.md", "edited\n")
+    _write(repo, "chats/2026/b.md", "changed too\n")
+    _write(repo, "_meta/topics.toml")
+    git(repo, "add", "_meta/topics.toml")
+    _write(repo, "notes/mine.md")
+    assert commit_file(repo, "chats/2026/a.md", "spine: edit chats/2026/a.md") is True
+    assert commits(repo) == ["spine: edit chats/2026/a.md", "first"]
+    assert committed_files(repo) == ["chats/2026/a.md"]
+    assert git(repo, "show", "HEAD:chats/2026/a.md").stdout == "edited\n"
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == [
+        "A  _meta/topics.toml", " M chats/2026/b.md", "?? notes/"]
+
+
+def test_commit_file_takes_a_staged_and_an_untracked_file(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md")
+    commit_all(repo, "first")
+    _write(repo, "chats/2026/new.md")                      # untracked
+    assert commit_file(repo, "chats/2026/new.md", "new") is True
+    assert committed_files(repo) == ["chats/2026/new.md"]
+    _write(repo, "chats/2026/new.md", "staged\n")
+    git(repo, "add", "chats/2026/new.md")
+    _write(repo, "chats/2026/new.md", "staged, then edited\n")
+    assert commit_file(repo, "chats/2026/new.md", "staged") is True
+    assert git(repo, "show", "HEAD:chats/2026/new.md").stdout == "staged, then edited\n"
+    assert git(repo, "status", "--porcelain").stdout == ""
+
+
+def test_commit_file_without_changes_makes_no_commit(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a.md")
+    commit_all(repo, "first")
+    _write(repo, "_meta/topics.toml")
+    git(repo, "add", "_meta/topics.toml")
+    assert commit_file(repo, "chats/2026/a.md", "nothing") is False
+    assert commits(repo) == ["first"]
+    assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["_meta/topics.toml"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no * in a Windows file name")
+def test_commit_file_names_its_file_literally(tmp_path):
+    """A `*` in the name is no wildcard: the file of that name alone is committed."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a*.md")
+    _write(repo, "chats/2026/ab.md")
+    assert commit_file(repo, "chats/2026/a*.md", "star") is True
+    assert committed_files(repo) == ["chats/2026/a*.md"]
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["?? chats/2026/ab.md"]
+
+
+def test_commit_file_refuses_a_chats_folder_in_another_letter_case(tmp_path):
+    """On a case-insensitive file system a `Chats/` holds the file `chats/...` names, but git
+    (core.ignorecase or not) would stage nothing under that literal name and commit nothing
+    without a word: commit_file names the folder to rename instead, coded `wiki.case`."""
+    from spine.messages import messages_of
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "Chats/2026/a.md")
+    if not (repo / "chats").exists():
+        pytest.skip("the file system is case-sensitive")
+    with pytest.raises(WikiRepoError) as exc:
+        commit_file(repo, "chats/2026/a.md", "spine: edit chats/2026/a.md")
+    assert str(exc.value) == "'Chats' differs from 'chats' only in case; rename it"
+    assert [message.code for message in messages_of(exc.value)] == ["wiki.case"]
+    assert commits(repo) == []
+
+
+def test_commit_paths_needs_a_pathspec(tmp_path):
+    """`git add -A --` without a path would stage the whole work tree."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "notes/mine.md")
+    with pytest.raises(ValueError):
+        commit_paths(repo, [], "everything")
+    assert commits(repo) == []
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["?? notes/"]
+
+
+def test_commit_file_reports_a_failing_commit(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a.md")
+    _failing_hook(repo)
+    with pytest.raises(WikiRepoError) as exc:
+        commit_file(repo, "chats/2026/a.md", "refused")
+    assert str(exc.value) == "git commit failed: no commit today"
+    assert commits(repo) == []
 
 
 def test_write_file_skips_identical_text(tmp_path):

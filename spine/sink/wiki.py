@@ -32,7 +32,8 @@ from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA
 from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
-from spine.wiki.repo import check_repo, commit_all, read_wiki_file, refuse_linked, write_file
+from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
+                             refuse_linked, write_file)
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
@@ -167,10 +168,12 @@ class WikiSink:
         another chat's file is skipped. A rewritten file keeps the labels a split gave the old
         one (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
         state for the topics of the labels, and a broken topics.toml fails the chat). Without a
-        file of the chat, it is written under the first free name ("new"). A file that cannot be
-        read is never overwritten, nor another chat's: RuntimeError on an unreadable name (before
-        any later name) or when every name is taken, and the runner retries the chat on the next
-        run."""
+        file of the chat, it is written under the first free name ("new"). Before a rewrite, a
+        file git does not hold as it is (a hand edit not committed yet) is committed alone
+        (_keep_hand_edit), so the edit stays in the history. A file that cannot be read is never
+        overwritten, nor another chat's, nor one that cannot be committed so first:
+        RuntimeError on an unreadable name (before any later name), when every name is taken or
+        that commit fails, and the runner retries the chat on the next run."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -189,6 +192,7 @@ class WikiSink:
             if front["content_fingerprint"] == item.content_fp:
                 self._counts["unchanged"] += 1
             else:
+                self._keep_hand_edit(name)
                 write_file(file, self._keep_splits(item.text, front["topics"]), repo=self.repo)
                 self._counts["rewritten"] += 1
             return
@@ -197,6 +201,20 @@ class WikiSink:
                 f"{item.path}: every name is taken by another chat ({', '.join(names)})")
         write_file(self.repo / free, item.text, repo=self.repo)
         self._counts["new"] += 1
+
+    def _keep_hand_edit(self, name: str) -> None:
+        """Before the chat file `name` (relative to the repo) is rewritten: commit it alone when
+        it differs from HEAD (changed, staged or untracked: a hand edit, `spine wiki edit` whose
+        commit failed, or a file of a run that did not get to its commit), `spine: keep <name>
+        as it was before rewriting it`, so the rewrite never overwrites a text git does not
+        hold. Nothing else staged or changed goes into that commit. A commit that fails (a wiki
+        folder in another letter case too: commit_file) raises RuntimeError: the chat fails, its
+        file is not rewritten, and the runner retries it."""
+        try:
+            commit_file(self.repo, name, f"spine: keep {name} as it was before rewriting it")
+        except WikiRepoError as exc:
+            raise RuntimeError(
+                f"{name}: cannot commit it as it was before rewriting it ({exc})") from exc
 
     def finish(self) -> dict:
         """Once per run: check the repo, with `home` make the copies equal to the home wiki's

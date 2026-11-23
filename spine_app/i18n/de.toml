@@ -854,6 +854,7 @@ no_part = "Kein Teil gewählt."
 # Parametern des Codes. Ein Code ohne Text hier zeigt den englischen Text des Kerns.
 [core.wiki]
 no_working_copy = "Die Arbeitskopie des Wikis unter {path} fehlt (spine wiki init ausführen)"
+case = "„{found}“ unterscheidet sich von „{expected}“ nur in Groß- und Kleinschreibung; bitte umbenennen"
 
 [core.enrich]
 answer_cut = "Ausgabe bei max_output_tokens{limit} abgeschnitten: spine check --enrich ausführen (es findet, was den Denkmodus des Modells abschaltet, oder sagt, was bleibt), oder [enrich] max_output_tokens erhöhen"
@@ -1019,6 +1020,7 @@ changed = "Der Chat hat sich inzwischen geändert; seine Zusammenfassung wurde n
 empty_body = "Der Text ist leer"
 unreadable = "{file} lässt sich nicht lesen: {why}"
 not_written = "{file} lässt sich nicht schreiben: {why}"
+not_committed = "{file} ist gespeichert, aber der Commit schlug fehl (der nächste Lauf holt ihn nach): {why}"
 
 # Die Datenbank, die ein Befehl ablehnt ({db}), und die Datei, die er schreiben würde ({out}).
 [core.database]

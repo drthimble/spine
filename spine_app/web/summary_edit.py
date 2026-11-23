@@ -1,11 +1,12 @@
 """Saving a corrected summary, behind the field of a chat's page (web.chats.edit): `spine wiki
 edit <id> --fingerprint <fp> --file -` with the text on stdin, which writes the home wiki's chat
-file (every sink of summaries takes it from there). It runs at once, waited for in the request
-(actions.run_spine), not as a job: it takes a moment, and the page shows the saved text or the
-core's message right after it. It holds the runner (Runner.hold) from its check to its end:
-refused while a job runs (it may write that file) or another short action holds the runner, and
-no job starts meanwhile. A refusal (that, or the core's: the chat changed since, an empty text,
-…) is shown above the field, which keeps the text and the fingerprint it was written against."""
+file and commits it (every sink of summaries takes it from there). It runs at once, waited for in
+the request (actions.run_spine), not as a job: it takes a moment, and the page shows the saved
+text or the core's message right after it. It holds the runner (Runner.hold) from its check to
+its end: refused while a job runs (it may write that file) or another short action holds the
+runner, and no job starts meanwhile. A refusal (that, or the core's: the chat changed since, an
+empty text, a commit that failed after the file was written, …) is shown above the field, which
+keeps the text and the fingerprint it was written against."""
 from __future__ import annotations
 
 from collections.abc import Callable

@@ -848,6 +848,7 @@ no_part = "No part chosen."
 # parameters. A code without a text here shows the core's English text.
 [core.wiki]
 no_working_copy = "wiki repo {path} does not exist (run spine wiki init)"
+case = "'{found}' differs from '{expected}' only in case; rename it"
 
 [core.enrich]
 answer_cut = "output cut off at max_output_tokens{limit}: run spine check --enrich (it finds what turns the model's thinking off, or says what is left), or raise [enrich] max_output_tokens"
@@ -1009,6 +1010,7 @@ changed = "the chat changed since; its summary was written anew, reload it"
 empty_body = "empty body"
 unreadable = "cannot read {file}: {why}"
 not_written = "cannot write {file}: {why}"
+not_committed = "{file} saved, but not committed (the next run commits it): {why}"
 
 # The database a command refuses ({db}), and the file it would write ({out}).
 [core.database]

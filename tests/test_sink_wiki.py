@@ -127,6 +127,81 @@ def test_grown_chat_rewrites_its_file(wiki):
     assert front["title"] == "Grown"
     assert commits(wiki.repo)[0] == (
         "spine: 0 new, 1 rewritten chats; 0 pages written; 0 topics, 1 candidates")
+    assert len(commits(wiki.repo)) == 2               # no hand edit: no commit of its own
+
+
+def _hand_edit_then_grow(wiki, *, staged: bool = False) -> tuple[str, str, str]:
+    """A synced chat whose file is edited by hand and not committed (with `staged`: staged),
+    then grown and enriched anew; (its id, its path, the hand-edited text)."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Short")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    edited = wiki.text(path).replace("Short", "Corrected by hand") + "\nMy own note.\n"
+    (wiki.repo / path).write_text(edited, encoding="utf-8")
+    if staged:
+        git(wiki.repo, "add", path)
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Grown")
+    return doc, path, edited
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_grown_chat_keeps_an_uncommitted_hand_edit_in_history(wiki, staged):
+    """The run would rewrite a chat file that holds a hand edit git does not have (changed or
+    staged): it commits that file alone first, so the edit is in the history before it is
+    overwritten. What the user staged besides (topics.toml) stays staged and out of both
+    commits."""
+    doc, path, edited = _hand_edit_then_grow(wiki, staged=staged)
+    (wiki.repo / "_meta" / "topics.toml").write_text("# mine\n", encoding="utf-8")
+    git(wiki.repo, "add", "_meta/topics.toml")
+    summary = wiki.runner.sync()
+    assert summary.finish["chats_rewritten"] == 1
+    assert read_front_matter(wiki.text(path))["title"] == "Grown"
+    assert commits(wiki.repo)[:2] == [
+        "spine: 0 new, 1 rewritten chats; 0 pages written; 0 topics, 1 candidates",
+        f"spine: keep {path} as it was before rewriting it"]
+    assert committed_files(wiki.repo, "HEAD~1") == [path]
+    assert git(wiki.repo, "show", f"HEAD~1:{path}").stdout == edited
+    assert git(wiki.repo, "diff", "--cached", "--name-only").stdout.split() == [
+        "_meta/topics.toml"]
+
+
+def test_hand_edit_that_cannot_be_committed_is_not_overwritten(wiki):
+    """git refuses the commit of the hand edit (here a hook): the chat fails without its file
+    being rewritten, and is tried again on the next run."""
+    doc, path, edited = _hand_edit_then_grow(wiki)
+    hook = wiki.repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'no commit today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    summary = wiki.runner.sync()
+    assert summary.failed == [
+        (doc, f"{path}: cannot commit it as it was before rewriting it "
+              f"(git commit failed: no commit today)")]
+    assert wiki.text(path) == edited
+    assert wiki.cursor.pending_get("wiki", wiki.sink.namespace) == {doc}
+    assert "no commit today" in summary.finish_error   # the run's own commit is refused too
+    hook.unlink()
+    summary = wiki.runner.sync()                      # the next run: kept, then rewritten
+    assert summary.finish["chats_rewritten"] == 1
+    assert commits(wiki.repo)[1] == f"spine: keep {path} as it was before rewriting it"
+    assert git(wiki.repo, "show", f"HEAD~1:{path}").stdout == edited
+
+
+def test_hand_edit_in_a_chats_folder_of_another_letter_case_is_not_overwritten(wiki):
+    """A `Chats/` on a case-insensitive file system: git would commit nothing of the hand edit,
+    so the chat fails (the folder named) instead of overwriting it."""
+    doc, path, edited = _hand_edit_then_grow(wiki)
+    (wiki.repo / "chats").rename(wiki.repo / "chats-renamed")
+    (wiki.repo / "chats-renamed").rename(wiki.repo / "Chats")
+    if not (wiki.repo / path).exists():
+        pytest.skip("the file system is case-sensitive")
+    summary = wiki.runner.sync()
+    assert summary.failed == [
+        (doc, f"{path}: cannot commit it as it was before rewriting it "
+              f"('Chats' differs from 'chats' only in case; rename it)")]
+    assert wiki.text(path) == edited
 
 
 def test_chat_waits_while_its_enrichment_is_stale(wiki):

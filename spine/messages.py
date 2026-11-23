@@ -30,6 +30,9 @@ CODES: dict[str, str] = {
     # A wiki's working copy is missing (spine.wiki.repo.check_repo, spine check of a wiki with a
     # forge): `spine wiki init` clones or makes it.
     "wiki.no_working_copy": "wiki repo {path} does not exist (run spine wiki init)",
+    # A wiki folder or file in another letter case than spine's (spine.wiki.repo.check_case):
+    # on a case-insensitive file system git would commit nothing of what lies in it.
+    "wiki.case": "'{found}' differs from '{expected}' only in case; rename it",
     # An LLM answer cut off at the output limit (spine.enrich.llm.ask_json); `limit` is " (<n>)"
     # when the client names the max_tokens it sent, else "".
     "enrich.answer_cut": ("output cut off at max_output_tokens{limit}: run spine check --enrich "
@@ -53,12 +56,15 @@ CODES: dict[str, str] = {
     "chat_file.missing": "no chat file in the home wiki yet",
     "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
-    # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `.
+    # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
+    # was saved, its commit failed (`why` is git's error as it is).
     "wiki.edit.no_home": "no home wiki in spine.toml",
     "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
     "wiki.edit.empty_body": "empty body",
     "wiki.edit.unreadable": "cannot read {file}: {why}",
     "wiki.edit.not_written": "cannot write {file}: {why}",
+    "wiki.edit.not_committed": ("{file} saved, but not committed (the next run commits it): "
+                                "{why}"),
     # What `spine delete` refuses (spine.cli._cmd_delete, spine.delete.refuse_v1_database),
     # after `delete: `.
     "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
