@@ -303,18 +303,29 @@ summary, and **Delete …**. Below:
 
 - **Approvals** (while a sink has **Approval: by me**): the chat's state for each such sink
   ("new", "changed", "approved", "rejected", or "not up for approval"), with **Approve** and
-  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**.
-  **View** on the approvals page opens the chat with that preview.
+  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**
+  (a manual wiki's preview shows `- [ ]` where the write ticks a hard fact kept from the chat
+  file's previous version). **View** on the approvals page opens the chat with that preview.
 - **Summary**: the summary from the home wiki in a field. Correct it and **Save** (it runs
   `spine wiki edit`). The summary belongs to the chat, not to a sink: every sink of summaries
   gets the corrected text, those that have the chat already with the next run, without a new
   approval. If the chat changed since the page was loaded and its summary was written anew, the
   save is refused and your text stays in the field; reload the page. There is no field while
   the home wiki has no summary of the chat as it is now.
+- **Earlier versions (n)**, folded beside the field (below it on a narrow window): what the
+  summary said before, newest first, from the home wiki's git history (one `git log` of the chat
+  file's path when the page is shown; nothing is stored). Each version folds on its own: its date
+  and time, its kind ("corrected by hand", "kept before a run rewrote it", "restored from a
+  backup", "written by a run") and its text, read-only, to compare or copy a paragraph from.
+  Unfolding keeps what you typed. **Put into the field** replaces the field's text with that
+  version; nothing is saved until **Save**, which makes it the current summary. The current summary is not listed, nor a version equal
+  to it; at most `summary_versions` of `[app]` are (default 10), and the older ones stay in the
+  git history. If git cannot read the history, a note says why and the field stays.
 - **Conversation**, folded: the chat's main branch as text, to find what the summary leaves
   out.
 
-While a run goes on, the page's buttons are locked, and a note says which ones wait for it.
+While a run goes on, the page's buttons but **Put into the field** are locked, and a note says
+which ones wait for it.
 
 ### Deleting chats
 

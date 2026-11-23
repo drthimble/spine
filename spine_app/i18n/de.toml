@@ -457,7 +457,14 @@ save = "Speichern"
 saved = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 not_saved = "Nicht gespeichert"
 save_hint = "Gilt für jedes Ziel, das diesen Chat bekommt; wer ihn schon hat, bekommt die Korrektur mit dem nächsten Lauf."
-facts_hint = "Harte Fakten: Ein x in [ ] heißt „stimmt und lohnt sich zum Nachschlagen“. Hinter einer Zeile ist Platz für eine Notiz."
+facts_hint = "Harte Fakten: Ein x in [ ] heißt „stimmt und lohnt sich zum Nachschlagen“. Hinter einer Zeile ist Platz für eine Notiz. Angehakte Fakten und ihre Notizen bleiben, wenn der Chat wächst und der Wert gleich bleibt."
+# Frühere Fassungen der Zusammenfassung (aus der Git-Historie des Home-Wikis), neben dem Feld.
+versions_hint = "So lautete die Zusammenfassung früher, die neueste Fassung zuerst; die aktuelle steht im Feld. „Ins Feld übernehmen“ ersetzt den Text im Feld; gespeichert ist er erst mit „Speichern“."
+versions_more = "Ältere Fassungen stehen in der Git-Historie des Home-Wikis; wie viele hier stehen, sagt [app] summary_versions in der spine.toml."
+versions_error = "Frühere Fassungen lassen sich nicht lesen"
+take = "Ins Feld übernehmen"
+taken = "Im Feld steht jetzt die Fassung vom {when}; sie ersetzt den Text, der vorher darin stand. Erst „Speichern“ macht sie zur aktuellen Zusammenfassung."
+version_gone = "Diese Fassung steht nicht mehr unter den früheren Fassungen (die Zusammenfassung hat sich inzwischen geändert); das Feld behält seinen Text."
 conversation = "Verlauf"
 back_approvals = "Zurück zu den Freigaben"
 back_chats = "Zurück zu den Chats"
@@ -470,6 +477,17 @@ other = "Es läuft gerade ein Lauf; {actions} gehen erst danach."
 [chats.chat.turns]
 one = "{count} Beitrag"
 other = "{count} Beiträge"
+
+[chats.chat.versions]
+one = "Frühere Fassungen ({count})"
+other = "Frühere Fassungen ({count})"
+
+# Woher eine frühere Fassung kommt (die Commit-Nachricht, spine.wiki.versions.version_kind).
+[chats.chat.version_kinds]
+edit = "Korrektur von Hand"
+keep = "vor dem Neuschreiben durch einen Lauf gesichert"
+restore = "aus einer Sicherung wiederhergestellt"
+run = "von einem Lauf geschrieben"
 
 # Wer einen Beitrag des Verlaufs schrieb; einer ohne Rolle ist eine Notiz.
 [chats.chat.roles]

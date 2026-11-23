@@ -451,7 +451,14 @@ save = "Save"
 saved = "Saved. Sinks that already have the chat get the text with the next run."
 not_saved = "Not saved"
 save_hint = "Applies to every sink that gets this chat; those that already have it get the correction with the next run."
-facts_hint = "Hard facts: an x in [ ] means “holds and is worth looking up”. There is room for a note behind a line."
+facts_hint = "Hard facts: an x in [ ] means “holds and is worth looking up”. There is room for a note behind a line. Ticked facts and their notes stay when the chat grows and the value stays the same."
+# Earlier versions of the summary (from the home wiki's git history), beside the field.
+versions_hint = "What the summary said before, newest version first; the current one is in the field. “Put into the field” replaces the text in the field; it is saved only with “Save”."
+versions_more = "Older versions are in the home wiki's git history; [app] summary_versions in spine.toml says how many are listed here."
+versions_error = "Earlier versions cannot be read"
+take = "Put into the field"
+taken = "The field now holds the version of {when}; it replaces the text that was in it. Only “Save” makes it the current summary."
+version_gone = "This version is no longer among the earlier versions (the summary has changed since); the field keeps its text."
 conversation = "Conversation"
 back_approvals = "Back to approvals"
 back_chats = "Back to chats"
@@ -464,6 +471,17 @@ other = "A run is in progress; {actions} become available once it has finished."
 [chats.chat.turns]
 one = "{count} message"
 other = "{count} messages"
+
+[chats.chat.versions]
+one = "Earlier version ({count})"
+other = "Earlier versions ({count})"
+
+# Where an earlier version comes from (its commit message, spine.wiki.versions.version_kind).
+[chats.chat.version_kinds]
+edit = "corrected by hand"
+keep = "kept before a run rewrote it"
+restore = "restored from a backup"
+run = "written by a run"
 
 # Who wrote a turn of the conversation; a turn without a role is a note.
 [chats.chat.roles]

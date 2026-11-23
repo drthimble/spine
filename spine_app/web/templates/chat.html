@@ -20,9 +20,15 @@
    of the chat as it is now, and none for a deleted chat. After a refusal (`edit_error`, above the
    field) the field keeps the text typed and its fingerprint (`typed`, `typed_fingerprint`), also
    when the chat is no longer one to correct (data-unsaved: app.js keeps it when a job ends);
-   `saved` says the last save went through. Below, folded, the chat's main branch as text, so
-   passages the summary does not show can be found. Every button is locked while a job runs:
-   a note names the actions that wait for it. #}
+   `saved` says the last save went through. Beside the field (below it on a narrow window),
+   folded, the summary's earlier versions from the home wiki's git history (details#versions,
+   none without any; a note instead when they cannot be read), each folded on its own with its
+   time, its kind (version_kinds) and its text; folding changes nothing in the field. Its "Put
+   into the field" sends the form to web.chats.take, which shows the page again with that
+   version in the field (`typed`, data-unsaved), the form's fingerprint kept, and `taken` (its
+   time) for the note. Below, folded, the chat's main branch as text, so passages the summary
+   does not show can be found. Every button but "Put into the field" (it only reads) is locked
+   while a job runs: a note names the actions that wait for it. #}
 {% set row = chat_page.row %}
 {% set preview = chat_page.preview %}
 {% block head %}{{ page_head(row.title if row else document_id, crumbs=[(t("chats.title"), url_for('chats.page'))], sub=row.enrich_title if row and row.enrich_title != row.title else none) }}{% endblock %}
@@ -94,13 +100,40 @@
   <form method="post" action="{{ url_for('chats.edit') }}" class="edit-summary">
     {% if saved %}{{ note("ok", text=t("chats.chat.saved")) }}{% endif %}
     {% if edit_error %}{{ note("warn", t("chats.chat.not_saved"), edit_error, alert=true) }}{% endif %}
+    {% if taken %}{{ note("info", text=t("chats.chat.taken", when=taken|local_time)) }}{% endif %}
     <input type="hidden" name="id" value="{{ document_id }}">
     {% if sink %}<input type="hidden" name="sink" value="{{ sink }}">{% endif %}
     <input type="hidden" name="fingerprint" value="{{ typed_fingerprint if typed is defined else chat_page.editable.fingerprint }}">
+    {% set versions = chat_page.versions.versions if chat_page.versions else () %}
+    <div class="summary-cols">
+    <div>
     <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="{{ t('chats.summary') }}"{% if typed is defined %} data-unsaved{% endif %}>
 {{ typed if typed is defined else chat_page.editable.body }}</textarea>
     <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>{{ t("chats.chat.save") }}</button><span class="hint">{{ t("chats.chat.save_hint") }}</span></div>
     <p class="hint">{{ t("chats.chat.facts_hint") }}</p>
+    </div>
+    {% if versions or chat_page.versions_error %}
+    <div class="versions">
+      {% if chat_page.versions_error %}
+      {{ note("warn", t("chats.chat.versions_error"), core_text(chat_page.versions_error)) }}
+      {% else %}
+      <details id="versions">
+        <summary>{{ t("chats.chat.versions", count=versions|length) }}</summary>
+        <p class="hint">{{ t("chats.chat.versions_hint") }}</p>
+        {% for version in versions %}
+        <details class="version">
+          <summary>{{ version.when|local_time }} · {{ t(version_kinds[version.kind]) }}</summary>
+          <pre>
+{{ version.body }}</pre>
+          <button class="btn plain" type="submit" name="version" value="{{ version.commit }}" formaction="{{ url_for('chats.take') }}">{{ t("chats.chat.take") }}</button>
+        </details>
+        {% endfor %}
+        {% if chat_page.versions.more %}<p class="hint">{{ t("chats.chat.versions_more") }}</p>{% endif %}
+      </details>
+      {% endif %}
+    </div>
+    {% endif %}
+    </div>
   </form>
 {% endcall %}
 {% endif %}

@@ -2,11 +2,12 @@
 the text of its summary, and one chat's page (GET /chats/chat?id=<id>, the one page of a chat):
 its head, its state for each sink with approval = "manual" with "Approve" and "Reject" (they
 post to web.approvals.decide, which comes back here), what one of those sinks would get
-(`&sink=<name>`, where the approvals page's "View" leads), its summary to correct, its main
-branch and "Delete …". Saving a corrected summary runs `spine wiki edit` (summary_edit); the app
-never writes the home wiki or the SSOT itself. Only a chat of the SSOT that is not deleted is sent,
-so no id of a form reaches the CLI unchecked; the CLI checks the rest (the home wiki, the
-fingerprint, the text).
+(`&sink=<name>`, where the approvals page's "View" leads), its summary to correct with that
+summary's earlier versions, its main branch and "Delete …". Saving a corrected summary runs
+`spine wiki edit` (summary_edit); the app never writes the home wiki or the SSOT itself. "Put
+into the field" of an earlier version (take) only shows the page again, that version in the
+field. Only a chat of the SSOT that is not deleted is sent, so no id of a form reaches the CLI
+unchecked; the CLI checks the rest (the home wiki, the fingerprint, the text).
 
 Deleting (the list's selected chats, or one chat's page) first shows the preview of `spine delete
 <ids…>` without --yes, waited for, with the sinks it would delete from (delete_targets) and what
@@ -24,8 +25,8 @@ from spine.delete import DELETE_ASK
 from spine_app.actions import Busy, one_step, run_spine
 from spine_app.app_table import read_app_settings
 from spine_app.i18n import text_key
-from spine_app.queries.chats import (deletable, delete_targets, editable_chat, read_chat_page,
-                                     read_chats)
+from spine_app.queries.chats import (ChatPage, deletable, delete_targets, editable_chat,
+                                     read_chat_page, read_chats)
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
@@ -47,6 +48,15 @@ ERRORS = {
     "stale": text_key("chats.errors.stale"),
     "unavailable": text_key("chats.errors.unavailable"),
     "noreach": text_key("chats.errors.noreach"),
+}
+
+# The kind of an earlier version of a summary (spine.wiki.versions.version_kind): the keys of
+# its text.
+VERSION_KINDS = {
+    "edit": text_key("chats.chat.version_kinds.edit"),
+    "keep": text_key("chats.chat.version_kinds.keep"),
+    "restore": text_key("chats.chat.version_kinds.restore"),
+    "run": text_key("chats.chat.version_kinds.run"),
 }
 
 
@@ -89,6 +99,27 @@ def edit():
         summary, check=check,
         refuse=lambda inputs: _render_chat(summary.document_id, sink, 422, **inputs),
         saved=lambda: flask.redirect(chat_url(summary.document_id, sink, saved="1"), code=303))
+
+
+@bp.post("/chats/take")
+def take():
+    """The button "Put into the field" of an earlier version of the summary (the form's
+    `version`, a commit): the page again, that version's body in the field, not saved, with the
+    fingerprint of the form (what the field was written against), so "Save" still goes through
+    `spine wiki edit --fingerprint`. It only reads, also while a job runs. A version no longer
+    among the earlier ones (the summary changed since) is refused: the field keeps the text
+    sent."""
+    summary = SummaryEdit.of(flask.request.form)
+    sink = flask.request.form.get("sink", "")
+    commit = flask.request.form.get("version", "")
+    versions = _chat_page(summary.document_id).versions
+    found = [v for v in (versions.versions if versions else ()) if v.commit == commit]
+    if not found:
+        return _render_chat(summary.document_id, sink, 422,
+                            **summary.refused(t("chats.chat.version_gone")))
+    [version] = found
+    return _render_chat(summary.document_id, sink, typed=version.body,
+                        typed_fingerprint=summary.fingerprint, taken=version.when)
 
 
 @bp.post("/chats/delete")
@@ -175,15 +206,22 @@ def _render_chat(document_id: str, sink: str, status: int | None = None, **extra
     "") and `extra`, with `status` (by default 404 for a chat that is missing, else 200); a
     spine.toml the core rejects leads to the settings. It lists as many earlier versions of the
     summary as [app] summary_versions says."""
-    config_path = app_state().config_path
-    chat_page = read_chat_page(config_path, document_id, sink or None,
-                               versions_limit=read_app_settings(config_path).summary_versions)
+    chat_page = _chat_page(document_id, sink)
     if chat_page.config_error is not None:
         return flask.redirect(flask.url_for("settings.page"), code=303)
     if status is None:
         status = 404 if chat_page.missing is not None else 200
     return flask.render_template("chat.html", chat_page=chat_page, document_id=document_id,
-                                 sink=sink, locked=page_run()["running"], **extra), status
+                                 sink=sink, locked=page_run()["running"],
+                                 version_kinds=VERSION_KINDS, **extra), status
+
+
+def _chat_page(document_id: str, sink: str = "") -> ChatPage:
+    """read_chat_page of the chat `document_id` with the preview of the manual sink `sink` (none
+    for ""), with as many earlier versions of the summary as [app] summary_versions says."""
+    config_path = app_state().config_path
+    return read_chat_page(config_path, document_id, sink or None,
+                          versions_limit=read_app_settings(config_path).summary_versions)
 
 
 def _checked_ids() -> tuple[list[str], flask.Response | None]:

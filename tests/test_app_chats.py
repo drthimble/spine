@@ -22,14 +22,15 @@ from spine.messages import Message                              # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.chatfile import FrontMatterError, replace_body  # noqa: E402
 from spine.wiki.git import WikiRepoError                        # noqa: E402
+from spine.wiki.versions import ChatVersion, ChatVersions       # noqa: E402
 from spine_app import actions                                   # noqa: E402
 from spine_app.actions import one_step                         # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
-from spine_app.web import chats as chats_web, summary_edit      # noqa: E402
+from spine_app.web import chats as chats_web, filters, summary_edit  # noqa: E402
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
-                            notes, parse)
+                            notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import git, init_repo                   # noqa: E402
@@ -463,6 +464,92 @@ def test_versions_error_keeps_the_field(client, inst, wiki, monkeypatch, raised,
     assert _field(page) == chat_page.editable.body
 
 
+# --- earlier versions of a summary ------------------------------------------------------------
+
+GIT_HINT = ("Ältere Fassungen stehen in der Git-Historie des Home-Wikis; wie viele hier stehen, "
+            "sagt [app] summary_versions in der spine.toml.")
+
+
+def _versions(page: Node) -> list[Node]:
+    """The folds of the earlier versions on a chat's page, newest first."""
+    return page.all("details#versions details")
+
+
+def _earlier(inst, wiki) -> list:
+    """BASE_ID's summary corrected by hand and committed, then changed again: its two earlier
+    versions (ChatVersion), newest first."""
+    path = wiki.relative_to(inst.home / "wikis" / "home").as_posix()
+    _commit_body(wiki, "# T\n\nVon Hand.\n", f"spine: edit {path}")
+    _set_body(wiki, "# T\n\nJetzt.\n")
+    return list(read_chat_page(inst.config_path, BASE_ID).versions.versions)
+
+
+@needs_git
+def test_versions_fold_beside_the_field(client, inst, wiki):
+    # A chat file as committed has no earlier version: no section.
+    assert _get(client, "/chats/chat", id=BASE_ID).first("details#versions") is None
+    earlier = _earlier(inst, wiki)
+    page = _get(client, "/chats/chat", id=BASE_ID)
+    edit_form = form(page, "/chats/edit")
+    outer = edit_form.one("details#versions")
+    assert not is_open(outer)
+    assert edit_form.one("details#versions > summary").text == "Frühere Fassungen (2)"
+    folds = _versions(page)
+    assert [(fold.one("summary").text, fold.one("pre").raw_text) for fold in folds] == [
+        (f"{filters.local_time(earlier[0].when, 'de')} · Korrektur von Hand",
+         "# T\n\nVon Hand.\n"),
+        (f"{filters.local_time(earlier[1].when, 'de')} · von einem Lauf geschrieben",
+         earlier[1].body)]
+    for fold, version in zip(folds, earlier):
+        assert not is_open(fold)
+        take = fold.one("button[name=version]")
+        assert (take["value"], take["formaction"], take.text) \
+            == (version.commit, "/chats/take", "Ins Feld übernehmen")
+        assert posts_to(take) == "/chats/edit"          # it sends the form, the field with it
+    assert GIT_HINT not in outer.text
+    # The field stays as it is: the versions are beside it, not in it.
+    assert _field(page) == "# T\n\nJetzt.\n"
+    # More earlier versions than [app] summary_versions: the newest ones, then where the rest is.
+    with inst.config_path.open("a", encoding="utf-8") as config:
+        config.write("\n[app]\nsummary_versions = 1\n")
+    page = _get(client, "/chats/chat", id=BASE_ID)
+    outer = page.one("details#versions")
+    assert page.one("details#versions > summary").text == "Frühere Fassungen (1)"
+    assert GIT_HINT in outer.text
+    # A chat without a summary to correct has none either.
+    assert _get(client, "/chats/chat", id=LORA_ID).first("details#versions") is None
+
+
+@needs_git
+def test_versions_say_their_kind(client, inst, wiki, monkeypatch):
+    kinds = {"edit": "Korrektur von Hand",
+             "keep": "vor dem Neuschreiben durch einen Lauf gesichert",
+             "restore": "aus einer Sicherung wiederhergestellt",
+             "run": "von einem Lauf geschrieben"}
+    assert set(kinds) == set(chats_web.VERSION_KINDS)
+    versions = ChatVersions(tuple(ChatVersion(f"c{i}", "2026-11-14T09:41:00+00:00", kind, "B\n")
+                                  for i, kind in enumerate(kinds)), more=False)
+    monkeypatch.setattr(chats, "chat_versions", lambda *args: versions)
+    folds = _versions(_get(client, "/chats/chat", id=BASE_ID))
+    assert [fold.one("summary").text.split(" · ")[1] for fold in folds] == list(kinds.values())
+
+
+@needs_git
+@pytest.mark.parametrize("raised, error", [
+    (WikiRepoError("git log failed: no commits"), "git log failed: no commits"),
+    (OSError("disk gone"), "Die Chatdatei des Home-Wikis lässt sich nicht lesen (disk gone)")])
+def test_versions_error_is_a_note(client, inst, wiki, monkeypatch, raised, error):
+    # Why the versions cannot be read, in the page's language, beside the field; no fold.
+    def fail(*args):
+        raise raised
+    target = "chat_versions" if isinstance(raised, WikiRepoError) else "find_chat_file"
+    monkeypatch.setattr(chats, target, fail)
+    summary = _get(client, "/chats/chat", id=BASE_ID).one("[data-card=summary]")
+    assert _warnings(summary) == [f"Frühere Fassungen lassen sich nicht lesen {error}"]
+    assert summary.first("details#versions") is None
+    assert summary.first("button[name=version]") is None
+
+
 # --- saving a corrected summary ---------------------------------------------------------------
 
 @pytest.fixture
@@ -637,6 +724,79 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     assert "Von Hand: Grüße." in wiki.read_text(encoding="utf-8")
     assert [r.document_id for r in read_chats(inst.config_path, match="von hand").rows] \
         == [BASE_ID]
+
+
+def _take(client, version, fingerprint="fp0", body="getippt\n", headers=OWN):
+    return client.post(f"{BASE}/chats/take", headers=headers,
+                       data={"id": BASE_ID, "fingerprint": fingerprint, "body": body,
+                             "version": version})
+
+
+@needs_git
+def test_take_puts_the_version_into_the_field(client, inst, wiki, fake_spine):
+    fake_spine({"echo_stdin": True, "rc": 2})
+    version = _earlier(inst, wiki)[0]
+    response = _take(client, version.commit)
+    assert response.status_code == 200
+    page = _parsed(response)
+    summary = page.one("[data-card=summary]")
+    # The version's body in the field, not saved yet (data-unsaved), with the fingerprint the
+    # form was written against; the note says what happened and what "Save" does.
+    assert fields(form(summary, "/chats/edit")) \
+        == {"id": BASE_ID, "fingerprint": "fp0", "body": "# T\n\nVon Hand.\n"}
+    assert page.one("textarea#body").has("data-unsaved")
+    assert notes(summary) == [("info", (
+        f"Im Feld steht jetzt die Fassung vom {filters.local_time(version.when, 'de')}; sie "
+        "ersetzt den Text, der vorher darin stand. Erst „Speichern“ macht sie zur aktuellen "
+        "Zusammenfassung."))]
+    assert len(_versions(page)) == 2                   # the versions stay to compare
+    assert not (inst.home / "fake.count").exists()      # taking runs no core
+    assert wiki.read_text(encoding="utf-8").endswith("Jetzt.\n")    # nor writes the wiki
+    # Saving then goes through `spine wiki edit` with that fingerprint.
+    sent = fields(form(summary, "/chats/edit"))
+    response = _edit(client, sent["id"], sent["fingerprint"], sent["body"])
+    [refusal] = _warnings(_parsed(response).one("[data-card=summary]"))
+    argv = ["wiki", "edit", BASE_ID, "--fingerprint", "fp0", "--file", "-", "--config",
+            str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in refusal
+    assert "stdin " + json.dumps("# T\n\nVon Hand.\n") in refusal
+
+
+@needs_git
+def test_take_of_an_unknown_version_keeps_the_typed_text(client, inst, wiki, fake_spine):
+    fake_spine({})
+    _earlier(inst, wiki)
+    response = _take(client, "deadbeef")
+    assert response.status_code == 422
+    summary = _parsed(response).one("[data-card=summary]")
+    assert fields(form(summary, "/chats/edit")) \
+        == {"id": BASE_ID, "fingerprint": "fp0", "body": "getippt\n"}
+    assert _warnings(summary) == [
+        "Nicht gespeichert Diese Fassung steht nicht mehr unter den früheren Fassungen (die "
+        "Zusammenfassung hat sich inzwischen geändert); das Feld behält seinen Text."]
+    assert _take(client, "deadbeef", headers={}).status_code == 403
+    assert not (inst.home / "fake.count").exists()
+
+
+@needs_git
+def test_take_works_while_a_job_runs(client, inst, wiki, runner, fake_spine):
+    # Taking only reads: it is not locked by a job, unlike saving.
+    fake_spine({"wait_for": "go"})
+    version = _earlier(inst, wiki)[0]
+    runner.start("Lauf", one_step(("sync",)))
+    job = runner.current()
+    end = time.monotonic() + TIMEOUT
+    while "waiting" not in job.tail(100):
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    page = _get(client, "/chats/chat", id=BASE_ID)
+    assert not disabled(page.one(f"button[value={version.commit}]"))
+    assert disabled(page.one("[data-card=summary] button", text="Speichern"))
+    response = _take(client, version.commit)
+    assert response.status_code == 200
+    assert _field(_parsed(response)) == version.body
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
 
 
 # --- the navigation ---------------------------------------------------------------------------
