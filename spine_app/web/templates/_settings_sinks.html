@@ -10,9 +10,9 @@
    card Author, for every sink. A sink's row says which areas of its wiki its filter lacks and which
    of its filter stand in no list, each with its button (area_notes). #}
 {% from "_ui.html" import note, more, remove_button %}
-{% from "_forms.html" import form_note, marked, text_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
+{% from "_forms.html" import form_note, marked, text_field, select_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
 {% from "_sink_chips.html" import publish_mode with context %}
-{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, area_notes with context %}
+{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, area_notes, broken_languages with context %}
 
 <div class="help plain" data-help>
   <p>{{ t("settings.sinks.help") }}</p>
@@ -45,7 +45,10 @@
    edits. The forge names the mode's pull request. A forge outside the choices (by hand,
    "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
    the first choice. Every form's name points at the one help paragraph Name (an id stands
-   once, aria-describedby may name it from several fields). #}
+   once, aria-describedby may name it from several fields). The language (form.languages: "as the
+   summaries" first) only for a wiki with pages (as saved, or as sent): without the field a save
+   leaves it as it is. Its hint, what a switch does, is the form's own (an id per form,
+   none of the sink-<name> ids of the rows). #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
     {{ text_field(form, t("settings.sinks.name"), "name", "wiki", also="wiki-name-help") }}
@@ -54,7 +57,11 @@
     </label>
     {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow") }}
     {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
-    {{ text_field(form, t("settings.sinks.wiki.language"), "language", t("settings.sinks.wiki.language_placeholder")) }}
+    {% if form.maintain_pages %}
+    {% set help_id = "language-help-" ~ form.at %}
+    {{ select_field(form, t("settings.sinks.wiki.language"), "language", form.languages, also=help_id) }}
+    <span class="hint wide" id="{{ help_id }}">{{ t("settings.sinks.wiki.language_change_html") }}</span>
+    {% endif %}
     {{ secret_field(t("settings.secret.token"), "token") }}
     <label class="field">{{ t("settings.sinks.wiki.publish") }}
       <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.direct") }}</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.pr", pr=form.forge|pr_term) }}</option></select>
@@ -108,6 +115,8 @@
     <button class="btn primary" type="submit">{{ t("settings.sinks.wiki.add") }}</button>
   </fieldset></form>
   {% endcall %}
+  {# The language packs that cannot be chosen. #}
+  {{ broken_languages(view) }}
   <div class="help" data-help>
     <p>{{ t("settings.sinks.wiki.help_html") }}</p>
     <p id="wiki-name-help">{{ t("settings.sinks.wiki.name_help_html") }}</p>

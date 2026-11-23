@@ -1974,8 +1974,38 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
 
 
-def test_a_wikis_language_is_saved(client, inst):
-    # The form writes the wiki's `language`; empty takes the key out (like [enrich]).
+# --- the language of a wiki: a choice of the language packs -----------------------------------
+
+def _wiki_language(client, name: str = "wiki") -> Node | None:
+    """The language select of the form of the wiki `name` ("" the one that adds a wiki)."""
+    return _form_of(_card(_page(client, part="sinks"), "wiki"), name).first(
+        "select[name=language]")
+
+
+def test_the_wiki_language_offers_same_as_the_summaries_first(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    for name in ("wiki", ""):                               # "Ändern" and the one that adds
+        assert options(_wiki_language(client, name)) == [
+            ("", "wie die Zusammenfassung (Deutsch)", True), ("de", "Deutsch", False),
+            ("en", "English", False)]
+    # The summaries' language is [enrich] language, named by its pack.
+    _enrich_toml(inst, "m", 'language = "en"\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+                 f'forge = "forgejo"\nweb_url = "{WEB}"\n')
+    assert options(_wiki_language(client))[0] == ("", "wie die Zusammenfassung (English)", True)
+
+
+def test_the_summaries_language_outside_the_packs_is_named_by_its_id(client, inst):
+    # No pack of that id (written by hand): the first choice names the id as written.
+    _enrich_toml(inst, "m", 'language = "German"\n')
+    assert options(_wiki_language(client, ""))[0] == (
+        "", "wie die Zusammenfassung (German)", True)
+
+
+def test_saving_a_wiki_language_writes_its_id_and_same_removes_it(client, inst):
+    # The form writes the wiki's `language`; "as the summaries" takes the key out.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _wiki(client, language="en").status_code == 303
     assert load_config(inst.config_path).sinks["wiki"].language == "en"
@@ -1983,6 +2013,61 @@ def test_a_wikis_language_is_saved(client, inst):
     assert _wiki(client, original_name="wiki", language="").status_code == 303
     assert load_config(inst.config_path).sinks["wiki"].language is None
     assert "language" not in inst.config_path.read_text(encoding="utf-8")
+    assert fields(_form_of(_card(_page(client), "wiki"), "wiki"))["language"] == ""
+
+
+def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
+    inst.config_path.write_text(SOURCE + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
+                                         f'repo = "wikis/wiki"\nforge = "forgejo"\n'
+                                         f'web_url = "{WEB}"\nlanguage = "English"\n',
+                                encoding="utf-8")
+    assert options(_wiki_language(client))[1:] == [
+        ("de", "Deutsch", False), ("en", "English", False),
+        ("English", "English (unbekannt)", True)]
+
+
+def test_a_wiki_without_pages_shows_no_language_and_keeps_it(client, inst):
+    inst.config_path.write_text(SOURCE + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
+                                         f'repo = "wikis/wiki"\nforge = "forgejo"\n'
+                                         f'web_url = "{WEB}"\nmaintain_pages = false\n'
+                                         f'language = "en"\n', encoding="utf-8")
+    form_ = _form_of(_card(_page(client), "wiki"), "wiki")
+    assert form_.first("select[name=language]") is None
+    sent = fields(form_)                                    # what the page sends: no language
+    assert "language" not in sent
+    response = client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN)
+    assert response.status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language == "en"
+    # A refused form without the field shows the language as it is stored, once it has pages.
+    response = client.post(f"{BASE}/settings/wiki", headers=OWN,
+                           data=sent | {"name": "Mein Wiki", "maintain_pages": "on"})
+    assert response.status_code == 422
+    refused = _form_of(_card(_parsed(response), "wiki"), "wiki")
+    assert refused.one("select[name=language] option[selected]")["value"] == "en"
+    assert load_config(inst.config_path).sinks["wiki"].language == "en"
+
+
+def test_the_wiki_language_says_what_changes_when(client, inst):
+    # The hint stands right after the field, which points at it; each form has its own.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    card = _card(_page(client, part="sinks"), "wiki")
+    for name in ("wiki", ""):
+        select = _form_of(card, name).one("select[name=language]")
+        hint = card.one(f'#{select["aria-describedby"]}')
+        assert hint.text == (
+            "README.md, INDEX.md, die Jahreslisten und die Überschriften der Seiten wechseln "
+            "beim nächsten Lauf. Den Text einer Seite schreibt erst ihr nächster Neubau in der "
+            "neuen Sprache, alle auf einmal spine wiki regen --all.")
+        fields_ = [child for child in select.closest("fieldset").children
+                   if isinstance(child, Node)]
+        assert fields_[fields_.index(select.closest("label")) + 1] is hint
+
+
+def test_a_broken_pack_is_named_at_the_wikis(client, inst):
+    copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
+    card = _card(_page(client, part="sinks"), "wiki")
+    assert _warns(card) == ["Das Sprachpaket „xx“ fehlt in der Auswahl: year.md is missing"]
 
 
 def test_the_name_of_a_sink_is_explained(client, inst):
@@ -2003,7 +2088,8 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    assert len(page.all("[aria-describedby]")) == 4      # and the language model's language
+    # and the language of the summaries and that of the new wiki
+    assert len(page.all("[aria-describedby]")) == 5
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
@@ -3633,7 +3719,8 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     ids = [node["id"] for node in page.all("[id]")]
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
-    assert len(targets) == 6                    # 3 wiki forms, 2 bank forms, the language
+    assert len(targets) == 9            # 3 wiki forms with their language, 2 bank forms, the
+                                        # summaries' language
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -4268,12 +4355,17 @@ def test_sinks_renders_in_english(client, complete):
     edit = row.one("summary", text="Edit").closest("details")
     wiki_form = form(edit, "/settings/wiki")
     labels = [label.text for label in wiki_form.all("label")]
-    for label in ("Name", "Forge", "Repository address (web_url)", "Branch", "Page language",
+    for label in ("Name", "Forge", "Repository address (web_url)", "Branch", "Language of the wiki",
                   "Token", "Publish", "Maintain pages", "Approval", "with author"):
         assert any(text.startswith(label) for text in labels), label
     assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
         "directly to the branch", "as a merge request"]
-    assert wiki_form.one("input[name=language]")["placeholder"] == "same as the language model"
+    assert options(wiki_form.one("select[name=language]")) == [
+        ("", "as the summaries (Deutsch)", False), ("de", "Deutsch", False),
+        ("en", "English", True)]
+    assert ("README.md, INDEX.md, the year lists and the headings of the pages change with the "
+            "next run. The text of a page changes when it is next rebuilt, all of them at once "
+            "with spine wiki regen --all.") in wiki_form.text
     assert wiki_form.one("button[type=submit]").text == "Save"
     adds = card.one("#wiki-new")
     assert adds.one("summary").text == "Add wiki"
@@ -4290,7 +4382,8 @@ def test_sinks_renders_in_english(client, complete):
                  "GitLab: the first push to an empty project needs a Maintainer",
                  "Publish: “directly to the branch” writes every change straight into it;",
                  "Maintain pages (maintain_pages): the wiki uses the language model",
-                 "Page language: empty means the same as the language model.",
+                 "Language of the wiki: that of the topic pages, the README.md, the INDEX.md and "
+                 "the year lists. The chat files stay in the language of their summary.",
                  "Several wikis: every additional wiki copies its chat files from the home wiki",
                  "Remove only takes the entry out of spine.toml;",
                  "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "

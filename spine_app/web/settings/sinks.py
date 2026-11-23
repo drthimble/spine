@@ -34,6 +34,7 @@ import flask
 from spine.errtext import os_reason
 from spine.config import DEFAULT_MAINTAIN_PAGES
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
+from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.i18n import text_key
@@ -43,7 +44,7 @@ from spine_app.queries.settings import (area_names, hindsight_key_name, named_fi
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
-                                    _wikis, form_values, render, saved)
+                                    _wikis, form_values, language_choices, render, saved)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sinks", __name__)
@@ -86,23 +87,38 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     just saved: it stays open, as does a refused one and the form that adds a first one."""
     names = view.area_names
     wikis = _wikis(view)
+    languages = _wiki_languages(view)
     return dict(
         forges=FORGE_CHOICES, new_forge=NEW_FORGE,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
-        wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
+        wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"),
+                                          languages)
                     for wiki in wikis},
-        new_wiki=_wiki_form(refusal, None, names, None, add_first=not wikis,
+        new_wiki=_wiki_form(refusal, None, names, None, languages, add_first=not wikis,
                             new_name="" if wikis else DEFAULT_WIKI),
         bank_forms={bank.name: _bank_form(refusal, bank, names, saved_sinks.get("hindsight"))
                     for bank in view.hindsight},
         new_bank=_bank_form(refusal, None, names, None, add_first=not view.hindsight))
 
 
-def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
+def _wiki_languages(view) -> tuple[tuple[str, str], tuple[tuple[str, str], ...]]:
+    """What the wiki forms' language offers: first "as the summaries" (""), named by the pack of
+    [enrich] language (DEFAULT_LANGUAGE without [enrich]; its id when no pack has it), and the
+    packs that can be chosen (SettingsView.languages)."""
+    summaries = view.enrich.language if view.enrich else DEFAULT_LANGUAGE
+    same = t("settings.sinks.wiki.language_same", name=dict(view.languages).get(summaries,
+                                                                                 summaries))
+    return ("", same), view.languages
+
+
+def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, languages, *,
                add_first: bool = False, new_name: str = "") -> SimpleNamespace:
     """The values of the form of the wiki `wiki` (a WikiForm; None: the form that adds one, its
-    name first `new_name`). The forge is the one sent, else the wiki's, else NEW_FORGE."""
+    name first `new_name`), and the choices of its language (`languages`: _wiki_languages, and
+    the form's language when it is none of them, language_choices). The forge is the one sent,
+    else the wiki's, else NEW_FORGE; the language the one sent, else the wiki's (a form without
+    the field: a wiki without pages)."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
                       branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
@@ -115,6 +131,10 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
                       **_routing_values(wiki))
     form = form_values(refusal, "wiki", f"sink-{wiki.name}" if wiki else "wiki-new", values)
     form.forge = form.forge or values["forge"]     # a page without the field keeps the wiki's
+    if form.language is None:                      # so does a page without the language
+        form.language = values["language"]
+    same, packs = languages
+    form.languages = [same, *language_choices(packs, form.language)]
     return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
 
@@ -436,27 +456,27 @@ class _WikiInput:
     forge: str | None           # None from a page without the field: the wiki's forge
     web_url: str
     branch: str
-    language: str
+    language: str | None        # None from a page without the field (no pages): kept as it is
     mode: str
     maintain_pages: bool
     routing: _Routing
     raw_name: str               # the name and the branch as typed, for a refused form
     raw_branch: str
-    raw_language: str
+    raw_language: str | None
 
     @classmethod
     def of(cls, form) -> _WikiInput:
-        forge = form.get("forge")
+        forge, language = form.get("forge"), form.get("language")
         return cls(name=form.get("name", "").strip(),
                    original=form.get("original_name", "").strip(),
                    forge=forge.strip() if forge is not None else None,
                    web_url=form.get("web_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
-                   language=form.get("language", "").strip(),
+                   language=language.strip() if language is not None else None,
                    mode=form.get("mode", "").strip() or DEFAULT_MODE,
                    maintain_pages="maintain_pages" in form, routing=_Routing.of(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
-                   raw_language=form.get("language", ""))
+                   raw_language=language)
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
@@ -481,8 +501,8 @@ class _WikiInput:
             table["repo"] = f"wikis/{self.name}"
         if self.language:
             table["language"] = self.language
-        else:
-            table.pop("language", None)     # like [enrich] language
+        elif self.language is not None:
+            table.pop("language", None)     # "as the summaries": [enrich] language
         # A default is not written (R3): the core fills it in.
         if self.mode == DEFAULT_MODE:
             table.pop("mode", None)
