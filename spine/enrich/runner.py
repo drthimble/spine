@@ -12,6 +12,7 @@ from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.log import EventLog, content_fingerprint
 from spine.messages import coded
+from spine.schema import Event
 
 # progress(index, total, document_id, status, detail), one call per chat sent to the LLM: index
 # runs from 1 to total, the number of chats this run sends (the stale ones, at most `limit`), so
@@ -21,6 +22,10 @@ from spine.messages import coded
 # error that triggered one, joined by " | "), the error for "failed" (holding the coded message
 # of the error it was raised from, spine.messages.coded).
 ProgressFn = Callable[[int, int, str, str, str], None]
+# previous_of(document_id, events): the chat's previous summary for Enricher.enrich, the raw text
+# (whitespace only counts as none there) or None. An EnrichError fails only that chat, as a
+# failed enrichment does. spine.wiring.previous_summary is the CLI's.
+PreviousFn = Callable[[str, list[Event]], str | None]
 
 
 @dataclass
@@ -47,12 +52,14 @@ class EnrichRunner:
     SSOT: the caller checks them (the CLI with `_chat_error`). The chats in `skip` are no
     candidates at all (an id of no chat is no error): `--skip` leaves out a chat by hand.
     `limit` caps the chats sent to the LLM (a failed one counts); the stale chats after it are
-    left for the next run."""
+    left for the next run. `previous_of` gives each chat sent its previous summary (none
+    without it)."""
 
     def __init__(self, log: EventLog, store: EnrichStore, enricher: Enricher, *,
                  force: bool = False, document_ids: Sequence[str] = (),
                  since: str | None = None, limit: int | None = None,
-                 skip: Sequence[str] = (), progress: ProgressFn | None = None):
+                 skip: Sequence[str] = (), progress: ProgressFn | None = None,
+                 previous_of: PreviousFn | None = None):
         self.log = log
         self.store = store
         self.enricher = enricher
@@ -62,6 +69,7 @@ class EnrichRunner:
         self.limit = limit
         self.skip = frozenset(skip)
         self.progress = progress
+        self.previous_of = previous_of
 
     def _candidates(self) -> list[str]:
         last_ts = {info.document_id: info.last_ts for info in self.log.document_overview()}
@@ -96,7 +104,9 @@ class EnrichRunner:
             content_fp = content_fingerprint([e.id for e in events])
             t0 = time.monotonic()
             try:
-                outcome = self.enricher.enrich(events)
+                previous = (None if self.previous_of is None
+                            else self.previous_of(document_id, events))
+                outcome = self.enricher.enrich(events, previous=previous)
             except EnrichError as exc:              # isolate: nothing stored -> retried
                 summary.input_tokens += exc.input_tokens or 0
                 summary.output_tokens += exc.output_tokens or 0

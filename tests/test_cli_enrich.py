@@ -1201,3 +1201,31 @@ def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, cap
     assert len(systems) == 2
     assert f"{_KNOWN}- ai/hindsight\n{_REUSE}" in systems[0]   # the two readable chats
     assert set(_stored(db)) == {base, lora}
+
+
+@needs_git
+def test_enrich_sends_the_corrected_summary_of_a_grown_chat(tmp_path, monkeypatch):
+    """A summary corrected by hand (`spine wiki edit`) goes into the next enrichment of the chat
+    once it grew, though the chat file is now of an older state of the chat."""
+    from tests.wiki_helpers import init_repo, user_messages
+    init_repo(tmp_path / "wiki")
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.close()
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n")
+    _client(monkeypatch, [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    body = tmp_path / "body.md"
+    body.write_text("# Summary\n\nCorrected by hand: the export runs weekly.\n", encoding="utf-8")
+    assert main(["wiki", "edit", doc, "--file", str(body), "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_copy(GROW, source="perplexity", log=log, now="2026-06-09T00:00:00+00:00")
+    log.close()
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    (message,) = user_messages(client)
+    assert ("<previous_summary>\n# Summary\n\nCorrected by hand: the export runs weekly.\n"
+            "</previous_summary>") in message

@@ -52,14 +52,16 @@ spine run --enrich --skip perplexity:3f2a…   # leave this chat out of this run
 
 An enrichment is **current** when it was made from the chat as it is now (its content
 fingerprint) with the current code version (`ENRICH_VERSION` in `spine/enrich/schema.py`: the
-schema, the message layout, the branch choice and turn labels, and the validation; not the prompt
-files). A change to any of these raises it, which makes every stored enrichment stale once: the
-next `spine enrich` sends every chat to the LLM again, at the cost of a full run. `spine enrich`
-skips a current chat without an LLM call, so running it again is cheap; a chat that grows becomes
-stale and is enriched again. A **different model does not make an enrichment stale**, nor does
-a change to `language`, to the area list or to a prompt file. A new `language` applies to new
-chats and chats that grow; the existing summaries stay as they are. To redo them all after any
-of these changes, run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
+schema, the message layout with the block of the previous summary, the branch choice and turn
+labels, and the validation; not the prompt files). A change to any of these raises it, which
+makes every stored enrichment stale once: the next `spine enrich` sends every chat to the LLM
+again, at the cost of a full run. `spine enrich` skips a current chat without an LLM call, so
+running it again is cheap; a chat that grows becomes stale and is enriched again. A **different
+model does not make an enrichment stale**, nor does a change to `language`, to the area list or
+to a prompt file, nor a summary corrected by hand (it counts at the chat's next enrichment: see
+[The previous summary](#the-previous-summary)). A new `language` applies to new chats and chats
+that grow; the existing summaries stay as they are. To redo them all after any of these changes,
+run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
 `spine sync --replay --sink NAME` for each sink, since a new enrichment of an unchanged chat
 appends no events and an incremental sync does not pick it up (a wiki's chat files stay too: see
 [Chat files](wiki.md#chat-files)).
@@ -100,6 +102,31 @@ sink (`content = "summary"`) or a sink with a filter cannot run.
 The enrichments are derived state, rebuilt by enriching again, and **not part of
 `spine export`**: after an `import` into a fresh database, run `spine enrich` (or
 `import --enrich`) again.
+
+### The previous summary
+
+Each chat sent to the LLM gets its previous summary along, so a summary stays stable and a
+correction you made survives the chat's next enrichment (when it grows, or with `--all`):
+
+- **Where it comes from.** The body of the chat's file in the home wiki (see
+  [The home wiki](wiki.md#the-home-wiki)), without its front matter, as the working copy holds it
+  now: an edit by hand ([`spine wiki edit`](wiki.md#correcting-a-summary-spine-wiki-edit), the
+  app's field or any editor) counts at once, committed or not, also when the file is of an older
+  state of the chat. Without a home wiki, and while the home wiki has no file for the chat (not
+  synced yet, or deleted), it is the `summary` of the chat's stored enrichment; without that too,
+  there is none. A previous summary of whitespace only counts as none. `spine run --enrich`
+  enriches before it pulls the wikis: an edit pushed from elsewhere counts from the next run on.
+- **A file that cannot be read** under one of the chat's names (its front matter broken by hand,
+  say) fails the chat: `FAILED <document_id>: the home wiki's chat file cannot be read (…)`,
+  nothing is stored, and the next run tries again once you fixed or deleted the file.
+- **Where it goes.** Into the one call of the chat, after its title, source and date, marked as
+  an earlier summary between `<previous_summary>` tags; for a split chat into the call that
+  merges the parts only. It does not count against `max_input_tokens`.
+- **What the model makes of it** is a rule of the prompt files (`enrich.md` and `merge.md`, after
+  the rule for `summary`): keep what the chat still supports, in its wording, add what is new,
+  and follow it where it differs from the model's own reading unless the chat clearly contradicts
+  it; a ticked hard fact (`[x]`) keeps its value unless the chat clearly gives a newer one. An
+  own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
 
 ## Thinking models
 

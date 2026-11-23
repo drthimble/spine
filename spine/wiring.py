@@ -4,17 +4,18 @@
 wiki), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
 (prepared_sink_for to deliver; sink_for with only the repo and forge, to delete or check) and
 gate it (gate_for: the preconditions and the Gate; runner_for adds the SinkRunner); pull before
-writing, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the
-flags `sync` and `run` share (add_sync_flags). build_sink and build_llm_client are the test
-seams: tests patch them on this module, so they are called by their global name here, and
-spine.cli (which this module never imports) reaches build_llm_client only through
-`wiring.llm_client`."""
+writing, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), the
+previous summary a chat's enrichment gets (previous_summary), and the flags `sync` and `run`
+share (add_sync_flags). build_sink and build_llm_client are the test seams: tests patch them on
+this module, so they are called by their global name here, and spine.cli (which this module
+never imports) reaches build_llm_client only through `wiring.llm_client`."""
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
@@ -22,16 +23,19 @@ from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summar
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
                           load_prompt)
+from spine.enrich.enricher import EnrichError
+from spine.enrich.runner import PreviousFn
 from spine.errtext import os_reason
 from spine.log import EventLog
-from spine.messages import Message, coded
+from spine.messages import CodedError, Message, coded
+from spine.schema import Event
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
                         SinkRunner)
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
-from spine.wiki.chatfile import load_chat_template
+from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import LanguagePack, PackError, find_pack
@@ -412,6 +416,31 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
         except TemplateFileError as exc:
             return None, f"the [enrich] prompt is invalid: {exc}"
     return (prompts[0], prompts[1]), None
+
+
+def previous_summary(home_repo: Path | None, store: EnrichStore) -> PreviousFn:
+    """The previous summary of a chat for its enrichment (EnrichRunner's previous_of): the body
+    of the home wiki's (`home_repo`) chat file as the working copy holds it now (find_chat_file,
+    chat_file_body), so a correction by hand counts, committed or not, and also when the file is
+    of an older state of the chat (one that grew: not home_chat_file, which refuses that); else
+    the summary of the chat's stored enrichment (`store`, current or not), also with a home wiki
+    while it has no file for the chat; else None. The text as it is: whether whitespace counts
+    as none is the Enricher's call. A file under one of the chat's names that cannot be read
+    raises EnrichError, from the coded chat_file.unreadable: the chat fails and comes back next
+    run."""
+    def previous_of(document_id: str, events: list[Event]) -> str | None:
+        if home_repo is not None:
+            try:
+                found = find_chat_file(home_repo, document_id, min(e.ts for e in events))
+                body = None if found is None else chat_file_body(found[1])
+            except READ_ERRORS as exc:
+                cause = CodedError("chat_file.unreadable", why=exc)
+                raise EnrichError(str(cause), input_tokens=None, output_tokens=None) from cause
+            if body is not None:
+                return body
+        stored = store.get(document_id)
+        return None if stored is None else stored.result["summary"]
+    return previous_of
 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,

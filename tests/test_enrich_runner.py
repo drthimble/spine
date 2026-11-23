@@ -3,17 +3,20 @@ from pathlib import Path
 
 import pytest
 
+from spine import wiring
 from spine.enrich import runner as runner_module
-from spine.enrich.enricher import Enricher
+from spine.enrich.enricher import EnrichError, Enricher
 from spine.enrich.llm import Completion, OpenAIChatClient
 from spine.enrich.runner import EnrichRunner, EnrichSummary
 from spine.enrich.schema import ENRICH_VERSION, validate_result
 from spine.enrich.store import EnrichStore, Enrichment
 from spine.log import EventLog, content_fingerprint
+from spine.messages import messages_of
 from spine.schema import RawEvent, finalize
+from spine.wiki.chatfile import chat_paths
 from tests.enrich_helpers import AREAS, put_enrichment, stored_enrichments, valid_result
 from tests.fakes import FakeChatClient
-from tests.helpers import ingest_copy
+from tests.helpers import ingest_copy, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -345,3 +348,108 @@ def test_enriched_detail_lists_every_repair_error(tmp_path, close_after):
                            "parts=2 repairs=2 in=500 out=50 s=0; repaired: Expecting value: "
                            "line 1 column 1 (char 0) | areas[0]: unknown area 'cooking'")
     assert progress[1] == (2, 2, base, "enriched", "parts=1 repairs=0 in=100 out=10 s=0")
+
+
+# --- the previous summary ---------------------------------------------------------------------
+
+def test_runner_hands_previous_to_the_enricher(tmp_path, close_after):
+    """previous_of gets each chat sent (its id and its events) and its answer goes into the
+    chat's call; a None goes in as no previous summary."""
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    asked = []
+
+    def previous_of(document_id, events):
+        asked.append((document_id, [e.id for e in events]))
+        return "Corrected by hand." if document_id == lora else None
+
+    summary, client, _ = _run(log, store, [VALID, VALID], previous_of=previous_of)
+    assert _counts(summary) == (2, 2, 0, 0, 0)
+    assert asked == [(lora, log.event_ids_for_document(lora)),
+                     (base, log.event_ids_for_document(base))]
+    lora_message, base_message = (messages[1]["content"] for messages, _ in client.calls)
+    assert "<previous_summary>\nCorrected by hand.\n</previous_summary>" in lora_message
+    assert "<previous_summary>" not in base_message
+
+
+def test_previous_error_fails_only_that_chat(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+
+    def previous_of(document_id, events):
+        if document_id == lora:
+            raise EnrichError("no previous", input_tokens=None, output_tokens=None)
+        return None
+
+    summary, client, progress = _run(log, store, [VALID], previous_of=previous_of)
+    assert _counts(summary) == (2, 1, 0, 1, 0) and len(client.calls) == 1
+    assert summary.failed == [(lora, "no previous")]
+    assert _statuses(progress) == [(1, 2, lora, "failed"), (2, 2, base, "enriched")]
+    assert store.get(lora) is None and store.get(base) is not None
+
+
+def _chat_file(repo: Path, log, document_id: str, body: str, *, front: str | None = None) -> Path:
+    """A chat file of `document_id` under its first name in the wiki `repo`, its front matter
+    (`front`, else one of another content fingerprint than the chat's: an older state) and a
+    blank line before `body`."""
+    first_ts = min(e.ts for e in log.events_for_document(document_id))
+    path = repo / chat_paths(document_id, first_ts)[0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if front is None:
+        front = (f'---\nchat_id: "{document_id}"\nchat_date: "{ING}"\n'
+                 'content_fingerprint: "older"\ntopics: []\n---\n')
+    path.write_text(front + "\n" + body, encoding="utf-8")
+    return path
+
+
+def _previous(home, store, log, document_id):
+    return wiring.previous_summary(home, store)(document_id, log.events_for_document(document_id))
+
+
+@needs_git
+def test_previous_is_the_home_file_as_it_is_now(tmp_path, close_after):
+    """The body of the home wiki's chat file in the working copy, edits not yet committed
+    included, even when the file is of an older state of the chat; not the stored summary."""
+    from tests.wiki_helpers import git, init_repo
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    _run(log, store, [VALID, VALID])
+    home = init_repo(tmp_path / "wiki")
+    path = _chat_file(home, log, base, "# Summary\n\nAs the run wrote it.\n")
+    git(home, "add", "-A")
+    git(home, "commit", "-q", "-m", "spine: run")
+    path.write_text(path.read_text(encoding="utf-8").replace("As the run wrote it.",
+                                                             "Corrected by hand."),
+                    encoding="utf-8")
+    assert _previous(home, store, log, base) == "# Summary\n\nCorrected by hand.\n"
+
+
+def test_previous_falls_back_to_the_stored_summary(tmp_path, close_after):
+    """Without a home wiki, and with one that has no chat file for the chat (yet)."""
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    _run(log, store, [VALID, VALID])
+    home = tmp_path / "wiki"
+    home.mkdir()
+    _chat_file(home, log, lora, "LORA's own file.\n")
+    assert _previous(None, store, log, base) == RESULT["summary"]
+    assert _previous(home, store, log, base) == RESULT["summary"]
+
+
+def test_no_previous_without_file_or_enrichment(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    home = tmp_path / "wiki"
+    home.mkdir()
+    assert _previous(None, store, log, base) is None
+    assert _previous(home, store, log, base) is None
+
+
+def test_unreadable_home_file_raises_enrich_error(tmp_path, close_after):
+    """A file under the chat's name that cannot be read fails the chat (no fallback to the
+    stored summary): the coded chat_file.unreadable, no tokens spent."""
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    _run(log, store, [VALID, VALID])
+    home = tmp_path / "wiki"
+    _chat_file(home, log, base, "Body.\n", front="no front matter\n")
+    with pytest.raises(EnrichError) as caught:
+        _previous(home, store, log, base)
+    exc = caught.value
+    assert [m.code for m in messages_of(exc)] == ["chat_file.unreadable"]
+    assert str(exc).startswith("the home wiki's chat file cannot be read (")
+    assert (exc.input_tokens, exc.output_tokens) == (None, None)

@@ -1426,12 +1426,16 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
     """Enrich the chats whose enrichment is missing or stale (`force`: every candidate; the
     candidates as EnrichRunner selects them, without `skip`). Prints a line per chat sent to the
     LLM, the totals and the failed chats, and records the counts as the run's "enrich". rc 2 if
-    a chat failed."""
+    a chat failed. Each chat sent gets its previous summary (wiring.previous_summary: the home
+    wiki's chat file, else the stored summary)."""
     db = _resolve_db(args)
+    home = home_wiki(args._config)
+    home_repo = None if home is None else Path(home.repo)
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as store:
         runner = EnrichRunner(log, store, enricher, force=force, document_ids=document_ids,
                               since=since, limit=limit, skip=skip,
-                              progress=_enrich_progress)
+                              progress=_enrich_progress,
+                              previous_of=wiring.previous_summary(home_repo, store))
         summary = runner.run(now=datetime.now(timezone.utc).isoformat())
     print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
           f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
