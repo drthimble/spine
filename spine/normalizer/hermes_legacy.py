@@ -5,22 +5,10 @@ from pathlib import Path
 from typing import Iterator
 
 from spine.normalizer.base import first_json_line, json_lines, source_file, ts_fields
+from spine.normalizer.hermes import INJECTED_USER_PREFIXES, has_id
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "hermes"
-
-# Hermes injects its own runtime scaffolding under the `user` role (cron prompts, context
-# compaction summaries, system/model notes). These are system content lacking a distinct
-# role -> dropped. A genuine attachment turn starts with "[The user sent" and is NOT here,
-# so it survives. Stable strings emitted by Hermes itself; extend as Hermes evolves.
-_INJECTED_USER_PREFIXES = (
-    "[IMPORTANT: You are running as a scheduled cron job",
-    "[IMPORTANT: Background process",
-    "[CONTEXT COMPACTION",
-    "[System note:",
-    "[Note: model was just switched",
-    "[Your active task list was preserved",
-)
 
 _KEEP_ROLES = {"user", "assistant"}
 
@@ -38,7 +26,7 @@ def _kept_text(role, content) -> str | None:
     text = content.strip()
     if not text:
         return None
-    if role == "user" and text.startswith(_INJECTED_USER_PREFIXES):
+    if role == "user" and text.startswith(INJECTED_USER_PREFIXES):
         return None
     return text
 
@@ -104,12 +92,6 @@ class HermesLegacyNormalizer:
             prev_key = key
 
 
-def _has_id(value) -> bool:
-    """A message id as Hermes writes it: an int (not a bool) or a non-empty string."""
-    return (isinstance(value, int) and not isinstance(value, bool)) or (
-        isinstance(value, str) and bool(value))
-
-
 def _sessions(text: str) -> list[dict]:
     """The sessions of a session export, one JSON object per non-blank line. A file that does
     not fit is rejected as a whole before any event exists (ingest would else remove it with
@@ -141,7 +123,7 @@ def _sessions(text: str) -> list[dict]:
         raise NormalizationError(f"messages that are not JSON objects: {no_dict}{_UNKNOWN_SHAPE}")
     no_msg_id = sum(1 for m in messages
                     if _kept_text(m.get("role"), m.get("content")) is not None
-                    and not _has_id(m.get("id")))
+                    and not has_id(m.get("id")))
     if no_msg_id:
         raise NormalizationError(f"messages without an id: {no_msg_id}{_UNKNOWN_SHAPE}")
     return sessions

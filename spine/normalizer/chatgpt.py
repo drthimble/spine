@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from spine.normalizer.base import nearest_anchor, source_file, ts_fields, walk_tree
+from spine.normalizer.base import (epoch_iso, nearest_anchor, source_file, ts_fields,
+                                   walk_tree)
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 _VISIBLE_RECIPIENTS = (None, "all")
@@ -32,12 +32,6 @@ def _keep(node: dict) -> bool:
     if (msg.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
         return False
     return bool(_text(msg))
-
-
-def _iso(create_time) -> str | None:
-    if isinstance(create_time, (int, float)):
-        return datetime.fromtimestamp(create_time, tz=timezone.utc).isoformat()
-    return None
 
 
 def _check_orphans(data: list) -> None:
@@ -100,7 +94,7 @@ class ChatGPTNormalizer:
             if not _keep(node):
                 continue
             msg = node["message"]
-            ts, ts_source = ts_fields(_iso(msg.get("create_time")))
+            ts, ts_source = ts_fields(epoch_iso(msg.get("create_time")))
             key = f"{conv_id}:{nid}"
             yield RawEvent(
                 source=self.source,

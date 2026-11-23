@@ -35,8 +35,9 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "claude-code": "Claude Code",
                                        "chatgpt": "ChatGPT",
                                        "perplexity": "Perplexity",
+                                       "hermes": "Hermes",
                                        "hermes-legacy": None}
-MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code")
+MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
 # The area file the form "Areas" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"

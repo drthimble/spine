@@ -1,10 +1,11 @@
 # spine/normalizer/base.py
 """The Normalizer protocol and the helpers the formats share: reading JSON lines, the tree walk
-of a chat with forks, the nearest kept ancestor, the event's timestamp fields and its
-`source_file`."""
+of a chat with forks, the nearest kept ancestor, the event's timestamp fields (and epoch seconds
+as ISO-8601) and its `source_file`."""
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Hashable, Iterator, Mapping, Protocol, Sequence, TypeVar
 
@@ -55,6 +56,14 @@ def ts_fields(ts: Any) -> tuple[str | None, str]:
     if isinstance(ts, str) and ts:
         return ts, "original"
     return None, "ingest"
+
+
+def epoch_iso(value: Any) -> str | None:
+    """Epoch seconds (an int or a float, not a bool) as ISO-8601 in UTC, for `ts_fields`; None
+    for anything else."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+    return None
 
 
 def walk_tree(nodes: Sequence[T], node_id: Callable[[T], Hashable],
