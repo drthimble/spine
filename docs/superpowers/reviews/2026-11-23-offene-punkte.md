@@ -78,6 +78,16 @@ Der Mini läuft noch mit V1 (`main`). Gebraucht wird ein einmaliger Weg, dessen 
 bringen, eventuell durch erneutes Einlesen der Rohdaten. Der V1-Schutz bleibt bis dahin. Offen ist
 auch, wo V2 produktiv laufen soll; davon hängt ab, wohin der Hermes-Export geliefert wird.
 
+### Neu: Kunden als Ordnung eines Wikis
+
+Manche Teams arbeiten pro Kunde, und potentielle Nutzer richten ihre LLM-Wikis nach Kunden
+aus. Vermutlich geht das schon heute über Bereiche: Ein Kunden-Wiki bringt in `_meta/areas.txt`
+seine Kunden als Bereiche mit (`kunde-mueller: Müller GmbH, SAP-Migration`); ein Chat bekommt
+dann `kunde-mueller` und z. B. `sap`, seine Themen liegen unter dem Kunden, und `tags` leitet nur
+dessen Chats ins Wiki. Erst mit einem Test-Wiki ausprobieren (wie gut wählt das Modell bei vielen
+Kunden?). Eigene Felder der Zusammenfassung („besprochener Kunde“) wären ein eigener, größerer
+Schritt: dynamisches Schema, jede Änderung macht alle Zusammenfassungen veraltet.
+
 ## Vormerken, nicht entschieden
 
 - **htmx:** Es wird nur für ein einziges Polling gebraucht. Ersetzen, wenn das Frontend fertig ist
