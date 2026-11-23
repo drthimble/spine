@@ -111,14 +111,31 @@ def test_version_body_has_the_chat_file_body_shape(tmp_path):
     assert bodies(versions) == ["No front matter.\n", "# T\n\nA.\n"]
 
 
-def test_a_renamed_file_keeps_its_versions(tmp_path):
+def test_a_renamed_file_lists_only_commits_since_the_rename(tmp_path):
+    # spine never renames a chat file; renames are not followed (git's rename detection would
+    # mix chats that share one template).
     repo = init_repo(tmp_path / "wiki")
     old = "chats/2026/c.md"
-    brought = commit(repo, chat_text("A."), path=old)
+    commit(repo, chat_text("Old."), path=old)
+    commit(repo, chat_text("A."), path=old)
     git(repo, "mv", old, PATH)
     git(repo, "commit", "-q", "-m", "spine: rename")
+    renamed = git(repo, "rev-parse", "HEAD").stdout.strip()
     commit(repo, chat_text("B."))
     versions = chat_versions(repo, PATH, body("B."), limit=10)
+    assert [(v.commit, v.body) for v in versions.versions] == [(renamed, body("A."))]
+
+
+def test_a_chat_deleted_with_a_new_one_added_is_no_rename(tmp_path):
+    # A chat file deleted by hand and a new short chat in the same run commit (git add -A):
+    # git's rename detection pairs them, the new chat must not list the other one's texts.
+    repo = init_repo(tmp_path / "wiki")
+    path = "chats/2026/c-2.md"
+    commit(repo, chat_text("Other."))
+    (repo / PATH).unlink()
+    brought = commit(repo, chat_text("A."), path=path)
+    commit(repo, chat_text("B."), path=path)
+    versions = chat_versions(repo, path, body("B."), limit=10)
     assert [(v.commit, v.body) for v in versions.versions] == [(brought, body("A."))]
 
 

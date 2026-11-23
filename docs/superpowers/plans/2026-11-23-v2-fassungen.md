@@ -73,8 +73,9 @@ Verdrahtung gebautes Callable liefert ihn dem Runner. `keep_ticks` läuft in `Wi
   passt mit `- [x] `/`- [X] ` + Kopf + ` (` und einer sich schließenden Gruppe (vorwärts
   gezählt); Notiz = Rest dahinter, wie geschrieben; die erste passende gewinnt. Ergebnis
   `- [x] <neuer rest><notiz>`. Nur ein Wiki, das selbst rendert (`self.home is None`).
-- **Fassungen:** `git log --follow --format=%x1e%H%x1f%cI%x1f%s --name-only -- <pfad>`, je
-  Commit `git show <sha>:<pfad-zu-dem-commit>` beim Rendern, kein Cache; scheitert `show`
+- **Fassungen:** `git log --format=%x1e%H%x1f%cI%x1f%s -- :(literal)<pfad>` (kein `--follow`:
+  Gits Umbenennungs- und Kopie-Erkennung mischt Chats, die eine Vorlage teilen), je
+  Commit `git show <sha>:<pfad>` beim Rendern, kein Cache; scheitert `show`
   (Löschung), fällt der Commit weg. Rumpf = `chat_file_body`, ohne Front Matter der getrimmte
   Text. Von neu nach alt: gleich dem aktuellen → weg; gleich dem zuletzt behaltenen → ersetzt
   ihn (der älteste Commit einer Folge, der den Text brachte). Nach `limit` behaltenen und einem

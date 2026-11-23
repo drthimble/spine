@@ -1,5 +1,5 @@
 """A chat file's earlier versions from the home wiki's git history, for the chat page: one
-`git log --follow` of the file, then each commit's text of it (`git show`), read anew each time
+`git log` of the file's own path, then each commit's text of it (`git show`), read anew each time
 the page is rendered (no cache, no state). Reads the repo, never writes to it."""
 from __future__ import annotations
 
@@ -10,9 +10,7 @@ from spine.wiki import git
 from spine.wiki.chatfile import FrontMatterError, chat_file_body
 
 # What `git log` writes per commit: a record separator, then hash, committer date (strict ISO
-# 8601) and subject, split by a unit separator; --name-status adds how the commit changed the
-# file and its path(s) in that commit, with -z unquoted (a name with an umlaut), each field
-# ending in a NUL.
+# 8601) and subject, split by a unit separator.
 LOG_FORMAT = "--format=%x1e%H%x1f%cI%x1f%s"
 
 
@@ -59,8 +57,8 @@ def chat_versions(repo: Path, path: str, current_body: str, limit: int) -> ChatV
     is older than the `limit` listed. Raises WikiRepoError when `git log` fails (no repo, no
     commit yet)."""
     kept: list[ChatVersion] = []
-    for commit, when, subject, at in _commits(repo, path):
-        shown = git.run(repo, "show", f"{commit}:{at}")
+    for commit, when, subject in _commits(repo, path):
+        shown = git.run(repo, "show", f"{commit}:{path}")
         if shown.returncode != 0:
             continue
         body = _body(shown.stdout)
@@ -76,24 +74,13 @@ def chat_versions(repo: Path, path: str, current_body: str, limit: int) -> ChatV
     return ChatVersions(tuple(kept), more=False)
 
 
-def _commits(repo: Path, path: str) -> list[tuple[str, str, str, str]]:
-    """The commits that changed `path`, following renames, newest first: (hash, date, subject,
-    the file's path in that commit; `path` if git names none). `path` is a literal pathspec,
-    not a glob (a chat file name with `*` or `?`). They end with a commit that made the file as a
-    copy (status C): --follow looks for copies in every file of the parent commit, so a new chat
-    file much like another one would go on with that one's history."""
-    log = git.output(repo, "log", "-z", "--follow", LOG_FORMAT, "--name-status", "--",
-                     f":(literal){path}")
-    commits = []
-    for record in log.split("\x1e")[1:]:
-        header, *fields = record.split("\0")
-        commit, when, subject = header.split("\x1f", 2)
-        status, *names = [field.removeprefix("\n") for field in fields
-                          if field.removeprefix("\n")] or [""]
-        commits.append((commit, when, subject, names[-1] if names else path))
-        if status.startswith("C"):
-            break
-    return commits
+def _commits(repo: Path, path: str) -> list[tuple[str, str, str]]:
+    """The commits that changed `path` (a literal pathspec, not a glob: a chat file name with
+    `*` or `?`), newest first: (hash, date, subject). Renames are not followed: spine never
+    renames a chat file, and git's rename and copy detection pairs chat files that share one
+    template (a chat deleted by hand and a new one in the same commit)."""
+    log = git.output(repo, "log", LOG_FORMAT, "--", f":(literal){path}")
+    return [tuple(record.rstrip("\n").split("\x1f", 2)) for record in log.split("\x1e")[1:]]
 
 
 def _body(text: str) -> str:

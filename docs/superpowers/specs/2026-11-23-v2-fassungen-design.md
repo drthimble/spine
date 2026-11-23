@@ -43,8 +43,9 @@ LLM“). Der Nutzer will es jetzt (2026-11-23).
   Fassung ist ein eigener eingeklappter Abschnitt mit Datum, Uhrzeit und Art, aufgeklappt der Rumpf
   nur zum Lesen und „Ins Feld übernehmen“. Aufklappen wechselt die Seite nicht (getipptes bleibt),
   geht ohne JavaScript; breit nebeneinander mit dem Feld, schmal darunter.
-  - Quelle: `git log --follow` der Chat-Datei im Home-Wiki; keine neue Tabelle, kein neuer
-    Zustand.
+  - Quelle: `git log` des eigenen Pfads der Chat-Datei im Home-Wiki; keine neue Tabelle, kein
+    neuer Zustand. Ohne Umbenennungen zu folgen: Gits Umbenennungs- und Kopie-Erkennung mischt
+    Chats, die eine Vorlage teilen.
   - Art aus der Commit-Nachricht: `spine: edit …` = „Korrektur“; `spine: keep … before rewriting
     it` = „gesichert vor dem Neuschreiben“; „Restore from backup …“ = „Wiederherstellung“; sonst
     „Lauf“.
