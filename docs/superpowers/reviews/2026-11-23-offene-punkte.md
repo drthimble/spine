@@ -1,6 +1,6 @@
 # Offene Punkte V2 (Stand 2026-11-23)
 
-Stand des Codes: `v2/develop` 082d9a7, auf forgejo gepusht und lokal installiert.
+Stand des Codes: `v2/develop` 170d299, auf forgejo gepusht.
 
 ## Seit dem 18.11. erledigt
 
@@ -15,6 +15,10 @@ Stand des Codes: `v2/develop` 082d9a7, auf forgejo gepusht und lokal installiert
 - **Nachvollziehbare Übersicht und Lauf-Panel:** Jede Zahl sagt, was sie zählt und warum. Es gibt
   ein Wort je Bedeutung und den Hilfetext „Was heißt das?“. Spec und Inventar:
   `reviews/2026-11-19-uebersicht-*.md`.
+- **Hermes ohne den eigenen Skill (23.11.):** Spine liest das offizielle `hermes sessions export`
+  als Format `hermes`. Das alte Format heißt jetzt `hermes-legacy`, und Cron-Sitzungen bleiben
+  draußen. Der Export-Job auf dem Hermes-Host ist Sache des Nutzers; wie er aussehen soll, steht
+  in `docs/sources.md` unter „Hermes: the export job“.
 
 ## Offen, nach Priorität
 
@@ -63,22 +67,18 @@ Spine schlägt Fakten aus Chats für das Fakten-Wiki vor.
   zentralen Service, damit alle Teilnehmer dieselbe Zusammenfassung bearbeiten können. Es könnte das
   Schema und den Prompt der `hard_facts` übernehmen.
 
-### 3. Hermes ohne den eigenen Skill des Nutzers
-
-Kandidat ist das offizielle `hermes sessions export`. Es schreibt dasselbe JSONL, das der Normalizer
-schon liest. Offen ist, wo V2 produktiv laufen soll.
-
-### 4. Vorlagen (W12)
+### 3. Vorlagen (W12)
 
 - Seitenvorlagen je Wiki, im Frontend bearbeitbar, neue anlegbar, eine wählbar je Wiki.
 - Eine Zusammenfassungsvorlage je Instanz mit Sprachvarianten (DE/EN).
 
-### 5. Daten von V1 nach V2
+### 4. Daten von V1 nach V2
 
 Der Mini läuft noch mit V1 (`main`). Gebraucht wird ein einmaliger Weg, dessen Daten nach V2 zu
-bringen, eventuell durch erneutes Einlesen der Rohdaten. Der V1-Schutz bleibt bis dahin.
+bringen, eventuell durch erneutes Einlesen der Rohdaten. Der V1-Schutz bleibt bis dahin. Offen ist
+auch, wo V2 produktiv laufen soll; davon hängt ab, wohin der Hermes-Export geliefert wird.
 
-### 6. Klein: Kerntexte im Terminal
+### 5. Klein: Kerntexte im Terminal
 
 Die englischen Kerntexte sagen noch „your own wiki“:
 - `config.no_home_wiki` in `spine/messages.py`;
