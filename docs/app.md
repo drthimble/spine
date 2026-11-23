@@ -378,7 +378,8 @@ its folder is there and how many files are waiting. **Add source** offers:
 | claude.ai – official export | `claude-chat-export` |
 | claude.ai – console (with attachments) | `claude-chat` |
 | Claude Code | `claude-code` |
-| **Older formats:** ChatGPT, Perplexity, Hermes | `chatgpt`, `perplexity`, `hermes` |
+| Hermes | `hermes` |
+| **Older formats:** ChatGPT, Perplexity, Hermes – old format | `chatgpt`, `perplexity`, `hermes-legacy` |
 
 [sources.md](sources.md) says what each format reads.
 

@@ -333,7 +333,8 @@ def test_the_add_source_form_offers_every_format(client, inst):
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 
-@pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes-legacy"])
+@pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes",
+                                 "hermes-legacy"])
 def test_upload_formats_get_their_instance_folder(client, inst, fmt):
     assert _add(client, fmt).status_code == 303
     assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [

@@ -43,7 +43,7 @@ class Normalizer(Protocol):
   parents first, the oldest sibling first; it rejects a node without an id, a repeated id and a
   node no root reaches), `nearest_anchor` (the `parent_key` of a turn whose parent was dropped),
   `ts_fields`, `source_file`, `json_lines` (what to do with a bad line is the format's choice:
-  claude-code skips it, hermes rejects the file).
+  claude-code skips it, hermes and hermes-legacy reject the file).
 
 Two members are optional, so not in the Protocol (ingest asks with `getattr`):
 
@@ -83,7 +83,7 @@ trivial drift; growth and forks end to end with real export fixtures.
 
 Examples: `spine/normalizer/claude_code.py` (JSONL, one record per line, a recursive glob,
 defensive parsing) and `spine/normalizer/hermes.py` (JSONL, one session per line, a linear chat
-with a content-prefix drop list).
+with a content-prefix drop list and the repeats of a compaction dropped by `message_uid`).
 
 ---
 
