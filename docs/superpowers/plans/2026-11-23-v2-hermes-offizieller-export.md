@@ -40,18 +40,18 @@
 - Move: `spine/normalizer/hermes.py` → `spine/normalizer/hermes_legacy.py` (`git mv`)
 - Move: `tests/fixtures/hermes/` → `tests/fixtures/hermes_legacy/` (`git mv`)
 - Move: `tests/test_normalizer_hermes.py` → `tests/test_normalizer_hermes_legacy.py`, `tests/test_ingest_hermes.py` → `tests/test_ingest_hermes_legacy.py` (`git mv`)
-- Modify: `spine/normalizer/__init__.py`, `spine_app/queries/settings.py:32-40`, `spine_app/i18n/de.toml` + `en.toml` (`[format.names]`, `settings.sources.more_older_html`), `spine_app/web/templates/_settings_sources.html:91`, `tests/helpers.py:27-35`, `tests/test_ingest.py:341-360`, `tests/test_app_settings_web.py:325-340,591-601`, `tests/test_normalizer_claude_code.py:472` (comment only)
+- Modify: `spine/normalizer/__init__.py`, `spine_app/queries/settings.py:32-40`, `tests/test_config_messages.py`, `tests/test_backup_config.py`, `tests/test_app_overview.py`, `spine_app/i18n/de.toml` + `en.toml` (`[format.names]`, `settings.sources.more_older_html`), `spine_app/web/templates/_settings_sources.html:91`, `tests/helpers.py:27-35`, `tests/test_ingest.py:341-360`, `tests/test_app_settings_web.py:325-340,591-601`, `tests/test_normalizer_claude_code.py:472` (comment only)
 
 **Interfaces:**
 - Produces: `spine.normalizer.hermes_legacy.HermesLegacyNormalizer` (same behavior as today's `HermesNormalizer`), registered as `NORMALIZERS["hermes-legacy"]`. No `NORMALIZERS["hermes"]` after this task.
 
 - [ ] **Step 1: Move the files** with `git mv` as listed. In the two moved test files, change imports to `from spine.normalizer.hermes_legacy import HermesLegacyNormalizer`, `FIX` to `fixtures/hermes_legacy`, registry asserts to `NORMALIZERS["hermes-legacy"]` with `.source == "hermes"`. Document ids stay `compute_document_id("hermes", …)`.
 - [ ] **Step 2: Rename in the module**: class `HermesLegacyNormalizer`; `_UNKNOWN_SHAPE` says `the hermes-legacy normalizer`; `SOURCE` stays `"hermes"`. Registry key `"hermes-legacy"`, `__all__` updated.
-- [ ] **Step 3: Rename the format everywhere it is a format key**: `FORMAT_NAMES` (`"hermes-legacy": None`), `OLDER_FORMATS`, catalog names (Global Constraints), `more_older_html` placeholder `{hermes}` → `{hermes_legacy}` in both catalogs and the template (`hermes_legacy="hermes-legacy"|format_name`), `FOUR_EVENT_FILES["hermes-legacy"]` (path under `hermes_legacy/`), `_GLOB_NAMES` / parametrize lists / consume set in `test_ingest.py`, the expected option list and the `fmt` parametrizations in `test_app_settings_web.py` (`("hermes-legacy", "Hermes – altes Format")`, folder `knowledge/hermes-legacy`). Leave `format = "hermes"` in config-message/backup/overview tests alone for now (they become valid again in Task 2; until then they still parse because Task 2 follows directly — if any fails in this task, switch it to `"chatgpt"` rather than adding a shim).
+- [ ] **Step 3: Rename the format everywhere it is a format key**: `FORMAT_NAMES` (`"hermes-legacy": None`), `OLDER_FORMATS`, catalog names (Global Constraints), `more_older_html` placeholder `{hermes}` → `{hermes_legacy}` in both catalogs and the template (`hermes_legacy="hermes-legacy"|format_name`), `FOUR_EVENT_FILES["hermes-legacy"]` (path under `hermes_legacy/`), `_GLOB_NAMES` / parametrize lists / consume set in `test_ingest.py`, the expected option list and the `fmt` parametrizations in `test_app_settings_web.py` (`("hermes-legacy", "Hermes – altes Format")`, folder `knowledge/hermes-legacy`). `spine/config.py:682` rejects a format not in `NORMALIZERS`, so the spine.toml snippets with `format = "hermes"` in `tests/test_config_messages.py:53,60,212-213`, `tests/test_backup_config.py:301`, `tests/test_app_overview.py:490` switch to `format = "hermes-legacy"` (they only need some valid format). The async-sources message in `tests/test_config.py:250-264` lists sources, not formats, and stays.
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run --extra app --with pytest pytest -q`
-Expected: all pass, except tests that use `format = "hermes"` in a spine.toml if config validation rejects an unknown format — fix those as in Step 3.
+Expected: all pass.
 
 - [ ] **Step 5: Commit** `refactor(normalizer): the old Hermes reader becomes hermes-legacy`
 
