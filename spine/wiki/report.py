@@ -1,13 +1,18 @@
-"""The wiki's generated overviews: the index (`README.md`), one list of chats per year
-(`chats/<year>/README.md`) and the review view (`_meta/review.md`), rendered from the topic model
-and the status of the pages after the page step (v2-wiki-team-app-design §5.5.1, §5.5.2). All are
-plain text and carry no date of today, only dates of chats and pages, so an unchanged wiki renders
-the same bytes and a run without changes makes no commit. Nothing here writes a file."""
+"""The wiki's generated overviews: the entry page (`README.md`), the full index (`INDEX.md`), one
+list of chats per year (`chats/<year>/README.md`) and the review view (`_meta/review.md`), rendered
+from the topic model and the status of the pages after the page step (v2-wiki-team-app-design
+§5.5.1, §5.5.2). README.md, INDEX.md and the year lists are in the wiki's language: their
+templates, words, counts and dates come from its language pack (spine.wiki.language); spine renders
+the lists and fills them in as a whole. review.md stays English. All are plain text and carry no
+date of today, only dates of chats and pages, so an unchanged wiki renders the same bytes and a run
+without changes makes no commit. Nothing here writes a file."""
 from __future__ import annotations
 
 import posixpath
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
+from string import Template
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
@@ -16,58 +21,85 @@ from spine.wiki.pagefile import escape
 from spine.wiki.topics import ChatRecord, Rules, Topic, TopicModel
 
 if TYPE_CHECKING:
+    from spine.wiki.language import LanguagePack
     from spine.wiki.pages import PageStatus
 
 
+def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
+                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
+    """README.md, the entry page of the wiki `name` (the name of its [[sink]]), from the pack's
+    readme.md: the date of the newest chat, the chats and the pages that exist; recently added,
+    the topics with a page (any depth) by their newest chat, newest first, then by id, at most
+    `rules.recent_limit`, each with that chat's date; per area (alphabetically) one line of its
+    topics with a page and no promoted ancestor, by their link text. A topic without a page shows
+    nowhere; an area without such a topic has no line. `chats` are the chats `model` was built
+    from."""
+    linked = _linked(model, pages)
+    recent = sorted(linked, key=lambda topic: topic.id)
+    recent.sort(key=lambda topic: topic.last, reverse=True)
+    lines = [f"- {_link(topic, pages[topic.id])} · {pack.date(topic.last)}"
+             for topic in recent[:rules.recent_limit]]
+    promoted = {topic.id for topic in model.topics.values() if topic.promoted}
+    top = [topic for topic in linked
+           if not any(topic.id.startswith(f"{other}/") for other in promoted)]
+    areas = []
+    for area in sorted({topic.area for topic in top}):
+        ordered = sorted((topic for topic in top if topic.area == area),
+                         key=lambda topic: (_text(topic, pages[topic.id]).casefold(), topic.id))
+        areas.append(f"## {area}\n\n"
+                     + " · ".join(_link(topic, pages[topic.id]) for topic in ordered))
+    return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
+                 chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
+                 recent="\n".join(lines) or f"- {pack.none}", areas="\n\n".join(areas))
+
+
 def render_index(model: TopicModel, chats: Sequence[ChatRecord],
-                 pages: Mapping[str, PageStatus], rules: Rules) -> str:
-    """README.md: a head line with the counts; per area (alphabetically, only areas with one) the
-    tree of the topics and dormant topics, each subtopic indented below its parent; then, under
-    `## Candidates`, the candidates with at least `rules.vocabulary_chats` chats (from this many
-    on a candidate goes into the enrichment's vocabulary, so it grows towards a page; a topic of
-    topics.toml is in it anyway) and, folded, the others. A topic whose page exists after the run
-    (`pages`, PageStatus.linkable) links it relative to the repo root: a generated page by its
-    title and description, an own page by its id; any other topic is plain text. `chats` are the
-    chats `model` was built from."""
+                 pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
+    """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics and
+    the pages that exist; per area (alphabetically, only areas with one) the tree of the topics
+    and dormant topics, each subtopic indented below its parent; then the candidates with at
+    least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
+    enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
+    and the others. A topic whose page exists after the run (`pages`, PageStatus.linkable) links
+    it relative to the repo root: a generated page by its title and description, an own page by
+    its id; any other topic is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]
     several = [topic for topic in candidates if len(topic.chats) >= rules.vocabulary_chats]
-    # A topic of topics.toml without a chat yet is a candidate in no count.
+    # A topic of topics.toml without a chat yet is a candidate in no list.
     fewer = [topic for topic in candidates if 0 < len(topic.chats) < rules.vocabulary_chats]
-    linked = sum(1 for topic in promoted
-                 if topic.id in pages and pages[topic.id].linkable)
-    named_from = f"{rules.vocabulary_chats}+ chats"
-    parts = ["# Wiki index\n",
-             f"Latest chat {_latest(chats)} · {len(chats)} chats · {len(promoted)} topics · "
-             f"{linked} pages · {len(several)} candidates with {named_from} · "
-             f"{len(fewer)} candidates with fewer chats\n"]
     shown = {topic.id for topic in promoted}
+    tree = []
     for area in sorted({topic.area for topic in promoted}):
         # By segments, so a subtopic follows its parent (`ai/a/b` before `ai/a-c`).
-        tree = sorted((topic for topic in promoted if topic.area == area),
-                      key=lambda topic: topic.id.split("/"))
+        ordered = sorted((topic for topic in promoted if topic.area == area),
+                         key=lambda topic: topic.id.split("/"))
         lines = [_page_line(topic, pages.get(topic.id),
-                            sum(1 for other in shown if topic.id.startswith(f"{other}/")))
-                 for topic in tree]
-        parts.append(f"## {area}\n\n" + "\n".join(lines) + "\n")
-    named = ", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several) or "none"
-    parts.append(f"## Candidates\n\nCandidates ({named_from}): {named}\n")
-    ids = "\n".join(f"- `{topic.id}`" for topic in fewer) or "- none"
-    parts.append(f"<details><summary>Candidates with fewer chats ({len(fewer)})</summary>\n\n"
-                 f"{ids}\n\n</details>\n")
-    return "\n".join(parts)
+                            sum(1 for other in shown if topic.id.startswith(f"{other}/")), pack)
+                 for topic in ordered]
+        tree.append(f"## {area}\n\n" + "\n".join(lines))
+    return _fill(pack.index, latest=_latest_in(chats, pack),
+                 chats=pack.count("chats", len(chats)),
+                 topics=pack.count("topics", len(promoted)),
+                 pages=pack.count("pages", len(_linked(model, pages))),
+                 tree="\n\n".join(tree), vocabulary_chats=str(rules.vocabulary_chats),
+                 candidates=", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several)
+                 or pack.none,
+                 fewer_count=str(len(fewer)),
+                 fewer="\n".join(f"- `{topic.id}`" for topic in fewer) or f"- {pack.none}")
 
 
-def render_year_index(year: str, chats: Sequence[ChatRecord]) -> str:
-    """chats/<year>/README.md: every chat of `chats` whose file lies in that folder (the year of
-    the path, not of the chat's date), newest first, linked by its path relative to the folder."""
+def render_year_index(year: str, chats: Sequence[ChatRecord], pack: LanguagePack) -> str:
+    """chats/<year>/README.md, from the pack's year.md: every chat of `chats` whose file lies in
+    that folder (the year of the path, not of the chat's date), newest first, linked by its path
+    relative to the folder."""
     folder = f"chats/{year}"
     listed = sorted((chat for chat in chats if chat.path.startswith(f"{folder}/")),
                     key=lambda chat: (chat.chat_date, chat.chat_id), reverse=True)
-    lines = [f"- [{_chat_text(chat)}]({quote(posixpath.relpath(chat.path, folder))})"
+    lines = [f"- [{_chat_text(chat, pack)}]({quote(posixpath.relpath(chat.path, folder))})"
              for chat in listed]
-    return f"# Chats {year}\n\n" + ("\n".join(lines) or "- none") + "\n"
+    return _fill(pack.year, year=year, list="\n".join(lines) or f"- {pack.none}")
 
 
 def render_review(model: TopicModel, chats: Sequence[ChatRecord],
@@ -158,22 +190,52 @@ def _latest(chats: Iterable[ChatRecord]) -> str:
     return max((chat.chat_date[:10] for chat in chats), default="none")
 
 
-def _page_line(topic: Topic, status: PageStatus | None, depth: int) -> str:
+def _latest_in(chats: Iterable[ChatRecord], pack: LanguagePack) -> str:
+    """The date of the newest chat in the pack's format; the pack's word for nothing without
+    chats."""
+    newest = max((chat.chat_date[:10] for chat in chats), default=None)
+    return pack.none if newest is None else pack.date(newest)
+
+
+def _fill(template: str, **parts: str) -> str:
+    """`template` with `parts` filled in, three or more line ends made two (an empty part leaves
+    no gap) and exactly one line end at the end."""
+    text = re.sub(r"\n{3,}", "\n\n", Template(template).substitute(parts))
+    return text.rstrip("\n") + "\n"
+
+
+def _linked(model: TopicModel, pages: Mapping[str, PageStatus]) -> list[Topic]:
+    """The promoted topics whose page exists after the run (PageStatus.linkable), by id."""
+    return [topic for topic in sorted(model.topics.values(), key=lambda topic: topic.id)
+            if topic.promoted and topic.id in pages and pages[topic.id].linkable]
+
+
+def _text(topic: Topic, status: PageStatus) -> str:
+    """The link text of a topic's page, not escaped: an own page by the topic's id, a generated
+    one by its title."""
+    return topic.id if status.own else status.title
+
+
+def _link(topic: Topic, status: PageStatus) -> str:
+    """The link to a topic's page relative to the repo root, its text escaped."""
+    return f"[{escape(_text(topic, status))}]({quote(status.path)})"
+
+
+def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:
     """The index line of a promoted topic, indented by `depth` (its promoted ancestors): its
     page linked relative to the repo root if it exists after the run, then the topic's chats."""
     indent = "  " * depth
     if status is not None and status.linkable:
-        href = quote(status.path)
         if status.own:
-            return f"{indent}- [{escape(topic.id)}]({href})"
-        head = f"[{escape(status.title)}]({href})"
+            return f"{indent}- {_link(topic, status)}"
+        head = _link(topic, status)
         if status.description.strip():
             head += f" — {escape(status.description)}"
     else:
         head = topic.id
-    dormant = " · dormant" if topic.status == "dormant" else ""
-    return (f"{indent}- {head} · {len(topic.chats)} chats · {topic.first} – {topic.last}"
-            f"{dormant}")
+    dormant = f" · {pack.dormant}" if topic.status == "dormant" else ""
+    return (f"{indent}- {head} · {pack.count('chats', len(topic.chats))} · "
+            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}")
 
 
 def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:
@@ -181,10 +243,11 @@ def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:
     return f" · [{text}]({url_of(path)})" if url_of else ""
 
 
-def _chat_text(chat: ChatRecord) -> str:
-    """The text of a link to a chat file: the date and the title (if any)."""
-    title = escape(chat.title)
-    return f"{chat.chat_date[:10]} {title}" if title else chat.chat_date[:10]
+def _chat_text(chat: ChatRecord, pack: LanguagePack) -> str:
+    """The text of a link to a chat file: the date in the pack's format and the title (if
+    any)."""
+    day, title = pack.date(chat.chat_date), escape(chat.title)
+    return f"{day} {title}" if title else day
 
 
 def _by_path(label: str, topic: str) -> bool:

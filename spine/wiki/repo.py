@@ -22,9 +22,9 @@ from spine.wiki.git import WikiRepoError
 # below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
 # `*.md` below pages/, `*.json` below _meta/pages/; write_file's temp files end in `.tmp`) and the
 # generated files; never topics.toml or notes/, even when the user staged them.
-WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/review.md",
-              ":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
-              "wiki-schema.toml")
+WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "INDEX.md", "_meta/mapping.toml",
+              "_meta/review.md", ":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json",
+              "SCHEMA.md", "wiki-schema.toml")
 
 
 class MissingWorkingCopy(CodedError, WikiRepoError):

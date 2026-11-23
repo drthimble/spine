@@ -90,20 +90,20 @@ def test_check_repo_without_git_on_path(tmp_path, monkeypatch):
 
 def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
     repo = init_repo(tmp_path / "wiki")
-    for path in ("chats/2026/claude-chat-aaaaaaaa.md", "README.md", "_meta/mapping.toml",
-                 "_meta/review.md", "_meta/topics.toml", "notes/mine.md"):
+    for path in ("chats/2026/claude-chat-aaaaaaaa.md", "README.md", "INDEX.md",
+                 "_meta/mapping.toml", "_meta/review.md", "_meta/topics.toml", "notes/mine.md"):
         _write(repo, path)
     git(repo, "add", "_meta/topics.toml")                  # staged by hand, not by spine
     assert commit_all(repo, "spine: test") is True
     assert commits(repo) == ["spine: test"]
-    assert committed_files(repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
-                                     "chats/2026/claude-chat-aaaaaaaa.md"]
+    assert committed_files(repo) == ["INDEX.md", "README.md", "_meta/mapping.toml",
+                                     "_meta/review.md", "chats/2026/claude-chat-aaaaaaaa.md"]
     # topics.toml stays staged as the user left it; notes/ stays untracked.
     assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["_meta/topics.toml"]
     assert git(repo, "status", "--porcelain").stdout.splitlines() == ["A  _meta/topics.toml",
                                                                       "?? notes/"]
-    assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml",
-                               "_meta/review.md", ":(glob)pages/**/*.md",
+    assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "INDEX.md",
+                               "_meta/mapping.toml", "_meta/review.md", ":(glob)pages/**/*.md",
                                ":(glob)_meta/pages/**/*.json", "SCHEMA.md", "wiki-schema.toml"}
 
 
@@ -242,8 +242,8 @@ def test_present_agrees_with_git_for_every_wiki_path(tmp_path):
                  "chats/2026/.b.md.123.tmp", "chats/2026/b.md.tmp", "chats/2026/ä.md",
                  "chats/2026/ign.md", "pages/ai/p.md", "pages/top.md", "_meta/pages/ai/p.json",
                  "_meta/pages/p.json.tmp", "_meta/topics.toml", "_meta/mapping.toml",
-                 "_meta/review.md", "notes/n.md", "README.md", "README.md.d/x.md", "SCHEMA.md",
-                 "wiki-schema.toml", "x.md", "chats.md"):
+                 "_meta/review.md", "notes/n.md", "README.md", "README.md.d/x.md", "INDEX.md",
+                 "SCHEMA.md", "wiki-schema.toml", "x.md", "chats.md"):
         _write(repo, path)
     _write(repo, ".gitignore", "chats/2026/ign.md\n")
     git(repo, "add", "chats/2026/b.md", "README.md")

@@ -1,5 +1,6 @@
 """The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
 review and schema files and one commit per run; regenerate, relabel and delete (spec §5.5)."""
+import json
 import os
 
 import pytest
@@ -11,6 +12,7 @@ from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import body_fingerprint, read_front_matter, rewrite_topics
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
 from spine.wiki.git import WikiRepoError
+from spine.wiki.language import find_pack
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
 from tests.fakes import FakeChatClient
@@ -22,7 +24,7 @@ from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNRE
 pytestmark = needs_git
 
 # The files every run writes besides the chat files (all fixture chats lie in 2026).
-DERIVED = ("README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
+DERIVED = ("INDEX.md", "README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
            "chats/2026/README.md", "wiki-schema.toml")
 
 
@@ -53,7 +55,7 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
         front = read_front_matter(wiki.text(wiki.path_of(doc)))
         assert front["chat_id"] == doc
     assert '"ai/lora" = "ai/lora"' in wiki.text("_meta/mapping.toml")
-    assert "- `ai/perplexity-export`" in wiki.text("README.md")
+    assert "- `ai/perplexity-export`" in wiki.text("INDEX.md")
     assert wiki.text("_meta/review.md").startswith("# Review\n")
     assert commits(wiki.repo) == [
         "spine: 2 new, 0 rewritten chats; 0 pages written; 0 topics, 3 candidates"]
@@ -467,10 +469,11 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
     assert f"Fact {ref}" in text
     assert wiki.data(topic).sources == {ref: body_fingerprint(wiki.text(path))}
-    assert f"- [Page {topic}]({page}) — About {topic}. · 1 chats" in wiki.text("README.md")
+    assert f"- [Page {topic}]({page}) — About {topic}. · 1 Chat" in wiki.text("INDEX.md")
+    assert f"## ai\n\n[Page {topic}]({page})\n" in wiki.text("README.md")
     name = path.removeprefix("chats/2026/")
     assert wiki.text("chats/2026/README.md") == (
-        f"# Chats 2026\n\n- [2026-06-06 Perplexity export]({name})\n")
+        f"# Chats 2026\n\n- [06.06.2026 Perplexity export]({name})\n")
     assert wiki.text("SCHEMA.md") == SCHEMA_MD.read_text(encoding="utf-8")
     assert wiki.text("wiki-schema.toml") == WIKI_SCHEMA.read_text(encoding="utf-8")
     assert f"- {TODAY} **{topic}** (new)" in wiki.text("_meta/review.md")
@@ -795,8 +798,8 @@ def test_year_list_goes_with_the_last_chat_file_of_its_year(wiki):
     details = wiki.runner.sync().finish
     assert (details["chats"], details["committed"]) == (0, True)
     assert not (wiki.repo / "chats" / "2026").exists()
-    assert committed_files(wiki.repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
-                                          "chats/2026/README.md"]
+    assert committed_files(wiki.repo) == ["INDEX.md", "README.md", "_meta/mapping.toml",
+                                          "_meta/review.md", "chats/2026/README.md"]
 
 
 def test_year_lists_live_only_in_year_folders(wiki):
@@ -963,3 +966,65 @@ def test_regenerate_without_maintain_pages_is_an_error(wiki):
         assert str(exc.value) == _CHATS_ONLY
     assert (llm.calls, wiki.today_calls) == ([], 1)   # the date of the first run only
     assert (wiki.files(), wiki.head()) == (before, head)
+
+
+# --- README.md, INDEX.md and the wiki's language (W12) ---------------------------------------
+
+def test_index_md_belongs_to_spine(wiki):
+    """INDEX.md is spine's like README.md: a hand-made one is overwritten and committed."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    (wiki.repo / "INDEX.md").write_text("mine\n", encoding="utf-8")
+    git(wiki.repo, "add", "INDEX.md")
+    git(wiki.repo, "commit", "-q", "-m", "my index")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
+    assert wiki.runner.sync().finish["committed"] is True
+    assert wiki.text("INDEX.md").startswith("# Alle Seiten\n")
+    assert {"INDEX.md", "README.md"} <= set(committed_files(wiki.repo))
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert "[Alle Seiten](INDEX.md)" in wiki.text("README.md")
+
+
+def test_a_wiki_without_pages_writes_no_index(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.use(rules=PROMOTE, maintain_pages=False)
+    assert wiki.runner.sync().finish["committed"] is True
+    assert not (wiki.repo / "INDEX.md").exists() and not (wiki.repo / "README.md").exists()
+
+
+def _overview(page: str) -> str:
+    """The paragraph after the H1 of a page."""
+    return page.split("\n# ", 1)[1].split("\n\n")[1]
+
+
+def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
+    """Review Focus 3: a wiki switched from de to en rewrites README.md, INDEX.md and the year
+    list at once and the headings of every page on the next run, without the LLM; only a page
+    with a section named like a heading of the new template fails (it stays as it was, the run
+    reports why)."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/y")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    reply = json.loads(page_reply("ai/x", b))
+    reply["sections"] = [{"heading": "Decisions", "text": f"Kept [{b}]."}]
+    wiki.use(FakeChatClient([json.dumps(reply), page_reply("ai/y", l, overview="Kept.")]),
+             rules=PROMOTE)
+    wiki.runner.sync()
+    x, y = wiki.text(page_path("ai/x")), wiki.text(page_path("ai/y"))
+    assert "## Aktueller Stand" in y and "## Zuletzt dazugekommen" in wiki.text("README.md")
+
+    wiki.use(rules=PROMOTE, pack=find_pack("en", None))           # UnreachableLLM
+    details = wiki.runner.sync().finish
+    assert (details["page_calls"], details["committed"]) == (0, True)
+    assert details["page_failures"] == [
+        "ai/x: invalid page: heading '## Decisions' occurs 2 times, want once"]
+    readme, index = wiki.text("README.md"), wiki.text("INDEX.md")
+    assert "## Recently added" in readme and readme.startswith("# Wiki “wiki”\n")
+    assert index.startswith("# All pages\n") and "Zuletzt" not in readme + index
+    assert "- [2026-06-06 " in wiki.text("chats/2026/README.md")
+    other = wiki.text(page_path("ai/y"))
+    assert "## Current state" in other and "## Aktueller Stand" not in other
+    assert _overview(other) == _overview(y)
+    assert wiki.text(page_path("ai/x")) == x and "## Decisions\n\nKept" in x

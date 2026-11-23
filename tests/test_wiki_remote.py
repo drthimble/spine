@@ -674,7 +674,7 @@ def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
 
 
 # Every file spine generates.
-_GENERATED = ("README.md", "SCHEMA.md", "wiki-schema.toml", "_meta/mapping.toml",
+_GENERATED = ("README.md", "INDEX.md", "SCHEMA.md", "wiki-schema.toml", "_meta/mapping.toml",
               "_meta/review.md", "chats/2026/README.md", "pages/ai/x.md", "_meta/pages/ai/x.json")
 
 

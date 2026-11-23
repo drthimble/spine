@@ -302,14 +302,14 @@ class Wiki:
         self.use()
 
     def use(self, client=None, *, maintain_pages: bool = True, progress=None,
-            publisher=None, **kw) -> None:
+            publisher=None, pack: LanguagePack = GERMAN, **kw) -> None:
         """Build the sink and its runner anew, as the next CLI command does: the shipped chat
         template; with `maintain_pages` the page setup (page_setup) with the LLM `client`
-        (None: UnreachableLLM), `progress` and the anchor rule of `publisher`'s forge; the
-        other WikiSink arguments `kw`."""
+        (None: UnreachableLLM), `progress`, the language pack `pack` and its page template and
+        the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw`."""
         pages = None
         if maintain_pages:
-            pages = page_setup(client, progress=progress,
+            pages = page_setup(client, progress=progress, template=pack.page, pack=pack,
                                slug=slug if publisher is None else publisher.forge.slug)
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
                              chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,

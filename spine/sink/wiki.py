@@ -34,7 +34,7 @@ from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
                              refuse_linked, write_file)
-from spine.wiki.report import render_index, render_review, render_year_index
+from spine.wiki.report import render_index, render_readme, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
 
@@ -444,20 +444,25 @@ class WikiSink:
             raise ValueError("this wiki does not maintain pages (maintain_pages = false)")
 
     def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
-        """mapping.toml, the index, the year lists, review.md and the schema files, from the
+        """mapping.toml, README.md (the entry), INDEX.md (the full index), the year lists (these
+        three in the language of the wiki's pack), review.md and the schema files, from the
         state after the page step. A year list is written for every year folder (four digits)
         with chat files (readable or not) and removed, with its folder if that is empty then,
         for one without. A README.md in any other folder below chats/ is the user's."""
         model = state.model
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
+        pack = self.pages.pack
         write_file(root / "README.md",
-                   render_index(model, state.chats, report.statuses, self.rules), repo=root)
+                   render_readme(self.name, model, state.chats, report.statuses, self.rules, pack),
+                   repo=root)
+        write_file(root / "INDEX.md",
+                   render_index(model, state.chats, report.statuses, self.rules, pack), repo=root)
         paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
         years = {parts[1] for parts in (path.split("/") for path in paths)
                  if len(parts) > 2 and _YEAR.fullmatch(parts[1])}
         for year in sorted(years):
-            write_file(root / "chats" / year / "README.md", render_year_index(year, state.chats),
-                       repo=root)
+            write_file(root / "chats" / year / "README.md",
+                       render_year_index(year, state.chats, pack), repo=root)
         for index in sorted((root / "chats").glob("*/README.md")):
             if _YEAR.fullmatch(index.parent.name) and index.parent.name not in years:
                 refuse_linked(root, index, name=True)    # never a file in a link's target

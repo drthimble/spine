@@ -7,7 +7,8 @@ run; edits to them are lost.
 ## Layout
 
 ```text
-README.md                       index: the topic pages per area as a tree, the topic candidates
+README.md                       entry: newest topics, the top topics per area
+INDEX.md                        index: the topic pages per area as a tree, the topic candidates
 SCHEMA.md                       this file
 wiki-schema.toml                page types for the knowledge-proxy's wiki check
 chats/<year>/README.md          the chats of a year, newest first
@@ -23,7 +24,7 @@ _meta/pages/<topic>.json        the content and the sources of each generated pa
 ```
 
 All names are kebab-case, all links relative. Front matter is one `key: <JSON>` line per key,
-which is valid YAML. Every `README.md` is an index page without front matter.
+which is valid YAML. Every `README.md` and `INDEX.md` is an index page without front matter.
 
 ## Chat files
 

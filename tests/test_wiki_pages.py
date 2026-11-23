@@ -17,7 +17,7 @@ from spine.wiki.report import render_index
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
-from tests.wiki_helpers import PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_setup
+from tests.wiki_helpers import GERMAN, PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_setup
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
@@ -918,8 +918,8 @@ def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
     assert "\n## Unterthemen\n\n- Page ai/x/z: About ai/x/z. (3)\n" in page(tmp_path, "ai/x")
     assert valid(tmp_path, "ai/x") == []
     assert report.statuses["ai/x/z"].linkable is False
-    index = render_index(state.model, state.chats, report.statuses, RULES)
-    assert "\n  - ai/x/z · 3 chats · 2026-01-03 – 2026-01-22\n" in index
+    index = render_index(state.model, state.chats, report.statuses, RULES, GERMAN)
+    assert "\n  - ai/x/z · 3 Chats · 03.01.2026 – 22.01.2026\n" in index
     assert "pages/ai/x/z.md" not in index
 
 
