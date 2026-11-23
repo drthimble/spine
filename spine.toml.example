@@ -48,7 +48,8 @@ bank     = "knowledge"
 api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated sink
 # Sources whose (large) documents are submitted with async=true — Hindsight returns at once
 # and extracts in the background (recommended for claude-code, whose sessions are big; the
-# sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
+# sink would otherwise block past `timeout`). Valid names: the [[knowledge]] formats
+# (perplexity, chatgpt, claude-code, claude-chat, hermes).
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
 # Tag-routing (optional, per sink). A `tags` include-filter pushes only conversations carrying
@@ -104,3 +105,4 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # min_confidence = 0.5                  # read-time: attach tags at/above this confidence (0-confidence tags are never stored)
 # max_tags = 3                          # read-time: keep at most N tags (by confidence)
 # max_chars = 4000                      # prefix budget sent to the classifier
+# timeout = 60                          # per-request HTTP timeout to the classifier in seconds (default 60; raise for slow local models)
