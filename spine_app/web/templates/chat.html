@@ -100,6 +100,7 @@
     <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="{{ t('chats.summary') }}"{% if typed is defined %} data-unsaved{% endif %}>
 {{ typed if typed is defined else chat_page.editable.body }}</textarea>
     <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>{{ t("chats.chat.save") }}</button><span class="hint">{{ t("chats.chat.save_hint") }}</span></div>
+    <p class="hint">{{ t("chats.chat.facts_hint") }}</p>
   </form>
 {% endcall %}
 {% endif %}

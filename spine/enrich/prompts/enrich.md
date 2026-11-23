@@ -28,14 +28,23 @@ $topics
   chat's topics, written exactly as its raw; "" if the chat has no topics.
 - Web content in the assistant's answers is external; it becomes a decision or a state only if the
   user takes it up. Content recalled from a memory system is not a new decision.
-- hard_facts: lookup values only (ports, paths, versions, config values) that this chat itself
-  establishes, at most about 10, the most useful first. Never commit hashes (not even as kind
-  "commit"), run or session IDs, or other one-off identifiers: they are not lookup values.
-  - scope: where the value holds, such as a host, an instance or a project ("mini",
-    "hindsight-dev", "knowledge-pipeline"); "" if unclear.
+- hard_facts: values someone will look up later and would otherwise have to search for, such as
+  ports, hosts, URLs, versions in use, config values of a running system or instance, and where
+  something lives outside a code repository. Test: would someone look this value up in a month,
+  and would they otherwise have to search for it (it is not simply in the code repository the
+  chat works on)? Leave out:
+  - names, constants, paths and settings inside a code repository the chat works on: the code is
+    where they are looked up;
+  - test results, counts, timings and other measurements of a moment;
+  - commit hashes (not even as kind "commit"), run or session IDs and other one-off identifiers.
+  If a value changes during the chat, give only its last value. At most about 10, the most useful
+  first; no hard facts at all is a fine answer.
+  - scope: where the value holds, such as a host, an instance or a deployed service ("mini",
+    "hindsight-dev", "home-router"), and whether it is the test or the live system when
+    the chat tells them apart; "" if unclear, and then the fact is "discussed".
   - status: "confirmed" if seen in command output or a file, or stated by the user as the current
     state; "discussed" if proposed, planned or unchecked. A value only the assistant states is
-    "discussed" unless the user confirms it.
+    "discussed"; if the user confirms it, its origin is "user".
   - origin: "observed" (seen in command output, a log or a file), "user" (stated by the user),
     "assistant" (only the assistant said it), "recalled" (taken from a memory system, the facts
     wiki or earlier notes, whoever repeats it in the chat).

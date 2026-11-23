@@ -507,6 +507,8 @@ invalid skips the wiki before anything is written (rc 2).
   takes no `chat_template` (a config error). Placeholders: `$summary` (required), `$title`,
   `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`, `$open_questions` and
   `$hard_facts`. The shipped one has German headings, the chat files are in `[enrich] language`.
+  Each hard fact is a task-list line (`- [ ] …`): whoever corrects the summary ticks the facts
+  that hold and are worth looking up, and may add a note behind a line.
   A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,

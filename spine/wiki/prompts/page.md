@@ -6,6 +6,8 @@ The user message gives the topic, the current page as JSON ("none" for a new pag
 already on the page (ref · date · title) and the new chats, oldest first. Each new chat starts
 with a line "### ref · date · title" and the labels that bring it to this topic, followed by its
 chat file: title, summary, decisions, state changes, rejected options, open questions, hard facts.
+A box `[ ]` or `[x]` before a hard fact is a reviewer's mark, not a task; a note behind it is the
+reviewer's.
 
 Reply ONLY with one JSON object that matches the schema: the whole new page with every key; lists
 may be empty. No prose around it, no code fences. JSON keys are English; all text is in $language.

@@ -279,11 +279,28 @@ def test_fact_status_and_origin_are_checked():
     data["hard_facts"][0]["scope"] = ""                     # unclear: empty is fine
     fact = validate_result(data, AREAS)["hard_facts"][0]
     assert fact == {"topic": "ai/hindsight", "kind": "port", "key": "llama.cpp reranker",
-                    "value": "30009", "scope": "", "status": "confirmed", "origin": "observed"}
+                    "value": "30009", "scope": "", "status": "discussed", "origin": "observed"}
+    data["hard_facts"][0]["scope"] = "mini"
     for status in FACT_STATUS:
         for origin in ("observed", "user", "assistant"):
             data["hard_facts"][0].update(status=status, origin=origin)
             assert validate_result(data, AREAS)["hard_facts"][0]["origin"] == origin
+
+
+def test_unsure_facts_become_discussed():
+    """A fact only the assistant states, or one without a scope, is never "confirmed"; the
+    others keep the status the LLM gave."""
+    data = valid_result()
+    fact = data["hard_facts"][0]
+    expected = {("observed", "mini"): "confirmed", ("user", "mini"): "confirmed",
+                ("assistant", "mini"): "discussed", ("observed", ""): "discussed",
+                ("user", "  "): "discussed", ("assistant", ""): "discussed"}
+    for (origin, scope), status in expected.items():
+        fact.update(origin=origin, scope=scope, status="confirmed")
+        assert validate_result(data, AREAS)["hard_facts"][0]["status"] == status, (origin, scope)
+        assert fact["status"] == "confirmed"               # the input is not changed
+    fact.update(origin="observed", scope="mini", status="discussed")
+    assert validate_result(data, AREAS)["hard_facts"][0]["status"] == "discussed"
 
 
 def test_recalled_facts_are_dropped():

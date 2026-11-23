@@ -177,8 +177,8 @@ def test_body_lines_and_empty_lists(tmp_path):
         "\n"
         "## Harte Fakten\n"
         "\n"
-        "- `ai/x` llama.cpp reranker: `30009` (port; confirmed; observed)\n"
-        "- `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; user)\n")
+        "- [ ] `ai/x` llama.cpp reranker: `30009` (port; confirmed; observed)\n"
+        "- [ ] `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; user)\n")
 
 
 def test_yaml_style_hand_edits_are_read():
@@ -385,7 +385,7 @@ def test_records_without_a_topic_have_no_topic_prefix(tmp_path):
     for line in ("- Summaries live in git, no own database\n",
                  "- ~~Knowledge Pages planned~~ → replaced by the wiki\n",
                  "- ~~Trust level 2~~: violates never-better-than-source\n",
-                 "- llama.cpp reranker: `30009` (port; mini; confirmed; observed)\n"):
+                 "- [ ] llama.cpp reranker: `30009` (port; mini; confirmed; observed)\n"):
         assert line in cf.text
 
 
@@ -407,7 +407,7 @@ def test_list_items_stay_one_line(tmp_path):
                  "\n- `ai/x` ~~x y~~: because of z\n",
                  "\n- Why not?\n",
                  # Backticks inside a value stay as they are; a blank scope is dropped.
-                 "\n- `ai/x` run it: `a`b c` (command; confirmed; user)\n"):
+                 "\n- [ ] `ai/x` run it: `a`b c` (command; confirmed; user)\n"):
         assert line in cf.text
 
 

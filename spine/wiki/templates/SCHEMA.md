@@ -28,7 +28,8 @@ which is valid YAML. Every `README.md` is an index page without front matter.
 ## Chat files
 
 A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
-and hard facts. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
+and hard facts. Each hard fact has a box (`- [ ] …`): whoever corrects the summary ticks the
+facts that hold and are worth looking up. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
 `content_fingerprint`, `areas`, `topics`, the chat's topic labels, and `author`, the name of the
 person whose chat it is, when their spine sets it.
 

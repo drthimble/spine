@@ -480,9 +480,11 @@ def _one_line_fields(item):
     return one_line(item) if isinstance(item, str) else item
 
 
-def _bullet(topic: str, rest: str) -> str:
-    """A list line; a record of a chat without topics (topic "") has no topic prefix."""
-    return f"- `{topic}` {rest}" if topic else f"- {rest}"
+def _bullet(topic: str, rest: str, *, box: bool = False) -> str:
+    """A list line; a record of a chat without topics (topic "") has no topic prefix. With `box`
+    a task-list line (`- [ ] …`), whose box the reader ticks when correcting the summary."""
+    marker = "- [ ]" if box else "-"
+    return f"{marker} `{topic}` {rest}" if topic else f"{marker} {rest}"
 
 
 def _decision(d: dict) -> str:
@@ -501,4 +503,4 @@ def _rejected(r: dict) -> str:
 def _hard_fact(f: dict) -> str:
     context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
                          f["origin"]])
-    return _bullet(f["topic"], f"{f['key']}: `{f['value']}` ({context})")
+    return _bullet(f["topic"], f"{f['key']}: `{f['value']}` ({context})", box=True)

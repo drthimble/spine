@@ -15,7 +15,7 @@ from spine.enrich.vocabulary import Vocabulary
 # stale. The prompt files are configuration and not covered, the shipped defaults included: a
 # changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
 # a change of model, language or area list.
-ENRICH_VERSION = 4
+ENRICH_VERSION = 5
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
@@ -29,7 +29,8 @@ TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)
 NEW_TOPIC_SEGMENTS = 3
 
 # A hard fact's status: seen in output or a file, or stated by the user as the current state
-# ("confirmed"); proposed, planned or unchecked ("discussed").
+# ("confirmed"); proposed, planned or unchecked ("discussed"). The check makes a fact "discussed"
+# when only the assistant said it or its scope is unclear (empty), whatever the LLM answered.
 FACT_STATUS = ("confirmed", "discussed")
 # Where a hard fact comes from. "recalled" (from a memory, the facts wiki or earlier notes) is
 # not this chat's own finding: such facts are dropped after the check.
@@ -61,7 +62,8 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
     one; a `known` from the LLM is ignored); a topic with more than NEW_TOPIC_SEGMENTS segments
     valid only if it is known; the area of every topic added to `areas`; a numeric
-    `hard_facts` value turned into a string; recalled hard facts dropped once checked. The
+    `hard_facts` value turned into a string; recalled hard facts dropped once checked, and a hard
+    fact only the assistant states or without a scope made "discussed" (FACT_STATUS). The
     `topic` of every record must be one of the chat's raw topics ("" if it has none). Raises
     ResultError with the first problem found. `data` is not changed."""
     if not isinstance(data, dict):
@@ -78,13 +80,21 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     out["state_changes"] = _records(data, "state_changes", own)
     out["rejected"] = _records(data, "rejected", own)
     out["open_questions"] = _strings(data, "open_questions")
-    out["hard_facts"] = [fact for fact in _records(data, "hard_facts", own)
+    out["hard_facts"] = [_fact_status(fact) for fact in _records(data, "hard_facts", own)
                          if fact["origin"] != "recalled"]
     for topic in out["topics"]:
         area = topic["raw"].split("/", 1)[0]
         if area not in out["areas"]:
             out["areas"].append(area)
     return out
+
+
+def _fact_status(fact: dict) -> dict:
+    """`fact`, "discussed" if only the assistant states it or its scope is empty: neither is
+    confirmed, whatever the LLM said."""
+    if fact["origin"] == "assistant" or not fact["scope"].strip():
+        return {**fact, "status": "discussed"}
+    return fact
 
 
 def response_format(areas: AreaList) -> dict:

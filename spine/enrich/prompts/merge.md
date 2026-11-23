@@ -22,4 +22,5 @@ $topics
   drop duplicates. If a later part replaces a decision of an earlier part, list only the later
   decision, with supersedes naming the earlier one. Drop open questions a later part answers.
 - hard_facts: keep each fact with its scope, status and origin. If parts give the same fact, keep
-  it once, as "confirmed" if any part confirmed it.
+  it once, with the scope, status and origin of a part that confirmed it, if any did. If parts
+  give different values for the same key and scope, keep only the value of the latest part.

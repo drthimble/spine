@@ -192,8 +192,10 @@ chat's own topics (`""` for a chat without topics); anything else gets the repai
 
 - `scope`: where the value holds (a host, an instance, a project); empty if unclear.
 - `status`: `confirmed` (seen in output or a file, or stated by the user as the current state)
-  or `discussed` (proposed, planned, unchecked).
+  or `discussed` (proposed, planned, unchecked). The code makes a fact `discussed` when its
+  origin is `assistant` or its scope is empty, whatever the model answered.
 - `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, the facts wiki
   or earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
-  check, so it is never stored. Commit hashes and other one-off ids are kept out by the prompt
-  alone; the code does not filter facts by `kind`.
+  check, so it is never stored. Code internals (names and paths inside the repository the chat
+  works on), measurements of a moment such as test results, commit hashes and other one-off ids
+  are kept out by the prompt alone; the code does not filter facts by `kind`.
