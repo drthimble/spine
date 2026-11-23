@@ -62,3 +62,11 @@
     </fieldset></form>{% endcall %}
   {% endif %}
 {%- endmacro %}
+
+{# The language packs that cannot be chosen (view: a SettingsView), a warning each with why: the
+   broken ones (broken_languages), or the own packs' folder when it is a file (languages_error),
+   named as the folder, not as a pack. #}
+{% macro broken_languages(view) -%}
+{% if view.languages_error %}{{ note("warn", text=t("settings.languages.folder_broken", why=view.languages_error), inset=true) }}{% endif %}
+{%- for id, why in view.broken_languages %}{{ note("warn", text=t("settings.languages.broken", id=id, why=why), inset=true) }}{% endfor %}
+{%- endmacro %}

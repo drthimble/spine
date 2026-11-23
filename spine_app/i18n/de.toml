@@ -670,9 +670,11 @@ not_set_up_text = "Nicht eingerichtet: Die Chats werden eingelesen und weitergeg
 model = "Modell"
 language = "Sprache"
 batch = "Chats je Aktualisierung"
+# Unter der Auswahl der Sprache: was ein Wechsel tut.
+language_change = "Gilt für neue und wachsende Chats; bestehende Zusammenfassungen bleiben."
 own_areas = "Bereiche aus {file} nehmen"
 help_html = 'Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{file}"</code>).'
-more_language_html = "<b>Sprache:</b> die der Zusammenfassungen; leer heißt <code>{german}</code>."
+more_language_html = "<b>Sprache:</b> die der Zusammenfassungen. Zur Wahl stehen die mitgelieferten Sprachpakete und die im Ordner <code>languages/</code> neben <code>spine.toml</code>."
 more_batch_html = "<b>Chats je Aktualisierung</b> (<code>[app] enrich_batch</code>): So viele Chats fasst ein Klick auf „Jetzt aktualisieren“ höchstens zusammen; die übrigen sind noch nicht zusammengefasst und kommen mit den nächsten Klicks an die Reihe. So bestimmst du, wie viel auf einmal ans Sprachmodell geht und wie viele Freigaben danach offen sind. Bleiben Adresse, Modell und Sprache, wie sie stehen, und ist kein Schlüssel eingegeben, ändert das Formular nur diesen Wert; ohne Sprachmodell ebenso, solange Adresse und Modell leer sind."
 more_key_html = "Der Schlüssel liegt in <code>secrets/{key_name}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
 more_new_key_html = "Ein neuer Schlüssel ersetzt den alten, auch eine Umgebungsvariable (<code>api_key_env</code>). Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen."
@@ -692,6 +694,13 @@ batch = "Bitte bei „Chats je Aktualisierung“ eine ganze Zahl von 1 bis {max}
 # (processing.area_message; {message}: ihr Text, core.areas.*) als Satz.
 [settings.processing.area_messages]
 sentence = "{message}."
+
+# Die Auswahl einer Sprache (settings.language_choices) und die Sprachpakete, die nicht zur Wahl
+# stehen (das Makro broken_languages, _settings_parts.html); {why}: der Grund des Kerns.
+[settings.languages]
+unknown = "{id} (unbekannt)"
+broken = "Das Sprachpaket „{id}“ fehlt in der Auswahl: {why}"
+folder_broken = "Der Ordner der eigenen Sprachpakete ist kaputt: {why}"
 
 # Die Seite Ziele (_settings_sinks.html, spine_app/web/settings/sinks.py): die Karten Autor, Wiki
 # und Hindsight.

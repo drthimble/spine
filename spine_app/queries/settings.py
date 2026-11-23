@@ -17,7 +17,7 @@ from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
-from spine.wiki.language import DEFAULT_LANGUAGE
+from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
 
@@ -184,6 +184,12 @@ class SettingsView:
     archive_path: str | None = None
     archive_size: int | None = None       # bytes below the anchored path (_folder_size); None
                                           # without the table or while the folder is not there
+    # The language packs that can be chosen, (id, name), and the broken ones, (id, why), each
+    # sorted by id (list_packs of the own packs' folder LANGUAGES_DIR next to spine.toml); while
+    # that folder is a file, neither: `languages_error` says why instead (_languages).
+    languages: tuple[tuple[str, str], ...] = ()
+    broken_languages: tuple[tuple[str, str], ...] = ()
+    languages_error: str | None = None
 
 
 def read_settings(instance: Instance) -> SettingsView:
@@ -198,14 +204,16 @@ def read_settings(instance: Instance) -> SettingsView:
     except FileNotFoundError:
         text = ""                           # the forms start an empty spine.toml
     except UnicodeDecodeError:
-        return _unreadable(coded_text(Message("config.not_utf8", {"path": config_path})))
+        return _unreadable(coded_text(Message("config.not_utf8", {"path": config_path})),
+                           config_path.parent)
     except OSError as exc:
         return _unreadable(coded_text(Message("config.unreadable",
-                                              {"path": config_path, "why": os_reason(exc)})))
+                                              {"path": config_path, "why": os_reason(exc)})),
+                           config_path.parent)
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        return _unreadable(f"{config_path}: {exc}")
+        return _unreadable(f"{config_path}: {exc}", config_path.parent)
     app = app_settings_of(data)             # of the text read here: the file once
     config_error = None
     try:
@@ -247,17 +255,32 @@ def read_settings(instance: Instance) -> SettingsView:
         own_areas_valid=read_effective_areas(config_dir / AREAS_FILE, []).error is None,
         hint_conflicts=_hint_conflicts(effective),
         archive_path=archive_path,
-        archive_size=_folder_size(anchored(archive_path or "", config_dir)))
+        archive_size=_folder_size(anchored(archive_path or "", config_dir)),
+        **_languages(config_dir))
 
 
-def _unreadable(message: str) -> SettingsView:
+def _unreadable(message: str, config_dir: Path) -> SettingsView:
     """The view of a spine.toml that cannot be read, is no UTF-8 text or no TOML: `message` is
     the core's and [app]'s error alike (as read_app_settings has it), the forms empty and
-    locked."""
+    locked; the language packs of `config_dir` as ever."""
     return SettingsView(config_error=message, app_error=message, editable=False, sources=(),
                         enrich=None, areas_text="", area_count=None, area_names=None,
                         areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
-                        batch=DEFAULT_ENRICH_BATCH)
+                        batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
+
+
+def _languages(config_dir: Path) -> dict:
+    """The fields of SettingsView on the language packs, of the own packs' folder LANGUAGES_DIR
+    in `config_dir` (list_packs): the packs that can be chosen (id, name) and the broken ones
+    (id, why). While that folder is a file, list_packs names it alone as broken: then no pack and
+    no broken one, `languages_error` the core's why instead (the page names the folder, not a
+    pack of its name)."""
+    own = config_dir / LANGUAGES_DIR
+    listed = list_packs(own)
+    if not listed.packs and len(listed.broken) == 1 and own.exists() and not own.is_dir():
+        return dict(languages=(), broken_languages=(), languages_error=listed.broken[0][1])
+    return dict(languages=tuple((pack.id, pack.name) for pack in listed.packs),
+                broken_languages=listed.broken, languages_error=None)
 
 
 def _str(table: dict, key: str, default: str = "") -> str:

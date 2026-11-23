@@ -41,7 +41,7 @@ from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
 from spine_app.web.run_panel import start_job
 from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept,
-                                    form_values, render, saved)
+                                    form_values, language_choices, render, saved)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("processing", __name__)
@@ -60,16 +60,21 @@ _DIGITS = re.compile(r"[0-9]+")
 
 def page_context(view, refusal: Refusal | None) -> dict:
     """What settings.html needs of this part: the values of its forms (the area list, the
-    language model with the batch size), a refused one's inputs in their place (form_values)."""
+    language model with the batch size), a refused one's inputs in their place (form_values),
+    the choices of the language (language_choices) and the name of the language [enrich] has
+    (its pack's; one that is no pack as written)."""
     enrich = view.enrich
-    return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, default_language=DEFAULT_LANGUAGE,
-                max_batch=MAX_ENRICH_BATCH,
+    enrich_form = form_values(refusal, "enrich", "enrich", dict(
+        base_url=enrich.base_url if enrich else "",
+        model=enrich.model if enrich else "",
+        language=enrich.language if enrich else DEFAULT_LANGUAGE,
+        enrich_batch=view.batch, own_areas=False))
+    return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
                 areas_form=form_values(refusal, "areas", "areas", dict(areas=view.areas_text)),
-                enrich_form=form_values(refusal, "enrich", "enrich", dict(
-                    base_url=enrich.base_url if enrich else "",
-                    model=enrich.model if enrich else "",
-                    language=enrich.language if enrich else DEFAULT_LANGUAGE,
-                    enrich_batch=view.batch, own_areas=False)),
+                enrich_form=enrich_form,
+                enrich_languages=language_choices(view.languages, enrich_form.language),
+                language_name=dict(view.languages).get(enrich.language, enrich.language)
+                if enrich else None,
                 area_error=area_message(view.area_error),
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 

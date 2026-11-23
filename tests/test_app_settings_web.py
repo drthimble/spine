@@ -21,6 +21,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
+from spine.wiki.language import SHIPPED_LANGUAGES               # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.i18n import catalog                              # noqa: E402
@@ -34,6 +35,7 @@ from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  #
                                settings_raw, wait_until)
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, options, parse, posts_to)
+from tests.wiki_helpers import copy_pack                        # noqa: E402
 
 REPO = Path(__file__).parent.parent
 STATIC = REPO / "spine_app" / "web" / "static"
@@ -1537,6 +1539,78 @@ def test_a_language_without_a_model_is_not_dropped(client, inst):
     sent = _shown(client) | {"language": "en"}
     assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 422
     assert inst.config_path.read_bytes() == before
+
+
+# --- the language of the summaries: a choice of the language packs ----------------------------
+
+def _language_select(client) -> Node:
+    return _enrich_form(_page(client, part="processing")).one("select[name=language]")
+
+
+def _own_packs(inst) -> Path:
+    """The folder of the instance's own language packs, next to its spine.toml."""
+    return inst.config_path.parent / "languages"
+
+
+def test_the_language_is_a_choice_of_the_packs(client, inst):
+    french = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8").replace(
+        'name = "English"', 'name = "Français"')
+    copy_pack(_own_packs(inst) / "fr", **{"pack.toml": french})
+    select = _language_select(client)
+    assert [(option["value"], option.text) for option in select.all("option")] == [
+        ("de", "Deutsch"), ("en", "English"), ("fr", "Français")]
+    assert select.one("option[selected]")["value"] == "de"          # no [enrich] yet
+
+
+def test_saving_a_language_writes_its_id(client, inst):
+    _enrich_toml(inst, "m")
+    assert _enrich(client, model="m", language="en").status_code == 303
+    assert load_config(inst.config_path).enrich.language == "en"
+    assert 'language = "en"' in inst.config_path.read_text(encoding="utf-8")
+    assert _language_select(client).one("option[selected]")["value"] == "en"
+    # The card's line names the pack by its name.
+    assert "http://llm:4000/v1 · Sprache English" in _card(_page(client), "enrich").text
+
+
+def test_a_language_outside_the_packs_shows_as_unknown_and_saving_repairs_it(client, inst):
+    # A language the core knows no pack of (written by hand): the select shows it as unknown,
+    # beside the core's config error; a save with a pack's id repairs [enrich].
+    _enrich_toml(inst, "m", 'language = "German"\n')
+    page = _page(client, part="processing")
+    select = _enrich_form(page).one("select[name=language]")
+    assert [option["value"] for option in select.all("option")] == ["de", "en", "German"]
+    assert select.one("option[selected]").text == "German (unbekannt)"
+    assert "[enrich]: Sprache 'German' ist kein Sprachpaket; vorhanden: de, en" in page.text
+    assert "· Sprache German" in _card(page, "enrich").text
+    # A value outside the packs is refused by the core when it is written.
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, model="m", language="zz")
+    assert response.status_code == 422
+    assert "Sprache 'zz' ist kein Sprachpaket" in " ".join(_warns(_card(_parsed(response),
+                                                                        "enrich")))
+    assert inst.config_path.read_bytes() == before
+    assert _enrich(client, model="m", language="de").status_code == 303
+    assert load_config(inst.config_path).enrich.language == "de"
+
+
+def test_a_broken_pack_is_named_with_its_reason(client, inst):
+    copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
+    card = _card(_page(client, part="processing"), "enrich")
+    assert _warns(card) == ["Das Sprachpaket „xx“ fehlt in der Auswahl: year.md is missing"]
+    assert [option["value"] for option in _language_select(client).all("option")] == ["de", "en"]
+
+
+def test_an_own_packs_folder_that_is_a_file_is_named_as_the_folder(client, inst):
+    # languages/ a file: no pack can be used, and the page names the folder, not a pack.
+    _own_packs(inst).write_text("", encoding="utf-8")
+    card = _card(_page(client, part="processing"), "enrich")
+    assert _warns(card) == [f"Der Ordner der eigenen Sprachpakete ist kaputt: {_own_packs(inst)} "
+                            "is a file, not a folder of language packs"]
+
+
+def test_the_language_says_when_it_applies(client, inst):
+    assert ("Gilt für neue und wachsende Chats; bestehende Zusammenfassungen bleiben."
+            in _card(_page(client, part="processing"), "enrich").text)
 
 
 @pytest.mark.parametrize("written", ["25.0", "true", '"25"'])
@@ -4003,7 +4077,10 @@ def test_processing_renders_in_english(client, inst):
                                  "Ollama), at its address http(s)://host[:port][/path]")
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
     more = help_.one("summary", text="More").closest("details").text
-    for text in ("Language: the language of the summaries; empty means de.",
+    assert ("Applies to new and growing chats; existing summaries stay as they are."
+            in card.text)
+    for text in ("Language: that of the summaries. The choice holds the shipped language packs "
+                 "and those in the folder languages/ next to spine.toml.",
                  "Chats per update ([app] enrich_batch): at most this many chats one click on "
                  "“Update now” summarizes; the rest are not summarized yet and get their turn "
                  "with the following clicks. That way you decide how much goes to the language model "
@@ -4033,7 +4110,7 @@ def test_processing_renders_in_english(client, inst):
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["enrich"] == "m · thinking off · key not set"
     card = _card(page, "enrich")
-    assert "http://llm:4000/v1 · Language: de" in card.text
+    assert "http://llm:4000/v1 · Language: Deutsch" in card.text
     assert card.one("[data-chip]").text == "Key not set"
     assert card.one('button[title^="Removes"]')["title"] == (
         "Removes [enrich] from spine.toml; the key file and the areas stay")
@@ -4047,6 +4124,21 @@ def test_processing_renders_in_english(client, inst):
                                  "is in progress; click “Check” later.")):
         page = english_page(client.get(f"{BASE}/settings/processing?{query}"))
         assert _ok(_card(page, "enrich")) == [done]
+
+
+def test_the_language_choice_renders_in_english(client, inst):
+    # An unknown language, a broken pack, and own packs' folder that is a file.
+    _enrich_toml(inst, "m", 'language = "German"\n')
+    copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
+    client = in_english(client)
+    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "enrich")
+    assert card.one("select[name=language] option[selected]").text == "German (unknown)"
+    assert "The language pack “xx” is not in the list: year.md is missing" in _warns(card)
+    shutil.rmtree(_own_packs(inst))
+    _own_packs(inst).write_text("", encoding="utf-8")
+    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "enrich")
+    assert (f"The folder of your own language packs is broken: {_own_packs(inst)} is a file, "
+            "not a folder of language packs") in _warns(card)
 
 
 def test_the_area_list_renders_in_english(client, inst):

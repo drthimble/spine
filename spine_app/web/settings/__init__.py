@@ -124,6 +124,17 @@ def form_values(refusal: Refusal | None, section: str, at: str, values: dict) ->
                            refusal=refusal if inputs is not None else None)
 
 
+def language_choices(languages, current: str) -> list[tuple[str, str]]:
+    """The choices of a form's language: `languages`, the packs that can be chosen (id, name:
+    SettingsView.languages), and last `current`, the form's value, when it is none of them (a
+    language written by hand, a pack gone or broken: the core refuses it), as unknown. An empty
+    `current` adds nothing."""
+    choices = list(languages)
+    if current and current not in dict(languages):
+        choices.append((current, t("settings.languages.unknown", id=current)))
+    return choices
+
+
 def render(status: int = 200, section: str | None = None, message: str | None = None, *,
            part: str | None = None, at: str | None = None, field: str = "",
            view: SettingsView | None = None, export=None, **inputs) -> tuple[str, int]:
