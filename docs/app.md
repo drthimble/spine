@@ -313,14 +313,15 @@ summary, and **Delete …**. Below:
   save is refused and your text stays in the field; reload the page. There is no field while
   the home wiki has no summary of the chat as it is now.
 - **Earlier versions (n)**, folded beside the field (below it on a narrow window): what the
-  summary said before, newest first, from the home wiki's git history (one `git log` of the chat
-  file's path when the page is shown; nothing is stored). Each version folds on its own: its date
-  and time, its kind ("corrected by hand", "kept before a run rewrote it", "restored from a
+  summary said before, newest first, from the home wiki's git history, which the page reads
+  anew each time it is shown (nothing is stored). Each version folds on its own: its date and
+  time, its kind ("corrected by hand", "kept before a run rewrote it", "restored from a
   backup", "written by a run") and its text, read-only, to compare or copy a paragraph from.
   Unfolding keeps what you typed. **Put into the field** replaces the field's text with that
-  version; nothing is saved until **Save**, which makes it the current summary. The current summary is not listed, nor a version equal
-  to it; at most `summary_versions` of `[app]` are (default 10), and the older ones stay in the
-  git history. If git cannot read the history, a note says why and the field stays.
+  version; nothing is saved until **Save**, which makes it the current summary. The current
+  summary is not listed, nor a version equal to it; at most `summary_versions` of `[app]` are
+  (default 10), and the older ones stay in the git history. If git cannot read the history, a
+  note says why and the field stays.
 - **Conversation**, folded: the chat's main branch as text, to find what the summary leaves
   out.
 

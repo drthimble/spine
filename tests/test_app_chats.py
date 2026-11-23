@@ -514,7 +514,7 @@ def test_versions_fold_beside_the_field(client, inst, wiki):
         config.write("\n[app]\nsummary_versions = 1\n")
     page = _get(client, "/chats/chat", id=BASE_ID)
     outer = page.one("details#versions")
-    assert page.one("details#versions > summary").text == "Frühere Fassungen (1)"
+    assert page.one("details#versions > summary").text == "Frühere Fassung (1)"
     assert GIT_HINT in outer.text
     # A chat without a summary to correct has none either.
     assert _get(client, "/chats/chat", id=LORA_ID).first("details#versions") is None
@@ -760,6 +760,27 @@ def test_take_puts_the_version_into_the_field(client, inst, wiki, fake_spine):
             str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in refusal
     assert "stdin " + json.dumps("# T\n\nVon Hand.\n") in refusal
+
+
+@needs_git
+def test_a_version_with_markup_shows_as_text(client, inst, wiki, fake_spine):
+    # A version's body is text: shown as written in its <pre> and, once taken, in the field;
+    # a `</textarea>` in it ends nothing, a `<script>` in it runs nothing.
+    fake_spine({})
+    body = "# T\n\nA </textarea><script>alert(1)</script> & </pre> <b>x</b>\n"
+    path = wiki.relative_to(inst.home / "wikis" / "home").as_posix()
+    _commit_body(wiki, body, f"spine: edit {path}")
+    _set_body(wiki, "# T\n\nJetzt.\n")
+    version = read_chat_page(inst.config_path, BASE_ID).versions.versions[0]
+    raw = _raw(client, "/chats/chat", id=BASE_ID)
+    assert "<script>" not in raw and "</textarea><script>" not in raw
+    assert _versions(parse(raw))[0].one("pre").raw_text == body
+    assert _field(parse(raw)) == "# T\n\nJetzt.\n"
+    response = _take(client, version.commit)
+    assert response.status_code == 200
+    raw = response.get_data(as_text=True)
+    assert "<script>" not in raw
+    assert _field(parse(raw)) == body
 
 
 @needs_git

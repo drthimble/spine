@@ -219,11 +219,12 @@ form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-fold
 .edit-summary{padding:12px 16px;border-top:1px solid var(--line2)}
 .edit-summary .note{margin:0 0 10px}
 .edit-summary .row{padding:10px 0 0;border-top:0;flex-wrap:wrap}
-/* Its earlier versions (details, no JavaScript) beside the field on a wide window, below it on a
-   narrow one; each folds on its own, its text read-only, scrolling within its box. */
+/* Its earlier versions (details, no JavaScript) beside the field on a wide window (the field
+   the wider one), below it on a narrow one; each folds on its own, its text read-only,
+   scrolling within its box. */
 .summary-cols{display:grid;gap:16px}
 .summary-cols>*{min-width:0}
-@media (min-width:1021px){.summary-cols:has(>.versions){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (min-width:1021px){.summary-cols:has(>.versions){grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
 .versions>details>summary{font-size:13px;font-weight:500;cursor:pointer}
 .versions .hint{margin:6px 0 0}
 .versions details.version{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2)}

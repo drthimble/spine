@@ -479,7 +479,7 @@ one = "{count} Beitrag"
 other = "{count} Beiträge"
 
 [chats.chat.versions]
-one = "Frühere Fassungen ({count})"
+one = "Frühere Fassung ({count})"
 other = "Frühere Fassungen ({count})"
 
 # Woher eine frühere Fassung kommt (die Commit-Nachricht, spine.wiki.versions.version_kind).
