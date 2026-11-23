@@ -116,6 +116,23 @@ Expected: all pass.
   - `test_both_formats_land_in_the_same_documents`: ingest the legacy multi fixture as `hermes-legacy`, then the new multi fixture as `hermes` into the same log → second run `n_new == 0`, `n_duplicate == 4`.
 - [ ] **Step 2: Run** `uv run --extra app --with pytest pytest tests/test_ingest_hermes.py -q` — Expected: the re-export/ingest tests pass or fail only for missing helpers; fix test wiring until they fail/pass for the right reason (if one passes on first run, mutate the normalizer briefly to confirm it can fail, then revert).
 - [ ] **Step 3: Update helpers, app texts, template and docs** as listed. `docs/sources.md`: one row for **Hermes** (official export, flat session per line, full history incl. compacted turns without repeats, runtime messages dropped, `hermes`) and one for **Hermes, old format** (`hermes-legacy`, today's text). `docs/app.md:381`: older formats name `hermes-legacy`; main formats include Hermes.
+  `docs/sources.md` also gets this section after the table (exact copy; adjust only headings/levels to the file):
+
+  ````markdown
+  ### Hermes: the export job
+
+  Spine reads what `hermes sessions export` writes. A job on the Hermes host runs, for example once a week:
+
+  ```bash
+  hermes sessions export --format jsonl --redact --newer-than <cursor minus overlap> export.jsonl
+  ```
+
+  The file reaches Spine named `session_export*.jsonl` (e.g. `session_export_2026-11-23.jsonl`), by upload or copied into the source's folder. Spine leaves out cron sessions (`source` `cron`) itself.
+
+  - **Keep an overlap.** `--newer-than` does not compare exactly against a session's `ended_at`. Query from the cursor minus a few days (e.g. 7) and, if you like, drop sessions with `ended_at` up to the cursor yourself. The overlap costs nothing: Spine does not add a turn it already has (same chat, same role, same text after the same previous turn), and within a file it keeps each `message_uid` once. A session missed at the border, though, is lost.
+  - **Redact.** For `jsonl`, `--redact` is opt-in: turn it on. It works on the message content and knows no list of values of your own; redact those (e.g. the values of an `.env`) in a step of your own before the file leaves the host. Keep the redaction stable: when a turn Spine already has comes back with a different text, Spine keeps both versions, as two branches of the chat from that turn on.
+  - **Unattended runs: check the exit code.** Move the cursor on only after a successful export (exit code 0, file written). Otherwise a failed run silently skips the sessions of its window.
+  ````
 - [ ] **Step 4: Run** the full suite — Expected: all pass, including `tests/test_app_i18n.py` (catalog keys for `format.names.hermes-legacy` in both languages).
 - [ ] **Step 5: Commit** `feat(app): offer Hermes' official export; docs for hermes and hermes-legacy`
 

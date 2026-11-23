@@ -91,7 +91,14 @@ Kompaktierung). Sie liegen nur lokal und werden nicht eingecheckt.
   i18n-Namen (de „Hermes – altes Format“, en „Hermes – old format“). `hermes` kommt in
   `MAIN_FORMATS` (hinter `claude-code`), `hermes-legacy` in `OLDER_FORMATS` statt `hermes`.
   Die Hilfetexte der Quellen-Karte nennen beide.
-- Doku (`docs/sources.md`, `docs/app.md`, `docs/extending.md`) zieht nach.
+- Doku (`docs/sources.md`, `docs/app.md`, `docs/extending.md`) zieht nach. `docs/sources.md`
+  bekommt einen Abschnitt zum Export-Job auf dem Hermes-Host (Vorgabe des Nutzers):
+  `hermes sessions export --format jsonl --redact --newer-than <cursor minus overlap> export.jsonl`
+  und drei Hinweise: Overlap behalten (Spine erkennt schon vorhandene Turns am Inhalt in ihrer
+  Reihenfolge, `content_hash_id` aus Chat, Rolle, Text, Vorgänger; in einer Datei zählt jede
+  `message_uid` einmal); `--redact` einschalten (bei jsonl opt-in), eigene Werte selbst
+  redigieren, Redaktion stabil halten (sonst entsteht ab dem geänderten Turn ein zweiter Zweig);
+  im unbeaufsichtigten Lauf den Exit-Code prüfen und den Cursor nur bei Erfolg weiterschieben.
 
 ### 5.2 Erkennung (`detect`)
 Erste JSON-Zeile ist ein Objekt mit nicht-leerem String `id`, einer Liste `messages` und
