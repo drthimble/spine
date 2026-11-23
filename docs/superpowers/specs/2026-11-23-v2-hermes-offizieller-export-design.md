@@ -57,6 +57,7 @@ Kompaktierung). Sie liegen nur lokal und werden nicht eingecheckt.
 - Am SSOT-Schema ändert sich nichts.
 
 **Anti-Ziele**
+- Cron-Läufe als Chats im SSOT.
 - Eine Datei, die nicht passt, still teilweise einlesen. Wie beim alten Normalizer wird eine
   unpassende Datei als Ganzes laut abgelehnt, bevor ein Ereignis entsteht (ingest würde sie sonst
   mit dem übersprungenen Teil löschen).
@@ -104,6 +105,11 @@ Nachricht kein Objekt → behaltene Nachricht ohne gültige `id` (int, kein bool
 Nachricht ohne nicht-leeren String `message_uid`.
 
 ### 5.4 Welche Nachrichten bleiben
+0. **Cron-Sessions** (`source == "cron"`) fallen als Ganzes weg, wie schon beim bisherigen
+   Custom-Export, der sie gar nicht erst ausgab (Vorgabe des Nutzers). Die Prüfung der ganzen
+   Datei (5.3) gilt trotzdem für alle Sessions. Eine Datei mit nur Cron-Sessions ergibt keine
+   Ereignisse; Ingest lehnt sie dann wie jede leere Datei ab („no events parsed“) und lässt sie
+   liegen.
 1. Nachrichten in `id`-Reihenfolge (aufsteigend) durchgehen.
 2. **Wiederholungen:** pro `message_uid` zählt nur das erste Vorkommen. Damit bleibt der
    Originaltext mit Originalzeitstempel; Wiederholungen samt `[PRIOR CONTEXT …]` und
@@ -147,8 +153,9 @@ Wie beim alten Normalizer: `document_id = compute_document_id("hermes", session.
 
 ### 5.6 Bruch und Handarbeit für den Nutzer
 - Ein bestehendes `format = "hermes"` in einer `spine.toml` zeigt danach auf das neue Format;
-  alte Dateien werden dort laut abgelehnt („not a recognized hermes export“). Von Hand auf
-  `format = "hermes-legacy"` umstellen.
+  alte Dateien erkennt es nicht: Beim Lesen eines Ordners überspringt Ingest sie (Zähler
+  „übersprungen“, die Datei bleibt liegen), eine einzeln genannte Datei lehnt es ab („not a
+  recognized hermes export“). Von Hand auf `format = "hermes-legacy"` umstellen.
 - Das Rohdaten-Archiv legt Uploads nach Formatnamen ab: neue unter `hermes/`, alte künftig unter
   `hermes-legacy/`. Bereits archivierte alte Dateien liegen unter `hermes/`; wer sie trennen will,
   verschiebt sie von Hand.
