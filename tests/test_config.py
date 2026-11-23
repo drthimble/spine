@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, KnowledgeEntry,
-                          SinkConfig, chosen_languages, config_from_text, home_wiki, load_config)
+                          SinkConfig, chosen_languages, config_from_text, home_wiki, load_config,
+                          summary_language)
 from spine.enrich import Enricher, OpenAIChatClient
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE, find_pack
 from spine.wiki.synth import PageWriter, Splitter
@@ -1348,6 +1349,11 @@ def load(tmp_path, text: str) -> Config:
 
 def test_enrich_language_defaults_to_de(tmp_path):
     assert load(tmp_path, ENRICH).enrich.language == "de"
+
+
+def test_the_summaries_are_in_enrich_language_else_de():
+    assert summary_language(EnrichConfig("http://x", "m", "a.txt", language="en")) == "en"
+    assert summary_language(None) == "de"
 
 
 @pytest.mark.parametrize("where, toml", [

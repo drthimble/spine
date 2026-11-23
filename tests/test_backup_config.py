@@ -443,6 +443,24 @@ def test_allowed_config_names_take_each_chosen_pack_whether_it_exists_or_not(tmp
                                                                         *_pack_names("de")}
 
 
+@pytest.mark.parametrize("enrich, wiki, packs", [('language = ".."\n', "", ()),
+                                                ("", 'language = "../secrets"\n', ("de",))])
+def test_a_chosen_language_that_is_no_pack_id_names_no_file(tmp_path, enrich, wiki, packs):
+    # config_from_text does not check the packs (a backup's spine.toml is read so): a language
+    # that is no pack id names no file, none outside the folder languages/.
+    path = tmp_path / "spine.toml"
+    _write(path, ENRICH + 'areas = "a.txt"\n' + enrich + HOME + wiki)
+    _write(tmp_path / "a.txt", "A\n")
+    for name in PACK_FILES:
+        _write(tmp_path / name, "x")
+        _write(tmp_path / "secrets" / name, "x")
+    cfg = config_from_text(path.read_text(), path)
+    assert allowed_config_names(cfg, path) == {"spine.toml", "a.txt",
+                                               *(n for p in packs for n in _pack_names(p))}
+    assert [n for n, _ in config_files(cfg, path).files] == ["spine.toml", "a.txt"]
+    assert config_files(cfg, path).outside == ()
+
+
 def test_restore_writes_the_chosen_pack_and_the_config_loads(tmp_path):
     source = tmp_path / "src"
     copy_pack(source / "languages" / "fr")

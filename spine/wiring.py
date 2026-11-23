@@ -34,7 +34,7 @@ from spine.wiki.anchors import slug
 from spine.wiki.chatfile import load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError
-from spine.wiki.language import DEFAULT_LANGUAGE, LanguagePack, PackError, find_pack
+from spine.wiki.language import LanguagePack, PackError, find_pack
 from spine.wiki.pagefile import load_page_template, page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
@@ -216,9 +216,9 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
     (another wiki renders none): its own `chat_template`, else the chat template of the pack of
-    [enrich] language (DEFAULT_LANGUAGE without [enrich]), as the chat files hold the summary.
-    With maintain_pages, the wiki's pack (wiki_language: its `language`, else [enrich]
-    language, else DEFAULT_LANGUAGE), the page template (its own `page_template`, else the
+    [enrich] language, as the chat files hold the summary (without [enrich] none: the wiki
+    cannot deliver, see below). With maintain_pages, the wiki's pack (wiki_language: its
+    `language`, else the summaries' language), the page template (its own `page_template`, else the
     pack's), the page prompt and the split prompt (each configured or shipped) readable and
     valid, the page template also in the structure of the page it renders
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
@@ -255,8 +255,8 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
             return None, error
     elif c.chat_template is not None:
         files.append(("chat template", c.chat_template, load_chat_template, "chat_template"))
-    else:
-        chat_pack, error = pack_of(enrich.language if enrich is not None else DEFAULT_LANGUAGE)
+    elif enrich is not None:
+        chat_pack, error = pack_of(enrich.language)
         if error is not None:
             return None, error
         texts["chat_template"] = chat_pack.chat

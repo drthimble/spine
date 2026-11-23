@@ -20,7 +20,7 @@ from spine.backup import REPLACED_SUFFIX, SIDE_FILES
 from spine.backup_zip import BackupError, BackupZip, is_git_name, plain_relative
 from spine.config import Config, ConfigError, chosen_languages, config_from_text, load_config
 from spine.fsio import missing_folders, replace_atomically
-from spine.wiki.language import PACK_FILES
+from spine.wiki.language import PACK_FILES, is_pack_id
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
@@ -284,14 +284,16 @@ def _named_paths(cfg: Config) -> list[str]:
     """The (anchored) paths the settings NAMED_FILE_KEYS of `cfg` name: [enrich]'s, then each
     wiki sink's in declaration order; then, with the folder of the own language packs
     (Config.languages), the files PACK_FILES of each pack it chooses (chosen_languages) there,
-    whether an own pack stands there or not; each once."""
+    whether an own pack stands there or not, but none of a chosen language that is no pack id
+    (is_pack_id; config_from_text does not check the packs); each once."""
     tables = [(cfg.enrich, NAMED_FILE_KEYS["enrich"])] if cfg.enrich is not None else []
     tables += [(sink, NAMED_FILE_KEYS["wiki"]) for sink in cfg.sinks.values()
                if sink.provider == "wiki"]
     paths = [getattr(table, key) for table, keys in tables for key in keys]
     if cfg.languages is not None:
         paths += [str(Path(cfg.languages) / pack_id / name)
-                  for pack_id in chosen_languages(cfg) for name in PACK_FILES]
+                  for pack_id in chosen_languages(cfg) if is_pack_id(pack_id)
+                  for name in PACK_FILES]
     return list(dict.fromkeys(path for path in paths if path is not None))
 
 

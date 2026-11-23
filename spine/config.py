@@ -132,12 +132,18 @@ class Config:
     languages: str | None = None
 
 
+def summary_language(enrich: EnrichConfig | None) -> str:
+    """The id of the language pack of the summaries: [enrich] language (`enrich`), else
+    DEFAULT_LANGUAGE."""
+    return enrich.language if enrich is not None else DEFAULT_LANGUAGE
+
+
 def wiki_language(wiki: SinkConfig, enrich: EnrichConfig | None) -> str:
-    """The id of the language pack of the wiki sink `wiki`: its `language`, else [enrich]
-    language (`enrich`), else DEFAULT_LANGUAGE."""
+    """The id of the language pack of the wiki sink `wiki`: its `language`, else that of the
+    summaries (summary_language)."""
     if wiki.language is not None:
         return wiki.language
-    return enrich.language if enrich is not None else DEFAULT_LANGUAGE
+    return summary_language(enrich)
 
 
 def chosen_languages(config: Config) -> dict[str, str]:

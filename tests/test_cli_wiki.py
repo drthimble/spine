@@ -1448,6 +1448,25 @@ def test_prepare_wiki_without_maintain_pages_takes_no_llm(tmp_path, monkeypatch,
 
 
 @needs_git
+def test_prepare_wiki_without_enrich_looks_up_no_chat_pack(tmp_path, close_after):
+    """Without [enrich] the home wiki cannot deliver (preconditions_for refuses it), so the pack
+    of its chat template is not looked up: a broken own pack of the summaries' default language
+    stops nothing here, and the wiki gets no chat template."""
+    from spine import wiring
+    from spine.config import SinkConfig
+    from spine.enrich import EnrichStore
+    from spine.sink import ResolvedSink
+    from tests.wiki_helpers import copy_pack, init_repo
+    copy_pack(tmp_path / "languages" / "de", **{"pack.toml": "broken"})
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(init_repo(tmp_path / "wiki")),
+                        maintain_pages=False)
+    store = close_after(EnrichStore(tmp_path / "t.db"))
+    prepared, error = wiring._prepare_wiki(ResolvedSink(config), None, store,
+                                           str(tmp_path / "languages"))
+    assert error is None and "chat_template" not in prepared
+
+
+@needs_git
 def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch):
     """wiring.sink_for (spine delete, spine check, the app's delete page) builds a wiki without
     its chat template, page template and prompts: none is read, and it has no page setup."""

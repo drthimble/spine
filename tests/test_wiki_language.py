@@ -7,7 +7,7 @@ import pytest
 
 from spine.wiki.language import (DEFAULT_LANGUAGE, DEFAULT_LLM_LANGUAGE, PACK_FILES,
                                  SHIPPED_LANGUAGES, BrokenPack, PackList, UnknownPack, find_pack,
-                                 list_packs)
+                                 is_pack_id, list_packs)
 from spine.wiki.pagefile import template_headings
 from tests.wiki_helpers import copy_pack
 
@@ -82,7 +82,7 @@ def test_a_file_in_place_of_the_own_folder_is_no_silent_fallback(tmp_path):
     why = f"{own} is a file, not a folder of language packs"
     with pytest.raises(BrokenPack, match=re.escape(why)):
         find_pack("de", own)
-    assert list_packs(own) == PackList((), (("languages", why),))
+    assert list_packs(own) == PackList((), (), folder_error=why)
 
 
 def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monkeypatch):
@@ -101,7 +101,7 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
     why = f"{own}: Permission denied"
     with pytest.raises(BrokenPack, match=re.escape(why)):
         find_pack("de", own)
-    assert list_packs(own) == PackList((), (("languages", why),))
+    assert list_packs(own) == PackList((), (), folder_error=why)
 
 
 @pytest.mark.parametrize("files, why", [
@@ -149,6 +149,17 @@ def test_a_folder_that_is_no_id_is_broken_and_files_are_ignored(tmp_path):
     assert [id for id, _ in list_packs(tmp_path / "languages").broken] == ["Fr"]
     with pytest.raises(BrokenPack, match="not a language id"):
         find_pack("Fr", tmp_path / "languages")
+
+
+@pytest.mark.parametrize("text", ["de", "en", "pt-br", "x2"])
+def test_a_pack_id_is_a_folder_name_of_the_rule(text):
+    assert is_pack_id(text)
+
+
+@pytest.mark.parametrize("text", ["", "..", ".", "../secrets", "de/x", "De", "2x", "-x", "de ",
+                                  "de\n"])
+def test_a_text_outside_the_rule_is_no_pack_id(text):
+    assert not is_pack_id(text)
 
 
 def test_an_unknown_id_names_the_available_ones(tmp_path):

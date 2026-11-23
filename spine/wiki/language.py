@@ -113,20 +113,27 @@ class LanguagePack:
 
 @dataclass(frozen=True)
 class PackList:
-    """The packs that can be used and the broken ones (id, why), each sorted by id."""
+    """The packs that can be used and the broken ones (id, why), each sorted by id; and why the
+    folder of the own packs is broken (a file, or it cannot be read), else None."""
     packs: tuple[LanguagePack, ...]
     broken: tuple[tuple[str, str], ...]
+    folder_error: str | None = None
+
+
+def is_pack_id(text: str) -> bool:
+    """Whether `text` can be a pack's id (its folder's name): a-z first, then a-z, 0-9 and -."""
+    return _ID.fullmatch(text) is not None
 
 
 def list_packs(own: str | Path | None) -> PackList:
     """The shipped packs and those in the folder `own` (none when `own` is None or missing),
     each read and checked. An own pack replaces the shipped one of its id. Only folders count,
     no hidden ones (`.…`); a folder whose name is no id is broken. When `own` is a file or cannot
-    be read, no pack can be used: `broken` names `own` alone (its name, why)."""
+    be read, no pack can be used: no pack, no broken one, `folder_error` says why."""
     try:
         folders = _folders(own)
     except _Broken as exc:
-        return PackList((), ((Path(own).name, str(exc)),))
+        return PackList((), (), folder_error=str(exc))
     packs, broken = [], []
     for pack_id, folder in sorted(folders.items()):
         try:
@@ -190,7 +197,7 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
     from spine.wiki.chatfile import load_chat_template
     from spine.wiki.pagefile import load_page_template, page_template_findings
 
-    if not _ID.fullmatch(pack_id):
+    if not is_pack_id(pack_id):
         raise _Broken("the folder's name is not a language id (a-z first, then a-z, 0-9 and -)")
     for name in PACK_FILES:
         if not (folder / name).is_file():
