@@ -46,22 +46,18 @@ Spine schlägt Fakten aus Chats für das Fakten-Wiki vor.
 - **Grundlage:** die `hard_facts` der Zusammenfassungen, mit den Feldern topic, kind, key, value,
   scope, status (`confirmed`/`discussed`) und origin. Fakten mit der Herkunft „recalled“ verwirft
   Spine schon heute.
-- **Empfehlung „Weg 2“:** eine Aktion statt eines neuen Ziels. Auf der Chat-Seite hat jeder Fakt
-  einen eigenen Haken, anfangs ist keiner gesetzt. „Für das Fakten-Wiki vorschlagen“ schreibt die
-  angehakten Fakten in eine Eingangsseite und öffnet einen Merge-Request im Fakten-Wiki.
-  - Es gibt keinen neuen Zustand in der Datenbank: Der Merge-Request ist die Freigabe.
-  - Korrigiert wird im Merge-Request.
-- **Regeln für den Prompt:**
-  - Bei einem Wert, der sich im Chat ändert, zählt nur der letzte Stand.
-  - Der Geltungsbereich (`scope`) ist Pflicht: welches System, Test oder Live. Ist er unklar,
-    ist der Fakt „besprochen“, nicht „bestätigt“.
-- **Anzeige:** Schlüssel, Wert, Geltungsbereich, Status und das Datum des Chats. Besprochene Fakten
-  sind schwächer dargestellt.
-- **Offen:**
-  - Soll Spine die Entscheidungen (angenommen, abgelehnt) speichern, um den Prompt daran zu messen?
-    Das ist der Wert als Testfall, aber es wäre neuer Zustand.
-  - Wie sieht die Eingangsseite aus: eine Datei je Vorschlag oder je Tag, als Tabelle oder als
-    Liste?
+- **Bewerten im Review (umgesetzt, 3943b1a):** Harte Fakten stehen in der Chat-Datei als
+  Aufgabenliste (`- [ ] …`). Wer die Zusammenfassung korrigiert, setzt ein x bei Fakten, die stimmen
+  und sich zum Nachschlagen lohnen, und darf eine Notiz dahinter schreiben. Die Entscheidungen
+  stehen damit in der Git-Historie des Home-Wikis, ohne neuen Zustand in der Datenbank. Der Prompt
+  ist geschärft (keine Code-Interna, keine Momentaufnahmen, nur der letzte Wert, Geltungsbereich mit
+  Test/Live), und der Code macht Fakten ohne Geltungsbereich oder nur vom Assistenten zu
+  „besprochen“ (ENRICH_VERSION 5).
+- **Offen, Weg 2:** die angehakten Fakten als Merge-Request ins Fakten-Wiki bringen (Eingangsseite:
+  eine Datei je Vorschlag oder je Tag, Tabelle oder Liste), und die Haken auswerten, um den Prompt
+  zu messen.
+- **Bestehende Chat-Dateien** bekommen die Kästchen erst, wenn der Chat wächst; eine Chat-Datei
+  wird nur bei geändertem Inhalt neu geschrieben.
 - **KISS-Bedenken des Nutzers:** Deshalb soll es nur klein werden (Weg 2).
 - **Meeting-Mitschnitte** kommen **nicht** in Spine, sondern in ein eigenes Projekt mit einem
   zentralen Service, damit alle Teilnehmer dieselbe Zusammenfassung bearbeiten können. Es könnte das
