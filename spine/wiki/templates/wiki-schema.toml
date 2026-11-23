@@ -1,6 +1,6 @@
 # wiki-schema.toml – written by spine on every wiki run, for the knowledge-proxy's wiki check
 base = 1
-ignore = ["_meta/**", "SCHEMA.md", "notes/**"]
+ignore = ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
 
 [types.chat]
 paths = ["chats/*/*.md"]

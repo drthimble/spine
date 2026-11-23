@@ -481,7 +481,9 @@ def test_sources_carry_no_edit_links():
 def test_shipped_schema_files_parse():
     schema = tomllib.loads(WIKI_SCHEMA.read_text(encoding="utf-8"))
     assert schema["base"] == 1
-    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
+    # INDEX.md is an index page without front matter (SCHEMA.md); the knowledge-proxy's check
+    # knows README.md as an index page, not INDEX.md, so the check leaves it out.
+    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
     assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
     assert schema["types"]["chat"]["frontmatter"]["required"] == [
         "type", "chat_id", "source", "chat_date", "content_fingerprint", "topics"]
