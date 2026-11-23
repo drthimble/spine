@@ -272,12 +272,13 @@ def _unreadable(message: str, config_dir: Path) -> SettingsView:
 def _languages(config_dir: Path) -> dict:
     """The fields of SettingsView on the language packs, of the own packs' folder LANGUAGES_DIR
     in `config_dir` (list_packs): the packs that can be chosen (id, name) and the broken ones
-    (id, why). While that folder is a file, list_packs names it alone as broken: then no pack and
-    no broken one, `languages_error` the core's why instead (the page names the folder, not a
-    pack of its name)."""
+    (id, why). While that folder is a file or cannot be read, list_packs names it alone as broken
+    (its name, why): then no pack and no broken one, `languages_error` the core's why instead
+    (the page names the folder, not a pack of its name). Packs can fail only so with the shipped
+    ones there: a broken own pack replacing each would be two broken entries at least."""
     own = config_dir / LANGUAGES_DIR
     listed = list_packs(own)
-    if not listed.packs and len(listed.broken) == 1 and own.exists() and not own.is_dir():
+    if not listed.packs and len(listed.broken) == 1 and listed.broken[0][0] == own.name:
         return dict(languages=(), broken_languages=(), languages_error=listed.broken[0][1])
     return dict(languages=tuple((pack.id, pack.name) for pack in listed.packs),
                 broken_languages=listed.broken, languages_error=None)

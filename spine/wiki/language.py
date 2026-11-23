@@ -121,8 +121,8 @@ class PackList:
 def list_packs(own: str | Path | None) -> PackList:
     """The shipped packs and those in the folder `own` (none when `own` is None or missing),
     each read and checked. An own pack replaces the shipped one of its id. Only folders count,
-    no hidden ones (`.…`); a folder whose name is no id is broken. When `own` is a file, no pack
-    can be used: `broken` names `own` alone (its name, why)."""
+    no hidden ones (`.…`); a folder whose name is no id is broken. When `own` is a file or cannot
+    be read, no pack can be used: `broken` names `own` alone (its name, why)."""
     try:
         folders = _folders(own)
     except _Broken as exc:
@@ -138,7 +138,8 @@ def list_packs(own: str | Path | None) -> PackList:
 
 def find_pack(pack_id: str, own: str | Path | None) -> LanguagePack:
     """The pack `pack_id`, from `own` (as in list_packs) or shipped. Raises UnknownPack when
-    there is no such folder, BrokenPack when the pack is broken or `own` is a file."""
+    there is no such folder, BrokenPack when the pack is broken or `own` is a file or cannot be
+    read."""
     try:
         folder = _folders(own).get(pack_id)
     except _Broken as exc:
@@ -150,15 +151,26 @@ def find_pack(pack_id: str, own: str | Path | None) -> LanguagePack:
 
 def _folders(own: str | Path | None) -> dict[str, Path]:
     """Folder name -> folder of every pack: the shipped ones, then those in `own`. Raises
-    _Broken when `own` exists but is no folder: its packs are never left out quietly."""
-    if own is not None and Path(own).exists() and not Path(own).is_dir():
-        raise _Broken(f"{own} is a file, not a folder of language packs")
-    folders = {}
-    for base in (SHIPPED_LANGUAGES, None if own is None else Path(own)):
-        if base is not None and base.is_dir():
-            folders.update((entry.name, entry) for entry in base.iterdir()
-                           if entry.is_dir() and not entry.name.startswith("."))
+    _Broken when `own` exists but is no folder, or cannot be read (an OSError, its reason): its
+    packs are never left out quietly."""
+    folders = _pack_folders(SHIPPED_LANGUAGES)
+    if own is not None:
+        try:
+            if Path(own).exists() and not Path(own).is_dir():
+                raise _Broken(f"{own} is a file, not a folder of language packs")
+            folders.update(_pack_folders(Path(own)))
+        except OSError as exc:
+            raise _Broken(f"{own}: {os_reason(exc)}") from exc
     return folders
+
+
+def _pack_folders(base: Path) -> dict[str, Path]:
+    """Folder name -> folder of the packs in `base` (none when it is no folder): its folders,
+    no hidden ones (`.…`)."""
+    if not base.is_dir():
+        return {}
+    return {entry.name: entry for entry in base.iterdir()
+            if entry.is_dir() and not entry.name.startswith(".")}
 
 
 def _read(pack_id: str, folder: Path) -> LanguagePack:

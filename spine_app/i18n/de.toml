@@ -671,7 +671,7 @@ model = "Modell"
 language = "Sprache"
 batch = "Chats je Aktualisierung"
 # Unter der Auswahl der Sprache: was ein Wechsel tut.
-language_change = "Gilt für neue und wachsende Chats; bestehende Zusammenfassungen bleiben."
+language_change = "Ein Wechsel der Sprache gilt für neue und wachsende Chats; bestehende Zusammenfassungen bleiben."
 own_areas = "Bereiche aus {file} nehmen"
 help_html = 'Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{file}"</code>).'
 more_language_html = "<b>Sprache:</b> die der Zusammenfassungen. Zur Wahl stehen die mitgelieferten Sprachpakete und die im Ordner <code>languages/</code> neben <code>spine.toml</code>."

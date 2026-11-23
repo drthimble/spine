@@ -42,10 +42,11 @@
 {% if entry.key_env %}{{ t("forms.secret.env", name=entry.key_env) }}{% elif entry.key_set %}{{ t("forms.secret.set") }}{% else %}{{ t("forms.secret.unset") }}{% endif %}
 {%- endmacro %}
 
-{# A select of `form`: `choices` (value, text), the one the form has selected. #}
-{% macro select_field(form, label, name, choices, cls="") -%}
+{# A select of `form`: `choices` (value, text), the one the form has selected; `also` the id of
+   a help paragraph it points at as well. #}
+{% macro select_field(form, label, name, choices, cls="", also="") -%}
     <label class="field{% if cls %} {{ cls }}{% endif %}">{{ label }}
-      <select name="{{ name }}"{{ marked(form, name) }}>{% for value, text in choices %}<option value="{{ value }}"{% if value == form[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      <select name="{{ name }}"{{ marked(form, name, also) }}>{% for value, text in choices %}<option value="{{ value }}"{% if value == form[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
     </label>
 {%- endmacro %}
 

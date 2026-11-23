@@ -664,7 +664,7 @@ model = "Model"
 language = "Language"
 batch = "Chats per update"
 # Below the choice of the language: what a switch does.
-language_change = "Applies to new and growing chats; existing summaries stay as they are."
+language_change = "A change of language applies to new and growing chats; existing summaries stay as they are."
 own_areas = "Use areas from {file}"
 help_html = 'An endpoint that speaks the OpenAI API (such as LiteLLM or Ollama), at its address <code>http(s)://host[:port][/path]</code> without user name or password. It summarizes the chats and assigns them to areas, so the areas must be saved first (<code>areas = "{file}"</code>).'
 more_language_html = "<b>Language:</b> that of the summaries. The choice holds the shipped language packs and those in the folder <code>languages/</code> next to <code>spine.toml</code>."

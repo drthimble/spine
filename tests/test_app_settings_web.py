@@ -1608,9 +1608,30 @@ def test_an_own_packs_folder_that_is_a_file_is_named_as_the_folder(client, inst)
                             "is a file, not a folder of language packs"]
 
 
+def test_an_own_packs_folder_that_cannot_be_read_is_named_as_the_folder(client, inst):
+    # The page does not fail: it names the folder with the OS's reason, as for a file there.
+    own = _own_packs(inst)
+    copy_pack(own / "fr")
+    own.chmod(0)
+    try:
+        if os.access(own, os.R_OK):
+            pytest.skip("the folder stays readable here (root, or no POSIX modes)")
+        card = _card(_page(client, part="processing"), "enrich")
+    finally:
+        own.chmod(0o755)
+    assert _warns(card) == [f"Der Ordner der eigenen Sprachpakete ist kaputt: {own}: "
+                            "Permission denied"]
+
+
 def test_the_language_says_when_it_applies(client, inst):
-    assert ("Gilt für neue und wachsende Chats; bestehende Zusammenfassungen bleiben."
-            in _card(_page(client, part="processing"), "enrich").text)
+    # The hint stands right after the language's field, which points at it.
+    form_ = _enrich_form(_page(client, part="processing"))
+    select = form_.one("select[name=language]")
+    hint = form_.one(f'#{select["aria-describedby"]}')
+    assert hint.text == ("Ein Wechsel der Sprache gilt für neue und wachsende Chats; bestehende "
+                         "Zusammenfassungen bleiben.")
+    fields_ = [child for child in select.closest("fieldset").children if isinstance(child, Node)]
+    assert fields_[fields_.index(select.closest("label")) + 1] is hint
 
 
 @pytest.mark.parametrize("written", ["25.0", "true", '"25"'])
@@ -1982,7 +2003,7 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    assert len(page.all("[aria-describedby]")) == 3
+    assert len(page.all("[aria-describedby]")) == 4      # and the language model's language
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
@@ -3612,7 +3633,7 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     ids = [node["id"] for node in page.all("[id]")]
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
-    assert len(targets) == 5                    # 3 wiki forms, 2 bank forms
+    assert len(targets) == 6                    # 3 wiki forms, 2 bank forms, the language
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -4077,8 +4098,8 @@ def test_processing_renders_in_english(client, inst):
                                  "Ollama), at its address http(s)://host[:port][/path]")
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
     more = help_.one("summary", text="More").closest("details").text
-    assert ("Applies to new and growing chats; existing summaries stay as they are."
-            in card.text)
+    assert ("A change of language applies to new and growing chats; existing summaries stay as "
+            "they are." in card.text)
     for text in ("Language: that of the summaries. The choice holds the shipped language packs "
                  "and those in the folder languages/ next to spine.toml.",
                  "Chats per update ([app] enrich_batch): at most this many chats one click on "
@@ -4127,7 +4148,7 @@ def test_processing_renders_in_english(client, inst):
 
 
 def test_the_language_choice_renders_in_english(client, inst):
-    # An unknown language, a broken pack, and own packs' folder that is a file.
+    # An unknown language, a broken pack, and an own packs' folder that is a file.
     _enrich_toml(inst, "m", 'language = "German"\n')
     copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
     client = in_english(client)

@@ -85,6 +85,25 @@ def test_a_file_in_place_of_the_own_folder_is_no_silent_fallback(tmp_path):
     assert list_packs(own) == PackList((), (("languages", why),))
 
 
+def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monkeypatch):
+    # An OSError on the own folder (here: it cannot be listed) is said as the folder's why, as
+    # a file there is: no pack can be used, nothing raises past the packs.
+    own = tmp_path / "languages"
+    copy_pack(own / "fr")
+    listed = Path.iterdir
+
+    def iterdir(path):
+        if path == own:
+            raise PermissionError(13, "Permission denied", str(path))
+        return listed(path)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    why = f"{own}: Permission denied"
+    with pytest.raises(BrokenPack, match=re.escape(why)):
+        find_pack("de", own)
+    assert list_packs(own) == PackList((), (("languages", why),))
+
+
 @pytest.mark.parametrize("files, why", [
     ({"year.md": None}, "year.md is missing"),
     ({"pack.toml": "name = "}, "pack.toml"),

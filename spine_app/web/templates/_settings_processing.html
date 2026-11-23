@@ -73,7 +73,9 @@ baking: bread, sourdough, cakes, recipes</pre>
   <form class="row form" method="post" action="{{ url_for('processing.save_enrich', _anchor='enrich') }}"><fieldset{% if off %} disabled{% endif %}>
     {{ text_field(form, t("settings.address"), "base_url", "http://127.0.0.1:4000/v1", "grow") }}
     {{ text_field(form, t("settings.processing.model"), "model", cls="grow") }}
-    {{ select_field(form, t("settings.processing.language"), "language", enrich_languages) }}
+    {{ select_field(form, t("settings.processing.language"), "language", enrich_languages, also="enrich-language-help") }}
+    {# What a switch of the language does: on a line of its own, right after the field. #}
+    <span class="hint wide" id="enrich-language-help">{{ t("settings.processing.language_change") }}</span>
     {{ secret_field(t("settings.secret.key"), "api_key") }}
     <label class="field">{{ t("settings.processing.batch") }}
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
@@ -81,8 +83,7 @@ baking: bread, sourdough, cakes, recipes</pre>
     {% if view.areas_elsewhere %}<label class="field check"><input type="checkbox" name="own_areas"{% if form.own_areas %} checked{% endif %}> {{ t("settings.processing.own_areas", file=areas_file) }}</label>{% endif %}
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
-  {# What a switch of the language does; below it the packs that cannot be chosen. #}
-  <div class="row"><div class="grow"><div class="d list">{{ t("settings.processing.language_change") }}</div></div></div>
+  {# The language packs that cannot be chosen. #}
   {{ broken_languages(view) }}
   <div class="help" data-help>
     <p>{{ t("settings.processing.help_html", file=areas_file) }}</p>
