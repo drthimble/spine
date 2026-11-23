@@ -48,7 +48,8 @@
    once, aria-describedby may name it from several fields). The language (form.languages: "as the
    summaries" first) only for a wiki with pages (as saved, or as sent): without the field a save
    leaves it as it is. Its hint, what a switch does, is the form's own (an id per form,
-   none of the sink-<name> ids of the rows). #}
+   none of the sink-<name> ids of the rows). A refused form that also unticked the pages hides
+   it too: its next save sends no language, which stays as stored. #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
     {{ text_field(form, t("settings.sinks.name"), "name", "wiki", also="wiki-name-help") }}

@@ -1991,6 +1991,7 @@ def test_the_wiki_language_offers_same_as_the_summaries_first(client, inst):
             ("en", "English", False)]
     # The summaries' language is [enrich] language, named by its pack.
     _enrich_toml(inst, "m", 'language = "en"\n')
+    # _enrich_toml writes spine.toml anew: the wiki goes back in, to show its form.
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write(f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
                  f'forge = "forgejo"\nweb_url = "{WEB}"\n')
@@ -2014,6 +2015,17 @@ def test_saving_a_wiki_language_writes_its_id_and_same_removes_it(client, inst):
     assert load_config(inst.config_path).sinks["wiki"].language is None
     assert "language" not in inst.config_path.read_text(encoding="utf-8")
     assert fields(_form_of(_card(_page(client), "wiki"), "wiki"))["language"] == ""
+
+
+def test_a_wiki_language_outside_the_packs_is_refused(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, original_name="wiki", language="xx")
+    assert response.status_code == 422
+    assert ("[[sink]] 'wiki': Sprache 'xx' ist kein Sprachpaket; vorhanden: de, en"
+            in " ".join(_warns(_card(_parsed(response), "wiki"))))
+    assert inst.config_path.read_bytes() == before
 
 
 def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
@@ -2056,9 +2068,10 @@ def test_the_wiki_language_says_what_changes_when(client, inst):
         select = _form_of(card, name).one("select[name=language]")
         hint = card.one(f'#{select["aria-describedby"]}')
         assert hint.text == (
-            "README.md, INDEX.md, die Jahreslisten und die Überschriften der Seiten wechseln "
-            "beim nächsten Lauf. Den Text einer Seite schreibt erst ihr nächster Neubau in der "
-            "neuen Sprache, alle auf einmal spine wiki regen --all.")
+            "Nach einem Wechsel der Sprache stehen README.md, INDEX.md, die Jahreslisten und die "
+            "Überschriften der Seiten beim nächsten Lauf in der neuen Sprache. Den Text einer "
+            "Seite schreibt erst ihr nächster Neubau in der neuen Sprache, alle Seiten auf einmal "
+            "spine wiki regen --all.")
         fields_ = [child for child in select.closest("fieldset").children
                    if isinstance(child, Node)]
         assert fields_[fields_.index(select.closest("label")) + 1] is hint
@@ -4363,9 +4376,10 @@ def test_sinks_renders_in_english(client, complete):
     assert options(wiki_form.one("select[name=language]")) == [
         ("", "as the summaries (Deutsch)", False), ("de", "Deutsch", False),
         ("en", "English", True)]
-    assert ("README.md, INDEX.md, the year lists and the headings of the pages change with the "
-            "next run. The text of a page changes when it is next rebuilt, all of them at once "
-            "with spine wiki regen --all.") in wiki_form.text
+    assert ("After a change of language, README.md, INDEX.md, the year lists and the page "
+            "headings are in the new language with the next run. The text of a page follows when "
+            "the page is next rebuilt, all pages at once with spine wiki regen --all."
+            ) in wiki_form.text
     assert wiki_form.one("button[type=submit]").text == "Save"
     adds = card.one("#wiki-new")
     assert adds.one("summary").text == "Add wiki"
