@@ -39,6 +39,10 @@ _REQUIRED_WHY = {"areas": "the model must see the area list",
 # Mechanics, not emphasis, so it stays in code (and under ENRICH_VERSION), like the repair
 # message (REPAIR in spine/enrich/llm.py).
 PART_HINT = "This is part {i} of {n} of one chat; describe only this part."
+# Heads the chat's previous summary, which follows between <previous_summary> tags. The rule for
+# it is emphasis and lives in the prompt files; this mark is message layout, like PART_HINT.
+PREVIOUS_HEAD = ("Previous summary of this chat (possibly corrected by the user; "
+                 "not part of the conversation):")
 
 
 @dataclass(frozen=True)
@@ -146,20 +150,26 @@ class Enricher:
     def model(self) -> str:
         return self._client.model
 
-    def enrich(self, events: list[Event]) -> EnrichOutcome:
-        """Enrich the chat of `events` (all events of one document_id, in offset order). Raises
-        EnrichError when a call fails or its answer stays invalid."""
+    def enrich(self, events: list[Event], *, previous: str | None = None) -> EnrichOutcome:
+        """Enrich the chat of `events` (all events of one document_id, in offset order).
+        `previous` is the chat's previous summary; unless it is None or blank it goes, stripped
+        and marked (PREVIOUS_HEAD), after the head of the one call or, for a split chat, of the
+        merge call only. It does not count against `max_input_tokens`. Raises EnrichError when a
+        call fails or its answer stays invalid."""
         branch = newest_branch(events)
         chat_date = branch.turns[-1].ts
         title = branch.turns[0].meta.get("title")
         head = "\n".join(([f"Title: {title}"] if title else [])
                          + [f"Source: {branch.turns[0].source}", f"Date: {chat_date}"])
+        previous = (previous or "").strip()
+        prior = (f"\n\n{PREVIOUS_HEAD}\n<previous_summary>\n{previous}\n</previous_summary>"
+                 if previous else "")
         parts = split_parts([label_turn(e) for e in branch.turns], self._budget_chars)
         tally = LLMTally()
         repaired: list[str] = []          # the errors of every repair round of the chat
         if len(parts) == 1:
             result = self._ask(tally, repaired, self._system,
-                               f"{head}\n\nConversation:\n{parts[0]}")
+                               f"{head}{prior}\n\nConversation:\n{parts[0]}")
         else:
             n = len(parts)
             partials = []
@@ -169,7 +179,8 @@ class Enricher:
                                           f"{head}\n\n{hint}\n\nConversation:\n{part}"))
             listed = json.dumps([_merge_input(p) for p in partials], ensure_ascii=False)
             result = self._ask(tally, repaired, self._merge_system,
-                               f"{head}\n\nPartial results ({n} parts, in chat order):\n{listed}")
+                               f"{head}{prior}\n\nPartial results ({n} parts, in chat order):\n"
+                               f"{listed}")
         return EnrichOutcome(result=result, chat_date=chat_date, parts=len(parts),
                              repairs=tally.repairs, repair_errors=tuple(repaired),
                              input_tokens=tally.input_tokens, output_tokens=tally.output_tokens)

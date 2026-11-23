@@ -8,8 +8,8 @@ import pytest
 from spine.branches import enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
 from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
-                                   PROMPT_REQUIRED, EnrichError, Enricher, load_prompt,
-                                   newest_branch, split_parts)
+                                   PREVIOUS_HEAD, PROMPT_REQUIRED, EnrichError, Enricher,
+                                   load_prompt, newest_branch, split_parts)
 from spine.enrich.llm import MAX_ATTEMPTS, Completion
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
@@ -275,6 +275,66 @@ def test_a_failed_split_chat_names_every_repair_of_the_chat(tmp_path):
                         "'cooking' (repaired: Expecting value: line 1 column 1 (char 0) | "
                         "result: not a JSON object)")
     assert len(client.calls) == 5
+
+
+# --- the previous summary ---
+
+PREVIOUS_BLOCK = "<previous_summary>\n# T\n\nAlt.\n</previous_summary>"
+
+
+def test_previous_sits_between_head_and_conversation():
+    root = _ev("Q", None, "2026-01-01T00:00:00+00:00")
+    client = FakeChatClient([VALID])
+    Enricher(client, AREAS).enrich([root], previous="\n  # T\n\nAlt.\n\n")
+    (messages, _), = client.calls
+    assert messages[1]["content"] == (
+        "Title: T\nSource: perplexity\nDate: 2026-01-01T00:00:00+00:00\n\n"
+        f"{PREVIOUS_HEAD}\n{PREVIOUS_BLOCK}\n\nConversation:\nUser: Q")
+    assert PREVIOUS_HEAD == ("Previous summary of this chat (possibly corrected by the user; "
+                             "not part of the conversation):")
+
+
+def test_previous_does_not_count_against_the_budget(tmp_path):
+    events = _base_events(tmp_path)
+    # 1373 tokens are exactly the 4119 chars of the chat (test_chars_per_token_sets_the_split_
+    # budget); a longer previous summary still leaves it one part.
+    client = FakeChatClient([VALID])
+    out = Enricher(client, AREAS, max_input_tokens=1373).enrich(events, previous="x" * 5000)
+    assert (out.parts, len(client.calls)) == (1, 1)
+
+
+def test_no_previous_no_block():
+    root = _ev("Q", None, "2026-01-01T00:00:00+00:00")
+    for previous in (None, "  \n"):
+        client = FakeChatClient([VALID])
+        Enricher(client, AREAS).enrich([root], previous=previous)
+        assert client.calls[0][0][1]["content"] == (
+            "Title: T\nSource: perplexity\nDate: 2026-01-01T00:00:00+00:00\n\n"
+            "Conversation:\nUser: Q")
+
+
+def test_split_chat_gets_previous_only_in_the_merge_call(tmp_path):
+    events = _base_events(tmp_path)
+    client = FakeChatClient(_part_replies()[:2] + [VALID])
+    # 900 tokens = 2700 chars: the first three turns, then the fourth (2484 chars).
+    out = Enricher(client, AREAS, max_input_tokens=900).enrich(events, previous="# T\n\nAlt.")
+    assert (out.parts, len(client.calls)) == (2, 3)
+    for messages, _ in client.calls[:2]:
+        assert PREVIOUS_HEAD not in messages[1]["content"]
+        assert "<previous_summary>" not in messages[1]["content"]
+    head = f"Title: {events[0].meta['title']}\nSource: perplexity\nDate: {ING}\n\n"
+    assert client.calls[2][0][1]["content"].startswith(
+        f"{head}{PREVIOUS_HEAD}\n{PREVIOUS_BLOCK}\n\nPartial results (2 parts, in chat order):\n")
+
+
+def test_shipped_prompts_carry_the_previous_summary_rule():
+    for path in (DEFAULT_PROMPT, DEFAULT_MERGE_PROMPT):
+        text = " ".join(path.read_text(encoding="utf-8").split())   # lines wrap anywhere
+        assert "<previous_summary>" in text and "Ticked hard facts ([x])" in text
+        # Kept from the previous summary is not `recalled`, which the check would drop.
+        assert 'not a memory system or earlier notes (origin "recalled")' in text
+        assert "a fact kept from it takes the status and origin" in text
+        assert "keep such a fact while the" in text      # influence, not dictation
 
 
 # --- the prompts: files the configuration points to, with shipped defaults ---

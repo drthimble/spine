@@ -10,12 +10,12 @@ from spine.enrich.llm import strict_object
 from spine.enrich.vocabulary import Vocabulary
 
 # Covers what the code decides: the schema (response_format), the message layout (user message,
-# part hint, repair round, merge input), the branch choice and turn labels, and the validation
-# (validator normalisation). Bump on a change to any of them; that makes every stored enrichment
-# stale. The prompt files are configuration and not covered, the shipped defaults included: a
-# changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
-# a change of model, language or area list.
-ENRICH_VERSION = 5
+# part hint, previous summary block, repair round, merge input), the branch choice and turn
+# labels, and the validation (validator normalisation). Bump on a change to any of them; that
+# makes every stored enrichment stale. The prompt files are configuration and not covered, the
+# shipped defaults included: a changed prompt file asks for `spine enrich --all` (then
+# `spine sync --replay --sink NAME`), like a change of model, language or area list.
+ENRICH_VERSION = 6
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
