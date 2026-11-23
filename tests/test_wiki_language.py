@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from spine.wiki.language import (PACK_FILES, SHIPPED_LANGUAGES, BrokenPack, UnknownPack,
-                                 find_pack, list_packs)
+from spine.wiki.language import (DEFAULT_LANGUAGE, DEFAULT_LLM_LANGUAGE, PACK_FILES,
+                                 SHIPPED_LANGUAGES, BrokenPack, PackList, UnknownPack, find_pack,
+                                 list_packs)
 from spine.wiki.pagefile import template_headings
 from tests.wiki_helpers import copy_pack
 
@@ -24,6 +25,17 @@ def test_the_shipped_packs_are_de_and_en():
         ("de", "Deutsch", "German"), ("en", "English", "English")]
     assert listed.broken == ()
     assert sorted(f.name for f in (SHIPPED_LANGUAGES / "de").iterdir()) == sorted(PACK_FILES)
+
+
+def test_the_default_llm_language_is_that_of_the_default_pack():
+    # The LLM classes' default language (spine.enrich.enricher, spine.wiki.synth) names the
+    # language of the pack a config gets without `language`.
+    assert find_pack(DEFAULT_LANGUAGE, None).llm_language == DEFAULT_LLM_LANGUAGE
+
+
+def test_a_pack_can_be_hashed():
+    de = find_pack("de", None)
+    assert hash(de) == hash(find_pack("de", None)) and {de, find_pack("en", None)} - {de}
 
 
 def test_a_pack_formats_dates_and_counts():
@@ -53,6 +65,16 @@ def test_an_own_pack_is_listed_and_replaces_a_shipped_one(tmp_path):
 
 def test_a_missing_own_folder_lists_the_shipped_packs(tmp_path):
     assert [p.id for p in list_packs(tmp_path / "languages").packs] == ["de", "en"]
+
+
+def test_a_file_in_place_of_the_own_folder_is_no_silent_fallback(tmp_path):
+    # The own packs are never left out quietly: with a file there, no pack can be used.
+    own = tmp_path / "languages"
+    own.write_text("not a folder\n", encoding="utf-8")
+    why = f"{own} is a file, not a folder of language packs"
+    with pytest.raises(BrokenPack, match=re.escape(why)):
+        find_pack("de", own)
+    assert list_packs(own) == PackList((), (("languages", why),))
 
 
 @pytest.mark.parametrize("files, why", [

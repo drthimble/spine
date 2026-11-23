@@ -89,7 +89,7 @@
   {% endif %}
 {{ area_notes(each, off) }}
   {% if each.language_hint %}
-  {% call note("info", inset=true) %}<p>{{ t("settings.sinks.wiki.language_hint_html", language=each.language or (view.enrich.language if view.enrich else german)) }}</p>{% endcall %}
+  {% call note("info", inset=true) %}<p>{{ t("settings.sinks.wiki.language_hint_html", language=each.language or (view.enrich.language if view.enrich else default_language)) }}</p>{% endcall %}
   {% endif %}
   {% if each.forge %}
   {% set form = wiki_forms[each.name] %}

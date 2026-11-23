@@ -305,7 +305,7 @@ class Rules:
     more than `dormant_days` days back. The vocabulary takes every topic with at least
     `vocabulary_chats` chats. A merge is suggested from a share of `merge_overlap` common chats,
     and only from `merge_min_shared` of them (small topics overlap easily). `review_limit` caps
-    each section of review.md."""
+    each section of review.md, `recent_limit` the topics README.md lists as recently added."""
     promote_chats: int = 3
     promote_days: int = 14
     dormant_days: int = 182
@@ -313,6 +313,7 @@ class Rules:
     merge_overlap: float = 0.6
     merge_min_shared: int = 5
     review_limit: int = 30
+    recent_limit: int = 10
 
 
 @dataclass(frozen=True)

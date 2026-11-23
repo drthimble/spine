@@ -324,6 +324,35 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
     assert len(client.calls) == 1
 
 
+def test_enrich_prompts_in_the_packs_llm_language(tmp_path, monkeypatch):
+    # [enrich] language = "en": the system prompt says "in English", not "en".
+    db, cfg, _, _ = _ssot(tmp_path)
+    (tmp_path / "enrich.md").write_text("Per chat, in $language:\n$areas\n$topics\n",
+                                        encoding="utf-8")
+    _enrich_keys(cfg, 'prompt = "enrich.md"\nlanguage = "en"\n')
+    llm = _client(monkeypatch, [AI, AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert "Per chat, in English:" in llm.calls[0][0][0]["content"]
+
+
+def test_enrich_refuses_a_pack_it_cannot_use(tmp_path, monkeypatch, capsys):
+    """A pack that is no longer there or broken (load_config checked it, but the folder can
+    change before enrich reads it) stops `spine enrich` before anything is sent."""
+    from spine import cli
+    from spine.wiki.language import UnknownPack
+    db, cfg, _, _ = _ssot(tmp_path)
+
+    def gone(pack_id, own):
+        raise UnknownPack(pack_id, ("en",))
+
+    monkeypatch.setattr(cli, "find_pack", gone)
+    llm = _client(monkeypatch, [])
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "enrich: no language pack 'de'; available: en"]
+    assert llm.calls == []
+
+
 def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys):
     db, cfg, base, lora = _ssot(tmp_path)
     client = _client(monkeypatch, [AI, HOMELAB])

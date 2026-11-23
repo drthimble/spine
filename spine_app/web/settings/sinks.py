@@ -34,13 +34,13 @@ import flask
 from spine.errtext import os_reason
 from spine.config import DEFAULT_MAINTAIN_PAGES
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
+from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
-from spine_app.queries.settings import (GERMAN, area_names, hindsight_key_name,
-                                        named_file_is_set, non_empty_file, read_settings,
-                                        wiki_token_name)
+from spine_app.queries.settings import (area_names, hindsight_key_name, named_file_is_set,
+                                        non_empty_file, read_settings, wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
@@ -88,7 +88,8 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     names = view.area_names
     wikis = _wikis(view)
     return dict(
-        forges=FORGE_CHOICES, new_forge=NEW_FORGE, german=GERMAN, default_branch=DEFAULT_BRANCH,
+        forges=FORGE_CHOICES, new_forge=NEW_FORGE, default_language=DEFAULT_LANGUAGE,
+        default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
                     for wiki in wikis},

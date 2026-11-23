@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from string import Formatter
 from types import MappingProxyType
@@ -22,6 +22,10 @@ from spine.errtext import os_reason
 from spine.template import TemplateFileError, load_template
 
 DEFAULT_LANGUAGE = "de"
+# The llm_language of the pack DEFAULT_LANGUAGE: the default of the classes that prompt the LLM
+# (spine.enrich.enricher.Enricher, spine.wiki.synth.PageWriter and Splitter), which take the
+# language as the LLM reads it, not the id.
+DEFAULT_LLM_LANGUAGE = "German"
 # The folder of the own packs, next to the configuration.
 LANGUAGES_DIR = "languages"
 SHIPPED_LANGUAGES = Path(__file__).parent / "lang"
@@ -75,7 +79,8 @@ class LanguagePack:
     """A checked language pack: its id, its name, the language the LLM writes in, its folder,
     the texts of its five templates (placeholders not yet filled in), the date format (`{day}`,
     `{month}`, `{year}`), the words for nothing and for a dormant topic, and per kind of count
-    (chats, topics, pages) its singular and plural (`{count}`)."""
+    (chats, topics, pages) its singular and plural (`{count}`). Its hash leaves the counts out
+    (a mapping has none); equal packs still hash alike."""
     id: str
     name: str
     llm_language: str
@@ -88,7 +93,7 @@ class LanguagePack:
     date_pattern: str
     none: str
     dormant: str
-    counts: Mapping[str, tuple[str, str]]
+    counts: Mapping[str, tuple[str, str]] = field(hash=False)
 
     def date(self, iso: str) -> str:
         """The day of `iso` (its first ten characters, `YYYY-MM-DD`) in the pack's format."""
@@ -110,11 +115,16 @@ class PackList:
 
 
 def list_packs(own: str | Path | None) -> PackList:
-    """The shipped packs and those in the folder `own` (none when `own` is None or no folder),
+    """The shipped packs and those in the folder `own` (none when `own` is None or missing),
     each read and checked. An own pack replaces the shipped one of its id. Only folders count,
-    no hidden ones (`.…`); a folder whose name is no id is broken."""
+    no hidden ones (`.…`); a folder whose name is no id is broken. When `own` is a file, no pack
+    can be used: `broken` names `own` alone (its name, why)."""
+    try:
+        folders = _folders(own)
+    except _Broken as exc:
+        return PackList((), ((Path(own).name, str(exc)),))
     packs, broken = [], []
-    for pack_id, folder in sorted(_folders(own).items()):
+    for pack_id, folder in sorted(folders.items()):
         try:
             packs.append(_read(pack_id, folder))
         except BrokenPack as exc:
@@ -124,15 +134,21 @@ def list_packs(own: str | Path | None) -> PackList:
 
 def find_pack(pack_id: str, own: str | Path | None) -> LanguagePack:
     """The pack `pack_id`, from `own` (as in list_packs) or shipped. Raises UnknownPack when
-    there is no such folder, BrokenPack when the pack is broken."""
-    folder = _folders(own).get(pack_id)
+    there is no such folder, BrokenPack when the pack is broken or `own` is a file."""
+    try:
+        folder = _folders(own).get(pack_id)
+    except _Broken as exc:
+        raise BrokenPack(pack_id, Path(own), str(exc)) from None
     if folder is None:
         raise UnknownPack(pack_id, tuple(pack.id for pack in list_packs(own).packs))
     return _read(pack_id, folder)
 
 
 def _folders(own: str | Path | None) -> dict[str, Path]:
-    """Folder name -> folder of every pack: the shipped ones, then those in `own`."""
+    """Folder name -> folder of every pack: the shipped ones, then those in `own`. Raises
+    _Broken when `own` exists but is no folder: its packs are never left out quietly."""
+    if own is not None and Path(own).exists() and not Path(own).is_dir():
+        raise _Broken(f"{own} is a file, not a folder of language packs")
     folders = {}
     for base in (SHIPPED_LANGUAGES, None if own is None else Path(own)):
         if base is not None and base.is_dir():

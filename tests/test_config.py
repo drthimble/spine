@@ -3,14 +3,18 @@ import inspect
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, KnowledgeEntry,
-                          SinkConfig, home_wiki, load_config)
+                          SinkConfig, chosen_languages, config_from_text, home_wiki, load_config)
 from spine.enrich import Enricher, OpenAIChatClient
+from spine.wiki.language import DEFAULT_LLM_LANGUAGE, find_pack
 from spine.wiki.synth import PageWriter, Splitter
+from tests.wiki_helpers import copy_pack
 
 
 def _write(tmp_path, text):
@@ -423,9 +427,9 @@ _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_u
                "chat_template, content, dormant_days, forge, home, include_untagged, language, "
                "maintain_pages, merge_min_shared, merge_overlap, mode, name, page_batch_tokens, "
                "page_prompt, page_template, promote_chats, promote_days, provider, push_attempts, "
-               "related_limit, related_min_shared, repo, review_limit, split_excerpt_chars, "
-               "split_prompt, split_tokens, tags, timeout, token_env, token_file, "
-               "vocabulary_chats, web_url, with_author")
+               "recent_limit, related_limit, related_min_shared, repo, review_limit, "
+               "split_excerpt_chars, split_prompt, split_tokens, tags, timeout, token_env, "
+               "token_file, vocabulary_chats, web_url, with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -652,7 +656,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
             wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
         "direct_write", "manual", True, 3)
-    assert wiki.language == "English"
+    assert wiki.language == "en"
     # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team-wiki"]
     assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
@@ -674,7 +678,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     e = cfg.enrich
     assert e is not None and e.areas == str(tmp_path / "areas.txt")
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
-        "openai", "German", 100_000, 8192, 900.0)
+        "openai", "de", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert e.thinking_off == str(tmp_path / "ways.json")
     # A secret never stands in spine.toml: the example names the file that holds it.
@@ -773,7 +777,8 @@ def test_wiki_rule_errors(tmp_path):
             == "[[sink]] 'wiki': merge_overlap must be a number above 0 and at most 1")
     assert (error("promote_days = -1\n")
             == "[[sink]] 'wiki': promote_days must be a non-negative integer")
-    for key in ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit"):
+    for key in ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit",
+                "recent_limit"):
         for bad in ("0", "-2", "1.5", "true", '"3"'):
             assert error(f"{key} = {bad}\n") == f"[[sink]] 'wiki': {key} must be a positive integer"
     for key in ("promote_days", "dormant_days"):
@@ -850,8 +855,8 @@ def test_wiki_page_rule_errors(tmp_path):
 
 
 def test_wiki_takes_a_language(tmp_path):
-    cfg = load_config(_write(tmp_path, _wiki('language = "English"\n')))
-    assert cfg.sinks["wiki"].language == "English"
+    cfg = load_config(_write(tmp_path, _wiki('language = "en"\n')))
+    assert cfg.sinks["wiki"].language == "en"
     # Absent: None; the fallback to [enrich] language is chosen when the wiki is prepared.
     assert load_config(_write(tmp_path, _wiki(""))).sinks["wiki"].language is None
 
@@ -1330,13 +1335,95 @@ def _config_error(tmp_path, text) -> str:
     return str(exc.value)
 
 
+# --- language: the id of a language pack, checked when the config loads ---
+
+ENRICH = _enrich_block()
+WIKI = WIKI_SINK
+
+
+def load(tmp_path, text: str) -> Config:
+    return load_config(_write(tmp_path, text))
+
+
+def test_enrich_language_defaults_to_de(tmp_path):
+    assert load(tmp_path, ENRICH).enrich.language == "de"
+
+
+@pytest.mark.parametrize("where, toml", [
+    ("[enrich]:", ENRICH + 'language = "German"\n'),
+    ("[[sink]] 'wiki':", ENRICH + WIKI + 'language = "English"\n')])
+def test_a_free_text_language_names_the_packs(tmp_path, where, toml):
+    with pytest.raises(ConfigError) as exc:
+        load(tmp_path, toml)
+    assert exc.value.message.code == "config.unknown_language"
+    assert str(exc.value).startswith(where) and "available: de, en" in str(exc.value)
+
+
+def test_an_own_pack_can_be_chosen(tmp_path):
+    copy_pack(tmp_path / "languages" / "fr")          # SHIPPED_LANGUAGES / "en", copied
+    assert load(tmp_path, ENRICH + 'language = "fr"\n').enrich.language == "fr"
+
+
+def test_a_broken_pack_fails_only_when_chosen(tmp_path):
+    copy_pack(tmp_path / "languages" / "xx"); (tmp_path / "languages" / "xx" / "year.md").unlink()
+    load(tmp_path, ENRICH + 'language = "en"\n')                          # not chosen: fine
+    with pytest.raises(ConfigError, match="year.md is missing") as exc:
+        load(tmp_path, ENRICH + 'language = "xx"\n')
+    assert exc.value.message.code == "config.invalid_language"
+
+
+def test_an_implicit_choice_is_checked_too(tmp_path):
+    # Without [enrich] a wiki without `language` writes in DEFAULT_LANGUAGE: a broken own pack of
+    # that id fails, it never falls back to the shipped one.
+    copy_pack(tmp_path / "languages" / "de", **{"year.md": None})
+    with pytest.raises(ConfigError) as exc:
+        load(tmp_path, WIKI)
+    assert str(exc.value) == ("[[sink]] 'wiki': language pack 'de' cannot be used: "
+                              "year.md is missing")
+
+
+def test_chosen_languages_names_each_pack_once_where_it_is_first_chosen(tmp_path):
+    cfg = config_from_text(_wiki_on("a", 'home = true\n') + _wiki_on("b", 'language = "fr"\n')
+                           + _wiki_on("c"), tmp_path / "spine.toml")
+    assert chosen_languages(cfg) == {"de": "[[sink]] 'a':", "fr": "[[sink]] 'b':"}
+    cfg = config_from_text(_wiki('language = "de"\n') + ENRICH + 'language = "en"\n',
+                           tmp_path / "spine.toml")
+    assert list(chosen_languages(cfg).items()) == [("en", "[enrich]:"), ("de", "[[sink]] 'wiki':")]
+    assert chosen_languages(config_from_text(ENRICH, tmp_path / "spine.toml")) == {
+        "de": "[enrich]:"}
+    assert chosen_languages(config_from_text("", tmp_path / "spine.toml")) == {}
+
+
+def test_config_from_text_reads_no_pack(tmp_path):
+    cfg = config_from_text(ENRICH + 'language = "zz"\n', tmp_path / "spine.toml")
+    assert cfg.enrich.language == "zz" and cfg.languages == str(tmp_path / "languages")
+    assert Config().languages is None                 # without a file: the shipped packs only
+
+
+def test_wiki_takes_recent_limit(tmp_path):
+    assert load(tmp_path, ENRICH + WIKI + "recent_limit = 3\n").sinks["wiki"].wiki_rules == {
+        "recent_limit": 3}
+
+
+def test_the_config_imports_the_language_module_without_a_cycle():
+    # spine.config imports spine.wiki.language, which imports the chat and page modules (and,
+    # through them, spine.config) only when it reads a pack: each imports first in a fresh
+    # interpreter.
+    for first in ("spine.config", "spine.wiki.language", "spine.wiki.chatfile"):
+        probe = (f"import sys, {first}, spine.config\n"
+                 "assert 'spine.wiki.language' in sys.modules")
+        out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent,
+                             capture_output=True, text=True)
+        assert out.returncode == 0, (first, out.stderr)
+
+
 def test_enrich_block_parses_with_defaults(tmp_path):
     p = tmp_path / "spine.toml"
     p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n',
                  encoding="utf-8")
     e = load_config(p).enrich
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
-            e.extra_body) == ("openai", "German", 100_000, 8192, 900.0, {})
+            e.extra_body) == ("openai", "de", 100_000, 8192, 900.0, {})
     assert e.areas == str(tmp_path / "areas.txt")
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
@@ -1352,14 +1439,14 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
         areas='"/abs/areas.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
-        language='"English"',
+        language='"en"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
         merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
         provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
-        language="English", max_input_tokens=241_664,
+        language="en", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
         merge_prompt="/abs/merge.md", chars_per_token=4.0,
@@ -1468,13 +1555,20 @@ def test_no_enrich_block_means_none(tmp_path):
 
 
 @pytest.mark.parametrize("cls, names", [
-    (Enricher, ("language", "max_input_tokens", "chars_per_token")),
+    (Enricher, ("max_input_tokens", "chars_per_token")),
     (OpenAIChatClient, ("timeout", "max_output_tokens")),
-    (PageWriter, ("language", "chars_per_token")), (Splitter, ("language",))])
+    (PageWriter, ("chars_per_token",))])
 def test_the_enrich_defaults_live_in_enrich_config(cls, names):
     params = inspect.signature(cls).parameters
     for name in names:
         assert params[name].default == getattr(EnrichConfig, name), name
+
+
+@pytest.mark.parametrize("cls", [Enricher, PageWriter, Splitter])
+def test_the_llm_classes_write_in_the_default_packs_language(cls):
+    # They take the language as the LLM reads it: that of the pack [enrich] gets by default.
+    default = inspect.signature(cls).parameters["language"].default
+    assert default == DEFAULT_LLM_LANGUAGE == find_pack(EnrichConfig.language, None).llm_language
 
 
 # --- [app]: the local app's settings (spine_app); the core takes the table without reading it ---

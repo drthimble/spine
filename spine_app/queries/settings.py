@@ -17,6 +17,7 @@ from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
+from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
 
@@ -41,10 +42,8 @@ MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
 # The area file the form "Areas" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"
-# The language of [enrich] when none is given, and the one of the shipped page template's headings.
-GERMAN = "German"
-# The values of `language` that mean the shipped template's language, in any case.
-_GERMAN_NAMES = frozenset({"german", "deutsch"})
+# The values of `language` that mean the shipped page template's language (German headings).
+_GERMAN_NAMES = frozenset({"de"})
 # The page counts a source's files on every load: it stops at COUNT_LIMIT files ("more than"), and
 # skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
 # path such as the home folder).
@@ -227,7 +226,7 @@ def read_settings(instance: Instance) -> SettingsView:
     sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
-    enrich_language = _str(enrich or {}, "language") or GERMAN
+    enrich_language = _str(enrich or {}, "language") or DEFAULT_LANGUAGE
     effective = _effective_areas(wikis, config_dir)
     names = None if effective.areas is None else effective.areas.names
     archive = data.get("archive")
@@ -395,7 +394,8 @@ def _folder_size(folder: Path | None) -> int | None:
 def _enrich(table: dict, instance: Instance) -> EnrichForm:
     key_set, key_env = _secret(table, "api_key", ENRICH_KEY_NAME, instance)
     return EnrichForm(base_url=_url(table, "base_url"), model=_str(table, "model"),
-                      language=_str(table, "language", GERMAN), areas=_str(table, "areas"),
+                      language=_str(table, "language", DEFAULT_LANGUAGE),
+                      areas=_str(table, "areas"),
                       key_set=key_set, key_env=key_env,
                       thinking_off=_thinking_off(table, instance.config_path.parent))
 
@@ -527,8 +527,7 @@ def _wiki(table: dict, instance: Instance, enrich_language: str,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
                     language_hint=(maintain_pages
-                                   and (language or enrich_language).casefold()
-                                   not in _GERMAN_NAMES
+                                   and (language or enrich_language) not in _GERMAN_NAMES
                                    and "page_template" not in table),
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,

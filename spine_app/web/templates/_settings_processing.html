@@ -73,7 +73,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   <form class="row form" method="post" action="{{ url_for('processing.save_enrich', _anchor='enrich') }}"><fieldset{% if off %} disabled{% endif %}>
     {{ text_field(form, t("settings.address"), "base_url", "http://127.0.0.1:4000/v1", "grow") }}
     {{ text_field(form, t("settings.processing.model"), "model", cls="grow") }}
-    {{ text_field(form, t("settings.processing.language"), "language", german) }}
+    {{ text_field(form, t("settings.processing.language"), "language", default_language) }}
     {{ secret_field(t("settings.secret.key"), "api_key") }}
     <label class="field">{{ t("settings.processing.batch") }}
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
@@ -84,7 +84,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   <div class="help" data-help>
     <p>{{ t("settings.processing.help_html", file=areas_file) }}</p>
     {% call more() %}
-    <p>{{ t("settings.processing.more_language_html", german=german) }}</p>
+    <p>{{ t("settings.processing.more_language_html", german=default_language) }}</p>
     <p>{{ t("settings.processing.more_batch_html") }}</p>
     <p>{{ t("settings.processing.more_key_html", key_name=key_name) }}</p>
     <p>{{ t("settings.processing.more_new_key_html") }}</p>

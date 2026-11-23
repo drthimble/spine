@@ -18,6 +18,7 @@ from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.schema import Event
 from spine.template import load_template
+from spine.wiki.language import DEFAULT_LLM_LANGUAGE
 
 # The system prompts are configuration: `[enrich] prompt` (each chat, or each part of a split
 # one) and `merge_prompt` (merges the parts) name files that replace these shipped defaults.
@@ -120,7 +121,7 @@ class Enricher:
     yet) is narrowed to the area list; it fills `$topics` and sets `known` in every result."""
 
     def __init__(self, client: ChatClient, areas: AreaList, *,
-                 language: str = EnrichConfig.language,
+                 language: str = DEFAULT_LLM_LANGUAGE,
                  max_input_tokens: int = EnrichConfig.max_input_tokens,
                  chars_per_token: float = EnrichConfig.chars_per_token,
                  prompt: str | None = None, merge_prompt: str | None = None,

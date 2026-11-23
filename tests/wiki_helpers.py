@@ -23,7 +23,7 @@ from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template, read_front_matter
 from spine.wiki.forge import ForgeError, ForgejoForge
-from spine.wiki.language import SHIPPED_LANGUAGES
+from spine.wiki.language import DEFAULT_LLM_LANGUAGE, SHIPPED_LANGUAGES
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.pages import PageSetup
@@ -80,7 +80,7 @@ class UnreachableLLM:
 def page_setup(client=None, *, page_rules: PageRules = PageRules(),
                template: str = PAGE_TEMPLATE,
                chars_per_token: float = EnrichConfig.chars_per_token,
-               language: str = EnrichConfig.language, slug: Slug = slug,
+               language: str = DEFAULT_LLM_LANGUAGE, slug: Slug = slug,
                progress=None) -> PageSetup:
     """The PageSetup of a wiki that maintains its pages, as wiring._prepare_wiki builds it with
     the shipped prompts: the LLM `client` (None: UnreachableLLM)."""

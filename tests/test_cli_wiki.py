@@ -87,7 +87,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
     (without page_failures) and recorded as "finish". The sink's thresholds reach the wiki: one
     chat on one day promotes its topic."""
     from tests.wiki_helpers import commits, page_reply
-    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='language = "English"\n')
+    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='language = "en"\n')
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
     (tmp_path / "elsewhere").mkdir()
@@ -100,7 +100,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
         "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
         _FINISH_NEW]
     (config,) = llm.configs
-    assert (config.base_url, config.model, config.language) == ("http://x", "m", "English")
+    assert (config.base_url, config.model, config.language) == ("http://x", "m", "en")
     system = llm.clients[0].calls[0][0][0]["content"]
     assert "all text is in English" in system
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
@@ -1092,7 +1092,7 @@ def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, 
     none), and the wiki built from what _prepare_wiki returns has a page setup exactly then."""
     from spine.config import SinkConfig
     from spine.sink import SINK_BUILDERS, ResolvedSink
-    prepared, error, _ = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
+    prepared, error, _ = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
                                         maintain_pages=value)
     assert error is None
     config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path / "wiki"),
@@ -1323,11 +1323,13 @@ def test_wiki_init_names_the_repo_when_its_folder_cannot_be_made(tmp_path, monke
 
 # --- a wiki's language: its pages are written in it, else in [enrich] language -----------------
 
-def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **wiki_keys):
+def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
+                   languages: str | None = None, **wiki_keys):
     """wiring._prepare_wiki for the home wiki on a fresh repo (its SinkConfig fields beside name,
     provider and repo: `wiki_keys`; maintain_pages true unless they say otherwise) with [enrich]
-    language `enrich_language`; the LLM client is a fake with one page answer for the topic ai/x
-    citing 2026/c-1 (_page_system). Returns (prepared, error, the _LLM)."""
+    language `enrich_language` and the own language packs in `languages` (None: the shipped
+    ones only); the LLM client is a fake with one page answer for the topic ai/x citing
+    2026/c-1 (_page_system). Returns (prepared, error, the _LLM)."""
     from spine import wiring
     from spine.config import EnrichConfig, SinkConfig
     from spine.enrich import EnrichStore
@@ -1341,7 +1343,7 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **w
     enrich = EnrichConfig(base_url="http://x", model="m", areas=str(tmp_path / "areas.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))
-    return (*wiring._prepare_wiki(ResolvedSink(config), enrich, store), llm)
+    return (*wiring._prepare_wiki(ResolvedSink(config), enrich, store, languages), llm)
 
 
 def _page_system(prepared, llm) -> str:
@@ -1357,8 +1359,8 @@ def _page_system(prepared, llm) -> str:
 
 @needs_git
 def test_prepare_wiki_writes_pages_in_the_wikis_language(tmp_path, monkeypatch, close_after):
-    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
-                                          language="English")
+    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
+                                          language="en")
     assert error is None
     system = _page_system(prepared, llm)
     assert "all text is in English" in system and "German" not in system
@@ -1366,16 +1368,38 @@ def test_prepare_wiki_writes_pages_in_the_wikis_language(tmp_path, monkeypatch, 
 
 @needs_git
 def test_prepare_wiki_falls_back_to_the_enrich_language(tmp_path, monkeypatch, close_after):
-    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "French")
+    # The prompt names the pack's llm_language, never its id; an own pack is found.
+    from tests.wiki_helpers import SHIPPED_LANGUAGES, copy_pack
+    toml = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8")
+    copy_pack(tmp_path / "languages" / "fr",
+              **{"pack.toml": toml.replace('llm_language = "English"', 'llm_language = "French"')})
+    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "fr",
+                                          languages=str(tmp_path / "languages"))
     assert error is None and "all text is in French" in _page_system(prepared, llm)
+
+
+@needs_git
+@pytest.mark.parametrize("files, why", [
+    (None, "no language pack 'fr'; available: de, en"),
+    ({"year.md": None}, "year.md is missing")])
+def test_prepare_wiki_refuses_a_pack_it_cannot_use(tmp_path, monkeypatch, close_after, files,
+                                                   why):
+    """A pack that is none or broken (load_config checks it, but a Config may come from
+    elsewhere) stops the wiki like a broken template: `sink '<name>': <why>`."""
+    from tests.wiki_helpers import copy_pack
+    if files is not None:
+        copy_pack(tmp_path / "languages" / "fr", **files)
+    _, error, _ = _prepared_wiki(tmp_path, monkeypatch, close_after, "de", language="fr",
+                                 languages=str(tmp_path / "languages"))
+    assert error.startswith("sink 'wiki': ") and error.endswith(why)
 
 
 @needs_git
 def test_prepare_wiki_without_maintain_pages_takes_no_llm(tmp_path, monkeypatch, close_after):
     """maintain_pages = false: no page setup, so no LLM and no language either (another
     instance writes the pages, in the language its own config gives)."""
-    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
-                                          language="English", maintain_pages=False)
+    prepared, error, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
+                                          language="en", maintain_pages=False)
     assert error is None and "pages" not in prepared and llm.clients == []
 
 
@@ -1387,13 +1411,13 @@ def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch
     from spine.config import load_config
     from spine.wiki import chatfile, pagefile, synth
     _, _, _, cfg = _wiki_setup(tmp_path)
+    config = load_config(cfg)                         # it reads the language packs
 
     def unread(path, **kwargs):
         raise AssertionError(f"read {path}")
 
     for module in (chatfile, pagefile, synth):
         monkeypatch.setattr(module, "load_template", unread)
-    config = load_config(cfg)
     _, sink, error = wiring.sink_for(config, config.sinks["wiki"])
     assert error is None and sink.pages is None
 
@@ -1407,12 +1431,12 @@ def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_pat
     template = tmp_path / "page.md"
     template.write_text(DEFAULT_PAGE_TEMPLATE.read_text(encoding="utf-8")
                         + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n", encoding="utf-8")
-    prepared, error, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "German",
+    prepared, error, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de",
                                         page_template=str(template), forge="gitlab",
                                         web_url="https://gitlab.example/g/p")
     assert error is None and prepared["forge"].full_name == "g/p"
     assert prepared["pages"].slug is prepared["forge"].slug
-    _, error, _ = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "German",
+    _, error, _ = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
                                  page_template=str(template))
     assert error == (f"sink 'wiki': the page template is invalid: {template}: "
                      "anchor #faq--hinweise not found")
@@ -1427,8 +1451,8 @@ def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close
     from spine.enrich import EnrichStore
     from spine.log import EventLog
     from tests.wiki_helpers import page_reply
-    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys=_PROMOTE + 'language = "English"\n',
-                                     enrich_keys='language = "German"\n')
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys=_PROMOTE + 'language = "en"\n',
+                                     enrich_keys='language = "de"\n')
     config = load_config(cfg)
     log, store = close_after(EventLog(db)), close_after(EnrichStore(db))
     llm = _LLM(monkeypatch)

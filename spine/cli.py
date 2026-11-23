@@ -47,6 +47,7 @@ from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_local_wiki, init_wiki
+from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
@@ -1337,10 +1338,12 @@ def _cmd_run(args) -> int:
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
     """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
     yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own area
-    list or a prompt file (configured or shipped) that cannot be read or is invalid, or a home
-    wiki whose area list or vocabulary cannot be read. The areas are the effective list
-    (area_list); the vocabulary comes from the working copy of every wiki [[sink]] (in the
-    order of spine.toml), each as its last run left it, merged; without a wiki there is none. A
+    list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
+    pack (`[enrich] language`, from Config.languages or shipped) that is none or broken, or a
+    home wiki whose area list or vocabulary cannot be read. The Enricher writes in the pack's
+    llm_language. The areas are the effective list (area_list); the vocabulary comes from the
+    working copy of every wiki [[sink]] (in the order of spine.toml), each as its last run left
+    it, merged; without a wiki there is none. A
     side wiki whose area list or vocabulary cannot be read is left out of it with a warning
     naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
     stop every instance, and the sync pulls the fix. Sends nothing, so it runs before anything is
@@ -1359,6 +1362,10 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     if prompt_error is not None:
         return None, f"{cmd}: {prompt_error}", []
     prompt, merge_prompt = prompts
+    try:
+        pack = find_pack(enrich.language, cfg.languages)
+    except PackError as exc:
+        return None, f"{cmd}: {exc}", []
     home = home_wiki(cfg)
     vocabularies = []
     warnings = [coded(f"{cmd}: {warning.text}", warning) for warning in areas.warnings]
@@ -1371,7 +1378,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         else:
             warnings.append(coded(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its "
                                   f"topics", reason))
-    return Enricher(client, areas.areas, language=enrich.language,
+    return Enricher(client, areas.areas, language=pack.llm_language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
                     merge_prompt=merge_prompt,

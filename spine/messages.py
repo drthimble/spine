@@ -290,6 +290,9 @@ CODES: dict[str, str] = {
     "config.author_needed": ('[[sink]] {name!r}: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
     "config.app_not_table": "[app] must be a table",
+    "config.unknown_language": ("{where} language {language!r} is no language pack; "
+                                "available: {valid}"),
+    "config.invalid_language": "{where} language pack {language!r} cannot be used: {why}",
 }
 
 

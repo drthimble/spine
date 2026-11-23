@@ -1298,7 +1298,7 @@ def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplo
     assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
-    assert enrich.language == "German"                              # the default
+    assert enrich.language == "de"                                  # the default
     assert enrich.areas == str(inst.home / "areas.txt")
     assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
     assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
@@ -1353,9 +1353,9 @@ def test_enrich_blank_key_keeps_the_old_one(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     assert _enrich(client, api_key=KEY).status_code == 303
-    assert _enrich(client, model="other", language="English").status_code == 303
+    assert _enrich(client, model="other", language="en").status_code == 303
     enrich = load_config(inst.config_path).enrich
-    assert enrich.model == "other" and enrich.language == "English"
+    assert enrich.model == "other" and enrich.language == "en"
     assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
     # A new key replaces the old one.
@@ -1468,7 +1468,7 @@ def _shown(client) -> dict:
 
 @pytest.mark.parametrize("enrich", [
     '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n'
-    'language = "English"\ntimeout = 99\n',
+    'language = "en"\ntimeout = 99\n',
     '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "other.txt"\n',
 ])
 def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst, enrich):
@@ -1534,7 +1534,7 @@ def test_a_language_without_a_model_is_not_dropped(client, inst):
     (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
-    sent = _shown(client) | {"language": "English"}
+    sent = _shown(client) | {"language": "en"}
     assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 422
     assert inst.config_path.read_bytes() == before
 
@@ -1621,12 +1621,12 @@ def test_a_language_change_starts_no_check(client, inst, runner):
     assert _enrich(client).headers["Location"] == "/settings/processing?checking=enrich#enrich"
     job = runner.current()
     assert job.wait(TIMEOUT)
-    for sent in ({"language": "English"}, {"language": "English", "api_key": KEY}):
+    for sent in ({"language": "en"}, {"language": "en", "api_key": KEY}):
         response = _enrich(client, **sent)
         assert response.status_code == 303
         assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich", sent
         assert runner.current() is job
-    assert load_config(inst.config_path).enrich.language == "English"
+    assert load_config(inst.config_path).enrich.language == "en"
 
 
 def test_a_busy_runner_says_unchecked(client, inst, runner):
@@ -1741,10 +1741,10 @@ def test_model_change_strips_the_ways_of_the_own_list(client, inst, runner):
 def test_same_model_keeps_the_way(client, inst, runner):
     _enrich_toml(inst, model="m",
                  extra="extra_body = { chat_template_kwargs = { enable_thinking = false } }\n")
-    response = _enrich(client, language="English")
+    response = _enrich(client, language="en")
     assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
-    assert enrich.language == "English"
+    assert enrich.language == "en"
     assert enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert runner.current() is None
 
@@ -1882,12 +1882,12 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
 def test_wiki_language_hint(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     hint = "deutsche Überschriften"
-    assert _wiki(client, language="English").status_code == 303
-    assert load_config(inst.config_path).sinks["wiki"].language == "English"
+    assert _wiki(client, language="en").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language == "en"
     card = _card(_page(client), "wiki")
     [note] = [text for text in _infos(card) if hint in text]
-    assert "page_template" in note and "(English)" in note
-    assert fields(_form_of(card, "wiki"))["language"] == "English"
+    assert "page_template" in note and "(en)" in note
+    assert fields(_form_of(card, "wiki"))["language"] == "en"
     assert _wiki(client, original_name="wiki", language="").status_code == 303
     assert load_config(inst.config_path).sinks["wiki"].language is None    # like [enrich]
     assert "language" not in inst.config_path.read_text(encoding="utf-8")
@@ -1897,15 +1897,15 @@ def test_wiki_language_hint(client, inst):
     text = inst.config_path.read_text(encoding="utf-8")
     inst.config_path.write_text(
         text.replace(SOURCE, SOURCE + '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\n'
-                                      'areas = "areas.txt"\nlanguage = "English"\n'),
+                                      'areas = "areas.txt"\nlanguage = "en"\n'),
         encoding="utf-8")
-    assert load_config(inst.config_path).enrich.language == "English"
+    assert load_config(inst.config_path).enrich.language == "en"
     assert hint in " ".join(_infos(_card(_page(client), "wiki")))
-    assert _wiki(client, original_name="wiki", language="German").status_code == 303
+    assert _wiki(client, original_name="wiki", language="de").status_code == 303
     assert hint not in _page(client).text
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('page_template = "mine.md"\n')
-    assert _wiki(client, original_name="wiki", language="English").status_code == 303
+    assert _wiki(client, original_name="wiki", language="en").status_code == 303
     assert hint not in _page(client).text
 
 
@@ -2250,18 +2250,11 @@ def test_wiki_language_hint_only_for_a_wiki_that_maintains_pages(inst):
     inst.config_path.write_text(
         SOURCE + HOME_WIKI + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
         '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-        'language = "English"\n', encoding="utf-8")
+        'language = "en"\n', encoding="utf-8")
     view = read_settings(inst)
     assert view.config_error is None
     assert view.wiki.name == "home" and view.wiki.language_hint is False
     assert [(w.name, w.language_hint) for w in view.other_wikis] == [("wiki", True)]
-
-
-@pytest.mark.parametrize("language", ["german", "Deutsch", "GERMAN"])
-def test_wiki_language_hint_takes_german_in_any_case(client, inst, language):
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client, language=language).status_code == 303
-    assert "deutsche Überschriften" not in _page(client).text
 
 
 def test_source_count_stops_at_the_limit(client, inst, chat_folder, monkeypatch):
@@ -4043,7 +4036,7 @@ def test_processing_renders_in_english(client, inst):
                                  "Ollama), at its address http(s)://host[:port][/path]")
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
     more = help_.one("summary", text="More").closest("details").text
-    for text in ("Language: the language of the summaries; empty means German.",
+    for text in ("Language: the language of the summaries; empty means de.",
                  "Chats per update ([app] enrich_batch): at most this many chats one click on "
                  "“Update now” summarizes; the rest are not summarized yet and get their turn "
                  "with the following clicks. That way you decide how much goes to the language model "
@@ -4073,7 +4066,7 @@ def test_processing_renders_in_english(client, inst):
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["enrich"] == "m · thinking off · key not set"
     card = _card(page, "enrich")
-    assert "http://llm:4000/v1 · Language: German" in card.text
+    assert "http://llm:4000/v1 · Language: de" in card.text
     assert card.one("[data-chip]").text == "Key not set"
     assert card.one('button[title^="Removes"]')["title"] == (
         "Removes [enrich] from spine.toml; the key file and the areas stay")
@@ -4133,7 +4126,7 @@ def test_sinks_renders_in_english(client, complete):
     # Every card of the Sinks page set up: the help, the rows, the forms and their help.
     inst = complete
     team = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "gitlab"\n'
-            'web_url = "https://gitlab.com/g/team"\nmode = "pr_only"\nlanguage = "English"\n'
+            'web_url = "https://gitlab.com/g/team"\nmode = "pr_only"\nlanguage = "en"\n'
             'tags = ["ai", "old"]\n')
     local_wiki = '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n'
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
@@ -4182,7 +4175,7 @@ def test_sinks_renders_in_english(client, complete):
     assert _infos(row)[0] == (
         "Next: “Create working copy” clones the repository; only then does “Update now” write "
         "to this wiki. Until then, the areas it brings are missing too.")
-    assert ("This wiki's pages are not in German (English), but the bundled page template has "
+    assert ("This wiki's pages are not in German (en), but the bundled page template has "
             "German headings:" in row.text)
     assert "No longer in the list: old" in row.text
     local = card.one("#sink-local")

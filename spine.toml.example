@@ -133,7 +133,7 @@ timeout = 120                            # seconds per request (default 120)
 # repo          = "~/wiki"
 # approval      = "manual"
 # maintain_pages = true                   # false: chat files only; another instance writes the pages
-# language      = "English"               # its pages (default: [enrich] language)
+# language      = "en"                    # its pages (default: [enrich] language)
 # The forge: `repo` is then a clone (`spine wiki init --sink wiki` makes it); every command that
 # writes into the wiki pulls first and publishes after. The token's rights: docs/wiki.md.
 # forge         = "forgejo"               # or
@@ -194,7 +194,7 @@ timeout = 120                            # seconds per request (default 120)
 # provider = "openai"                     # the adapter (default and only one: "openai")
 # api_key_file = "secrets/llm.key"        # omit for an open endpoint
 #   api_key_env = "LLM_KEY"               # or the variable that holds it
-# language = "German"                     # its prose (default German); JSON keys stay English
+# language = "de"                         # its prose (default de); JSON keys stay English
 # Budget per call: a chat above max_input_tokens is split into parts, one call each plus one that
 # merges them. Tokens are estimated as characters / chars_per_token (no tokenizer). To fit a
 # model: its context minus 2 * max_output_tokens minus about 4096 for the prompt.

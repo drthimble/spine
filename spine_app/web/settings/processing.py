@@ -28,13 +28,14 @@ from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded
+from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.actions import Busy
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
-from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, named_file_is_set,
+from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, named_file_is_set,
                                         non_empty_file, read_settings, thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
@@ -61,13 +62,13 @@ def page_context(view, refusal: Refusal | None) -> dict:
     """What settings.html needs of this part: the values of its forms (the area list, the
     language model with the batch size), a refused one's inputs in their place (form_values)."""
     enrich = view.enrich
-    return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, german=GERMAN,
+    return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, default_language=DEFAULT_LANGUAGE,
                 max_batch=MAX_ENRICH_BATCH,
                 areas_form=form_values(refusal, "areas", "areas", dict(areas=view.areas_text)),
                 enrich_form=form_values(refusal, "enrich", "enrich", dict(
                     base_url=enrich.base_url if enrich else "",
                     model=enrich.model if enrich else "",
-                    language=enrich.language if enrich else GERMAN,
+                    language=enrich.language if enrich else DEFAULT_LANGUAGE,
                     enrich_batch=view.batch, own_areas=False)),
                 area_error=area_message(view.area_error),
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
@@ -130,11 +131,11 @@ def save_enrich():
         return refused(t("settings.processing.errors.batch", max=MAX_ENRICH_BATCH),
                        "enrich_batch")
     instance = app_state().instance
-    language = form.get("language", "").strip() or GERMAN
+    language = form.get("language", "").strip() or DEFAULT_LANGUAGE
     view = read_settings(instance)          # what the page showed of [enrich]
     shown = view.enrich
     unchanged = not api_key and not own_areas and (base_url, model, language) == (
-        (shown.base_url, shown.model, shown.language) if shown else ("", "", GERMAN))
+        (shown.base_url, shown.model, shown.language) if shown else ("", "", DEFAULT_LANGUAGE))
     keep_areas = view.areas_elsewhere is not None and not own_areas
     problem = None if unchanged or keep_areas else _areas_missing(instance.config_path.parent)
     if problem is not None:

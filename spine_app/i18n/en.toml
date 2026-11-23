@@ -993,6 +993,8 @@ summary_bank_shared = "[[sink]] '{name}': same provider and bank as '{other}'; a
 manual_bank_shared = "[[sink]] '{name}': same provider and bank as '{other}'; a sink with approval = \"manual\" needs a bank of its own"
 author_needed = "[[sink]] '{name}': with_author = true needs a top-level author = \"...\" in spine.toml"
 app_not_table = "[app] must be a table"
+unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
+invalid_language = "{where} language pack '{language}' cannot be used: {why}"
 
 # Why a command cannot take a chat.
 [core.chat]

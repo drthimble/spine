@@ -14,6 +14,8 @@ from spine.messages import CodedError
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, FORGES, MODES
+from spine.wiki.language import (DEFAULT_LANGUAGE, LANGUAGES_DIR, BrokenPack, UnknownPack,
+                                 find_pack)
 
 
 class ConfigError(CodedError):
@@ -68,7 +70,7 @@ class SinkConfig:
     page_template: str | None = None      # wiki: topic page template, anchored like repo
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
-    language: str | None = None           # wiki: the language of its pages; None: [enrich] language
+    language: str | None = None           # wiki: its language pack's id; None: wiki_language
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
     # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, but load_config
     # gives every wiki its effective maintain_pages (DEFAULT_MAINTAIN_PAGES) and a wiki with a
@@ -94,7 +96,8 @@ class EnrichConfig:
     api_key_env: str | None = None    # the api_key's environment variable ...
     api_key_file: str | None = None   # ... or file, anchored like areas
     api_key: str | None = None        # the key itself: set by spine.wiring, not load_config
-    language: str = "German"          # the enrichment's prose; structure stays English
+    language: str = DEFAULT_LANGUAGE  # the id of the language pack of the enrichment's prose;
+                                      # structure stays English
     max_input_tokens: int = 100_000   # chats above this (estimated by chars_per_token) are split
     max_output_tokens: int = 8192
     timeout: float = 900.0            # per-call HTTP timeout in seconds
@@ -124,6 +127,31 @@ class Config:
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     enrich: EnrichConfig | None = None
     archive: ArchiveConfig | None = None  # None: no [archive], nothing is archived
+    # The folder of the own language packs (LANGUAGES_DIR next to spine.toml; config_from_text
+    # sets it); a Config built without a file has None: the shipped packs only.
+    languages: str | None = None
+
+
+def wiki_language(wiki: SinkConfig, enrich: EnrichConfig | None) -> str:
+    """The id of the language pack of the wiki sink `wiki`: its `language`, else [enrich]
+    language (`enrich`), else DEFAULT_LANGUAGE."""
+    if wiki.language is not None:
+        return wiki.language
+    return enrich.language if enrich is not None else DEFAULT_LANGUAGE
+
+
+def chosen_languages(config: Config) -> dict[str, str]:
+    """The ids of the language packs `config` chooses, each once, mapped to where it is chosen
+    first as a message starts (`[enrich]:`, `[[sink]] '<name>':`): [enrich] language (with
+    [enrich]), then each wiki sink's (wiki_language, also where its [[sink]] names none) in
+    declaration order."""
+    chosen = {}
+    if config.enrich is not None:
+        chosen[config.enrich.language] = "[enrich]:"
+    for sink in config.sinks.values():
+        if sink.provider == "wiki":
+            chosen.setdefault(wiki_language(sink, config.enrich), f"[[sink]] {sink.name!r}:")
+    return chosen
 
 
 def home_wiki(config: Config) -> SinkConfig | None:
@@ -171,9 +199,10 @@ _FORGE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
-_WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit")
+_WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit",
+                  "recent_limit")
 _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chats",
-               "merge_overlap", "merge_min_shared", "review_limit")
+               "merge_overlap", "merge_min_shared", "review_limit", "recent_limit")
 # The thresholds of the topic pages: [[sink]] key -> keyword of spine.wiki.plan.PageRules, in its
 # order. Each is an integer of at least 1.
 PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_tokens",
@@ -418,8 +447,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     like the [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS,
     kept as given; with content = "summary" it takes no `async_sources` (the key counts, not
     its value). A wiki's `language`, where given, is a non-empty string, kept as given (like
-    [enrich] language). The forge keys are checked by _parse_forge; a wiki's maintain_pages is
-    DEFAULT_MAINTAIN_PAGES where `s` names none."""
+    [enrich] language; load_config checks the pack). The forge keys are checked by
+    _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError("config.sink_without_name", number=i)
@@ -488,7 +517,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The provider name is not checked here but
     where the client is built, as for a sink; the files are not read here either, nor is the
-    key (spine.wiring.llm_client reads it)."""
+    key (spine.wiring.llm_client reads it), nor the language pack (load_config checks it)."""
     if not isinstance(e, dict):
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
@@ -622,8 +651,12 @@ def load_config(path) -> Config:
     not lie within the home wiki's, an incomplete or mistyped [enrich] table, an [archive] that
     is no table, lacks its path or has a level outside 0-9, or an [app] that is no table (the
     area list, the wiki repo and its files are not read here, nor the archive folder, nor any
-    secret, nor the keys of [app], which belong to the local app). No CLI/IO side effects
-    beyond reading the file. Empty/absent sections are legal: db, [[sink]],
+    secret, nor the keys of [app], which belong to the local app). Then the language packs it
+    chooses (chosen_languages: [enrich] language, then each wiki's, also the one a wiki gets
+    without `language`) are read from the own ones (Config.languages) or the shipped ones:
+    one that is none is config.unknown_language naming those that can be used, a broken one
+    config.invalid_language with why. No CLI/IO side effects beyond reading the file and the
+    chosen packs. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
     requires). Every path is anchored to the config's folder (~ expanded, an absolute one
     kept): `db` (DEFAULT_DB when absent), a [[knowledge]] entry's `resolved`, and the paths
@@ -637,14 +670,26 @@ def load_config(path) -> Config:
         raise ConfigError("config.not_utf8", path=p) from None
     except OSError as exc:
         raise ConfigError("config.unreadable", path=p, why=os_reason(exc)) from exc
-    return config_from_text(text, p)
+    cfg = config_from_text(text, p)
+    for pack_id, where in chosen_languages(cfg).items():
+        try:
+            find_pack(pack_id, cfg.languages)
+        except UnknownPack as exc:
+            raise ConfigError("config.unknown_language", where=where, language=pack_id,
+                              valid=", ".join(exc.valid)) from exc
+        except BrokenPack as exc:
+            raise ConfigError("config.invalid_language", where=where, language=pack_id,
+                              why=exc.why) from exc
+    return cfg
 
 
 def config_from_text(text: str, path) -> Config:
     """The Config of the spine.toml `text`, checked as load_config checks it, as if it stood at
     `path`: every path is anchored to `path.resolve().parent`, whether `path` exists or not (a
     restore checks the backup's spine.toml where it is going to stand), and a message names
-    `path`. Reads no file."""
+    `path`; `languages`, the folder of the own language packs, is LANGUAGES_DIR there. Reads no
+    file: neither does it check that the language packs it chooses exist or can be used
+    (load_config does)."""
     p = Path(path)
     try:
         data = tomllib.loads(text)
@@ -727,4 +772,4 @@ def config_from_text(text: str, path) -> Config:
         raise ConfigError("config.app_not_table")
 
     return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich,
-                  archive=archive)
+                  archive=archive, languages=anchor_path(LANGUAGES_DIR, config_dir))

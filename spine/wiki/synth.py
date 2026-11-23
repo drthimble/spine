@@ -21,6 +21,7 @@ from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
 from spine.template import load_template
 from spine.wiki.chatfile import one_line
+from spine.wiki.language import DEFAULT_LLM_LANGUAGE
 from spine.wiki.pagefile import (CITE, FENCE, Dated, PageContent, Rejection, Section, Statement,
                                  is_date)
 from spine.wiki.plan import PageRules
@@ -191,7 +192,7 @@ class PageWriter:
     of the page template, which no section may take."""
 
     def __init__(self, client: ChatClient, prompt: str, *,
-                 language: str = EnrichConfig.language,
+                 language: str = DEFAULT_LLM_LANGUAGE,
                  chars_per_token: float = EnrichConfig.chars_per_token,
                  batch_tokens: int = PageRules.batch_tokens, reserved: Collection[str] = ()):
         self._client = client
@@ -246,7 +247,7 @@ class Splitter:
     file without front matter (surrounding whitespace removed first)."""
 
     def __init__(self, client: ChatClient, prompt: str, *,
-                 language: str = EnrichConfig.language,
+                 language: str = DEFAULT_LLM_LANGUAGE,
                  excerpt_chars: int = PageRules.split_excerpt_chars):
         self._client = client
         self._system = Template(prompt).substitute(language=language)

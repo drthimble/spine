@@ -233,6 +233,8 @@ CASES = {
                       "[[sink]] 'h': with_author = true needs a top-level author = \"...\" in "
                       "spine.toml"),
     "app_not_table": ("app = 1\n", "config.app_not_table", "[app] must be a table"),
+    "unknown_language": (_wiki("w", "w", 'language = "German"\n'), "config.unknown_language",
+                         "[[sink]] 'w': language 'German' is no language pack; available: de, en"),
 }
 
 
@@ -259,8 +261,18 @@ def test_config_messages_unchanged(tmp_path, monkeypatch, capsys, toml_text,
 
 def test_every_config_code_is_printed_by_a_case():
     printed = {code for _, code, _ in CASES.values()} | {
-        "config.not_found", "config.not_utf8", "config.unreadable", "config.invalid_toml"}
+        "config.not_found", "config.not_utf8", "config.unreadable", "config.invalid_toml",
+        "config.invalid_language"}
     assert printed == {code for code in messages.CODES if code.startswith("config.")}
+
+
+def test_a_broken_language_pack(tmp_path, monkeypatch, capsys):
+    from tests.wiki_helpers import copy_pack
+    copy_pack(tmp_path / "languages" / "xx", **{"year.md": None})
+    path = tmp_path / "spine.toml"
+    path.write_text(ENRICH + 'language = "xx"\n', encoding="utf-8")
+    assert_said(_config_line(tmp_path, monkeypatch, capsys, path), "config.invalid_language",
+                "config error: [enrich]: language pack 'xx' cannot be used: year.md is missing")
 
 
 def test_a_config_file_that_is_missing_or_unreadable(tmp_path, monkeypatch, capsys):

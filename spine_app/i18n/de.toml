@@ -1002,6 +1002,8 @@ summary_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wi
 manual_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
 author_needed = "[[sink]] '{name}': with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
 app_not_table = "[app] muss eine Tabelle sein"
+unknown_language = "{where} Sprache '{language}' ist kein Sprachpaket; vorhanden: {valid}"
+invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {why}"
 
 # Warum ein Befehl einen Chat nicht nehmen kann.
 [core.chat]

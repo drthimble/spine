@@ -17,7 +17,8 @@ from dataclasses import replace
 from functools import partial
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink
+from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
+                          wiki_language)
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
                           load_prompt)
@@ -33,6 +34,7 @@ from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError
+from spine.wiki.language import LanguagePack, PackError, find_pack
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
@@ -205,8 +207,8 @@ def token_source(sink: SinkConfig) -> str:
     return ""
 
 
-def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
-                  enrich_store: EnrichStore) -> tuple[dict | None, str | None]:
+def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_store: EnrichStore,
+                  languages: str | None) -> tuple[dict | None, str | None]:
     """Check a resolved wiki sink before it is built and return (the keywords its builder takes
     besides the resolved sink, None), or (None, the error message, not yet printed): the repo
     and the forge as _prepare_wiki_forge checks them (its keywords, which build the Publisher;
@@ -219,8 +221,10 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
     Forgejo's without one); the chat files come from the stored enrichments (`enrichment_of`).
     With maintain_pages and [enrich] (`enrich`), its provider must be known (llm_client), and
-    `pages` is the PageSetup the page step writes with: through its LLM, in the wiki's
-    `language`, else in `[enrich] language` (the one place that chooses), with its token
+    `pages` is the PageSetup the page step writes with: through its LLM, in the language of the
+    wiki's pack (wiki_language: its `language`, else `[enrich] language`) as the LLM reads it
+    (llm_language), the pack found among the own ones in `languages` (Config.languages) or the
+    shipped ones (a pack that is none or broken is `sink '<name>': <why>`), with its token
     estimate, the [[sink]]'s page_rules and the forge's anchor rule, printing a progress line
     per page fold or rebuild and per split check. Without [enrich] the wiki gets no page setup:
     it cannot deliver anyway (preconditions_for refuses a sink that needs the enrichment),
@@ -232,6 +236,14 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     c, home = resolved.config, resolved.home
     name = c.name
     maintain_pages = c.maintain_pages
+
+    def pack_of(pack_id: str) -> tuple[LanguagePack | None, str | None]:
+        """The language pack `pack_id`, or (None, why it cannot be used, the sink named)."""
+        try:
+            return find_pack(pack_id, languages), None
+        except PackError as exc:
+            return None, f"sink {name!r}: {exc}"
+
     files = []
     if home is not None:
         error = check_home(resolved)
@@ -274,10 +286,12 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         client, error = llm_client(enrich)
         if error is not None:
             return None, f"sink {name!r}: {error}"
+        pack, error = pack_of(wiki_language(c, enrich))
+        if error is not None:
+            return None, error
         prepared["pages"] = PageSetup.build(
             client, template=texts["page_template"], page_prompt=texts["page_prompt"],
-            split_prompt=texts["split_prompt"],
-            language=c.language if c.language is not None else enrich.language,
+            split_prompt=texts["split_prompt"], language=pack.llm_language,
             chars_per_token=enrich.chars_per_token, page_rules=PageRules(**c.page_rules),
             slug=anchor_rule, progress=print)
     return prepared, None
@@ -351,7 +365,7 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
         return None, None, error
     prepared = {}
     if resolved.config.provider == "wiki":
-        prepared, error = _prepare_wiki(resolved, cfg.enrich, enrich_store)
+        prepared, error = _prepare_wiki(resolved, cfg.enrich, enrich_store, cfg.languages)
     elif resolved.home is not None:
         error = check_home(resolved)                  # a summary sink
     if error is not None:
