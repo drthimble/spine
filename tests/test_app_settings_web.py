@@ -328,11 +328,12 @@ def test_the_add_source_form_offers_every_format(client, inst):
     assert [(value, text) for value, text, _ in options(select)] == [
         ("claude-chat-export", "claude.ai – offizieller Export"),
         ("claude-chat", "claude.ai – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
-        ("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"), ("hermes", "Hermes")]
+        ("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
+        ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 
-@pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes"])
+@pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes-legacy"])
 def test_upload_formats_get_their_instance_folder(client, inst, fmt):
     assert _add(client, fmt).status_code == 303
     assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
@@ -588,17 +589,17 @@ def test_claude_config_dir_moves_the_suggestion(client, inst, tmp_path, monkeypa
 
 def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     before = inst.config_path.read_bytes()
-    response = _add(client, "hermes", "some/where")
+    response = _add(client, "hermes-legacy", "some/where")
     assert response.status_code == 422
     page = _parsed(response)
     [refusal] = _warns(_card(page, "sources"))
     assert refusal.startswith("Einen anderen Ordner gibt es nur bei Claude Code")
     sent = fields(_add_form(page))                                # the input is kept
-    assert (sent["format"], sent["path"]) == ("hermes", "some/where")
+    assert (sent["format"], sent["path"]) == ("hermes-legacy", "some/where")
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "spine.toml.new").exists()
-    assert _add(client, "hermes", "  ").status_code == 303        # blank: its own folder
-    assert load_config(inst.config_path).knowledge[0].path == "knowledge/hermes"
+    assert _add(client, "hermes-legacy", "  ").status_code == 303  # blank: its own folder
+    assert load_config(inst.config_path).knowledge[0].path == "knowledge/hermes-legacy"
 
 
 def test_remove_of_a_changed_list_is_refused(client, inst):

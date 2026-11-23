@@ -340,10 +340,10 @@ def test_a_read_hook_oserror_is_a_rejection(tmp_path, monkeypatch):
 
 # Per old format, a name its `files_glob` matches, for its four-event fixture.
 _GLOB_NAMES = {"chatgpt": "conversations.json", "perplexity": "chat.md",
-               "hermes": "session_export_multi.jsonl"}
+               "hermes-legacy": "session_export_multi.jsonl"}
 
 
-@pytest.mark.parametrize("fmt", ["chatgpt", "perplexity", "hermes"])
+@pytest.mark.parametrize("fmt", ["chatgpt", "perplexity", "hermes-legacy"])
 def test_old_formats_remove_their_files_after_ingest(tmp_path, fmt):
     folder = tmp_path / "in"
     folder.mkdir()
@@ -357,7 +357,8 @@ def test_old_formats_remove_their_files_after_ingest(tmp_path, fmt):
 
 def test_which_formats_consume_their_files():
     consuming = {name for name, n in NORMALIZERS.items() if getattr(n, "consume", False)}
-    assert consuming == {"chatgpt", "perplexity", "hermes", "claude-chat", "claude-chat-export"}
+    assert consuming == {"chatgpt", "perplexity", "hermes-legacy", "claude-chat",
+                         "claude-chat-export"}
     assert not getattr(NORMALIZERS["claude-code"], "consume", False)
 
 

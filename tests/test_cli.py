@@ -12,6 +12,7 @@ import pytest
 from spine.archive import Archive
 from spine.cli import main
 from spine.ingest import IngestSummary
+from spine.normalizer import NORMALIZERS
 from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
@@ -33,7 +34,7 @@ def test_cli_ingest_then_stats(tmp_path, capsys, source):
     assert "n_new=4" in capsys.readouterr().out
     assert main(["stats", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == (
-        f"count=4 max_offset=4 sources={{'{source}': 4}}")
+        f"count=4 max_offset=4 sources={{'{NORMALIZERS[source].source}': 4}}")
 
 def test_cli_ingest_writes_error_log_for_bad_file(tmp_path):
     bad = tmp_path / "bad.md"

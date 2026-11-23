@@ -298,7 +298,7 @@ def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monk
     here = tmp_path / "here"
     _write(here / "secrets" / "present", "k\n")
     toml = ('author = "someone"\n[[knowledge]]\npath = "/no/such"\nformat = "claude-code"\n'
-            f'[[knowledge]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes"\n'
+            f'[[knowledge]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes-legacy"\n'
             + ENRICH + 'areas = "areas.txt"\napi_key_env = "NOPE"\n'
             '[[sink]]\nname = "h"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
             'bank = "b"\napi_key_file = "secrets/present"\n'

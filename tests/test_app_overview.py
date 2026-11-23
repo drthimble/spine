@@ -487,7 +487,8 @@ def test_sources_and_sinks_are_listed(tmp_path):
 
 def test_a_hand_written_path_of_an_upload_format_is_no_instance_folder(tmp_path):
     cfg = _config(tmp_path, '[[knowledge]]\npath = "chats"\nformat = "chatgpt"\n'
-                            '[[knowledge]]\npath = "knowledge/perplexity"\nformat = "hermes"\n')
+                            '[[knowledge]]\npath = "knowledge/perplexity"\n'
+                            'format = "hermes-legacy"\n')
     hand, other = read_overview(cfg, today=TODAY).sources
     assert hand.in_instance is False
     assert other.in_instance is False       # the folder of another format

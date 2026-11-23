@@ -1,14 +1,14 @@
-# tests/test_normalizer_hermes.py
+# tests/test_normalizer_hermes_legacy.py
 import json
 from pathlib import Path
 
 import pytest
 
-from spine.normalizer.hermes import HermesNormalizer
+from spine.normalizer.hermes_legacy import HermesLegacyNormalizer
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 
-FIX = Path(__file__).parent / "fixtures" / "hermes"
+FIX = Path(__file__).parent / "fixtures" / "hermes_legacy"
 
 
 def _text(name):
@@ -16,32 +16,32 @@ def _text(name):
 
 
 def test_registered_in_registry():
-    assert "hermes" in NORMALIZERS
-    assert NORMALIZERS["hermes"].source == "hermes"
+    assert "hermes-legacy" in NORMALIZERS
+    assert NORMALIZERS["hermes-legacy"].source == "hermes"
 
 
 def test_detect_true_for_session_jsonl():
-    assert HermesNormalizer().detect(FIX / "linear.jsonl", _text("linear.jsonl"))
+    assert HermesLegacyNormalizer().detect(FIX / "linear.jsonl", _text("linear.jsonl"))
 
 
 def test_detect_true_on_multi_session_file():
-    assert HermesNormalizer().detect(
+    assert HermesLegacyNormalizer().detect(
         FIX / "session_export_multi.jsonl", _text("session_export_multi.jsonl"))
 
 
 def test_detect_false_for_claude_code_jsonl():
     # Claude Code's first line carries sessionId+type at the TOP level, no "session" key.
     line = '{"type":"user","sessionId":"x","uuid":"u1","message":{"role":"user","content":"hi"}}'
-    assert not HermesNormalizer().detect(None, line)
+    assert not HermesLegacyNormalizer().detect(None, line)
 
 
 def test_detect_false_for_json_array():
     # ChatGPT/Claude-chat exports are a single JSON array/object, not JSONL of dicts.
-    assert not HermesNormalizer().detect(None, '[{"mapping": {}, "conversation_id": "c1"}]')
+    assert not HermesLegacyNormalizer().detect(None, '[{"mapping": {}, "conversation_id": "c1"}]')
 
 
 def test_detect_false_for_markdown():
-    assert not HermesNormalizer().detect(None, "# Some markdown\nbody")
+    assert not HermesLegacyNormalizer().detect(None, "# Some markdown\nbody")
 
 
 from spine.schema import compute_document_id
@@ -50,7 +50,7 @@ LINEAR_SID = "20260601_100000_aaa111"
 
 
 def _parse(name):
-    return list(HermesNormalizer().parse(FIX / name, _text(name)))
+    return list(HermesLegacyNormalizer().parse(FIX / name, _text(name)))
 
 
 def test_linear_role_and_content_sequence():
@@ -151,11 +151,11 @@ def _session(sid="s1", messages=None, **extra):
 
 def _reject(*lines: str) -> str:
     with pytest.raises(NormalizationError) as exc:
-        list(HermesNormalizer().parse(None, "\n".join(lines)))
+        list(HermesLegacyNormalizer().parse(None, "\n".join(lines)))
     return str(exc.value)
 
 
-UNKNOWN = ("the hermes normalizer does not know this shape (a truncated export, or has the "
+UNKNOWN = ("the hermes-legacy normalizer does not know this shape (a truncated export, or has the "
            "format changed?); check that the file is a complete Hermes session export, else "
            "the normalizer needs an update")
 
@@ -196,5 +196,5 @@ def test_kept_messages_without_an_id_reject_the_file():
                 {"role": "tool", "content": "x"}]
     assert _reject(_session("a", messages)) == f"messages without an id: 3: {UNKNOWN}"
     tool_without_id = [{"id": 1, "role": "user", "content": "Hi"}, {"role": "tool", "content": "x"}]
-    assert [e.key for e in HermesNormalizer().parse(None, _session("a", tool_without_id))] == [
-        "a:1"]
+    events = HermesLegacyNormalizer().parse(None, _session("a", tool_without_id))
+    assert [e.key for e in events] == ["a:1"]

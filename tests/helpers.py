@@ -24,14 +24,14 @@ from spine.schema import Event, RawEvent, finalize
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
-# Per source, a fixture file that ingests to 4 events (hermes: two sessions of two turns).
+# Per source, a fixture file that ingests to 4 events (hermes-legacy: two sessions of two turns).
 FOUR_EVENT_FILES = {
     "perplexity": (_FIXTURES / "perplexity"
                    / "Wie kann ich aus Perplexity meine Chats exportiere.md"),
     "chatgpt": _FIXTURES / "chatgpt" / "linear.json",
     "claude-chat": _FIXTURES / "claude_chat" / "linear.json",
     "claude-code": _FIXTURES / "claude_code" / "linear.jsonl",
-    "hermes": _FIXTURES / "hermes" / "session_export_multi.jsonl",
+    "hermes-legacy": _FIXTURES / "hermes_legacy" / "session_export_multi.jsonl",
 }
 
 # What Claude Code puts in front of an operator's first message: injected notices (one with an

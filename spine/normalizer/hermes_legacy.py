@@ -1,4 +1,4 @@
-# spine/normalizer/hermes.py
+# spine/normalizer/hermes_legacy.py
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,8 +24,8 @@ _INJECTED_USER_PREFIXES = (
 
 _KEEP_ROLES = {"user", "assistant"}
 
-_UNKNOWN_SHAPE = (": the hermes normalizer does not know this shape (a truncated export, or has"
-                  " the format changed?); check that the file is a complete Hermes session"
+_UNKNOWN_SHAPE = (": the hermes-legacy normalizer does not know this shape (a truncated export, or"
+                  " has the format changed?); check that the file is a complete Hermes session"
                   " export, else the normalizer needs an update")
 
 
@@ -55,7 +55,7 @@ def _meta(session: dict, message: dict, source_file: str) -> dict:
     }
 
 
-class HermesNormalizer:
+class HermesLegacyNormalizer:
     """A Hermes session export, one JSON line per session. Ingest removes each file once its events
     are in the log, so the next run does not read it again (a rejected file stays)."""
     source = SOURCE

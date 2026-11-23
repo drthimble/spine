@@ -469,7 +469,7 @@ def test_kept_user_text_strips_before_prefix_check():
     # strips, so a parse()-level test would not exercise _kept_user_text at all -- it
     # would stay green even if the strip inside _kept_user_text were deleted. The
     # function's contract is that it tolerates unstripped input (that is how
-    # hermes._kept_text is called too).
+    # hermes_legacy._kept_text is called too).
     from spine.normalizer.claude_code import _kept_user_text
     assert _kept_user_text({}, "\n\n  <task-notification>x</task-notification>") is None
     assert _kept_user_text({}, "   \n  ") is None

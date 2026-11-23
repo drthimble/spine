@@ -50,14 +50,14 @@ CASES = {
                             f"[enrich]: unknown key(s): modell; valid: {ENRICH_KEYS}"),
     "unknown_keys archive": ('[archive]\npath = "a"\nlevle = 1\n', "config.unknown_keys",
                              "[archive]: unknown key(s): levle; valid: level, path"),
-    "unknown_keys knowledge": ('[[knowledge]]\npath = "x"\nformat = "hermes"\nbogus = 1\n',
+    "unknown_keys knowledge": ('[[knowledge]]\npath = "x"\nformat = "hermes-legacy"\nbogus = 1\n',
                                "config.unknown_keys",
                                "[[knowledge]] #1: unknown key(s): bogus; valid: format, path"),
     "keys_not_taken": (_sink("news", 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
                                      'with_author = true\n'), "config.keys_not_taken",
                        f"[[sink]] 'news': not taken by provider 'radar': with_author; valid: "
                        f"{RADAR_KEYS}"),
-    "no_home": ('[[knowledge]]\npath = "~nosuchuser-spine-test/x"\nformat = "hermes"\n',
+    "no_home": ('[[knowledge]]\npath = "~nosuchuser-spine-test/x"\nformat = "hermes-legacy"\n',
                 "config.no_home", "path '~nosuchuser-spine-test/x': the ~ cannot be expanded "
                                   "(no such user or no home folder)"),
     "base_url": (_sink("h", 'provider = "hindsight"\nbase_url = "ftp://x"\nbank = "k"\n'),
@@ -209,8 +209,9 @@ CASES = {
                             "knowledge must be an array of tables ([[knowledge]])"),
     "knowledge_incomplete": ('[[knowledge]]\npath = "x"\n', "config.knowledge_incomplete",
                              "[[knowledge]] #1 needs both `path` and `format`"),
-    "knowledge_path": ('[[knowledge]]\npath = "x"\nformat = "hermes"\n'
-                       '[[knowledge]]\npath = ""\nformat = "hermes"\n', "config.knowledge_path",
+    "knowledge_path": ('[[knowledge]]\npath = "x"\nformat = "hermes-legacy"\n'
+                       '[[knowledge]]\npath = ""\nformat = "hermes-legacy"\n',
+                       "config.knowledge_path",
                        "[[knowledge]] #2: `path` must be a non-empty string"),
     "knowledge_format": ('[[knowledge]]\npath = "x"\nformat = 1\n', "config.knowledge_format",
                          "[[knowledge]] #1: `format` must be a string"),

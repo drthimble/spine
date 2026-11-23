@@ -88,7 +88,7 @@
     <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
     <p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>
     <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=suggested["claude-code"]) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=suggested["claude-code"]) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
-    <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name, hermes="hermes"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name, hermes_legacy="hermes-legacy"|format_name) }}</p>
     {% endcall %}
   </div>
 {% endcall %}
