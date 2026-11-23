@@ -185,8 +185,11 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
 
 def anchors(view: SettingsView) -> frozenset[str]:
     """The places of the pages a refusal can stand at (Refusal.at): the cards, each source's row
-    and each sink's (with its form), and the forms that add one."""
+    and each sink's (with its form), the forms that add one, and that of the summaries' language
+    in the home wiki's row (sinks.SUMMARY_LANGUAGE_AT) while it is there: with [enrich] and a
+    home wiki."""
     return frozenset((*CARDS, "source-new", "wiki-new", "hindsight-new",
+                      *([sinks.SUMMARY_LANGUAGE_AT] if view.enrich and view.wiki else ()),
                       *(f"source-{source.index}" for source in view.sources),
                       *(f"sink-{name}" for name in _sink_names(view))))
 
@@ -209,12 +212,12 @@ def saved(section: str, done: str = "saved", item: str = "", error: str = "") ->
 
 
 def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
-          stale: str = STALE_SINKS, at: str | None = None):
+          stale: str = STALE_SINKS, at: str | None = None, field: str = ""):
     """edit_config(change): None once saved, else the page with the reason at the form `at` of
     `section` (render): the text of the key `stale` when `change` finds the entry the form names
     changed (_Stale), the core's refusal, or that spine.toml cannot be written. `kept` are the
-    inputs filled in again; `typed` is a secret typed into the form, `what` its kind
-    (_secret_not_kept)."""
+    inputs filled in again, `field` the field a refusal is about (a form of one field); `typed`
+    is a secret typed into the form, `what` its kind (_secret_not_kept)."""
     try:
         edit_config(app_state().config_path, change)
     except _Stale:
@@ -225,7 +228,8 @@ def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
         message = _not_saved(exc)
     else:
         return None
-    return render(422, section, _secret_not_kept(message, typed, what), at=at, **kept)
+    return render(422, section, _secret_not_kept(message, typed, what), at=at, field=field,
+                  **kept)
 
 
 @bp.get("/settings")

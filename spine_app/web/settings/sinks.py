@@ -22,6 +22,11 @@ areas in no list (stale_areas), and the filter with include_untagged when none i
 compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
 The home wiki has neither: its filter exists only by hand, the app never edits it.
 
+The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as
+there is an [enrich] (save_summary_language): the home wiki follows it, having no `language` of its
+own (one set by hand wins for its pages; the row says so, the form leaves it). The form of the
+language model has no language.
+
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
 
@@ -76,19 +81,29 @@ NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
 NO_AUTHOR = text_key("settings.sinks.errors.no_author")
 NO_AREA_LIST = text_key("settings.sinks.errors.no_area_list")
 NO_MANUAL_RENAME = text_key("settings.sinks.errors.no_manual_rename")
+NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
+# The place of the form of the summaries' language in the home wiki's row (its anchor).
+SUMMARY_LANGUAGE_AT = "summary-language"
 # The forges of the wiki form, (key, name) in the order of the field: those the core knows.
 FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
 
 
 def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> dict:
     """What settings.html needs of this part: the forges, and the values of its forms (the
-    author, each wiki's and bank's, the two that add one), a refused one's inputs in their place
-    (form_values). `saved_sinks` names the sink of a card ("wiki", "hindsight") whose form was
-    just saved: it stays open, as does a refused one and the form that adds a first one."""
+    author, the summaries' language, each wiki's and bank's, the two that add one), a refused
+    one's inputs in their place (form_values). `saved_sinks` names the sink of a card ("wiki",
+    "hindsight") whose form was just saved: it stays open, as does a refused one and the form
+    that adds a first one."""
     names = view.area_names
     wikis = _wikis(view)
     languages = _wiki_languages(view)
+    summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
+        language=view.enrich.language if view.enrich else DEFAULT_LANGUAGE))
+    summary_form.languages = language_choices(view.languages, summary_form.language)
+    home_language = view.wiki.language if view.wiki else ""
     return dict(
+        summary_form=summary_form,
+        home_language=dict(view.languages).get(home_language, home_language),
         forges=FORGE_CHOICES, new_forge=NEW_FORGE,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
@@ -196,6 +211,27 @@ def remove_author():
     # The core refuses while a sink has with_author = true; its message names the sink.
     return (_edit("author", lambda doc: doc.pop("author", None), {})
             or saved("author", "removed"))
+
+
+# --- the language of the summaries, at the home wiki ----------------------------------------------
+
+@bp.post("/settings/summary-language")
+def save_summary_language():
+    # [enrich] language, which the core checks (a language that is no pack is refused with its
+    # text); without [enrich] (removed meanwhile) there is nothing to set it in: NO_ENRICH.
+    sent = flask.request.form.get("language", "")
+    language = sent.strip()
+
+    def change(doc) -> None:
+        enrich = doc.get("enrich")
+        if enrich is None:
+            raise _Stale
+        if not isinstance(enrich, dict):
+            raise ConfigRejected.coded("config.enrich_not_table")
+        enrich["language"] = language
+
+    return (_edit("wiki", change, {"language": sent}, stale=NO_ENRICH, at=SUMMARY_LANGUAGE_AT,
+                  field="language") or saved("wiki"))
 
 
 # --- the wikis -----------------------------------------------------------------------------------

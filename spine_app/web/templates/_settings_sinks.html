@@ -77,7 +77,8 @@
    buttons; a wiki with a forge has its form under "Edit", one without (local) none and no token
    state: the form sets up wikis with a forge only. The home wiki (home = true), which the app sets
    up itself, says what it is and has "Remove" only without [enrich] (with it, the app would set
-   it up again). #}
+   it up again); with [enrich] its row chooses the language of the summaries. The language packs
+   that cannot be chosen stand once, below the card's forms. #}
 {% set wiki = view.wiki %}
 {% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
 {% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.sinks.wiki.working_copy") if wiki.repo_exists else t("settings.sinks.wiki.no_working_copy") }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}{{ t("settings.sinks.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.sinks.wiki.others", count=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
@@ -96,6 +97,23 @@
   {{ note("info", text=t("settings.sinks.wiki.next_clone") if each.forge else t("settings.sinks.wiki.next_local"), inset=true) }}
   {% endif %}
 {{ area_notes(each, off) }}
+  {% if each is sameas wiki and view.enrich %}
+  {# The language of the summaries ([enrich] language), chosen at the home wiki's row (with
+     [enrich]: without it there are no summaries), a form of its own (summary-language, its
+     anchor and the place of its message): the packs, and what a switch does right after the
+     field. The home wiki follows it; a `language` of its own, by hand, wins for its pages, and
+     the row says so (home_language: its pack's name). #}
+  {% set form = summary_form %}
+  <div id="summary-language">
+  {{ form_note(refusal, "summary-language") }}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_summary_language', _anchor='summary-language') }}"><fieldset{% if off %} disabled{% endif %}>
+    {{ select_field(form, t("settings.sinks.wiki.summary_language"), "language", form.languages, also="summary-language-help") }}
+    <span class="hint wide" id="summary-language-help">{{ t("settings.sinks.wiki.summary_language_change_html") }}</span>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% if home_language %}{{ note("info", text=t("settings.sinks.wiki.home_language_by_hand", name=home_language), inset=true) }}{% endif %}
+  </div>
+  {% endif %}
   {% if each.forge %}
   {% set form = wiki_forms[each.name] %}
   {% call form_fold(t("settings.sinks.edit"), form.open) %}
@@ -122,6 +140,7 @@
     <p>{{ t("settings.sinks.wiki.help_html") }}</p>
     <p id="wiki-name-help">{{ t("settings.sinks.wiki.name_help_html") }}</p>
     {% call more() %}
+    {% if view.enrich and wiki %}<p>{{ t("settings.sinks.wiki.more_summary_language_html") }}</p>{% endif %}
     <p>{{ t("settings.sinks.wiki.more_setup_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_token_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_gitlab_html") }}</p>

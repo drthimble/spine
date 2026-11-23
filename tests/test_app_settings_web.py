@@ -1355,9 +1355,9 @@ def test_enrich_blank_key_keeps_the_old_one(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     assert _enrich(client, api_key=KEY).status_code == 303
-    assert _enrich(client, model="other", language="en").status_code == 303
+    assert _enrich(client, model="other").status_code == 303
     enrich = load_config(inst.config_path).enrich
-    assert enrich.model == "other" and enrich.language == "en"
+    assert enrich.model == "other"
     assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
     # A new key replaces the old one.
@@ -1530,21 +1530,69 @@ def test_an_unchanged_save_takes_a_key_file_placed_by_hand(client, inst):
     assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
 
 
-def test_a_language_without_a_model_is_not_dropped(client, inst):
-    # Without [enrich], a language typed in is the start of a model: the core refuses it
-    # without an address and a model, and nothing is saved.
+def test_the_language_model_s_form_has_no_language(client, inst):
+    # The language of the summaries is chosen at the home wiki: the form of the language model
+    # neither shows it nor writes it, and its card no longer names it.
+    _enrich_toml(inst, "m", 'language = "en"\n')
+    page = _page(client, part="processing")
+    card = _card(page, "enrich")
+    assert _enrich_form(page).first("select[name=language]") is None
+    assert "Sprache" not in card.text
+    assert "language" not in _shown(client)
+
+
+@pytest.mark.parametrize("sent", [{}, {"model": "other"}, {"language": "de"}])
+def test_saving_the_language_model_leaves_the_language_as_written(client, inst, sent):
+    # Also a page from before the move that still sends a language: it is not written.
+    _enrich_toml(inst, "m", 'language = "en"\n')
+    response = client.post(f"{BASE}/settings/enrich", data=_shown(client) | sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    assert load_config(inst.config_path).enrich.language == "en"
+    assert inst.config_path.read_text(encoding="utf-8").count("language") == 1
+
+
+def test_a_new_language_model_writes_no_language(client, inst):
+    # A first [enrich]: no language key, the default (de) applies.
     (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    before = inst.config_path.read_bytes()
-    sent = _shown(client) | {"language": "en"}
-    assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 422
-    assert inst.config_path.read_bytes() == before
+    assert _enrich(client, language="en").status_code == 303
+    assert load_config(inst.config_path).enrich.language == "de"
+    assert "language" not in inst.config_path.read_text(encoding="utf-8")
 
 
-# --- the language of the summaries: a choice of the language packs ----------------------------
+# --- the language of the summaries: chosen at the home wiki -----------------------------------
+
+SUMMARY_LANGUAGE = "Sprache der Zusammenfassungen und des Home-Wikis"
+SUMMARY_LANGUAGE_HINT = (
+    "Ein Wechsel gilt für die Zusammenfassungen neuer und wachsender Chats; bestehende "
+    "Zusammenfassungen bleiben. Im Home-Wiki stehen README.md, INDEX.md, die Jahreslisten und "
+    "die Überschriften der Seiten beim nächsten Lauf in der neuen Sprache; den Text einer Seite "
+    "schreibt erst ihr nächster Neubau in der neuen Sprache, alle Seiten auf einmal spine wiki "
+    "regen --all.")
+
+
+def _home_toml(inst, enrich: str = "", home: str = "") -> None:
+    """spine.toml with a source, [enrich] (`enrich` lines) and the home wiki (`home` lines)."""
+    _enrich_toml(inst, "m", enrich)
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(HOME_WIKI + home)
+
+
+def _summary_form(node: Node) -> Node | None:
+    """The home wiki's form of the language of the summaries in `node` (a page, the card Wiki),
+    None when there is none."""
+    found = node.all('form[action^="/settings/summary-language"]')
+    assert len(found) <= 1
+    return found[0] if found else None
+
 
 def _language_select(client) -> Node:
-    return _enrich_form(_page(client, part="processing")).one("select[name=language]")
+    return _summary_form(_page(client, part="sinks")).one("select[name=language]")
+
+
+def _summary_language(client, language: str):
+    return client.post(f"{BASE}/settings/summary-language", data={"language": language},
+                       headers=OWN)
 
 
 def _own_packs(inst) -> Path:
@@ -1552,58 +1600,117 @@ def _own_packs(inst) -> Path:
     return inst.config_path.parent / "languages"
 
 
+def test_the_summary_language_is_chosen_at_the_home_wiki_s_row(client, inst):
+    _home_toml(inst)
+    card = _card(_page(client, part="sinks"), "wiki")
+    form_ = _summary_form(card)
+    assert form_.closest(".sink-item")["id"] == "sink-home"         # the home wiki's place
+    assert form_.one("select[name=language]").closest("label").text.startswith(SUMMARY_LANGUAGE)
+    assert form_["action"] == "/settings/summary-language#summary-language"
+    assert form_.one("button[type=submit]").text == "Speichern"
+
+
 def test_the_language_is_a_choice_of_the_packs(client, inst):
+    _home_toml(inst)
     french = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8").replace(
         'name = "English"', 'name = "Français"')
     copy_pack(_own_packs(inst) / "fr", **{"pack.toml": french})
     select = _language_select(client)
     assert [(option["value"], option.text) for option in select.all("option")] == [
         ("de", "Deutsch"), ("en", "English"), ("fr", "Français")]
-    assert select.one("option[selected]")["value"] == "de"          # no [enrich] yet
+    assert select.one("option[selected]")["value"] == "de"          # none written: the default
 
 
-def test_saving_a_language_writes_its_id(client, inst):
-    _enrich_toml(inst, "m")
-    assert _enrich(client, model="m", language="en").status_code == 303
-    assert load_config(inst.config_path).enrich.language == "en"
-    assert 'language = "en"' in inst.config_path.read_text(encoding="utf-8")
+def test_saving_a_language_writes_its_id_into_enrich(client, inst):
+    _home_toml(inst, 'timeout = 99\n')
+    response = _summary_language(client, "en")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki#wiki"
+    config = load_config(inst.config_path)
+    assert config.enrich.language == "en" and config.enrich.timeout == 99
+    assert config.sinks["home"].language is None                    # the home wiki follows it
+    assert inst.config_path.read_text(encoding="utf-8").count("language") == 1
     assert _language_select(client).one("option[selected]")["value"] == "en"
-    # The card's line names the pack by its name.
-    assert "http://llm:4000/v1 · Sprache English" in _card(_page(client), "enrich").text
+    assert _ok(_card(_page(client, "?saved=wiki", part="sinks"), "wiki")) == ["Gespeichert."]
 
 
 def test_a_language_outside_the_packs_shows_as_unknown_and_saving_repairs_it(client, inst):
     # A language the core knows no pack of (written by hand): the select shows it as unknown,
     # beside the core's config error; a save with a pack's id repairs [enrich].
-    _enrich_toml(inst, "m", 'language = "German"\n')
-    page = _page(client, part="processing")
-    select = _enrich_form(page).one("select[name=language]")
+    _home_toml(inst, 'language = "German"\n')
+    page = _page(client, part="sinks")
+    select = _summary_form(page).one("select[name=language]")
     assert [option["value"] for option in select.all("option")] == ["de", "en", "German"]
     assert select.one("option[selected]").text == "German (unbekannt)"
     assert "[enrich]: Sprache 'German' ist kein Sprachpaket; vorhanden: de, en" in page.text
-    assert "· Sprache German" in _card(page, "enrich").text
-    # A value outside the packs is refused by the core when it is written.
+    # A value outside the packs is refused by the core with its text, and nothing is written.
     before = inst.config_path.read_bytes()
-    response = _enrich(client, model="m", language="zz")
+    response = _summary_language(client, "zz")
     assert response.status_code == 422
-    assert "Sprache 'zz' ist kein Sprachpaket" in " ".join(_warns(_card(_parsed(response),
-                                                                        "enrich")))
+    refused_ = _parsed(response)
+    [message] = _warns(_card(refused_, "wiki").one("#summary-language"))
+    assert "Sprache 'zz' ist kein Sprachpaket" in message
+    select = _summary_form(refused_).one("select[name=language]")
+    assert select.one("option[selected]")["value"] == "zz"            # as sent, marked
+    assert select["aria-invalid"] == "true"
     assert inst.config_path.read_bytes() == before
-    assert _enrich(client, model="m", language="de").status_code == 303
+    assert _summary_language(client, "de").status_code == 303
     assert load_config(inst.config_path).enrich.language == "de"
 
 
-def test_a_broken_pack_is_named_with_its_reason(client, inst):
+def test_the_summary_language_says_what_changes_when(client, inst):
+    # The hint stands right after the field, which points at it, and names its subject.
+    _home_toml(inst)
+    form_ = _summary_form(_page(client, part="sinks"))
+    select = form_.one("select[name=language]")
+    hint = form_.one(f'#{select["aria-describedby"]}')
+    assert hint.text == SUMMARY_LANGUAGE_HINT
+    fields_ = [child for child in select.closest("fieldset").children if isinstance(child, Node)]
+    assert fields_[fields_.index(select.closest("label")) + 1] is hint
+
+
+def test_without_a_language_model_there_is_no_summary_language(client, inst):
+    # No [enrich]: no summaries, no form (the default de applies); a post anyway writes nothing.
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    assert _summary_form(_page(client, part="sinks")) is None
+    before = inst.config_path.read_bytes()
+    response = _summary_language(client, "en")
+    assert response.status_code == 422
+    assert _warns(_card(_parsed(response), "wiki")) == [
+        "Das Sprachmodell ist in der spine.toml nicht mehr eingerichtet; ohne es gibt es keine "
+        "Zusammenfassungen. Bitte die Seite neu laden."]
+    assert inst.config_path.read_bytes() == before
+
+
+def test_a_home_wiki_language_by_hand_is_said_and_kept(client, inst):
+    # The home wiki's own language (by hand) wins for its pages: the row says so, and saving
+    # the summaries' language leaves it.
+    _home_toml(inst, home='language = "en"\n')
+    card = _card(_page(client, part="sinks"), "wiki")
+    assert _infos(card.one("#summary-language")) == [
+        "Das Home-Wiki hat in der spine.toml eine eigene Sprache (English); sie gilt für seine "
+        "Seiten statt dieser."]
+    assert _summary_language(client, "de").status_code == 303
+    assert load_config(inst.config_path).sinks["home"].language == "en"
+    _home_toml(inst)
+    assert _infos(_card(_page(client, part="sinks"), "wiki").one("#summary-language")) == []
+
+
+def test_a_broken_pack_is_named_once(client, inst):
+    # At the wikis, beside the language's choice; no longer at the language model.
+    _home_toml(inst)
     copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
-    card = _card(_page(client, part="processing"), "enrich")
-    assert _warns(card) == ["Das Sprachpaket „xx“ fehlt in der Auswahl: year.md is missing"]
+    page = _page(client)
+    broken = "Das Sprachpaket „xx“ fehlt in der Auswahl: year.md is missing"
+    assert [text for text in _warns(page) if text == broken] == [broken]
+    assert broken in _warns(_card(page, "wiki"))
     assert [option["value"] for option in _language_select(client).all("option")] == ["de", "en"]
 
 
 def test_an_own_packs_folder_that_is_a_file_is_named_as_the_folder(client, inst):
     # languages/ a file: no pack can be used, and the page names the folder, not a pack.
     _own_packs(inst).write_text("", encoding="utf-8")
-    card = _card(_page(client, part="processing"), "enrich")
+    card = _card(_page(client, part="sinks"), "wiki")
     assert _warns(card) == [f"Der Ordner der eigenen Sprachpakete ist kaputt: {_own_packs(inst)} "
                             "is a file, not a folder of language packs"]
 
@@ -1616,22 +1723,11 @@ def test_an_own_packs_folder_that_cannot_be_read_is_named_as_the_folder(client, 
     try:
         if os.access(own, os.R_OK):
             pytest.skip("the folder stays readable here (root, or no POSIX modes)")
-        card = _card(_page(client, part="processing"), "enrich")
+        card = _card(_page(client, part="sinks"), "wiki")
     finally:
         own.chmod(0o755)
     assert _warns(card) == [f"Der Ordner der eigenen Sprachpakete ist kaputt: {own}: "
                             "Permission denied"]
-
-
-def test_the_language_says_when_it_applies(client, inst):
-    # The hint stands right after the language's field, which points at it.
-    form_ = _enrich_form(_page(client, part="processing"))
-    select = form_.one("select[name=language]")
-    hint = form_.one(f'#{select["aria-describedby"]}')
-    assert hint.text == ("Ein Wechsel der Sprache gilt für neue und wachsende Chats; bestehende "
-                         "Zusammenfassungen bleiben.")
-    fields_ = [child for child in select.closest("fieldset").children if isinstance(child, Node)]
-    assert fields_[fields_.index(select.closest("label")) + 1] is hint
 
 
 @pytest.mark.parametrize("written", ["25.0", "true", '"25"'])
@@ -1710,17 +1806,20 @@ def test_a_new_model_starts_the_check(client, inst, runner):
 
 
 def test_a_language_change_starts_no_check(client, inst, runner):
-    # Only a new [enrich], base_url or model starts it: not the language, nor a new key.
+    # Only a new [enrich], base_url or model starts it: not the same model again, nor a new key,
+    # nor the language of the summaries (chosen at the home wiki).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     assert _enrich(client).headers["Location"] == "/settings/processing?checking=enrich#enrich"
     job = runner.current()
     assert job.wait(TIMEOUT)
-    for sent in ({"language": "en"}, {"language": "en", "api_key": KEY}):
+    for sent in ({}, {"api_key": KEY}):
         response = _enrich(client, **sent)
         assert response.status_code == 303
         assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich", sent
         assert runner.current() is job
+    assert _summary_language(client, "en").status_code == 303
+    assert runner.current() is job
     assert load_config(inst.config_path).enrich.language == "en"
 
 
@@ -1836,10 +1935,9 @@ def test_model_change_strips_the_ways_of_the_own_list(client, inst, runner):
 def test_same_model_keeps_the_way(client, inst, runner):
     _enrich_toml(inst, model="m",
                  extra="extra_body = { chat_template_kwargs = { enable_thinking = false } }\n")
-    response = _enrich(client, language="en")
+    response = _enrich(client, api_key=KEY)
     assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
-    assert enrich.language == "en"
     assert enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert runner.current() is None
 
@@ -2101,8 +2199,8 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    # and the language of the summaries and that of the new wiki
-    assert len(page.all("[aria-describedby]")) == 5
+    # and the language of the new wiki (no language model: no language of the summaries)
+    assert len(page.all("[aria-describedby]")) == 4
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
@@ -3730,7 +3828,7 @@ def test_seitenpflege_of_a_wiki(client, inst):
 def test_the_ids_of_the_settings_page_are_unique(client, inst):
     # Several wikis and banks render a form each: an id stays unique on the page, and every
     # aria-describedby points at one element that is there.
-    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    _home_toml(inst)
     assert _wiki(client).status_code == 303
     assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
     assert _bank(client).status_code == 303
@@ -3739,7 +3837,7 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     assert len(targets) == 9            # 3 wiki forms with their language, 2 bank forms, the
-                                        # summaries' language
+                                        # summaries' language at the home wiki
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -4197,18 +4295,15 @@ def test_processing_renders_in_english(client, inst):
     assert card.one("[data-state]").text == "not set up"
     assert "Not set up: chats are imported and passed on but not summarized." in card.text
     labels = [label.text for label in form(card, "/settings/enrich").all("label")]
-    for label in ("Address (base_url)", "Model", "Language", "Key", "Chats per update"):
+    for label in ("Address (base_url)", "Model", "Key", "Chats per update"):
         assert any(text.startswith(label) for text in labels), label
+    assert not any(text.startswith("Language") for text in labels)
     help_ = _help(card)
     assert help_.text.startswith("An endpoint that speaks the OpenAI API (such as LiteLLM or "
                                  "Ollama), at its address http(s)://host[:port][/path]")
     assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
     more = help_.one("summary", text="More").closest("details").text
-    assert ("A change of language applies to new and growing chats; existing summaries stay as "
-            "they are." in card.text)
-    for text in ("Language: that of the summaries. The choice holds the shipped language packs "
-                 "and those in the folder languages/ next to spine.toml.",
-                 "Chats per update ([app] enrich_batch): at most this many chats one click on "
+    for text in ("Chats per update ([app] enrich_batch): at most this many chats one click on "
                  "“Update now” summarizes; the rest are not summarized yet and get their turn "
                  "with the following clicks. That way you decide how much goes to the language model "
                  "at once and how many approvals are open afterwards.",
@@ -4237,7 +4332,7 @@ def test_processing_renders_in_english(client, inst):
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["enrich"] == "m · thinking off · key not set"
     card = _card(page, "enrich")
-    assert "http://llm:4000/v1 · Language: Deutsch" in card.text
+    assert "http://llm:4000/v1" in card.text and "Language:" not in card.text
     assert card.one("[data-chip]").text == "Key not set"
     assert card.one('button[title^="Removes"]')["title"] == (
         "Removes [enrich] from spine.toml; the key file and the areas stay")
@@ -4254,16 +4349,40 @@ def test_processing_renders_in_english(client, inst):
 
 
 def test_the_language_choice_renders_in_english(client, inst):
-    # An unknown language, a broken pack, and an own packs' folder that is a file.
-    _enrich_toml(inst, "m", 'language = "German"\n')
+    # The language of the summaries at the home wiki: its label, hint, an unknown language, a
+    # broken pack, the home wiki's own language by hand, and an own packs' folder that is a file.
+    _home_toml(inst, 'language = "German"\n', 'language = "en"\n')
     copy_pack(_own_packs(inst) / "xx", **{"year.md": None})
     client = in_english(client)
-    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "enrich")
-    assert card.one("select[name=language] option[selected]").text == "German (unknown)"
+    card = _card(english_page(client.get(f"{BASE}/settings/sinks")), "wiki")
+    form_ = _summary_form(card)
+    select = form_.one("select[name=language]")
+    assert select.closest("label").text.startswith("Language of the summaries and the home wiki")
+    assert select.one("option[selected]").text == "German (unknown)"
+    assert form_.one(f'#{select["aria-describedby"]}').text == (
+        "A change applies to the summaries of new and growing chats; existing summaries stay as "
+        "they are. In the home wiki, README.md, INDEX.md, the year lists and the page headings "
+        "are in the new language with the next run; the text of a page follows when the page is "
+        "next rebuilt, all pages at once with spine wiki regen --all.")
+    assert _infos(card.one("#summary-language")) == [
+        "The home wiki has a language of its own in spine.toml (English); it applies to its "
+        "pages instead of this one."]
+    assert ("Language of the summaries and the home wiki ([enrich] language): the choice holds "
+            "the shipped language packs and those in the folder languages/ next to spine.toml. "
+            "The other wikis take it while their language is “as the summaries”."
+            ) in _help(card).one("summary", text="More").closest("details").text
     assert "The language pack “xx” is not in the list: year.md is missing" in _warns(card)
+    response = _summary_language(client, "zz")
+    assert _warns(_card(english_page(response, 422), "wiki").one("#summary-language")) == [
+        "[enrich]: language 'zz' is no language pack; available: de, en"]
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")     # no language model
+    response = _summary_language(client, "en")
+    assert ("The language model is no longer set up in spine.toml; without it there are no "
+            "summaries. Please reload the page.") in _warns(_card(english_page(response, 422),
+                                                                   "wiki"))
     shutil.rmtree(_own_packs(inst))
     _own_packs(inst).write_text("", encoding="utf-8")
-    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "enrich")
+    card = _card(english_page(client.get(f"{BASE}/settings/sinks")), "wiki")
     assert (f"The folder of your own language packs is broken: {_own_packs(inst)} is a file, "
             "not a folder of language packs") in _warns(card)
 

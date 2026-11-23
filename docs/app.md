@@ -450,18 +450,13 @@ cannot be used. The language model and the area filters of the sinks use all of 
 the app never writes a wiki's list ([enrichment.md](enrichment.md), [wiki.md](wiki.md)).
 
 **Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the OpenAI
-API), **Model**, **Language** of the summaries, **Key**, and **Chats per update**
-(`[app] enrich_batch`, 1 to 10000). **Language** is a choice of the [language
-packs](wiki.md#languages) by their names, the shipped ones (**Deutsch**, the default, and
-**English**) and your own in `languages/` next to `spine.toml`; below it the card says that a
-change applies to new and growing chats and that existing summaries stay as they are. A language
-written by hand that is no pack shows as `<id> (unknown)`: the core refuses it until another is
-chosen. A pack that cannot be used is not in the choice: the card names it with the reason, as it
-does a folder `languages/` that is a file or cannot be read. Save the areas first: without a valid
-`areas.txt` the form is refused. Other keys of `[enrich]` you wrote by hand stay. When `[enrich]`
-names another area file (by hand), the card says so, and the box **Use areas from areas.txt**
-switches it to `areas.txt`. With address, model and language unchanged and no key typed in, the
-form changes only **Chats per update**.
+API), **Model**, **Key**, and **Chats per update** (`[app] enrich_batch`, 1 to 10000). The
+language of the summaries is chosen at the home wiki ([Sinks](#sinks)): this form leaves
+`[enrich] language` as it is, and a new `[enrich]` gets none (the default `de` applies). Save the
+areas first: without a valid `areas.txt` the form is refused. Other keys of `[enrich]` you wrote
+by hand stay. When `[enrich]` names another area file (by hand), the card says so, and the box
+**Use areas from areas.txt** switches it to `areas.txt`. With address and model unchanged and no
+key typed in, the form changes only **Chats per update**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
@@ -503,6 +498,19 @@ your summaries; stays on this computer**; it has no **Edit**, and **Remove** onl
 no language model (with one, the app would set it up again). What the home wiki is, and how
 several wikis share the chat files, is in [the wiki](wiki.md).
 
+With a language model, the home wiki's row has **Language of the summaries and the home wiki**
+(`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki.md#languages)
+by their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
+`languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
+summaries of new and growing chats, and existing summaries stay as they are; in the home wiki,
+`README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text
+of a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The
+home wiki has no `language` of its own; one written by hand wins for its pages, the row says so,
+and a save leaves it. A language written by hand that is no pack shows as `<id> (unknown)`: the
+core refuses it until another is chosen. A pack that cannot be used is not in the choice: the
+card names it with the reason, as it does a folder `languages/` that is a file or cannot be read.
+Without a language model there are no summaries and no choice; the default `de` applies.
+
 **Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
 
 1. Create an empty repository on the forge (on GitLab a project), without a README.
@@ -529,7 +537,7 @@ language with the next run, the text of a page when the page is next rebuilt, al
 with `spine wiki regen --all` ([Languages](wiki.md#languages)). A wiki without **Maintain
 pages** has no choice: its language does nothing, and a save keeps it as it stands. A language
 that is no pack is refused, and a pack that cannot be used is named with the reason below the
-card's forms, as under **Language model**.
+card's forms.
 
 The core checks the rules of several wikis on every save (each needs a repository or branch of
 its own, and more; see [the wiki](wiki.md)), and its message stands at the form.
