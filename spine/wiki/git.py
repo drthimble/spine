@@ -108,7 +108,8 @@ def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.Co
     entries of the environment, with auth_env(`token`), which carries those it keeps. Raises
     WikiRepoError when there is no git on PATH. Its output is decoded as UTF-8, a byte that is
     not UTF-8 (a file name from Linux) replaced by U+FFFD: spine reads names and messages from
-    it, never file content."""
+    it, and a chat file's earlier text (`git show`, versions.chat_versions), which spine writes
+    as UTF-8."""
     ignored = IGNORED_ENV if token is None else IGNORED_ENV + TOKEN_IGNORED_ENV
     env = {key: value for key, value in os.environ.items()
            if key not in ignored and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
