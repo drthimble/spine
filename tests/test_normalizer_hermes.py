@@ -147,6 +147,36 @@ def test_steer_is_unwrapped():
     assert by_key[f"{session['id']}:4"].content == _message(session, 4)["content"].strip()
 
 
+def _steer_content(session_text):
+    """Message 3 of runtime.jsonl's telegram session with `session_text` as its content."""
+    session = _sessions("runtime.jsonl")[1]
+    _message(session, 3)["content"] = session_text
+    by_key = {e.key: e for e in HermesNormalizer().parse(None, json.dumps(session))}
+    return by_key[f"{session['id']}:3"].content
+
+
+_STEER_FIXTURE = _message(_sessions("runtime.jsonl")[1], 3)["content"]
+
+
+def test_steer_with_multiline_origin_kept_unchanged():
+    lines = _STEER_FIXTURE.split("\n")
+    origin = json.dumps(json.loads(lines[2]), indent=2).split("\n")
+    text = "\n".join(lines[:2] + origin + lines[3:])
+    assert _steer_content(text) == text
+
+
+def test_steer_without_hint_line_kept_unchanged():
+    lines = _STEER_FIXTURE.split("\n")
+    text = "\n".join(lines[:3] + ["Also water the tomatoes today.", "And check the rain gauge.",
+                                  lines[-1]])
+    assert _steer_content(text) == text
+
+
+def test_steer_measured_shape_unwraps():
+    assert _steer_content(_STEER_FIXTURE) == (
+        "Also water the tomatoes today.\nAnd check the rain gauge.")
+
+
 def test_runtime_messages_dropped():
     session = _sessions("runtime.jsonl")[1]
     sid = session["id"]

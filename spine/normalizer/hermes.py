@@ -1,6 +1,7 @@
 # spine/normalizer/hermes.py
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Iterator
 
@@ -35,6 +36,7 @@ _CRON = "cron"  # a session's `source` for a scheduled run: no chat, dropped as 
 # up to the closing line.
 _STEER_OPEN = "[OUT-OF-BAND USER MESSAGE"
 _STEER_ORIGIN = "Gateway message origin"
+_STEER_HINT = "Do not guess a reply destination"
 _STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
 # A message replayed after a context compaction: the opening line, the original text, then the
 # compaction summary after the end line.
@@ -74,12 +76,21 @@ def _unwrap_prior_context(text: str) -> str:
     return "\n".join(lines[1:end]).strip()
 
 
+def _is_json_object(line: str) -> bool:
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
+
+
 def _unwrap_steer(text: str) -> str:
     """The user's text of a `steer` envelope (after its fourth line, before the closing line);
-    another shape unchanged, rather than a silent loss."""
+    another shape (e.g. a multi-line origin JSON, no hint line) unchanged, rather than a silent
+    loss."""
     lines = text.split("\n")
     if (len(lines) >= 5 and lines[0].startswith(_STEER_OPEN)
-            and lines[1].startswith(_STEER_ORIGIN) and lines[-1] == _STEER_CLOSE):
+            and lines[1].startswith(_STEER_ORIGIN) and _is_json_object(lines[2])
+            and lines[3].startswith(_STEER_HINT) and lines[-1] == _STEER_CLOSE):
         return "\n".join(lines[4:-1]).strip()
     return text
 
