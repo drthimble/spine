@@ -14,6 +14,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from string import Formatter
 from types import MappingProxyType
@@ -96,9 +97,12 @@ class LanguagePack:
     counts: Mapping[str, tuple[str, str]] = field(hash=False)
 
     def date(self, iso: str) -> str:
-        """The day of `iso` (its first ten characters, `YYYY-MM-DD`) in the pack's format."""
-        year, month, day = iso[:10].split("-")
-        return self.date_pattern.format(day=day, month=month, year=year)
+        """The day of `iso` in the pack's format: its first ten characters as date.fromisoformat
+        reads them (`2026-05-15`, `20260515`, …), as a chat file's chat_date is checked; day and
+        month with two digits, the year with four."""
+        day = date.fromisoformat(iso[:10])
+        return self.date_pattern.format(day=f"{day.day:02}", month=f"{day.month:02}",
+                                        year=f"{day.year:04}")
 
     def count(self, kind: str, n: int) -> str:
         """`n` things of `kind` (chats, topics, pages): the singular at exactly 1, else the

@@ -1028,3 +1028,20 @@ def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
     assert "## Current state" in other and "## Aktueller Stand" not in other
     assert _overview(other) == _overview(y)
     assert wiki.text(page_path("ai/x")) == x and "## Decisions\n\nKept" in x
+
+
+def test_a_compact_chat_date_renders_in_the_packs_format(wiki):
+    """Every chat_date a chat file may have (its first ten characters an ISO date to
+    date.fromisoformat, `20260515` too) shows in the pack's date format."""
+    hand = wiki.repo / "chats" / "2026" / "hand.md"
+    hand.parent.mkdir(parents=True)
+    hand.write_text('---\nchat_id: "perplexity:hand"\nchat_date: "20260515"\n'
+                    'content_fingerprint: "fp"\ntopics: ["ai/x"]\ntitle: "By hand"\n---\n',
+                    encoding="utf-8")
+    wiki.use(rules=PROMOTE)                                     # UnreachableLLM
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert (summary.finish["unreadable"], summary.finish["committed"]) == (0, True)
+    assert "Stand 15.05.2026 · 1 Chat · 0 Themenseiten\n" in wiki.text("README.md")
+    assert "- ai/x · 1 Chat · 15.05.2026 – 15.05.2026\n" in wiki.text("INDEX.md")
+    assert wiki.text("chats/2026/README.md") == "# Chats 2026\n\n- [15.05.2026 By hand](hand.md)\n"

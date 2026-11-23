@@ -46,6 +46,14 @@ def test_a_pack_formats_dates_and_counts():
     assert (de.none, de.dormant, en.none, en.dormant) == ("keine", "ruht", "none", "dormant")
 
 
+def test_a_pack_formats_every_date_a_chat_file_may_have():
+    """A chat file's chat_date is any whose first ten characters date.fromisoformat reads: the
+    compact and the week form too."""
+    de = find_pack("de", None)
+    assert [de.date(day) for day in ("20260515", "20260515T09:30:00Z", "2026-W20-5")] == [
+        "15.05.2026", "15.05.2026", "15.05.2026"]
+
+
 def test_the_shipped_headings_follow_the_language():
     assert "## Decisions" in find_pack("en", None).chat
     assert "## Entscheidungen" in find_pack("de", None).chat
