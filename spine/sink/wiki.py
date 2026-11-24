@@ -3,7 +3,8 @@ it writes the chat file into a local git repo; at the end of every run it maps t
 topics, runs the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split
 through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`,
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
-`relabel` gives the chat files the labels of their enrichment, and `delete` removes a chat's file.
+`relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
+and `delete` removes a chat's file.
 With a forge (v2-wiki-team-app-design §5.5.4), its Publisher (spine/wiki/publish.py) brings the
 forge's branch in before a run and publishes every commit, pushed or as a pull request. Without
 a page setup (`maintain_pages = false`) the sink writes and commits the chat files only: the pages
@@ -17,9 +18,10 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
-from spine.enrich.store import Enrichment
+from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.log import content_fingerprint
 from spine.messages import coded
 from spine.schema import Event
@@ -36,7 +38,7 @@ from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file
                              refuse_linked, write_file)
 from spine.wiki.report import render_index, render_readme, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
-from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
+from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label, render_mapping
 from spine.wiki.versions import KEEP_SUBJECT
 
 # A year folder below chats/: only there does spine write (and remove) a year list README.md.
@@ -65,8 +67,8 @@ class WikiSink:
     the wiki's language pack, the thresholds, the anchor rule, the progress line). With None
     another instance maintains the pages (`maintain_pages = false`): `finish` commits the chat
     files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
-    LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
-    split gave a chat file, from the state that instance commits.
+    LLM call); `regenerate` and `relabel` are a ValueError (`rewrite` is not). `upsert` still
+    keeps the labels a split gave a chat file, from the state that instance commits.
 
     With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
     `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
@@ -167,22 +169,25 @@ class WikiSink:
             raise RuntimeError(f"{document_id}: no enrichment to write")
         return enrichment
 
-    def upsert(self, item: ChatFile, *, async_: bool = False) -> None:
+    def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> None:
         """Write the chat file unless it is there for the same content. Its names (`path`, then
-        the `fallbacks`) are tried in order: a file of this chat under one of them is its file,
-        rewritten only when its content fingerprint differs, i.e. the chat has grown
-        ("rewritten"), and else left as it is, hand edits and all ("unchanged"); a name holding
-        another chat's file is skipped. A rewritten file keeps the labels a split gave the old
-        one (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
-        state for the topics of the labels, and a broken topics.toml fails the chat), and, in
-        the home wiki, the ticked hard facts of the old one with their notes (keep_ticks;
-        another wiki's copy is the home wiki's file, ticks and all). Without a
-        file of the chat, it is written under the first free name ("new"). Before a rewrite, a
-        file git does not hold as it is (a hand edit not committed yet) is committed alone
-        (_keep_hand_edit), so the edit stays in the history. A file that cannot be read is never
-        overwritten, nor another chat's, nor one that cannot be committed so first:
-        RuntimeError on an unreadable name (before any later name), when every name is taken or
-        that commit fails, and the runner retries the chat on the next run."""
+        the `fallbacks`) are tried in order: a file of this chat under one of them is its file;
+        a name holding another chat's file is skipped. Its file of the same content fingerprint
+        is left as it is, hand edits and all ("unchanged"), unless `force` (rewrite: the chat
+        enriched anew). Else, the chat grown or forced, the new text is built first: the labels
+        a split gave the old file are kept (keep_split_labels; the first rewrite of a run whose
+        labels changed reads the wiki's state for the topics of the labels, and a broken
+        topics.toml fails the chat), and, in the home wiki, the ticked hard facts of the old
+        file with their notes (keep_ticks; another wiki's copy is the home wiki's file, ticks
+        and all). A text equal to the old file's is not written, and nothing is committed
+        ("unchanged"; for a grown chat the front matter always differs). Else, before the new
+        text is written ("rewritten"), a file git does not hold as it is (a hand edit not
+        committed yet) is committed alone (_keep_hand_edit), so the edit stays in the history.
+        Without a file of the chat, it is written under the first free name ("new"). A file
+        that cannot be read is never overwritten, nor another chat's, nor one that cannot be
+        committed so first: RuntimeError on an unreadable name (before any later name), when
+        every name is taken or that commit fails, and the runner retries the chat on the next
+        run."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -199,15 +204,18 @@ class WikiSink:
                                    f"fix or delete the file") from exc
             if front["chat_id"] != item.chat_id:
                 continue
-            if front["content_fingerprint"] == item.content_fp:
+            if front["content_fingerprint"] == item.content_fp and not force:
                 self._counts["unchanged"] += 1
-            else:
-                self._keep_hand_edit(name)
-                text = self._keep_splits(item.text, front["topics"])
-                if self.home is None:
-                    text = keep_ticks(text, old)
-                write_file(file, text, repo=self.repo)
-                self._counts["rewritten"] += 1
+                return
+            text = self._keep_splits(item.text, front["topics"])
+            if self.home is None:
+                text = keep_ticks(text, old)
+            if text == old:
+                self._counts["unchanged"] += 1
+                return
+            self._keep_hand_edit(name)
+            write_file(file, text, repo=self.repo)
+            self._counts["rewritten"] += 1
             return
         if free is None:
             raise RuntimeError(
@@ -284,6 +292,67 @@ class WikiSink:
             raise
         return {**self._finish(()), "relabeled": counts["relabeled"],
                 "relabel_unchanged": counts["unchanged"], "relabel_skipped": counts["skipped"]}
+
+    def rewrite(self, events_of: Callable[[str], list[Event]],
+                since: datetime | None = None,
+                progress: Callable[[int, int, str, str], None] | None = None) -> dict:
+        """Write every chat file of the wiki anew from its current enrichment, through the way a
+        grown chat takes (upsert with `force`: an uncommitted hand edit committed first, splits
+        and ticks kept, an equal text not written), then finish the run as `finish` does. For
+        each readable chat file (scan_chats, in path order) `events_of(chat_id)` gives the
+        chat's events. A file is skipped (_rewritable) unless its chat's enrichment is current
+        for it (is_current with the file's content fingerprint, as relabel), the events are
+        those of the file (a grown chat waits for its run, and for its approval) and, with
+        `since` (a time with a time zone), the enrichment was made at or after it
+        (enriched_before): a chat whose new summary failed keeps its file, a correction by hand
+        included. A file that no longer lies under one of the chat's names (moved by hand) is
+        skipped too, so no second file of the chat is written. A chat whose rendering or upsert
+        raises RuntimeError fails alone, "<chat_id>: <reason>", and the others go on.
+        `progress(i, n, chat_id, status)` is called after each chat, with `status` "rewritten",
+        "unchanged", "skipped" or "failed: <reason>". The result has the counts of finish,
+        `rewrite_skipped` and `rewrite_failures`. Anything else raised before finish starts the
+        per-run state again, as relabel does."""
+        skipped, failures = 0, []
+        try:
+            chats, _ = scan_chats(check_repo(self.repo))
+            for i, chat in enumerate(chats, 1):
+                rewritten = self._counts["rewritten"]
+                try:
+                    item = self._rewritable(chat, events_of(chat.chat_id), since)
+                    if item is not None:
+                        self.upsert(item, force=True)
+                except RuntimeError as exc:
+                    failures.append(f"{chat.chat_id}: {exc}")
+                    status = f"failed: {exc}"
+                else:
+                    if item is None:
+                        skipped += 1
+                        status = "skipped"
+                    else:
+                        status = ("rewritten" if self._counts["rewritten"] > rewritten
+                                  else "unchanged")
+                if progress is not None:
+                    progress(i, len(chats), chat.chat_id, status)
+        except BaseException:
+            self._reset()
+            raise
+        return {**self._finish(()), "rewrite_skipped": skipped, "rewrite_failures": failures}
+
+    def _rewritable(self, chat: ChatRecord, events: list[Event],
+                    since: datetime | None) -> ChatFile | None:
+        """The chat file to write anew over the file of `chat` (rewrite), or None to skip it:
+        without an enrichment current for the file, without `events` or with others than the
+        file's, with an enrichment made before `since`, or when the file lies under none of the
+        chat's names."""
+        e = self.enrichment_of(chat.chat_id)
+        if not is_current(e, chat.content_fp) or not events:
+            return None
+        if content_fingerprint([event.id for event in events]) != chat.content_fp:
+            return None
+        if since is not None and enriched_before(e, since):
+            return None
+        (item,) = self.render_chat(chat.chat_id, events)
+        return item if chat.path in (item.path, *item.fallbacks) else None
 
     def delete(self, document_ids: list[str]) -> None:
         """Remove the chat file of a deleted chat and commit `spine: delete <n> chat file(s)`.

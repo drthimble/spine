@@ -1,7 +1,9 @@
 """The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
-review and schema files and one commit per run; regenerate, relabel and delete (spec §5.5)."""
+review and schema files and one commit per run; regenerate, relabel, rewrite and delete (spec
+§5.5)."""
 import json
 import os
+from datetime import datetime, timezone
 
 import pytest
 
@@ -843,6 +845,188 @@ def test_hand_ticked_fact_survives_a_rewrite_and_is_an_earlier_version(wiki):
     versions = chat_versions(wiki.repo, path, chat_file_body(now), limit=10)
     assert [v.kind for v in versions.versions] == ["keep", "run"]
     assert versions.versions[0].body == chat_file_body(ticked)
+
+
+# The summary of every fixture enrichment (valid_result), and a correction of it by hand.
+SUMMARY = "Prose, 150-400 words, chronological within the chat."
+CORRECTED = "Corrected by hand: the export runs over the API."
+# A time after every fixture enrichment (put_enrichment: enriched at 2026-11-11), and one before.
+AFTER = datetime(2026, 11, 12, tzinfo=timezone.utc)
+BEFORE = datetime(2026, 11, 10, tzinfo=timezone.utc)
+
+
+def _statuses(seen: list[tuple]) -> dict[str, str]:
+    """The status of each chat from rewrite's progress calls."""
+    return {chat_id: status for _, _, chat_id, status in seen}
+
+
+def test_forced_upsert_rewrites_a_file_of_the_same_content(wiki):
+    """The chat is enriched anew from the same content: a forced upsert writes the new text over
+    the file of the same content fingerprint, and the ticked fact keeps tick and note."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Old")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    ticked = wiki.text(path).replace(old, old.replace("[ ]", "[x]") + " stimmt")
+    (wiki.repo / path).write_text(ticked, encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "tick")
+
+    wiki.enrich(doc, "ai/x", title="New", hard_facts=[{**FACT, "status": "discussed"}])
+    (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    assert item.content_fp == read_front_matter(ticked)["content_fingerprint"]
+    wiki.sink.upsert(item, force=True)
+    new = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed)"
+    assert wiki.text(path) == item.text.replace(new, new.replace("[ ]", "[x]") + " stimmt")
+    assert read_front_matter(wiki.text(path))["title"] == "New"
+    details = wiki.sink.finish()
+    assert (details["chats_rewritten"], details["chats_unchanged"]) == (1, 0)
+    assert commits(wiki.repo)[:2] == [
+        "spine: 0 new, 1 rewritten chats; 0 pages written; 0 topics, 1 candidates", "tick"]
+
+
+def test_forced_upsert_of_the_same_text_touches_nothing(wiki):
+    """Review Focus 3: a forced upsert whose text is the file's writes nothing and commits
+    nothing, not even a keep commit."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    stamp = (wiki.repo / path).stat().st_mtime_ns
+    head = wiki.head()
+
+    (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    wiki.sink.upsert(item, force=True)
+    details = wiki.sink.finish()
+    assert (details["chats_rewritten"], details["chats_unchanged"],
+            details["committed"]) == (0, 1, False)
+    assert (wiki.repo / path).stat().st_mtime_ns == stamp
+    assert wiki.head() == head
+
+
+def test_rewrite_goes_over_every_chat_file_and_commits(wiki):
+    """Every chat file is written anew from its current enrichment and the run ends like a run:
+    one commit, by the commit author. A second rewrite finds nothing to change."""
+    from spine.wiki.git import Author
+    from tests.wiki_helpers import MACHINE, idents
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x", title="Base")
+    wiki.enrich(lora, "ai/x", title="Lora")
+    wiki.runner.sync()
+    wiki.enrich(base, "ai/x", title="Base anew")
+    wiki.enrich(lora, "ai/x", title="Lora anew")
+
+    wiki.use(commit_author=Author("Jörg Müller", "joerg@example.org"))
+    seen = []
+    details = wiki.sink.rewrite(wiki.log.events_for_document,
+                                progress=lambda *call: seen.append(call))
+    assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
+            details["rewrite_skipped"], details["rewrite_failures"]) == (0, 2, 0, 0, [])
+    first, second = sorted([base, lora], key=wiki.path_of)
+    assert seen == [(1, 2, first, "rewritten"), (2, 2, second, "rewritten")]
+    assert read_front_matter(wiki.text(wiki.path_of(base)))["title"] == "Base anew"
+    assert read_front_matter(wiki.text(wiki.path_of(lora)))["title"] == "Lora anew"
+    subjects = commits(wiki.repo)
+    assert len(subjects) == 2
+    assert subjects[0].startswith("spine: 0 new, 2 rewritten chats")
+    assert idents(wiki.repo) == ("Jörg Müller", "joerg@example.org", *MACHINE)
+
+    details = wiki.sink.rewrite(wiki.log.events_for_document)
+    assert (details["chats_rewritten"], details["chats_unchanged"],
+            details["committed"]) == (0, 2, False)
+
+
+def test_rewrite_skips_a_chat_not_enriched_since(wiki):
+    """Review Focus 1: a chat whose summary was not made anew since `since` (its new summary
+    failed) keeps its file, a correction by hand included; a later summary rewrites it."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Old")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    corrected = wiki.text(path).replace(SUMMARY, CORRECTED)
+    (wiki.repo / path).write_text(corrected, encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "correct")
+    wiki.enrich(doc, "ai/x", title="New")             # enriched at 2026-11-11
+
+    seen = []
+    details = wiki.sink.rewrite(wiki.log.events_for_document, since=AFTER,
+                                progress=lambda *call: seen.append(call))
+    assert (details["chats_rewritten"], details["rewrite_skipped"]) == (0, 1)
+    assert seen == [(1, 1, doc, "skipped")]
+    assert wiki.text(path) == corrected
+
+    details = wiki.sink.rewrite(wiki.log.events_for_document, since=BEFORE)
+    assert (details["chats_rewritten"], details["rewrite_skipped"]) == (1, 0)
+    assert read_front_matter(wiki.text(path))["title"] == "New"
+    assert CORRECTED not in wiki.text(path)
+
+
+def test_rewrite_skips_a_grown_chat(wiki):
+    """Review Focus 2: the chat grew since its file was written (its approval may be open): the
+    file stays, whether the enrichment is still the old one or already the grown chat's."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Short")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    before = wiki.text(path)
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Short anew",
+                content_fp=read_front_matter(before)["content_fingerprint"])
+    for enrich in (lambda: None, lambda: wiki.enrich(doc, "ai/x", title="Grown")):
+        enrich()
+        seen = []
+        details = wiki.sink.rewrite(wiki.log.events_for_document,
+                                    progress=lambda *call: seen.append(call))
+        assert (details["chats_rewritten"], details["rewrite_skipped"]) == (0, 1)
+        assert seen == [(1, 1, doc, "skipped")]
+        assert wiki.text(path) == before
+
+
+def test_rewrite_skips_a_moved_file_and_a_chat_without_events(wiki):
+    """A chat file moved by hand away from the chat's names, and a chat without events, are
+    skipped: no second file of the chat is written."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/x")
+    wiki.runner.sync()
+    path, lora_text = wiki.path_of(base), wiki.text(wiki.path_of(lora))
+    moved = "chats/2026/moved-by-hand.md"
+    (wiki.repo / path).rename(wiki.repo / moved)
+    wiki.enrich(base, "ai/x", title="Anew")
+    wiki.enrich(lora, "ai/x", title="Anew")
+
+    details = wiki.sink.rewrite(
+        lambda doc: [] if doc == lora else wiki.log.events_for_document(doc))
+    assert (details["chats_new"], details["chats_rewritten"],
+            details["rewrite_skipped"]) == (0, 0, 2)
+    assert not (wiki.repo / path).exists()
+    assert read_front_matter(wiki.text(moved))["title"] == "T"
+    assert wiki.text(wiki.path_of(lora)) == lora_text
+
+
+def test_rewrite_failure_of_one_chat_goes_on(wiki):
+    """An unreadable name before a chat's file fails that chat (kept in rewrite_failures); the
+    other chat is written anew and the run ends with its commit."""
+    doc, item, _ = _collide(wiki)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/x")
+    wiki.runner.sync()
+    longer = item.fallbacks[0]
+    (wiki.repo / item.path).write_text("no front matter here\n", encoding="utf-8")
+    wiki.enrich(doc, "ai/x", title="Anew")
+    wiki.enrich(lora, "ai/x", title="Anew")
+
+    seen = []
+    details = wiki.sink.rewrite(wiki.log.events_for_document,
+                                progress=lambda *call: seen.append(call))
+    (failure,) = details["rewrite_failures"]
+    reason = failure.removeprefix(f"{doc}: ")
+    assert reason.startswith(f"{item.path}: cannot read its front matter (")
+    assert _statuses(seen) == {doc: f"failed: {reason}", lora: "rewritten"}
+    assert (details["chats_rewritten"], details["rewrite_skipped"],
+            details["committed"]) == (1, 0, True)
+    assert read_front_matter(wiki.text(wiki.path_of(lora)))["title"] == "Anew"
+    assert read_front_matter(wiki.text(longer))["title"] == "T"
 
 
 def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):

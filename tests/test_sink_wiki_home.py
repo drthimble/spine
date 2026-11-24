@@ -653,3 +653,22 @@ def test_a_copy_wiki_takes_ticks_from_home_only(wikis):
     assert line in item.text
     wikis.team.upsert(item)        # before finish, which would make the copy equal to home's
     assert text(copy) == item.text
+
+
+def test_forced_upsert_commits_an_uncommitted_edit_first(wikis):
+    """Review Focus 3: a correction by hand in the home wiki, not committed yet, and the chat
+    enriched anew from the same content: the forced upsert commits the correction alone first
+    (the keep commit), then writes the new text."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    path = wikis.names(doc)[0]
+    corrected = _correct(wikis.home_repo / path)
+    put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",), title="Redone")
+
+    item = wikis.render(wikis.home, doc)
+    wikis.home.upsert(item, force=True)
+    assert text(wikis.home_repo / path) == item.text
+    assert read_front_matter(item.text)["title"] == "Redone"
+    assert commits(wikis.home_repo)[0] == f"spine: keep {path} as it was before rewriting it"
+    assert committed_files(wikis.home_repo) == [path]
+    assert git(wikis.home_repo, "show", f"HEAD:{path}").stdout == corrected
