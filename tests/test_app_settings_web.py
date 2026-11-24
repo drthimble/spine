@@ -2699,6 +2699,28 @@ def test_the_clone_url_is_shown_as_written_and_kept(client, inst):
     assert "u:pw@" not in response.get_data(as_text=True)
 
 
+def test_a_clone_url_that_may_hold_a_password_is_never_shown(client, inst):
+    # A hand-written repo_url with credentials: the core refuses spine.toml, the page still
+    # shows the forms, but never the token. A refused form with a password in a clone URL
+    # refused for its form does not echo it either.
+    conn = ('[wikis.wiki]\nweb_url = "' + WEB + '"\n'
+            'repo_url = "https://oauth2:SECRETTOK@forgejo.example/me/wiki.git"\n'
+            'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\nwiki = "wiki"\n'
+            'repo = "wikis/wiki"\n')
+    inst.config_path.write_text(SOURCE + conn, encoding="utf-8")
+    view = read_settings(inst)
+    assert view.config_error is not None
+    assert [w.repo_url for w in (view.wiki, *view.other_wikis)] == [""]
+    assert "SECRETTOK" not in _raw(client)
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    for typed in ("ftp://u:pw@forgejo.example/me/r", "u:pw@forgejo.example:me/r",
+                  "https://u:pw@/me/r"):
+        response = _wiki(client, original_name="wiki", repo_url=typed)
+        assert response.status_code == 422, typed
+        assert "u:pw@" not in response.get_data(as_text=True), typed
+
+
 INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\nrepo_url = "' + REPO_URL + '"\n'
                'forge = "forgejo"\n[sinks.a]\nprovider = "wiki"\nwiki = "a"\nrepo = "wikis/a"\n'
                '[hindsight.srv]\nurl = "http://mini:1"\n'

@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of,
-                          load_config)
+from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path,
+                          check_repo_url, home_of, load_config)
 from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
@@ -126,7 +126,7 @@ class WikiForm:
     # Its forge, the key its connection's forge names ("forgejo", "gitlab"; one the core does
     # not know as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
-    repo_url: str = ""               # the clone URL as written (the core refuses credentials)
+    repo_url: str = ""               # the clone URL as written; "" as shown_repo_url hides it
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
     home: bool = False               # home = true as written: the home wiki the app set up
     # With a `tags` filter: the tags of this wiki's own _meta/tags.txt the filter lacks.
@@ -204,8 +204,9 @@ def read_settings(instance: Instance) -> SettingsView:
     """What the settings page shows of `instance`. `config_error` is the core's message for a
     spine.toml it rejects, or why the file cannot be read, is no UTF-8 text or no TOML; in the
     last cases the view is empty and not `editable`. Values are taken as written, a value of
-    the wrong type as absent; a URL holding a user or password shows as "" (the core refuses
-    it, and the page must not show it)."""
+    the wrong type as absent; a URL that may hold a user or password shows as "" (the core
+    refuses it, and the page must not show it): web_url, base_url and url with an "@", a
+    repo_url with an "@" the core refuses (shown_repo_url)."""
     config_path = instance.config_path
     try:
         text = config_path.read_bytes().decode("utf-8")
@@ -316,6 +317,19 @@ def _url(table: dict, key: str) -> str:
     """A URL of `table` for the page: "" when it holds an "@" (a user or password, maybe)."""
     value = _str(table, key)
     return "" if "@" in value else value
+
+
+def shown_repo_url(value: str) -> str:
+    """A clone URL (repo_url) for the page, as written; "" when it holds an "@" and the core
+    refuses it (check_repo_url), for any reason: it may hold a password. An ssh or scp-form URL
+    the core takes is shown."""
+    if "@" not in value:
+        return value
+    try:
+        check_repo_url(value, "")
+    except ConfigError:
+        return ""
+    return value
 
 
 def anchored(value: str, config_dir: Path) -> Path | None:
@@ -566,7 +580,7 @@ def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], insta
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
     return WikiForm(name=name, web_url=_url(connection, "web_url"),
-                    repo_url=_str(connection, "repo_url"), branch=branch,
+                    repo_url=shown_repo_url(_str(connection, "repo_url")), branch=branch,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,

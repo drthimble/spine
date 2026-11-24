@@ -46,7 +46,7 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME, ConfigError, check_repo_url
+from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME
 from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
@@ -56,7 +56,8 @@ from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, ren
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.settings import (hindsight_key_name, named_file_is_set, non_empty_file,
-                                        read_settings, tag_names, wiki_token_name)
+                                        read_settings, shown_repo_url, tag_names,
+                                        wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
@@ -622,10 +623,10 @@ class _WikiInput:
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
-        hold a password (a web_url with an "@", a repo_url the core refuses for credentials)."""
+        hold a password (a web_url with an "@", a repo_url as shown_repo_url hides it)."""
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url="" if "@" in self.web_url else self.web_url,
-                    repo_url="" if _holds_credentials(self.repo_url) else self.repo_url,
+                    repo_url=shown_repo_url(self.repo_url),
                     branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
                     maintain_pages=self.maintain_pages, **self.routing.kept())
@@ -656,16 +657,6 @@ class _WikiInput:
             table.pop("maintain_pages", None)
         else:
             table["maintain_pages"] = self.maintain_pages
-
-
-def _holds_credentials(repo_url: str) -> bool:
-    """Whether the core refuses the clone URL `repo_url` for a password or user in it
-    (check_repo_url's config.repo_url_credentials)."""
-    try:
-        check_repo_url(repo_url, "")
-    except ConfigError as exc:
-        return exc.message.code == "config.repo_url_credentials"
-    return False
 
 
 @dataclass(frozen=True)
