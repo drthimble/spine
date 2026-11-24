@@ -148,7 +148,7 @@ Datei.
 ```toml
 [wikis.team_homelab]
 web_url     = "https://git.example.com/team/homelab"   # die Seite des Repos, wie Spine sie heute nimmt
-# repo_url  = "ssh://git@git.example.com/team/homelab.git"   # optional, Vorgabe web_url + ".git"
+repo_url    = "https://git.example.com/team/homelab.git"   # die Klon-URL; Pflicht
 branch      = "main"
 forge       = "forgejo"            # oder "gitlab"; Pflicht
 token_file  = "secrets/wiki-team_homelab-token"   # oder token_env
@@ -162,9 +162,9 @@ token_file = "secrets/hindsight-mini-key"
 - **`web_url` und `repo_url`, in beiden Programmen gleich** (Nutzer, 2026-11-24: „Besser beides
   gleich“): `web_url` ist die Seite des Repos; aus ihr leiten beide über die Forge die API-Adresse ab,
   der Proxy außerdem den Präfix seiner Seiten-URLs (Forgejo `…/src/branch/<branch>/`, GitLab
-  `…/-/blob/<branch>/`). `repo_url` ist die Klon-URL, optional, Vorgabe `web_url + ".git"`; sie
-  erlaubt Klone über SSH oder einen anderen Host. Spine klont und prüft `origin` gegen `repo_url`
-  (heute leitet es die Klon-URL fest ab). Heute meint `web_url` im Proxy den Seiten-Präfix; in V2
+  `…/-/blob/<branch>/`). `repo_url` ist die Klon-URL, **Pflicht, ohne abgeleitete Vorgabe** (Nutzer:
+  keine unnötigen Sonderfälle). Spine klont `repo_url` und verlangt, dass `origin` genau `repo_url`
+  ist (heute leitet es die Klon-URL aus `web_url` ab). Heute meint `web_url` im Proxy den Seiten-Präfix; in V2
   meint es in beiden Programmen die Seite des Repos. `forge` ist Pflicht, eine eigene `api_url` gibt
   es nicht.
 
