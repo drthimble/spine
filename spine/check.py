@@ -182,14 +182,20 @@ def _check_enrich(cfg: Config) -> CheckResult:
     area_error = area_list(cfg).error
     error = None if area_error is None else coded_text(area_error)
     if error is None:
-        _, error = wiring.enrich_prompts(enrich)
+        try:
+            wiring.enrich_prompts(enrich)
+        except wiring.SinkSetupError as exc:
+            error = exc.text
     if error is None:
         try:
             ways = load_ways(None if enrich.thinking_off is None else Path(enrich.thinking_off))
         except ValueError as exc:
             error = str(exc)
     if error is None:
-        keyed, error = wiring.keyed_enrich(enrich)
+        try:
+            keyed = wiring.keyed_enrich(enrich)
+        except wiring.SinkSetupError as exc:
+            error = exc.text
     if error is not None:
         return CheckResult("fail", subject, error)
     client = wiring.build_llm_client(keyed)
@@ -263,13 +269,14 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
             # sink_for refuses the missing repo (spine wiki init clones it; check_repo), but
             # the forge can be asked already. A dangling link is not missing, as there.
             return _check_forge_ahead(subject, sink)
-        resolved, built, error = wiring.sink_for(cfg, sink)
-        if error is None:
-            error = wiring.check_home(resolved)
-        if error is not None:
+        try:
+            resolved, built = wiring.sink_for(cfg, sink)
+            wiring.check_home(resolved)
+        except wiring.SinkSetupError as exc:
             # The messages name the sink first; the subject does that already. A coded message
             # in them stays held (coded: removeprefix gives a plain str).
-            return CheckResult("fail", subject, coded(error.removeprefix(f"{subject}: "), error))
+            return CheckResult("fail", subject,
+                               coded(exc.text.removeprefix(f"{subject}: "), exc.text))
         provider = resolved.config.provider
         if provider == "wiki":
             return _check_wiki(subject, built, wiring.token_source(resolved.config))

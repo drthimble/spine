@@ -29,7 +29,7 @@ from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, ho
                                  read_front_matter)
 from spine.wiki.git import WikiRepoError
 from spine.wiki.versions import ChatVersions, chat_versions
-from spine.wiring import sink_for
+from spine.wiring import SinkSetupError, sink_for
 from spine_app.app_table import DEFAULT_SUMMARY_VERSIONS
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, Ssot, checked_ssot, db_message,
                                     missing_table, read_only)
@@ -288,13 +288,14 @@ def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
     cfg = checked_ssot(config_path).config
     targets = []
     for sink_cfg in cfg.sinks.values():
-        _, sink, error = sink_for(cfg, sink_cfg)
-        if error is None:
-            targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
-        else:
+        try:
+            _, sink = sink_for(cfg, sink_cfg)
+        except SinkSetupError as exc:
             targets.append(DeleteTarget(sink_cfg.name, sink_cfg.provider in DELETING_PROVIDERS,
-                                        coded(error.removeprefix(f"sink {sink_cfg.name!r}: "),
-                                              error)))
+                                        coded(exc.text.removeprefix(f"sink {sink_cfg.name!r}: "),
+                                              exc.text)))
+        else:
+            targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
     return tuple(targets)
 
 
