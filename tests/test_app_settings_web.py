@@ -4598,7 +4598,7 @@ def test_sinks_renders_in_english(client, complete):
     assert email.text == "E-mail (optional)"
     assert email.one("input")["placeholder"] == "jane@example.org"
     assert author.one(".hint").text.startswith(
-        "Shown as the author of every commit spine makes in a wiki, self-declared and not "
+        "Shown as the author of every commit Spine makes in a wiki, self-declared and not "
         "checked")
     assert _help(card).text.startswith("The name every sink with “with author” adds, wiki or "
                                        "bank (author at the top of spine.toml)")

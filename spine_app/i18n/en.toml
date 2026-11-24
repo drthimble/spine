@@ -726,7 +726,7 @@ name = "Name"
 author_placeholder = "Jane Doe"
 author_email = "E-mail (optional)"
 author_email_placeholder = "jane@example.org"
-author_commits = "Shown as the author of every commit spine makes in a wiki, self-declared and not checked (with a shared forge token the forge shows the token's owner as the pusher). Without an e-mail the commits take git's own."
+author_commits = "Shown as the author of every commit Spine makes in a wiki, self-declared and not checked (with a shared forge token the forge shows the token's owner as the pusher). Without an e-mail the commits take git's own."
 author_help_html = "The name every sink with “with author” adds, wiki or bank (<code>author</code> at the top of spine.toml): whoever shares a sink with you can see who a chat is from. “Remove” only works once no sink has “with author” any more."
 edit = "Edit"
 # By hand in a sink's [[sink]] ({a}, {b}: two of its keys).

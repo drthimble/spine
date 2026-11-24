@@ -181,9 +181,10 @@ def home_of(wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
 
 
 def _git_ident(value: str) -> bool:
-    """Whether git takes `value` as it is for a commit's author name or email: not empty, no
-    control character (a line break; a NUL cannot even reach its environment), no `<` or `>`
-    (git drops them from either, or refuses a name of nothing else)."""
+    """Whether `value` may be a commit's author name or email: not empty, no control character
+    (a line break; a NUL cannot even reach its environment), no `<` or `>` (git drops them from
+    either, or refuses a name of nothing else). Git may still trim a few characters at the ends
+    (quotes, a lone `.`); those are left to it."""
     return bool(value) and not any(c in "<>" or ord(c) < 32 or ord(c) == 127 for c in value)
 
 

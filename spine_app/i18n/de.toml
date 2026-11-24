@@ -733,7 +733,7 @@ name = "Name"
 author_placeholder = "Vorname Nachname"
 author_email = "E-Mail (optional)"
 author_email_placeholder = "vorname@example.org"
-author_commits = "Steht als Autor in jedem Commit, den spine in einem Wiki macht, selbst angegeben und nicht geprüft (bei einem gemeinsamen Forge-Token zeigt die Forge den Besitzer des Tokens als den, der pusht). Ohne E-Mail nehmen die Commits die von git."
+author_commits = "Steht als Autor in jedem Commit, den Spine in einem Wiki macht, selbst angegeben und nicht geprüft (bei einem gemeinsamen Forge-Token zeigt die Forge den Besitzer des Tokens als den, der pusht). Ohne E-Mail nehmen die Commits die von git."
 author_help_html = "Der Name, den jedes Ziel mit „mit Autor“ nennt, Wiki wie Bank (<code>author</code> oben in der spine.toml): Wer ein Ziel mit dir teilt, sieht, von wem ein Chat stammt. „Entfernen“ geht erst, wenn kein Ziel mehr „mit Autor“ hat."
 edit = "Ändern"
 # Von Hand im [[sink]] eines Ziels ({a}, {b}: zwei seiner Schlüssel).
