@@ -395,6 +395,156 @@ def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
     assert out[1].startswith("  PAGE FAILED ai/other: ") and out[2].startswith("  finish: ")
 
 
+_SINCE = "2026-11-01T00:00:00+00:00"        # before put_enrichment's enriched_at
+_LATER = "2026-12-01T00:00:00+00:00"        # after it
+
+
+def _rewrite_setup(tmp_path, monkeypatch):
+    """BASE and LORA in the SSOT, each enriched on ai/topic-layer (a candidate: no page, no LLM
+    call) and synced into the wiki, then enriched anew with another title: (db, [doc of the
+    first chat file, doc of the second], repo, cfg)."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys="")
+    log = EventLog(db)
+    try:
+        ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+        docs = log.document_ids()
+        put_enrichment(db, log, [d for d in docs if d != doc][0], topics=(_TOPIC,))
+    finally:
+        log.close()
+    _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    files = chat_files(repo)
+    ordered = sorted(files, key=lambda d: files[d])
+    log = EventLog(db)
+    try:
+        for d in ordered:
+            put_enrichment(db, log, d, topics=(_TOPIC,), title=f"Anew {d}")
+    finally:
+        log.close()
+    return db, ordered, repo, cfg
+
+
+def _title(path) -> str:
+    from spine.wiki.chatfile import read_front_matter
+    return read_front_matter(text(path))["title"]
+
+
+@needs_git
+def test_cli_wiki_rewrite_prints_counts(tmp_path, monkeypatch, capsys):
+    """`spine wiki rewrite --since` writes every chat file enriched since then anew, one line
+    per chat under `--- rewrite ---`, then the counts and the finish line; recorded as the
+    run's "wiki" with the time given. A later --since skips them all."""
+    from tests.wiki_helpers import commits
+    db, docs, repo, cfg = _rewrite_setup(tmp_path, monkeypatch)
+    before = commits(repo)
+    capsys.readouterr()
+    assert main(["wiki", "rewrite", "--since", _LATER, "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "--- rewrite ---", f"[1/2] {docs[0]} -> skipped", f"[2/2] {docs[1]} -> skipped",
+        "rewrite: rewritten=0 unchanged=0 skipped=2 failed=0"]
+    assert commits(repo) == before
+
+    assert main(["wiki", "rewrite", "--since", _SINCE, "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "--- rewrite ---", f"[1/2] {docs[0]} -> rewritten", f"[2/2] {docs[1]} -> rewritten",
+        "rewrite: rewritten=2 unchanged=0 skipped=0 failed=0",
+        "  finish: chats_new=0 chats_rewritten=2 chats_unchanged=0 chats=2 unreadable=0 "
+        "topics=0 candidates=1 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 "
+        "pages_deleted=0 pages_failed=0 splits=0 page_calls=0 page_repairs=0 "
+        "page_input_tokens=0 page_output_tokens=0 committed=True"]
+    files = chat_files(repo)
+    assert [_title(files[d]) for d in docs] == [f"Anew {d}" for d in docs]
+    assert len(commits(repo)) == len(before) + 1
+    run = runs(db)[0]
+    assert (run.command, run.rc) == ("wiki", 0)
+    record = run.details["wiki"]
+    assert (record["action"], record["sink"], record["since"]) == ("rewrite", "wiki", _SINCE)
+    assert (record["finish"]["chats_rewritten"], record["finish"]["rewrite_skipped"],
+            record["finish"]["rewrite_failures"]) == (2, 0, [])
+
+    # Without --since every current file; nothing to change now.
+    assert main(["wiki", "rewrite", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[3] == (
+        "rewrite: rewritten=0 unchanged=2 skipped=0 failed=0")
+    assert runs(db)[0].details["wiki"]["since"] is None
+
+
+@needs_git
+def test_cli_wiki_rewrite_skips_a_deleted_chat(tmp_path, monkeypatch, capsys):
+    """A chat on the delete list whose events are still there (a deletion that stopped before
+    the purge) keeps its file: rewrite sees it as a chat without events."""
+    from spine.log import EventLog
+    db, docs, repo, cfg = _rewrite_setup(tmp_path, monkeypatch)
+    log = EventLog(db)
+    try:
+        log.mark_deleted(docs[0], [], "2026-11-20T00:00:00+00:00")
+    finally:
+        log.close()
+    capsys.readouterr()
+    assert main(["wiki", "rewrite", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "--- rewrite ---", f"[1/2] {docs[0]} -> skipped", f"[2/2] {docs[1]} -> rewritten",
+        "rewrite: rewritten=1 unchanged=0 skipped=1 failed=0"]
+    files = chat_files(repo)
+    assert _title(files[docs[0]]) == "T" and _title(files[docs[1]]) == f"Anew {docs[1]}"
+
+
+@needs_git
+def test_cli_wiki_rewrite_refusals(tmp_path, monkeypatch, capsys):
+    """rc 2 and nothing written: without [enrich], without a wiki, and with a --since that has
+    no time zone or cannot be read (never compared as a naive time)."""
+    from tests.wiki_helpers import commits
+    db, docs, repo, cfg = _rewrite_setup(tmp_path, monkeypatch)
+    files = {d: text(p) for d, p in chat_files(repo).items()}
+    before = commits(repo)
+    for since in ("2026-11-01T00:00:00", "2026-11-01", "yesterday"):
+        capsys.readouterr()
+        assert main(["wiki", "rewrite", "--since", since, "--config", str(cfg)]) == 2
+        error = (f"wiki rewrite: --since needs a time with a time zone "
+                 f"(e.g. 2026-11-24T10:00:00+00:00): {since!r}")
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert runs(db)[0].details == {"error": error}
+    no_enrich = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="no-enrich.toml")
+    assert main(["wiki", "rewrite", "--config", str(no_enrich)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "wiki: needs [enrich] in spine.toml (the pages are written by the LLM)"]
+    no_wiki = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + enrich_block(tmp_path),
+                   name="no-wiki.toml")
+    assert main(["wiki", "rewrite", "--config", str(no_wiki)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "wiki: no [[sink]] with provider 'wiki' in spine.toml"]
+    assert {d: text(p) for d, p in chat_files(repo).items()} == files
+    assert commits(repo) == before
+
+
+@needs_git
+def test_cli_wiki_rewrite_failure_is_rc2(tmp_path, monkeypatch, capsys):
+    """A chat whose file cannot be written anew is a FAILED line, counted, recorded in
+    rewrite_failures; the other chat is written and the run ends with rc 2."""
+    from spine.sink.wiki import WikiSink
+    db, docs, repo, cfg = _rewrite_setup(tmp_path, monkeypatch)
+    real_upsert = WikiSink.upsert
+
+    def upsert(self, item, **kwargs):
+        if item.chat_id == docs[0]:
+            raise RuntimeError("cannot keep the hand edit")
+        return real_upsert(self, item, **kwargs)
+
+    monkeypatch.setattr(WikiSink, "upsert", upsert)
+    capsys.readouterr()
+    assert main(["wiki", "rewrite", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "--- rewrite ---", f"[1/2] {docs[0]} -> FAILED: cannot keep the hand edit",
+        f"[2/2] {docs[1]} -> rewritten", "rewrite: rewritten=1 unchanged=0 skipped=0 failed=1"]
+    run = runs(db)[0]
+    assert run.rc == 2
+    assert run.details["wiki"]["finish"]["rewrite_failures"] == [
+        f"{docs[0]}: cannot keep the hand edit"]
+    assert _title(chat_files(repo)[docs[1]]) == f"Anew {docs[1]}"
+
+
 @needs_git
 def test_cli_wiki_regen_repo_error_is_finish_failed(tmp_path, monkeypatch, capsys):
     """What regenerate or relabel raises for a broken wiki (an invalid topics.toml, a file that
@@ -1858,6 +2008,30 @@ def test_regen_several_page_wikis_needs_sink(tmp_path, capsys, team_first, names
         assert main(["wiki", *argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(db)[0].details == {"error": error}
+
+
+@needs_git
+def test_cli_wiki_rewrite_is_the_home_wiki(tmp_path, monkeypatch, capsys):
+    """`spine wiki rewrite` writes the home wiki's chat files, also when another wiki maintains
+    the pages (and the home wiki does not); the other wiki is left alone."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import commits
+    db, doc, own, team, cfg = _two_wikis(tmp_path, own_keys="maintain_pages = false\n")
+    _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    put_enrichment(db, log, doc, topics=("ai/topic-layer",), title="Anew")
+    log.close()
+    team_file, team_commits = text(chat_files(team)[doc]), commits(team)
+    capsys.readouterr()
+    assert main(["wiki", "rewrite", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "--- rewrite ---", f"[1/1] {doc} -> rewritten",
+        "rewrite: rewritten=1 unchanged=0 skipped=0 failed=0"]
+    assert _title(chat_files(own)[doc]) == "Anew"
+    assert text(chat_files(team)[doc]) == team_file and commits(team) == team_commits
+    assert runs(db)[0].details["wiki"]["sink"] == "own"
 
 
 def test_relabel_no_page_wiki(tmp_path, capsys):

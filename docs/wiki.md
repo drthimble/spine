@@ -172,8 +172,9 @@ The body is the chat template filled in
 home wiki the whole file is a copy of the home wiki's (see [The home wiki](#the-home-wiki)).
 
 **A chat file is written once and rewritten only when the chat itself changes** (its content
-fingerprint), so your edits stay, also through `spine enrich --all`, a new `ENRICH_VERSION` or
-`sync --replay`; another wiki's copies follow the home wiki's file instead, so correct a summary
+fingerprint) or when you ask for it ([`spine wiki rewrite`](#spine-wiki-rewrite)), so your edits
+stay, also through `spine enrich --all`, a new `ENRICH_VERSION` or `sync --replay`; another
+wiki's copies follow the home wiki's file instead, so correct a summary
 in the home wiki. An edit made with [`spine wiki edit`](#correcting-a-summary-spine-wiki-edit)
 (the app's field on a chat's page uses it) is committed at once; one made in an editor goes into
 the next spine commit. When the chat has grown and a run is about to rewrite a file that holds an
@@ -185,8 +186,9 @@ up mainly in wikis without a forge. Its `topics` line changes in two cases only:
 [split](#splitting-a-page) moves the chat to a subtopic, and
 [`spine wiki relabel`](#spine-wiki-regen-and-spine-wiki-relabel) gives it the labels of its
 current enrichment; a rewritten file keeps the labels a split gave it. To give every chat file
-the text of its current enrichment, delete `chats/` and run `spine sync --replay --sink NAME`:
-**your edits are lost**, and so is every split.
+of the home wiki the text of its current enrichment, run
+[`spine wiki rewrite`](#spine-wiki-rewrite): it takes the same way, so the old texts stay in the
+history, and ticks and splits stay too.
 
 **Ticked hard facts keep their tick and note when the file is rewritten.** The model writes the
 grown chat's summary anew from the old one (see
@@ -539,6 +541,42 @@ rc 2.
 many input tokens as all chat files together (more where a chat is on several pages), and a
 relabel that moves many chats rebuilds every page that lost or gained one. The `finish:` line
 shows what a run cost.
+
+### `spine wiki rewrite`
+
+```bash
+spine wiki rewrite                                   # every chat file of the home wiki
+spine wiki rewrite --since 2026-11-24T10:00:00+00:00 # only chats enriched at or after then
+```
+
+writes every chat file of the home wiki anew from its current enrichment, for instance after
+`spine enrich --all` with a new model, prompt, language or chat template (which on their own
+rewrite no file). It takes the way a grown chat's file takes: a file that holds an edit git does
+not have yet is committed first (`spine: keep <file> as it was before rewriting it`), ticked hard
+facts keep their tick and note, the labels a split gave the file stay, and a file whose new text
+equals the old one is not written. So every old text stays in the history, and the app lists it
+on the chat's page under **Earlier versions**.
+
+It is always the home wiki (no `--sink`), whether it maintains pages or not, and needs
+`[enrich]`; with a forge its branch is pulled first, as for `regen`. A chat file is skipped when
+its chat's enrichment is not current for it (another content fingerprint or an older
+`ENRICH_VERSION`), when the chat has grown since the file was written (its next run writes it,
+after its approval with `approval = "manual"`), when the chat is deleted or on the delete list,
+when the file lies under none of the chat's names (moved by hand), and, with `--since`, when the
+enrichment was made before that time. `--since` takes an ISO 8601 time with a time zone; one
+without (or one that cannot be read) is an error, rc 2, before anything is written. With it, a
+chat whose new summary failed keeps its file, a correction by hand included.
+
+**Without `--since`, a correction is replaced:** a summary you corrected after the chat's last
+enrichment gets that enrichment's text again; your text stays among the chat's earlier versions,
+from where you can put it back.
+
+It prints `--- rewrite ---`, a line per chat file (`[1/40] <chat_id> -> rewritten`, `unchanged`,
+`skipped` or `FAILED: <reason>`), then `rewrite: rewritten=… unchanged=… skipped=… failed=…`,
+and finishes the run as `sync` does (pages, one commit, publish), with the same lines. A chat that
+failed (its file could not be read, its old text not committed) leaves its file as it is and the
+others go on; the run ends with rc 2. Writing the chat files costs no LLM call; what costs is the
+page step, which rebuilds the pages whose chats changed (see above).
 
 ### Your own templates and prompts
 

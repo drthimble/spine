@@ -300,8 +300,10 @@ class WikiSink:
         grown chat takes (upsert with `force`: an uncommitted hand edit committed first, splits
         and ticks kept, an equal text not written), then finish the run as `finish` does. For
         each readable chat file (scan_chats, in path order) `events_of(chat_id)` gives the
-        chat's events. A file is skipped (_rewritable) unless its chat's enrichment is current
-        for it (is_current with the file's content fingerprint, as relabel), the events are
+        chat's events; it must give none for a chat that is deleted or on the delete list (its
+        file then stays, as sync never delivers such a chat). A file is skipped (_rewritable)
+        unless its chat's enrichment is current for it (is_current with the file's content
+        fingerprint, as relabel), the events are
         those of the file (a grown chat waits for its run, and for its approval) and, with
         `since` (a time with a time zone), the enrichment was made at or after it
         (enriched_before): a chat whose new summary failed keeps its file, a correction by hand

@@ -802,33 +802,48 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
 def _cmd_wiki(args) -> int:
     """`spine wiki regen` rebuilds the pages of the topics named (--all: every generated page)
     from all their chats; `spine wiki relabel` gives every chat file the labels of its current
-    enrichment. Both then finish the wiki run as sync does (the pages, the derived files, one
-    commit; another wiki first makes its copies equal to the home wiki's files). Without --sink
-    the wiki is the one that maintains pages (wiring.page_wiki: none or several is rc 2). The
-    wiki is resolved and checked like a sync's (another wiki with the home wiki's repo), and
-    needs [enrich] (its LLM writes the pages) and maintain_pages; every check comes before the
-    first LLM call or write. With a
+    enrichment; `spine wiki rewrite` writes every chat file of the home wiki anew from its
+    current enrichment (WikiSink.rewrite; --since: only chats enriched at or after that time).
+    All then finish the wiki run as sync does (the pages, the derived files, one commit; another
+    wiki first makes its copies equal to the home wiki's files). regen and relabel take --sink,
+    else the wiki that maintains pages (wiring.page_wiki: none or several is rc 2), and need
+    maintain_pages; rewrite is always the home wiki (wiring.wiki_sink), maintain_pages or not.
+    The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo), and
+    needs [enrich] (its LLM writes the pages); every check comes before the first LLM call or
+    write, a --since without a time zone or unreadable (rc 2) first of all. With a
     forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
-    and the run published as sync's is. A broken wiki (its repo, an invalid topics.toml, a file
-    that cannot be read) is `FINISH FAILED`, rc 2; so is a page that failed and a publish that
-    failed. Recorded as the run's "wiki": the action, the sink and finish's dict (or
+    and the run published as sync's is. rewrite prints `--- rewrite ---`, a line per chat file
+    (`[i/n] <chat_id> -> rewritten|unchanged|skipped|FAILED: <reason>`) and then
+    `rewrite: rewritten=… unchanged=… skipped=… failed=…`; a chat that failed is rc 2. A broken
+    wiki (its repo, an invalid topics.toml, a file that cannot be read) is `FINISH FAILED`,
+    rc 2; so is a page that failed and a publish that failed. Recorded as the run's "wiki": the
+    action, the sink (rewrite: and the --since given, or None) and finish's dict (or
     `finish_error`)."""
     action = args.wiki_cmd
     if action == "regen" and bool(args.topics) == args.all:
         return _error(args, "wiki regen: name topics or pass --all")
+    since = None
+    if action == "rewrite" and args.since is not None:
+        since, error = _aware_time(args.since)
+        if error is not None:
+            return _error(args, f"wiki rewrite: --since {error}")
     cfg = args._config
-    sink_cfg, error = wiring.page_wiki(cfg, args.sink)
+    if action == "rewrite":                       # always the home wiki: rewrite has no --sink
+        sink_cfg, error = wiring.wiki_sink(cfg, None)
+    else:
+        sink_cfg, error = wiring.page_wiki(cfg, args.sink)
     if error is not None:
         return _error(args, error)
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
-    if not sink_cfg.maintain_pages:
+    if action != "rewrite" and not sink_cfg.maintain_pages:
         # A wiki named by --sink: WikiSink's own refusal, before anything is read, pulled or
         # written.
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
-    with closing(EnrichStore(_resolve_db(args))) as enrich_store:
+    db = _resolve_db(args)
+    with closing(EnrichStore(db)) as enrich_store:
         resolved, sink, error = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
         if error is None:
             error = wiring.pull(sink_cfg.name, sink)
@@ -838,8 +853,17 @@ def _cmd_wiki(args) -> int:
         try:
             if action == "regen":
                 details = sink.regenerate(None if args.all else list(args.topics))
-            else:
+            elif action == "relabel":
                 details = sink.relabel()
+            else:
+                record["since"] = args.since
+                print("--- rewrite ---")
+                with closing(EventLog(db)) as log:
+                    details = sink.rewrite(
+                        # A chat on the delete list is never written, as sync never delivers it.
+                        lambda chat_id: ([] if log.is_deleted(chat_id)
+                                         else log.events_for_document(chat_id)),
+                        since=since, progress=_rewrite_progress)
         except (WikiRepoError, TopicsFileError, OSError, UnicodeDecodeError) as exc:
             # Before ValueError: TopicsFileError and UnicodeDecodeError are ValueErrors.
             record["finish_error"] = os_reason(exc)
@@ -856,7 +880,34 @@ def _cmd_wiki(args) -> int:
         print("relabel: " + " ".join(f"{label}={shown.pop(key)}" for label, key in (
             ("relabeled", "relabeled"), ("unchanged", "relabel_unchanged"),
             ("skipped", "relabel_skipped"))))
-    return 2 if _print_finish(shown, resolved.config.branch) else 0
+    failed = False
+    if action == "rewrite":
+        failures = shown.pop("rewrite_failures")
+        print(f"rewrite: rewritten={shown['chats_rewritten']} "
+              f"unchanged={shown['chats_unchanged']} skipped={shown.pop('rewrite_skipped')} "
+              f"failed={len(failures)}")
+        failed = bool(failures)
+    return 2 if _print_finish(shown, resolved.config.branch) or failed else 0
+
+
+def _aware_time(text: str) -> tuple[datetime | None, str | None]:
+    """The time `text` (ISO 8601 with a time zone) as (time, None), or (None, why not): a time
+    without a time zone is refused, never compared as a naive one."""
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        when = None
+    if when is None or when.tzinfo is None:
+        return None, f"needs a time with a time zone (e.g. 2026-11-24T10:00:00+00:00): {text!r}"
+    return when, None
+
+
+def _rewrite_progress(i: int, n: int, chat_id: str, status: str) -> None:
+    """One line per chat file of `spine wiki rewrite`: `[i/n] <chat_id> -> <status>`, a failure
+    as `FAILED: <reason>`."""
+    if status.startswith("failed: "):
+        status = "FAILED: " + status.removeprefix("failed: ")
+    print(f"[{i}/{n}] {chat_id} -> {status}")
 
 
 def _cmd_wiki_init(args) -> int:
@@ -1710,10 +1761,11 @@ def _build_parser() -> argparse.ArgumentParser:
     add_manual_sink(pj, _cmd_reject)
 
     pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
-                              "pages, relabel its chat files, or edit a summary in the home "
-                              "wiki (needs a wiki [[sink]]; regen and relabel need [enrich])")
+                              "pages, relabel or rewrite its chat files, or edit a summary in "
+                              "the home wiki (needs a wiki [[sink]]; regen, relabel and "
+                              "rewrite need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
-                                 metavar="{init,regen,relabel,edit}")
+                                 metavar="{init,regen,relabel,rewrite,edit}")
 
     def wiki_command(name, func=_cmd_wiki, sink="the wiki that maintains pages", **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
@@ -1737,6 +1789,12 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="rebuild every generated page: LLM calls for every chat of every page")
     wiki_command("relabel", help="give every chat file the topic labels of its current "
                                  "enrichment (splits kept), then run the wiki")
+    pr = wiki_command("rewrite", sink=None,
+                      help="rewrite every chat file of the home wiki from its current "
+                           "enrichment (the old text committed first, ticks and splits kept), "
+                           "then run the wiki")
+    pr.add_argument("--since", default=None, metavar="WHEN",
+                    help="only chats enriched at or after WHEN (ISO 8601 with a time zone)")
     pe = wiki_command("edit", func=_cmd_wiki_edit, sink=None,
                       help="replace the body of a chat's file in the home wiki (a corrected "
                            "summary; the front matter stays, nothing is committed)")
