@@ -44,7 +44,8 @@ def health():
 @bp.post("/quit", endpoint="quit")
 def quit_app():
     # During a run the page asks first; with cancel=1 the run is cancelled, and the launcher's
-    # runner.shutdown() waits for its child at the end.
+    # runner.shutdown() waits for its child at the end. A restore, which cannot be cancelled,
+    # runs on, and runner.shutdown() waits until it is done.
     state = app_state()
     if flask.request.form.get("cancel") == "1":
         state.runner.cancel()

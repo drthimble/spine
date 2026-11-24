@@ -1933,7 +1933,7 @@ def test_a_held_runner_says_unchecked(client, inst, runner):
 def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, runner,
                                                                     monkeypatch):
     # The form saved; the check did not start: both are said, no bare 500.
-    def no_log(title, plan):
+    def no_log(title, plan, **kwargs):
         raise OSError("no space left")
 
     monkeypatch.setattr(runner, "start", no_log)

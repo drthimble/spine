@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.backup_config import is_forbidden, forbidden_paths
+from spine.backup_config import is_forbidden
 from spine.backup_zip import BackupError, BackupZip, first_unsafe_name
 from spine.config import Config, home_wiki
 from spine.messages import Message
@@ -98,16 +97,13 @@ def wiki_restore_preview(z: BackupZip, cfg: Config, deleted_ids: frozenset[str])
     left out). Raises BackupError: `restore.wiki_target` (`why`) without a home wiki, for one
     with a forge, or a working copy that is there but no repo top; `restore.wiki_locked` while
     another git command holds its index; `restore.wiki_entry` naming a file it would write or
-    remove that is a link, lies behind one, is no plain file, or is a key, the database or the
-    archive (forbidden_paths), or a file of the zip whose path holds something git ignores (an
-    ignored file or folder there, or an ignored file where a folder of it goes: _in_the_way;
-    ignored files are never touched)."""
+    remove that is a link or lies behind one (refuse_linked), or a file git sees now that is
+    no plain file."""
     return _plan(z, cfg, deleted_ids).preview
 
 
 def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
-                      created: str, *,
-                      on_start: Callable[[], None] | None = None) -> WikiPreview:
+                      created: str) -> WikiPreview:
     """Restore the part `wiki` of `z` into the home wiki of `cfg`, after the checks of
     wiki_restore_preview (whose BackupError changes nothing), as the spec's steps 3.1-3.5: a missing
     working copy is made (init_local_wiki); what is not committed is committed as BEFORE_RESTORE;
@@ -116,15 +112,10 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
     as `Restore from backup <created>` (no commit when nothing changed); both commits name `cfg`'s
     author and author_email as their author (git.author_of; else git's identity). `.git` and ignored
     files stay as they are. A git failure (no committer identity in an existing repo too) raises
-    WikiRepoError. Returns the preview it acted on.
-
-    `on_start()` is called once the checks have passed, right before the first change (the
-    CLI ignores SIGTERM from then on, so no git command is killed in the middle of a commit)."""
+    WikiRepoError. Returns the preview it acted on."""
     plan = _plan(z, cfg, deleted_ids)
     repo = plan.preview.repo
     author = git.author_of(cfg.author, cfg.author_email)
-    if on_start is not None:
-        on_start()
     if plan.preview.created_repo:
         init_local_wiki(repo)
     else:
@@ -177,18 +168,13 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
     for name in z.names("wiki"):
         deleted = _is_chat_file(name) and _chat_id(z.read("wiki", name)) in deleted_ids
         (skipped if deleted else kept).append(name)
-    forbidden = forbidden_paths(cfg)
     for name in sorted({*current, *kept}):
         path = repo / name
         try:
             refuse_linked(repo, path)
         except LinkedFileError:
             raise BackupError("restore.wiki_entry", name=name) from None
-        if is_forbidden(path, forbidden) or (name in current and not path.is_file()):
-            raise BackupError("restore.wiki_entry", name=name)
-    removed = set(current) - set(kept)
-    for name in kept:
-        if name not in current and _in_the_way(repo, name, removed):
+        if name in current and not path.is_file():
             raise BackupError("restore.wiki_entry", name=name)
     now = set(current)
     preview = WikiPreview(
@@ -199,21 +185,6 @@ def _plan(z: BackupZip, cfg: Config, deleted_ids: frozenset[str]) -> _Plan:
         removed=len(now - set(kept)), uncommitted=uncommitted,
         skipped_deleted=tuple(sorted(skipped)))
     return _Plan(preview=preview, current=tuple(current), kept=tuple(kept))
-
-
-def _in_the_way(repo: Path, name: str, removed: set[str]) -> bool:
-    """Whether writing the zip's `name` (no file git sees now) would touch something git does
-    not see: an ignored file or folder at its path, or a folder of its path that is a file (an
-    ignored one, or one git sees that the restore keeps). A file the restore removes is not in
-    the way."""
-    if os.path.lexists(repo / name):
-        return True
-    parts = name.split("/")
-    for depth in range(1, len(parts)):
-        folder = "/".join(parts[:depth])
-        if os.path.lexists(repo / folder) and not (repo / folder).is_dir():
-            return folder not in removed
-    return False
 
 
 def _listed(repo: Path) -> list[str]:

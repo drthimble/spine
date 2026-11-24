@@ -88,29 +88,20 @@ CODES: dict[str, str] = {
     # cannot be read (`why`: no SQLite database, malformed) (spine.backup.deleted_ids).
     "restore.no_delete_list": ("the delete list of {db} cannot be read ({why}); restore the part "
                                "db too, or repair the database"),
-    # The copy of the backup (`path`, <db>.restore-tmp) removed while the delete list was caught
-    # up in it (spine.backup.restore_database), after `restore failed: `.
-    "restore.copy_removed": "{path} was removed during the restore; try again",
     # A backup zip open_backup refuses (spine.backup_zip.BackupError): `path` is the zip,
     # `name` an entry of it, `part` one of its parts, `format` the stamp's format and `known`
-    # the one Spine reads, `limit` the most it may unpack to (bytes).
+    # the one Spine reads.
     "restore.not_a_backup": "{path} is no Spine backup (a zip made by spine backup)",
     "restore.unknown_format": ("{path} is a backup of format {format}; this Spine reads "
                                "format {known}"),
     "restore.bad_stamp": "{path} has a broken backup.json, or one that does not match the backup",
     "restore.unsafe_entry": "{path} holds an entry a backup may not hold: {name!r}",
-    "restore.too_large": "{path} unpacks to more than {limit} bytes",
     "restore.no_entry": "{path} has no {name!r} in the part {part}",
     # A part `spine restore --only` names that the backup lacks (spine.backup_run).
     "restore.part_not_in_backup": "the backup has no part {part}",
     # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
-    # the core rejects where it would stand (`why`, the config error as it is), an entry `name`
-    # that is not spine.toml or a file it names as a setting, or would land on a key, the
-    # database or the archive, in a wiki's folder, in a .git or behind a link.
+    # the core rejects where it would stand (`why`, the config error as it is).
     "restore.config_invalid": "the backup's spine.toml is no valid config here: {why}",
-    "restore.config_entry": ("the backup's config may not restore {name!r}: only spine.toml and "
-                             "the files it names as settings, never a key, the database or the "
-                             "archive, nor into a wiki folder, a .git or behind a link"),
     # A restore of the part config that failed (`why`, the error as it is) and could not put
     # back every file it had replaced: `copies` are their .before-restore copies, which hold the
     # good version (spine.backup_config.restore_config).
@@ -119,14 +110,12 @@ CODES: dict[str, str] = {
     # The part wiki of a backup a restore refuses (spine.backup_wiki): no home wiki to restore
     # into (`why`: a backup.* text below, or why its working copy is no repo top), another git
     # command holding the index of its working copy `repo`, a file `name` it would write or
-    # remove that is a link, lies behind one, is no plain file, or is a key, the database or the
-    # archive, or whose path holds a file or folder git ignores.
+    # remove that is a link, lies behind one or is no plain file.
     "restore.wiki_target": "the part wiki cannot be restored: {why}",
     "restore.wiki_locked": ("the home wiki {repo} is locked by another git command "
                             "(.git/index.lock); try again when it is done"),
     "restore.wiki_entry": ("restoring the home wiki would write or remove {name!r}, which is a "
-                           "link, lies behind one, is no plain file, is a key, the database or "
-                           "the archive, or is in the way of a file git ignores"),
+                           "link, lies behind one or is no plain file"),
     # A part `spine backup --only` (or `spine restore --only`) names that is none
     # (spine.backup_zip.parse_parts).
     "backup.unknown_part": "unknown part {part!r} (the parts: {parts})",
@@ -144,8 +133,7 @@ CODES: dict[str, str] = {
     # A file `name` of the home wiki the part wiki cannot take: no plain file (a nested
     # repository), a name a restore would refuse, or one git could not give as UTF-8.
     "backup.wiki_entry": ("the home wiki's {name!r} cannot go into a backup: it is no plain file, "
-                          "or a restore would refuse its name (a : or \\, a .git, a twin but "
-                          "for case, not UTF-8)"),
+                          "or a restore would refuse its name (a : or \\, a .git, not UTF-8)"),
     # A file `name` of the home wiki that is a link or lies behind one: a backup stops and names
     # it (spine.backup_run.make_backup; Entscheidung 5).
     "backup.wiki_link": ("the home wiki's {name!r} is a symbolic link or lies behind one: a "

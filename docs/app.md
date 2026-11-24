@@ -248,7 +248,8 @@ the result; the output stays open after an error or a cancel. Under the output t
 the messages it knows, such as a wiki without a working copy, or a language model that cut its
 answers off (press **Check** at the language model, see [Processing](#processing)).
 
-**Cancel** ends the running command now. What it wrote until then stays.
+**Cancel** ends the running command now. What it wrote until then stays. A restore has none (see
+[Data & instance](#data--instance)).
 
 One run at a time: while one runs (an update, a **Check**, **Create working copy**, approving,
 rejecting, deleting, restoring), the other buttons that start one are locked. A run that cannot
@@ -621,8 +622,7 @@ Never in a backup: the keys (`api_key_file`, `token_file`, the files in `secrets
 wikis (a team wiki, a wiki with a forge, and a home wiki with a forge too: its forge keeps it)
 and the raw-file archive. A file inside any wiki's folder never belongs to the configuration,
 even when `spine.toml` names it: it is that wiki's content and comes with that wiki (the home
-wiki's with **Home wiki**, a forge wiki's when it is cloned), so a restore never writes into a
-wiki's folder.
+wiki's with **Home wiki**, a forge wiki's when it is cloned).
 
 - **Download**: tick the parts (at first all are ticked) and click **Download**. The app runs
   `spine backup <file> --only <the ticked parts>` and sends the zip as `spine-<date>.zip`.
@@ -640,11 +640,9 @@ wiki's folder.
   `spine restore <file>` in a terminal). While `spine.toml` cannot be parsed (no valid TOML),
   the upload is locked, as every form is; repair it from a backup in a terminal with `spine
   restore <zip> --only config --config <instance folder>/spine.toml`, then the same with
-  `--yes`. A page shows a tick per part and, under them, the preview of `spine restore`. The
-  parts the backup holds are ticked at first; a part it does not hold is greyed, **not in the
-  backup**. Changing a tick shows the preview anew for the parts ticked (as **Update preview**
-  does), without uploading the file again: a restored configuration names where the database
-  and the home wiki go, so their preview can change with it. The preview has a block per part:
+  `--yes`. A page shows a tick per part the backup holds, all ticked, and under them the preview
+  of `spine restore` for those parts. **Update preview** shows the preview anew for the parts
+  ticked (no tick: `No part chosen.`). The preview has a block per part:
   - **config**: the files replaced and created; then what this computer still lacks for the
     restored configuration: each key whose file or environment variable is missing
     (`missing key: … — create it before the next run`) and each source whose path is missing
@@ -657,7 +655,11 @@ wiki's folder.
     new repo is made; how many chat files of deleted chats are left out.
 
   A part the core refuses (a `spine.toml` in the backup that is no valid configuration here,
-  say) shows the reason instead of a preview and no **Restore now**: untick it.
+  say) shows the reason instead of a preview and no **Restore now**: untick it and press **Update
+  preview**. A restore trusts the backup it is given, so restore only backups you made or got
+  from someone you trust: it refuses a zip that is no backup or holds an entry outside its part
+  (an absolute path, a `..`, a `.git`), and writes every file of the configuration part below
+  the folder of `spine.toml`, never through a link.
   **Restore now** restores exactly the parts the preview shows, not a tick changed since, in the
   order configuration, database, home wiki. What it replaces is kept: each replaced
   configuration file as `<name>.before-restore` beside it, the database as
@@ -669,14 +671,8 @@ wiki's folder.
 - A part that fails after others were restored leaves those restored: the output ends with
   `restore stopped after <parts>: <reason>`. Restore the rest by uploading the backup again and
   ticking only those parts (or `spine restore <file> --only <parts>`).
-- **Cancel** of a running restore leaves the parts done restored (`restore cancelled after
-  <parts>`) and undoes the configuration if it was being written. On macOS and Linux it leaves
-  the database as it was, unless the backup has already taken its place; once the home wiki is
-  being replaced, or every part is done, it comes too late and the restore finishes (the output
-  then ends with `restored …`, and a second restore would replace the `.before-restore` copies,
-  your only copies of the old state). On Windows it ends the restore at once, which may leave a
-  temporary file beside the database, the database only as `spine.db.before-restore` (between
-  its two moves), or the home wiki replaced in part (restore it again).
+- A running restore has no **Cancel**: it takes seconds. Quitting during a restore waits until
+  it is done, then the app quits.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
 again from its source files (an upload folder is empty once read, unless **Archive raw data** keeps
@@ -743,18 +739,21 @@ refused at the form: repair it by hand.
 ## Quitting, and starting again
 
 **Quit** in the sidebar or `spine-app --quit` quits the app. During a run **Quit** asks first:
-**Cancel the run and quit**, or **Let it run**. Closing the tab quits nothing: the app runs on,
-and starting `spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C
-quits it as well (on Windows only `python -m spine_app` runs in one).
+**Cancel the run and quit**, or **Let it run**; during a restore, which cannot be cancelled,
+**Quit once it is done**. Closing the tab quits nothing: the app runs on, and starting
+`spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C quits it as well
+(on Windows only `python -m spine_app` runs in one).
 
-On Windows `spine-app --quit`, or ending the app in the Task Manager, ends it at once; a command
-it was running ends with it (when the app cannot arrange that, it logs a warning). To end a run
-cleanly, use **Quit** → **Cancel the run and quit**.
+`spine-app --quit` asks the running app over HTTP to quit, as **Quit** → **Cancel the run and
+quit** does, on every system. Ending the app in the Task Manager, or a crash, ends it at once; a
+command it was running may then run on without it.
 
 A second start of the same instance starts no second server: it opens the browser on the
 running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
-within 20 s. The installer uses it before an update or uninstall.
+within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
+report rc 2 although the app quits a little later. The installer uses it before an update or
+uninstall.
 
 ## Protection
 

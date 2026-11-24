@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.backup import remove_restore_leftovers
+from spine.backup import SIDE_FILES
 from spine.config import NO_HOME
 from spine_app.queries.ssot import load_checked
 
@@ -258,15 +258,16 @@ def health_proof(secret: str, nonce: str) -> str:
 
 def remove_ssot_copies(instance: Instance) -> None:
     """Remove the backup_dir and the restore_dir of `instance` with whatever is left in them: an
-    app that ended mid-download keeps its copy of the SSOT in backup_dir, an upload never confirmed
-    (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Then
-    what a restore job killed in its copy (SIGKILL after the grace of Cancel) left beside the SSOT
-    of the instance's spine.toml (spine.backup.remove_restore_leftovers): a copy of the backup,
-    chats deleted since included, and the database a restore unpacked from the backup zip
-    beside it (`.<db-name>.restore-zip.<random>.tmp`, spine.backup_run); a spine.toml the core
-    rejects names no SSOT and is passed over. Called as the app starts, when no download,
-    upload or job can be in flight; a folder or file that cannot be removed is logged, never a
-    reason not to start."""
+    app that ended mid-download keeps its copy of the SSOT in backup_dir; an upload neither
+    confirmed nor cancelled (a confirmation refused while a job ran, say) or one its restore job
+    could not remove stays in restore_dir; either would hold chats deleted since. Then
+    what a restore that died (a crash, a power cut) left beside the SSOT of the instance's
+    spine.toml: its copy of the backup `<db>.restore-tmp` with that file's -wal, -shm and
+    -journal (spine.backup.restore_database), and the database it unpacked from the backup zip
+    (`.<db-name>.restore-zip.<random>.tmp`, spine.backup_run), each with chats deleted since; a
+    spine.toml the core rejects names no SSOT and is passed over. Called as the app starts, when
+    no download, upload or job can be in flight; a folder or file that cannot be removed is
+    logged, never a reason not to start."""
     for folder in (instance.backup_dir, instance.restore_dir):
         try:
             shutil.rmtree(folder)
@@ -277,9 +278,10 @@ def remove_ssot_copies(instance: Instance) -> None:
     cfg, _ = load_checked(instance.config_path)
     if cfg is None:
         return
+    db = Path(cfg.db)
     try:
-        remove_restore_leftovers(cfg.db)
-        db = Path(cfg.db)
+        for side in ("", *SIDE_FILES):
+            Path(f"{db}.restore-tmp{side}").unlink(missing_ok=True)
         for unpacked in db.parent.glob(f".{glob.escape(db.name)}.restore-zip.*.tmp"):
             unpacked.unlink(missing_ok=True)
     except OSError as exc:

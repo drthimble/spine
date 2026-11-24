@@ -6,9 +6,8 @@ The core (`spine/`) stays standard-library only and knows nothing of the app. Th
 
 - `queries` (reading the SSOT and spine.toml), `actions` (acting, by running `spine …` as a child
   process), `app_table` (the app's own [app] table) and `config_edit` (writing spine.toml and the
-  secrets, with tomlkit) return plain data and know nothing of Flask or HTML; on Windows `actions`
-  puts its children into a Job Object (`winjob`, ctypes), so that they end with the app;
-  `home_wiki` and `thinking` build on `actions` and `config_edit`;
+  secrets, with tomlkit) return plain data and know nothing of Flask or HTML; `home_wiki` and
+  `thinking` build on `actions` and `config_edit`;
 - `instance` finds or creates the instance folder: spine.toml, spine.db, secrets/, logs/,
   app.json;
 - `web` is only routes and templates on top of those layers. A later MCP server or JSON endpoint

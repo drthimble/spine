@@ -18,7 +18,7 @@ from spine.runlog import RunLog
 from spine.sink.runner import SyncSummary
 from spine_app.instance import open_instance
 from spine_app.queries.overview import (Failure, Overview, SinkInfo, SinkRunInfo, chat_titles,
-                                        read_overview, run_outcome)
+                                        failed_chats, read_overview, run_outcome)
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 TODAY = date(2026, 11, 14)
@@ -179,28 +179,16 @@ def test_a_sink_run_names_why_it_held_chats_back(tmp_path):
 
 
 def test_an_older_run_holds_back_without_a_reason(tmp_path):
-    # Review Focus 1: a run from before n_waiting and messages, or one broken by hand, shows
-    # how many chats it held back without a reason and its texts as stored; no db_error.
+    # A run from before n_waiting and messages shows how many chats it held back without a
+    # reason and its texts as stored.
     older = asdict(SyncSummary(n_conversations=2, n_deferred=2))
     del older["n_waiting"]
-    broken = {**older, "n_waiting": "2"}
-    cfg = _last_run_with(tmp_path, {"warnings": ["x"], "messages": {"x": 5},
-                                    "sinks": {"own": older, "broken": broken}})
+    cfg = _last_run_with(tmp_path, {"warnings": ["x"], "sinks": {"own": older}})
     ov = read_overview(cfg, today=TODAY)
     run = ov.last_run
-    for sink in run.sinks:
-        assert (sink.held, sink.held_by) == (2, ()) and run.warnings == ("x",)
+    (sink,) = run.sinks
+    assert (sink.held, sink.held_by) == (2, ()) and run.warnings == ("x",)
     assert messages_of(run.warnings[0]) == () and ov.db_error is None
-
-
-@pytest.mark.parametrize("n_waiting", [
-    {"enrichment": True}, {"enrichment": "2"}, {"enrichment": 2, "home wiki": None}, ["x"], 5,
-])
-def test_a_malformed_n_waiting_names_no_reason(tmp_path, n_waiting):
-    summary = {**asdict(SyncSummary(n_conversations=2, n_deferred=2)), "n_waiting": n_waiting}
-    (sink,) = read_overview(_last_run_with(tmp_path, {"sinks": {"own": summary}}),
-                            today=TODAY).last_run.sinks
-    assert (sink.held, sink.held_by) == (2, ())
 
 
 def test_failures_name_the_chat_by_its_title(tmp_path):
@@ -221,23 +209,9 @@ def test_failures_name_the_chat_by_its_title(tmp_path):
     assert run.sinks[0].failures == (Failure(chat.title, "boom"), Failure("gone:1", "y"))
 
 
-@pytest.mark.parametrize("failed", [
-    "boom", [["a"]], [["a", 5]], [[None, "x"]], [None], [["a", "b", "c"]], {"a": "b"},
-])
-def test_malformed_failures_are_left_out(tmp_path, failed):
-    cfg = _last_run_with(tmp_path, {"enrich": {"failed": failed},
-                                    "sinks": {"own": {"failed": failed}},
-                                    "messages": ["x"]})
-    ov = read_overview(cfg, today=TODAY)
-    assert ov.db_error is None
-    assert ov.last_run.enrich_failures == () and ov.last_run.sinks[0].failures == ()
-
-
-def test_malformed_warnings_keep_their_texts(tmp_path):
-    cfg = _last_run_with(tmp_path, {"warnings": [5, "w", None, ["x"], {"a": 1}],
-                                    "messages": {"w": [{"code": 5}]}})
-    run = read_overview(cfg, today=TODAY).last_run
-    assert run.warnings == ("w",) and messages_of(run.warnings[0]) == ()
+def test_failed_chats_keeps_the_last_reason_in_first_order():
+    assert failed_chats([["a", "x"], ["b", "y"], ["a", "z"]], None) == (("a", "z"), ("b", "y"))
+    assert failed_chats(None, None) == ()             # an older run that recorded none
 
 
 def test_recorded_codes_come_back_with_the_texts(tmp_path):
@@ -274,9 +248,6 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (2, {}, "errors"),
     (2, {"warnings": []}, "errors"),
     (2, {"reject": {"failed": []}, "sinks": {"a": {"n_failed": 0, "stale_tags": []}}}, "errors"),
-    (2, {"warnings": "w", "sinks": "x", "enrich": 5, "ingest": ["x"]}, "errors"),
-    (2, {"sinks": {"a": {"n_failed": True, "finish": "x"}}, "warnings": ["w"]}, "warnings"),
-    (2, ["junk"], "errors"),
     (None, {"warnings": ["w"]}, "warnings"),
 ])
 def test_run_outcome(rc, details, outcome):
@@ -373,29 +344,9 @@ def test_only_skipped_runs_is_no_last_run(tmp_path):
     assert read_overview(cfg, today=TODAY).last_run is None
 
 
-def test_older_run_without_enrich_and_sinks(tmp_path):
+def test_an_older_run_without_enrich_shows_no_counts(tmp_path):
     run = read_overview(_last_run_with(tmp_path, {}), today=TODAY).last_run
     assert run.enriched is None and run.left is None and run.sinks == ()
-
-
-@pytest.mark.parametrize("details", [
-    {"enrich": "x", "sinks": ["own"]},
-    {"enrich": {"n_enriched": "3", "n_left": None}, "sinks": {"own": 5, "b": None}},
-    ["not", "a", "dict"],
-])
-def test_malformed_run_details_count_as_absent(tmp_path, details):
-    ov = read_overview(_last_run_with(tmp_path, details), today=TODAY)
-    assert ov.db_error is None
-    run = ov.last_run
-    assert run.enriched is None and run.left is None and run.sinks == ()
-    assert run.error is None and run.warnings == ()
-
-
-def test_malformed_sink_counts_count_as_zero(tmp_path):
-    cfg = _last_run_with(tmp_path, {"sinks": {"own": {"n_conversations": "9", "n_failed": True,
-                                                      "n_deferred": 2, "error": 5}}})
-    run = read_overview(cfg, today=TODAY).last_run
-    assert run.sinks == (SinkRunInfo(name="own", delivered=0, held=2, failed=0, error=None),)
 
 
 def test_rejected_config_shows_core_message(tmp_path):
@@ -672,14 +623,8 @@ def test_a_wiki_run_names_its_publish_error_and_failed_pages(tmp_path):
     assert run.pages_failed == 2
 
 
-@pytest.mark.parametrize("finish", [
-    None, "pushed=main", ["main"],
-    {"pushed": 5, "pull_request": ["x"], "fallback": "yes", "publish_error": {"a": 1},
-     "pages_failed": "2", "page_failures": "ai/x: boom"},
-    {"pushed": "", "publish_error": "", "pages_failed": True, "page_failures": [1, None]},
-])
-def test_a_malformed_or_missing_finish_shows_nothing_of_it(tmp_path, finish):
-    run = _wiki_run(tmp_path, finish)
+def test_a_run_without_a_finish_shows_nothing_of_it(tmp_path):
+    run = _wiki_run(tmp_path, None)
     assert (run.pushed, run.pull_request, run.fallback, run.publish_error, run.pages_failed,
             run.page_failures) == (None, None, False, None, 0, ())
     assert run.delivered == 1                       # the counts of the run stay

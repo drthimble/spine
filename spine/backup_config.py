@@ -5,9 +5,8 @@ of the language packs it chooses below `languages/` (a shipped pack has none the
 a key (`api_key_file`, `token_file`), the database or the archive: those are data or secrets, not
 settings (forbidden_paths); and never a file in a wiki's folder: that is the wiki's content,
 versioned there (the part `wiki` carries the home wiki's, a forge wiki brings its own on clone).
-A restore writes only spine.toml and the files that very spine.toml names, after checking it
-where it is going to stand: a backup passed on to a colleague may hold anything else, and nothing
-of it may land on a key, in a wiki, in a `.git` or behind a link."""
+A restore checks spine.toml where it is going to stand and writes every file of the part below
+the config's folder, never through a link."""
 from __future__ import annotations
 
 import os
@@ -17,8 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.backup import REPLACED_SUFFIX, SIDE_FILES
-from spine.backup_zip import BackupError, BackupZip, is_git_name, plain_relative
-from spine.config import Config, ConfigError, chosen_languages, config_from_text, load_config
+from spine.backup_zip import BackupError, BackupZip, plain_relative
+from spine.config import Config, ConfigError, chosen_languages, config_from_text
 from spine.fsio import missing_folders, replace_atomically
 from spine.wiki.language import PACK_FILES, is_pack_id
 from spine.wiki.repo import LinkedFileError, refuse_linked
@@ -58,10 +57,10 @@ class ConfigPreview:
 
 
 def forbidden_paths(cfg: Config) -> frozenset[Path]:
-    """The resolved paths no part of a backup may take, nor a restore write: every key file
-    (`api_key_file`, `token_file`), the database with its side files (`-wal`, `-shm`,
-    `-journal`) and the archive's folder. A file that resolves to one of them, or lies below
-    one, is refused (is_forbidden)."""
+    """The resolved paths no part of a backup may take: every key file (`api_key_file`,
+    `token_file`), the database with its side files (`-wal`, `-shm`, `-journal`) and the
+    archive's folder. A file that resolves to one of them, or lies below one, is refused
+    (is_forbidden)."""
     paths = [cfg.enrich.api_key_file] if cfg.enrich is not None else []
     for sink in cfg.sinks.values():
         paths += [sink.api_key_file, sink.token_file]
@@ -116,50 +115,19 @@ def config_files(cfg: Config, config_path: Path, *,
     return ConfigFiles(files=tuple(files), outside=tuple(outside), in_wiki=tuple(in_wiki))
 
 
-def allowed_config_names(zip_cfg: Config, config_path: Path, *,
-                         current: Config | None = None) -> frozenset[str]:
-    """The names the part `config` may hold for the config `zip_cfg` at `config_path`:
-    spine.toml, and each file its settings NAMED_FILE_KEYS name and each file of a language pack
-    it chooses (_named_paths) below the config's folder (relative to it, with `/`), whether it
-    exists or not, but none in the folder of a wiki sink's repo of `zip_cfg` or of the
-    `current` config there: a restore never writes into a wiki."""
-    folder = Path(config_path).resolve().parent
-    configs = [zip_cfg] if current is None else [zip_cfg, current]
-    names = (_name_below(path, folder) for path in _named_paths(zip_cfg)
-             if all(_wiki_of(path, cfg) is None for cfg in configs))
-    return frozenset({_CONFIG_NAME, *(name for name in names if name is not None)})
-
-
 def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
-    """What restoring the part `config` of `z` to the config `config_path` would do, checked
-    whole and changing nothing. The zip's spine.toml must pass config_from_text at
-    `config_path` (anchored there, whether a config stands there or not): else BackupError
-    `restore.config_invalid` with the reason. Every other entry must be a name
-    allowed_config_names gives, in no wiki's folder of the zip's config or of the config now at
-    `config_path`, and must not resolve to a forbidden path (forbidden_paths) of either config
-    (the one now there counts when it loads: a missing or broken one forbids nothing), lie
-    behind a link (refuse_linked, from the config's folder) or in a `.git`: else BackupError
-    `restore.config_entry` naming it. Keys are looked for, never
-    read: a `*_file` that does not exist, a `*_env` that is not set."""
+    """What restoring the part `config` of `z` to the config `config_path` would do, changing
+    nothing. The zip's spine.toml must pass config_from_text at `config_path` (anchored there,
+    whether a config stands there or not): else BackupError `restore.config_invalid` with the
+    reason. Every other entry goes below the config's folder. Keys are looked for, never read: a
+    `*_file` that does not exist, a `*_env` that is not set."""
     config_path = Path(config_path)
     zip_cfg = _zip_config(z, config_path)
     folder = config_path.resolve().parent
-    try:
-        current = load_config(config_path)
-    except ConfigError:
-        current = None
-    allowed = allowed_config_names(zip_cfg, config_path, current=current)
-    forbidden = forbidden_paths(zip_cfg)
-    if current is not None:
-        forbidden |= forbidden_paths(current)
     replaced: list[str] = []
     created: list[str] = []
     for name in _ordered(z.names("config")):
         target = _target(name, config_path, folder)
-        if name not in allowed or (name != _CONFIG_NAME and (
-                any(is_git_name(part) for part in name.split("/"))
-                or is_forbidden(target, forbidden) or _linked(folder, name))):
-            raise BackupError("restore.config_entry", name=name)
         try:
             same = target.read_bytes() == z.read("config", name)
         except FileNotFoundError:
@@ -176,10 +144,11 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
 
 
 def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
-    """Restore the part `config` of `z` to the config `config_path`, after the whole check of
+    """Restore the part `config` of `z` to the config `config_path`, after the check of
     config_restore_preview (whose BackupError leaves everything as it was). Writes the files it
-    replaces and creates, spine.toml last, each atomically and never through a link. A file it
-    replaces is copied to `<file>.before-restore` first (an earlier copy is replaced).
+    replaces and creates, spine.toml last, each atomically and never through a link (a link on
+    the way raises LinkedFileError, undone as below). A file it replaces is copied to
+    `<file>.before-restore` first (an earlier copy is replaced).
 
     Whatever fails or interrupts (any BaseException), what it did is undone: the files it
     created are removed; the files it replaced get their
@@ -196,6 +165,8 @@ def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
         for name in sorted(names, key=lambda name: name == _CONFIG_NAME):   # spine.toml last
             data = z.read("config", name)
             target = _target(name, config_path, folder)
+            if name != _CONFIG_NAME:
+                refuse_linked(folder, target, name=True)    # before its copy and its folders
             done.folders += missing_folders(target.parent)
             if name in preview.replaced:
                 copy = Path(f"{target}{REPLACED_SUFFIX}")
@@ -204,7 +175,7 @@ def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
                 done.kept.append((target, copy))
             else:
                 done.made.append(target)
-            _write(name, target, data, folder)
+            _write(target, data)
     except BaseException as exc:
         lost = done.undo()
         if lost:
@@ -256,20 +227,14 @@ def _zip_config(z: BackupZip, config_path: Path) -> Config:
         raise BackupError("restore.config_invalid", why=exc) from exc
 
 
-def _write(name: str, target: Path, data: bytes, folder: Path) -> None:
-    """Write `data` to `target` (the entry `name`) atomically, not through a link: spine.toml
-    where the config path says, any other below the config's `folder`, its missing folders made
-    once refuse_linked found no link on the way."""
+def _write(target: Path, data: bytes) -> None:
+    """Write `data` to `target` atomically, its missing folders made, a link at `target`
+    replaced, never written through."""
     def fill(temp: Path) -> None:
         temp.write_bytes(data)
 
-    if name == _CONFIG_NAME:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        replace_atomically(target, fill, follow_symlinks=False)
-    else:
-        refuse_linked(folder, target, name=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        replace_atomically(target, fill, follow_symlinks=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    replace_atomically(target, fill, follow_symlinks=False)
 
 
 def _wiki_of(path: str, cfg: Config) -> str | None:

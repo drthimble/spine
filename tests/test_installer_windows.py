@@ -136,9 +136,9 @@ def test_ps1_quit_messages_tell_rc_2_from_a_spine_app_that_did_not_run():
 
 
 def test_ps1_failed_install_points_to_beenden_and_uninstall():
-    # A command of Spine that still runs (should the app's Job Object have failed) keeps a file
-    # of the environment in use, which uv cannot replace; a failed install may leave the
-    # environment half removed. The message says the failure first, then what to do.
+    # A command of Spine that still runs (one that outlived an app ended in the Task Manager)
+    # keeps a file of the environment in use, which uv cannot replace; a failed install may leave
+    # the environment half removed. The message says the failure first, then what to do.
     code = "\n".join(_code_lines())
     [install] = [line for line in _code_lines() if "@('tool', 'install'" in line]
     assert install.rstrip().endswith(" $installHint"), install

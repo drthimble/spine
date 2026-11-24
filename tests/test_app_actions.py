@@ -1,10 +1,8 @@
 """spine_app.actions: the Runner runs `spine` as a child process (here tests/app_fake_spine.py in
 its place), one job at a time, into a buffer and a log file. None of it needs Flask."""
 import json
-import logging
 import os
 import signal
-import subprocess
 import sys
 import time
 from contextlib import closing
@@ -15,12 +13,11 @@ import pytest
 from spine.config import load_config
 from spine.messages import MESSAGE_LINE, MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog
-from spine_app import actions, winjob
+from spine_app import actions
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
                                NoSource, Progress, Runner, StepProgress, next_progress, one_step,
                                redo_plan, redo_steps, run_spine, update_command, update_plan_for,
                                update_progress)
-from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 from tests.app_helpers import FAKE, TIMEOUT, wait_until
 
 
@@ -150,30 +147,6 @@ def test_a_running_job_refuses_a_hold(make_runner, instance):
         pass
 
 
-def test_a_hold_beside_a_job_is_refused_by_another_hold_alone(make_runner, instance):
-    """beside_job: granted while a job runs (it holds nothing the job touches), refused while
-    another hold is active; while it holds, no other hold is granted and no job starts."""
-    runner = make_runner([{"wait_for": "go"}])
-    job = runner.start("first", _steps(["run"]))
-    wait_until(lambda: "waiting" in job.tail(100))
-    with runner.hold("restore discard", beside_job=True):
-        with pytest.raises(Held, match="restore discard"):
-            with runner.hold("backup", beside_job=True):
-                pytest.fail("two holds at once")
-        (instance.parent / "go").touch()
-        _finished(job)
-        with pytest.raises(Held, match="restore discard"):
-            runner.start("second", _steps(["run"]))
-        with pytest.raises(Held, match="restore discard"):
-            with runner.hold("backup"):
-                pytest.fail("two holds at once")
-    with runner.hold("backup"):
-        with pytest.raises(Held, match="backup"):
-            with runner.hold("restore discard", beside_job=True):
-                pytest.fail("two holds at once")
-    _finished(runner.start("second", _steps(["ingest"])))
-
-
 def test_plan_runs_steps_until_none(make_runner):
     seen = []
 
@@ -275,106 +248,36 @@ def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_r
             os.kill(pid, signal.SIGKILL)
 
 
-class _HandlePopen(subprocess.Popen):
-    """Popen with the attribute that Popen has on Windows only, _handle (the process handle):
-    here a number made from the pid, so that a test can tell the children apart."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._handle = 50_000 + self.pid
-
-
-@pytest.fixture
-def windows_job(monkeypatch, caplog):
-    """windows_job(fail=…, handles=True): the Runner's Windows path for the Job Object on any
-    system, on a FakeKernel32 whose functions named in `fail` fail, and (with `handles`)
-    children whose Popen has a _handle; the fake, to look at its calls. The children start as
-    on POSIX."""
-    caplog.set_level(logging.WARNING, logger="spine_app.actions")
-
-    def make(fail=(), handles=True):
-        kernel32 = fake_windows(monkeypatch, fail)
-        monkeypatch.setattr(actions, "_JOB_OBJECT", True)
-        if handles:
-            monkeypatch.setattr(actions.subprocess, "Popen", _HandlePopen)
-        return kernel32
-
-    return make
-
-
-def _pids(job) -> list[int]:
-    """The pids the fake children printed, in order."""
-    return [int(line.removeprefix("pid ")) for line in job.tail(10**6) if line.startswith("pid ")]
-
-
-def _warnings(caplog) -> list[str]:
-    return [r.getMessage() for r in caplog.records
-            if r.name == "spine_app.actions" and r.levelno >= logging.WARNING]
-
-
-def test_on_windows_every_child_goes_into_the_runners_job_object(make_runner, windows_job,
-                                                                 caplog):
-    # The job dies with the app however the app ends (--quit, the Task Manager): Windows closes
-    # the job's handle with the app, and KILL_ON_JOB_CLOSE ends every process in it.
-    kernel32 = windows_job()
-    runner = make_runner([{"rc": 0}, {"rc": 1}, {"rc": 0}])
-    job = _finished(runner.start("t", _steps(["run"], ["ingest"])))
-    assert job.state == "done" and job.rc == 1
-    assert kernel32.names()[:2] == ["CreateJobObjectW", "SetInformationJobObject"]
-    [set_information] = kernel32.args("SetInformationJobObject")
-    assert limit_flags(set_information) == 0x2000
-    second = _finished(runner.start("t", _steps(["run"])))
-    pids = _pids(job) + _pids(second)
-    assert len(pids) == 3
-    # One job per Runner, kept open across its jobs; each child in it with its own handle.
-    assert kernel32.names().count("CreateJobObjectW") == 1
-    assert kernel32.args("AssignProcessToJobObject") == [(JOB, 50_000 + pid) for pid in pids]
-    assert "CloseHandle" not in kernel32.names()
-    assert _warnings(caplog) == []
-
-
-@pytest.mark.parametrize("fail", ["CreateJobObjectW", "SetInformationJobObject",
-                                  "AssignProcessToJobObject"])
-def test_on_windows_a_failing_job_object_is_a_warning_and_the_run_goes_on(make_runner,
-                                                                          windows_job, caplog,
-                                                                          fail):
-    kernel32 = windows_job(fail=(fail,))
-    job = _finished(make_runner([{"lines": ["hello"], "rc": 0}])
-                    .start("t", _steps(["run"], ["run"])))
-    assert job.state == "done" and job.rc == 0 and [s.rc for s in job.steps] == [0, 0]
-    assert "hello" in job.tail(100)
-    warnings = _warnings(caplog)
-    assert warnings and all(f"{fail} failed (winerror {WINERROR})" in w for w in warnings)
-    # A job that cannot be made is not tried again; a child that cannot join it is told each.
-    assert kernel32.names().count("CreateJobObjectW") == 1
-    assert len(warnings) == (2 if fail == "AssignProcessToJobObject" else 1)
-
-
-@pytest.mark.parametrize("broken", ["no kernel32", "no process handle"])
-def test_on_windows_any_other_error_of_the_job_object_is_a_warning(make_runner, windows_job,
-                                                                   monkeypatch, caplog, broken):
-    windows_job(handles=broken != "no process handle")
-    if broken == "no kernel32":
-        def missing():
-            raise AttributeError("function 'CreateJobObjectW' not found")
-
-        monkeypatch.setattr(winjob, "_kernel32", missing)
-    job = _finished(make_runner([{"rc": 3}]).start("t", _steps(["run"])))
-    assert job.state == "done" and job.rc == 3
-    [warning] = _warnings(caplog)
-    assert ("CreateJobObjectW" if broken == "no kernel32" else "_handle") in warning
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="the POSIX path")
-def test_on_posix_no_job_object_is_made(make_runner, monkeypatch, caplog):
-    assert actions._JOB_OBJECT is False
-    made = []
-    monkeypatch.setattr(winjob, "KillOnCloseJob", lambda: made.append("job"))
-    monkeypatch.setattr(winjob, "_kernel32", lambda: made.append("kernel32"))
-    job = _finished(make_runner().start("t", _steps(["run"])))
+def test_cancel_leaves_a_restore_running(make_runner, instance):
+    """A job started with cancellable=False (a restore: a child killed mid-swap could leave no
+    database) is not signalled by cancel(): its child runs on and the job ends done."""
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("restore", _steps(["restore", "b.zip", "--yes"]), cancellable=False)
+    assert not job.cancellable
+    wait_until(lambda: "waiting" in job.tail(100))
+    pid = int(_value(job, "pid "))
+    runner.cancel()
+    assert job.state == "running" and not job.wait(0.3) and _alive(pid)
+    (instance.parent / "go").touch()
+    _finished(job)
     assert job.state == "done" and job.rc == 0
-    assert made == []
-    assert _warnings(caplog) == []
+    assert [s.rc for s in job.steps] == [0]
+
+
+def test_shutdown_waits_for_a_restore_to_end(make_runner, monkeypatch):
+    """At the app's end a job that cannot be cancelled (a restore, which ignores SIGTERM and
+    takes seconds) is waited for without a time limit and never signalled."""
+    signalled = []
+    monkeypatch.setattr(actions, "_signal", lambda proc, *, kill: signalled.append(kill))
+    # The time limit of a cancellable job's wait shrinks to 0.2 s, well below the child's sleep.
+    monkeypatch.setattr(actions, "STOP_GRACE", -4.8)
+    runner = make_runner([{"sleep": 1.5}])
+    job = runner.start("restore", _steps(["restore", "b.zip", "--yes"]), cancellable=False)
+    wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    runner.shutdown()
+    assert job.wait(0), "shutdown returned before the restore ended"
+    assert job.state == "done" and job.rc == 0
+    assert signalled == []
 
 
 def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):
@@ -831,30 +734,12 @@ def test_update_progress_reads_the_first_step_only():
     job = type("J", (), {"steps": [step(PORTION, summary)]})()
     assert update_progress(job) == Progress(enriched=2, left=1, failed=1, batch=25,
                                             failures=(("B", "r"),))      # B once, its last reason
-    # Without --limit (or a value that is no number) the step names no batch.
+    # Without --limit the step names no batch.
     plain = type("J", (), {"steps": [step(("run", "--enrich"), summary)]})()
     assert update_progress(plain).batch is None
-    odd = type("J", (), {"steps": [step(("run", "--enrich", "--limit", "x"), summary)]})()
-    assert update_progress(odd).batch is None
     check = type("J", (), {"steps": [step(("check", "--enrich"), summary)]})()
     assert update_progress(check) is None
     assert update_progress(type("J", (), {"steps": []})()) is None
-
-
-@pytest.mark.parametrize("enrich", [
-    {"n_enriched": "5", "n_left": "3", "failed": "AB"},
-    {"n_enriched": True, "n_left": True, "failed": [["A"], 5, None, [["x"], "r"], [1, "r"]]},
-    {"n_enriched": 2.5, "n_left": None, "failed": {"A": "r"}},
-    {"n_enriched": [1], "n_left": {"a": 1}, "failed": [("A", "r", "extra")]},
-])
-def test_malformed_enrich_summaries_count_as_absent(enrich):
-    """A run record is read from the SSOT: values the core never writes are absent, never an
-    error (the page reads them on every load)."""
-    record = type("R", (), {"details": {"enrich": enrich}})()
-    job = type("J", (), {"steps": [actions.Step(argv=PORTION, rc=0, run=record)]})()
-    progress = update_progress(job)
-    assert progress == Progress(enriched=0, left=0, failed=0, batch=25)
-    assert progress.failures == () and progress.failed == 0
 
 
 def test_update_progress_gives_a_failure_its_codes_back():

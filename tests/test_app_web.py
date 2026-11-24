@@ -41,7 +41,8 @@ from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, in_english,  # noqa: E402,F401
-                               in_request, log_in, runner, secret, strict, wait_until)
+                               in_german, in_request, log_in, runner, secret, strict,
+                               wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
 
@@ -947,7 +948,7 @@ def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
 
 
 def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secret):
-    _wiki_finish(inst, "pushed=main")
+    _wiki_finish(inst, None)
     assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 Chat übertragen"]
 
 
@@ -1417,6 +1418,72 @@ def test_quit_with_cancel_without_a_run_quits(run_client, shutdown):
     with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
         assert response.status_code == 200 and "beendet" in response.get_data(as_text=True)
     assert shutdown.calls == 1
+
+
+def test_quit_during_a_restore_says_it_waits_for_it(run_client, runner, inst, shutdown):
+    """The quit page of a restore, which cannot be cancelled, says no word of cancelling:
+    quitting waits until the restore is done (Runner.shutdown), then the app quits."""
+    _scenario(inst, {"wait_for": "go"})
+    upload = inst.restore_dir / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    assert run_client.post(f"{BASE}/settings/restore/confirm", data={"parts": ["db"]},
+                           headers=OWN).status_code == 303
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    expected = {
+        in_german: ("Es läuft noch ein Lauf: Wiederherstellen Eine Wiederherstellung lässt sich "
+                    "nicht abbrechen. Beim Beenden wartet die App, bis sie fertig ist, und "
+                    "beendet sich dann. Lässt du ihn weiterlaufen, kannst du den Tab schließen: "
+                    "Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen.",
+                    "Nach dem Ende beenden", "Weiterlaufen lassen"),
+        in_english: ("A run is still in progress: Wiederherstellen A restore cannot be "
+                     "cancelled. Quitting waits until it is done; then the app quits. If you "
+                     "let it run, you can close the tab: it keeps going, and the overview shows "
+                     "it the next time you open the app.",
+                     "Quit once it is done", "Let it run"),
+    }
+    for language, (text, button, keep) in expected.items():
+        with language(run_client).post(f"{BASE}/quit", headers=OWN) as response:
+            assert response.status_code == 200
+            page = parse(response.get_data(as_text=True))
+        assert notes(page) == [("info", text)]
+        # The page's own form (the nav's "Beenden" posts to /quit as well, without cancel).
+        quit_form = page.one("input[name=cancel]").closest("form")
+        assert quit_form["action"] == "/quit"
+        assert _buttons(quit_form) == [button]
+        assert fields(quit_form) == {"cancel": "1"}
+        assert page.one("a", text=keep)["href"] == "/"
+        main = page.one("main").text.lower()
+        assert "abbrechen und" not in main and "cancel the run" not in main
+    assert shutdown.calls == 0
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.state == "done"
+
+
+def test_a_restore_job_has_no_cancel_button(run_client, runner, inst, shutdown):
+    """A restore killed mid-swap could leave no database: its run panel has no "Abbrechen", and
+    neither POST /run/cancel nor quitting with cancel=1 ends it."""
+    _scenario(inst, {"wait_for": "go"})
+    upload = inst.restore_dir / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = run_client.post(f"{BASE}/settings/restore/confirm", data={"parts": ["db"]},
+                               headers=OWN)
+    assert response.status_code == 303
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    run = _panel(run_client, "/run")
+    assert run["hx-trigger"] == "every 1s"
+    assert not run.all('form[action="/run/cancel"]') and "Abbrechen" not in _buttons(run)
+    assert run_client.post(f"{BASE}/run/cancel", headers=OWN).status_code == 303
+    with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
+        assert response.status_code == 200
+    assert shutdown.calls == 1
+    assert not job.wait(0.3) and job.state == "running"
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.state == "done" and job.rc == 0
+    assert not upload.exists()
 
 
 def test_output_is_escaped(run_client, runner, inst):

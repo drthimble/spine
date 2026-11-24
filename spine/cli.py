@@ -404,16 +404,14 @@ def _cmd_restore(args) -> int:
     A current config that main could not load (args._config_error) stops the restore with that
     error (rc 2), unless the part config is restored, which replaces it.
 
-    With --yes, SIGTERM (the app's "Cancel") ends the restore like Ctrl-C, so each part cleans up
-    after itself: `restore cancelled` (`restore cancelled after <parts done>` once a part is
-    restored), rc 130. Once the home wiki is being replaced (restore_all's on_wiki_start), or
-    every part is done, a SIGTERM comes too late and is ignored for the rest of the command. A
-    part that fails after another was restored ends it with `restore stopped after <parts
-    done>: <why>`, rc 2: what is done stays done (an unexpected error, a bug, prints that line
-    too before its traceback). Not one of _RECORDED_COMMANDS: the run is recorded
-    (record_restore) once all parts are restored, or with the parts done, the rc and why after a
-    part, in the database restored or the one there; a record that cannot be written is a line
-    after the others, not a failure."""
+    With --yes, SIGINT, SIGTERM and SIGHUP (where the platform has it) are ignored while the
+    parts are restored (restore_all, on the main thread): a restore takes seconds, and neither
+    Ctrl-C nor closing the terminal ends it halfway. A part that fails after another was
+    restored ends it with `restore stopped after <parts done>: <why>`, rc 2: what is done
+    stays done (an unexpected error, a bug, prints that line too before its traceback). Not
+    one of _RECORDED_COMMANDS: the run is recorded (record_restore) once all parts are
+    restored, or with the parts done, the rc and why after a part, in the database restored or
+    the one there; a record that cannot be written is a line after the others, not a failure."""
     try:
         chosen = parse_parts(args.only) if args.only is not None else None
     except BackupError as exc:
@@ -423,77 +421,58 @@ def _cmd_restore(args) -> int:
     config_path = Path(args.config) if args.config is not None else Path(DEFAULT_CONFIG)
     started_at = datetime.now(timezone.utc).isoformat()
     done: list[str] = []
-    state = {"plan": None, "wiki": False}
-
-    def too_late() -> bool:
-        plan = state["plan"]
-        return state["wiki"] or (plan is not None and len(done) == len(plan.parts))
-
-    def wiki_started() -> None:
-        state["wiki"] = True
-
-    with ExitStack() as stack:
+    plan = None
+    try:
+        if args._config_error is not None \
+                and "config" not in (chosen or _stamp_parts(src)):
+            exc = args._config_error
+            say(coded(f"config error: {exc}", exc))
+            return 2
+        plan = restore_preview_all(src, parts=chosen, config_path=config_path,
+                                   db_override=args.db, cfg=args._config)
         if args.yes:
-            stack.enter_context(_sigterm_interrupts(until=too_late))
-        try:
-            if args._config_error is not None \
-                    and "config" not in (chosen or _stamp_parts(src)):
-                exc = args._config_error
-                say(coded(f"config error: {exc}", exc))
-                return 2
-            plan = restore_preview_all(src, parts=chosen, config_path=config_path,
-                                       db_override=args.db, cfg=args._config)
-            state["plan"] = plan
-            if args.yes:
-                plan = restore_all(src, plan, done=done, on_wiki_start=wiki_started)
-        except KeyboardInterrupt:
-            if not done:
-                print("restore cancelled")
-                return 130
-            line = f"restore cancelled after {', '.join(done)}"
-            print(line)
-            _record_partial(src, state["plan"], done, started_at, 130, line)
-            return 130
-        except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
-            if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
-                _stopped(src, state["plan"], done, started_at, exc)
-                raise
-            if done:
-                _stopped(src, state["plan"], done, started_at, exc)
-            elif isinstance(exc, (OSError, sqlite3.Error)):
-                emit(Message("restore.failed", {"why": exc}))
-            else:
-                say(coded(f"restore failed: {exc}", exc))
-            return 2
-        except Exception as exc:
-            # A bug: its traceback stays, but the parts done are named and recorded first.
-            _stopped(src, state["plan"], done, started_at, exc)
+            with _signals_ignored():
+                plan = restore_all(src, plan, done=done)
+    except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
+        if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
+            _stopped(src, plan, done, started_at, exc)
             raise
-        for line in _restore_lines(plan):
-            say(line)
-        if not args.yes:
-            emit(RESTORE_ASK)
-            return 2
-        try:
-            record_restore(plan.db_path, src, plan, started_at=started_at)
-        except sqlite3.Error as exc:
-            unrecorded = exc
+        if done:
+            _stopped(src, plan, done, started_at, exc)
+        elif isinstance(exc, (OSError, sqlite3.Error)):
+            emit(Message("restore.failed", {"why": exc}))
         else:
-            unrecorded = None
-        print(f"restored {', '.join(plan.parts)} from {args.file}")
-        if plan.db is not None and not plan.db.current_missing:
-            print(f"the replaced database is {plan.db_path}{REPLACED_SUFFIX}")
-        if plan.config is not None and plan.config.replaced:
-            # Where restore_config wrote: spine.toml at the config path, the others below its
-            # folder.
-            folder = plan.config_path.resolve().parent
-            targets = [os.path.abspath(plan.config_path) if name == "spine.toml"
-                       else folder / name for name in plan.config.replaced]
-            copies = [f"{target}{REPLACED_SUFFIX}" for target in targets]
-            print(f"the replaced config files are {', '.join(copies)}")
-        if unrecorded is not None:
-            print(f"the run could not be recorded: {unrecorded}")
-        return 0
+            say(coded(f"restore failed: {exc}", exc))
+        return 2
+    except Exception as exc:
+        # A bug: its traceback stays, but the parts done are named and recorded first.
+        _stopped(src, plan, done, started_at, exc)
+        raise
+    for line in _restore_lines(plan):
+        say(line)
+    if not args.yes:
+        emit(RESTORE_ASK)
+        return 2
+    try:
+        record_restore(plan.db_path, src, plan, started_at=started_at)
+    except sqlite3.Error as exc:
+        unrecorded = exc
+    else:
+        unrecorded = None
+    print(f"restored {', '.join(plan.parts)} from {args.file}")
+    if plan.db is not None and not plan.db.current_missing:
+        print(f"the replaced database is {plan.db_path}{REPLACED_SUFFIX}")
+    if plan.config is not None and plan.config.replaced:
+        # Where restore_config wrote: spine.toml at the config path, the others below its
+        # folder.
+        folder = plan.config_path.resolve().parent
+        targets = [os.path.abspath(plan.config_path) if name == "spine.toml"
+                   else folder / name for name in plan.config.replaced]
+        copies = [f"{target}{REPLACED_SUFFIX}" for target in targets]
+        print(f"the replaced config files are {', '.join(copies)}")
+    if unrecorded is not None:
+        print(f"the run could not be recorded: {unrecorded}")
+    return 0
 
 
 def _stopped(src: Path, plan: RestorePlan | None, done: list[str], started_at: str,
@@ -531,25 +510,21 @@ def _stamp_parts(src: Path) -> tuple[str, ...]:
 
 
 @contextmanager
-def _sigterm_interrupts(until: Callable[[], bool] = lambda: False) -> Iterator[None]:
-    """While the block runs, SIGTERM raises KeyboardInterrupt as Ctrl-C does, so the block's
-    cleanup runs instead of the process ending on the spot, until `until()` is true: from then
-    on a SIGTERM in the block is ignored (what it would cancel is done; the app's SIGKILL stays
-    the last resort). The earlier handler comes back afterwards. Outside the main thread, where
-    no handler can be set, the block runs as it is."""
+def _signals_ignored() -> Iterator[None]:
+    """Ignore SIGINT, SIGTERM and SIGHUP (where the platform has it) while the block runs; the
+    earlier handlers come back afterwards. Outside the main thread, where no handler can be
+    set, the block runs as it is."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-
-    def interrupt(signum, frame):
-        if not until():
-            raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGTERM, interrupt)
+    signums = (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))
+    previous = {signum: signal.signal(signum, signal.SIG_IGN)
+                for signum in signums if signum is not None}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
+        for signum, handler in previous.items():
+            signal.signal(signum, signal.SIG_DFL if handler is None else handler)
 
 
 def _restore_lines(plan: RestorePlan) -> list[str]:
@@ -662,9 +637,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
     enrichment). A filter naming areas in no list is a WARNING of that sink, which still runs;
     both make the rc 2."""
     cfg = getattr(args, "_config", None)
-    sinks, error = wiring.select_sinks(cfg, args.sink, "sync")
-    if error is not None:
-        return _error(args, error)
+    sinks = wiring.select_sinks(cfg, args.sink, "sync")
     # The home wiki runs first (v2-wiki-team-app-design §5.5.5): every other wiki copies its chat
     # files from the home wiki's working copy, so they find this run's. The rest keeps the order of
     # spine.toml.
@@ -706,14 +679,14 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
     the first sink of this run that claimed it. Returns 2 when the sink failed in any way or
     warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
-    resolved, runner, error = wiring.runner_for(
-        cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
-        approval_store=approval_store, area_error=areas.error, progress=progress)
-    if error is None:
-        error = wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
-    if error is not None:
-        say(error)
-        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
+    try:
+        resolved, runner = wiring.runner_for(
+            cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
+            approval_store=approval_store, area_error=areas.error, progress=progress)
+        wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
+    except wiring.SinkSetupError as exc:
+        say(exc.text)
+        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": exc.text}
         return 2                         # report + keep going so one bad sink can't block others
     rc = 0
     stale = stale_tags(resolved.config.tags, areas.areas)
@@ -829,11 +802,9 @@ def _cmd_wiki(args) -> int:
             return _error(args, f"wiki rewrite: --since {error}")
     cfg = args._config
     if action == "rewrite":                       # always the home wiki: rewrite has no --sink
-        sink_cfg, error = wiring.wiki_sink(cfg, None)
+        sink_cfg = wiring.wiki_sink(cfg, None)
     else:
-        sink_cfg, error = wiring.page_wiki(cfg, args.sink)
-    if error is not None:
-        return _error(args, error)
+        sink_cfg = wiring.page_wiki(cfg, args.sink)
     if cfg.enrich is None and action == "rewrite":
         return _error(args, "wiki rewrite: needs [enrich] in spine.toml (the chat files are "
                             "written from the enrichment)")
@@ -847,11 +818,8 @@ def _cmd_wiki(args) -> int:
                             f"(maintain_pages = false)")
     db = _resolve_db(args)
     with closing(EnrichStore(db)) as enrich_store:
-        resolved, sink, error = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
-        if error is None:
-            error = wiring.pull(sink_cfg.name, sink)
-        if error is not None:
-            return _error(args, error)
+        resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
+        wiring.pull(sink_cfg.name, sink)
         record = {"action": action, "sink": sink_cfg.name}
         try:
             if action == "regen":
@@ -924,9 +892,7 @@ def _cmd_wiki_init(args) -> int:
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
     the result ("cloned", "created" or "present")."""
-    sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
-    if error is not None:
-        return _error(args, error)
+    sink_cfg = wiring.wiki_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
         if sink_cfg.forge is None:
@@ -1055,19 +1021,18 @@ def _cmd_delete(args) -> int:
         return _error(args, coded(f"delete: {refused.text}", refused))
     sink_cfgs: list[SinkConfig] = []
     if has_sinks or args.sink:
-        sink_cfgs, error = wiring.select_named_sinks(cfg, args.sink, "delete")
-        if error is not None:
-            return _error(args, error)
+        sink_cfgs = wiring.select_named_sinks(cfg, args.sink, "delete")
     sinks: list[tuple[str, object]] = []
     unreachable: dict[str, str] = {}             # the preview names them, a deletion refuses
     for sink_cfg in sink_cfgs:
-        _, sink, error = wiring.sink_for(cfg, sink_cfg)
-        if error is None:
-            sinks.append((sink_cfg.name, sink))
-        elif args.yes:
-            return _error(args, error)       # nothing is touched until every sink resolves
+        try:
+            _, sink = wiring.sink_for(cfg, sink_cfg)
+        except wiring.SinkSetupError as exc:
+            if args.yes:
+                return _error(args, exc.text)    # nothing is touched until every sink resolves
+            unreachable[sink_cfg.name] = exc.text.removeprefix(f"sink {sink_cfg.name!r}: ")
         else:
-            unreachable[sink_cfg.name] = error.removeprefix(f"sink {sink_cfg.name!r}: ")
+            sinks.append((sink_cfg.name, sink))
 
     document_ids = tuple(dict.fromkeys(args.document_ids))      # once each
     untouched = (wiring.untouched_deleting_sinks(cfg, {c.name for c in sink_cfgs})
@@ -1088,9 +1053,7 @@ def _cmd_delete(args) -> int:
                 return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable,
                                        untouched)
             for name, sink in sinks:
-                error = wiring.pull(name, sink)
-                if error is not None:
-                    return _error(args, error)
+                wiring.pull(name, sink)
             deleted_at = datetime.now(timezone.utc).isoformat()
             chats = []
             for document_id in document_ids:
@@ -1163,9 +1126,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
     make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
     on every path."""
     cfg = getattr(args, "_config", None)
-    sinks, error = wiring.select_sinks(cfg, args.sink, cmd)
-    if error is not None:
-        return _error(args, error)
+    sinks = wiring.select_sinks(cfg, args.sink, cmd)
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
     try:
         approval_view.manual_sink(cfg, sink_cfg.name)
@@ -1179,12 +1140,9 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = area_list(cfg)
         warned = _warn(args, _area_warnings(sink_cfg, areas))
-        _, runner, error = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
-                                             enrich_store=enrich_store,
-                                             approval_store=approval_store,
-                                             area_error=areas.error)
-        if error is not None:
-            return _error(args, error)
+        _, runner = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
+                                      enrich_store=enrich_store, approval_store=approval_store,
+                                      area_error=areas.error)
         return max(warned, action(args, runner, log, sink_cfg.name))
 
 
@@ -1226,9 +1184,7 @@ def _cmd_approvals(args) -> int:
     if args.show is not None and misused:
         return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
     cfg = getattr(args, "_config", None)
-    sinks, error = wiring.select_sinks(cfg, args.sink, "approvals")
-    if error is not None:
-        return _error(args, error)
+    sinks = wiring.select_sinks(cfg, args.sink, "approvals")
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
     warned = _warn(args, _area_warnings(sink_cfg, area_list(cfg)))
     try:
@@ -1310,9 +1266,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
-    error = wiring.pull(name, runner.sink)
-    if error is not None:
-        return _error(args, error)
+    wiring.pull(name, runner.sink)
     now = datetime.now(timezone.utc).isoformat()
     delete = getattr(runner.sink, "delete", None)
     failed: list[str] = []
@@ -1367,9 +1321,7 @@ def _cmd_run(args) -> int:
         return _error(args, "run: --limit must be a positive integer")
     if args.skip and not args.enrich:
         return _error(args, "run: --skip needs --enrich")
-    _, error = wiring.select_sinks(getattr(args, "_config", None), args.sink, "run")
-    if error is not None:
-        return _error(args, error)
+    wiring.select_sinks(getattr(args, "_config", None), args.sink, "run")
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
@@ -1409,16 +1361,17 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
         return None, f"{cmd}: no [enrich] in spine.toml (non-LLM mode)", []
-    client, error = wiring.llm_client(enrich)
-    if error is not None:
-        return None, f"{cmd}: {error}", []
+    try:
+        client = wiring.llm_client(enrich)
+    except wiring.SinkSetupError as exc:
+        return None, f"{cmd}: {exc.text}", []
     areas = area_list(cfg)
     if areas.error is not None:
         return None, coded(f"{cmd}: {areas.error.text}", areas.error), []
-    prompts, prompt_error = wiring.enrich_prompts(enrich)
-    if prompt_error is not None:
-        return None, f"{cmd}: {prompt_error}", []
-    prompt, merge_prompt = prompts
+    try:
+        prompt, merge_prompt = wiring.enrich_prompts(enrich)
+    except wiring.SinkSetupError as exc:
+        return None, f"{cmd}: {exc.text}", []
     try:
         pack = find_pack(enrich.language, cfg.languages)
     except PackError as exc:
@@ -1590,8 +1543,18 @@ def _cmd_check(args) -> int:
     return 2 if failed else 0
 
 
+def _command(args) -> int:
+    """Run the command's args.func. A SinkSetupError it raises (a sink, or the LLM client of
+    [enrich], cannot be set up) ends the command as _error does: its text printed (say: with the
+    JSON line of a coded one) and kept as the run's `error`, rc 2."""
+    try:
+        return args.func(args)
+    except wiring.SinkSetupError as exc:
+        return _error(args, exc.text)
+
+
 def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
-    """Run the command's `func` (args.func; import's load) with one run record around it. A
+    """Run the command's `func` (_command; import's load) with one run record around it. A
     run that ends with rc 2 is recorded like any other. One that raises is recorded with the rc
     the process ends with and its `error`: a database it cannot use (`_database_unusable`) with
     rc 2 and the line `main` prints for it, any other exception with rc 1 and `<type>:
@@ -1850,8 +1813,8 @@ def main(argv=None) -> int:
     # with one line wherever it shows, also while the run log is opened.
     try:
         if args.cmd in _RECORDED_COMMANDS:
-            return _run_recorded(args, args.func)
-        return args.func(args)
+            return _run_recorded(args, _command)
+        return _command(args)
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
             raise

@@ -6,10 +6,9 @@ comes next a plan decides, from the steps so far and the run records they wrote 
 from the run log). A worker thread starts the children and reads their output line by line into a
 bounded buffer, which the web layer polls, and into a log file below the instance's logs/. Each
 child gets SPINE_MESSAGES=json: the lines of the core's coded messages (spine.messages) go into the
-job's `messages` instead, never into the buffer, the progress or the log file. On
-Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. A
-command of a moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited
-for in the request (run_spine). No Flask here."""
+job's `messages` instead, never into the buffer, the progress or the log file. A command of a
+moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited for in the
+request (run_spine). No Flask here."""
 from __future__ import annotations
 
 import logging
@@ -31,9 +30,9 @@ from typing import TextIO
 
 from spine.config import Config, home_wiki
 from spine.errtext import os_reason
-from spine.messages import MESSAGES_ENV, Message, parse_line, recorded_text
+from spine.messages import MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog, RunRecord
-from spine_app import winjob
+from spine_app.queries.overview import failed_chats
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
                                     missing_table, read_only)
 
@@ -44,7 +43,6 @@ STOP_GRACE = 10.0            # seconds between terminate and kill
 
 _LOG_NAME = re.compile(r"run-(\d{8}-\d{6})-(\d+)\.log")
 _RECENT_RUNS = 50            # run records looked at to find the one a step wrote
-_JOB_OBJECT = sys.platform == "win32"   # each child into the Runner's Job Object (_tie_to_app)
 # What a child gets in its environment: UTF-8 on every platform, and the core's coded messages
 # as lines of their own (spine.messages), which the app takes apart from the output.
 _CHILD_ENV = {"PYTHONUTF8": "1", MESSAGES_ENV: "json"}
@@ -123,13 +121,16 @@ def _utc_now() -> str:
 class Job:
     """One job of a Runner: its state, its steps, how far the running step got, the last
     BUFFER_LINES lines of its output, the core's distinct coded messages its steps printed
-    (`messages`, in their order) and the app's own notes (`notes`, as note() got them). The
-    runner's worker changes it under the runner's lock; tail() reads the buffer under it."""
+    (`messages`, in their order) and the app's own notes (`notes`, as note() got them), and
+    whether Runner.cancel ends it (`cancellable`; quitting the app goes through cancel too, by
+    POST /quit and Runner.shutdown). The runner's worker changes it under the runner's lock;
+    tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
-                 log_file: TextIO) -> None:
+                 log_file: TextIO, *, cancellable: bool = True) -> None:
         self.id = job_id
         self.title = title
+        self.cancellable = cancellable
         self.state = "running"              # "running" | "done" | "cancelled"
         self.started_at = _utc_now()        # ISO, UTC
         self.finished_at: str | None = None
@@ -197,15 +198,13 @@ class Runner:
         self._next_id = 1
         # What holds the runner (Runner.hold), None without a hold.
         self._hold: str | None = None
-        # Windows: the Job Object of the children (_tie_to_app); None before the first child,
-        # False once it could not be made.
-        self._app_job: winjob.KillOnCloseJob | None | bool = None
 
-    def start(self, title: str, plan: Plan) -> Job:
+    def start(self, title: str, plan: Plan, *, cancellable: bool = True) -> Job:
         """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs, Held
-        while a short action holds the runner (hold). The job's log file is created here (an
-        OSError goes on), and the oldest run-*.log files beyond the newest LOG_KEEP are
-        deleted."""
+        while a short action holds the runner (hold). Without `cancellable` cancel() leaves the
+        job running (a restore: a child killed mid-swap could leave no database). The job's log
+        file is created here (an OSError goes on), and the oldest run-*.log files beyond the
+        newest LOG_KEEP are deleted."""
         with self._lock:
             self._refuse_if_taken()
             self._logs_dir.mkdir(parents=True, exist_ok=True)
@@ -213,7 +212,7 @@ class Runner:
             log_path = self._logs_dir / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{job_id}.log"
             log = open(log_path, "w", encoding="utf-8", buffering=1)
             self._next_id += 1
-            job = Job(job_id, title, log_path, self._lock, log)
+            job = Job(job_id, title, log_path, self._lock, log, cancellable=cancellable)
             self._job = job
             self._thread = threading.Thread(target=self._work, args=(job, plan, log),
                                             name=f"spine-job-{job_id}", daemon=True)
@@ -222,20 +221,15 @@ class Runner:
         return job
 
     @contextmanager
-    def hold(self, what: str, *, beside_job: bool = False) -> Iterator[None]:
+    def hold(self, what: str) -> Iterator[None]:
         """Hold the runner while a short action runs in a request beside it (a backup, a preview,
         saving a summary): Busy while a job runs, Held while another hold is active (`what`
         names it in the message); else, until the block ends (by an exception too), start()
         raises Held and no other hold is granted. The check and the action are one step: no job
         starts from another tab between them. A hold is not a job: `busy` and current() do not
-        see it, so no page shows a run that is none. `beside_job` is granted while a job runs,
-        for an action that touches nothing a job does but what another short action may (a
-        refused restore confirmation removing its upload): only Held refuses it."""
+        see it, so no page shows a run that is none."""
         with self._lock:
-            if beside_job:
-                self._refuse_if_held()
-            else:
-                self._refuse_if_taken()
+            self._refuse_if_taken()
             self._hold = what
         try:
             yield
@@ -247,10 +241,6 @@ class Runner:
         """Busy while a job runs, Held while a hold is active; called under the lock."""
         if self._job is not None and self._job.state == "running":
             raise Busy(f"a job is running: {self._job.title}")
-        self._refuse_if_held()
-
-    def _refuse_if_held(self) -> None:
-        """Held while a hold is active; called under the lock."""
         if self._hold is not None:
             raise Held(f"the runner is held: {self._hold}")
 
@@ -267,20 +257,30 @@ class Runner:
 
     def cancel(self) -> None:
         """End the running step's child with its own children now (terminate, kill after
-        STOP_GRACE); no further step. Its run stays unfinished in the run log."""
+        STOP_GRACE); no further step. Its run stays unfinished in the run log. A job that is not
+        `cancellable` runs on."""
         with self._lock:
             job = self._job
-            if job is None or job.state != "running" or job._cancel_requested:
+            if (job is None or job.state != "running" or not job.cancellable
+                    or job._cancel_requested):
                 return
             job._cancel_requested = True
             if job._proc is not None:
                 _abort(job._proc, job._exited)
 
     def shutdown(self) -> None:
-        """Cancel the running job and wait for the worker (at the app's end)."""
+        """At the app's end: cancel the running job and wait for the worker, at most
+        STOP_GRACE + 5 s. A job that is not cancellable (a restore, which ignores SIGTERM and
+        takes seconds) is never signalled and is waited for until it is done, then the app
+        quits."""
         self.cancel()
-        thread = self._thread
-        if thread is not None:
+        thread, job = self._thread, self._job
+        if thread is None:
+            return
+        if job is not None and job.state == "running" and not job.cancellable:
+            log.info("waiting for %s to finish", job.title)
+            thread.join()
+        else:
             thread.join(STOP_GRACE + 5)
 
     # --- the worker ---
@@ -367,8 +367,6 @@ class Runner:
             return 2, False
         exited = threading.Event()
         with proc:
-            if _JOB_OBJECT:
-                self._tie_to_app(proc)
             with self._lock:
                 job._proc, job._exited = proc, exited
                 if job._cancel_requested:           # cancel() came while it was starting
@@ -384,25 +382,6 @@ class Runner:
         with self._lock:
             job._proc = job._exited = None
             return (None if job._cancel_requested else proc.returncode), True
-
-    def _tie_to_app(self, proc: subprocess.Popen) -> None:
-        """Windows: put the step's child into the Runner's Job Object (winjob.KillOnCloseJob),
-        made with the first child and kept open for the rest of the process. When the app ends
-        without its cleanup (spine-app --quit and the Task Manager terminate it, a crash), Windows
-        closes the job's handle, which ends the child with the processes it started. Any failure
-        (a call of kernel32, a Popen without its handle) is a warning in the app's log, and the
-        run goes on as without the job; a job that cannot be made is not tried again. Called by
-        the worker only."""
-        if self._app_job is False:
-            return
-        try:
-            if self._app_job is None:
-                self._app_job = False                   # until it is made
-                self._app_job = winjob.KillOnCloseJob()
-            self._app_job.assign(int(proc._handle))
-        except Exception as exc:        # never the run's failure: it only loses the tie
-            log.warning("cannot put the command into the app's Windows Job Object (%s): should "
-                        "the app be terminated, the command goes on without it", exc)
 
     # --- the run log, read-only ---
 
@@ -506,7 +485,7 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     """Run `command <argv…> --config <config_path>` in the config's folder and wait for it, with
     `stdin` as its input: (its rc, its output, stdout then stderr, the core's coded messages in
     it). For a command of a moment whose answer the page shows at once (`spine wiki edit`, say),
-    not a job: no runner, no log file, no Job Object. The child gets PYTHONUTF8=1, so it reads
+    not a job: no runner, no log file. The child gets PYTHONUTF8=1, so it reads
     its input and writes its output as UTF-8 also on Windows, and SPINE_MESSAGES=json: the lines
     of its coded messages (parse_line) are taken out of the output into the list
     (_split_messages). Each CRLF of `stdin` is made LF first: a browser sends a field's text with
@@ -556,9 +535,8 @@ def one_step(argv: Sequence[str]) -> Plan:
 def restore_plan(path: Path, parts: tuple[str, ...]) -> Plan:
     """The plan of "Restore": one step, `spine restore <path> --only <parts> --yes`, after
     which `path` (the uploaded backup zip, perhaps a full copy of an old SSOT) is removed,
-    whatever the step's rc. A file
-    that cannot be removed is a line of the job, not an error of it. A cancelled job never asks
-    its plan again: its file stays until "Cancel" or the next upload, or the app starts anew."""
+    whatever the step's rc. A file that cannot be removed is a line of the job, not an error of
+    it; it stays until the next upload or the app's next start (instance.remove_ssot_copies)."""
     def plan(job: Job) -> tuple[str, ...] | None:
         if not job.steps:
             return ("restore", str(path), "--only", ",".join(parts), "--yes")
@@ -584,8 +562,8 @@ class Progress:
     left: int           # the chats it left for the next click (past --limit)
     failed: int         # the distinct chats that failed in it: len(failures)
     batch: int | None = None    # the step's --limit (the chats one click summarizes); None without
-    # (document_id, reason) of each failed chat once, with its last reason, in the order they
-    # first failed; the reason with its codes (recorded_text) when the run kept them.
+    # (document_id, reason) of each failed chat once, with its last reason and that reason's
+    # codes (recorded_text), as failed_chats returns it.
     failures: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -605,13 +583,17 @@ def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
 
 def update_progress(job: Job) -> Progress | None:
     """The Progress of an "Update now" job, or of "Redo every summary" (its first step
-    `enrich --all`); None before that step wrote an enrich summary."""
+    `enrich --all`), from the enrich summary in the first step's run record; None before that
+    step wrote one."""
     steps = list(job.steps)
-    summary = _enrich_summary(steps[0]) if steps else None
+    if not steps or steps[0].argv[:1] not in (("run",), ("enrich",)) or steps[0].run is None:
+        return None
+    details = steps[0].run.details
+    summary = details.get("enrich")
     if summary is None:
         return None
-    failures = _failures(summary, steps[0].run.details.get("messages"))
-    return Progress(enriched=_count(summary, "n_enriched"), left=_count(summary, "n_left"),
+    failures = failed_chats(summary.get("failed"), details.get("messages"))
+    return Progress(enriched=summary.get("n_enriched") or 0, left=summary.get("n_left") or 0,
                     failed=len(failures), batch=_limit(steps[0].argv), failures=failures)
 
 
@@ -631,47 +613,11 @@ def update_plan_for(config_path: Path, batch: int) -> Plan:
                                    batch=batch))
 
 
-# The run records come from the SSOT: a value the core never writes (a count that is no int, a
-# failure that is no [document_id, reason]) counts as absent, never as an error, since the page
-# reads them on every load.
-
-def _enrich_summary(step: Step) -> dict | None:
-    """The enrich summary in the run record of a `run` or `enrich` step, None without one."""
-    if (step.argv[:1] not in (("run",), ("enrich",)) or step.run is None
-            or not isinstance(step.run.details, dict)):
-        return None
-    summary = step.run.details.get("enrich")
-    return summary if isinstance(summary, dict) else None
-
-
-def _count(summary: dict, key: str) -> int:
-    """The count `key` of an enrich summary; 0 when it is absent or no int (a bool is none)."""
-    value = summary.get(key)
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
-def _failures(summary: dict, messages: object) -> tuple[tuple[str, str], ...]:
-    """The chats that failed in an enrich summary (its `failed`, a list of
-    [document_id, reason]), once each with its last reason, in the order they first failed;
-    the reason with the codes the run kept of it (its `messages`, recorded_text). An entry that
-    is no pair of str is left out, as on the overview (queries.overview._failures)."""
-    reasons: dict[str, str] = {}
-    failed = summary.get("failed")
-    for failure in failed if isinstance(failed, list) else ():
-        if (isinstance(failure, (list, tuple)) and len(failure) == 2
-                and all(isinstance(part, str) for part in failure)):
-            reasons[failure[0]] = failure[1]
-    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
-
-
 def _limit(argv: tuple[str, ...]) -> int | None:
-    """The number after `--limit` in a step's argv (update_command's batch); None without one
-    or for one that is no positive number."""
-    try:
-        value = argv[argv.index("--limit") + 1]
-    except (ValueError, IndexError):
+    """The number after `--limit` in a step's argv (update_command's batch); None without one."""
+    if "--limit" not in argv:
         return None
-    return int(value) if value.isascii() and value.isdigit() and int(value) > 0 else None
+    return int(argv[argv.index("--limit") + 1])
 
 
 # --- "Redo every summary" (the settings' Processing: web.settings.processing) ---

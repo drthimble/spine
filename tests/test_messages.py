@@ -340,7 +340,6 @@ def test_refusals_print_as_before():
         "restore.v1_database": (f"{path}: this SSOT still has the V1 append-only trigger; "
                                 f"import it into a fresh V2 database first"),
         "restore.in_use": f"the database {db} is in use or cannot be opened: {why}; try again",
-        "restore.copy_removed": f"{path} was removed during the restore; try again",
         "database.missing": f"no database at {db}",
         "database.folder": f"cannot use the database {db}: is a folder",
         "database.unusable": f"cannot use the database {db}: {why}",

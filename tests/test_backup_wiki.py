@@ -209,17 +209,6 @@ def test_restore_without_an_author_commits_as_git_does(repo, tmp_path):
     assert idents(repo) == (*MACHINE, *MACHINE)
 
 
-@pytest.mark.parametrize("name", [".cache/x", ".cache", ".cache/x/y.md"])
-def test_preview_refuses_a_zip_file_in_the_way_of_an_ignored_one(repo, tmp_path, name):
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n", ".gitignore": ".cache/\n",
-                            name: "theirs\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
-    assert _code(exc) == "restore.wiki_entry" and exc.value.message.params == {"name": name}
-    assert (repo / ".cache" / "x").read_text() == "ignored\n"
-    assert _log(repo) == ["start"]
-
-
 def test_restore_writes_a_folder_where_a_removed_file_was(repo, tmp_path):
     with _backup(tmp_path, {"SCHEMA.md/inner.md": "inner\n", ".gitignore": ".cache/\n"}) as z:
         preview = restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
@@ -300,16 +289,6 @@ def test_preview_refuses_a_link_it_would_write_through(repo, tmp_path):
     assert _log(repo) == ["start"]
 
 
-def test_preview_refuses_to_overwrite_a_key_in_the_wiki(tmp_path):
-    cfg = config_from_text(ENRICH + 'api_key_file = "wikis/home/key"\n' + HOME,
-                           tmp_path / "spine.toml")
-    with _backup(tmp_path, {"key": "theirs\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            wiki_restore_preview(z, cfg, frozenset())
-    assert _code(exc) == "restore.wiki_entry"
-    assert not (tmp_path / "wikis").exists()
-
-
 def test_restore_without_changes_makes_no_commit(repo, tmp_path):
     commit_everything(repo, "settled")
     files = {name: src.read_bytes() for name, src in wiki_files(repo, forbidden=NOTHING)}
@@ -355,27 +334,3 @@ def test_restore_refuses_a_home_wiki_with_forge(tmp_path, case):
         with pytest.raises(BackupError) as exc:
             restore_home_wiki(z, cfg, frozenset(), CREATED)
     assert _code(exc) == "restore.wiki_target"
-
-
-@pytest.mark.parametrize("make_repo", [False, True])
-def test_restore_calls_on_start_after_the_checks_before_changing_anything(tmp_path, make_repo):
-    """on_start (the CLI ignores SIGTERM from then on) comes once every check has passed and
-    before the working copy is made or its first commit runs."""
-    seen = []
-    if make_repo:
-        repo = tmp_path / "wikis" / "home"
-        init_local_wiki(repo)
-        _write(repo / "SCHEMA.md", "edited\n")
-    else:
-        repo = tmp_path / "wikis" / "home"
-
-    def on_start():
-        seen.append((repo.exists(), _log(repo) if repo.exists() else None))
-
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z:
-        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED, on_start=on_start)
-        assert seen == [(make_repo, [] if make_repo else None)]
-        _write(repo / ".git" / "index.lock", "")
-        with pytest.raises(BackupError):
-            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED, on_start=on_start)
-    assert len(seen) == 1                                   # not called for a refused restore

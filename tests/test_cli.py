@@ -728,6 +728,14 @@ def _pre(log, store, sink, tags=(), cfg=None):
                                     area_error=area_list(cfg).error)
 
 
+def _pre_error(log, store, sink, tags=(), cfg=None) -> str:
+    """The text of the SinkSetupError _pre raises."""
+    from spine.wiring import SinkSetupError
+    with pytest.raises(SinkSetupError) as refused:
+        _pre(log, store, sink, tags, cfg)
+    return refused.value.text
+
+
 def _enrich_cfg(areas):
     from spine.config import Config, EnrichConfig
     return Config(enrich=EnrichConfig(base_url="http://x", model="m", areas=str(areas)))
@@ -754,34 +762,37 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     def pre(sink, tags=(), cfg=None):
         return _pre(log, store, sink, tags, cfg)
 
-    assert pre(radar) == ([], None)                        # needs nothing, uses nothing
-    assert pre(radar, cfg=enrich) == ([], None)            # the radar uses no enrichment
-    assert pre(hindsight) == ([], None)                    # uses areas, but no [enrich]: at once
-    (gate,), error = pre(hindsight, cfg=enrich)            # uses areas and [enrich] exists
-    assert error is None and isinstance(gate, EnrichmentCurrent) and gate.store is store
-    (gate,), error = pre(radar, tags=("ai",), cfg=enrich)  # a tags filter needs areas
-    assert error is None and isinstance(gate, EnrichmentCurrent)
-    assert pre(radar, tags=("ai",)) == ([], _NON_LLM_MSG.format(name="s"))
-    assert pre(_RequiresAreas()) == ([], _NON_LLM_MSG.format(name="s"))
-    (gate,), error = pre(_RequiresAreas(), cfg=enrich)
-    assert error is None and isinstance(gate, EnrichmentCurrent)
+    def pre_error(sink, tags=(), cfg=None):
+        return _pre_error(log, store, sink, tags, cfg)
+
+    assert pre(radar) == []                                # needs nothing, uses nothing
+    assert pre(radar, cfg=enrich) == []                    # the radar uses no enrichment
+    assert pre(hindsight) == []                            # uses areas, but no [enrich]: at once
+    (gate,) = pre(hindsight, cfg=enrich)                   # uses areas and [enrich] exists
+    assert isinstance(gate, EnrichmentCurrent) and gate.store is store
+    (gate,) = pre(radar, tags=("ai",), cfg=enrich)         # a tags filter needs areas
+    assert isinstance(gate, EnrichmentCurrent)
+    assert pre_error(radar, tags=("ai",)) == _NON_LLM_MSG.format(name="s")
+    assert pre_error(_RequiresAreas()) == _NON_LLM_MSG.format(name="s")
+    (gate,) = pre(_RequiresAreas(), cfg=enrich)
+    assert isinstance(gate, EnrichmentCurrent)
 
     gone = tmp_path / "gone.txt"                           # configured, but cannot be read
     unreadable = _enrich_cfg(gone)
     gone_msg = (f"sink 's': the [enrich] area list {str(gone)!r} cannot be read "
                 f"(No such file or directory)")
-    assert pre(radar, cfg=unreadable) == ([], None)        # needs nothing: unaffected
-    (gate,), error = pre(hindsight, cfg=unreadable)        # only uses areas: waits, no error
-    assert error is None and isinstance(gate, EnrichmentCurrent)
-    assert pre(radar, tags=("ai",), cfg=unreadable) == ([], gone_msg)   # the filter needs it
+    assert pre(radar, cfg=unreadable) == []                # needs nothing: unaffected
+    (gate,) = pre(hindsight, cfg=unreadable)               # only uses areas: waits, no error
+    assert isinstance(gate, EnrichmentCurrent)
+    assert pre_error(radar, tags=("ai",), cfg=unreadable) == gone_msg   # the filter needs it
 
     invalid = tmp_path / "invalid.txt"                     # readable, but not an area list
     invalid.write_text("Medical\n", encoding="utf-8")
-    assert pre(radar, tags=("ai",), cfg=_enrich_cfg(invalid)) == ([], (
+    assert pre_error(radar, tags=("ai",), cfg=_enrich_cfg(invalid)) == (
         f"sink 's': the [enrich] area list is invalid: {invalid}:1: area 'Medical' is not a "
-        f"lowercase slug (a-z, 0-9, '-')"))
-    (gate,), error = pre(hindsight, cfg=_enrich_cfg(invalid))
-    assert error is None and isinstance(gate, EnrichmentCurrent)
+        f"lowercase slug (a-z, 0-9, '-')")
+    (gate,) = pre(hindsight, cfg=_enrich_cfg(invalid))
+    assert isinstance(gate, EnrichmentCurrent)
     log.close(); store.close()
 
 
@@ -799,19 +810,19 @@ def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
     def sink(**declared):
         return type("_Sink", (), {"namespace": "", **declared})()
 
-    (gate,), error = _pre(log, store, sink(requires=frozenset({"summary"})), cfg=enrich)
-    assert error is None and isinstance(gate, EnrichmentCurrent)
-    (gate,), error = _pre(log, store, sink(uses=frozenset({"topics"})), cfg=enrich)
-    assert error is None and isinstance(gate, EnrichmentCurrent)
-    assert _pre(log, store, sink(requires=frozenset({"bogus", "summary"})), cfg=enrich) == (
-        [], "sink 's': needs bogus, which the enrichment does not provide")
-    assert _pre(log, store, sink(requires=frozenset({"summary"}))) == (
-        [], "sink 's': needs summary from the enrichment but no [enrich] is configured "
-            "(non-LLM mode)")
-    assert _pre(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
-        [], "sink 's': needs areas, summary from the enrichment but no [enrich] is configured "
-            "(non-LLM mode)")
-    assert _pre(log, store, sink(uses=frozenset({"summary"}))) == ([], None)   # non-LLM: at once
+    (gate,) = _pre(log, store, sink(requires=frozenset({"summary"})), cfg=enrich)
+    assert isinstance(gate, EnrichmentCurrent)
+    (gate,) = _pre(log, store, sink(uses=frozenset({"topics"})), cfg=enrich)
+    assert isinstance(gate, EnrichmentCurrent)
+    assert _pre_error(log, store, sink(requires=frozenset({"bogus", "summary"})),
+                      cfg=enrich) == "sink 's': needs bogus, which the enrichment does not provide"
+    assert _pre_error(log, store, sink(requires=frozenset({"summary"}))) == (
+        "sink 's': needs summary from the enrichment but no [enrich] is configured "
+        "(non-LLM mode)")
+    assert _pre_error(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
+        "sink 's': needs areas, summary from the enrichment but no [enrich] is configured "
+        "(non-LLM mode)")
+    assert _pre(log, store, sink(uses=frozenset({"summary"}))) == []   # non-LLM: at once
     log.close(); store.close()
 
 

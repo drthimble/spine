@@ -70,7 +70,7 @@ class SinkRunInfo:
     failed: int           # n_failed
     error: str | None     # "error": the sink could not be set up
     # n_waiting: each precondition that held back chats, with how many, as the run recorded them;
-    # () for a run from before it (or one broken by hand): `held` then names no reason.
+    # () for a run from before it: `held` then names no reason.
     held_by: tuple[tuple[str, int], ...] = ()
     unapproved: int = 0   # n_unapproved: the run's chats not sent, their approval open
     failures: tuple[Failure, ...] = ()   # "failed": each chat once, with its last reason
@@ -302,46 +302,39 @@ def _shown(run: RunRecord) -> bool:
     decision that failed is shown (a reject whose removal failed leaves the chat in the bank)."""
     if run.command == "backup" or (run.command in ("approve", "reject") and run.rc == 0):
         return False
-    details = run.details if isinstance(run.details, dict) else {}
-    delete = details.get("delete")
-    return not (run.command == "delete" and isinstance(delete, dict) and delete.get("preview"))
+    return not (run.command == "delete" and (run.details.get("delete") or {}).get("preview"))
 
 
 def _run_info(run: RunRecord, sinks: dict[str, SinkConfig], titles: dict[str, str]) -> RunInfo:
-    """The run as the overview shows it. The details are what the run recorded: an older run
-    lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent. Each text
-    it stored gets its codes back from the run's "messages" (recorded_text)."""
-    details = run.details if isinstance(run.details, dict) else {}
+    """The run as the overview shows it. The details are what the core recorded; a key an older
+    run lacks counts as absent. Each text it stored gets its codes back from the run's
+    "messages" (recorded_text)."""
+    details = run.details
     messages = details.get("messages")
-    error = details.get("error")
-    warnings = details.get("warnings")
-    warnings = warnings if isinstance(warnings, list) else []
-    enrich = _dict(details.get("enrich"))
-    run_sinks = _dict(details.get("sinks"))
+    enrich = details.get("enrich") or {}
     return RunInfo(command=run.command, started_at=run.started_at, finished_at=run.finished_at,
-                   rc=run.rc, error=error if isinstance(error, str) else None,
-                   warnings=tuple(recorded_text(w, messages) for w in warnings
-                                  if isinstance(w, str)),
-                   enriched=_count(enrich, "n_enriched"), left=_count(enrich, "n_left"),
+                   rc=run.rc, error=details.get("error"),
+                   warnings=tuple(recorded_text(w, messages)
+                                  for w in details.get("warnings") or ()),
+                   enriched=enrich.get("n_enriched"), left=enrich.get("n_left"),
                    sinks=tuple(_sink_run_info(name, value, sinks.get(name), titles, messages)
-                               for name, value in run_sinks.items() if isinstance(value, dict)),
+                               for name, value in (details.get("sinks") or {}).items()),
                    seconds=_seconds(run.started_at, run.finished_at),
                    enrich_failures=_failures(enrich.get("failed"), titles, messages),
-                   outcome=run_outcome(run.rc, run.details))
+                   outcome=run_outcome(run.rc, details))
 
 
-def run_outcome(rc: int | None, details: object) -> str:
+def run_outcome(rc: int | None, details: dict) -> str:
     """How a run ended: "ok" with rc 0; else "errors" when its `details` (a run record's) name an
     error (_has_errors), "warnings" when they name only warnings (a "warnings" list, a sink's
     "stale_tags"), and "errors" when they name neither: a run that failed without saying why
     (a `spine check`'s rc 2) is not taken lightly."""
     if rc == 0:
         return "ok"
-    if not isinstance(details, dict) or _has_errors(details):
+    if _has_errors(details):
         return "errors"
-    sinks = _dict(details.get("sinks")).values()
-    if _filled(details.get("warnings")) or any(_filled(_dict(sink).get("stale_tags"))
-                                               for sink in sinks):
+    sinks = (details.get("sinks") or {}).values()
+    if details.get("warnings") or any(sink.get("stale_tags") for sink in sinks):
         return "warnings"
     return "errors"
 
@@ -350,43 +343,23 @@ def _has_errors(details: dict) -> bool:
     """Whether a run's `details` name an error: its "error"; a chat that failed to enrich; a file
     ingest rejected or could not archive; per sink a failed set-up or finish, a failed chat, a
     failed publish or page; a decision (approve, reject) whose removal failed."""
-    enrich, ingest = _dict(details.get("enrich")), _dict(details.get("ingest"))
-    if (details.get("error") or _positive(enrich, "n_failed") or _positive(ingest, "n_rejected")
-            or _filled(ingest.get("unarchived"))):
+    enrich, ingest = details.get("enrich") or {}, details.get("ingest") or {}
+    if (details.get("error") or enrich.get("n_failed") or ingest.get("n_rejected")
+            or ingest.get("unarchived")):
         return True
-    for sink in map(_dict, _dict(details.get("sinks")).values()):
-        finish = _dict(sink.get("finish"))
-        if (sink.get("error") or sink.get("finish_error") or _positive(sink, "n_failed")
-                or finish.get("publish_error") or _positive(finish, "pages_failed")
-                or _filled(finish.get("page_failures"))):
+    for sink in (details.get("sinks") or {}).values():
+        finish = sink.get("finish") or {}
+        if (sink.get("error") or sink.get("finish_error") or sink.get("n_failed")
+                or finish.get("publish_error") or finish.get("pages_failed")
+                or finish.get("page_failures")):
             return True
-    return any(_filled(_dict(details.get(command)).get("failed"))
-               for command in ("approve", "reject"))
+    return any((details.get(command) or {}).get("failed") for command in ("approve", "reject"))
 
 
-def _dict(value: object) -> dict:
-    """`value` when it is a dict, else {} (a key a run did not record, or one broken by hand)."""
-    return value if isinstance(value, dict) else {}
-
-
-def _filled(value: object) -> bool:
-    """Whether `value` is a list with an entry."""
-    return isinstance(value, list) and bool(value)
-
-
-def _positive(values: dict, key: str) -> bool:
-    return (_count(values, key) or 0) > 0
-
-
-def _count(values: dict, key: str) -> int | None:
-    value = values.get(key)
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _seconds(started_at: object, finished_at: object) -> int | None:
+def _seconds(started_at: str, finished_at: str | None) -> int | None:
     """finished_at - started_at in whole seconds; None without an end, or for a time that is no
     ISO time or cannot be compared with the other (one with a zone, one without)."""
-    if not isinstance(started_at, str) or not isinstance(finished_at, str):
+    if finished_at is None:
         return None
     try:
         delta = datetime.fromisoformat(finished_at) - datetime.fromisoformat(started_at)
@@ -395,29 +368,19 @@ def _seconds(started_at: object, finished_at: object) -> int | None:
     return int(delta.total_seconds())
 
 
-def _failures(failed: object, titles: dict[str, str], messages: object) -> tuple[Failure, ...]:
-    """The chats of a recorded "failed" list ([document_id, reason] pairs), each once with its
-    last reason, in the order they first failed; by their title in `titles`, else their id. An
-    entry that is no pair of str is left out."""
-    if not isinstance(failed, list):
-        return ()
-    reasons: dict[str, str] = {}
-    for entry in failed:
-        if (isinstance(entry, list) and len(entry) == 2
-                and all(isinstance(part, str) for part in entry)):
-            reasons[entry[0]] = entry[1]
-    return tuple(Failure(titles.get(doc) or doc, recorded_text(reason, messages))
-                 for doc, reason in reasons.items())
+def failed_chats(failed: list | None, messages: object) -> tuple[tuple[str, str], ...]:
+    """The chats of a recorded "failed" list ([document_id, reason] pairs) as (document_id,
+    reason), each once with its last reason, in the order they first failed; the reason with
+    the codes the run kept of it (its `messages`, recorded_text). () without the list."""
+    reasons = dict(failed or ())
+    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
 
 
-def _held_by(n_waiting: object) -> tuple[tuple[str, int], ...]:
-    """The preconditions of a recorded n_waiting that held back chats, with how many, in the
-    recorded order; () unless it is a dict of str to int (no bool)."""
-    if not isinstance(n_waiting, dict) or not all(
-            isinstance(name, str) and isinstance(n, int) and not isinstance(n, bool)
-            for name, n in n_waiting.items()):
-        return ()
-    return tuple((name, n) for name, n in n_waiting.items() if n > 0)
+def _failures(failed: list | None, titles: dict[str, str],
+              messages: object) -> tuple[Failure, ...]:
+    """failed_chats as Failures: by their title in `titles`, else their id."""
+    return tuple(Failure(titles.get(doc) or doc, reason)
+                 for doc, reason in failed_chats(failed, messages))
 
 
 def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dict[str, str],
@@ -425,35 +388,29 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
     """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
     the run could not set up; `sink` is the sink of this name in spine.toml now (None when it is
     gone). Of its "finish" (a wiki's, spine.sink.wiki) the values of publishing and the failed
-    pages; a finish that is no dict, as of an older run, has none."""
+    pages; a sink without a finish has none."""
     def count(key: str) -> int:
-        return _count(values, key) or 0
+        return values.get(key) or 0
 
     held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
-    finish = _dict(values.get("finish"))
-    failures = finish.get("page_failures")
-    failures = tuple(entry for entry in failures if isinstance(entry, str)) \
-        if isinstance(failures, list) else ()
-    pages_failed = _count(finish, "pages_failed")
+    finish = values.get("finish") or {}
+    failures = tuple(finish.get("page_failures") or ())
+    pages_failed = finish.get("pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
                        held=count("n_deferred"), failed=count("n_failed"),
-                       error=_text(values.get("error")),
-                       held_by=_held_by(values.get("n_waiting")),
+                       error=values.get("error"),
+                       held_by=tuple((precondition, n) for precondition, n
+                                     in (values.get("n_waiting") or {}).items() if n > 0),
                        unapproved=count("n_unapproved"),
                        failures=_failures(values.get("failed"), titles, messages),
-                       finish_error=_text(values.get("finish_error")),
-                       pushed=_text(finish.get("pushed")),
-                       pull_request=_text(finish.get("pull_request")),
-                       fallback=finish.get("fallback") is True,
-                       publish_error=_text(finish.get("publish_error")),
+                       finish_error=values.get("finish_error"),
+                       pushed=finish.get("pushed") or None,
+                       pull_request=finish.get("pull_request") or None,
+                       fallback=bool(finish.get("fallback")),
+                       publish_error=finish.get("publish_error"),
                        pages_failed=len(failures) if pages_failed is None else pages_failed,
                        page_failures=failures,
                        forge=sink.forge if sink is not None else None,
                        provider=sink.provider if sink is not None else None,
                        home=sink is not None and _is_home(sink))
-
-
-def _text(value: object) -> str | None:
-    """`value` when it is a str that is not empty, else None."""
-    return value if isinstance(value, str) and value else None

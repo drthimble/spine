@@ -91,7 +91,6 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
   request's language (`language.py`).
 - `i18n/`: the texts, `en.toml` (the reference) and `de.toml`.
-- `winjob.py`: Windows only, a Job Object that ends the app's child processes with the app.
 
 ## Glossary
 
@@ -407,12 +406,16 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
   file as `<name>.before-restore` and the SSOT as `<db>.before-restore`; the home wiki commits
   uncommitted changes first (`State before restore`), then the restored files as `Restore from
   backup <created>`, into a new repo when the working copy is missing (which purges a chat from
-  its history, [deleting](deleting.md#purging-a-chat-from-the-home-wikis-history)). It refuses a
-  file that is no backup zip or has an entry outside its part, and an SSOT file that fails the
+  its history, [deleting](deleting.md#purging-a-chat-from-the-home-wikis-history)). It trusts
+  the zip, guarding against accidents only: it refuses a file that is no backup zip or has an
+  entry outside its part (an absolute path, a `..`, a `.git`), writes every file of `config`
+  below the config's folder and none through a link, and refuses an SSOT file that fails the
   integrity check, has no events, is a V1 SSOT or is the database itself. It catches up the
   delete list: a chat deleted since the backup comes back neither into the SSOT nor as a file
   into the home wiki; the home wiki without the database is refused when the current database
-  is there but cannot be read (no delete list to restore against). A part that fails after
-  others leaves those restored (rc 2, the line names them). What was ingested since the backup
-  is missing until an ingest reads its files again, where they still exist; the sinks get the
-  difference again.
+  is there but cannot be read (no delete list to restore against). With `--yes` it ignores
+  SIGINT, SIGTERM and SIGHUP while it restores (it takes seconds): neither Ctrl-C, a SIGTERM nor
+  closing the terminal ends it halfway; only a kill (SIGKILL, a power cut) can. A part
+  that fails after others leaves those restored (rc 2, the line names them). What was ingested
+  since the backup is missing until an ingest reads its files again, where they still exist;
+  the sinks get the difference again.
