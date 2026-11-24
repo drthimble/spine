@@ -212,5 +212,18 @@ hängt davon ab, ob andere Nutzer denkende Modelle nutzen werden. K12 und K13 ge
   zwischen App und CLI ist kein Fehler.
 - **K12 behalten (Nutzer, 2026-11-24):** `spine wiki relabel` bleibt neben dem neuen `spine wiki rewrite`.
   Es ist der sichere Weg, nur die Themen-Zeile aufzufrischen, ohne den Text anzufassen.
+- **Stufe 1 umgesetzt (2026-11-24):** Commits `39c0055`..`6e17c94` auf `claude/v2-komplexitaets-review`.
+  - Bilanz: Python in `spine`, `spine_app` und `tools` +670/−1225; Kataloge +23/−35; Tests
+    +417/−1562; Doku +41/−39.
+  - Suite: 3929 bestanden, 2 übersprungen.
+  - Rundgang auf einer V2-Kopie der lokalen SSOT (736 Chats): Sicherung und Wiederherstellung über
+    CLI und App, Ereignisse unverändert, kein „Abbrechen“ und `spine-app --quit` über HTTP.
+  - Abweichungen vom Review:
+    - Die alte SSOT wird beiseitegeschoben statt kopiert. Eine alte WAL neben der neuen Datei
+      würde sonst angewandt.
+    - „restore stopped after …“ samt Laufeintrag bleibt.
+    - Die Wiederherstellung ignoriert Ctrl-C, SIGTERM und SIGHUP. Beendet man die App während
+      einer Wiederherstellung, wartet sie, bis sie fertig ist.
+    - K6 fängt `SinkSetupError` einmal je Befehl statt an jeder Aufrufstelle.
 - **Stufe 2 und 3:** Jeder Punkt wird einzeln besprochen.
 - **Fazit des Nutzers:** Einen großen Wurf zur Vereinfachung gibt es nicht. Das ist ein gutes Zeichen.
