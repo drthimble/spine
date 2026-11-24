@@ -574,7 +574,7 @@ class Progress:
 
 def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
     """The one step of "Update now" (update_plan_for): `run --enrich --limit <batch>`,
-    without [enrich] `run`, without a [[sink]] `ingest`. The same argv of `spine` in a terminal
+    without [enrich] `run`, without a sink `ingest`. The same argv of `spine` in a terminal
     does what the button does."""
     if not sinks:
         return ["ingest"]
@@ -628,7 +628,7 @@ def redo_steps(config: Config, *, since: str, fresh: bool) -> list[tuple[str, ..
     `--fresh`: from the chat alone, without the previous summary); with a home wiki
     `wiki rewrite --since <since>`, which writes anew only the chat files of chats enriched since
     `since` (the click's time, ISO with its zone), so a chat whose new summary failed keeps its
-    file and a correction in it; with a [[sink]] `sync`, which passes the new texts on (other
+    file and a correction in it; with a sink `sync`, which passes the new texts on (other
     wikis, a bank with summaries) and rebuilds the topic pages whose chats changed. The same
     argv of `spine` in a terminal do what the button does."""
     steps: list[tuple[str, ...]] = [("enrich", "--all", *(("--fresh",) if fresh else ()))]

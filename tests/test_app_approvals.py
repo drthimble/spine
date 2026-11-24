@@ -48,23 +48,28 @@ RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertrage
                      "ändert sich der Chat, wird er wieder gefragt")
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-AUTO = '\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "main"\n'
-TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "team"\napproval = "manual"\n')
-RADAR = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n'
-         'approval = "manual"\n')
+AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
+        '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
+TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+        'approval = "manual"\n')
+RADAR = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r:1"\n'
+         'bank = "r"\napproval = "manual"\n')
 # The sinks of summaries (`wiki`fixture): the home wiki, a manual wiki copying it, a manual bank
 # of summaries; [enrich] (a chat file is made from the enrichment).
-HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
-WIKI = '\n[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
-SUMMARY = ('\n[[sink]]\nname = "summary"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-           'bank = "summary"\ncontent = "summary"\napproval = "manual"\n')
+HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
+WIKI = '\n[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
+SUMMARY = ('\n[hindsight.summary]\nurl = "http://h:1"\n[sinks.summary]\n'
+           'provider = "hindsight"\nhindsight = "summary"\nbank = "summary"\n'
+           'content = "summary"\napproval = "manual"\n')
 ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 EDIT_HINT = "Gilt für jedes Ziel, das diesen Chat bekommt"
-KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-         'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
+KEYED = ('\n[hindsight.keyed]\nurl = "http://h:1"\n'
+         'token_file = "no-such-key"\n[sinks.keyed]\n'
+         'provider = "hindsight"\nhindsight = "keyed"\nbank = "keyed"\n'
+         'approval = "manual"\n')
 
 
 @pytest.fixture
@@ -976,8 +981,8 @@ def test_approvals_renders_in_english(client, inst):
     [(kind, text)] = notes(page)
     assert kind == "info" and text.startswith(
         "No sink has “Approval: by me” A wiki or bank with “Approval: by me (approved chats "
-        "only)” (in the settings under Wiki or Hindsight), or a [[sink]] with approval = "
-        "\"manual\" in spine.toml, only gets the chats you approve here.")
+        "only)” (in the settings under Wiki or Hindsight), or a sink ([sinks.<name>]) with "
+        "approval = \"manual\" in spine.toml, only gets the chats you approve here.")
     _config(inst, TEAM)                                 # no chats at all, the decided included
     (inst.home / "spine.db").unlink()
     page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
@@ -1150,8 +1155,9 @@ def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst
     # "medical" is a bank of summaries whose tags filter keeps BASE_ID (tag ai) away: it does
     # not list the chat, so its row has no buttons; the field stays (the chat's summary).
     (inst.home / "tags.txt").write_text("ai\nmedical\n", encoding="utf-8")
-    medical = (SUMMARY.replace('name = "summary"', 'name = "medical"')
-               .replace('bank = "summary"', 'bank = "medical"') + 'tags = ["medical"]\n')
+    # It shares the connection of "summary".
+    medical = ('\n[sinks.medical]\nprovider = "hindsight"\nhindsight = "summary"\n'
+               'bank = "medical"\ncontent = "summary"\napproval = "manual"\ntags = ["medical"]\n')
     _config(inst, HOME, WIKI, SUMMARY, TEAM, medical, ENRICH)
     page = _page(client, "/chats/chat", id=BASE_ID, sink="medical")
     row = _target(page, "medical")

@@ -94,7 +94,7 @@ _NOT_KEPT = {"token": text_key("settings.not_kept.token"),
 
 
 class _Stale(Exception):
-    """The [[knowledge]] entry or the [[sink]] a form names is no longer as the page showed it."""
+    """The [[knowledge]] entry or the [sinks.<name>] a form names is no longer as the page showed it."""
 
 
 @dataclass(frozen=True)

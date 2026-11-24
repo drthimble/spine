@@ -520,9 +520,17 @@ common:
   locked and a save keeps the filter as it is.
 - **with author** (`with_author`): the sink sends the name of the card **Author** with every
   chat. It needs an author.
-- A sink's **name** is its name in Spine (lowercase letters, digits and `-`, not starting with
-  `-`, at most 40), not the repository's or the bank's. Keys and tokens go into `secrets/wiki-<name>-token` and
-  `secrets/hindsight-<name>-key`.
+- A sink's **name** is its name in Spine (lowercase letters, digits and `_`, starting with a
+  letter, at most 40; the rule the knowledge-proxy shares), not the repository's or the bank's.
+  A name the rule refuses gets a valid one proposed (`Team Bank` → `team_bank`).
+- **Sink and connection**: a form writes the sink as `[sinks.<name>]` and where it connects to
+  as a connection of the same name, a wiki's remote in `[wikis.<name>]` (named by the sink's
+  `wiki`), a bank's server in `[hindsight.<name>]` (named by its `hindsight`); the token or key
+  belongs to the connection and goes into `secrets/wiki-<name>-token` or
+  `secrets/hindsight-<name>-key`. A connection that is there already under that name (written
+  by hand, perhaps for another program) is never taken over: the form refuses the name. A
+  connection written by hand under another name, or shared by several sinks, is shown in each
+  sink's form, and saving a sink writes into the connection its reference names.
 
 **Author** sets the top-level `author` of `spine.toml`, the name every sink with **with author**
 sends, and beside it `author_email` (optional). Every commit Spine makes in a wiki names both as
@@ -537,31 +545,35 @@ no language model (with one, the app would set it up again). What the home wiki 
 several wikis share the chat files, is in [the wiki](wiki.md).
 
 With a language model, the home wiki's row has **Language of the summaries and the home wiki**
-(`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki.md#languages)
-by their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
+(`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki.md#languages) by
+their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
 `languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
 summaries of new and growing chats, and existing summaries stay as they are. Only for a home wiki
 with pages (`maintain_pages = true`, by hand; the app sets it up without) does it add that
-`README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text
-of a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The
-home wiki has no `language` of its own, and its own form (a forge, by hand) has no language
-field. One written by hand counts only with pages: then it wins for its pages, the row says so
-(and leaves out the sentence on the pages), and a save keeps it. A language written by hand that
-is no pack shows as `<id> (unknown)`: the core refuses it until another is chosen. A pack that
-cannot be used is not in the choice: the card names it with the reason, as it does a folder
-`languages/` that is a file or cannot be read. Without a language model there are no summaries
-and no choice (the default `de` applies), and the only wiki's form keeps its own language.
+`README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text of
+a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The home wiki
+has no `language` of its own, and its own form (with a connection, by hand) has no language field.
+One written by hand counts only with pages: then it wins for its pages, the row says so (and leaves
+out the sentence on the pages), and a save keeps it. A language written by hand that is no pack
+shows as `<id> (unknown)`: the core refuses it until another is chosen. A pack that cannot be used
+is not in the choice: the card names it with the reason, as it does a folder `languages/` that is a
+file or cannot be read. Without a language model there are no summaries and no choice (the default
+`de` applies), and the only wiki's form keeps its own language.
 
 **Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
 
 1. Create an empty repository on the forge (on GitLab a project), without a README.
-2. Choose the **Forge**, enter the repository's address (`https://host/owner/repo` on Forgejo,
-   `https://host/group/project` on GitLab, subgroups too; no `.git`, no user or password), a
-   name, the branch (default `main`), the **Language of the wiki**, the token, how it
-   publishes, **Maintain pages**, approval, tags and author, and save. The card's help says
-   which token each forge needs, and what GitLab needs for the first push.
-3. **Create working copy** clones the repository into `wikis/<name>` of the instance (`spine
-   wiki init`). Only then does **Update now** write into that wiki.
+2. Choose the **Forge**, enter the repository's address (`web_url`: `https://host/owner/repo`
+   on Forgejo, `https://host/group/project` on GitLab, subgroups too; no `.git`, no user or
+   password) and its **Clone URL** (`repo_url`, such as `https://host/owner/repo.git`; required,
+   nothing derives it), a name, the branch (default `main`), the **Language of the wiki**, the
+   token, how it publishes, **Maintain pages**, approval, tags and author, and save. Forge,
+   address, clone URL, branch and token go into the connection `[wikis.<name>]`, the rest into
+   the sink `[sinks.<name>]`, which names the connection with `wiki = "<name>"`. The card's help
+   says which token each forge needs, and what GitLab needs for the first push.
+3. **Create working copy** clones the clone URL into `wikis/<name>` of the instance (`spine
+   wiki init`); the working copy's `origin` must be exactly that URL. Only then does **Update
+   now** write into that wiki.
 
 **Publish**: **directly to the branch** pushes every change to it (as a pull request when the
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
@@ -588,18 +600,25 @@ out: …** with **Add**, which adds them to that sink's filter, and **No longer 
 with **Remove**, which takes them out (**Remove (drops the filter)** when none would be left).
 The home wiki has neither: its filter exists only by hand.
 
-A wiki without a forge (the home wiki, or one written by hand) shows **local**; it has no form
-and is changed in `spine.toml` by hand.
+A wiki without a connection (the home wiki, or one written by hand) shows **local**; it has no
+form and is changed in `spine.toml` by hand.
 
-**Hindsight** lists the Hindsight banks, each with **Check**, **Remove** and **Edit**. **Add
-bank** takes a name, the **Address** (`base_url`), the **Bank**, the **Content** (**whole
-chats** or **summaries**), the key if the Hindsight instance needs one, approval, tags and
-author. Your own bank is best given whole chats; a team bank the summaries with **Approval: by
-me**, so you approve exactly the text it gets ([sinks.md](sinks.md)). **Summaries** work once
-the language model is set up, since they come from the home wiki.
+**Hindsight** lists the Hindsight banks, each with **Check**, **Remove** and **Edit**. **Add bank**
+takes a name, the **Server URL** (`url`), the **Bank**, the **Content** (**whole chats** or
+**summaries**), the key if the Hindsight instance needs one, approval, tags and author. Server URL
+and key go into the connection `[hindsight.<name>]`, the bank and the rest into the sink
+`[sinks.<name>]`, which names the connection with `hindsight = "<name>"`. Several banks may share
+one connection written by hand, each with a bank of its own. Your own bank is best given whole
+chats; a team bank the summaries with **Approval: by me**, so you approve exactly the text it gets
+([sinks.md](sinks.md)). **Summaries** work once the language model is set up, since they come from
+the home wiki.
 
-**Remove** of a wiki or bank takes its sink out of `spine.toml`; its key or token file,
-its working copy and its approvals stay. A radar sink has no form and does not show on this
+**Remove** of a wiki or bank takes its sink out of `spine.toml`, and its connection unless
+another sink names it too; its key or token file, its working copy and its approvals stay. A
+new name moves the sink, and its connection along when that has the sink's old name and no other
+sink names it; the working copy and the token or key file it names stay (a token or key typed
+in then goes into the file of the new name). A sink with **Approval: by me** cannot be renamed,
+since its approvals are kept under its name. A radar sink has no form and does not show on this
 page: it is written into `spine.toml` by hand.
 
 ### Data & instance

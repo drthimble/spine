@@ -46,7 +46,8 @@
 {% endcall %}
 
 {# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
-   edits. The forge names the mode's pull request. A forge outside the choices (by hand,
+   edits. Forge, address, clone URL, branch and token are those of its connection ([wikis.*]),
+   the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
    "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
    the first choice. Every form's name points at the one help paragraph Name (an id stands
    once, aria-describedby may name it from several fields). The language (form.languages: "as the
@@ -62,6 +63,7 @@
       <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ t("settings.sinks.wiki.unknown_forge", forge=form.forge) }}</option>{% endif %}</select>
     </label>
     {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow") }}
+    {{ text_field(form, t("settings.sinks.wiki.repo_url"), "repo_url", t("settings.sinks.wiki.repo_url_placeholder"), "grow") }}
     {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
     {% if form.maintain_pages and form.own_language %}
     {% set help_id = "language-help-" ~ form.at %}
@@ -161,11 +163,12 @@
   </div>
 {% endcall %}
 
-{# The fields of a bank's form (`form`: sinks._bank_form). "summaries" needs a wiki. #}
+{# The fields of a bank's form (`form`: sinks._bank_form): the server's URL and the key are those
+   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. #}
 {% macro bank_fields(form, has_wiki) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
     {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help") }}
-    {{ text_field(form, t("settings.address"), "base_url", "http://127.0.0.1:8888", "grow") }}
+    {{ text_field(form, t("settings.sinks.hindsight.url"), "url", "http://127.0.0.1:8888", "grow") }}
     {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
     <label class="field">{{ t("settings.sinks.hindsight.content") }}
       <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("settings.sinks.hindsight.content_chat") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("settings.sinks.hindsight.content_summary") }}</option></select>
@@ -183,7 +186,7 @@
   {% set has_wiki = view.wiki is not none %}
   {% for bank in view.hindsight %}
   {% set at = "sink-" ~ bank.name %}
-  {% set desc %}{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}{% endset %}
+  {% set desc %}{{ bank.url or "–" }} · {{ bank.bank or "–" }}{% endset %}
   <div class="sink-item" id="{{ at }}">
   {{ sink_row(bank, "hindsight", desc, (), t("settings.secret.key"), none, (url_for('sinks.remove_hindsight', name=bank.name, _anchor=at), t("settings.sinks.hindsight.remove_title")), off, checks_locked) }}
   {{ form_note(refusal, at) }}

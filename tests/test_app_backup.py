@@ -40,8 +40,8 @@ HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine V
         "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "
               "Rohdaten.")
-HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
+HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
 NO_HOME_WIKI = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
                "weitergeben.")
@@ -622,8 +622,9 @@ def test_update_preview_without_an_upload_is_refused(client, inst):
     assert "noch einmal hochladen" in refusal
 
 
-HINDSIGHT = ('\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-             'bank = "main"\napi_key_file = "secrets/hindsight-main-key"\n')
+HINDSIGHT = ('\n[hindsight.main]\nurl = "http://h:1"\n'
+             'token_file = "secrets/hindsight-main-key"\n[sinks.main]\n'
+             'provider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 
 
 def test_settings_show_the_core_complaint_after_a_config_restore(core_client, inst,

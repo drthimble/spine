@@ -19,10 +19,11 @@ from tests.app_helpers import (BASE, OWN, app, client, in_request, runner,  # no
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-HOME = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
-TEAM = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
-BANK = '[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "b"\n'
+HOME = ('[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
+TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
+BANK = ('[hindsight.bank]\nurl = "http://h:1"\n'
+        '[sinks.bank]\nprovider = "hindsight"\nhindsight = "bank"\nbank = "b"\n')
 
 
 @pytest.fixture
@@ -147,7 +148,7 @@ def test_tag_names_reads_the_wikis_of_spine_toml(inst):
 def test_sink_form_accepts_a_team_tag(client, inst):
     _setup(inst, SOURCE + HOME + TEAM, home=None, team="kunden\n")
     response = client.post(f"{BASE}/settings/hindsight", headers=OWN, data={
-        "name": "bank", "original_name": "", "base_url": "http://hindsight:8888", "bank": "b",
+        "name": "bank", "original_name": "", "url": "http://hindsight:8888", "bank": "b",
         "content": "chat", "approval": "auto", "api_key": "", "tags_editable": "1",
         "tags": ["kunden"]})
     assert response.status_code == 303
@@ -158,7 +159,8 @@ def test_wiki_form_accepts_a_team_tag(client, inst):
     _setup(inst, SOURCE + HOME + TEAM, home=None, team="kunden\n")
     response = client.post(f"{BASE}/settings/wiki", headers=OWN, data={
         "name": "extra", "original_name": "", "forge": "forgejo",
-        "web_url": "https://forge.example/me/extra", "branch": "", "language": "", "token": "",
+        "web_url": "https://forge.example/me/extra",
+        "repo_url": "https://forge.example/me/extra.git", "branch": "", "language": "", "token": "",
         "maintain_pages": "on", "approval": "auto", "tags_editable": "1", "tags": ["kunden"]})
     assert response.status_code == 303
     assert load_config(inst.config_path).sinks["extra"].tags == ("kunden",)
@@ -213,7 +215,7 @@ def test_take_in_shows_the_coverage_refusal(client, inst):
     response = _post(client, "team", "take-in", ["kunden"])
     assert response.status_code == 422
     [refusal] = _warnings(parse(response.get_data(as_text=True)).one("[data-card=wiki]"))
-    assert refusal.startswith("[[sink]] 'team': Tags kunden nicht im Home-Wiki")
+    assert refusal.startswith("[sinks.team]: Tags kunden nicht im Home-Wiki")
     assert inst.config_path.read_text(encoding="utf-8") == config
 
 
@@ -296,7 +298,7 @@ def test_remove_last_tag_drops_the_filter(client, inst):
 
 
 def test_page_shows_wiki_tags_conflicts_and_buttons(client, inst):
-    other = '[[sink]]\nname = "other"\nprovider = "wiki"\nrepo = "wikis/other"\n'
+    other = '[sinks.other]\nprovider = "wiki"\nrepo = "wikis/other"\n'
     config = (SOURCE + HOME + TEAM + 'tags = ["ai", "alt"]\n' + other + BANK + 'tags = ["alt"]\n')
     _setup(inst, config, home="garden\n", team="homelab: company servers, VPN\nkunden\nai\n")
     page = _page(client)
@@ -433,7 +435,7 @@ def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
 
 def test_differing_hints_mark_the_own_list_by_position(client, inst):
     # A wiki sink may be named "own": only the first source is the instance's own list.
-    own_wiki = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "wikis/own"\n'
+    own_wiki = '[sinks.own]\nprovider = "wiki"\nrepo = "wikis/own"\n'
     inst.config_path.write_text(SOURCE + HOME + own_wiki, encoding="utf-8")
     (inst.home / "tags.txt").write_text("homelab: servers, network\nai\n", encoding="utf-8")
     for name, text in (("home", "garden\n"), ("own", "homelab: company servers\n")):

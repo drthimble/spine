@@ -78,6 +78,7 @@ summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
 not_tables = "{key} must be an array of tables ([[{key}]]); spine.toml has something else there, which only a change by hand can repair"
+not_named_tables = "{key} must hold one table per name ([{key}.NAME]); spine.toml has something else there, which only a change by hand can repair"
 
 # The fields of the settings' forms (_forms.html).
 [forms]
@@ -385,7 +386,7 @@ binds = "An approval covers the chat as it is now: its content, not a fixed text
 listed = "The list only shows chats the sink would get once approved: a chat the sink still holds back (no summary yet, or not in the home wiki yet), or one the sink's tag filter leaves out, is not in it. The title or “View” opens the chat's page with exactly the text the sink would get. You can correct the summary there, before or after approving; every wiki and every bank that gets summaries gets the corrected text. From a wiki, “Reject” removes the chat with a commit that is published right away."
 terminal_html = 'The same in a terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> and <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
 no_sink = "No sink has “Approval: by me”"
-no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only)” (in the settings under <a href="{wiki_href}">Wiki</a> or <a href="{hindsight_href}">Hindsight</a>), or a <code>[[sink]]</code> with <code>approval = "manual"</code> in spine.toml, only gets the chats you approve here.'
+no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only)” (in the settings under <a href="{wiki_href}">Wiki</a> or <a href="{hindsight_href}">Hindsight</a>), or a sink (<code>[sinks.&lt;name&gt;]</code>) with <code>approval = "manual"</code> in spine.toml, only gets the chats you approve here.'
 filter = "Filter: title or ID contains"
 reset = "Open chats only, no filter"
 include_decided = "also show decided chats"
@@ -764,8 +765,8 @@ author_email_placeholder = "jane@example.org"
 author_commits = "Shown as the author of every commit Spine makes in a wiki, self-declared and not checked (with a shared forge token the forge shows the token's owner as the pusher). Without an e-mail the commits take git's own."
 author_help_html = "The name every sink with “with author” adds, wiki or bank (<code>author</code> at the top of spine.toml): whoever shares a sink with you can see who a chat is from. “Remove” only works once no sink has “with author” any more."
 edit = "Edit"
-# By hand in a sink's [[sink]] ({a}, {b}: two of its keys).
-by_hand_html = "<b>By hand</b> in spine.toml: other keys of the <code>[[sink]]</code> (such as <code>{a}</code> or <code>{b}</code>); the form leaves them as they are."
+# By hand in a sink's [sinks.<name>] ({a}, {b}: two of its keys).
+by_hand_html = "<b>By hand</b> in spine.toml: other keys of the sink's <code>[sinks.&lt;name&gt;]</code> (such as <code>{a}</code> or <code>{b}</code>) or of its connection; the form leaves them as they are."
 # “Forgejo or GitLab”: a list of names whose last one is joined with “or”.
 either = "{items} or {last}"
 
@@ -796,6 +797,8 @@ add = "Add wiki"
 unknown_forge = "{forge} (unknown)"
 web_url = "Repository address (web_url)"
 web_url_placeholder = "https://gitlab.com/group/project"
+repo_url = "Clone URL (repo_url)"
+repo_url_placeholder = "https://gitlab.com/group/project.git"
 branch = "Branch"
 language = "Language of the wiki"
 language_same = "as the summaries ({name})"
@@ -806,7 +809,7 @@ pr = "as a {pr}"
 maintain_pages = "Maintain pages"
 help_html = "The app creates the home wiki once the language model is set up: the instance's <code>wikis/home</code>, a git repository without a forge and without pages, the home of your summaries; it stays on this computer. Add other wikis here, such as a team wiki."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as wiki), not the repository's name. A new name keeps the working copy and the token file."
-more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address (without <code>.git</code>, without user name or password) and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included. Then “Create working copy” clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>)."
+more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address (without <code>.git</code>, without user name or password) and its clone URL, and save: on Forgejo <code>https://host/owner/repo</code> and <code>https://host/owner/repo.git</code>, on GitLab <code>https://host/group/project</code> and <code>https://host/group/project.git</code>, subgroups included. The address, the clone URL, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. Then “Create working copy” clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>api</code> and <code>write_repository</code> (<code>read_api</code> is not enough). It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers, so changes then come as a merge request."
 more_publish_html = "<b>Publish:</b> “directly to the branch” writes every change straight into it; if the branch is protected, the change comes as a pull request. “as a pull request” proposes every change from the branch <code>spine/&lt;name&gt;</code>, which you or your team merge on the forge; this needs the token. GitLab calls it a merge request."
@@ -826,6 +829,7 @@ other = "{count} more wikis"
 [settings.sinks.hindsight]
 none = "none"
 name_placeholder = "personal"
+url = "Server URL (url)"
 bank = "Bank"
 content = "Content"
 content_chat = "whole chats"
@@ -836,7 +840,7 @@ add = "Add bank"
 help_content_html = "<b>Content:</b> your own bank is best given whole chats, a team bank is better off with the summaries from the home wiki: less noise, and you approve exactly the text it gets."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as personal), not the bank's name in Hindsight. A new name keeps the key file."
 more_content_html = '<b>Whole chats</b> (<code>content = "chat"</code>): Hindsight recommends keeping the richest form. <b>Summaries</b> (<code>content = "summary"</code>) are available once the language model is set up, as the app then creates the home wiki. A sink with summaries or with “Approval: by me” needs a bank of its own.'
-more_key_html = "<b>Key:</b> the API key of the Hindsight instance, if it requires one; it is kept in <code>secrets/hindsight-&lt;name&gt;-key</code>."
+more_key_html = "<b>Key:</b> the API key of the Hindsight instance, if it requires one; it is kept in <code>secrets/hindsight-&lt;name&gt;-key</code>. The server URL and the key go into the bank's connection <code>[hindsight.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>."
 
 [settings.sinks.hindsight.banks]
 one = "{count} bank"
@@ -844,9 +848,11 @@ other = "{count} banks"
 
 # Why a sink or the author was refused (sinks.py).
 [settings.sinks.errors]
-name_rule = "The name may only contain lowercase letters, digits and hyphens, must not start with a hyphen, and can be at most 40 characters long."
+name_rule = "The name may only contain lowercase letters, digits and underscores, must start with a letter, and can be at most 40 characters long."
 for_example = "For example: “{name}”."
-taken = "The name “{name}” is already taken: every [[sink]] entry needs a name of its own."
+taken = "The name “{name}” is already taken: every sink needs a name of its own."
+# A connection ({table}: such as [hindsight.mini]) that the new name of a sink would take over.
+connection_taken = "spine.toml already has a connection {table} (written by hand, perhaps for another program); a sink of this name would overwrite it. Choose another name."
 no_enrich = "The language model is no longer set up in spine.toml; without it there are no summaries. Please reload the page."
 no_home_removal = "The home wiki stays: it is the home of your summaries, and the other wikis and the banks copy from it. If you remove it from spine.toml by hand, the app sets it up again at the next start."
 no_local_edit = "This wiki has no forge: the form sets up wikis with a forge (Forgejo or GitLab); a wiki without a forge is changed by hand in spine.toml."

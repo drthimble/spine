@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of, load_config
+from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of,
+                          load_config)
 from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
@@ -63,12 +64,12 @@ def in_instance_folder(fmt: str, path: str) -> bool:
 
 
 def wiki_token_name(name: str) -> str:
-    """The secret file of the wiki sink `name`'s forge token."""
+    """The secret file of the forge token of the wiki connection [wikis.`name`]."""
     return f"wiki-{name}-token"
 
 
 def hindsight_key_name(name: str) -> str:
-    """The secret file of the Hindsight sink `name`'s api_key."""
+    """The secret file of the key of the Hindsight connection [hindsight.`name`]."""
     return f"hindsight-{name}-key"
 
 
@@ -102,6 +103,9 @@ class EnrichForm:
 
 @dataclass(frozen=True)
 class WikiForm:
+    """A wiki sink: its [sinks.<name>], with the remote of the connection [wikis.<name>] its
+    `wiki` names (web_url, repo_url, forge, branch, the token): all of them empty for a local
+    wiki, which names none (or one that is not there)."""
     name: str
     web_url: str            # "" when absent, or when it holds a user or password
     branch: str             # as written ("" when absent)
@@ -119,9 +123,10 @@ class WikiForm:
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
     with_author: bool = False
-    # Its forge, the key [[sink]] forge names ("forgejo", "gitlab"; one the core does not know
-    # as written), None without one: the app's forms edit only wikis with a forge.
+    # Its forge, the key its connection's forge names ("forgejo", "gitlab"; one the core does
+    # not know as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
+    repo_url: str = ""               # the clone URL, as web_url
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
     home: bool = False               # home = true as written: the home wiki the app set up
     # With a `tags` filter: the tags of this wiki's own _meta/tags.txt the filter lacks.
@@ -133,14 +138,16 @@ class WikiForm:
 
 @dataclass(frozen=True)
 class HindsightForm:
+    """A Hindsight sink: its [sinks.<name>], with the server of the connection
+    [hindsight.<name>] its `hindsight` names (url, the key)."""
     name: str
-    base_url: str           # "" when absent, or when it holds a user or password
+    url: str                # the connection's; "" when absent, or when it holds a user or password
     bank: str
     content: str            # "chat" or "summary" (as written; "chat" when absent)
     approval: str
     with_author: bool
     key_set: bool
-    key_env: str | None     # an api_key_env written by hand
+    key_env: str | None     # a token_env written by hand
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
     stale_tags: tuple[str, ...] = ()   # as WikiForm.stale_tags
@@ -227,9 +234,9 @@ def read_settings(instance: Instance) -> SettingsView:
                     for i, entry in enumerate(knowledge if isinstance(knowledge, list) else ()))
     enrich = data.get("enrich")
     enrich = enrich if isinstance(enrich, dict) else None
-    sinks = data.get("sink")
-    sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
-    wikis = [s for s in sinks if s.get("provider") == "wiki"]
+    sinks = _named(data, "sinks")
+    connections = {key: _named(data, key) for key in CONNECTIONS.values()}
+    wikis = [(name, s) for name, s in sinks.items() if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
     effective = _effective_tags(wikis, config_dir)
     names = None if effective.tags is None else effective.tags.names
@@ -241,11 +248,12 @@ def read_settings(instance: Instance) -> SettingsView:
         tags_text=_tags_text(config_dir), tag_count=None if names is None else len(names),
         tag_names=names,
         tags_elsewhere=_tags_elsewhere(enrich, config_dir),
-        wiki=None if home is None else _wiki(home, instance, effective, is_home=True),
-        other_wikis=tuple(_wiki(w, instance, effective, is_home=False)
+        wiki=None if home is None else _wiki(*home, connections, instance, effective,
+                                             is_home=True),
+        other_wikis=tuple(_wiki(*w, connections, instance, effective, is_home=False)
                           for w in wikis if w is not home),
-        hindsight=tuple(_hindsight(s, instance, effective)
-                        for s in sinks if s.get("provider") == "hindsight"),
+        hindsight=tuple(_hindsight(name, s, connections, instance, effective)
+                        for name, s in sinks.items() if s.get("provider") == "hindsight"),
         author=_str(data, "author"),
         author_email=_str(data, "author_email"),
         batch=app.enrich_batch,
@@ -279,6 +287,24 @@ def _languages(config_dir: Path) -> dict:
     listed = list_packs(config_dir / LANGUAGES_DIR)
     return dict(languages=tuple((pack.id, pack.name) for pack in listed.packs),
                 broken_languages=listed.broken, languages_error=listed.folder_error)
+
+
+def _named(data: dict, key: str) -> dict[str, dict]:
+    """The tables [`key`.<name>] of spine.toml as read (`data`: the sinks, the connections), by
+    name in the order of the file; a value of the wrong type as absent."""
+    tables = data.get(key)
+    if not isinstance(tables, dict):
+        return {}
+    return {name: table for name, table in tables.items() if isinstance(table, dict)}
+
+
+def _connection(provider: str, sink: dict, connections: dict[str, dict[str, dict]]
+                ) -> tuple[str, dict]:
+    """(name, table) of the connection the sink table `sink` of `provider` names by its key
+    `provider` (`wiki`, `hindsight`; CONNECTIONS): ("", {}) when it names none, the table {}
+    when it names one that is not there (the core refuses that)."""
+    name = _str(sink, provider)
+    return name, connections[CONNECTIONS[provider]].get(name, {}) if name else {}
 
 
 def _str(table: dict, key: str, default: str = "") -> str:
@@ -460,23 +486,22 @@ def tag_names(config_path: Path) -> tuple[str, ...] | None:
         data = tomllib.loads(config_path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         data = {}
-    sinks = data.get("sink")
-    wikis = ([s for s in sinks if isinstance(s, dict) and s.get("provider") == "wiki"]
-             if isinstance(sinks, list) else [])
+    wikis = [(name, s) for name, s in _named(data, "sinks").items()
+             if s.get("provider") == "wiki"]
     effective = _effective_tags(wikis, config_path.parent)
     return None if effective.tags is None else effective.tags.names
 
 
-def _effective_tags(wikis: list[dict], config_dir: Path) -> EffectiveTags:
-    """The core's effective tag list (read_effective_tags) for the wiki sinks `wikis` (their
-    tables as written, in spine.toml order) of the spine.toml in `config_dir`: the form's tag
+def _effective_tags(wikis: list[tuple[str, dict]], config_dir: Path) -> EffectiveTags:
+    """The core's effective tag list (read_effective_tags) for the wiki sinks `wikis` ((name,
+    table as written), in spine.toml order) of the spine.toml in `config_dir`: the form's tag
     file as the own list, the working copy of each wiki that names a `repo`, anchored as the
     core anchors it (a `repo` whose ~ cannot be expanded as none: the core refuses it), the
     home wiki as _home_wiki finds it."""
     home = _home_wiki(wikis)
-    repos = ((w, anchored(_str(w, "repo"), config_dir)) for w in wikis)
+    repos = ((w, anchored(_str(w[1], "repo"), config_dir)) for w in wikis)
     return read_effective_tags(config_dir / TAGS_FILE,
-                               [(_str(w, "name"), repo, w is home)
+                               [(w[0], repo, w is home)
                                 for w, repo in repos if repo is not None])
 
 
@@ -514,30 +539,34 @@ def _is_dir(path: Path | None) -> bool:
     return path is not None and os.path.isdir(path)
 
 
-def _home_wiki(wikis: list[dict]) -> dict | None:
-    """The home wiki's table as the core finds it (home_of)."""
-    return home_of(wikis, lambda wiki: wiki.get("home") is True)
+def _home_wiki(wikis: list[tuple[str, dict]]) -> tuple[str, dict] | None:
+    """The home wiki's (name, table) as the core finds it (home_of)."""
+    return home_of(wikis, lambda wiki: wiki[1].get("home") is True)
 
 
-def _wiki(table: dict, instance: Instance, effective: EffectiveTags, *,
-          is_home: bool) -> WikiForm:
-    """The form of the wiki sink `table`; `is_home`: it is the home wiki (_home_wiki), whose
-    filter the app never edits (no missing or stale tags)."""
-    name = _str(table, "name")
-    key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
+def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], instance: Instance,
+          effective: EffectiveTags, *, is_home: bool) -> WikiForm:
+    """The form of the wiki sink [sinks.`name`] `table`, with its connection's remote
+    (_connection; `connections` by top-level key, then by name); `is_home`: it is the home wiki
+    (_home_wiki), whose filter the app never edits (no missing or stale tags). The token is
+    the connection's, its form file named after the connection."""
+    connection_name, connection = _connection("wiki", table, connections)
+    key_set, key_env = _secret(connection, "token", wiki_token_name(connection_name or name),
+                               instance)
     repo = _str(table, "repo")
     language = _str(table, "language")
-    branch = _str(table, "branch")
+    branch = _str(connection, "branch")
     mode = publish_branch = None
     maintain_pages = table.get("maintain_pages", DEFAULT_MAINTAIN_PAGES)
     maintain_pages = maintain_pages if isinstance(maintain_pages, bool) else DEFAULT_MAINTAIN_PAGES
     routing = _routing(table)
-    forge = table.get("forge") if isinstance(table.get("forge"), str) else None
+    forge = connection.get("forge") if isinstance(connection.get("forge"), str) else None
     if forge is not None:                           # the core's defaults, as load_config's
         mode = table.get("mode", DEFAULT_MODE)
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
-    return WikiForm(name=name, web_url=_url(table, "web_url"), branch=branch,
+    return WikiForm(name=name, web_url=_url(connection, "web_url"),
+                    repo_url=_url(connection, "repo_url"), branch=branch,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
@@ -561,11 +590,15 @@ def _missing_tags(name: str, tags: tuple[str, ...], effective: EffectiveTags
     return tuple(tag for tag in own if tag not in tags)
 
 
-def _hindsight(table: dict, instance: Instance, effective: EffectiveTags) -> HindsightForm:
-    name = _str(table, "name")
-    key_set, key_env = _secret(table, "api_key", hindsight_key_name(name), instance)
+def _hindsight(name: str, table: dict, connections: dict[str, dict[str, dict]],
+               instance: Instance, effective: EffectiveTags) -> HindsightForm:
+    """The form of the Hindsight sink [sinks.`name`] `table`, with its connection's server
+    (_connection), as _wiki."""
+    connection_name, connection = _connection("hindsight", table, connections)
+    key_set, key_env = _secret(connection, "token", hindsight_key_name(connection_name or name),
+                               instance)
     routing = _routing(table)
-    return HindsightForm(name=name, base_url=_url(table, "base_url"), bank=_str(table, "bank"),
+    return HindsightForm(name=name, url=_url(connection, "url"), bank=_str(table, "bank"),
                          content=_str(table, "content", "chat"),
                          approval=_str(table, "approval", "auto"), key_set=key_set,
                          key_env=key_env,
@@ -573,7 +606,7 @@ def _hindsight(table: dict, instance: Instance, effective: EffectiveTags) -> Hin
 
 
 def _routing(table: dict) -> dict:
-    """The keys of a [[sink]] that say which chats it takes and how, as written: `tags` (its
+    """The keys of a [sinks.<name>] that say which chats it takes and how, as written: `tags` (its
     str entries), `include_untagged` and `with_author` (true only as a bool)."""
     tags = table.get("tags")
     return dict(tags=tuple(tag for tag in tags if isinstance(tag, str))

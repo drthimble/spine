@@ -650,13 +650,13 @@ PORTION = ("run", "--enrich", "--limit", "25")
 def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
                    knowledge: bool = True) -> Path:
     """Write a spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
-    [[sink]] and [enrich]."""
+    sink and [enrich]."""
     text = 'db = "spine.db"\n'
     if knowledge:
         text += '[[knowledge]]\npath = "knowledge/claude-chat"\nformat = "claude-chat"\n'
     if sinks:
-        text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
-                 'base_url = "http://h:1"\nbank = "b"\n')
+        text += ('[hindsight.h]\nurl = "http://h:1"\n[sinks.h]\n'
+                 'provider = "hindsight"\nhindsight = "h"\nbank = "b"\n')
     if enrich:
         text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
     cfg.write_text(text, encoding="utf-8")
@@ -795,7 +795,7 @@ def test_update_plan_for_refuses_a_broken_config_and_no_source(make_runner, inst
 # --- "Alles neu zusammenfassen": enrich --all [--fresh], wiki rewrite --since T, sync ---
 
 T = "2026-11-24T10:00:00.123456+00:00"      # the click's time
-HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+HOME = '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
 
 
 def _redo_config(cfg: Path, *, enrich: bool = True, home: bool = True,
