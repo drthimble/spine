@@ -40,7 +40,7 @@ Then, in the extracted folder:
 
 The script checks for git, fetches [uv](https://docs.astral.sh/uv/) when it is missing, quits a
 running Spine (`spine-app --quit`), installs the wheel into an environment of its own with a
-Python 3.11 or later that uv fetches and manages itself (it never uses a Python the machine has
+Python 3.14 that uv fetches and manages itself (it never uses a Python the machine has
 installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
 `install.sh` makes none) and starts the app. From then on, start Spine with that shortcut. The

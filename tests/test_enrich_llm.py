@@ -15,6 +15,7 @@ from spine.enrich.llm import (LLM_PROVIDERS, Completion, EndpointError, LLMCallE
                               OpenAIChatClient, ask_json, strict_object)
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError
+from tests.enrich_helpers import DEEP_JSON, deep_json_error, masked
 from tests.fakes import FakeChatClient
 from tests.helpers import (LENGTH_ERROR, REPAIR, answer_probes, auth_follows_redirect,
                            silent_endpoint)
@@ -524,7 +525,6 @@ OK = '{"ok": 1}'
 NOT_JSON = "Expecting value: line 1 column 1 (char 0)"
 # JSON that json.loads rejects with something other than a JSONDecodeError.
 HUGE_INT = '{"title": ' + "1" * 5000 + "}"         # ValueError: above int's digit limit
-DEEP = "[" * 100_000 + "]" * 100_000                # RecursionError
 
 
 def _needs_ok(data):
@@ -632,14 +632,14 @@ def test_only_one_fence_is_removed():
 
 @pytest.mark.parametrize("reply, error", [
     (HUGE_INT, "integer string conversion"),
-    (DEEP, "maximum recursion depth exceeded"),
+    (DEEP_JSON, deep_json_error()),
 ], ids=["huge-int", "deep"])
 def test_unparsable_json_counts_as_invalid(reply, error):
     repaired = []
     result, _, tally = _ask([reply, OK], repaired)
     assert result == 1 and tally.repairs == 1
     (repair,) = repaired
-    assert error in repair
+    assert error in masked(repair)
 
 
 def test_tally_keeps_none_until_a_reply_reports_usage():

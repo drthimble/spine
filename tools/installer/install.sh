@@ -141,7 +141,10 @@ install_app() {
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
     # whatever Python it finds first, on a fresh Mac /usr/bin/python3 3.9, which the wheel's
     # requires-python refuses. The variable applies to this one call, not to the app.
-    UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '>=3.11' "${wheel}[app]" ||
+    # Everyone gets the one minor version the suite is tested on (uv takes its newest patch):
+    # requires-python is only a floor, and a range would let uv pick the newest Python on a
+    # fresh machine, for which a dependency may have no wheel yet.
+    UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '3.14' "${wheel}[app]" ||
         die "uv could not install $wheel"
 }
 

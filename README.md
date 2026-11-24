@@ -19,7 +19,7 @@ See [the app](docs/app.md).
 - **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
   extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
   pages writes them through the same LLM when it syncs.
-- **The core is standard library only** (Python 3.11 or later; a wiki also needs git). The app
+- **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 
 ## Install
