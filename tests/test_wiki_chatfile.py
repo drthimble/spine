@@ -630,14 +630,17 @@ def test_a_scope_with_an_unbalanced_paren_keeps_only_the_note():
     right after the group, without a space, is kept too."""
     old = _file("- [x] k: `v` (port; a); confirmed; observed) stimmt\n"
                 "- [x] j: `w` (port; (b; confirmed; user) auch\n"
-                "- [x] i: `x` (port; confirmed; assistant)direkt\n")
+                "- [x] i: `x` (port; confirmed; assistant)direkt\n"
+                "- [x] h: `y` (port; mini (sys; user); confirmed; observed) passt\n")
     new = _file("- [ ] k: `v` (port; mini; confirmed; observed)\n"
                 "- [ ] j: `w` (port; mini; confirmed; user)\n"
-                "- [ ] i: `x` (port; mini; discussed; assistant)\n")
+                "- [ ] i: `x` (port; mini; discussed; assistant)\n"
+                "- [ ] h: `y` (port; mini; confirmed; observed)\n")
     assert keep_ticks(new, old) == _file(
         "- [x] k: `v` (port; mini; confirmed; observed) stimmt\n"
         "- [x] j: `w` (port; mini; confirmed; user) auch\n"
-        "- [x] i: `x` (port; mini; discussed; assistant)direkt\n")
+        "- [x] i: `x` (port; mini; discussed; assistant)direkt\n"
+        "- [x] h: `y` (port; mini; confirmed; observed) passt\n")
 
 
 def test_the_first_ticked_line_gives_the_note_and_both_need_front_matter():

@@ -23,7 +23,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import FACT_ORIGIN, TOPIC_PATH
+from spine.enrich.schema import FACT_ORIGIN, FACT_STATUS, TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
@@ -242,7 +242,8 @@ def keep_ticks(new_text: str, old_text: str) -> str:
     fact: `(kind; scope; status; origin)`) has a head: everything before the ` (` that opens that
     group, counted from the back, i.e. `` `topic` key: `value` `` (`` key: `value` `` without
     a topic). The first line of the old body (`\\r` dropped) that is `- [x] ` or `- [X] `, the
-    head, ` (` and a group closing it (counted forward) gives the line its tick and its note,
+    head, ` (` and its group (ending in `; <status>; <origin>)`, else where its parentheses
+    balance) gives the line its tick and its note,
     the rest of that line behind the group, as written: the line becomes `- [x] <rest><note>`.
     So a fact keeps tick and note while its topic, key and value stay, whatever its group says;
     another value loses them. Only a line starting with `- [ ] ` is ticked (an indented one is
@@ -279,16 +280,18 @@ def _fact_head(rest: str) -> str | None:
     return None
 
 
-# The end of a hard fact's group: _hard_fact writes its origin last, `…; <origin>)`.
-_GROUP_END = re.compile("; (?:" + "|".join(map(re.escape, FACT_ORIGIN)) + r")\)")
+# The end of a hard fact's group: _hard_fact writes its status and origin last,
+# `…; <status>; <origin>)`.
+_GROUP_END = re.compile("; (?:" + "|".join(map(re.escape, FACT_STATUS)) + "); (?:"
+                        + "|".join(map(re.escape, FACT_ORIGIN)) + r")\)")
 
 
 def _note_after(line: str, head: str) -> str | None:
     """The rest of `line` behind the group that the ` (` after `- [x] <head>` (or `- [X] `)
-    opens: the group ends at its last field, `; <origin>)`, so a scope with a `)` or `(` of its
-    own does not move its end; a group changed by hand so that it has no such end closes where
-    its parentheses balance, counted forward. None when the line does not start so or the group
-    never closes."""
+    opens: the group ends at its last two fields, `; <status>; <origin>)`, so a scope with a
+    `)` or `(` of its own does not move its end; a group changed by hand so that it has no
+    such end closes where its parentheses balance, counted forward. None when the line does
+    not start so or the group never closes."""
     start = next((p + head + " (" for p in ("- [x] ", "- [X] ")
                   if line.startswith(p + head + " (")), None)
     if start is None:
