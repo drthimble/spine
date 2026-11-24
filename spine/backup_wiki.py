@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,8 +103,7 @@ def wiki_restore_preview(z: BackupZip, cfg: Config, deleted_ids: frozenset[str])
 
 
 def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
-                      created: str, *,
-                      on_start: Callable[[], None] | None = None) -> WikiPreview:
+                      created: str) -> WikiPreview:
     """Restore the part `wiki` of `z` into the home wiki of `cfg`, after the checks of
     wiki_restore_preview (whose BackupError changes nothing), as the spec's steps 3.1-3.5: a missing
     working copy is made (init_local_wiki); what is not committed is committed as BEFORE_RESTORE;
@@ -114,15 +112,10 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
     as `Restore from backup <created>` (no commit when nothing changed); both commits name `cfg`'s
     author and author_email as their author (git.author_of; else git's identity). `.git` and ignored
     files stay as they are. A git failure (no committer identity in an existing repo too) raises
-    WikiRepoError. Returns the preview it acted on.
-
-    `on_start()` is called once the checks have passed, right before the first change (the
-    CLI ignores SIGTERM from then on, so no git command is killed in the middle of a commit)."""
+    WikiRepoError. Returns the preview it acted on."""
     plan = _plan(z, cfg, deleted_ids)
     repo = plan.preview.repo
     author = git.author_of(cfg.author, cfg.author_email)
-    if on_start is not None:
-        on_start()
     if plan.preview.created_repo:
         init_local_wiki(repo)
     else:

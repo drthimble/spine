@@ -672,14 +672,7 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
 - A part that fails after others were restored leaves those restored: the output ends with
   `restore stopped after <parts>: <reason>`. Restore the rest by uploading the backup again and
   ticking only those parts (or `spine restore <file> --only <parts>`).
-- **Cancel** of a running restore leaves the parts done restored (`restore cancelled after
-  <parts>`) and undoes the configuration if it was being written. On macOS and Linux it leaves
-  the database as it was, unless the backup has already taken its place; once the home wiki is
-  being replaced, or every part is done, it comes too late and the restore finishes (the output
-  then ends with `restored …`, and a second restore would replace the `.before-restore` copies,
-  your only copies of the old state). On Windows it ends the restore at once, which may leave a
-  temporary file beside the database, the database only as `spine.db.before-restore` (between
-  its two moves), or the home wiki replaced in part (restore it again).
+- A running restore cannot be cancelled: it takes seconds.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
 again from its source files (an upload folder is empty once read, unless **Archive raw data** keeps

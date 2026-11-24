@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -238,20 +238,18 @@ def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path
                        config_path=Path(config_path), cfg_after=cfg_after)
 
 
-def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
-                on_wiki_start: Callable[[], None]) -> RestorePlan:
+def restore_all(src: Path, plan: RestorePlan, *, done: list[str]) -> RestorePlan:
     """Restore the parts of `plan` (restore_preview_all) from the backup `src`, in the order
-    config → db → wiki, appending each part to `done` once it is restored: whatever stops the
-    restore (an error, KeyboardInterrupt) leaves the parts in `done` restored and the others as
-    they were, so the caller can name them. Each part checks itself again before it changes
-    anything (restore_config, restore_database, restore_home_wiki) and raises as they do.
+    config → db → wiki, appending each part to `done` once it is restored: an error that stops
+    the restore leaves the parts in `done` restored and the others as they were, so the caller
+    can name them. Each part checks itself again before it changes anything (restore_config,
+    restore_database, restore_home_wiki) and raises as they do.
 
     The database of the zip is unpacked beside `plan.db_path` (_unpacked_db) and removed
     afterwards, whatever happens. The chats left out of the home wiki are those on the delete
     list of the database as it is after the part db (the current one without it, which must
-    be readable when it is there: BackupError `restore.no_delete_list`).
-    `on_wiki_start()` is called right before the home wiki is changed (the CLI ignores SIGTERM
-    from then on). Returns `plan` with the previews the parts db and wiki acted on."""
+    be readable when it is there: BackupError `restore.no_delete_list`). Returns `plan` with
+    the previews the parts db and wiki acted on."""
     db, wiki = plan.db, plan.wiki
     # Without the part db the current delete list is read before any part is restored: one that
     # cannot be read now refuses before the config is touched.
@@ -269,7 +267,7 @@ def restore_all(src: Path, plan: RestorePlan, *, done: list[str],
             if deleted is None:                         # the restored database's
                 deleted = deleted_ids(plan.db_path)
             wiki = restore_home_wiki(z, _wiki_config(plan.cfg_after), deleted,
-                                     plan.stamp.created, on_start=on_wiki_start)
+                                     plan.stamp.created)
             done.append("wiki")
     return replace(plan, db=db, wiki=wiki)
 
@@ -280,11 +278,11 @@ def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, starte
     """Record the restore of `src` (restore_all, which returned `plan`) in the run log of the
     SSOT file `db`: command "restore", started at `started_at`, with the parts and per part
     what it brought (the database's chats, events and chats deleted again; the files of the
-    parts wiki and config). A restore that stopped or was cancelled after some parts records
-    only the parts `done` (in the order of PARTS), its `rc` and why it stopped (`error`, the
-    run's "error"). Only into a database that is there (the one restored, or without the part
-    db the one at `db`): without one there is no record, no database is made for it. Raises
-    sqlite3.Error; what is restored stays restored all the same."""
+    parts wiki and config). A restore that stopped after some parts records only the parts
+    `done` (in the order of PARTS), its `rc` and why it stopped (`error`, the run's "error").
+    Only into a database that is there (the one restored, or without the part db the one at
+    `db`): without one there is no record, no database is made for it. Raises sqlite3.Error;
+    what is restored stays restored all the same."""
     if not os.path.isfile(db):
         return
     parts = plan.parts if done is None else tuple(part for part in plan.parts if part in done)
@@ -335,8 +333,7 @@ def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[
     beside the database `db_path` (on its file system, where the app's start removes one a
     killed restore left: spine_app.instance.remove_ssot_copies), removed when the block ends,
     whatever happens. Missing folders of `db_path` are made; without `keep_folders` (a
-    preview) those left empty are removed again. remove_restore_leftovers, which
-    restore_database calls, never takes this file."""
+    preview) those left empty are removed again."""
     target = Path(db_path)
     made = missing_folders(target.parent)
     temp = None

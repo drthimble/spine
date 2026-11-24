@@ -334,27 +334,3 @@ def test_restore_refuses_a_home_wiki_with_forge(tmp_path, case):
         with pytest.raises(BackupError) as exc:
             restore_home_wiki(z, cfg, frozenset(), CREATED)
     assert _code(exc) == "restore.wiki_target"
-
-
-@pytest.mark.parametrize("make_repo", [False, True])
-def test_restore_calls_on_start_after_the_checks_before_changing_anything(tmp_path, make_repo):
-    """on_start (the CLI ignores SIGTERM from then on) comes once every check has passed and
-    before the working copy is made or its first commit runs."""
-    seen = []
-    if make_repo:
-        repo = tmp_path / "wikis" / "home"
-        init_local_wiki(repo)
-        _write(repo / "SCHEMA.md", "edited\n")
-    else:
-        repo = tmp_path / "wikis" / "home"
-
-    def on_start():
-        seen.append((repo.exists(), _log(repo) if repo.exists() else None))
-
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z:
-        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED, on_start=on_start)
-        assert seen == [(make_repo, [] if make_repo else None)]
-        _write(repo / ".git" / "index.lock", "")
-        with pytest.raises(BackupError):
-            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED, on_start=on_start)
-    assert len(seen) == 1                                   # not called for a refused restore

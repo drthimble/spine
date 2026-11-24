@@ -29,9 +29,6 @@ REPLACED_SUFFIX = ".before-restore"
 # The question that ends the preview of `spine restore` without --yes, its last line: the app
 # knows the preview by its code (in the messages of the run), not by its text.
 RESTORE_ASK = Message("restore.ask", {})
-# The pages restore_database copies per step of the backup API: between two steps Python handles
-# a signal (the app's Cancel, SIGTERM), so the copy stops long before the app's SIGKILL.
-RESTORE_STEP_PAGES = 1024
 
 
 @dataclass(frozen=True)
@@ -42,7 +39,7 @@ class SsotCounts:
     newest_ts: str | None        # the newest turn's ts; None without events
 
 
-def backup_database(db: str | Path, out: str | Path, *, in_steps: bool = False) -> SsotCounts:
+def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
     """Copy the whole SSOT file `db` to `out` with SQLite's backup API, a consistent copy even
     while another process reads or writes `db`; returns what the copy holds.
 
@@ -51,33 +48,19 @@ def backup_database(db: str | Path, out: str | Path, *, in_steps: bool = False) 
     so it is one self-contained file without a -wal beside it. A failure to write raises OSError
     `cannot write <out>: …`; an SQLite error raises its sqlite3.Error, which may come from
     `db` or from the copy (the backup API does not tell them apart). (That `db` exists and
-    `out` is not `db` is the CLI's check.)
-
-    By default the copy is one step, during which Python handles no signal. With `in_steps`
-    (restore_database, whose `db` is a backup nobody writes) it copies RESTORE_STEP_PAGES pages
-    per step, so a KeyboardInterrupt (SIGTERM in `spine restore --yes`) stops it after the step
-    it arrives in; a live database is not copied so, since a copy in steps starts over whenever
-    another connection writes `db`."""
+    `out` is not `db` is the CLI's check.)"""
     counts = None
 
     def fill(temp: Path) -> None:
         nonlocal counts
         with closing(connect(db, "", readonly=True)) as src, \
                 closing(sqlite3.connect(temp)) as dst:
-            if in_steps:
-                src.backup(dst, pages=RESTORE_STEP_PAGES, progress=_between_steps)
-            else:
-                src.backup(dst)
+            src.backup(dst)
             dst.execute("PRAGMA journal_mode=DELETE")
             counts = _counts(dst)
 
     write_output(out, fill)
     return counts
-
-
-def _between_steps(status: int, remaining: int, total: int) -> None:
-    """The progress callback of a copy in steps: Python code after each step, where a pending
-    signal's handler runs (without one the backup API runs no Python code until it is done)."""
 
 
 @dataclass(frozen=True)
@@ -167,9 +150,8 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     messages name it as `shown_as` when given; it is only read) and return the preview it acted
     on (spine.backup_run.record_restore then records it):
 
-    1. What an earlier restore that was killed left is removed (remove_restore_leftovers); then
-       `src` is copied with SQLite's backup API (backup_database, in steps) to
-       `<db>.restore-tmp`, with the mode of `db`.
+    1. `src` is copied with SQLite's backup API (backup_database) to `<db>.restore-tmp`, with
+       the mode of `db`; a copy an earlier restore left there is removed first.
     2. The delete list is caught up in the copy: every chat on the current delete list is
        listed there too (mark_deleted keeps an entry the copy has already), with the current
        branch_ids and deleted_at; if the current database has no events of it left, its
@@ -180,94 +162,41 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
        it is readable) and moved to `<db>` + REPLACED_SUFFIX (an earlier one is replaced),
        its -wal, -shm and -journal with it; then the copy becomes `db`.
 
-    A failure, also a KeyboardInterrupt, leaves `db` as it was (a failure in the middle of the
-    swap moves it back) and removes the temp file; only if moving `db` back fails too is the
-    temp file kept, and the OSError names both files. A KeyboardInterrupt that arrives once the
-    copy has become `db` comes too late to change anything: the restore is done, and the
-    preview is returned. A copy removed while the delete list is caught up in it (by
-    remove_restore_leftovers of another restore or of the app's start) fails the restore
-    (RestoreRefused `restore.copy_removed`) instead of putting the empty database the catch-up
-    made in its place; a `db` removed from outside before it is moved aside raises the
-    FileNotFoundError of the move, and an earlier `<db>` + REPLACED_SUFFIX is never taken for
-    it. Raises RestoreRefused (also for a current database that is in use or cannot be opened,
-    see _current), OSError (`cannot write <db>.restore-tmp: …` from the copy) or
-    sqlite3.Error."""
+    A failure before `db` is moved aside leaves it as it was and removes the copy; a failure
+    once it is moved aside moves it back (with its side files) and removes the copy. Either
+    way the error is raised as it was: RestoreRefused (also for a current database that is in
+    use or cannot be opened, see _current), OSError (`cannot write <db>.restore-tmp: …` from
+    the copy) or sqlite3.Error."""
     check_backup(src, db, shown_as=shown_as)
     current = _current(db)
     preview = _preview(src, current, cfg)
     db = Path(db)
     tmp = Path(f"{db}.restore-tmp")
     old = Path(f"{db}{REPLACED_SUFFIX}")
-    moved = None                                # the file `db` that is moved aside
+    moved = False
     try:
-        remove_restore_leftovers(db)            # of a restore that was killed: not this copy
-        backup_database(src, tmp, in_steps=True)
-        # Held open up to the check below, so a file made in the copy's place (the catch-up
-        # creates an empty database where the copy was removed) cannot get its inode.
-        with open(tmp, "rb") as copy:
-            made = os.fstat(copy.fileno())      # the copy, also once it is `db`
-            if os.path.isfile(db):
-                with suppress(OSError):         # a file system without modes
-                    shutil.copymode(db, tmp)
-            _catch_up_deletions(tmp, current)
-            if not _is_file(tmp, made):
-                raise RestoreRefused("restore.copy_removed", path=tmp)
+        _discard(tmp)
+        backup_database(src, tmp)
+        if os.path.isfile(db):
+            with suppress(OSError):             # a file system without modes
+                shutil.copymode(db, tmp)
+        _catch_up_deletions(tmp, current)
         if not current.missing:
             _checkpoint(db)
             _remove_side_files(old)
-            moved = os.stat(db)
+            os.replace(db, old)
+            moved = True
+            _move_side_files(db, old)
         else:
             _remove_side_files(db)              # orphans without a database
+        os.replace(tmp, db)
     except BaseException:
+        if moved:
+            os.replace(old, db)
+            _move_side_files(old, db)
         _discard(tmp)
         raise
-    # From here on the moves below change `tmp` and `db`: `db` is moved aside (to `old`, the
-    # file `moved`) and then the copy (the file `made`) takes its place; os.replace keeps a
-    # file's identity, so `db` is the file `made` exactly once the swap is done.
-    try:
-        if moved is not None:
-            os.replace(db, old)
-            for side in SIDE_FILES:
-                with suppress(FileNotFoundError):
-                    os.replace(f"{db}{side}", f"{old}{side}")
-        os.replace(tmp, db)
-    except BaseException as exc:
-        if _is_file(db, made):
-            return preview                      # the swap is done: too late to cancel
-        if moved is not None and not db.exists() and _is_file(old, moved):
-            _roll_back(db, tmp, old, exc)       # moved aside: moved back, and raises
-        _discard(tmp)       # not moved aside (or `db` gone from outside): `db` is as it was
-        raise
     return preview
-
-
-def _is_file(path: Path, st: os.stat_result) -> bool:
-    """Whether `path` is the file `st` was taken of (False when there is no `path`)."""
-    try:
-        return os.path.samestat(os.stat(path), st)
-    except FileNotFoundError:
-        return False
-
-
-def remove_restore_leftovers(db: str | Path) -> None:
-    """Remove what a restore of the SSOT file `db` that was killed (SIGKILL, a power cut) may
-    have left beside it: its copy `<db>.restore-tmp` with that file's -wal, -shm and -journal,
-    and the temp files of replace_atomically that make the copy (`.<name>.<random>.tmp` beside
-    the file `<db>.restore-tmp` resolves to). Each is a copy of a backup, chats deleted since
-    included. What is not there is no error; any other OSError raises. A restore of `db` that
-    runs meanwhile loses its copy and fails (restore_database), the database as it was."""
-    tmp = Path(f"{db}.restore-tmp")
-    target = Path(os.path.realpath(tmp))        # through a symlink, before it goes
-    _discard(tmp)
-    prefix, suffix = f".{target.name}.", ".tmp"
-    try:
-        names = os.listdir(target.parent)
-    except FileNotFoundError:
-        return
-    for name in names:
-        if name.startswith(prefix) and name.endswith(suffix) \
-                and len(name) > len(prefix) + len(suffix):
-            _discard(target.parent / name)
 
 
 def _current(db: str | Path) -> _Current:
@@ -358,22 +287,11 @@ def _checkpoint(db: Path) -> None:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
 
-def _roll_back(db: Path, tmp: Path, old: Path, exc: BaseException) -> None:
-    """The swap of restore_database failed after `db` was moved to `old`: move it back with its
-    side files and raise. If even that fails, the restored copy `tmp` is kept and the error
-    names both files."""
-    try:
-        for side in SIDE_FILES:
-            with suppress(FileNotFoundError):
-                os.replace(f"{old}{side}", f"{db}{side}")
-        os.replace(old, db)
-    except OSError as again:
-        raise OSError(f"replacing {db} failed halfway ({exc}) and it could not be moved back "
-                      f"({again}): the old database is {old}, the restored one {tmp}") from exc
-    _discard(tmp)
-    if isinstance(exc, OSError):
-        raise OSError(f"cannot replace {db}: {exc}; it was left as it was") from exc
-    raise exc
+def _move_side_files(path: Path, to: Path) -> None:
+    """Move the -wal, -shm and -journal of the SQLite file `path` beside `to`."""
+    for side in SIDE_FILES:
+        with suppress(FileNotFoundError):
+            os.replace(f"{path}{side}", f"{to}{side}")
 
 
 def _discard(tmp: Path) -> None:

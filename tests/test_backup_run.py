@@ -631,39 +631,6 @@ def test_partial_success_keeps_what_is_done(instance, capsys, monkeypatch):
     assert (instance / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
 
 
-def test_cancel_after_config_names_the_finished_parts(instance, capsys, monkeypatch):
-    """Review Focus 4: a SIGTERM (KeyboardInterrupt) after the config, before the database."""
-    from spine import backup_run
-    out = _backup(capsys, instance)
-    _change_everything(instance)
-    events = _events(instance / "spine.db")         # the run record is the only change
-
-    def interrupted(*args, **kwargs):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(backup_run, "restore_database", interrupted)
-    rc, lines = _restore(capsys, str(out), "--yes")
-    assert rc == 130
-    assert lines == ["restore cancelled after config"]
-    assert (instance / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
-    assert (instance / "areas.txt.before-restore").read_text(encoding="utf-8") == "Freizeit\n"
-    assert _events(instance / "spine.db") == events
-    assert not (instance / "spine.db.before-restore").exists()
-    assert [p.name for p in instance.iterdir() if ".restore-zip." in p.name] == []
-
-
-def test_cancel_before_any_part_is_restore_cancelled(instance, capsys, monkeypatch):
-    from spine import backup_run
-    out = _backup(capsys, instance)
-
-    def interrupted(*args, **kwargs):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(backup_run, "restore_config", interrupted)
-    rc, lines = _restore(capsys, str(out), "--yes")
-    assert (rc, lines) == (130, ["restore cancelled"])
-
-
 def test_restore_config_into_an_instance_without_one(instance, capsys, tmp_path_factory,
                                                       monkeypatch):
     out = _backup(capsys, instance)
@@ -759,33 +726,27 @@ def test_broken_config_without_the_config_part_is_rc2(instance, capsys):
     assert _tree(instance) == before
 
 
-@pytest.mark.skipif(os.name != "posix", reason="no SIGTERM handler on Windows")
-def test_cancel_during_the_wiki_step_is_ignored(instance, capsys, monkeypatch):
-    """From the replacement of the wiki's tree on, a SIGTERM is ignored: git is not killed in
-    the middle of a commit, and the restore ends as a success."""
+def test_restore_yes_ignores_sigterm_and_sigint(instance, capsys, monkeypatch):
+    """While restore_all runs, `spine restore --yes` ignores SIGTERM and SIGINT, so nothing
+    kills a restore halfway; the handlers from before come back afterwards."""
     import signal
 
-    from spine import backup_wiki
+    from spine import cli
     out = _backup(capsys, instance)
     _change_everything(instance)
-    real = backup_wiki.write_bytes_file
-    calls = []
+    real = cli.restore_all
+    seen = []
 
-    def write_bytes_file(*args, **kwargs):
-        handler = signal.getsignal(signal.SIGTERM)
-        assert callable(handler), f"a SIGTERM now would end the command ({handler})"
-        try:
-            handler(signal.SIGTERM, None)
-        except KeyboardInterrupt:
-            pytest.fail("a SIGTERM while the wiki is replaced cancels the restore")
-        calls.append(args)
+    def restore_all(*args, **kwargs):
+        seen.append((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)))
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(backup_wiki, "write_bytes_file", write_bytes_file)
+    monkeypatch.setattr(cli, "restore_all", restore_all)
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
     rc, lines = _restore(capsys, str(out), "--yes")
     assert rc == 0, lines
-    assert calls
-    assert (instance / "wikis" / "home" / "SCHEMA.md").read_text(encoding="utf-8") == "schema\n"
+    assert seen == [(signal.SIG_IGN, signal.SIG_IGN)]
+    assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)) == before
 
 
 def test_the_unzipped_db_is_removed_and_errors_name_the_zip(instance, capsys, monkeypatch):
@@ -941,22 +902,6 @@ def test_a_partial_restore_records_the_parts_done(instance, capsys, monkeypatch)
     assert run.details["error"] == lines[0]
 
 
-def test_a_cancelled_restore_records_the_parts_done(instance, capsys, monkeypatch):
-    from spine import backup_run
-    out = _backup(capsys, instance)
-
-    def interrupted(*args, **kwargs):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(backup_run, "restore_database", interrupted)
-    rc, _ = _restore(capsys, str(out), "--yes")
-    assert rc == 130
-    (run,) = _restore_runs(instance / "spine.db")
-    assert (run.rc, run.details) == (130, {"restore": {"from": str(out), "parts": ["config"],
-                                                       "config_files": 2},
-                                           "error": "restore cancelled after config"})
-
-
 def test_an_unexpected_error_after_a_part_names_the_parts_done(instance, capsys, monkeypatch):
     from spine import backup_wiki
     out = _backup(capsys, instance)
@@ -1016,7 +961,7 @@ def test_a_wiki_only_restore_over_an_unreadable_database_is_refused(instance, ca
     _assert_coded(_restore_said(capsys, str(out), "--only", "wiki"), "restore.no_delete_list",
                   line)
     with pytest.raises(BackupError) as caught:
-        backup_run.restore_all(out, plan, done=[], on_wiki_start=lambda: None)
+        backup_run.restore_all(out, plan, done=[])
     assert caught.value.message.code == "restore.no_delete_list"
     assert _tree(instance) == before
     assert _head(instance / "wikis" / "home") == head

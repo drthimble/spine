@@ -931,13 +931,13 @@ def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
 
 
 def test_what_a_killed_restore_left_is_removed_when_the_app_starts(inst):
-    # A restore job killed in its copy (SIGKILL after the 10 s of Cancel) leaves a copy of the
-    # backup beside the SSOT, chats deleted since included.
-    stale = [inst.home / "spine.db.restore-tmp", inst.home / "spine.db.restore-tmp-wal",
-             inst.home / ".spine.db.restore-tmp.x1y2.tmp"]
+    # A restore that died in its copy (a crash, a power cut) leaves a copy of the backup beside
+    # the SSOT, chats deleted since included.
+    stale = [inst.home / f"spine.db.restore-tmp{side}" for side in ("", "-wal", "-shm",
+                                                                    "-journal")]
     for path in stale:
         path.write_bytes(b"SQLite format 3\x00")
-    unrelated = inst.home / ".spine.db.restore-tmp-old.x1y2.tmp"
+    unrelated = inst.home / "spine.db.restore-tmp-old"
     unrelated.write_text("unrelated", encoding="utf-8")
     remove_ssot_copies(inst)
     assert [p for p in stale if p.exists()] == []

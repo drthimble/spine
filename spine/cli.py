@@ -404,16 +404,14 @@ def _cmd_restore(args) -> int:
     A current config that main could not load (args._config_error) stops the restore with that
     error (rc 2), unless the part config is restored, which replaces it.
 
-    With --yes, SIGTERM (the app's "Cancel") ends the restore like Ctrl-C, so each part cleans up
-    after itself: `restore cancelled` (`restore cancelled after <parts done>` once a part is
-    restored), rc 130. Once the home wiki is being replaced (restore_all's on_wiki_start), or
-    every part is done, a SIGTERM comes too late and is ignored for the rest of the command. A
-    part that fails after another was restored ends it with `restore stopped after <parts
-    done>: <why>`, rc 2: what is done stays done (an unexpected error, a bug, prints that line
-    too before its traceback). Not one of _RECORDED_COMMANDS: the run is recorded
-    (record_restore) once all parts are restored, or with the parts done, the rc and why after a
-    part, in the database restored or the one there; a record that cannot be written is a line
-    after the others, not a failure."""
+    With --yes, SIGINT and SIGTERM are ignored while the parts are restored (restore_all, on
+    the main thread): a restore takes seconds, and nothing kills it halfway. A part that fails
+    after another was restored ends it with `restore stopped after <parts done>: <why>`, rc 2:
+    what is done stays done (an unexpected error, a bug, prints that line too before its
+    traceback). Not one of _RECORDED_COMMANDS: the run is recorded (record_restore) once all
+    parts are restored, or with the parts done, the rc and why after a part, in the database
+    restored or the one there; a record that cannot be written is a line after the others, not
+    a failure."""
     try:
         chosen = parse_parts(args.only) if args.only is not None else None
     except BackupError as exc:
@@ -423,77 +421,58 @@ def _cmd_restore(args) -> int:
     config_path = Path(args.config) if args.config is not None else Path(DEFAULT_CONFIG)
     started_at = datetime.now(timezone.utc).isoformat()
     done: list[str] = []
-    state = {"plan": None, "wiki": False}
-
-    def too_late() -> bool:
-        plan = state["plan"]
-        return state["wiki"] or (plan is not None and len(done) == len(plan.parts))
-
-    def wiki_started() -> None:
-        state["wiki"] = True
-
-    with ExitStack() as stack:
+    plan = None
+    try:
+        if args._config_error is not None \
+                and "config" not in (chosen or _stamp_parts(src)):
+            exc = args._config_error
+            say(coded(f"config error: {exc}", exc))
+            return 2
+        plan = restore_preview_all(src, parts=chosen, config_path=config_path,
+                                   db_override=args.db, cfg=args._config)
         if args.yes:
-            stack.enter_context(_sigterm_interrupts(until=too_late))
-        try:
-            if args._config_error is not None \
-                    and "config" not in (chosen or _stamp_parts(src)):
-                exc = args._config_error
-                say(coded(f"config error: {exc}", exc))
-                return 2
-            plan = restore_preview_all(src, parts=chosen, config_path=config_path,
-                                       db_override=args.db, cfg=args._config)
-            state["plan"] = plan
-            if args.yes:
-                plan = restore_all(src, plan, done=done, on_wiki_start=wiki_started)
-        except KeyboardInterrupt:
-            if not done:
-                print("restore cancelled")
-                return 130
-            line = f"restore cancelled after {', '.join(done)}"
-            print(line)
-            _record_partial(src, state["plan"], done, started_at, 130, line)
-            return 130
-        except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
-            if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
-                _stopped(src, state["plan"], done, started_at, exc)
-                raise
-            if done:
-                _stopped(src, state["plan"], done, started_at, exc)
-            elif isinstance(exc, (OSError, sqlite3.Error)):
-                emit(Message("restore.failed", {"why": exc}))
-            else:
-                say(coded(f"restore failed: {exc}", exc))
-            return 2
-        except Exception as exc:
-            # A bug: its traceback stays, but the parts done are named and recorded first.
-            _stopped(src, state["plan"], done, started_at, exc)
+            with _signals_ignored():
+                plan = restore_all(src, plan, done=done)
+    except (BackupError, RestoreRefused, WikiRepoError, OSError, sqlite3.Error) as exc:
+        if isinstance(exc, sqlite3.Error) and not _database_unusable(exc):
+            _stopped(src, plan, done, started_at, exc)
             raise
-        for line in _restore_lines(plan):
-            say(line)
-        if not args.yes:
-            emit(RESTORE_ASK)
-            return 2
-        try:
-            record_restore(plan.db_path, src, plan, started_at=started_at)
-        except sqlite3.Error as exc:
-            unrecorded = exc
+        if done:
+            _stopped(src, plan, done, started_at, exc)
+        elif isinstance(exc, (OSError, sqlite3.Error)):
+            emit(Message("restore.failed", {"why": exc}))
         else:
-            unrecorded = None
-        print(f"restored {', '.join(plan.parts)} from {args.file}")
-        if plan.db is not None and not plan.db.current_missing:
-            print(f"the replaced database is {plan.db_path}{REPLACED_SUFFIX}")
-        if plan.config is not None and plan.config.replaced:
-            # Where restore_config wrote: spine.toml at the config path, the others below its
-            # folder.
-            folder = plan.config_path.resolve().parent
-            targets = [os.path.abspath(plan.config_path) if name == "spine.toml"
-                       else folder / name for name in plan.config.replaced]
-            copies = [f"{target}{REPLACED_SUFFIX}" for target in targets]
-            print(f"the replaced config files are {', '.join(copies)}")
-        if unrecorded is not None:
-            print(f"the run could not be recorded: {unrecorded}")
-        return 0
+            say(coded(f"restore failed: {exc}", exc))
+        return 2
+    except Exception as exc:
+        # A bug: its traceback stays, but the parts done are named and recorded first.
+        _stopped(src, plan, done, started_at, exc)
+        raise
+    for line in _restore_lines(plan):
+        say(line)
+    if not args.yes:
+        emit(RESTORE_ASK)
+        return 2
+    try:
+        record_restore(plan.db_path, src, plan, started_at=started_at)
+    except sqlite3.Error as exc:
+        unrecorded = exc
+    else:
+        unrecorded = None
+    print(f"restored {', '.join(plan.parts)} from {args.file}")
+    if plan.db is not None and not plan.db.current_missing:
+        print(f"the replaced database is {plan.db_path}{REPLACED_SUFFIX}")
+    if plan.config is not None and plan.config.replaced:
+        # Where restore_config wrote: spine.toml at the config path, the others below its
+        # folder.
+        folder = plan.config_path.resolve().parent
+        targets = [os.path.abspath(plan.config_path) if name == "spine.toml"
+                   else folder / name for name in plan.config.replaced]
+        copies = [f"{target}{REPLACED_SUFFIX}" for target in targets]
+        print(f"the replaced config files are {', '.join(copies)}")
+    if unrecorded is not None:
+        print(f"the run could not be recorded: {unrecorded}")
+    return 0
 
 
 def _stopped(src: Path, plan: RestorePlan | None, done: list[str], started_at: str,
@@ -531,25 +510,20 @@ def _stamp_parts(src: Path) -> tuple[str, ...]:
 
 
 @contextmanager
-def _sigterm_interrupts(until: Callable[[], bool] = lambda: False) -> Iterator[None]:
-    """While the block runs, SIGTERM raises KeyboardInterrupt as Ctrl-C does, so the block's
-    cleanup runs instead of the process ending on the spot, until `until()` is true: from then
-    on a SIGTERM in the block is ignored (what it would cancel is done; the app's SIGKILL stays
-    the last resort). The earlier handler comes back afterwards. Outside the main thread, where
-    no handler can be set, the block runs as it is."""
+def _signals_ignored() -> Iterator[None]:
+    """Ignore SIGINT and SIGTERM while the block runs; the earlier handlers come back
+    afterwards. Outside the main thread, where no handler can be set, the block runs as it
+    is."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-
-    def interrupt(signum, frame):
-        if not until():
-            raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGTERM, interrupt)
+    previous = {signum: signal.signal(signum, signal.SIG_IGN)
+                for signum in (signal.SIGINT, signal.SIGTERM)}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
+        for signum, handler in previous.items():
+            signal.signal(signum, signal.SIG_DFL if handler is None else handler)
 
 
 def _restore_lines(plan: RestorePlan) -> list[str]:

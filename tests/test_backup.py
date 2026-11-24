@@ -699,35 +699,6 @@ def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes, monkey
         assert log.events_for_document(second) == [] and log.is_deleted(second)
 
 
-def _failing_replace(monkeypatch, *suffixes: str) -> None:
-    """os.replace fails for a source path ending in one of `suffixes`."""
-    real = os.replace
-
-    def replace(a, b):
-        if str(a).endswith(suffixes):
-            raise OSError("disk hiccup")
-        return real(a, b)
-
-    monkeypatch.setattr(os, "replace", replace)
-
-
-def test_a_failing_swap_puts_the_old_database_back(tmp_path, capsys, in_tmp, monkeypatch):
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    with closing(EventLog(db)) as log:
-        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
-    before = _rows(db, "deleted_documents")
-    _failing_replace(monkeypatch, ".restore-tmp")
-    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
-    assert rc == 2
-    assert lines == [f"restore failed: cannot replace {db}: disk hiccup; it was left as it was"]
-    assert_said(_said(["restore", str(_zip(src)), "--db", str(db), "--yes"], capsys),
-                "restore.failed", lines[0])
-    assert _rows(db, "deleted_documents") == before
-    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db")) == \
-        ["spine.db"]
-
-
 def test_an_sqlite_failure_of_a_restore_says_its_code(tmp_path, capsys, in_tmp, monkeypatch):
     # A database SQLite cannot use while previewing: `restore failed: <SQLite's reason>`, coded.
     from spine import backup_run
@@ -744,22 +715,6 @@ def test_an_sqlite_failure_of_a_restore_says_its_code(tmp_path, capsys, in_tmp, 
                 "restore failed: disk I/O error")
 
 
-def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in_tmp,
-                                                           monkeypatch):
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    old, tmp = _old(db), Path(f"{db}.restore-tmp")
-    _failing_replace(monkeypatch, ".restore-tmp", ".before-restore")
-    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
-    assert rc == 2
-    assert lines == [f"restore failed: replacing {db} failed halfway (disk hiccup) and it could "
-                     f"not be moved back (disk hiccup): the old database is {old}, the restored "
-                     f"one {tmp}"]
-    assert not db.exists()
-    assert _rows(tmp, "events") == _rows(src, "events")
-    assert _rows(old, "events") == _rows(src, "events")      # the backup was made from it
-
-
 def _restore_temp_files(folder: Path) -> list[str]:
     """What a restore of `folder`/spine.db may leave beside it: its copy and the temp files of
     replace_atomically that make the copy."""
@@ -767,277 +722,46 @@ def _restore_temp_files(folder: Path) -> list[str]:
                   if p.name.startswith(("spine.db.restore-tmp", ".spine.db.restore-tmp.")))
 
 
-def test_an_interrupt_during_the_copy_stops_it_between_steps(tmp_path, monkeypatch):
-    """The restore copies in steps, and a SIGTERM (KeyboardInterrupt) is handled after a step,
-    not only after the whole copy: the copy stops, nothing of it is left, the database is as it
-    was."""
+def test_restore_database_moves_the_database_back_when_the_swap_fails(tmp_path, monkeypatch):
+    """The copy cannot take the place of the database once that was moved aside: the database
+    (with its side files) is moved back, the copy goes, and the error is raised as it was."""
     from spine import backup
 
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log:
         log.mark_deleted("later", ["later"], LATER)        # differs from the backup
-    before = db.read_bytes()
-    steps = []
+    events, deleted = _rows(db, "events"), _rows(db, "deleted_documents")
+    tmp = Path(f"{db}.restore-tmp")
+    real = os.replace
 
-    def step(status, remaining, total):
-        steps.append(remaining)
-        if len(steps) == 2:
-            raise KeyboardInterrupt
+    def replace(a, b):
+        if Path(a) == tmp and Path(b) == db:
+            raise OSError("disk hiccup")
+        return real(a, b)
 
-    monkeypatch.setattr(backup, "RESTORE_STEP_PAGES", 1)
-    monkeypatch.setattr(backup, "_between_steps", step)
-    with pytest.raises(KeyboardInterrupt):
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(OSError, match="^disk hiccup$"):
         backup.restore_database(src, db, None)
-    assert len(steps) == 2 and steps[-1] > 0                 # stopped in the middle of the copy
-    assert db.read_bytes() == before
+    assert (_rows(db, "events"), _rows(db, "deleted_documents")) == (events, deleted)
     assert _restore_temp_files(tmp_path) == []
     assert not _old(db).exists()
 
 
-def test_backup_copies_in_one_step(tmp_path, monkeypatch):
-    """`spine backup` copies a database that may be written meanwhile: in one step, since a copy
-    in steps starts over whenever another connection writes it."""
-    from spine import backup
-
-    db = _ssot(tmp_path)
-    monkeypatch.setattr(backup, "_between_steps", lambda *a: pytest.fail("copied in steps"))
-    backup.backup_database(db, tmp_path / "copy.db")
-    assert _rows(tmp_path / "copy.db", "events") == _rows(db, "events")
-
-
-def _stale_restore_files(folder: Path) -> Path:
-    """Write what a restore killed by SIGKILL may leave beside spine.db in `folder`, and return
-    an unrelated file there that must stay (its name only starts like a temp file of the copy)."""
-    for name in ("spine.db.restore-tmp", "spine.db.restore-tmp-wal",
-                 ".spine.db.restore-tmp.x1y2.tmp"):
-        (folder / name).write_bytes(b"SQLite format 3\x00")
-    unrelated = folder / ".spine.db.restore-tmp-old.x1y2.tmp"
-    unrelated.write_text("unrelated", encoding="utf-8")
-    return unrelated
-
-
-def test_restore_removes_what_a_killed_restore_left(tmp_path, capsys, in_tmp):
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    unrelated = _stale_restore_files(tmp_path)
-    rc, _ = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
-    assert rc == 0
-    assert _restore_temp_files(tmp_path) == []
-    assert unrelated.read_text(encoding="utf-8") == "unrelated"
-
-
-def test_remove_restore_leftovers_without_any(tmp_path):
-    from spine.backup import remove_restore_leftovers
-
-    remove_restore_leftovers(tmp_path / "spine.db")             # nothing there: no error
-    remove_restore_leftovers(tmp_path / "missing" / "spine.db")  # not even the folder
-
-
-def _interrupt_after_replace(monkeypatch, done: callable) -> None:
-    """os.replace(a, b) does the replace, then raises KeyboardInterrupt if done(a, b): a SIGTERM
-    that arrives right after it returned."""
-    real = os.replace
-
-    def replace(a, b):
-        real(a, b)
-        if done(Path(a), Path(b)):
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(os, "replace", replace)
-
-
-def test_an_interrupt_right_after_the_swap_is_too_late_to_cancel(tmp_path, monkeypatch):
-    """The copy is in place: the restore is done, and a retry would move it onto the only copy of
-    the old database."""
-    from spine import backup
-
-    db, src = _restored_one_chat(tmp_path)
-    original = _rows(db, "events")
-    _interrupt_after_replace(monkeypatch, lambda a, b: a.name == "spine.db.restore-tmp"
-                             and b == db)
-    try:
-        preview = backup.restore_database(src, db, None)
-    except KeyboardInterrupt:       # as it is, it would end the whole test run
-        pytest.fail("the restore was cancelled after the swap")
-    with closing(spine.log.connect(src, "", readonly=True)) as con:
-        assert preview.backup == _counts(con)
-    assert _rows(db, "events") == _rows(src, "events")
-    assert _rows(_old(db), "events") == original
-    assert _restore_temp_files(tmp_path) == []
-
-
-def test_an_interrupt_right_after_moving_the_database_aside_moves_it_back(tmp_path,
-                                                                          monkeypatch):
+def test_restore_database_overwrites_a_leftover_copy(tmp_path):
+    """A copy an earlier restore left (`<db>.restore-tmp` and its side files) is no obstacle."""
     from spine import backup
 
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log:
         log.mark_deleted("later", ["later"], LATER)        # differs from the backup
-    before = _rows(db, "deleted_documents")
-    _interrupt_after_replace(monkeypatch, lambda a, b: a == db and b == _old(db))
-    with pytest.raises(KeyboardInterrupt):
-        backup.restore_database(src, db, None)
-    assert _rows(db, "deleted_documents") == before
-    assert _restore_temp_files(tmp_path) == []
-    assert not _old(db).exists()
-
-
-def _restored_one_chat(tmp_path) -> tuple[Path, Path]:
-    """The SSOT (2 chats) and a backup with one chat, which differs from it."""
-    db = _ssot(tmp_path)
-    one = tmp_path / "one" / "spine.db"
-    one.parent.mkdir()
-    with closing(EventLog(one)) as log:
-        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    return db, _backup_of(one, tmp_path / "b" / "one.db")
-
-
-@pytest.mark.skipif(os.name != "posix", reason="no SIGTERM handler on Windows")
-def test_cli_a_sigterm_after_the_restore_returned_is_ignored(tmp_path, capsys, in_tmp,
-                                                             monkeypatch):
-    """A SIGTERM once restore_database returned (the app's Cancel came too late) neither
-    cancels nor ends the command: the database is replaced, so it is recorded and `restored …`,
-    rc 0. Afterwards the earlier handler is back."""
-    import signal
-
-    from spine import cli
-
-    db, src = _restored_one_chat(tmp_path)
-    real = cli.record_restore
-
-    def record_restore(*args, **kwargs):
-        handler = signal.getsignal(signal.SIGTERM)
-        if handler is not signal.SIG_IGN:
-            assert callable(handler), f"a SIGTERM now would end the command ({handler})"
-            try:
-                handler(signal.SIGTERM, None)
-            except KeyboardInterrupt:
-                pytest.fail("a SIGTERM after the restore cancels it")
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(cli, "record_restore", record_restore)
-    before = signal.getsignal(signal.SIGTERM)
-    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
-    assert signal.getsignal(signal.SIGTERM) == before
-    assert rc == 0
-    assert lines[-2:] == [f"restored db from {_zip(src)}",
-                          f"the replaced database is {_old(db)}"]
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        Path(f"{db}.restore-tmp{suffix}").write_bytes(b"garbage")
+    backup.restore_database(src, db, None)
     assert _rows(db, "events") == _rows(src, "events")
-    with closing(RunLog(db, readonly=True)) as runlog:
-        assert [r.command for r in runlog.last(1)] == ["restore"]
-
-
-def _removing_the_copy_in_the_catch_up(monkeypatch, db: Path) -> None:
-    """Something removes the copy (remove_restore_leftovers of an app started meanwhile) before
-    the delete list is caught up in it, which would create an empty database in its place."""
-    from spine import backup
-
-    real = backup._catch_up_deletions
-
-    def catch_up(copy, current):
-        backup.remove_restore_leftovers(db)
-        real(copy, current)
-
-    monkeypatch.setattr(backup, "_catch_up_deletions", catch_up)
-
-
-def test_a_copy_removed_during_the_restore_is_not_swapped_in(tmp_path, monkeypatch):
-    """The copy goes while the delete list is caught up in it: the restore fails
-    (restore.copy_removed), the database stays as it was."""
-    from spine import backup
-    from spine.messages import Message
-
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    before = db.read_bytes()
-    _removing_the_copy_in_the_catch_up(monkeypatch, db)
-    with pytest.raises(backup.RestoreRefused) as refused:
-        backup.restore_database(src, db, None)
-    assert refused.value.message == Message("restore.copy_removed",
-                                            {"path": f"{db}.restore-tmp"})
-    assert db.read_bytes() == before
+    assert ("later", '["later"]', LATER) in _rows(db, "deleted_documents")
     assert _restore_temp_files(tmp_path) == []
-    assert not _old(db).exists()
-
-
-def test_cli_a_copy_removed_during_the_restore_says_its_code(tmp_path, capsys, in_tmp,
-                                                            monkeypatch):
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    before = db.read_bytes()
-    _removing_the_copy_in_the_catch_up(monkeypatch, db)
-    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
-    line = f"restore failed: {db}.restore-tmp was removed during the restore; try again"
-    assert (rc, lines) == (2, [line])
-    assert_said(_said(["restore", str(_zip(src)), "--db", str(db), "--yes"], capsys),
-                "restore.copy_removed", line)
-    assert db.read_bytes() == before
-
-
-def test_a_database_removed_before_it_is_moved_aside_is_not_replaced_by_an_earlier_one(
-        tmp_path, monkeypatch):
-    """The database goes (removed from outside) right before the restore moves it aside: the
-    move fails, and the `.before-restore` of an earlier restore is not taken for it."""
-    from spine import backup
-
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    _old(db).write_bytes(b"an earlier restore")
-    real = os.replace
-
-    def replace(a, b):
-        if Path(a) == db and Path(b) == _old(db):
-            os.remove(db)
-        return real(a, b)
-
-    monkeypatch.setattr(os, "replace", replace)
-    with pytest.raises(FileNotFoundError):
-        backup.restore_database(src, db, None)
-    assert not db.exists()
-    assert _old(db).read_bytes() == b"an earlier restore"
-    assert _restore_temp_files(tmp_path) == []
-
-
-def test_a_copy_removed_before_the_swap_and_an_interrupt_is_no_success(tmp_path, monkeypatch):
-    """The copy goes after it was checked (a sweep), and an interrupt comes before the database
-    is moved aside: the copy is not in place, so the restore is cancelled, not done."""
-    from spine import backup
-
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    before = db.read_bytes()
-    real = os.replace
-
-    def replace(a, b):
-        if Path(a) == db and Path(b) == _old(db):
-            backup.remove_restore_leftovers(db)
-            raise KeyboardInterrupt
-        return real(a, b)
-
-    monkeypatch.setattr(os, "replace", replace)
-    with pytest.raises(KeyboardInterrupt):
-        backup.restore_database(src, db, None)
-    assert db.read_bytes() == before
-    assert _restore_temp_files(tmp_path) == []
-    assert not _old(db).exists()
-
-
-@pytest.mark.skipif(os.name != "posix", reason="symlinks")
-def test_remove_restore_leftovers_through_a_symlinked_copy(tmp_path):
-    """replace_atomically writes `<db>.restore-tmp` through a symlink beside the file it points
-    to: its temp files are found there, not beside the link."""
-    from spine.backup import remove_restore_leftovers
-
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    (tmp_path / "spine.db.restore-tmp").symlink_to(elsewhere / "copy.db")
-    temp = elsewhere / ".copy.db.x1y2.tmp"
-    temp.write_bytes(b"SQLite format 3\x00")
-    remove_restore_leftovers(tmp_path / "spine.db")
-    assert not (tmp_path / "spine.db.restore-tmp").is_symlink()
-    assert not temp.exists()
 
 
 def test_restore_preview_names_incomplete_deletions(tmp_path, capsys, in_tmp):
@@ -1124,84 +848,3 @@ def test_a_run_log_that_cannot_be_written_after_the_backup_is_no_failure(tmp_pat
         f"bytes={out.stat().st_size}",
         "the run could not be recorded: disk I/O error"]
     assert _rows(_db_of(out, tmp_path), "events") == _rows(db, "events")
-
-
-# The child of the SIGTERM test: `spine restore` whose copy (or swap) stops at one point, writes
-# the file argv[1] there and waits for the signal.
-_CHILD = """
-import os, sys, time
-from pathlib import Path
-import spine.backup as backup
-from spine.cli import main
-
-ready, where, argv = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
-
-def wait():
-    ready.write_text("waiting")
-    while True:
-        time.sleep(0.05)
-
-if where == "copy":
-    real = backup.write_output
-    def write_output(out, fill):
-        def slow(temp):
-            fill(temp)
-            wait()
-        real(out, slow)
-    backup.write_output = write_output
-else:
-    real_replace = os.replace
-    def replace(a, b):
-        if str(a).endswith("spine.db-wal"):        # after the database was moved aside
-            wait()
-        return real_replace(a, b)
-    os.replace = replace
-sys.exit(main(argv))
-"""
-
-
-@pytest.mark.skipif(os.name != "posix", reason="SIGTERM ends a Windows process at once")
-@pytest.mark.parametrize("where", ["copy", "swap"])
-def test_sigterm_during_the_restore_leaves_the_database_as_it_was(tmp_path, where):
-    """The app's Cancel terminates the job's child: the restore's cleanup runs (no temp
-    file of the copy is left beside the database) or its swap is rolled back, rc 130."""
-    import signal
-    import subprocess
-    import sys
-    import time
-
-    db = _ssot(tmp_path)
-    src = _backup_of(db, tmp_path / "b" / "copy.db")
-    with closing(EventLog(db)) as log:
-        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
-    before = db.read_bytes()
-    names = sorted(p.name for p in tmp_path.iterdir())
-    script = tmp_path / "child.py"
-    script.write_text(_CHILD, encoding="utf-8")
-    ready = tmp_path / "b" / "ready"
-    root = Path(__file__).resolve().parent.parent
-    env = {**os.environ, "PYTHONPATH": str(root)}
-    child = subprocess.Popen([sys.executable, str(script), str(ready), where, "restore",
-                              str(_zip(src)), "--db", str(db), "--yes"], cwd=tmp_path / "b",
-                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    try:
-        deadline = time.monotonic() + 30
-        while not ready.exists():
-            assert child.poll() is None, child.stdout.read()
-            assert time.monotonic() < deadline, "the child never reached its point"
-            time.sleep(0.01)
-        child.send_signal(signal.SIGTERM)
-        out, _ = child.communicate(timeout=30)
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-    assert child.returncode == 130, out
-    assert out.splitlines()[-1] == "restore cancelled"
-    # No temp file of the copy, no spine.db.restore-tmp, no .before-restore; the -wal and
-    # -shm a read-only look at the database leaves beside it hold nothing.
-    left = {p.name for p in tmp_path.iterdir()} - {"spine.db-wal", "spine.db-shm"}
-    assert left == {*names, "child.py"}
-    wal = Path(f"{db}-wal")
-    assert not wal.exists() or wal.stat().st_size == 0
-    assert db.read_bytes() == before

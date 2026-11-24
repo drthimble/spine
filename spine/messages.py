@@ -88,9 +88,6 @@ CODES: dict[str, str] = {
     # cannot be read (`why`: no SQLite database, malformed) (spine.backup.deleted_ids).
     "restore.no_delete_list": ("the delete list of {db} cannot be read ({why}); restore the part "
                                "db too, or repair the database"),
-    # The copy of the backup (`path`, <db>.restore-tmp) removed while the delete list was caught
-    # up in it (spine.backup.restore_database), after `restore failed: `.
-    "restore.copy_removed": "{path} was removed during the restore; try again",
     # A backup zip open_backup refuses (spine.backup_zip.BackupError): `path` is the zip,
     # `name` an entry of it, `part` one of its parts, `format` the stamp's format and `known`
     # the one Spine reads.
