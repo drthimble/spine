@@ -491,7 +491,10 @@ common:
   `secrets/hindsight-<name>-key`.
 
 **Author** sets the top-level `author` of `spine.toml`, the name every sink with **with author**
-sends. **Remove** works once no sink has **with author** any more.
+sends, and beside it `author_email` (optional). Every commit Spine makes in a wiki names both as
+its git author, self-declared and not checked; with a forge token the team shares, the forge
+shows the token's owner as the pusher. A field left empty removes its key; one of the two is
+needed. **Remove** removes both, once no sink has **with author** any more.
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
 copy** (while its working copy is missing), **Remove** and **Edit**. The home wiki says **Home of

@@ -167,6 +167,7 @@ class SettingsView:
                                         # of them while the core finds no home wiki)
     hindsight: tuple[HindsightForm, ...]
     author: str                   # the top-level author, "" without one
+    author_email: str             # the top-level author_email, "" without one
     batch: int
     # (sink name, its areas) per wiki whose _meta/areas.txt brings areas, in spine.toml order.
     wiki_areas: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -246,6 +247,7 @@ def read_settings(instance: Instance) -> SettingsView:
         hindsight=tuple(_hindsight(s, instance, effective)
                         for s in sinks if s.get("provider") == "hindsight"),
         author=_str(data, "author"),
+        author_email=_str(data, "author_email"),
         batch=app.enrich_batch,
         # sources[0] is the own list (any sources are), the rest the wikis' (a wiki sink may be
         # named "own" too).
@@ -266,7 +268,7 @@ def _unreadable(message: str, config_dir: Path) -> SettingsView:
     return SettingsView(config_error=message, app_error=message, editable=False, sources=(),
                         enrich=None, areas_text="", area_count=None, area_names=None,
                         areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
-                        batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
+                        author_email="", batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
 
 
 def _languages(config_dir: Path) -> dict:

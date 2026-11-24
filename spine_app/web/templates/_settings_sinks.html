@@ -24,17 +24,21 @@
   {% endcall %}
 </div>
 
-{% call settings_card("author", t("settings.sinks.author"), view.author or t("settings.sinks.no_author")) %}
+{# Name and e-mail side by side (short fields; the fieldset wraps them on a narrow window), the
+   hint both point at once under the row. #}
+{% call settings_card("author", t("settings.sinks.author"), view.author or view.author_email or t("settings.sinks.no_author")) %}
   {{ section_note("author") }}
-  {% if view.author %}
+  {% if view.author or view.author_email %}
   <div class="row">
-    <div class="grow"><div class="t">{{ view.author }}</div></div>
+    <div class="grow"><div class="t">{{ view.author }}{% if view.author and view.author_email %} · {% endif %}{{ view.author_email }}</div></div>
     {{ remove_button(url_for('sinks.remove_author', _anchor='author'), t("settings.sinks.author_remove_title"), off) }}
   </div>
   {% endif %}
   <form class="row form" method="post" action="{{ url_for('sinks.save_author', _anchor='author') }}"><fieldset{% if off %} disabled{% endif %}>
-    {{ text_field(author_form, t("settings.sinks.name"), "author", t("settings.sinks.author_placeholder"), "grow") }}
+    {{ text_field(author_form, t("settings.sinks.name"), "author", t("settings.sinks.author_placeholder"), also="author-commits") }}
+    {{ text_field(author_form, t("settings.sinks.author_email"), "author_email", t("settings.sinks.author_email_placeholder"), also="author-commits") }}
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+    <span class="hint wide" id="author-commits">{{ t("settings.sinks.author_commits") }}</span>
   </fieldset></form>
   <div class="help" data-help>
     <p>{{ t("settings.sinks.author_help_html") }}</p>

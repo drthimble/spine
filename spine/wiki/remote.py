@@ -115,7 +115,7 @@ def fetch(repo: Path, token: str | None) -> None:
     git.output(repo, "fetch", "--quiet", "--prune", "origin", token=token)
 
 
-def merge_remote(repo: Path, branch: str) -> str:
+def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -> str:
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
     in spine's generated files alone (_GENERATED, a page only when spine wrote it; after the
@@ -123,7 +123,8 @@ def merge_remote(repo: Path, branch: str) -> str:
     the merge: "merged". Any other conflict, one in an own page too, aborts the merge, leaving
     the tree as before, and raises WikiRepoError naming the files; so does a merge left
     unfinished in `repo`, which stays as it is. Any other failure raises WikiRepoError with
-    git's message."""
+    git's message. A merge commit names `author` (git.Author; None: git's identity) as its
+    author."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -131,7 +132,7 @@ def merge_remote(repo: Path, branch: str) -> str:
         return "no remote branch"
     before = head_commit(repo)
     # --ff: a fast-forward when possible, a merge commit otherwise, whatever merge.ff says.
-    done = git.run(repo, "merge", "--ff", "--no-edit", f"origin/{branch}")
+    done = git.run(repo, "merge", "--ff", "--no-edit", f"origin/{branch}", author=author)
     if done.returncode != 0:
         files = _unfinished_merge(repo)
         if files is None:
@@ -140,7 +141,7 @@ def merge_remote(repo: Path, branch: str) -> str:
         failure = None
         if files and all(_GENERATED.fullmatch(name) for name in files):
             try:
-                if _take_ours(repo, files):
+                if _take_ours(repo, files, author):
                     return "merged"
             except WikiRepoError as exc:
                 failure = str(exc)
@@ -160,12 +161,12 @@ def merge_remote(repo: Path, branch: str) -> str:
     return "up to date" if head_commit(repo) == before else "merged"
 
 
-def _take_ours(repo: Path, files: list[str]) -> bool:
+def _take_ours(repo: Path, files: list[str], author: git.Author | None) -> bool:
     """Resolve the conflict of a merge in `repo` in `files` (all of _GENERATED) with the current
-    branch's side (removed where it deleted the file) and commit the merge with git's message:
-    True. False, before anything is changed, when a page below pages/ among them is not spine's
-    (_written_by_spine): an own page is the user's and never taken over. Raises WikiRepoError
-    with git's message when a step fails; the caller aborts the merge."""
+    branch's side (removed where it deleted the file) and commit the merge with git's message and
+    `author`: True. False, before anything is changed, when a page below pages/ among them is not
+    spine's (_written_by_spine): an own page is the user's and never taken over. Raises
+    WikiRepoError with git's message when a step fails; the caller aborts the merge."""
     # Each path literally: a page's name may hold a glob character.
     specs = [f":(literal){name}" for name in files]
     # "<mode> <object> <stage>\t<path>" per entry: stage 2 is the current branch's side, 3 the
@@ -188,7 +189,7 @@ def _take_ours(repo: Path, files: list[str]) -> bool:
     # --cleanup=strip: without it --no-edit keeps git's "# Conflicts:" lines in the message.
     steps.append(("commit", "-q", "--no-edit", "--cleanup=strip"))
     for args in steps:
-        git.output(repo, *args)
+        git.output(repo, *args, author=author if args[0] == "commit" else None)
     return True
 
 
@@ -235,16 +236,17 @@ def differs(repo: Path, branch: str) -> bool:
     return ours != theirs
 
 
-def commit_pending(repo: Path, message: str) -> bool:
-    """Commit the WIKI_PATHS changed in `repo` (what an aborted run left) like commit_all; False
-    when nothing changed. Raises WikiRepoError while a merge is unfinished, before staging
-    anything: staging would mark the conflicts resolved, their markers in the files."""
+def commit_pending(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
+    """Commit the WIKI_PATHS changed in `repo` (what an aborted run left) like commit_all, with
+    `author` as its author (None: git's identity); False when nothing changed. Raises
+    WikiRepoError while a merge is unfinished, before staging anything: staging would mark the
+    conflicts resolved, their markers in the files."""
     files = _unfinished_merge(repo)
     if files is not None:
         detail = f" (conflict in {_names(files)})" if files else ""
         raise WikiRepoError(f"wiki repo {repo} has an unfinished merge{detail}; "
                             f"resolve it by hand")
-    return commit_all(repo, message)
+    return commit_all(repo, message, author=author)
 
 
 def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pushed:

@@ -411,3 +411,15 @@ def answer_with(status: int, body: str = ""):
         handler.end_headers()
         handler.wfile.write(data)
     return answer
+
+
+def idents(repo, rev: str = "HEAD") -> tuple[str, str, str, str]:
+    """(author name, author email, committer name, committer email) of the commit `rev`."""
+    done = git(repo, "log", "-1", "--format=%an%n%ae%n%cn%n%ce", rev)
+    name, email, committer, committer_email = done.stdout.split("\n")[:4]
+    return name, email, committer, committer_email
+
+
+# The identity of the session's global git configuration (conftest.SESSION_GITCONFIG): the
+# machine's, which spine's commits keep as committer.
+MACHINE = ("Spine Test", "spine-test@example.invalid")

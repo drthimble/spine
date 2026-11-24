@@ -9,7 +9,7 @@ from pathlib import Path
 
 from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, Forge,
                               ForgeError, token_hint)
-from spine.wiki.git import WikiRepoError
+from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
                                differs, fetch, head_commit, merge_remote, push, remote_commit,
                                require_origin)
@@ -28,14 +28,16 @@ class Publisher:
     refuses the push on a protected branch; with "pr_only" always as a pull request from the
     branch `spine/<name>`, which is spine's own (`name`: the sink's). `token` goes to git and
     `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is ever
-    part of one.
+    part of one. `author` (git.Author; None: git's identity) is the author of the commits it
+    makes: what an aborted run left, a merge of `branch`.
     `links` are (edit_url, history_url) of a path: the unreadable chat files in review.md link
     the forge's editor, the pages written in review.md their history, always on `branch` (also
     with "pr_only"). `mode` and `push_attempts` are taken as load_config checked them."""
 
     def __init__(self, repo: str | Path, forge: Forge, *, name: str, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH,
-                 mode: str = DEFAULT_MODE, push_attempts: int = DEFAULT_PUSH_ATTEMPTS) -> None:
+                 mode: str = DEFAULT_MODE, push_attempts: int = DEFAULT_PUSH_ATTEMPTS,
+                 author: Author | None = None) -> None:
         self.repo = Path(repo)
         self._forge = forge
         self._token = token
@@ -44,6 +46,7 @@ class Publisher:
         self._mode = mode
         self._name = name
         self._push_attempts = push_attempts
+        self._author = author
         self.links: tuple[Callable[[str], str], Callable[[str], str]] = (
             partial(forge.edit_url, branch), partial(forge.history_url, branch))
         # Whether origin was fetched in this process (by pull, or once by publish itself).
@@ -80,9 +83,9 @@ class Publisher:
         root = check_repo(self.repo)
         require_origin(root)
         check_branch(root, self._branch)
-        commit_pending(root, _UNFINISHED)
+        commit_pending(root, _UNFINISHED, author=self._author)
         self._fetch(root)
-        return merge_remote(root, self._branch)
+        return merge_remote(root, self._branch, author=self._author)
 
     def publish(self, title: str, body: str) -> dict:
         """Publish `HEAD` to the forge after a commit, or one that an earlier run could not
@@ -130,7 +133,7 @@ class Publisher:
                                     f"{self._push_attempts} attempts)")
             # Another push came first: bring it in and push again.
             self._fetch(root)
-            merge_remote(root, self._branch)
+            merge_remote(root, self._branch, author=self._author)
             head = head_commit(root)
             retries += 1
         if auth_refused(failure):

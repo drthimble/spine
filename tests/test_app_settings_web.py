@@ -2272,8 +2272,9 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    # and the language of the new wiki (no language model: no language of the summaries)
-    assert len(page.all("[aria-describedby]")) == 4
+    # and the language of the new wiki (no language model: no language of the summaries), and
+    # the author's name and e-mail (their hint)
+    assert len(page.all("[aria-describedby]")) == 6
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
@@ -3079,7 +3080,9 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
         card = page.one(path.replace("/settings/", "#"))
         [message] = card.all("[data-note=warn]")
         marked = form(card, path).one(field)
-        assert marked["aria-invalid"] == "true" and marked["aria-describedby"] == message["id"]
+        # The author's fields point at their hint too, after the message.
+        assert marked["aria-invalid"] == "true"
+        assert marked["aria-describedby"].split()[0] == message["id"]
         assert message["role"] == "alert", path
     # A warning that stands on the page anyway is no alert: only a refusal is.
     assert _page(client).all("[role=alert]") == []
@@ -3225,7 +3228,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     assert _states(page)["author"] == "kein Autor"
     assert card.all('form[action^="/settings/author/remove"]') == []   # nothing to remove
     assert len(page.all("[name=author]")) == 1
-    assert fields(form(card, "/settings/author")) == {"author": ""}
+    assert fields(form(card, "/settings/author")) == {"author": "", "author_email": ""}
     response = _author(client, " Ada Example ")
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/sinks?saved=author#author"
@@ -3233,7 +3236,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     page = _followed(client, response)
     card = _card(page, "author")
     assert _ok(card) == ["Gespeichert."] and "author" in _opened(page)
-    assert fields(form(card, "/settings/author")) == {"author": "Ada Example"}
+    assert fields(form(card, "/settings/author")) == {"author": "Ada Example", "author_email": ""}
     assert _states(page)["author"] == "Ada Example"
     assert form(card, "/settings/author/remove").one("button").text == "Entfernen"
     # Empty is refused (no author is "Entfernen"), the file unchanged, the input kept.
@@ -3243,8 +3246,8 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     page = _parsed(response)
     card = _card(page, "author")
     [refusal] = _warns(card)
-    assert refusal.startswith("Bitte einen Namen angeben. Ohne Autor: „Entfernen“")
-    assert fields(form(card, "/settings/author")) == {"author": "  "}
+    assert refusal.startswith("Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entfernen“")
+    assert fields(form(card, "/settings/author")) == {"author": "  ", "author_email": ""}
     assert "author" in _opened(page)
     assert inst.config_path.read_bytes() == before
     # A name replaces the one there.
@@ -3270,6 +3273,61 @@ def test_removing_the_author(client, inst):
     assert load_config(inst.config_path).author is None
     assert "author" not in inst.config_path.read_text(encoding="utf-8")
     assert _ok(_card(_followed(client, response), "author")) == ["Entfernt."]
+
+
+def _author_with(client, **data):
+    return client.post(f"{BASE}/settings/author", data=data, headers=OWN)
+
+
+def test_the_author_card_takes_an_email_beside_the_name(client, inst):
+    """Name and e-mail side by side in one row (moderate widths, no `grow`; the fieldset wraps
+    them on a narrow window), one hint under the row that both fields point at: the commits
+    show them, self-declared. Either alone is saved (the other removed), neither is refused;
+    an e-mail git would change is the core's refusal, the file unchanged."""
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    card = _card(_page(client), "author")
+    row = form(card, "/settings/author").one("fieldset")
+    name, email = row.all("input[type=text]")
+    assert (name["name"], email["name"]) == ("author", "author_email")
+    assert [label["class"] for label in row.all("label")] == ["field", "field"]
+    [hint] = row.all(".hint")
+    assert hint["class"] == "hint wide"
+    assert [node.tag for node in row.children if not isinstance(node, str)] == [
+        "label", "label", "button", "span"]                    # the hint under the row
+    assert name["aria-describedby"] == email["aria-describedby"] == hint["id"]
+    assert "jedem Commit" in hint.text and "selbst angegeben" in hint.text
+    response = _author_with(client, author="Ada Example", author_email=" ada@example.org ")
+    assert response.status_code == 303
+    cfg = load_config(inst.config_path)
+    assert (cfg.author, cfg.author_email) == ("Ada Example", "ada@example.org")
+    card = _card(_followed(client, response), "author")
+    assert fields(form(card, "/settings/author")) == {"author": "Ada Example",
+                                                      "author_email": "ada@example.org"}
+    assert card.all(".row")[0].text == "Ada Example · ada@example.org Entfernen"
+    # The e-mail alone: the name is removed.
+    assert _author_with(client, author="", author_email="ada@example.org").status_code == 303
+    cfg = load_config(inst.config_path)
+    assert (cfg.author, cfg.author_email) == (None, "ada@example.org")
+    assert _states(_page(client))["author"] == "ada@example.org"
+    # The name alone: the e-mail is removed.
+    assert _author_with(client, author="Bo", author_email=" ").status_code == 303
+    cfg = load_config(inst.config_path)
+    assert (cfg.author, cfg.author_email) == ("Bo", None)
+    # An e-mail with angle brackets: the core refuses it, the file stays, the inputs are kept.
+    before = inst.config_path.read_bytes()
+    response = _author_with(client, author="Bo", author_email="<bo@example.org>")
+    assert response.status_code == 422
+    card = _card(_parsed(response), "author")
+    [refusal] = _warns(card)
+    assert "author_email" in refusal
+    assert fields(form(card, "/settings/author")) == {"author": "Bo",
+                                                      "author_email": "<bo@example.org>"}
+    assert inst.config_path.read_bytes() == before
+    # "Entfernen" removes both.
+    assert _author_with(client, author="Bo", author_email="bo@example.org").status_code == 303
+    assert client.post(f"{BASE}/settings/author/remove", headers=OWN).status_code == 303
+    cfg = load_config(inst.config_path)
+    assert (cfg.author, cfg.author_email) == (None, None)
 
 
 def test_with_author_points_at_the_author_card(client, inst):
@@ -3909,8 +3967,9 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     ids = [node["id"] for node in page.all("[id]")]
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
-    assert len(targets) == 9            # 3 wiki forms with their language, 2 bank forms, the
-                                        # summaries' language at the home wiki
+    assert len(targets) == 11           # 3 wiki forms with their language, 2 bank forms, the
+                                        # summaries' language at the home wiki, the author's
+                                        # name and e-mail
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -4534,7 +4593,13 @@ def test_sinks_renders_in_english(client, complete):
     card = _card(page, "author")
     assert card.one("h3").text == "Author" and card.one("[data-state]").text == "no author"
     author = form(card, "/settings/author")
-    assert author.one("label").text == "Name" and author.one("input")["placeholder"] == "Jane Doe"
+    name, email = author.all("label")
+    assert name.text == "Name" and name.one("input")["placeholder"] == "Jane Doe"
+    assert email.text == "E-mail (optional)"
+    assert email.one("input")["placeholder"] == "jane@example.org"
+    assert author.one(".hint").text.startswith(
+        "Shown as the author of every commit spine makes in a wiki, self-declared and not "
+        "checked")
     assert _help(card).text.startswith("The name every sink with “with author” adds, wiki or "
                                        "bank (author at the top of spine.toml)")
     # The wikis: the state line, the rows with their badges, buttons and notes.
@@ -4696,8 +4761,8 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
 
     assert refused(client.post(f"{BASE}/settings/author", data={"author": " "}, headers=OWN),
                    "author") == [
-        "Please enter a name. For no author, use “Remove” (possible as long as no sink has "
-        "“with author”)."]
+        "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no "
+        "sink has “with author”)."]
     rule = ("The name may only contain lowercase letters, digits and hyphens, must not start "
             "with a hyphen, and can be at most 40 characters long.")
     not_kept = ("The token you entered has not been saved; enter it again the next time you "

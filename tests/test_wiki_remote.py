@@ -965,3 +965,44 @@ def test_commit_pending_commits_only_wiki_paths(tmp_path):
     assert committed_files(repo) == ["chats/2026/c-1.md"]
     assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["topics.toml"]
     assert commit_pending(repo, "again") is False
+
+
+# --- the configured author (spine.toml's `author`, `author_email`) --------------------------------
+
+AUTHOR = spine_git.Author("Jörg Müller", "joerg@example.org")
+
+
+def test_commit_pending_names_the_author(tmp_path):
+    from tests.wiki_helpers import MACHINE, idents
+    repo = init_repo(tmp_path / "wiki")
+    (repo / "chats/2026").mkdir(parents=True)
+    (repo / "chats/2026/c-1.md").write_text("x\n", encoding="utf-8")
+    assert commit_pending(repo, "spine: changes from an unfinished run", author=AUTHOR)
+    assert idents(repo) == ("Jörg Müller", "joerg@example.org", *MACHINE)
+
+
+def test_a_merge_commit_names_the_author(tmp_path):
+    """merge_remote's merge commit (diverged histories) carries the author; the commits it
+    merges keep theirs."""
+    from tests.wiki_helpers import MACHINE, idents
+    origin, a, b = _base(tmp_path, {"chats/2026/a.md": "a\n"})
+    _commit(a, "remote", {"chats/2026/b.md": "b\n"})
+    assert push(a, "main", None).ok
+    _commit(b, "local", {"chats/2026/c.md": "c\n"})
+    fetch(b, None)
+    assert merge_remote(b, "main", author=AUTHOR) == "merged"
+    assert len(git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()) == 3
+    assert idents(b) == ("Jörg Müller", "joerg@example.org", *MACHINE)
+    assert idents(b, "HEAD^2") == (*MACHINE, *MACHINE)
+
+
+def test_taking_spines_side_commits_the_merge_with_the_author(tmp_path):
+    from tests.wiki_helpers import MACHINE, idents
+    origin, a, b = _base(tmp_path, _side("base\n", "README.md"))
+    _commit(a, "remote", _side("remote\n", "README.md"))
+    assert push(a, "main", None).ok
+    _commit(b, "local", _side("local\n", "README.md"))
+    fetch(b, None)
+    assert merge_remote(b, "main", author=AUTHOR) == "merged"
+    assert (b / "README.md").read_text(encoding="utf-8") == "local\n"
+    assert idents(b) == ("Jörg Müller", "joerg@example.org", *MACHINE)

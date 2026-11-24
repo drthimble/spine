@@ -12,6 +12,7 @@ from spine.wiki import git
 from spine.wiki.init import init_local_wiki
 from spine.wiki.repo import LinkedFileError, commit_everything
 from tests.helpers import needs_git
+from tests.wiki_helpers import MACHINE, idents
 
 pytestmark = needs_git
 
@@ -186,6 +187,26 @@ def test_restore_commits_untracked_files_first_whatever_status_shows(repo, tmp_p
         restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
     assert _log(repo) == [RESTORED, "State before restore", "start"]
     assert git.output(repo, "show", "HEAD~1:notes/n.md") == "note\n"
+
+
+def test_restore_commits_name_the_configured_author(repo, tmp_path):
+    """Both commits of a restore (the state before it, the restore) carry spine.toml's author
+    and author_email as their author; the committer stays the machine's git identity."""
+    cfg = config_from_text('author = "Jörg Müller"\nauthor_email = "joerg@example.org"\n'
+                           + ENRICH + HOME, tmp_path / "spine.toml")
+    _write(repo / "SCHEMA.md", "edited\n")
+    with _backup(tmp_path, {"SCHEMA.md": "schema 2\n", ".gitignore": ".cache/\n"}) as z:
+        restore_home_wiki(z, cfg, frozenset(), CREATED)
+    assert _log(repo) == [RESTORED, "State before restore", "start"]
+    for rev in ("HEAD", "HEAD~1"):
+        assert idents(repo, rev) == ("Jörg Müller", "joerg@example.org", *MACHINE)
+    assert idents(repo, "HEAD~2") == (*MACHINE, *MACHINE)       # the test's own commit
+
+
+def test_restore_without_an_author_commits_as_git_does(repo, tmp_path):
+    with _backup(tmp_path, {"SCHEMA.md": "schema 2\n", ".gitignore": ".cache/\n"}) as z:
+        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    assert idents(repo) == (*MACHINE, *MACHINE)
 
 
 @pytest.mark.parametrize("name", [".cache/x", ".cache", ".cache/x/y.md"])

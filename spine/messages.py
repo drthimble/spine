@@ -276,6 +276,11 @@ CODES: dict[str, str] = {
                                  "the home wiki {home!r} too"),
     "config.db_not_string": "`db` must be a non-empty string",
     "config.author_not_string": "`author` must be a non-empty string",
+    "config.author_ident": ("`author` must hold no control characters (line breaks) or angle "
+                            "brackets: git would drop them from a commit's author; an email "
+                            "goes into author_email"),
+    "config.author_email_invalid": ("`author_email` must be a non-empty string without control "
+                                    "characters (line breaks) or angle brackets"),
     "config.knowledge_not_array": "knowledge must be an array of tables ([[knowledge]])",
     "config.knowledge_incomplete": "[[knowledge]] #{number} needs both `path` and `format`",
     "config.knowledge_path": "[[knowledge]] #{number}: `path` must be a non-empty string",

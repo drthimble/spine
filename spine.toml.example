@@ -12,8 +12,11 @@
 db = "knowledge/spine.db"
 
 # Your name as the author of this instance's chats. Only a sink with `with_author = true` sends
-# it, and such a sink needs it.
+# it, and such a sink needs it. Every commit spine makes in a wiki names it as its git author
+# (self-declared, not checked; the committer stays this machine's git identity), and
+# `author_email` as the author's email (else git's own). No line breaks, `<` or `>` in either.
 # author = "Your Name"
+# author_email = "you@example.org"
 
 # --- Sources: [[knowledge]] --------------------------------------------------------------------
 # The folders to import, each with its format. A folder is searched by the format's pattern:

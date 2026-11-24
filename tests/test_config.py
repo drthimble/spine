@@ -415,6 +415,30 @@ def test_author_must_be_a_non_empty_string(tmp_path):
         load_config(p2)
 
 
+def test_author_email_parses_beside_author_and_alone(tmp_path):
+    cfg = load_config(_write(tmp_path, 'author = "Ann Lee"\nauthor_email = " ann@example.org "\n'))
+    assert (cfg.author, cfg.author_email) == ("Ann Lee", "ann@example.org")
+    cfg = load_config(_write(tmp_path, 'author_email = "ann@example.org"\n'))
+    assert (cfg.author, cfg.author_email) == (None, "ann@example.org")
+    cfg = load_config(_write(tmp_path, ""))
+    assert cfg.author_email is None
+
+
+@pytest.mark.parametrize("value", ['" "', "3", '"a\\nb"', '"a\\u0000b"', '"<a@b>"', '"a>b"'])
+def test_author_email_must_be_a_string_git_takes_as_it_is(tmp_path, value):
+    """Empty, no string, a control character (a NUL cannot even reach git's environment), `<`
+    or `>`: git would drop or refuse them, so the commits would not carry the email given."""
+    with pytest.raises(ConfigError, match="`author_email` must be a non-empty string without"):
+        load_config(_write(tmp_path, f"author_email = {value}\n"))
+
+
+@pytest.mark.parametrize("value", ['"Ann <ann@example.org>"', '"a\\nb"', '"a\\tb"', '"a>"'])
+def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
+    """The commits name the author: git would drop a line break, `<` or `>` silently."""
+    with pytest.raises(ConfigError, match="`author` must hold no control characters"):
+        load_config(_write(tmp_path, f"author = {value}\n"))
+
+
 def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review Focus 5
     p = tmp_path / "spine.toml"
     p.write_text(_TEAM + "with_author = true\n", encoding="utf-8")
@@ -608,7 +632,8 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
-                              "valid: app, archive, author, db, enrich, knowledge, sink")
+                              "valid: app, archive, author, author_email, db, enrich, knowledge, "
+                              "sink")
 
 
 def test_unknown_knowledge_key_is_an_error(tmp_path):

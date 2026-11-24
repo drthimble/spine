@@ -80,6 +80,8 @@ WIKI_INIT_TITLE = text_key("forms.init_wiki")
 NO_HOME_REMOVAL = text_key("settings.sinks.errors.no_home_removal")
 NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
 NO_AUTHOR = text_key("settings.sinks.errors.no_author")
+# The card Author's keys, at the top of spine.toml: the name and the e-mail.
+AUTHOR_KEYS = ("author", "author_email")
 NO_AREA_LIST = text_key("settings.sinks.errors.no_area_list")
 NO_MANUAL_RENAME = text_key("settings.sinks.errors.no_manual_rename")
 NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
@@ -111,7 +113,8 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
         home_pages_follow=home_pages and not home_language,
         forges=FORGE_CHOICES, new_forge=NEW_FORGE,
         default_branch=DEFAULT_BRANCH,
-        author_form=form_values(refusal, "author", "author", dict(author=view.author)),
+        author_form=form_values(refusal, "author", "author", dict(
+            author=view.author, author_email=view.author_email)),
         # The home wiki's form has no language while its row chooses the summaries' language.
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"),
                                           languages,
@@ -205,22 +208,31 @@ def _with_areas(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNames
 
 @bp.post("/settings/author")
 def save_author():
-    given = flask.request.form.get("author", "")
-    author = given.strip()
-    if not author:
-        return render(422, "author", t(NO_AUTHOR), field="author", author=given)
+    # The form holds both: a field left empty removes its key (the e-mail alone is an author of
+    # the commits too); neither is refused.
+    given = {key: flask.request.form.get(key, "") for key in AUTHOR_KEYS}
+    values = {key: value.strip() for key, value in given.items()}
+    if not any(values.values()):
+        return render(422, "author", t(NO_AUTHOR), field="author", **given)
 
     def change(doc) -> None:
-        doc["author"] = author              # the core checks it
+        for key, value in values.items():   # the core checks them
+            if value:
+                doc[key] = value
+            else:
+                doc.pop(key, None)
 
-    return _edit("author", change, {"author": given}) or saved("author")
+    return _edit("author", change, given) or saved("author")
 
 
 @bp.post("/settings/author/remove")
 def remove_author():
     # The core refuses while a sink has with_author = true; its message names the sink.
-    return (_edit("author", lambda doc: doc.pop("author", None), {})
-            or saved("author", "removed"))
+    def change(doc) -> None:
+        for key in AUTHOR_KEYS:
+            doc.pop(key, None)
+
+    return _edit("author", change, {}) or saved("author", "removed")
 
 
 # --- the language of the summaries, at the home wiki ----------------------------------------------

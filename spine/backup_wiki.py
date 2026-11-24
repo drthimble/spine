@@ -109,18 +109,20 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
                       created: str, *,
                       on_start: Callable[[], None] | None = None) -> WikiPreview:
     """Restore the part `wiki` of `z` into the home wiki of `cfg`, after the checks of
-    wiki_restore_preview (whose BackupError changes nothing), as the spec's steps 3.1-3.5: a
-    missing working copy is made (init_local_wiki); what is not committed is committed as
-    BEFORE_RESTORE; every file git sees that the zip lacks (or brings only for a deleted chat)
-    is removed, with the folders that leaves empty; every other file of the zip is written;
-    then all of it is committed as `Restore from backup <created>` (no commit when nothing
-    changed). `.git` and ignored files stay as they are. A git failure (no committer identity
-    in an existing repo too) raises WikiRepoError. Returns the preview it acted on.
+    wiki_restore_preview (whose BackupError changes nothing), as the spec's steps 3.1-3.5: a missing
+    working copy is made (init_local_wiki); what is not committed is committed as BEFORE_RESTORE;
+    every file git sees that the zip lacks (or brings only for a deleted chat) is removed, with the
+    folders that leaves empty; every other file of the zip is written; then all of it is committed
+    as `Restore from backup <created>` (no commit when nothing changed); both commits name `cfg`'s
+    author and author_email as their author (git.author_of; else git's identity). `.git` and ignored
+    files stay as they are. A git failure (no committer identity in an existing repo too) raises
+    WikiRepoError. Returns the preview it acted on.
 
     `on_start()` is called once the checks have passed, right before the first change (the
     CLI ignores SIGTERM from then on, so no git command is killed in the middle of a commit)."""
     plan = _plan(z, cfg, deleted_ids)
     repo = plan.preview.repo
+    author = git.author_of(cfg.author, cfg.author_email)
     if on_start is not None:
         on_start()
     if plan.preview.created_repo:
@@ -128,7 +130,7 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
     else:
         # Always: commit_everything decides itself whether anything differs, so no config of
         # git status can leave a file out of every commit before it is removed or replaced.
-        commit_everything(repo, BEFORE_RESTORE)
+        commit_everything(repo, BEFORE_RESTORE, author=author)
     kept = set(plan.kept)
     for name in plan.current:
         if name not in kept:
@@ -136,7 +138,7 @@ def restore_home_wiki(z: BackupZip, cfg: Config, deleted_ids: frozenset[str],
             _remove_empty_folders(repo, (repo / name).parent)
     for name in plan.kept:
         write_bytes_file(repo / name, z.read("wiki", name), repo=repo)
-    commit_everything(repo, RESTORE_SUBJECT.format(created=created))
+    commit_everything(repo, RESTORE_SUBJECT.format(created=created), author=author)
     return plan.preview
 
 

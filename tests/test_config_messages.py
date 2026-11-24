@@ -42,8 +42,8 @@ def _wiki(name: str, repo: str, more: str = "") -> str:
 # id -> (spine.toml, the code, the line after `config error: ` as the core printed it before).
 CASES = {
     "unknown_top_keys": ("bogus = 1\n", "config.unknown_top_keys",
-                         "unknown top-level key(s): bogus; valid: app, archive, author, db, "
-                         "enrich, knowledge, sink"),
+                         "unknown top-level key(s): bogus; valid: app, archive, author, "
+                         "author_email, db, enrich, knowledge, sink"),
     "unknown_keys sink": (_sink(ODD_TOML, HS + "aproval = 1\n"), "config.unknown_keys",
                           f"[[sink]] \"o'n\\\\x\": unknown key(s): aproval; valid: {SINK_KEYS}"),
     "unknown_keys enrich": (ENRICH + "modell = 1\n", "config.unknown_keys",
@@ -205,6 +205,13 @@ CASES = {
     "db_not_string": ("db = 1\n", "config.db_not_string", "`db` must be a non-empty string"),
     "author_not_string": ('author = " "\n', "config.author_not_string",
                           "`author` must be a non-empty string"),
+    "author_ident": ('author = "Ann <ann@example.org>"\n', "config.author_ident",
+                     "`author` must hold no control characters (line breaks) or angle "
+                     "brackets: git would drop them from a commit's author; an email goes "
+                     "into author_email"),
+    "author_email_invalid": ('author_email = "a\\nb"\n', "config.author_email_invalid",
+                             "`author_email` must be a non-empty string without control "
+                             "characters (line breaks) or angle brackets"),
     "knowledge_not_array": ("knowledge = 1\n", "config.knowledge_not_array",
                             "knowledge must be an array of tables ([[knowledge]])"),
     "knowledge_incomplete": ('[[knowledge]]\npath = "x"\n', "config.knowledge_incomplete",

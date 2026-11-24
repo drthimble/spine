@@ -148,7 +148,7 @@ def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     return True
 
 
-def commit_all(repo: Path, message: str) -> bool:
+def commit_all(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
     """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
     commit with `message`; False, without a commit, when nothing changed. Every git command names
     these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
@@ -157,14 +157,16 @@ def commit_all(repo: Path, message: str) -> bool:
     `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
     files) is left out, since `git commit -- <it>` would fail. Raises WikiRepoError when git
     fails or a wiki folder or file is in another letter case (check_case), before anything is
-    staged."""
+    staged. `author` (git.Author: spine.toml's `author`, `author_email`) is the commit's author,
+    as for every commit helper here; None leaves git's identity."""
     paths = _present(repo)
     if not paths:
         return False
-    return commit_paths(repo, paths, message)
+    return commit_paths(repo, paths, message, author=author)
 
 
-def commit_file(repo: Path, name: str, message: str) -> bool:
+def commit_file(repo: Path, name: str, message: str, *,
+                author: git.Author | None = None) -> bool:
     """Commit the one file `name` (relative to `repo`) as it is in the working tree (new,
     changed, staged or deleted) with `message`, as commit_paths does: nothing else staged or
     changed goes into the commit. Its name is taken literally (`:(literal)`), so a `*` or `[` in
@@ -172,10 +174,11 @@ def commit_file(repo: Path, name: str, message: str) -> bool:
     check_case: in a `Chats/` the file would be committed under no name and nothing said, so a
     wiki folder or file in another letter case raises WrongCase, before anything is staged."""
     check_case(repo)
-    return commit_paths(repo, [f":(literal){Path(name).as_posix()}"], message)
+    return commit_paths(repo, [f":(literal){Path(name).as_posix()}"], message, author=author)
 
 
-def commit_paths(repo: Path, pathspecs: Sequence[str], message: str) -> bool:
+def commit_paths(repo: Path, pathspecs: Sequence[str], message: str, *,
+                 author: git.Author | None = None) -> bool:
     """Stage the git `pathspecs` in `repo` (`git add -A`: new, changed and deleted files) and
     commit exactly them as one commit with `message`; False, without a commit, when they hold
     nothing that differs from HEAD. Every git command names the pathspecs, so whatever else the
@@ -191,11 +194,11 @@ def commit_paths(repo: Path, pathspecs: Sequence[str], message: str) -> bool:
         return False
     if done.returncode != 1:
         raise git.error(done)
-    git.output(repo, "commit", "-q", "-m", message, "--", *pathspecs)
+    git.output(repo, "commit", "-q", "-m", message, "--", *pathspecs, author=author)
     return True
 
 
-def commit_everything(repo: Path, message: str) -> bool:
+def commit_everything(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
     """Stage everything in the working copy `repo` (`git add -A`: new, changed and deleted
     files, ignored ones left out) and commit it as one commit with `message`; False, without a
     commit, when nothing differs from HEAD (or, without commits yet, nothing is there). Unlike
@@ -208,7 +211,7 @@ def commit_everything(repo: Path, message: str) -> bool:
         return False
     if done.returncode != 1:
         raise git.error(done)
-    git.output(repo, "commit", "-q", "-m", message)
+    git.output(repo, "commit", "-q", "-m", message, author=author)
     return True
 
 

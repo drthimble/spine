@@ -99,6 +99,8 @@ with_author = true            # context: Conversation between Ada Example ("User
 ```
 
 `with_author = true` needs the top-level `author` and is taken by Hindsight and wiki sinks only.
+Whatever `with_author` says, a wiki's commits name `author` (and `author_email`) as their git
+author ([A shared wiki](wiki.md#a-shared-wiki)).
 On Hindsight it changes only the document's `context`; the transcript keeps `User:` and
 `Assistant:`. A wiki writes the author into each chat file's front matter (see
 [A shared wiki](wiki.md#a-shared-wiki)). Instead of transcripts a team bank can get each chat's

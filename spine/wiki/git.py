@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 # git over http(s) gives up once less than LOW_SPEED_LIMIT bytes a second came for
@@ -34,6 +35,31 @@ IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSP
 # includeIf because an included file could carry any of the others.
 TOKEN_SECTIONS = ("http.", "credential.", "url.", "include.", "includeif.")
 TOKEN_IGNORED_ENV = ("GIT_CONFIG_PARAMETERS",)
+
+
+@dataclass(frozen=True)
+class Author:
+    """Who spine's commits name as their author: spine.toml's top-level `author` and
+    `author_email` (author_of), self-declared, never checked. With a shared forge token the
+    forge shows the token's owner as the pusher; the commits still name the person. The
+    committer stays the machine's git identity. Each part reaches git only as the value of an
+    environment variable of that one command (GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL; `env`), never
+    as an argument, so it can carry no git option; a part that is None leaves git's own."""
+    name: str | None
+    email: str | None
+
+    def env(self) -> dict[str, str]:
+        """The environment entries that make git take this author."""
+        entries = {"GIT_AUTHOR_NAME": self.name, "GIT_AUTHOR_EMAIL": self.email}
+        return {key: value for key, value in entries.items() if value is not None}
+
+
+def author_of(name: str | None, email: str | None) -> Author | None:
+    """The Author of spine.toml's `author` (`name`) and `author_email` (`email`); None without
+    either, so git's own identity is the author as it is the committer."""
+    if name is None and email is None:
+        return None
+    return Author(name, email)
 
 
 class WikiRepoError(Exception):
@@ -102,10 +128,12 @@ def _inherited_config(token: str | None) -> list[tuple[str, str]]:
     return entries
 
 
-def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.CompletedProcess:
+def run(repo: str | Path, *args: str, token: str | None = None,
+        author: Author | None = None) -> subprocess.CompletedProcess:
     """git `args` in `repo` (`git -C <repo>`), its exit code left to the caller: without the
     variables of IGNORED_ENV (with `token`, of TOKEN_IGNORED_ENV too) and the GIT_CONFIG_*
-    entries of the environment, with auth_env(`token`), which carries those it keeps. Raises
+    entries of the environment, with auth_env(`token`), which carries those it keeps, and with
+    `author`'s entries (Author.env; for a command that commits). Raises
     WikiRepoError when there is no git on PATH. Its output is decoded as UTF-8, a byte that is
     not UTF-8 (a file name from Linux) replaced by U+FFFD: spine reads names and messages from
     it, and a chat file's earlier text (`git show`, versions.chat_versions), which spine writes
@@ -114,6 +142,8 @@ def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.Co
     env = {key: value for key, value in os.environ.items()
            if key not in ignored and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
     env.update(auth_env(token))
+    if author is not None:
+        env.update(author.env())
     try:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
                               encoding="utf-8", errors="replace", env=env)
@@ -122,9 +152,10 @@ def run(repo: str | Path, *args: str, token: str | None = None) -> subprocess.Co
             "git not found on PATH (the wiki needs the git command line)") from None
 
 
-def output(repo: str | Path, *args: str, token: str | None = None) -> str:
+def output(repo: str | Path, *args: str, token: str | None = None,
+           author: Author | None = None) -> str:
     """git `args` in `repo` as `run` runs them: its stdout, or `error` when it fails."""
-    done = run(repo, *args, token=token)
+    done = run(repo, *args, token=token, author=author)
     if done.returncode != 0:
         raise error(done)
     return done.stdout

@@ -703,10 +703,11 @@ class _ForgeWiki:
     its default branch main) as its origin, and `web`, another clone of origin, stands in for
     the forge's web editor. FORGES["forgejo"] is patched to build `forge` (a FakeForge; `built`
     notes the web_url and token of each build), the token is in SPINE_TEST_TOKEN, and every
-    other sink is built as `other` (a FakeSink). The config holds `sinks`, then the wiki
-    [[sink]] with `forge_keys` and `wiki_keys`, then [enrich]."""
+    other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys),
+    `sinks`, then the wiki [[sink]] with `forge_keys` and `wiki_keys`, then [enrich]."""
 
-    def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS):
+    def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
+                 top=""):
         from spine import wiring
         from tests.fakes import FakeSink
         from spine.wiki.forge import FORGES
@@ -730,7 +731,7 @@ class _ForgeWiki:
         real_build = wiring.build_sink
         monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
             real_build(resolved, prepared) if resolved.config.provider == "wiki" else self.other))
-        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + sinks + WIKI + forge_keys
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + top + sinks + WIKI + forge_keys
                                   + wiki_keys + enrich_block(tmp_path))
 
     def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
@@ -898,6 +899,29 @@ def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeyp
     assert git(w.repo, "status", "--porcelain").stdout == ""
     assert commits(w.repo)[0] == "spine: changes from an unfinished run"
     assert w.remote() == remote                           # nothing pushed
+
+
+@needs_git
+def test_cli_forge_commits_name_the_configured_author(tmp_path, monkeypatch, capsys):
+    """With a forge: the pull's commit of what an aborted run left, the merge of the forge's
+    branch and the run's commit carry spine.toml's author and author_email; the committer stays
+    the machine's git identity, the forge's own commit keeps its author."""
+    from tests.wiki_helpers import MACHINE, git, idents
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks=ONE_SINK, top=_AUTHOR_KEYS)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    w.web_commit({"notes/forge.md": "from the forge\n"})
+    (w.repo / "README.md").write_text("left by an aborted run\n", encoding="utf-8")
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    log = git(w.repo, "log", "--format=%H %s").stdout.splitlines()
+    ours = [line.split(" ", 1)[0] for line in log if not line.endswith("edit in the forge")]
+    subjects = [line.split(" ", 1)[1] for line in log]
+    assert "spine: changes from an unfinished run" in subjects
+    assert any(subject.startswith("Merge") for subject in subjects)
+    assert len(ours) == len(log) - 1 >= 4
+    for rev in ours:
+        assert idents(w.repo, rev) == ("Jörg Müller", "joerg@example.org", *MACHINE), rev
+    forge = next(line.split(" ", 1)[0] for line in log if line.endswith("edit in the forge"))
+    assert idents(w.repo, forge) == (*MACHINE, *MACHINE)
 
 
 @needs_git
@@ -2354,14 +2378,15 @@ _GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"     # BA
 _BODY = "# Korrigiert\n\nÄnderung über ein Textfeld: Größe und Maß\n"
 
 
-def _edit_setup(tmp_path, *, synced: bool = True):
+def _edit_setup(tmp_path, *, synced: bool = True, top: str = ""):
     """An SSOT with BASE enriched, a home wiki (the only wiki, without pages, so no LLM call)
     and, with `synced`, BASE's chat file written into it by a sync: (db, doc, repo, cfg). The
-    sync needs [enrich]; `spine wiki edit` does not (test_wiki_edit_needs_no_enrich)."""
+    sync needs [enrich]; `spine wiki edit` does not (test_wiki_edit_needs_no_enrich). `top`:
+    more top-level keys of the config."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n"
+    cfg = toml(tmp_path, f'db = "{db}"\n' + top + WIKI + "maintain_pages = false\n"
                          + enrich_block(tmp_path))
     if synced:
         assert main(["sync", "--config", str(cfg)]) == 0
@@ -2401,6 +2426,28 @@ def test_wiki_edit_replaces_body(tmp_path, capsys):
     assert (r.command, r.rc) == ("wiki", 0)
     assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
                                  "result": "written"}
+
+
+_AUTHOR_KEYS = 'author = "Jörg Müller"\nauthor_email = "joerg@example.org"\n'
+
+
+@needs_git
+@pytest.mark.parametrize("top, author", [
+    (_AUTHOR_KEYS, ("Jörg Müller", "joerg@example.org")),
+    ('author = "Jörg Müller"\n', ("Jörg Müller", "spine-test@example.invalid")),
+    ('author_email = "joerg@example.org"\n', ("Spine Test", "joerg@example.org")),
+    ("", ("Spine Test", "spine-test@example.invalid"))])
+def test_the_run_and_the_edit_commit_name_the_configured_author(tmp_path, capsys, top, author):
+    """spine.toml's author and author_email are the author of the run's commit and of `spine
+    wiki edit`'s (each alone too; neither: git's identity, as before); the committer stays the
+    machine's git identity."""
+    from tests.wiki_helpers import MACHINE, idents
+    db, doc, repo, cfg = _edit_setup(tmp_path, top=top)
+    assert idents(repo) == (*author, *MACHINE)                     # the run's commit
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert idents(repo) == (*author, *MACHINE)
 
 
 def _stdin(data: bytes):

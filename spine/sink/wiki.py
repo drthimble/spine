@@ -27,7 +27,7 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths,
                                  keep_split_labels, keep_ticks, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
-from spine.wiki.git import WikiRepoError
+from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA
 from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import page_topics
@@ -77,8 +77,10 @@ class WikiSink:
     wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
     rendering it (the chat template is not used), and every finish first makes the copies equal to
     the home wiki's files (_sync_from_home). `author` (`with_author`) is set in every chat file this
-    wiki writes; without it, a copy keeps the home file's `author` line as it is. `name` is the
-    name of its [[sink]]."""
+    wiki writes; without it, a copy keeps the home file's `author` line as it is. `commit_author`
+    (git.Author: spine.toml's `author` and `author_email`, whatever `with_author` says) is the
+    author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
+    the name of its [[sink]]."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -87,7 +89,7 @@ class WikiSink:
                  chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
                  home: str | Path | None = None, author: str | None = None,
-                 name: str = "wiki") -> None:
+                 commit_author: Author | None = None, name: str = "wiki") -> None:
         self.repo = Path(repo)
         self.name = name
         self.namespace = str(Path(repo).resolve())
@@ -99,6 +101,7 @@ class WikiSink:
         self.publisher = publisher
         self.home = Path(home) if home is not None else None
         self._author = author
+        self._commit_author = commit_author
         # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
         # What publish returned in the last delete ({} before one, or when it failed): the CLI
@@ -221,7 +224,8 @@ class WikiSink:
         folder in another letter case too: commit_file) raises RuntimeError: the chat fails, its
         file is not rewritten, and the runner retries it."""
         try:
-            commit_file(self.repo, name, KEEP_SUBJECT.format(name=name))
+            commit_file(self.repo, name, KEEP_SUBJECT.format(name=name),
+                        author=self._commit_author)
         except WikiRepoError as exc:
             raise RuntimeError(
                 f"{name}: cannot commit it as it was before rewriting it ({exc})") from exc
@@ -318,7 +322,7 @@ class WikiSink:
             file.unlink()
         message = f"spine: delete {len(doomed)} chat file(s)"
         if doomed:
-            commit_all(root, message)
+            commit_all(root, message, author=self._commit_author)
         # Always: a call with nothing left to remove publishes what an earlier one could not.
         try:
             self.last_publish = self.publish(_DELETE_TITLE, message)
@@ -356,7 +360,7 @@ class WikiSink:
             written = report.new + report.folded + report.rebuilt
             message = (f"spine: {chats}; {written} pages written; {topics} topics, "
                        f"{candidates} candidates")
-            committed = commit_all(root, message)
+            committed = commit_all(root, message, author=self._commit_author)
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
@@ -383,7 +387,7 @@ class WikiSink:
         date), nothing else written, no LLM called."""
         chats, details = self._chats(synced)
         message = f"spine: {chats}"
-        details["committed"] = commit_all(root, message)
+        details["committed"] = commit_all(root, message, author=self._commit_author)
         return self._published(details, message)
 
     def _chats(self, synced: int | None) -> tuple[str, dict]:

@@ -784,7 +784,8 @@ of its own, with the same `web_url` and `branch`, and copies its chat files from
 own home wiki. Yours, beside your home wiki and your wiki with pages on your forge:
 
 ```toml
-author = "Ada Example"                   # top level: your name, for with_author
+author = "Ada Example"                   # top level: your name, for with_author and commits
+author_email = "ada@example.org"         # optional: the email of your commits
 
 [[sink]]
 name           = "home"
@@ -820,8 +821,14 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
 - **`maintain_pages = false`**: one instance maintains the pages of a wiki, here yours. Every
   other writes and publishes its chat files only, and the maintaining instance folds them into
   the pages on its next run.
-- **Their own token**, of their own account on the forge.
-- **Their own `author`**, with `with_author = true`: every chat file says whose it is, and the
+- **Their own token**, of their own account on the forge, or a token the team shares.
+- **Their own `author`** (and `author_email`, optional): every commit spine makes in a wiki (a
+  run's, `spine wiki edit`'s, the keep commit before a rewrite, a delete's, a merge of the
+  forge's branch, a restore's) names it as the commit's git author, the email as the author's
+  email (else git's own). Both are self-declared, never checked. With a token the team shares,
+  the forge shows the token's owner as the pusher, while the commits still name the person.
+  The committer stays the machine's git identity.
+- **`with_author = true`**: every chat file says whose it is (its `author`), and the
   end-of-run sync of your copies leaves their files alone. With `with_author = true` a wiki sets
   `author: "<author>"` in every chat file it writes; without it, a copy keeps the home wiki's
   `author` line, or none. Turning `with_author` on, or changing the name, leaves the files there

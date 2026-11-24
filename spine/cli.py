@@ -45,7 +45,7 @@ from spine.sink.runner import SyncSummary
 from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
-from spine.wiki.git import WikiRepoError
+from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
@@ -919,7 +919,8 @@ def _cmd_wiki_edit(args) -> int:
     edited), a body file that cannot be read or is no UTF-8 (read as bytes, stdin too, whatever
     the locale; a BOM is dropped), an empty body, a write that fails. rc 2 too when the file is
     saved but its commit fails (no committer identity, a hook): `wiki.edit.not_committed`, the
-    edit left in the working copy for the next run's commit. Prints `wiki edit: <file> written`
+    edit left in the working copy for the next run's commit. The commit's author is spine.toml's
+    author and author_email (git.author_of; else git's identity). Prints `wiki edit: <file> written`
     (or `unchanged`, the file then not written) and records the run's "wiki": the action, the
     sink, the chat and the result."""
     home = home_wiki(args._config) if args._config is not None else None
@@ -967,7 +968,8 @@ def _cmd_wiki_edit(args) -> int:
     args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
                                  "result": result}
     try:
-        commit_file(repo, name, EDIT_SUBJECT.format(name=name))
+        commit_file(repo, name, EDIT_SUBJECT.format(name=name),
+                    author=author_of(args._config.author, args._config.author_email))
     except WikiRepoError as exc:
         not_committed = Message("wiki.edit.not_committed", {"file": file, "why": str(exc)})
         return _error(args, coded(f"wiki edit: {not_committed.text}", not_committed))

@@ -122,7 +122,10 @@ class Config:
     # The SSOT file: load_config anchors it to the config's folder (DEFAULT_DB below it when
     # spine.toml names none); a Config built without a file has DEFAULT_DB as it stands.
     db: str = DEFAULT_DB
-    author: str | None = None             # this instance's author; sent only by with_author sinks
+    # This instance's author: the author name of every commit spine makes in a wiki; sent by
+    # with_author sinks. author_email: the email of those commits (else git's own).
+    author: str | None = None
+    author_email: str | None = None
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     enrich: EnrichConfig | None = None
@@ -177,6 +180,13 @@ def home_of(wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
     return next((wiki for wiki in wikis if is_home(wiki)), wikis[0] if len(wikis) == 1 else None)
 
 
+def _git_ident(value: str) -> bool:
+    """Whether git takes `value` as it is for a commit's author name or email: not empty, no
+    control character (a line break; a NUL cannot even reach its environment), no `<` or `>`
+    (git drops them from either, or refuses a name of nothing else)."""
+    return bool(value) and not any(c in "<>" or ord(c) < 32 or ord(c) == 127 for c in value)
+
+
 def is_summary_sink(sink: SinkConfig) -> bool:
     """Whether `sink` is a summary sink: a Hindsight sink with content = "summary", which sends
     the home wiki's chat files instead of the transcripts."""
@@ -187,7 +197,7 @@ def is_summary_sink(sink: SinkConfig) -> bool:
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({
-    "db", "author", "knowledge", "sink", "enrich", "archive",
+    "db", "author", "author_email", "knowledge", "sink", "enrich", "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
@@ -716,6 +726,13 @@ def config_from_text(text: str, path) -> Config:
         if not isinstance(author, str) or not author.strip():
             raise ConfigError("config.author_not_string")
         author = author.strip()
+        if not _git_ident(author):
+            raise ConfigError("config.author_ident")
+    author_email = data.get("author_email")
+    if author_email is not None:
+        if not isinstance(author_email, str) or not _git_ident(author_email.strip()):
+            raise ConfigError("config.author_email_invalid")
+        author_email = author_email.strip()
 
     knowledge: list[KnowledgeEntry] = []
     if not isinstance(data.get("knowledge", []), list):
@@ -777,5 +794,6 @@ def config_from_text(text: str, path) -> Config:
     if not isinstance(data.get("app", {}), dict):
         raise ConfigError("config.app_not_table")
 
-    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich,
-                  archive=archive, languages=anchor_path(LANGUAGES_DIR, config_dir))
+    return Config(db=db, author=author, author_email=author_email, knowledge=knowledge,
+                  sinks=sinks, enrich=enrich, archive=archive,
+                  languages=anchor_path(LANGUAGES_DIR, config_dir))

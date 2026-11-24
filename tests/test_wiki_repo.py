@@ -12,10 +12,10 @@ from spine.sink.wiki import WikiSink
 from spine.wiki import git as spine_git
 from spine.wiki import repo as repo_module
 from spine.wiki.git import WikiRepoError
-from spine.wiki.repo import (WIKI_PATHS, LinkedFileError, check_repo, commit_all, commit_file,
-                             commit_paths, write_bytes_file, write_file)
+from spine.wiki.repo import (WIKI_PATHS, LinkedFileError, check_repo, commit_all, commit_everything,
+                             commit_file, commit_paths, write_bytes_file, write_file)
 from tests.helpers import needs_git
-from tests.wiki_helpers import commits, committed_files, git, init_repo
+from tests.wiki_helpers import MACHINE, commits, committed_files, git, idents, init_repo
 
 pytestmark = needs_git
 
@@ -551,3 +551,57 @@ def test_write_bytes_file_refuses_a_linked_folder(tmp_path):
     with pytest.raises(LinkedFileError, match="_meta/page.md"):
         write_bytes_file(repo / "_meta" / "page.md", b"x", repo=repo)
     assert list(outside.iterdir()) == []
+
+
+# --- the configured author (spine.toml's `author`, `author_email`) --------------------------------
+
+AUTHOR = spine_git.Author("Jörg Müller-Lüdenscheidt", "joerg@example.org")
+
+
+@pytest.mark.parametrize("helper", ["commit_all", "commit_file", "commit_paths",
+                                    "commit_everything"])
+def test_each_commit_helper_names_the_given_author(tmp_path, helper):
+    """The author (with spaces and umlauts) is the commit's author; the committer stays the
+    machine's git identity."""
+    repo = init_repo(tmp_path / "wiki")
+    name = "chats/2026/claude-chat-aaaaaaaa.md"
+    _write(repo, name)
+    call = {"commit_all": lambda: commit_all(repo, "spine: m", author=AUTHOR),
+            "commit_file": lambda: commit_file(repo, name, "spine: m", author=AUTHOR),
+            "commit_paths": lambda: commit_paths(repo, [name], "spine: m", author=AUTHOR),
+            "commit_everything": lambda: commit_everything(repo, "spine: m", author=AUTHOR)}
+    assert call[helper]() is True
+    assert idents(repo) == ("Jörg Müller-Lüdenscheidt", "joerg@example.org", *MACHINE)
+
+
+def test_an_author_without_email_keeps_gits_email_and_one_without_name_its_name(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md", "a\n")
+    commit_all(repo, "spine: a", author=spine_git.Author("Ann Lee", None))
+    assert idents(repo) == ("Ann Lee", MACHINE[1], *MACHINE)
+    _write(repo, "README.md", "b\n")
+    commit_all(repo, "spine: b", author=spine_git.Author(None, "ann@example.org"))
+    assert idents(repo) == (MACHINE[0], "ann@example.org", *MACHINE)
+
+
+def test_without_an_author_the_commit_is_the_machines_as_before(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md")
+    commit_all(repo, "spine: a")
+    assert idents(repo) == (*MACHINE, *MACHINE)
+
+
+def test_the_author_is_no_git_option(tmp_path):
+    """The author reaches git as the value of an environment variable, never as an argument:
+    a name that looks like an option is the author's name, nothing more."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md")
+    commit_all(repo, "spine: a", author=spine_git.Author("--amend --allow-empty", None))
+    assert idents(repo)[0] == "--amend --allow-empty"
+    assert commits(repo) == ["spine: a"]
+
+
+def test_author_of_is_none_without_name_and_email():
+    assert spine_git.author_of(None, None) is None
+    assert spine_git.author_of("Ann", None) == spine_git.Author("Ann", None)
+    assert spine_git.author_of(None, "a@b") == spine_git.Author(None, "a@b")

@@ -171,6 +171,31 @@ def test_grown_chat_keeps_an_uncommitted_hand_edit_in_history(wiki, staged):
         "_meta/topics.toml"]
 
 
+def test_every_commit_of_the_sink_names_the_commit_author(wiki):
+    """The keep commit, the run's commit and a delete's commit carry `commit_author` (spine.toml's
+    author and author_email) as their author; the committer stays the machine's git identity."""
+    from spine.wiki.git import Author
+    from tests.wiki_helpers import MACHINE, idents
+    wiki.use(maintain_pages=False, commit_author=Author("Jörg Müller", "joerg@example.org"))
+    doc, path, _ = _hand_edit_then_grow(wiki, staged=False)
+    wiki.runner.sync()
+    wiki.sink.delete([doc])
+    subjects = commits(wiki.repo)
+    assert subjects[:3] == ["spine: delete 1 chat file(s)", "spine: 0 new, 1 rewritten chats",
+                            f"spine: keep {path} as it was before rewriting it"]
+    for rev in ("HEAD", "HEAD~1", "HEAD~2", "HEAD~3"):          # HEAD~3: the first run's
+        assert idents(wiki.repo, rev) == ("Jörg Müller", "joerg@example.org", *MACHINE)
+
+
+def test_without_a_commit_author_the_sinks_commits_are_gits(wiki):
+    from tests.wiki_helpers import MACHINE, idents
+    wiki.use(maintain_pages=False)
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    assert idents(wiki.repo) == (*MACHINE, *MACHINE)
+
+
 def test_hand_edit_that_cannot_be_committed_is_not_overwritten(wiki):
     """git refuses the commit of the hand edit (here a hook): the chat fails without its file
     being rewritten, and is tried again on the next run."""

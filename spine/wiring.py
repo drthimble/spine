@@ -37,7 +37,7 @@ from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
 from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
-from spine.wiki.git import WikiRepoError
+from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.language import LanguagePack, PackError, find_pack
 from spine.wiki.pagefile import load_page_template, page_template_findings
 from spine.wiki.pages import PageSetup
@@ -125,7 +125,8 @@ def _resolve(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink | None, str | 
     gives it (load_config has checked its keys for its provider), with the api_key read from
     its api_key_env or api_key_file (read_secret; None without either, so the sink's
     constructor holds its default). The author is the top-level `author` for a `with_author`
-    sink, else None; the home is the home wiki's [[sink]] (home_wiki; as configured, unchecked:
+    sink, else None; the commit author is `author` and `author_email` (git.author_of) for a
+    wiki, else None; the home is the home wiki's [[sink]] (home_wiki; as configured, unchecked:
     prepared_sink_for checks it) for a sink that takes the home wiki's chat files — another
     wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary sink (provider
     "hindsight", content = "summary") — else (the home wiki itself, any other sink) None. The
@@ -138,11 +139,13 @@ def _resolve(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink | None, str | 
         return None, f"sink {name!r}: {exc}"
     config = replace(sink, api_key=api_key)
     author = cfg.author if config.with_author else None
+    commit_author = (author_of(cfg.author, cfg.author_email) if config.provider == "wiki"
+                     else None)
     takes_home = config.provider == "wiki" or is_summary_sink(config)
     home = home_wiki(cfg) if takes_home else None
     if home is not None and home.name == name:
         home = None                                    # the home wiki itself
-    return ResolvedSink(config, author=author, home=home), None
+    return ResolvedSink(config, author=author, commit_author=commit_author, home=home), None
 
 
 def check_home(resolved: ResolvedSink) -> str | None:
