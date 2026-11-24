@@ -487,8 +487,9 @@ over); and that the wording changes, while every previous version stays retrieva
 chat's page under **Earlier versions**. Without chats the page has no button. You choose the
 basis:
 
-- **With the previous summary as a basis** (preselected) keeps your corrections and wording:
-  good after a change to the prompt or template;
+- **With the previous summary as a basis** (preselected): the model takes your corrections and
+  wording as its basis and mostly keeps them, without a guarantee (the old text stays under
+  **Earlier versions**); good after a change to the prompt or template;
 - **Fresh from the chat** lets a new, better model write everything from the chat alone; your
   corrections are then only under **Earlier versions**.
 

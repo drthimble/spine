@@ -4907,8 +4907,8 @@ def test_redo_page_counts(client, inst):
     radios = {radio["value"]: radio.closest("label").text for radio in start.all("input")}
     assert radios == {"previous": "Mit der bisherigen Zusammenfassung als Grundlage",
                       "fresh": "Frisch aus dem Chat"}
-    assert ("Behält deine Korrekturen und Formulierungen – gut nach einer Änderung an Prompt oder "
-            "Vorlage.") in start.text
+    assert ("Das Modell nimmt deine Korrekturen und Formulierungen als Grundlage und übernimmt sie "
+            "meist, aber ohne Garantie – gut nach einer Änderung an Prompt oder Vorlage.") in start.text
     assert "deine Korrekturen stehen dann nur noch unter „Frühere Fassungen“." in start.text
     assert start.one("button").text == "Jetzt alles neu zusammenfassen"
     english = english_page(in_english(client).get(f"{BASE}/settings/redo"))

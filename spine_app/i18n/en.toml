@@ -720,7 +720,7 @@ versions_html = "The wording changes. Every previous version stays retrievable o
 # The choice of what the new summaries build on, each with a line on when it fits.
 basis = "Basis of the new summaries"
 previous = "With the previous summary as a basis"
-previous_hint = "Keeps your corrections and wording – good after a change to the prompt or template."
+previous_hint = "The model takes your corrections and wording as its basis and mostly keeps them, but without a guarantee – good after a change to the prompt or template."
 fresh = "Fresh from the chat"
 fresh_hint = "A new, better model writes everything from the chat alone; your corrections are then only under “Earlier versions”."
 start = "Redo every summary now"

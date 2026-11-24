@@ -728,7 +728,7 @@ versions_html = "Formulierungen ändern sich. Jede bisherige Fassung bleibt auf 
 # Die Wahl, worauf die neuen Zusammenfassungen aufbauen, je mit einer Zeile, wann sie passt.
 basis = "Grundlage der neuen Zusammenfassungen"
 previous = "Mit der bisherigen Zusammenfassung als Grundlage"
-previous_hint = "Behält deine Korrekturen und Formulierungen – gut nach einer Änderung an Prompt oder Vorlage."
+previous_hint = "Das Modell nimmt deine Korrekturen und Formulierungen als Grundlage und übernimmt sie meist, aber ohne Garantie – gut nach einer Änderung an Prompt oder Vorlage."
 fresh = "Frisch aus dem Chat"
 fresh_hint = "Ein neues, besseres Modell schreibt alles allein aus dem Chat; deine Korrekturen stehen dann nur noch unter „Frühere Fassungen“."
 start = "Jetzt alles neu zusammenfassen"
