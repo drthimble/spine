@@ -93,7 +93,10 @@ in der App, pytest.
   liefert keine Treffer mehr (außer Historie in `docs/superpowers/`).
 - [ ] **Step 3:** Test für Review Focus 6: eine Wiki mit nur `_meta/areas.txt` bringt keine Tags mit.
 - [ ] **Step 4:** Run: `uv run --extra app --with pytest pytest -q` → PASS
-- [ ] **Step 5: Commit** `refactor!: areas are tags everywhere`
+- [ ] **Step 5:** In `docs/superpowers/reviews/2026-11-24-v2-komplexitaet.md` unter „Entscheidungen“ eine
+  Zeile: „2026-11-24: Kein Umbau der Anreicherung (Einordnen/Zusammenfassen); K18 bleibt gültig. Home-Wiki
+  immer lokal; `areas` heißt `tags`. Siehe `specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` §5.10.“
+- [ ] **Step 6: Commit** `refactor!: areas are tags everywhere`
 
 ### Task 1: Kern liest die neue Form
 
