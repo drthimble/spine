@@ -948,7 +948,7 @@ def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
 
 
 def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secret):
-    _wiki_finish(inst, "pushed=main")
+    _wiki_finish(inst, None)
     assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 Chat übertragen"]
 
 

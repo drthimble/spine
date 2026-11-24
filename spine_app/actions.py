@@ -30,8 +30,9 @@ from typing import TextIO
 
 from spine.config import Config, home_wiki
 from spine.errtext import os_reason
-from spine.messages import MESSAGES_ENV, Message, parse_line, recorded_text
+from spine.messages import MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog, RunRecord
+from spine_app.queries.overview import failed_chats
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
                                     missing_table, read_only)
 
@@ -561,8 +562,7 @@ class Progress:
     left: int           # the chats it left for the next click (past --limit)
     failed: int         # the distinct chats that failed in it: len(failures)
     batch: int | None = None    # the step's --limit (the chats one click summarizes); None without
-    # (document_id, reason) of each failed chat once, with its last reason, in the order they
-    # first failed; the reason with its codes (recorded_text) when the run kept them.
+    # (document_id, reason) of each failed chat once, with its last reason (failed_chats).
     failures: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -582,13 +582,17 @@ def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
 
 def update_progress(job: Job) -> Progress | None:
     """The Progress of an "Update now" job, or of "Redo every summary" (its first step
-    `enrich --all`); None before that step wrote an enrich summary."""
+    `enrich --all`), from the enrich summary in the first step's run record; None before that
+    step wrote one."""
     steps = list(job.steps)
-    summary = _enrich_summary(steps[0]) if steps else None
+    if not steps or steps[0].argv[:1] not in (("run",), ("enrich",)) or steps[0].run is None:
+        return None
+    details = steps[0].run.details
+    summary = details.get("enrich")
     if summary is None:
         return None
-    failures = _failures(summary, steps[0].run.details.get("messages"))
-    return Progress(enriched=_count(summary, "n_enriched"), left=_count(summary, "n_left"),
+    failures = failed_chats(summary.get("failed"), details.get("messages"))
+    return Progress(enriched=summary.get("n_enriched") or 0, left=summary.get("n_left") or 0,
                     failed=len(failures), batch=_limit(steps[0].argv), failures=failures)
 
 
@@ -608,47 +612,11 @@ def update_plan_for(config_path: Path, batch: int) -> Plan:
                                    batch=batch))
 
 
-# The run records come from the SSOT: a value the core never writes (a count that is no int, a
-# failure that is no [document_id, reason]) counts as absent, never as an error, since the page
-# reads them on every load.
-
-def _enrich_summary(step: Step) -> dict | None:
-    """The enrich summary in the run record of a `run` or `enrich` step, None without one."""
-    if (step.argv[:1] not in (("run",), ("enrich",)) or step.run is None
-            or not isinstance(step.run.details, dict)):
-        return None
-    summary = step.run.details.get("enrich")
-    return summary if isinstance(summary, dict) else None
-
-
-def _count(summary: dict, key: str) -> int:
-    """The count `key` of an enrich summary; 0 when it is absent or no int (a bool is none)."""
-    value = summary.get(key)
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
-def _failures(summary: dict, messages: object) -> tuple[tuple[str, str], ...]:
-    """The chats that failed in an enrich summary (its `failed`, a list of
-    [document_id, reason]), once each with its last reason, in the order they first failed;
-    the reason with the codes the run kept of it (its `messages`, recorded_text). An entry that
-    is no pair of str is left out, as on the overview (queries.overview._failures)."""
-    reasons: dict[str, str] = {}
-    failed = summary.get("failed")
-    for failure in failed if isinstance(failed, list) else ():
-        if (isinstance(failure, (list, tuple)) and len(failure) == 2
-                and all(isinstance(part, str) for part in failure)):
-            reasons[failure[0]] = failure[1]
-    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
-
-
 def _limit(argv: tuple[str, ...]) -> int | None:
-    """The number after `--limit` in a step's argv (update_command's batch); None without one
-    or for one that is no positive number."""
-    try:
-        value = argv[argv.index("--limit") + 1]
-    except (ValueError, IndexError):
+    """The number after `--limit` in a step's argv (update_command's batch); None without one."""
+    if "--limit" not in argv:
         return None
-    return int(value) if value.isascii() and value.isdigit() and int(value) > 0 else None
+    return int(argv[argv.index("--limit") + 1])
 
 
 # --- "Redo every summary" (the settings' Processing: web.settings.processing) ---

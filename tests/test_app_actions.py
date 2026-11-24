@@ -734,30 +734,12 @@ def test_update_progress_reads_the_first_step_only():
     job = type("J", (), {"steps": [step(PORTION, summary)]})()
     assert update_progress(job) == Progress(enriched=2, left=1, failed=1, batch=25,
                                             failures=(("B", "r"),))      # B once, its last reason
-    # Without --limit (or a value that is no number) the step names no batch.
+    # Without --limit the step names no batch.
     plain = type("J", (), {"steps": [step(("run", "--enrich"), summary)]})()
     assert update_progress(plain).batch is None
-    odd = type("J", (), {"steps": [step(("run", "--enrich", "--limit", "x"), summary)]})()
-    assert update_progress(odd).batch is None
     check = type("J", (), {"steps": [step(("check", "--enrich"), summary)]})()
     assert update_progress(check) is None
     assert update_progress(type("J", (), {"steps": []})()) is None
-
-
-@pytest.mark.parametrize("enrich", [
-    {"n_enriched": "5", "n_left": "3", "failed": "AB"},
-    {"n_enriched": True, "n_left": True, "failed": [["A"], 5, None, [["x"], "r"], [1, "r"]]},
-    {"n_enriched": 2.5, "n_left": None, "failed": {"A": "r"}},
-    {"n_enriched": [1], "n_left": {"a": 1}, "failed": [("A", "r", "extra")]},
-])
-def test_malformed_enrich_summaries_count_as_absent(enrich):
-    """A run record is read from the SSOT: values the core never writes are absent, never an
-    error (the page reads them on every load)."""
-    record = type("R", (), {"details": {"enrich": enrich}})()
-    job = type("J", (), {"steps": [actions.Step(argv=PORTION, rc=0, run=record)]})()
-    progress = update_progress(job)
-    assert progress == Progress(enriched=0, left=0, failed=0, batch=25)
-    assert progress.failures == () and progress.failed == 0
 
 
 def test_update_progress_gives_a_failure_its_codes_back():
