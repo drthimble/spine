@@ -2,6 +2,8 @@
 """Shared fixtures for the enrichment tests."""
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -12,6 +14,23 @@ from spine.enrich.store import EnrichStore, Enrichment
 from spine.log import EventLog, content_fingerprint
 
 AREAS = AreaList(("ai", "homelab"), "- ai\n- homelab")
+DEEP_JSON = "[" * 100_000 + "]" * 100_000       # nesting json.loads refuses with a RecursionError
+
+
+def masked(text: str) -> str:
+    """`text` with each number as N."""
+    return re.sub(r"\d+", "N", text)
+
+
+def deep_json_error() -> str:
+    """What json.loads says about DEEP_JSON, masked: the wording is the interpreter's and differs
+    between versions (3.14 reports the C stack it used, in kB, where 3.13 named the recursion
+    limit)."""
+    try:
+        json.loads(DEEP_JSON)
+    except RecursionError as exc:
+        return masked(str(exc))
+    raise AssertionError("json.loads took DEEP_JSON")
 
 
 def stored_enrichments(db: str | Path) -> list[Enrichment]:

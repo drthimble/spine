@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 name = "spine"
 version = "0.1.0"
 description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 
 # The local app (spine_app) needs Flask, waitress and tomlkit (which edits spine.toml keeping its
 # comments); the core needs no package. waitress is held below 4: the in-loop stop of
@@ -42,8 +42,8 @@ include = ["spine*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-# A store left open fails the suite: Python 3.13+ warns about a sqlite3 connection that is
-# collected unclosed (a ResourceWarning in __del__, which pytest reports as unraisable).
+# A store left open fails the suite: Python warns about a sqlite3 connection that is collected
+# unclosed (a ResourceWarning in __del__, which pytest reports as unraisable).
 filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 # A test hanging (a git or HTTP call that never returns) dumps every thread's stack after 120 s.
 faulthandler_timeout = 120

@@ -107,11 +107,15 @@ def test_ps1_enables_tls12_in_the_process_that_fetches_uv():
 
 
 def test_ps1_installs_with_a_python_of_uvs_own_matching_the_project():
-    # A fresh machine may only have a Python older than requires-python, which uv would pick.
+    # A fresh machine may only have a Python older than requires-python, which uv would pick, or
+    # none at all, where a range would let uv fetch a newer Python than the suite is tested on.
+    # So one exact minor version, the floor of requires-python.
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"]["requires-python"]
     code = "\n".join(_code_lines())
-    assert re.findall(r"'--python', '([^']*)'", code) == [requires]
+    [pinned] = re.findall(r"'--python', '([^']*)'", code)
+    assert re.fullmatch(r"3\.\d+", pinned), pinned
+    assert requires == ">=" + pinned
     # Set around the install only, and restored, so that the app started after it does not
     # inherit it.
     set_at = code.index("$env:UV_PYTHON_PREFERENCE = 'only-managed'")

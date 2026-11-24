@@ -117,8 +117,8 @@ def test_linked_home_chat_file_is_never_copied(tmp_path, wiki):
 @needs_git
 def test_delete_refuses_a_linked_file_under_the_chats_name(tmp_path, wiki):
     """WikiSink.delete: a link under one of the chat's names is refused unread (it may be the
-    chat's file), and its target stays. (A linked year folder is never entered: `**` does not
-    follow links on Python 3.12 and 3.13.)"""
+    chat's file), and its target stays. (A linked year folder is never entered: pathlib's `**`
+    does not follow links.)"""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     wiki.runner.sync()

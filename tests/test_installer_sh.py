@@ -20,6 +20,8 @@ SCRIPT = ROOT / "tools" / "installer" / "install.sh"
 WHEEL = "spine-0.1.0-py3-none-any.whl"
 REQUIRES_PYTHON = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"]["requires-python"]
+# The installer pins the minor version that is the floor of requires-python (the tested one).
+INSTALLER_PYTHON = REQUIRES_PYTHON.removeprefix(">=")
 darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="the shortcut is macOS-only")
 
 
@@ -49,7 +51,7 @@ class Kit:
 
     @property
     def install_call(self) -> str:
-        return f"uv tool install --force --python {REQUIRES_PYTHON} {self.wheel}[app]"
+        return f"uv tool install --force --python {INSTALLER_PYTHON} {self.wheel}[app]"
 
     def run(self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None,
             script: str | None = None) -> subprocess.CompletedProcess:
@@ -148,9 +150,12 @@ def test_install_runs_the_steps_in_order(kit):
 
 
 def test_the_python_uv_installs_with_is_the_projects():
-    # The value in the script is the one in pyproject.toml, quoted ('>' unquoted redirects).
+    # One exact minor version, quoted, and it is the floor of pyproject.toml's requires-python:
+    # a range would let uv pick a newer Python than the suite is tested on.
     text = SCRIPT.read_text(encoding="utf-8")
-    assert re.findall(r"--python '([^']*)'", text) == [REQUIRES_PYTHON]
+    [pinned] = re.findall(r"--python '([^']*)'", text)
+    assert re.fullmatch(r"3\.\d+", pinned), pinned
+    assert REQUIRES_PYTHON == ">=" + pinned
     assert "UV_PYTHON_PREFERENCE=only-managed " in text
 
 

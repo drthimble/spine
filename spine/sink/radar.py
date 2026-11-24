@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import urllib.error
 import urllib.request
 
 from spine.branches import Branch
@@ -31,6 +32,12 @@ class RadarSink:
             return
         req = bearer_request(self._url, "POST", api_key=self._api_key,
                              payload={"turns": turns})
-        # urllib raises HTTPError for any status outside 2xx that it does not follow.
-        with urllib.request.urlopen(req, timeout=self._timeout):
-            pass
+        # urllib raises HTTPError for any status outside 2xx that it does not follow. It goes on
+        # to the runner as it is (which records only its code and reason), its open response
+        # body closed first.
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout):
+                pass
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            raise

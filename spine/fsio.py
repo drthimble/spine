@@ -66,10 +66,9 @@ def replace_atomically(path: str | Path, fill: Callable[[Path], None], *,
     temp = None
     try:
         if follow_symlinks:
-            # Through a symlink: the file it points to. Not Path.resolve, which raises
-            # RuntimeError for a symlink loop before Python 3.13; realpath leaves the loop to
-            # fail below.
-            target = Path(os.path.realpath(path))
+            # Through a symlink: the file it points to. resolve is not strict, so a symlink loop
+            # is left unresolved here and fails below.
+            target = Path(path).resolve()
         else:
             target = Path(path)
         try:
@@ -86,7 +85,7 @@ def replace_atomically(path: str | Path, fill: Callable[[Path], None], *,
         fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         temp = Path(name)
         try:
-            _set_mode(fd, temp, mode)           # before a byte of the private (0600) file
+            _set_mode(fd, mode)                 # before a byte of the private (0600) file
         finally:
             os.close(fd)
         fill(temp)
@@ -98,14 +97,10 @@ def replace_atomically(path: str | Path, fill: Callable[[Path], None], *,
                 temp.unlink(missing_ok=True)
 
 
-def _set_mode(fd: int, temp: Path, mode: int) -> None:
-    """Give the open temp file `mode`: by its descriptor, or by its name where os.fchmod is
-    missing (Windows before Python 3.13). A file system without modes is no error (NO_MODES)."""
+def _set_mode(fd: int, mode: int) -> None:
+    """Give the open temp file `mode`. A file system without modes is no error (NO_MODES)."""
     try:
-        if hasattr(os, "fchmod"):
-            os.fchmod(fd, mode)
-        else:
-            os.chmod(temp, mode)
+        os.fchmod(fd, mode)
     except OSError as exc:
         if exc.errno not in NO_MODES:
             raise

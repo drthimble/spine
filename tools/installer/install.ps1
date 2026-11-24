@@ -282,10 +282,13 @@ function Install-Spine {
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
     # whatever Python it finds first, which the wheel's requires-python may refuse. The variable
     # is set for this one call and restored, so that the app started below does not inherit it.
+    # Everyone gets the one minor version the suite is tested on (uv takes its newest patch):
+    # requires-python is only a floor, and a range would let uv pick the newest Python on a
+    # fresh machine, for which a dependency may have no wheel yet.
     $savedPreference = $env:UV_PYTHON_PREFERENCE
     $env:UV_PYTHON_PREFERENCE = 'only-managed'
     try {
-        Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '>=3.11', ($wheel.FullName + '[app]')) $installHint
+        Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', ($wheel.FullName + '[app]')) $installHint
     } finally {
         $env:UV_PYTHON_PREFERENCE = $savedPreference
     }

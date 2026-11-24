@@ -14,7 +14,8 @@ from spine.log import EventLog, content_fingerprint
 from spine.messages import messages_of
 from spine.schema import RawEvent, finalize
 from spine.wiki.chatfile import chat_paths
-from tests.enrich_helpers import AREAS, put_enrichment, stored_enrichments, valid_result
+from tests.enrich_helpers import (AREAS, DEEP_JSON, deep_json_error, masked, put_enrichment,
+                                  stored_enrichments, valid_result)
 from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy, needs_git
 
@@ -292,7 +293,7 @@ def test_odd_replies_fail_only_their_chat(tmp_path, close_after):
 
     responses = [response([{"type": "text", "text": VALID}]),               # lora
                  response('{"title": ' + "1" * 5000 + "}"),                 # base
-                 response("[" * 100_000 + "]" * 100_000),                   # base, repair
+                 response(DEEP_JSON),                                       # base, repair
                  response(VALID)]                                           # old
     client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: responses.pop(0))
     summary, _, progress = _run(log, store, client)
@@ -301,8 +302,9 @@ def test_odd_replies_fail_only_their_chat(tmp_path, close_after):
                                    (3, 3, old, "enriched")]
     (lora_reason, base_reason) = (reason for _, reason in summary.failed)
     assert lora_reason == "LLM response content is not text (list)"
-    assert base_reason.startswith(
-        "invalid result after 2 attempts: maximum recursion depth exceeded")
+    assert base_reason.startswith("invalid result after 2 attempts: ")
+    assert masked(base_reason).startswith(masked("invalid result after 2 attempts: ")
+                                          + deep_json_error())
     assert (" (repaired: Exceeds the limit (4300 digits) for integer string conversion"
             in base_reason)
     assert store.get(lora) is None and store.get(base) is None
