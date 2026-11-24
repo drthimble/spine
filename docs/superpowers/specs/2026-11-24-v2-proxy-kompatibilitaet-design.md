@@ -54,8 +54,8 @@ Handarbeit, und beide Configs sprechen dieselbe Sprache.
 - Ein gemeinsames Python-Paket für das Config-Format (zu viel für zwei Projekte mit einem Entwickler).
 - Agentenwissen als Eingang der Pipeline (Nutzer, 2026-11-24: „brauchen wir nicht, die Chats wandern eh
   ein“).
-- Die Home-Wiki direkt über den Proxy lesbar machen (lokal, nur Zusammenfassungen; wer sie lesen lassen
-  will, gibt ihr eine Lese-Kopie, §5.10; was Agenten sonst daraus brauchen,
+- Die Home-Wiki direkt über den Proxy lesbar machen (in der Regel lokal, nur Zusammenfassungen; wer sie lesen
+  lassen will, gibt ihr eine Lese-Kopie, §5.10; was Agenten sonst daraus brauchen,
   liefert Hindsight).
 - Der Weg für claude.ai im Web und für OpenWebUI (braucht einen öffentlich erreichbaren Server).
 - Migrationshilfen für alte `spine.toml`-Dateien: V2 ist vor Version 1; der Nutzer stellt seine Config
@@ -202,7 +202,8 @@ trust = "curated"
   ein Weg, nicht zwei.
 - Der Radar-Sink behält seine Verbindung vorerst im Sink (`base_url`, `bank`, `api_key_*`), bis §5.11
   einen `[radar.*]`-Block bringt. Der Proxy liest ihn nicht.
-- Die Home-Wiki ist immer lokal und hat keinen `[wikis.*]`-Block; ihr Sink nennt nur `repo` (§5.10).
+- Eine lokale Home-Wiki (wie die App sie anlegt) hat keinen `[wikis.*]`-Block; ihr Sink nennt nur
+  `repo` (§5.10).
 - **Namen** (Nutzer, 2026-11-24: KISS, Teil des gemeinsamen Vertrags): Namen von Verbindungen, Sinks
   und Quellen folgen in beiden Programmen `[a-z][a-z0-9_]*`, der Regel, die der Proxy heute schon hat
   (bisher erlaubt Spine auch `-`, `.` und Großbuchstaben). Der Proxy nimmt den Namen unverändert als
@@ -329,12 +330,14 @@ Entschieden mit dem Nutzer am 2026-11-24, zusammen mit der Frage nach einem Umba
   DB behält das ganze Ergebnis der Anreicherung; dass eine von Hand gelöschte Chat-Datei beim
   Wachsen des Chats oder nach einem Restore nur der DB als Rohfassung zurückkommt, wird dokumentiert.
   Der Mittelweg bleibt die Option, falls das Doppel aus DB und Datei im Alltag stört.
-- **Die Home-Wiki ist immer lokal**: ohne Verbindung, ohne `approval = "manual"`, ohne `tags`-Filter.
-  Sie ist der persönliche Arbeitsstand, in dem man Zusammenfassungen korrigiert (die Historie liegt in
-  git). Die App legt sie weiter an, sobald `[enrich]` gesetzt ist. Wer sie lesen lassen will (Browser,
-  Proxy), legt eine **zweite Wiki ohne Filter und Freigabe** an: Sie kopiert wie jede andere Wiki alle
-  Chat-Dateien der Home-Wiki, kein Sonderfall. Ein Mitglied, dessen einzige Wiki eine Team-Wiki ist,
-  bekommt so trotzdem eine lokale Home-Wiki.
+- **Die Home-Wiki ist in der Regel lokal**, so wie die App sie anlegt. Sie ist der persönliche
+  Arbeitsstand, in dem man Zusammenfassungen korrigiert (die Historie liegt in git). Eine Regel, die
+  das erzwingt, gibt es nicht (Nutzer: die Zusammenfassung bleibt in der DB, ein LLM-Aufruf, das spart
+  Umbauten und hält die Home-Wiki flexibel); die heutigen Regeln zur Home-Wiki bleiben, wie sie sind.
+  Wer sie lesen lassen will (Browser, Proxy), legt eine **zweite Wiki ohne Filter und Freigabe** an:
+  Sie kopiert wie jede andere Wiki alle Chat-Dateien der Home-Wiki, kein Sonderfall. Gemessen am
+  2026-11-24 in der lokalen V2-Instanz: die gespeicherten Anreicherungen (122) belegen 0,6 MB, die
+  Chat-Inhalte 10,3 MB (gut 6 %).
 - **`tags` überall** (Nutzer: „Tagging ist einfach gewohnter“, die Beschreibungen lesen sich wie
   Tags). Was V2 „areas“/„Bereiche“ nannte, heißt in Spine, App und Doku `tags`/„Tags“:
   `[enrich] tags`, `_meta/tags.txt`, `tags` im Kopf der Chat-Datei, die App-Texte. Der Filter der

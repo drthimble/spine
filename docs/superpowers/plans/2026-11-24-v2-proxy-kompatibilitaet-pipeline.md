@@ -4,7 +4,7 @@
 
 **Ziel:** Spine sagt überall `tags` statt `areas`, `spine.toml` spricht die gemeinsame Config-Sprache
 mit dem knowledge-proxy (Verbindungen `[wikis.*]`/`[hindsight.*]`, Rollen `[sinks.<name>]`, eine
-Namensregel, die Home-Wiki immer lokal), und jede von Spine geführte Wiki trägt in
+Namensregel), und jede von Spine geführte Wiki trägt in
 `wiki-schema.toml`, was der Proxy zum Lesen braucht.
 
 **Architektur:** `config_from_text` löst die Verweise einer Sink auf ihre Verbindung auf und füllt
@@ -29,7 +29,6 @@ in der App, pytest.
 
 - **`tags` überall** (Task 0): kein `area`/`areas`/„Bereich“ mehr in Code, Dateinamen, Config,
   Kopf der Chat-Datei, App-Texten und Doku. Themen bleiben `topics`.
-- Die Home-Wiki ist immer lokal: kein `wiki = …`, kein `approval = "manual"`, kein `tags`-Filter.
 - Namen von Sinks und Verbindungen: `^[a-z][a-z0-9_]{0,39}$`, im Kern und in der App gleich.
 - Neue Top-Level-Schlüssel: `sinks`, `wikis`, `hindsight`; `sink` entfällt (bleibt ein unbekannter
   Schlüssel, ohne eigenen Hinweis auf die alte Form).
@@ -94,8 +93,8 @@ in der App, pytest.
 - [ ] **Step 3:** Test für Review Focus 6: eine Wiki mit nur `_meta/areas.txt` bringt keine Tags mit.
 - [ ] **Step 4:** Run: `uv run --extra app --with pytest pytest -q` → PASS
 - [ ] **Step 5:** In `docs/superpowers/reviews/2026-11-24-v2-komplexitaet.md` unter „Entscheidungen“ eine
-  Zeile: „2026-11-24: Kein Umbau der Anreicherung (Einordnen/Zusammenfassen); K18 bleibt gültig. Home-Wiki
-  immer lokal; `areas` heißt `tags`. Siehe `specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` §5.10.“
+  Zeile: „2026-11-24: Kein Umbau der Anreicherung (Einordnen/Zusammenfassen); K18 bleibt gültig. Home-Wiki in
+  der Regel lokal, ohne neue Regel; `areas` heißt `tags`. Siehe `specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` §5.10.“
 - [ ] **Step 6: Commit** `refactor!: areas are tags everywhere`
 
 ### Task 1: Kern liest die neue Form
@@ -159,8 +158,6 @@ def test_hindsight_sink_needs_a_connection(tmp_path): ...             # base_url
 def test_unused_connection_is_fine(tmp_path): ...
 def test_old_sink_array_is_an_unknown_top_level_key(tmp_path): ...
 def test_radar_keeps_its_inline_connection(tmp_path): ...
-@pytest.mark.parametrize("extra", ['wiki = "team"', 'approval = "manual"', 'tags = ["x"]'])
-def test_home_wiki_is_local_only(tmp_path, extra): ...   # [sinks.home] home = true plus extra → ConfigError
 ```
 
 In `tests/test_config_messages.py` je Code einen Fall in `CASES` (Muster wie bestehende), die
@@ -185,10 +182,6 @@ Expected: FAIL (KeyError `sinks` / unbekannter Schlüssel).
   `api_key_file` und bekommt `hindsight`. `_parse_forge` arbeitet danach auf den aufgelösten Werten;
   die Regel „`mode`/`push_attempts` nur mit Forge“ bleibt.
 - Where-Strings `f"[sinks.{name}]:"`.
-- `_check_wikis`: eine Wiki mit `home = true` hat kein `wiki`, kein `approval = "manual"` und keinen
-  `tags`-Filter (Code `config.home_not_local`). Die Regeln, die heute einen Filter der Home-Wiki
-  voraussetzen (`wiki_without_tags`, `sink_without_tags`, `areas_not_home`, `untagged_not_home`), fallen
-  weg; ihre Tests auch.
 
 - [ ] **Step 4: Klon und `origin` auf `repo_url` umstellen**
 
