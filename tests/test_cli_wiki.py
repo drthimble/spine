@@ -933,7 +933,7 @@ class _ForgeWiki:
         self.repo = init_repo(tmp_path / "wiki")
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
-        git(self.repo, "remote", "add", "origin", str(self.origin))
+        git(self.repo, "remote", "add", "origin", self.origin.as_uri())
         self.web = init_repo(tmp_path / "web")
         git(self.web, "remote", "add", "origin", str(self.origin))
         self.forge, self.built = FakeForge(), []
@@ -949,7 +949,7 @@ class _ForgeWiki:
         monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
             real_build(resolved, prepared) if resolved.config.provider == "wiki" else self.other))
         self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + top + sinks
-                                  + _wiki_on_forge(forge_keys, self.origin) + wiki_keys
+                                  + _wiki_on_forge(forge_keys, self.origin.as_uri()) + wiki_keys
                                   + enrich_block(tmp_path))
 
     def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
@@ -1397,7 +1397,7 @@ def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str
     bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys, repo_url or bare)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys, repo_url or bare.as_uri())
                + "".join(sinks))
     return db, cfg, bare
 
@@ -1448,7 +1448,7 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
 def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypatch, capsys):
     """--sink names the wiki; its branch is the one the clone is put on."""
     from tests.wiki_helpers import git
-    team = _wiki_on_forge(_FORGE_KEYS + 'branch = "wiki"\n', tmp_path / "o/wiki.git",
+    team = _wiki_on_forge(_FORGE_KEYS + 'branch = "wiki"\n', (tmp_path / "o/wiki.git").as_uri(),
                           sink='[sinks.team]\nprovider = "wiki"\nrepo = "team"\n', name="team")
     db, cfg, _ = _init_setup(tmp_path, monkeypatch, "home = true\n", team)
     capsys.readouterr()

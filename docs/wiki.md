@@ -1040,8 +1040,9 @@ The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same 
   `http(s)://host/owner/repo`; GitLab: `http(s)://host/group[/subgroup…]/project`, subgroups at
   any depth. A GitLab installed under a sub-path of its host cannot be told from a subgroup and is
   not supported.
-- `repo_url` is the URL git clones, kept as written (`https://…/you/wiki.git`, an ssh URL, a
-  path); nothing derives it from `web_url`.
+- `repo_url` is the URL git clones, kept as written; nothing derives it from `web_url`. It is
+  `http(s)://`, `ssh://`, `file://` or `user@host:path`, with no password and, in an `http(s)` URL,
+  no user (the token comes from `token_env` or `token_file`).
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
   credentials (a credential helper, an ssh remote) and the forge's API none. A token that cannot

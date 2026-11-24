@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import tomllib
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -232,6 +233,8 @@ WIKI_FORGE_KEYS = ("wiki", "mode", "maintain_pages", "home", "push_attempts")
 # What git refuses in a branch name (git check-ref-format --branch): control characters, space,
 # ~ ^ : ? * [ and \.
 _BAD_REF_CHARS = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
+# A clone URL in git's scp form user@host:path (repo_url): no '/' or ':' before the '@'.
+_SCP_URL = re.compile(r"[^\s@/:]+@[^\s@/:\[\]]+:\S+")
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
@@ -307,6 +310,27 @@ def _check_base_url(url: str, where: str, key: str = "base_url") -> None:
     problem = url_problem(url)
     if problem is not None:
         raise ConfigError("config.base_url", where=where, key=key, problem=problem)
+
+
+def _check_repo_url(url: str, where: str) -> None:
+    """Raise ConfigError when the repo_url `url` is no clone URL http(s)://, ssh://, file:// or
+    user@host:path (config.repo_url), or holds a password, or a user in an http(s) URL
+    (config.repo_url_credentials: the token comes from token_env or token_file). The message
+    never repeats the URL. The proxy refuses the same."""
+    if "://" not in url:
+        if not _SCP_URL.fullmatch(url):
+            raise ConfigError("config.repo_url", where=where)
+        return
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        raise ConfigError("config.repo_url", where=where) from None
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https", "ssh", "file") or (scheme != "file" and not host):
+        raise ConfigError("config.repo_url", where=where)
+    if parts.password is not None or (scheme in ("http", "https") and parts.username is not None):
+        raise ConfigError("config.repo_url_credentials", where=where)
 
 
 def _str(table: dict, key: str, where: str, *, required: bool = False) -> str | None:
@@ -440,12 +464,12 @@ def _named_tables(data: dict, key: str) -> dict[str, dict]:
 
 def _parse_wiki_connection(name: str, t: dict, config_dir: Path) -> dict:
     """Validate the connection [wikis.<name>] `t` into the keys it gives, checked: no key outside
-    WIKI_CONNECTION_KEYS (config.connection_keys); web_url and repo_url, non-empty strings;
-    forge, a key of FORGES, whose parse_web_url takes the web_url; branch, where given, a
-    branch name; description, where given, a non-empty string; token_env or token_file, not
-    both (_secret_source: a relative token_file anchored to `config_dir`). repo_url is kept as
-    given (git clones it, and origin must be exactly it); branch gets its default in the sink
-    (_parse_forge)."""
+    WIKI_CONNECTION_KEYS (config.connection_keys); web_url, a non-empty string; repo_url, a
+    clone URL without credentials (_check_repo_url); forge, given and a key of FORGES, whose
+    parse_web_url takes the web_url; branch, where given, a branch name; description, where
+    given, a non-empty string; token_env or token_file, not both (_secret_source: a relative
+    token_file anchored to `config_dir`). repo_url is kept as given (git clones it, and origin
+    must be exactly it); branch gets its default in the sink (_parse_forge)."""
     where = f"[wikis.{name}]:"
 
     def fail(code: str, **params: str):
@@ -453,8 +477,10 @@ def _parse_wiki_connection(name: str, t: dict, config_dir: Path) -> dict:
 
     _reject_unknown_keys(t, WIKI_CONNECTION_KEYS, "config.connection_keys", where=where)
     web_url = _str(t, "web_url", where, required=True)
-    _str(t, "repo_url", where, required=True)
+    _check_repo_url(_str(t, "repo_url", where, required=True), where)
     forge = t.get("forge")
+    if forge is None:
+        fail("config.forge_missing", valid=", ".join(sorted(FORGES)))
     if not isinstance(forge, str) or forge not in FORGES:
         fail("config.unknown_forge", forge=repr(forge), valid=", ".join(sorted(FORGES)))
     # The forge class checks its own addresses, and its message names its address form without

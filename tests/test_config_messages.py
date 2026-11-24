@@ -117,14 +117,27 @@ CASES = {
                                       "[hindsight.h]: token_env or token_file, not both"),
     "merge_overlap": (_wiki("w", "w", "merge_overlap = 2\n"), "config.merge_overlap",
                       "[sinks.w]: merge_overlap must be a number above 0 and at most 1"),
-    "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\nrepo_url = "r"\n',
+    "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\n'
+                      'repo_url = "https://g/o/r.git"\n',
                       "config.unknown_forge", "[wikis.w]: unknown forge 5; valid: forgejo, "
                                               "gitlab"),
     "unknown_forge str": ('[wikis.w]\nforge = "it\'s"\nweb_url = "https://g/o/r"\n'
-                          'repo_url = "r"\n',
+                          'repo_url = "https://g/o/r.git"\n',
                           "config.unknown_forge", "[wikis.w]: unknown forge \"it's\"; valid: "
                                                   "forgejo, gitlab"),
-    "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\nrepo_url = "r"\n',
+    "forge_missing": ('[wikis.w]\nweb_url = "https://g/o/r"\nrepo_url = "https://g/o/r.git"\n',
+                      "config.forge_missing", "[wikis.w]: forge is missing; valid: forgejo, "
+                                              "gitlab"),
+    "repo_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "https://g/o/r"\nrepo_url = "r"\n',
+                 "config.repo_url", "[wikis.w]: repo_url must be a clone URL: http(s)://, "
+                                    "ssh://, file:// or user@host:path"),
+    "repo_url_credentials": ('[wikis.w]\nforge = "forgejo"\nweb_url = "https://g/o/r"\n'
+                             'repo_url = "https://u:t@g/o/r.git"\n',
+                             "config.repo_url_credentials",
+                             "[wikis.w]: repo_url must not hold a password, nor a user in an "
+                             "http(s) URL (the token comes from token_env or token_file)"),
+    "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\n'
+                'repo_url = "https://g/o/r.git"\n',
                 "config.web_url",
                 "[wikis.w]: web_url must be the repository's address "
                 "http(s)://host/owner/repo (no credentials, no '.git', no '/' at the end)"),

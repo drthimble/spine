@@ -72,9 +72,11 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
 #   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
 # repo_url    = "https://git.example/you/wiki.git"   # the URL git clones (required)
+#   repo_url  = "git@git.example:you/wiki.git"       # or ssh://, file://; no password, and
+#                                                    # no user in an http(s) URL
 # forge       = "forgejo"                 # or
 #   forge     = "gitlab"
-# branch      = "main"                    # default main
+# branch      = "main"                    # default main; two wikis on one repo need two branches
 # token_env   = "SPINE_WIKI_TOKEN"        # the variable that holds the token; or
 #   token_file = ".forgejo-token"
 # description = "My notes, written from my chats"   # read by the knowledge-proxy only
@@ -87,7 +89,7 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # repo_url   = "https://git.example/team/wiki.git"
 # forge      = "forgejo"
 # token_file = ".team-wiki-token"
-# branch     = "main"                     # two wikis on one forge repo need different branches
+# branch     = "main"
 
 # --- Sinks: [sinks.<name>] ---------------------------------------------------------------------
 # Where the SSOT goes. Each has a `provider` (hindsight, radar, wiki) and takes only that

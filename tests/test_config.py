@@ -1005,7 +1005,7 @@ def test_config_gitlab_web_url(tmp_path):
             ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
             ('forge = "github"\nweb_url = "https://h/g/p"\n',
              "[wikis.wiki]: unknown forge 'github'; valid: forgejo, gitlab")):
-        error = _config_error(tmp_path, _wiki("", conn=keys + 'repo_url = "r"\n'))
+        error = _config_error(tmp_path, _wiki("", conn=keys + 'repo_url = "ssh://h/r"\n'))
         assert error == message, keys
         assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
 
@@ -1066,6 +1066,33 @@ def test_wiki_forge_key_errors(tmp_path):
     for good in ("main", "spine/team", "release-1.0", "feature/a_b", "Wiki"):
         assert load_config(_write(tmp_path, _wiki("", conn=_FORGE + f'branch = "{good}"\n'))
                            ).sinks["wiki"].branch == good
+
+
+def test_repo_url_is_a_clone_url_without_credentials(tmp_path):
+    """repo_url is what git clones: http(s)://, ssh://, file:// or the scp form user@host:path.
+    An http(s) URL holds no user and no password (the token comes from token_env or token_file),
+    no URL a password; the message never repeats the value."""
+    for good in ("https://git.example/Karl/wiki.git", "http://git.example:3000/Karl/wiki.git",
+                 "ssh://git@git.example/Karl/wiki.git", "ssh://git.example:2222/Karl/wiki.git",
+                 "git@git.example:Karl/wiki.git", "file:///srv/git/wiki.git"):
+        conn = _FORGE.replace("https://git.example/Karl/wiki.git", good)
+        assert load_config(_write(tmp_path, _wiki("", conn=conn))).sinks["wiki"].repo_url == (
+            good)
+    form = ("[wikis.wiki]: repo_url must be a clone URL: http(s)://, ssh://, file:// or "
+            "user@host:path")
+    credentials = ("[wikis.wiki]: repo_url must not hold a password, nor a user in an http(s) "
+                   "URL (the token comes from token_env or token_file)")
+    for bad, message in (("/srv/git/wiki.git", form), ("wiki.git", form),
+                         ("ftp://git.example/Karl/wiki.git", form),
+                         ("git.example:Karl/wiki.git", form), ("https://", form),
+                         ("https://Karl@git.example/Karl/wiki.git", credentials),
+                         ("https://Karl:s3cret@git.example/Karl/wiki.git", credentials),
+                         ("http://:s3cret@git.example/Karl/wiki.git", credentials),
+                         ("ssh://git:s3cret@git.example/Karl/wiki.git", credentials)):
+        conn = _FORGE.replace("https://git.example/Karl/wiki.git", bad)
+        error = _config_error(tmp_path, _wiki("", conn=conn))
+        assert error == message, bad
+        assert "s3cret" not in error and "Karl" not in error, bad
 
 
 def test_forge_keys_belong_to_a_wiki(tmp_path):
@@ -1700,7 +1727,7 @@ def test_wiki_connection_needs_repo_url(tmp_path):
 
 @pytest.mark.parametrize("missing, message", [
     ("web_url", "[wikis.team]: web_url must be a non-empty string"),
-    ("forge", "[wikis.team]: unknown forge None; valid: forgejo, gitlab"),
+    ("forge", "[wikis.team]: forge is missing; valid: forgejo, gitlab"),
 ])
 def test_wiki_connection_needs_web_url_and_forge(tmp_path, missing, message):
     keys = {"web_url": 'web_url = "https://git.example/t/wiki"\n',
