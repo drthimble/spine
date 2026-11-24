@@ -126,7 +126,7 @@ class WikiForm:
     # Its forge, the key its connection's forge names ("forgejo", "gitlab"; one the core does
     # not know as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
-    repo_url: str = ""               # the clone URL, as web_url
+    repo_url: str = ""               # the clone URL as written (the core refuses credentials)
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
     home: bool = False               # home = true as written: the home wiki the app set up
     # With a `tags` filter: the tags of this wiki's own _meta/tags.txt the filter lacks.
@@ -566,7 +566,7 @@ def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], insta
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
     return WikiForm(name=name, web_url=_url(connection, "web_url"),
-                    repo_url=_url(connection, "repo_url"), branch=branch,
+                    repo_url=_str(connection, "repo_url"), branch=branch,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,

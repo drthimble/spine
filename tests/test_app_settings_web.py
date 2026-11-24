@@ -2671,6 +2671,61 @@ def test_rename_never_takes_over_a_connection_of_the_new_name(client, inst):
     assert inst.config_path.read_bytes() == before
 
 
+SSH_REPO_URL = "git@forgejo.example:me/wiki.git"
+
+
+def test_the_clone_url_is_shown_as_written_and_kept(client, inst):
+    # The core refuses credentials in repo_url, so the form shows it as written, an ssh URL too,
+    # and a save that changes something else sends it back unchanged.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, repo_url=SSH_REPO_URL).status_code == 303
+    form = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+    assert form["repo_url"] == SSH_REPO_URL
+    form = {key: value for key, value in form.items() if isinstance(value, str)}
+    assert _wiki(client, **(form | {"approval": "manual"})).status_code == 303
+    data = _toml(inst)
+    assert data["wikis"]["wiki"]["repo_url"] == SSH_REPO_URL
+    assert data["sinks"]["wiki"]["approval"] == "manual"
+    # A refused form gives the typed clone URL back, but never one with credentials.
+    response = _wiki(client, original_name="wiki", repo_url="ssh://git@forgejo.example/me/w.git",
+                     branch="a b")
+    assert response.status_code == 422
+    assert fields(_form_of(_card(_parsed(response), "wiki"), "wiki"))["repo_url"] == (
+        "ssh://git@forgejo.example/me/w.git")
+    response = _wiki(client, original_name="wiki", repo_url="https://u:pw@forgejo.example/me/w")
+    assert response.status_code == 422
+    assert "repo_url darf kein Passwort enthalten" in " ".join(
+        _warns(_card(_parsed(response), "wiki")))
+    assert "u:pw@" not in response.get_data(as_text=True)
+
+
+INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\nrepo_url = "' + REPO_URL + '"\n'
+               'forge = "forgejo"\n[sinks.a]\nprovider = "wiki"\nwiki = "a"\nrepo = "wikis/a"\n'
+               '[hindsight.srv]\nurl = "http://mini:1"\n'
+               '[sinks.bank]\nprovider = "hindsight"\nhindsight = "srv"\nbank = "bank"\n')
+
+
+def test_rename_in_a_file_with_interleaved_tables(client, inst):
+    # Whether another sink names the connection is asked before the sink moves: with the
+    # tables of [sinks] apart in the file, the connection goes along all the same.
+    inst.config_path.write_text(SOURCE + INTERLEAVED, encoding="utf-8")
+    assert _wiki(client, original_name="a", name="b").status_code == 303
+    data = _toml(inst)
+    assert set(data["wikis"]) == {"b"} and set(data["sinks"]) == {"b", "bank"}
+    assert data["sinks"]["b"]["wiki"] == "b"
+    assert load_config(inst.config_path).sinks["b"].web_url == WEB
+    # A bank, too: [hindsight.own] / [sinks.own] / [wikis.a] / [sinks.a].
+    own = ('[hindsight.own]\nurl = "http://mini:1"\n'
+           '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "own"\n')
+    inst.config_path.write_text(SOURCE + own + INTERLEAVED.split("[hindsight.srv]")[0],
+                                encoding="utf-8")
+    assert _bank(client, original_name="own", name="mine", url="http://mini:1").status_code \
+        == 303
+    data = _toml(inst)
+    assert set(data["hindsight"]) == {"mine"} and set(data["sinks"]) == {"mine", "a"}
+    assert data["sinks"]["mine"]["hindsight"] == "mine"
+
+
 # --- the final review's fixes -----------------------------------------------------------------
 
 def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
@@ -3926,7 +3981,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     response = _wiki(client, original_name="local", name="local", web_url=TEAM_WEB)
     assert response.status_code == 422 and runner.current() is None
     [refusal] = _warns(_card(_parsed(response), "wiki"))
-    assert refusal.startswith("Dieses Wiki hat keine Forge") and FORGE_ONLY in refusal
+    assert refusal.startswith("Dieses Wiki hat keine Verbindung") and FORGE_ONLY in refusal
     assert inst.config_path.read_bytes() == before
     assert _remove_wiki(client, "local").status_code == 303
     assert set(load_config(inst.config_path).sinks) == {HOME, "own"}
@@ -4982,8 +5037,8 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
         "at the next start."]
     assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [
-        "This wiki has no forge: the form sets up wikis with a forge (Forgejo or GitLab); a wiki "
-        "without a forge is changed by hand in spine.toml."]
+        "This wiki has no connection: the form sets up wikis with a forge (Forgejo or GitLab); "
+        "a wiki without a connection is changed by hand in spine.toml."]
     # spine.toml that cannot be written, with a key typed in.
     def broken(path, change):
         raise OSError(13, "Permission denied")

@@ -215,7 +215,7 @@ CODES: dict[str, str] = {
     "config.merge_overlap": "{where} merge_overlap must be a number above 0 and at most 1",
     "config.forge_missing": "{where} forge is missing; valid: {valid}",
     "config.unknown_forge": "{where} unknown forge {forge}; valid: {valid}",
-    # repo_url (spine.config._check_repo_url); neither message repeats the URL.
+    # repo_url (spine.config.check_repo_url); neither message repeats the URL.
     "config.repo_url": ("{where} repo_url must be a clone URL: http(s)://, ssh://, file:// or "
                         "user@host:path"),
     "config.repo_url_credentials": ("{where} repo_url must not hold a password, nor a user in "

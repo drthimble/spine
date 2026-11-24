@@ -46,7 +46,7 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME
+from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME, ConfigError, check_repo_url
 from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
@@ -498,10 +498,10 @@ def _saved_sink(doc, provider: str, table: dict | None, original: str, name: str
     "hindsight") saves into, under its new `name`: `table` is the sink [sinks.`original`] the
     form edits, None for a new one. A new sink is [sinks.`name`] with `new_keys` and a reference
     to a new connection of its name (_refuse_connection_taken), set before the sink (a file
-    without either names the connection first). A
-    renamed one moves to [sinks.`name`], and its connection along when it has the old name and
-    no other sink names it (the reference follows); any other stays where it is. Refused: a
-    name another sink has, the rename of a sink with manual approval."""
+    without either names the connection first). A renamed one moves to [sinks.`name`], and its
+    connection along when it has the old name and no other sink names it (the reference
+    follows); any other stays where it is. Refused: a name another sink has, the rename of a
+    sink with manual approval."""
     sinks = _existing_tables(doc, "sinks")
     _refuse_taken(sinks, name, original)
     _refuse_manual_rename(table, original, name)
@@ -513,8 +513,11 @@ def _saved_sink(doc, provider: str, table: dict | None, original: str, name: str
         return _existing_tables(doc, "sinks")[name], name
     connection = _reference(table, provider, original)
     if name != original:
+        # Asked before the move, as _drop_sink does: with the [sinks.*] tables apart in the
+        # file, `sinks` is a view that does not follow it.
+        shared = _named_elsewhere(sinks, provider, connection, original)
         rename_named(doc, "sinks", original, name)
-        if connection == original and not _named_elsewhere(sinks, provider, connection, name):
+        if connection == original and not shared:
             _refuse_connection_taken(doc, key, name)
             if original in _existing_tables(doc, key):
                 rename_named(doc, key, original, name)
@@ -619,10 +622,10 @@ class _WikiInput:
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
-        hold a password."""
+        hold a password (a web_url with an "@", a repo_url the core refuses for credentials)."""
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url="" if "@" in self.web_url else self.web_url,
-                    repo_url="" if "@" in self.repo_url else self.repo_url,
+                    repo_url="" if _holds_credentials(self.repo_url) else self.repo_url,
                     branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
                     maintain_pages=self.maintain_pages, **self.routing.kept())
@@ -653,6 +656,16 @@ class _WikiInput:
             table.pop("maintain_pages", None)
         else:
             table["maintain_pages"] = self.maintain_pages
+
+
+def _holds_credentials(repo_url: str) -> bool:
+    """Whether the core refuses the clone URL `repo_url` for a password or user in it
+    (check_repo_url's config.repo_url_credentials)."""
+    try:
+        check_repo_url(repo_url, "")
+    except ConfigError as exc:
+        return exc.message.code == "config.repo_url_credentials"
+    return False
 
 
 @dataclass(frozen=True)

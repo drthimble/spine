@@ -312,7 +312,7 @@ def _check_base_url(url: str, where: str, key: str = "base_url") -> None:
         raise ConfigError("config.base_url", where=where, key=key, problem=problem)
 
 
-def _check_repo_url(url: str, where: str) -> None:
+def check_repo_url(url: str, where: str) -> None:
     """Raise ConfigError when the repo_url `url` is no clone URL http(s)://, ssh://, file:// or
     user@host:path (config.repo_url), or holds a password, or a user in an http(s) URL
     (config.repo_url_credentials: the token comes from token_env or token_file). The message
@@ -465,7 +465,7 @@ def _named_tables(data: dict, key: str) -> dict[str, dict]:
 def _parse_wiki_connection(name: str, t: dict, config_dir: Path) -> dict:
     """Validate the connection [wikis.<name>] `t` into the keys it gives, checked: no key outside
     WIKI_CONNECTION_KEYS (config.connection_keys); web_url, a non-empty string; repo_url, a
-    clone URL without credentials (_check_repo_url); forge, given and a key of FORGES, whose
+    clone URL without credentials (check_repo_url); forge, given and a key of FORGES, whose
     parse_web_url takes the web_url; branch, where given, a branch name; description, where
     given, a non-empty string; token_env or token_file, not both (_secret_source: a relative
     token_file anchored to `config_dir`). repo_url is kept as given (git clones it, and origin
@@ -477,7 +477,7 @@ def _parse_wiki_connection(name: str, t: dict, config_dir: Path) -> dict:
 
     _reject_unknown_keys(t, WIKI_CONNECTION_KEYS, "config.connection_keys", where=where)
     web_url = _str(t, "web_url", where, required=True)
-    _check_repo_url(_str(t, "repo_url", where, required=True), where)
+    check_repo_url(_str(t, "repo_url", where, required=True), where)
     forge = t.get("forge")
     if forge is None:
         fail("config.forge_missing", valid=", ".join(sorted(FORGES)))
