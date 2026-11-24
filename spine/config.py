@@ -316,7 +316,7 @@ def check_repo_url(url: str, where: str) -> None:
     """Raise ConfigError when the repo_url `url` is no clone URL http(s)://, ssh://, file:// or
     user@host:path (config.repo_url), or holds a password, or a user in an http(s) URL
     (config.repo_url_credentials: the token comes from token_env or token_file). The message
-    never repeats the URL. The proxy refuses the same."""
+    never repeats the URL."""
     if "://" not in url:
         if not _SCP_URL.fullmatch(url):
             raise ConfigError("config.repo_url", where=where)
