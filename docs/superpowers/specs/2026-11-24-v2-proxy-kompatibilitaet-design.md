@@ -148,6 +148,7 @@ Datei.
 ```toml
 [wikis.team_homelab]
 web_url     = "https://git.example.com/team/homelab"   # die Seite des Repos, wie Spine sie heute nimmt
+# repo_url  = "ssh://git@git.example.com/team/homelab.git"   # optional, Vorgabe web_url + ".git"
 branch      = "main"
 forge       = "forgejo"            # oder "gitlab"; Pflicht
 token_file  = "secrets/wiki-team_homelab-token"   # oder token_env
@@ -158,13 +159,14 @@ url        = "http://192.0.2.10:30007"   # Server; REST und /mcp/<bank>/ leitet 
 token_file = "secrets/hindsight-mini-key"
 ```
 
-- **Ein Ort, alles abgeleitet** (Claudes Entscheidung nach der Kartierung beider Codes, 2026-11-24):
-  Spine kennt keine `repo_url`; es leitet aus `web_url` (der Seite des Repos) über die Forge die
-  Klon-URL (`web_url + ".git"`) und die API-Adresse ab. Der Proxy nimmt dieselbe `web_url` und leitet
-  daraus ebenso Klon-URL, API-Adresse und den Präfix seiner Seiten-URLs ab (Forgejo
-  `…/src/branch/<branch>/`, GitLab `…/-/blob/<branch>/`). Heute meint `web_url` im Proxy genau diesen
-  Präfix; in V2 meint es in beiden Programmen die Seite des Repos. `forge` ist deshalb Pflicht, eine
-  eigene `repo_url` oder `api_url` gibt es nicht.
+- **`web_url` und `repo_url`, in beiden Programmen gleich** (Nutzer, 2026-11-24: „Besser beides
+  gleich“): `web_url` ist die Seite des Repos; aus ihr leiten beide über die Forge die API-Adresse ab,
+  der Proxy außerdem den Präfix seiner Seiten-URLs (Forgejo `…/src/branch/<branch>/`, GitLab
+  `…/-/blob/<branch>/`). `repo_url` ist die Klon-URL, optional, Vorgabe `web_url + ".git"`; sie
+  erlaubt Klone über SSH oder einen anderen Host. Spine klont und prüft `origin` gegen `repo_url`
+  (heute leitet es die Klon-URL fest ab). Heute meint `web_url` im Proxy den Seiten-Präfix; in V2
+  meint es in beiden Programmen die Seite des Repos. `forge` ist Pflicht, eine eigene `api_url` gibt
+  es nicht.
 
 **Rollen** (je Programm eigene Blöcke, verweisen auf Verbindungen):
 
