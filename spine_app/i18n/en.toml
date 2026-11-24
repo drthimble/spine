@@ -724,7 +724,7 @@ previous_hint = "Keeps your corrections and wording – good after a change to t
 fresh = "Fresh from the chat"
 fresh_hint = "A new, better model writes everything from the chat alone; your corrections are then only under “Earlier versions”."
 start = "Redo every summary now"
-cancel_note = "Cancelling loses no data; the chat files then stay as they were. A new click starts over."
+cancel_note = "Cancelling loses nothing: chat files already rewritten stay new, the others stay as they were; every old version stays retrievable under “Earlier versions”. A new click starts over."
 # Why the page shows no button, and a choice the page does not offer.
 no_enrich = "Without a language model there is nothing to summarize anew: set it up under “Language model” first."
 no_chats = "No chats yet: there is nothing to summarize anew."

@@ -500,7 +500,8 @@ other, each step whatever the one before returned:
    failed keeps its file and a correction in it;
 3. with a sink `spine sync`, so other wikis and banks with summaries take the new texts.
 
-**Cancel** loses no data; the chat files then stay as they were. A new click starts over: it
+**Cancel** loses nothing: chat files already rewritten stay new, the others stay as they were,
+and every old version stays retrievable under **Earlier versions**. A new click starts over: it
 summarizes every chat again.
 
 ### Sinks

@@ -4840,8 +4840,9 @@ def test_either_names_one_choice_alone(app, lang, names, text):
 
 REDO_COUNT = ("2 Chats werden neu zusammengefasst: je Chat ein Aufruf des Sprachmodells, ein "
               "sehr langer Chat einer je Teil und einer zum Zusammenführen.")
-REDO_CANCEL = ("Abbrechen kostet keine Daten; die Chat-Dateien bleiben dann wie vorher. Ein "
-               "erneuter Klick beginnt von vorn.")
+REDO_CANCEL = ("Abbrechen verliert nichts: Chat-Dateien, die schon neu geschrieben sind, bleiben "
+               "neu, die übrigen wie vorher; jede alte Fassung bleibt unter „Frühere Fassungen“ "
+               "zurückholbar. Ein erneuter Klick beginnt von vorn.")
 
 
 def _redo_instance(inst, chats: int = 3, deleted: int = 1, config: str = "") -> None:

@@ -731,7 +731,7 @@ previous_hint = "Behält deine Korrekturen und Formulierungen – gut nach einer
 fresh = "Frisch aus dem Chat"
 fresh_hint = "Ein neues, besseres Modell schreibt alles allein aus dem Chat; deine Korrekturen stehen dann nur noch unter „Frühere Fassungen“."
 start = "Jetzt alles neu zusammenfassen"
-cancel_note = "Abbrechen kostet keine Daten; die Chat-Dateien bleiben dann wie vorher. Ein erneuter Klick beginnt von vorn."
+cancel_note = "Abbrechen verliert nichts: Chat-Dateien, die schon neu geschrieben sind, bleiben neu, die übrigen wie vorher; jede alte Fassung bleibt unter „Frühere Fassungen“ zurückholbar. Ein erneuter Klick beginnt von vorn."
 # Warum die Seite keinen Knopf zeigt, und eine Wahl, die die Seite nicht anbietet.
 no_enrich = "Ohne Sprachmodell gibt es nichts neu zusammenzufassen: Richte es zuerst unter „Sprachmodell“ ein."
 no_chats = "Noch keine Chats: Es gibt nichts neu zusammenzufassen."
