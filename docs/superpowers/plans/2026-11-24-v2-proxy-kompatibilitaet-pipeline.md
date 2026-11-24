@@ -24,8 +24,8 @@ in der App, pytest.
   reviewen“ (Branch `claude/v2-komplexitaets-review`). Dann diesen Branch
   (`claude/knowledge-proxy-v2-compat-14857f`) auf `v2/develop` rebasen; die Zeilennummern unten sind
   vom Stand `6de1380` und verschieben sich, die Namen nicht.
-- **Task 3 erst nach** dem Merge der Tasks 2 und 3 des Proxy-Plans
-  (`knowledge-proxy: docs/superpowers/plans/2026-11-24-pipeline-v2-lesen.md`) in den Proxy-`main`:
+- **Task 3 erst nach** dem Merge der Tasks 1-3 des Proxy-Plans
+  (`knowledge-proxy: docs/superpowers/plans/2026-11-24-plan-14-pipeline-v2-lesen.md`) in den Proxy-`main`:
   Der heutige Proxy lehnt jeden unbekannten Schlüssel in `wiki-schema.toml` ab.
 
 ## Global Constraints
@@ -267,7 +267,7 @@ git commit -m "feat(app)!: settings write [sinks.*] with their [wikis.*]/[hindsi
 - Test: `tests/test_wiki_pagefile.py` (`test_shipped_schema_files_parse` 481-497), `tests/test_sink_wiki.py` (32, 506-507)
 
 **Interfaces:**
-- Consumes: im Proxy (Plan `2026-11-24-pipeline-v2-lesen.md`, Tasks 2-3) die Schlüssel
+- Consumes: im Proxy (Plan `2026-11-24-plan-14-pipeline-v2-lesen.md`, Tasks 1-3) die Schlüssel
   `anchors = "forgejo" | "gitlab"`, `managed_by = "spine"` und `[types.<t>] skip_rules = [<code>…]`;
   `INDEX.md` als Index (Proxy Task 1).
 - Produces: `render_wiki_schema(forge: str | None) -> str` in `spine/wiki/pagefile.py`
