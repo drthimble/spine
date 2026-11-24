@@ -642,43 +642,15 @@ def test_quit_without_an_instance_creates_nothing(tmp_path, monkeypatch, capsys,
 
 def test_quit_when_the_app_has_ended(tmp_path, monkeypatch, capsys):
     # A former app left its secret, its app.lock and an app.json behind: the free lock says
-    # that no app of the instance runs, and nothing is asked or signalled.
+    # that no app of the instance runs, and nothing is asked.
     config = _config(tmp_path)
     inst = open_instance(str(config))
     load_or_create_secret(inst)
     try_lock(inst).release()
     _write_app_json(inst, _free_port())
     monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
-    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
     assert launcher.main(["--quit", "--config", str(config)]) == 0
     assert capsys.readouterr() == ("spine-app is not running\n", "")
-
-
-def test_quit_never_signals_a_foreign_pid(tmp_path, monkeypatch, capsys):
-    # A start holds the lock but does not answer; app.json names a foreign process and a port
-    # where nothing listens. Without the proof of find_running no signal goes out.
-    config = _config(tmp_path)
-    inst = open_instance(str(config))
-    secret = load_or_create_secret(inst)
-    foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
-        _write_app_json(inst, _free_port(), pid=foreign.pid)
-        monkeypatch.setattr(launcher, "QUIT_TIMEOUT", 0.5)
-        with try_lock(inst) as held:
-            assert held is not None
-            started = time.monotonic()
-            assert launcher.main(["--quit", "--config", str(config)]) == 2
-            assert time.monotonic() - started < 5
-        captured = capsys.readouterr()
-        assert captured.out == ""
-        assert captured.err == (f"spine-app: the app of {inst.home} did not stop "
-                                f"within 0.5 s\n")
-        assert secret not in captured.err
-        time.sleep(0.2)
-        assert foreign.poll() is None
-    finally:
-        foreign.kill()
-        foreign.wait(timeout=10)
 
 
 def test_quit_waits_longer_than_a_running_job_may_take_to_stop(tmp_path, monkeypatch, capsys):
@@ -702,55 +674,6 @@ def test_quit_waits_longer_than_a_running_job_may_take_to_stop(tmp_path, monkeyp
     assert timeouts == [20.0]
     assert capsys.readouterr().err == (f"spine-app: the app of {inst.home} did not stop "
                                        f"within 20 s\n")
-
-
-def test_stop_running_never_signals_a_pid_of_another_port(tmp_path, monkeypatch):
-    # The app that answers proves the secret, but app.json now names another port (a later
-    # start rewrote it): its pid is not the one that answered.
-    inst = open_instance(None, home=tmp_path / "inst")
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: 4711)
-    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
-    _write_app_json(inst, 4712, pid=os.getpid() + 1)
-    with try_lock(inst) as held:
-        assert held is not None
-        assert launcher.stop_running(inst, "s3cret", timeout=0.2, interval=0.01) == "timeout"
-
-
-@pytest.mark.parametrize("error", [OSError(22, "The parameter is incorrect"),
-                                   PermissionError(13, "Access is denied")], ids=repr)
-def test_stop_running_takes_a_failed_signal_to_a_pid_that_just_ended(tmp_path, monkeypatch,
-                                                                     error):
-    # On Windows os.kill of a pid that has just ended raises OSError (winerror 87) or
-    # PermissionError, not ProcessLookupError: the rounds of try_lock decide instead.
-    inst = open_instance(None, home=tmp_path / "inst")
-    port = 4711
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: port)
-    _write_app_json(inst, port, pid=os.getpid() + 1)
-    held = try_lock(inst)
-    assert held is not None
-
-    def kill_a_pid_that_just_ended(pid, sig):
-        held.release()
-        raise error
-
-    monkeypatch.setattr(os, "kill", kill_a_pid_that_just_ended)
-    try:
-        assert launcher.stop_running(inst, "s3cret", timeout=2, interval=0.01) == "stopped"
-    finally:
-        held.release()
-
-
-@pytest.mark.parametrize("pid", [0, -1, True, "123", None], ids=repr)
-def test_stop_running_never_signals_an_odd_pid(tmp_path, monkeypatch, pid):
-    # os.kill(0) signals the process group, os.kill(-1) every process the user may signal.
-    inst = open_instance(None, home=tmp_path / "inst")
-    port = 4711
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: port)
-    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
-    _write_app_json(inst, port, pid=pid)
-    with try_lock(inst) as held:
-        assert held is not None
-        assert launcher.stop_running(inst, "s3cret", timeout=0.2, interval=0.01) == "timeout"
 
 
 def test_quit_and_no_browser_exclude_each_other(tmp_path, monkeypatch, capsys):
@@ -788,6 +711,93 @@ def test_quit_stops_a_running_app(tmp_path, capsys):
         app.wait(timeout=10)
         app.stdout.close()
         app.stderr.close()
+
+
+def _forbid_signals(monkeypatch):
+    """Fail a test whose code signals a process (the app runs in this process here: a signal
+    would hit the tests); os.kill(pid, 0), which only asks whether a pid lives, still works."""
+    kill = os.kill
+
+    def no_signal(pid, sig):
+        if sig != 0:
+            pytest.fail("sent a signal")
+        kill(pid, sig)
+
+    monkeypatch.setattr(os, "kill", no_signal)
+
+
+def _serving_main(tmp_path, monkeypatch):
+    """main serving an instance in a thread, as a start does: it holds the instance's lock. The
+    instance, its secret, the thread, the list for main's exit code and the port."""
+    monkeypatch.setattr(webbrowser, "open", _no_browser)
+    config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\n")
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    thread, outcome = _in_thread(launcher.main, ["--config", str(config), "--no-browser"])
+    port = _wait_for_port(inst)
+    return inst, secret, thread, outcome, port
+
+
+def test_quit_stops_a_running_app_over_http(tmp_path, monkeypatch):
+    _needs_the_extra()
+    _forbid_signals(monkeypatch)
+    inst, secret, thread, outcome, port = _serving_main(tmp_path, monkeypatch)
+    assert launcher.stop_running(inst, secret, timeout=10, interval=0.05) == "stopped"
+    thread.join(timeout=5)
+    assert not thread.is_alive() and outcome == [0]
+    assert not inst.app_json.exists()
+    with try_lock(inst) as lock:
+        assert lock is not None
+    assert _no_waitress_threads()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake's wait and SIGTERM are POSIX here")
+def test_quit_cancels_a_running_job(tmp_path, monkeypatch):
+    # --quit is "Cancel the run and quit": the job is cancelled with its child, then the app
+    # quits.
+    _needs_the_extra()
+    from spine_app.actions import Runner
+
+    _forbid_signals(monkeypatch)
+    runners = []
+
+    def fake_runner(config_path, logs_dir):
+        runner = Runner(config_path, logs_dir, command=(sys.executable, str(FAKE)))
+        runners.append(runner)
+        return runner
+
+    monkeypatch.setattr(launcher, "Runner", fake_runner)
+    inst, secret, thread, outcome, port = _serving_main(tmp_path, monkeypatch)
+    (inst.home / "fake.json").write_text(json.dumps([{"wait_for": "go"}]), encoding="utf-8")
+    job = runners[0].start("t", lambda job: None if job.steps else ["run"])
+    deadline = time.monotonic() + 20
+    while "waiting" not in job.tail(100) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert "waiting" in job.tail(100)
+    pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
+    assert launcher.stop_running(inst, secret, timeout=20, interval=0.05) == "stopped"
+    thread.join(timeout=5)
+    assert not thread.is_alive() and outcome == [0]
+    assert job.wait(0) and job.state == "cancelled"
+    assert not _alive(pid)
+
+
+def test_quit_sends_nothing_without_the_proof(tmp_path, monkeypatch):
+    # A start holds the lock but does not answer yet, or a crash left an app.json behind: on its
+    # port no app of the instance answers, so nothing is sent there, also not the secret.
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    _write_app_json(inst, _free_port(), pid=os.getpid())
+    assert launcher.find_running(inst, secret) is None
+    monkeypatch.setattr(launcher, "_request_quit", lambda *a: pytest.fail("asked to quit"))
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.stop_running(inst, secret, timeout=0.3, interval=0.01) == "timeout"
+
+
+def test_request_quit_leaves_a_failure_to_the_rounds_of_try_lock():
+    # The app may end between the proof and the request: nothing listens on its port any more.
+    assert launcher._request_quit(_free_port(), "s3cret") is None
 
 
 # --- the server -------------------------------------------------------------------------------

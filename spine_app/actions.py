@@ -6,10 +6,9 @@ comes next a plan decides, from the steps so far and the run records they wrote 
 from the run log). A worker thread starts the children and reads their output line by line into a
 bounded buffer, which the web layer polls, and into a log file below the instance's logs/. Each
 child gets SPINE_MESSAGES=json: the lines of the core's coded messages (spine.messages) go into the
-job's `messages` instead, never into the buffer, the progress or the log file. On
-Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. A
-command of a moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited
-for in the request (run_spine). No Flask here."""
+job's `messages` instead, never into the buffer, the progress or the log file. A command of a
+moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited for in the
+request (run_spine). No Flask here."""
 from __future__ import annotations
 
 import logging
@@ -33,7 +32,6 @@ from spine.config import Config, home_wiki
 from spine.errtext import os_reason
 from spine.messages import MESSAGES_ENV, Message, parse_line, recorded_text
 from spine.runlog import RunLog, RunRecord
-from spine_app import winjob
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
                                     missing_table, read_only)
 
@@ -44,7 +42,6 @@ STOP_GRACE = 10.0            # seconds between terminate and kill
 
 _LOG_NAME = re.compile(r"run-(\d{8}-\d{6})-(\d+)\.log")
 _RECENT_RUNS = 50            # run records looked at to find the one a step wrote
-_JOB_OBJECT = sys.platform == "win32"   # each child into the Runner's Job Object (_tie_to_app)
 # What a child gets in its environment: UTF-8 on every platform, and the core's coded messages
 # as lines of their own (spine.messages), which the app takes apart from the output.
 _CHILD_ENV = {"PYTHONUTF8": "1", MESSAGES_ENV: "json"}
@@ -200,9 +197,6 @@ class Runner:
         self._next_id = 1
         # What holds the runner (Runner.hold), None without a hold.
         self._hold: str | None = None
-        # Windows: the Job Object of the children (_tie_to_app); None before the first child,
-        # False once it could not be made.
-        self._app_job: winjob.KillOnCloseJob | None | bool = None
 
     def start(self, title: str, plan: Plan, *, cancellable: bool = True) -> Job:
         """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs, Held
@@ -277,8 +271,7 @@ class Runner:
         """At the app's end: cancel the running job and wait for the worker, at most
         STOP_GRACE + 5 s. A job that is not cancellable (a restore, which ignores SIGTERM and
         takes seconds) is never signalled and is waited for until it is done, then the app
-        quits: on Windows the Runner's Job Object would otherwise kill it mid-swap once the
-        app's process ends."""
+        quits."""
         self.cancel()
         thread, job = self._thread, self._job
         if thread is None:
@@ -372,8 +365,6 @@ class Runner:
             return 2, False
         exited = threading.Event()
         with proc:
-            if _JOB_OBJECT:
-                self._tie_to_app(proc)
             with self._lock:
                 job._proc, job._exited = proc, exited
                 if job._cancel_requested:           # cancel() came while it was starting
@@ -389,25 +380,6 @@ class Runner:
         with self._lock:
             job._proc = job._exited = None
             return (None if job._cancel_requested else proc.returncode), True
-
-    def _tie_to_app(self, proc: subprocess.Popen) -> None:
-        """Windows: put the step's child into the Runner's Job Object (winjob.KillOnCloseJob),
-        made with the first child and kept open for the rest of the process. When the app ends
-        without its cleanup (spine-app --quit and the Task Manager terminate it, a crash), Windows
-        closes the job's handle, which ends the child with the processes it started. Any failure
-        (a call of kernel32, a Popen without its handle) is a warning in the app's log, and the
-        run goes on as without the job; a job that cannot be made is not tried again. Called by
-        the worker only."""
-        if self._app_job is False:
-            return
-        try:
-            if self._app_job is None:
-                self._app_job = False                   # until it is made
-                self._app_job = winjob.KillOnCloseJob()
-            self._app_job.assign(int(proc._handle))
-        except Exception as exc:        # never the run's failure: it only loses the tie
-            log.warning("cannot put the command into the app's Windows Job Object (%s): should "
-                        "the app be terminated, the command goes on without it", exc)
 
     # --- the run log, read-only ---
 
@@ -511,7 +483,7 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     """Run `command <argv…> --config <config_path>` in the config's folder and wait for it, with
     `stdin` as its input: (its rc, its output, stdout then stderr, the core's coded messages in
     it). For a command of a moment whose answer the page shows at once (`spine wiki edit`, say),
-    not a job: no runner, no log file, no Job Object. The child gets PYTHONUTF8=1, so it reads
+    not a job: no runner, no log file. The child gets PYTHONUTF8=1, so it reads
     its input and writes its output as UTF-8 also on Windows, and SPINE_MESSAGES=json: the lines
     of its coded messages (parse_line) are taken out of the output into the list
     (_split_messages). Each CRLF of `stdin` is made LF first: a browser sends a field's text with

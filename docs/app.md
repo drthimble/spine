@@ -744,14 +744,16 @@ refused at the form: repair it by hand.
 `spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C quits it as well
 (on Windows only `python -m spine_app` runs in one).
 
-On Windows `spine-app --quit`, or ending the app in the Task Manager, ends it at once; a command
-it was running ends with it (when the app cannot arrange that, it logs a warning). To end a run
-cleanly, use **Quit** → **Cancel the run and quit**.
+`spine-app --quit` asks the running app over HTTP to quit, as **Quit** → **Cancel the run and
+quit** does, on every system. Ending the app in the Task Manager, or a crash, ends it at once; a
+command it was running may then run on without it.
 
 A second start of the same instance starts no second server: it opens the browser on the
 running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
-within 20 s. The installer uses it before an update or uninstall.
+within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
+report rc 2 although the app quits a little later. The installer uses it before an update or
+uninstall.
 
 ## Protection
 

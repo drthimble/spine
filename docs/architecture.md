@@ -91,7 +91,6 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
   request's language (`language.py`).
 - `i18n/`: the texts, `en.toml` (the reference) and `de.toml`.
-- `winjob.py`: Windows only, a Job Object that ends the app's child processes with the app.
 
 ## Glossary
 

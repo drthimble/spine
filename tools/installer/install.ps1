@@ -273,8 +273,8 @@ function Install-Spine {
 
     Say "installing Spine $version with uv"
     # A command of a run that outlived the app keeps files of the environment in use, which uv
-    # cannot replace: the app ends its commands with it (its Job Object), but should that have
-    # failed, such a command goes on until its next output. A failed install may also leave the
+    # cannot replace: spine-app --quit cancels a running command, but one of an app ended
+    # otherwise (the Task Manager, a crash) may run on. A failed install may also leave the
     # environment half removed.
     $installHint = "If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again; to update during a run, quit Spine first with Beenden -> Lauf abbrechen und beenden. If it keeps failing, remove the installation with `"$uv`" tool uninstall spine and run this script again; your data stay."
     # The extra is appended outside a string: in PowerShell "$wheel[app]" would index $wheel.
