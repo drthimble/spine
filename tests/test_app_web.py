@@ -47,7 +47,7 @@ from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_ope
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
-HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"   # htmx 2.0.4
+HTMX_SHA256 = "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717"   # htmx 2.0.11
 TODAY = date(2026, 3, 2)            # a past Monday: a page that ignored `today` would differ
 
 
