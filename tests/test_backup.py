@@ -733,16 +733,25 @@ def test_restore_database_moves_the_database_back_when_the_swap_fails(tmp_path, 
         log.mark_deleted("later", ["later"], LATER)        # differs from the backup
     events, deleted = _rows(db, "events"), _rows(db, "deleted_documents")
     tmp = Path(f"{db}.restore-tmp")
-    real = os.replace
+    journal = Path(f"{db}-journal")
+    real, real_checkpoint = os.replace, backup._checkpoint
+
+    def checkpoint(path):
+        real_checkpoint(path)
+        journal.write_bytes(b"side file")     # past the checkpoint, which would remove a real one
 
     def replace(a, b):
         if Path(a) == tmp and Path(b) == db:
             raise OSError("disk hiccup")
         return real(a, b)
 
+    monkeypatch.setattr(backup, "_checkpoint", checkpoint)
     monkeypatch.setattr(os, "replace", replace)
     with pytest.raises(OSError, match="^disk hiccup$"):
         backup.restore_database(src, db, None)
+    assert journal.read_bytes() == b"side file"
+    assert not Path(f"{_old(db)}-journal").exists()
+    journal.unlink()                        # no hot journal for the reads below
     assert (_rows(db, "events"), _rows(db, "deleted_documents")) == (events, deleted)
     assert _restore_temp_files(tmp_path) == []
     assert not _old(db).exists()

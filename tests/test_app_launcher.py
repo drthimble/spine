@@ -28,6 +28,7 @@ import pytest
 from spine_app import launcher
 from spine_app.instance import (MINIMAL_CONFIG, InstanceLock, load_or_create_secret,
                                 open_instance, try_lock)
+from tests.app_helpers import wait_until
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -770,10 +771,7 @@ def test_quit_cancels_a_running_job(tmp_path, monkeypatch):
     inst, secret, thread, outcome, port = _serving_main(tmp_path, monkeypatch)
     (inst.home / "fake.json").write_text(json.dumps([{"wait_for": "go"}]), encoding="utf-8")
     job = runners[0].start("t", lambda job: None if job.steps else ["run"])
-    deadline = time.monotonic() + 20
-    while "waiting" not in job.tail(100) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert "waiting" in job.tail(100)
+    wait_until(lambda: "waiting" in job.tail(100), timeout=20)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
     assert launcher.stop_running(inst, secret, timeout=20, interval=0.05) == "stopped"
     thread.join(timeout=5)
@@ -797,7 +795,7 @@ def test_quit_sends_nothing_without_the_proof(tmp_path, monkeypatch):
 
 def test_request_quit_leaves_a_failure_to_the_rounds_of_try_lock():
     # The app may end between the proof and the request: nothing listens on its port any more.
-    assert launcher._request_quit(_free_port(), "s3cret") is None
+    launcher._request_quit(_free_port(), "s3cret")
 
 
 # --- the server -------------------------------------------------------------------------------

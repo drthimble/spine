@@ -478,11 +478,11 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
     values come from resolved.config: its approvals by the [[sink]] name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's
     areas as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
-    `area_error` comes from spine.enrich.areas.area_list, read once per command. A sink that takes the home wiki's chat files (a built sink with a
-    `home`: another wiki than the home wiki, a summary sink) delivers a chat only once the home
-    wiki has its file for the chat as it is now: its gate gets HomeWikiCurrent as a delivery
-    precondition, checked past the tags filter. spine.approval_view gates with this alone:
-    nothing is written."""
+    `area_error` comes from spine.enrich.areas.area_list, read once per command. A sink that
+    takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
+    wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
+    it is now: its gate gets HomeWikiCurrent as a delivery precondition, checked past the tags
+    filter. spine.approval_view gates with this alone: nothing is written."""
     resolved, built = prepared_sink_for(cfg, sink, enrich_store=enrich_store)
     enrich = cfg.enrich
     preconditions = preconditions_for(resolved, built, log, enrich_store, enrich,

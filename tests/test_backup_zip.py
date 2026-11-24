@@ -165,9 +165,9 @@ def test_open_backup_refuses_a_broken_stamp(tmp_path, stamp):
 
 
 @pytest.mark.parametrize("name", ["../x", "/etc/x", "C:/x", "home/../x", "home/../../x",
-                                  "home/.git/config", "home/sub/.git/x", "config/../x",
-                                  "home/a\\..\\..\\x", "elsewhere/x", "home/", "home/a//b",
-                                  "home/./a", "config/c:x", ""])
+                                  "home/.git/config", "home/sub/.git/x", "home/.GIT/config",
+                                  "config/../x", "home/a\\..\\..\\x", "elsewhere/x", "home/",
+                                  "home/a//b", "home/./a", "config/c:x", ""])
 def test_open_backup_refuses_a_name_outside_its_part(tmp_path, name):
     out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "home/ok.md": b"", name: b"x",
                                     "config/spine.toml": b""}, _stamp())

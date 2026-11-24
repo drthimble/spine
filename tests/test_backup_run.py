@@ -726,27 +726,31 @@ def test_broken_config_without_the_config_part_is_rc2(instance, capsys):
     assert _tree(instance) == before
 
 
-def test_restore_yes_ignores_sigterm_and_sigint(instance, capsys, monkeypatch):
-    """While restore_all runs, `spine restore --yes` ignores SIGTERM and SIGINT, so nothing
-    kills a restore halfway; the handlers from before come back afterwards."""
+def test_restore_yes_ignores_sigterm_sigint_and_sighup(instance, capsys, monkeypatch):
+    """While restore_all runs, `spine restore --yes` ignores SIGTERM, SIGINT and SIGHUP (where
+    the platform has it), so neither Ctrl-C nor closing the terminal ends a restore halfway;
+    the handlers from before come back afterwards."""
     import signal
 
     from spine import cli
+    signums = [signal.SIGTERM, signal.SIGINT]
+    if hasattr(signal, "SIGHUP"):
+        signums.append(signal.SIGHUP)
     out = _backup(capsys, instance)
     _change_everything(instance)
     real = cli.restore_all
     seen = []
 
     def restore_all(*args, **kwargs):
-        seen.append((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)))
+        seen.append([signal.getsignal(signum) for signum in signums])
         return real(*args, **kwargs)
 
     monkeypatch.setattr(cli, "restore_all", restore_all)
-    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    before = [signal.getsignal(signum) for signum in signums]
     rc, lines = _restore(capsys, str(out), "--yes")
     assert rc == 0, lines
-    assert seen == [(signal.SIG_IGN, signal.SIG_IGN)]
-    assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)) == before
+    assert seen == [[signal.SIG_IGN] * len(signums)]
+    assert [signal.getsignal(signum) for signum in signums] == before
 
 
 def test_the_unzipped_db_is_removed_and_errors_name_the_zip(instance, capsys, monkeypatch):

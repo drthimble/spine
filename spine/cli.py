@@ -404,14 +404,14 @@ def _cmd_restore(args) -> int:
     A current config that main could not load (args._config_error) stops the restore with that
     error (rc 2), unless the part config is restored, which replaces it.
 
-    With --yes, SIGINT and SIGTERM are ignored while the parts are restored (restore_all, on
-    the main thread): a restore takes seconds, and nothing kills it halfway. A part that fails
-    after another was restored ends it with `restore stopped after <parts done>: <why>`, rc 2:
-    what is done stays done (an unexpected error, a bug, prints that line too before its
-    traceback). Not one of _RECORDED_COMMANDS: the run is recorded (record_restore) once all
-    parts are restored, or with the parts done, the rc and why after a part, in the database
-    restored or the one there; a record that cannot be written is a line after the others, not
-    a failure."""
+    With --yes, SIGINT, SIGTERM and SIGHUP (where the platform has it) are ignored while the
+    parts are restored (restore_all, on the main thread): a restore takes seconds, and neither
+    Ctrl-C nor closing the terminal ends it halfway. A part that fails after another was
+    restored ends it with `restore stopped after <parts done>: <why>`, rc 2: what is done
+    stays done (an unexpected error, a bug, prints that line too before its traceback). Not
+    one of _RECORDED_COMMANDS: the run is recorded (record_restore) once all parts are
+    restored, or with the parts done, the rc and why after a part, in the database restored or
+    the one there; a record that cannot be written is a line after the others, not a failure."""
     try:
         chosen = parse_parts(args.only) if args.only is not None else None
     except BackupError as exc:
@@ -511,14 +511,15 @@ def _stamp_parts(src: Path) -> tuple[str, ...]:
 
 @contextmanager
 def _signals_ignored() -> Iterator[None]:
-    """Ignore SIGINT and SIGTERM while the block runs; the earlier handlers come back
-    afterwards. Outside the main thread, where no handler can be set, the block runs as it
-    is."""
+    """Ignore SIGINT, SIGTERM and SIGHUP (where the platform has it) while the block runs; the
+    earlier handlers come back afterwards. Outside the main thread, where no handler can be
+    set, the block runs as it is."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
+    signums = (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))
     previous = {signum: signal.signal(signum, signal.SIG_IGN)
-                for signum in (signal.SIGINT, signal.SIGTERM)}
+                for signum in signums if signum is not None}
     try:
         yield
     finally:

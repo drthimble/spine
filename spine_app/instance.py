@@ -258,8 +258,9 @@ def health_proof(secret: str, nonce: str) -> str:
 
 def remove_ssot_copies(instance: Instance) -> None:
     """Remove the backup_dir and the restore_dir of `instance` with whatever is left in them: an
-    app that ended mid-download keeps its copy of the SSOT in backup_dir, an upload never confirmed
-    (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Then
+    app that ended mid-download keeps its copy of the SSOT in backup_dir; an upload neither
+    confirmed nor cancelled (a confirmation refused while a job ran, say) or one its restore job
+    could not remove stays in restore_dir; either would hold chats deleted since. Then
     what a restore that died (a crash, a power cut) left beside the SSOT of the instance's
     spine.toml: its copy of the backup `<db>.restore-tmp` with that file's -wal, -shm and
     -journal (spine.backup.restore_database), and the database it unpacked from the backup zip

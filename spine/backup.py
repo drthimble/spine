@@ -166,7 +166,8 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     once it is moved aside moves it back (with its side files) and removes the copy. Either
     way the error is raised as it was: RestoreRefused (also for a current database that is in
     use or cannot be opened, see _current), OSError (`cannot write <db>.restore-tmp: …` from
-    the copy) or sqlite3.Error."""
+    the copy) or sqlite3.Error. If moving it back fails as well, that error is raised instead:
+    the database then stays at `<db>` + REPLACED_SUFFIX and the copy at `<db>.restore-tmp`."""
     check_backup(src, db, shown_as=shown_as)
     current = _current(db)
     preview = _preview(src, current, cfg)
@@ -192,8 +193,8 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
         os.replace(tmp, db)
     except BaseException:
         if moved:
-            os.replace(old, db)
             _move_side_files(old, db)
+            os.replace(old, db)
         _discard(tmp)
         raise
     return preview

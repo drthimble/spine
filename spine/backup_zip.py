@@ -255,7 +255,9 @@ def _first_unsafe(names: list[str]) -> str | None:
 
 def plain_relative(rel: str) -> bool:
     """Whether `rel` is a plain relative path with `/`: no empty, `.` or `..` part, no `\\` or
-    `:` (a Windows separator, a drive, a stream), and no part `.git`."""
+    `:` (a Windows separator, a drive, a stream), and no part `.git` in any case (`.GIT` is the
+    same folder on macOS and Windows)."""
     if "\\" in rel or ":" in rel:
         return False
-    return all(part not in ("", ".", "..", ".git") for part in rel.split("/"))
+    return all(part not in ("", ".", "..") and part.casefold() != ".git"
+               for part in rel.split("/"))

@@ -414,7 +414,8 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
   delete list: a chat deleted since the backup comes back neither into the SSOT nor as a file
   into the home wiki; the home wiki without the database is refused when the current database
   is there but cannot be read (no delete list to restore against). With `--yes` it ignores
-  SIGINT and SIGTERM while it restores (it takes seconds), so nothing ends it halfway. A part
+  SIGINT, SIGTERM and SIGHUP while it restores (it takes seconds): neither Ctrl-C, a SIGTERM nor
+  closing the terminal ends it halfway; only a kill (SIGKILL, a power cut) can. A part
   that fails after others leaves those restored (rc 2, the line names them). What was ingested
   since the backup is missing until an ingest reads its files again, where they still exist;
   the sinks get the difference again.

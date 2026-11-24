@@ -278,6 +278,7 @@ class Runner:
         if thread is None:
             return
         if job is not None and job.state == "running" and not job.cancellable:
+            log.info("waiting for %s to finish", job.title)
             thread.join()
         else:
             thread.join(STOP_GRACE + 5)
@@ -535,8 +536,8 @@ def restore_plan(path: Path) -> Plan:
     """The plan of "Restore": one step, `spine restore <path> --yes`, which restores every part
     the zip has, after which `path` (the uploaded backup zip, perhaps a full copy of an old
     SSOT) is removed, whatever the step's rc. A file that cannot be removed is a line of the
-    job, not an error of it; it stays until "Cancel" or the next upload, or the app starts
-    anew."""
+    job, not an error of it; it stays until the next upload or the app's next start
+    (instance.remove_ssot_copies)."""
     def plan(job: Job) -> tuple[str, ...] | None:
         if not job.steps:
             return ("restore", str(path), "--yes")
@@ -562,7 +563,8 @@ class Progress:
     left: int           # the chats it left for the next click (past --limit)
     failed: int         # the distinct chats that failed in it: len(failures)
     batch: int | None = None    # the step's --limit (the chats one click summarizes); None without
-    # (document_id, reason) of each failed chat once, with its last reason (failed_chats).
+    # (document_id, reason) of each failed chat once, with its last reason and that reason's
+    # codes (recorded_text), as failed_chats returns it.
     failures: tuple[tuple[str, str], ...] = ()
 
     @property
