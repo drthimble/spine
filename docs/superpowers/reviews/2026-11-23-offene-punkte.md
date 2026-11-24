@@ -39,7 +39,28 @@ Stand des Codes: `v2/develop` 170d299, auf forgejo gepusht.
 - **Sprache am Home-Wiki:** Die Sprache der Zusammenfassungen wählt man in der Zeile des
   Home-Wikis (Ziele), nicht mehr unter Verarbeitung.
 
+- **Autor an jedem Commit:** `author` und neu `author_email` aus `spine.toml` stehen als Git-Autor
+  an jedem Commit von Spine (selbst angegeben); die App hat beide Felder in der Karte „Autor“.
+- **Schmale Fenster:** die aufklappbaren Karten waren unter 760 px unsichtbar (Klassenname der
+  Seitenleiste); behoben.
+
 ## Offen, nach Priorität
+
+### 0. Erster Prototyp für neue Nutzer (Entscheidung offen)
+
+Importierte Chats bleiben über Updates erhalten (SSOT-Schema bleibt). Zu entscheiden vor der
+Herausgabe: Ab dann wird eine Konfiguration, die nach einem Update nicht mehr gilt, automatisch
+umgestellt oder die App sagt genau, was zu ändern ist (statt „vor v1 ohne Übergang“). Dazu das
+geplante Zurücksetzen der ENRICH_VERSION.
+
+### 0a. „Alles neu zusammenfassen“ (Idee, braucht Entwurf)
+
+Eine Chat-Datei folgt künftig ihrer Zusammenfassung, nicht nur dem Wachsen des Chats: Wird ein
+Chat neu zusammengefasst (neue ENRICH_VERSION, versteckter Knopf in Verarbeitung mit
+Bestätigungsseite), schreibt Spine seine Datei über denselben Weg wie bei einem gewachsenen Chat
+neu (alte Fassung committet, Haken bleiben, bisherige Fassung als Einfluss). Immer mit Einfluss,
+keine Wahl „frisch“, kein Knopf je Chat (Nutzer, KISS). Der Knopf markiert nur; die Arbeit machen
+die normalen Klicks in Portionen.
 
 ### 1. OpenWebUI (wartet auf das Gespräch mit dem Admin)
 
@@ -82,7 +103,13 @@ Spine schlägt Fakten aus Chats für das Fakten-Wiki vor.
   zentralen Service, damit alle Teilnehmer dieselbe Zusammenfassung bearbeiten können. Es könnte das
   Schema und den Prompt der `hard_facts` übernehmen.
 
-### 3. knowledge-proxy: `INDEX.md` als Index
+### 3. Kompatibilität knowledge-proxy ↔ Pipeline
+
+- `INDEX.md` als Index (siehe unten).
+- Commit-Autor anzeigen/auswerten, falls der Proxy Commits liest; der Chat-Autor bleibt `author`
+  im Kopf der Chat-Datei.
+
+### 3a. knowledge-proxy: `INDEX.md` als Index
 
 Spine schreibt jetzt `README.md` (Einstieg) und `INDEX.md` (voller Index). Der Proxy zählt nur
 `README.md` als Index (`rules.py` `is_index`) und warnt deshalb bei Unterseiten „not linked from
