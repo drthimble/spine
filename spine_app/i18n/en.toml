@@ -211,6 +211,9 @@ cancels = "Quitting cancels it. What it has written so far stays; the next run p
 keeps = "If you let it run, you can close the tab: it keeps going, and the overview shows it the next time you open the app."
 cancel = "Cancel the run and quit"
 keep = "Let it run"
+# A run that cannot be cancelled (a restore): quitting waits for it.
+waits = "A restore cannot be cancelled. Quitting waits until it is done; then the app quits."
+wait = "Quit once it is done"
 
 # The overview (overview.html). Its button's text is also the title of the job it starts.
 [overview]

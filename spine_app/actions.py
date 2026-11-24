@@ -124,8 +124,9 @@ class Job:
     """One job of a Runner: its state, its steps, how far the running step got, the last
     BUFFER_LINES lines of its output, the core's distinct coded messages its steps printed
     (`messages`, in their order) and the app's own notes (`notes`, as note() got them), and
-    whether Runner.cancel ends it (`cancellable`). The runner's worker changes it under the
-    runner's lock; tail() reads the buffer under it."""
+    whether Runner.cancel ends it (`cancellable`; quitting the app goes through cancel too, by
+    POST /quit and Runner.shutdown). The runner's worker changes it under the runner's lock;
+    tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
                  log_file: TextIO, *, cancellable: bool = True) -> None:
@@ -273,12 +274,18 @@ class Runner:
                 _abort(job._proc, job._exited)
 
     def shutdown(self) -> None:
-        """Cancel the running job (cancel: one that is not cancellable runs on) and wait for the
-        worker, at most STOP_GRACE + 5 s (at the app's end). A child left running ends on its
-        own: it runs in a session of its own."""
+        """At the app's end: cancel the running job and wait for the worker, at most
+        STOP_GRACE + 5 s. A job that is not cancellable (a restore, which ignores SIGTERM and
+        takes seconds) is never signalled and is waited for until it is done, then the app
+        quits: on Windows the Runner's Job Object would otherwise kill it mid-swap once the
+        app's process ends."""
         self.cancel()
-        thread = self._thread
-        if thread is not None:
+        thread, job = self._thread, self._job
+        if thread is None:
+            return
+        if job is not None and job.state == "running" and not job.cancellable:
+            thread.join()
+        else:
             thread.join(STOP_GRACE + 5)
 
     # --- the worker ---

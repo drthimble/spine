@@ -38,7 +38,8 @@ LOG_BACKUPS = 3
 START_TIMEOUT = 20.0        # seconds a start waits for another start of the instance to settle
 # Seconds --quit waits for the app of the instance to stop. The app releases its lock only once
 # its Runner has shut down, which takes up to STOP_GRACE + 5 s (a cancelled child gets
-# STOP_GRACE before the kill); derived from it, so that the two cannot drift apart.
+# STOP_GRACE before the kill); derived from it, so that the two cannot drift apart. A running
+# restore is waited for until it is done (Runner.shutdown): it takes seconds.
 QUIT_TIMEOUT = STOP_GRACE + 10.0
 
 log = logging.getLogger(__name__)
@@ -369,8 +370,9 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             _remove_own_app_json(instance)
     finally:
         # After the server: no request can start a job any more. A quit with "Lauf abbrechen
-        # und beenden" has cancelled the job already; this waits for its child. A signal
-        # meanwhile finds the stop done and changes nothing.
+        # und beenden" has cancelled the job already; this waits for its child, or for a
+        # restore (not cancellable) until it is done. A signal meanwhile finds the stop done
+        # and changes nothing.
         try:
             runner.shutdown()
         finally:

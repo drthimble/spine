@@ -671,7 +671,8 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
 - A part that fails after others were restored leaves those restored: the output ends with
   `restore stopped after <parts>: <reason>`. Restore the rest in a terminal with
   `spine restore <file> --only <parts>`.
-- A running restore has no **Cancel**, and quitting the app does not stop it: it takes seconds.
+- A running restore has no **Cancel**: it takes seconds. Quitting during a restore waits until
+  it is done, then the app quits.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
 again from its source files (an upload folder is empty once read, unless **Archive raw data** keeps
@@ -738,9 +739,10 @@ refused at the form: repair it by hand.
 ## Quitting, and starting again
 
 **Quit** in the sidebar or `spine-app --quit` quits the app. During a run **Quit** asks first:
-**Cancel the run and quit**, or **Let it run**. Closing the tab quits nothing: the app runs on,
-and starting `spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C
-quits it as well (on Windows only `python -m spine_app` runs in one).
+**Cancel the run and quit**, or **Let it run**; during a restore, which cannot be cancelled,
+**Quit once it is done**. Closing the tab quits nothing: the app runs on, and starting
+`spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C quits it as well
+(on Windows only `python -m spine_app` runs in one).
 
 On Windows `spine-app --quit`, or ending the app in the Task Manager, ends it at once; a command
 it was running ends with it (when the app cannot arrange that, it logs a warning). To end a run

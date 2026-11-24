@@ -214,6 +214,9 @@ cancels = "Beim Beenden bricht er ab. Was er bis dahin geschrieben hat, bleibt; 
 keeps = "Lässt du ihn weiterlaufen, kannst du den Tab schließen: Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen."
 cancel = "Lauf abbrechen und beenden"
 keep = "Weiterlaufen lassen"
+# Ein Lauf, der sich nicht abbrechen lässt (eine Wiederherstellung): Beenden wartet auf ihn.
+waits = "Eine Wiederherstellung lässt sich nicht abbrechen. Beim Beenden wartet die App, bis sie fertig ist, und beendet sich dann."
+wait = "Nach dem Ende beenden"
 
 # Die Übersicht (overview.html). Der Text ihres Knopfs ist auch der Titel des Auftrags, den er
 # startet.

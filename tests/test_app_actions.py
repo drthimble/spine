@@ -267,6 +267,23 @@ def test_cancel_leaves_a_restore_running(make_runner, instance):
     assert [s.rc for s in job.steps] == [0]
 
 
+def test_shutdown_waits_for_a_restore_to_end(make_runner, monkeypatch):
+    """At the app's end a job that cannot be cancelled (a restore, which ignores SIGTERM and
+    takes seconds) is waited for without a time limit and never signalled: on Windows the
+    Runner's Job Object would kill it mid-swap once the app's process ends."""
+    signalled = []
+    monkeypatch.setattr(actions, "_signal", lambda proc, *, kill: signalled.append(kill))
+    # The time limit of a cancellable job's wait shrinks to 0.2 s, well below the child's sleep.
+    monkeypatch.setattr(actions, "STOP_GRACE", -4.8)
+    runner = make_runner([{"sleep": 1.5}])
+    job = runner.start("restore", _steps(["restore", "b.zip", "--yes"]), cancellable=False)
+    wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    runner.shutdown()
+    assert job.wait(0), "shutdown returned before the restore ended"
+    assert job.state == "done" and job.rc == 0
+    assert signalled == []
+
+
 class _HandlePopen(subprocess.Popen):
     """Popen with the attribute that Popen has on Windows only, _handle (the process handle):
     here a number made from the pid, so that a test can tell the children apart."""
