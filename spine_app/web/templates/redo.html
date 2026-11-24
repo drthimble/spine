@@ -5,10 +5,11 @@
 {# The confirmation of "Redo every summary" (web.settings.processing.redo): what the job costs and
    does, as the instance has it (`view`, queries.redo.RedoView: the chats it summarizes anew; the
    home wiki's chat files with a home wiki, the topic pages with a wiki that maintains them, the
-   sync with a sink), and the choice of the basis, the previous summary preselected. The button
-   (processing.start_redo) is there only while the page `offered` it: spine.toml and the SSOT
-   read, [enrich], a chat; locked while a job runs (`running`). A refused start stands at the top
-   (`refusal`). The crumb leads back to the card under Processing (#redo). #}
+   sync with a sink that takes the new texts over: `followers`), and the choice of the basis, the
+   previous summary preselected. The button (processing.start_redo) is there only while the page
+   `offered` it: spine.toml and the SSOT read, [enrich], a chat; locked while a job runs
+   (`running`). A refused start stands at the top (`refusal`). The crumb leads back to the card
+   under Processing (#redo). #}
 {# A choice of the basis: its value, its label and the line on when it fits. #}
 {% macro basis_choice(value, label, hint, checked=false) -%}
 <div class="tick"><label class="field check"><input type="radio" name="basis" value="{{ value }}"{% if checked %} checked{% endif %}> {{ label }}</label>
@@ -29,7 +30,7 @@
   <p>{{ t("settings.redo.chats", count=view.chats) }}</p>
   {% if view.home_wiki %}<p>{{ t("settings.redo.files") }}</p>{% endif %}
   {% if view.pages %}<p>{{ t("settings.redo.pages") }}</p>{% endif %}
-  {% if view.sinks %}<p>{{ t("settings.redo.sync") }}</p>{% endif %}
+  {% if view.followers %}<p>{{ t("settings.redo.sync") }}</p>{% endif %}
   {% if view.home_wiki %}<p>{{ t("settings.redo.versions_html") }}</p>{% endif %}
 {% endcall %}
 <form method="post" action="{{ url_for('processing.start_redo') }}">

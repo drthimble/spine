@@ -948,6 +948,18 @@ def test_redo_plan_runs_on_after_a_failed_step(make_runner, instance):
     assert job.state == "done" and job.rc == 2
 
 
+def test_redo_progress_lists_the_chats_that_failed(make_runner, instance):
+    # The run panel's "k Chats nicht zusammengefasst" with the reasons: from the record of the
+    # `enrich --all` step (no --limit, nothing left: no batch).
+    enrich = {"run": {"command": "enrich",
+                      "details": {"enrich": {"n_enriched": 2, "n_left": 0,
+                                             "failed": [["A", "HTTP 500"]]}}}, "rc": 2}
+    runner = make_runner([enrich, {}, {}])
+    job = _finished(runner.start("t", redo_plan(_redo_config(instance), since=T, fresh=False)))
+    assert update_progress(job) == Progress(enriched=2, left=0, failed=1, batch=None,
+                                            failures=(("A", "HTTP 500"),))
+
+
 def test_redo_plan_refuses_a_broken_config_and_no_enrich(instance):
     instance.write_text("db = [broken\n", encoding="utf-8")
     with pytest.raises(ActionError, match=r"^invalid TOML in "):

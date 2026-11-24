@@ -604,7 +604,8 @@ def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
 
 
 def update_progress(job: Job) -> Progress | None:
-    """The Progress of an "Update now" job; None before its step wrote an enrich summary."""
+    """The Progress of an "Update now" job, or of "Redo every summary" (its first step
+    `enrich --all`); None before that step wrote an enrich summary."""
     steps = list(job.steps)
     summary = _enrich_summary(steps[0]) if steps else None
     if summary is None:
@@ -635,8 +636,9 @@ def update_plan_for(config_path: Path, batch: int) -> Plan:
 # reads them on every load.
 
 def _enrich_summary(step: Step) -> dict | None:
-    """The enrich summary in the run record of a `run` step, None without one."""
-    if step.argv[:1] != ("run",) or step.run is None or not isinstance(step.run.details, dict):
+    """The enrich summary in the run record of a `run` or `enrich` step, None without one."""
+    if (step.argv[:1] not in (("run",), ("enrich",)) or step.run is None
+            or not isinstance(step.run.details, dict)):
         return None
     summary = step.run.details.get("enrich")
     return summary if isinstance(summary, dict) else None

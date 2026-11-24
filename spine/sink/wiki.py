@@ -303,17 +303,16 @@ class WikiSink:
         chat's events; it must give none for a chat that is deleted or on the delete list (its
         file then stays, as sync never delivers such a chat). A file is skipped (_rewritable)
         unless its chat's enrichment is current for it (is_current with the file's content
-        fingerprint, as relabel), the events are
-        those of the file (a grown chat waits for its run, and for its approval) and, with
-        `since` (a time with a time zone), the enrichment was made at or after it
-        (enriched_before): a chat whose new summary failed keeps its file, a correction by hand
-        included. A file that no longer lies under one of the chat's names (moved by hand) is
-        skipped too, so no second file of the chat is written. A chat whose rendering or upsert
-        raises RuntimeError fails alone, "<chat_id>: <reason>", and the others go on.
-        `progress(i, n, chat_id, status)` is called after each chat, with `status` "rewritten",
-        "unchanged", "skipped" or "failed: <reason>". The result has the counts of finish,
-        `rewrite_skipped` and `rewrite_failures`. Anything else raised before finish starts the
-        per-run state again, as relabel does."""
+        fingerprint, as relabel), the events are those of the file (a grown chat waits for its
+        run, and for its approval) and, with `since` (a time with a time zone), the enrichment
+        was made at or after it (enriched_before): a chat whose new summary failed keeps its
+        file, a correction by hand included. A file that no longer lies under one of the chat's
+        names (moved by hand) is skipped too, so no second file of the chat is written. A chat
+        whose rendering or upsert raises RuntimeError fails alone, "<chat_id>: <reason>", and the
+        others go on. `progress(i, n, chat_id, status)` is called after each chat, with `status`
+        "rewritten", "unchanged", "skipped" or "failed: <reason>". The result has the counts of
+        finish, `rewrite_skipped` and `rewrite_failures`. Anything else raised before finish
+        starts the per-run state again, as relabel does."""
         skipped, failures = 0, []
         try:
             chats, _ = scan_chats(check_repo(self.repo))

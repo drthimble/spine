@@ -236,20 +236,19 @@ def replace_body(text: str, body: str) -> str:
 
 
 def keep_ticks(new_text: str, old_text: str) -> str:
-    """`new_text` (a chat file written anew for a grown chat or by WikiSink.rewrite) with
-    the ticks of `old_text` (the file it replaces) put back, in the body only; the front matter
-    stays byte for byte. A line
-    `- [ ] <rest>` of the new body whose `rest` ends in a closed group of parentheses (a hard
-    fact: `(kind; scope; status; origin)`) has a head: everything before the ` (` that opens that
-    group, counted from the back, i.e. `` `topic` key: `value` `` (`` key: `value` `` without
-    a topic). The first line of the old body (`\\r` dropped) that is `- [x] ` or `- [X] `, the
-    head, ` (` and its group (ending in `; <status>; <origin>)`, else where its parentheses
-    balance) gives the line its tick and its note,
-    the rest of that line behind the group, as written: the line becomes `- [x] <rest><note>`.
-    So a fact keeps tick and note while its topic, key and value stay, whatever its group says;
-    another value loses them. Only a line starting with `- [ ] ` is ticked (an indented one is
-    not), and a note on a line of its own is not carried over. Raises FrontMatterError when
-    either text has no front matter."""
+    """`new_text` (a chat file written anew for a grown chat or by WikiSink.rewrite) with the
+    ticks of `old_text` (the file it replaces) put back, in the body only; the front matter stays
+    byte for byte. A line `- [ ] <rest>` of the new body whose `rest` ends in a closed group of
+    parentheses (a hard fact: `(kind; scope; status; origin)`) has a head: everything before the
+    ` (` that opens that group, counted from the back, i.e. `` `topic` key: `value` ``
+    (`` key: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
+    `- [x] ` or `- [X] `, the head, ` (` and its group (ending in `; <status>; <origin>)`, else
+    where its parentheses balance) gives the line its tick and its note, the rest of that line
+    behind the group, as written: the line becomes `- [x] <rest><note>`. So a fact keeps tick
+    and note while its topic, key and value stay, whatever its group says; another value loses
+    them. Only a line starting with `- [ ] ` is ticked (an indented one is not), and a note on a
+    line of its own is not carried over. Raises FrontMatterError when either text has no front
+    matter."""
     old_lines, old_end = _front_matter(old_text)
     ticked = [line.removesuffix("\r") for line in old_lines[old_end + 1:]
               if line.startswith(("- [x] ", "- [X] "))]

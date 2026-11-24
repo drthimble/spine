@@ -707,7 +707,7 @@ sentence = "{message}."
 # "Redo every summary": the folded card under Processing (with a language model only), its
 # confirmation page (redo.html) and the run's title (processing.start_redo). The page's lines name
 # only what the instance has: files and versions_html with a home wiki, pages with a wiki that
-# maintains topic pages, sync with a sink.
+# maintains topic pages, sync with a wiki besides the home wiki or a bank of summaries.
 [settings.redo]
 card = "Redo every summary"
 card_text = "Summarizes every chat anew and rewrites its chat file, for instance when a clearly better language model is available. You see what it costs first."

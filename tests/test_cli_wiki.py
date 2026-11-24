@@ -509,7 +509,8 @@ def test_cli_wiki_rewrite_refusals(tmp_path, monkeypatch, capsys):
     no_enrich = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="no-enrich.toml")
     assert main(["wiki", "rewrite", "--config", str(no_enrich)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "wiki: needs [enrich] in spine.toml (the pages are written by the LLM)"]
+        "wiki rewrite: needs [enrich] in spine.toml (the chat files are written from the "
+        "enrichment)"]
     no_wiki = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + enrich_block(tmp_path),
                    name="no-wiki.toml")
     assert main(["wiki", "rewrite", "--config", str(no_wiki)]) == 2
@@ -543,6 +544,56 @@ def test_cli_wiki_rewrite_failure_is_rc2(tmp_path, monkeypatch, capsys):
     assert run.details["wiki"]["finish"]["rewrite_failures"] == [
         f"{docs[0]}: cannot keep the hand edit"]
     assert _title(chat_files(repo)[docs[1]]) == f"Anew {docs[1]}"
+
+
+@needs_git
+def test_cli_redo_keeps_the_file_of_a_chat_whose_new_summary_failed(tmp_path, monkeypatch,
+                                                                    capsys):
+    """What "Redo every summary" runs, on the real clock: T is taken before `enrich --all`, one
+    chat's new summary fails, and `wiki rewrite --since T` writes only the other chat's file
+    anew; the failed chat's file keeps its correction by hand, byte for byte."""
+    import json
+    from datetime import datetime, timezone
+
+    from spine import wiring
+    from spine.log import EventLog
+    from spine.wiki.chatfile import chat_file_body, replace_body
+    from tests.enrich_helpers import valid_result
+    from tests.fakes import FakeChatClient
+    db, docs, repo, cfg = _rewrite_setup(tmp_path, monkeypatch)
+    log = EventLog(db)
+    try:
+        lora = next(d for d in docs
+                    if any("LoRA" in e.content for e in log.events_for_document(d)))
+    finally:
+        log.close()
+    (failing,) = set(docs) - {lora}
+    files = chat_files(repo)
+    for d in docs:                                 # each summary corrected by hand
+        files[d].write_text(replace_body(text(files[d]), f"Corrected by hand: {d}"),
+                            encoding="utf-8")
+    corrected = text(files[failing])
+
+    class PerChat(FakeChatClient):
+        """The LoRA chat gets a new summary, the other one an HTTP error."""
+
+        def complete(self, messages, response_format):
+            self._replies = [json.dumps(valid_result(title="Redone"))
+                             if "LoRA" in messages[1]["content"] else RuntimeError("HTTP 500")]
+            return super().complete(messages, response_format)
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: PerChat([]))
+    since = datetime.now(timezone.utc).isoformat()
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 2
+    capsys.readouterr()
+    assert main(["wiki", "rewrite", "--since", since, "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[3] == "rewrite: rewritten=1 unchanged=0 skipped=1 failed=0"
+    assert f"[{docs.index(failing) + 1}/2] {failing} -> skipped" in out
+    files = chat_files(repo)
+    assert text(files[failing]) == corrected
+    assert _title(files[lora]) == "Redone"
+    assert "Corrected by hand" not in chat_file_body(text(files[lora]))
 
 
 @needs_git

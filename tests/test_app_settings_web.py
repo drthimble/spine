@@ -4897,7 +4897,7 @@ def test_redo_page_counts(client, inst):
     assert ("Danach werden die Chat-Dateien im Home-Wiki aus den neuen Zusammenfassungen neu "
             "geschrieben. Angehakte Fakten und ihre Notizen bleiben, solange Thema, Schlüssel "
             "und Wert gleich bleiben.") in text
-    assert "Zum Schluss ein Abgleich" in text
+    assert "Zum Schluss ein Abgleich" not in text       # the bank takes transcripts
     assert ("Jede bisherige Fassung bleibt auf der Seite des Chats unter Frühere Fassungen "
             "zurückholbar.") in text
     assert "Themenseiten" not in text                   # no wiki maintains pages
@@ -4924,11 +4924,28 @@ def test_redo_page_names_only_what_the_instance_has(client, inst):
     assert ("1 Chat wird neu zusammengefasst: ein Aufruf des Sprachmodells, bei einem sehr "
             "langen Chat einer je Teil und einer zum Zusammenführen.") in text
     assert "Chat-Dateien im Home-Wiki" not in text and "Jede bisherige Fassung" not in text
-    assert "Zum Schluss ein Abgleich" in text
+    assert "Zum Schluss ein Abgleich" not in text
     pages = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true")
     inst.config_path.write_text(SOURCE + LLM + pages, encoding="utf-8")
     text = _text(client.get(f"{BASE}/settings/redo"))
     assert "Themenseiten, deren Chats sich ändern, schreibt das Sprachmodell neu." in text
+
+
+REDO_SYNC = ("Zum Schluss ein Abgleich: andere Wikis und Ziele mit Zusammenfassungen übernehmen "
+             "die neuen Texte.")
+
+
+@pytest.mark.parametrize("follower", [
+    HINDSIGHT_BANK + 'content = "summary"\n',                          # a bank of summaries
+    '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n',   # another wiki
+], ids=["summary-bank", "wiki"])
+def test_redo_page_names_the_sync_only_with_a_sink_that_takes_summaries(client, inst, follower):
+    # The home wiki alone, or with a bank of transcripts: nothing takes the new texts over.
+    for config in (SOURCE + LLM + HOME_WIKI, SOURCE + LLM + HOME_WIKI + HINDSIGHT_BANK):
+        _redo_instance(inst, chats=1, deleted=0, config=config)
+        assert "Zum Schluss ein Abgleich" not in _text(client.get(f"{BASE}/settings/redo"))
+    inst.config_path.write_text(SOURCE + LLM + HOME_WIKI + follower, encoding="utf-8")
+    assert REDO_SYNC in _text(client.get(f"{BASE}/settings/redo"))
 
 
 def test_redo_page_without_chats_or_language_model_has_no_button(client, inst):

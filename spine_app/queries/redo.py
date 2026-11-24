@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.config import home_wiki
+from spine.config import home_wiki, is_summary_sink
 from spine.log import EventLog
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     missing_table, read_only)
@@ -17,7 +17,8 @@ class RedoView:
     enrich: bool            # [enrich]: without it there is nothing to summarize
     chats: int              # the chats of the SSOT not on the delete list (what enrich --all sends)
     home_wiki: bool         # a home wiki: `wiki rewrite` writes its chat files anew
-    sinks: bool             # a [[sink]]: a `sync` passes the new texts on
+    followers: bool         # a wiki besides the home wiki or a bank of summaries: the `sync`
+                            # at the end passes the new texts on to them
     error: str | None = None    # why spine.toml or the SSOT cannot be read (the page's message)
     pages: bool = False     # a wiki that maintains topic pages: those of changed chats are rebuilt
 
@@ -29,10 +30,13 @@ def read_redo(config_path: Path) -> RedoView:
     try:
         ssot = checked_ssot(config_path)
     except ConfigUnusable as exc:
-        return RedoView(enrich=False, chats=0, home_wiki=False, sinks=False, error=str(exc))
+        return RedoView(enrich=False, chats=0, home_wiki=False, followers=False,
+                        error=str(exc))
     cfg = ssot.config
-    known = dict(enrich=cfg.enrich is not None, home_wiki=home_wiki(cfg) is not None,
-                 sinks=bool(cfg.sinks),
+    home = home_wiki(cfg)
+    known = dict(enrich=cfg.enrich is not None, home_wiki=home is not None,
+                 followers=any((sink.provider == "wiki" and sink is not home)
+                               or is_summary_sink(sink) for sink in cfg.sinks.values()),
                  pages=any(sink.provider == "wiki" and sink.maintain_pages
                            for sink in cfg.sinks.values()))
     if not ssot.exists:

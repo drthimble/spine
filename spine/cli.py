@@ -834,6 +834,9 @@ def _cmd_wiki(args) -> int:
         sink_cfg, error = wiring.page_wiki(cfg, args.sink)
     if error is not None:
         return _error(args, error)
+    if cfg.enrich is None and action == "rewrite":
+        return _error(args, "wiki rewrite: needs [enrich] in spine.toml (the chat files are "
+                            "written from the enrichment)")
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
