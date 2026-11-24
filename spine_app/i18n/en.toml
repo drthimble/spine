@@ -912,7 +912,7 @@ cancel = "Cancel"
 # The button that gets the preview anew with the ticks set, and the hint under a part the core
 # refuses.
 repreview = "Update preview"
-untick_hint = "Untick the refused part and update the preview."
+untick_hint = "If a part was refused, untick it and update the preview."
 # A download, an updated preview or a restore without a tick.
 no_part = "No part chosen."
 

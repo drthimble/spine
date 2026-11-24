@@ -355,7 +355,7 @@ MISSING_DB = ("Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT
               "Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.")
 MISSING_WIKI = ("Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach "
                 "im Home-Wiki, bis der nächste Lauf sie schreibt.")
-UNTICK_HINT = "Den Haken beim abgelehnten Teil entfernen und die Vorschau aktualisieren."
+UNTICK_HINT = "Wurde ein Teil abgelehnt: seinen Haken entfernen und die Vorschau aktualisieren."
 UNKNOWN_PART = "Unbekannter Teil 'raw' (die Teile: db, wiki, config)"
 UPDATE = "Vorschau aktualisieren"
 
@@ -579,7 +579,7 @@ def test_a_refused_part_can_be_unticked(client, inst, tmp_path):
     assert UNTICK_HINT not in page.text
     assert fields(form(page, "/settings/restore/confirm")) == {"parts": "db"}
     page = english_page(_upload(in_english(client), backup.read_bytes()), 422)
-    assert "Untick the refused part and update the preview." in [
+    assert "If a part was refused, untick it and update the preview." in [
         text for kind, text in notes(page) if kind == "info"]
 
 

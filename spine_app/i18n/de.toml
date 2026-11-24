@@ -920,7 +920,7 @@ cancel = "Abbrechen"
 # Der Knopf, der die Vorschau mit den gesetzten Haken neu holt, und der Hinweis unter einem Teil,
 # den der Kern ablehnt.
 repreview = "Vorschau aktualisieren"
-untick_hint = "Den Haken beim abgelehnten Teil entfernen und die Vorschau aktualisieren."
+untick_hint = "Wurde ein Teil abgelehnt: seinen Haken entfernen und die Vorschau aktualisieren."
 # Ein Herunterladen, eine aktualisierte Vorschau oder ein Wiederherstellen ohne Haken.
 no_part = "Kein Teil gewählt."
 
