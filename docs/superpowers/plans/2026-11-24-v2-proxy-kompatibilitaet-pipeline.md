@@ -2,9 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Ziel:** `spine.toml` spricht die gemeinsame Config-Sprache mit dem knowledge-proxy (Verbindungen
-`[wikis.*]`/`[hindsight.*]`, Rollen `[sinks.<name>]`, eine Namensregel), und jede von Spine geführte
-Wiki trägt in `wiki-schema.toml`, was der Proxy zum Lesen braucht.
+**Ziel:** Spine sagt überall `tags` statt `areas`, `spine.toml` spricht die gemeinsame Config-Sprache
+mit dem knowledge-proxy (Verbindungen `[wikis.*]`/`[hindsight.*]`, Rollen `[sinks.<name>]`, eine
+Namensregel, die Home-Wiki immer lokal), und jede von Spine geführte Wiki trägt in
+`wiki-schema.toml`, was der Proxy zum Lesen braucht.
 
 **Architektur:** `config_from_text` löst die Verweise einer Sink auf ihre Verbindung auf und füllt
 damit die **bestehenden** Felder von `SinkConfig` (`web_url`, `forge`, `branch`, `token_*`,
@@ -15,21 +16,20 @@ erst in Task 3, nachdem der Proxy sie kennt.
 **Tech Stack:** Python 3.14 (nach dem laufenden Update), stdlib `tomllib` im Kern, `tomlkit` + Flask
 in der App, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` (§5.2, §5.8, §5.9)
+**Spec:** `docs/superpowers/specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` (§5.2, §5.8, §5.9, §5.10)
 
 ## Wann gestartet wird
 
-- **Erst nach** dem Merge von zwei laufenden Sitzungen in `v2/develop`: „Python Version und
-  Libraries Update“ (Branch `claude/python-version-libraries-update-c7e490`) und „Projekt-Komplexität
-  reviewen“ (Branch `claude/v2-komplexitaets-review`). Dann diesen Branch
-  (`claude/knowledge-proxy-v2-compat-14857f`) auf `v2/develop` rebasen; die Zeilennummern unten sind
-  vom Stand `6de1380` und verschieben sich, die Namen nicht.
-- **Task 3 erst nach** dem Merge der Tasks 1-3 des Proxy-Plans
-  (`knowledge-proxy: docs/superpowers/plans/2026-11-24-plan-14-pipeline-v2-lesen.md`) in den Proxy-`main`:
-  Der heutige Proxy lehnt jeden unbekannten Schlüssel in `wiki-schema.toml` ab.
+- Beide Voraussetzungen sind erfüllt (2026-11-24): Python 3.14 und Vereinfachung Stufe 1 sind in
+  `v2/develop` (`5195691`), dieser Branch ist darauf gerebased; Plan 14 ist im Proxy-`main`
+  (`8c90745`), der Proxy kennt also `anchors`, `managed_by`, `skip_rules` und `INDEX.md`. Die
+  Zeilennummern unten sind vom Stand `6de1380`; sie verschieben sich, die Namen nicht.
 
 ## Global Constraints
 
+- **`tags` überall** (Task 0): kein `area`/`areas`/„Bereich“ mehr in Code, Dateinamen, Config,
+  Kopf der Chat-Datei, App-Texten und Doku. Themen bleiben `topics`.
+- Die Home-Wiki ist immer lokal: kein `wiki = …`, kein `approval = "manual"`, kein `tags`-Filter.
 - Namen von Sinks und Verbindungen: `^[a-z][a-z0-9_]{0,39}$`, im Kern und in der App gleich.
 - Neue Top-Level-Schlüssel: `sinks`, `wikis`, `hindsight`; `sink` entfällt (bleibt ein unbekannter
   Schlüssel, ohne eigenen Hinweis auf die alte Form).
@@ -60,7 +60,40 @@ in der App, pytest.
 5. Die App benennt eine Wiki ohne manuelle Freigabe um: Sink-Tabelle und gleichnamige Verbindung
    ziehen mit, der Verweis `wiki = …` stimmt danach.
 
+6. Eine Wiki bringt eine alte `_meta/areas.txt` mit: sie wird nicht mehr gelesen; ohne
+   `_meta/tags.txt` bringt die Wiki keine Tags mit (keine stille Doppel-Logik für den alten Namen).
+
 ---
+
+### Task 0: `areas` heißt überall `tags`
+
+**Files:**
+- Rename: `spine/enrich/areas.py` → `spine/enrich/tags.py`, `areas.txt.example` → `tags.txt.example`,
+  `tests/test_enrich_areas.py` → `tests/test_enrich_tags.py`, `tests/test_enrich_effective_areas.py` →
+  `tests/test_enrich_effective_tags.py`, `tests/test_app_settings_areas.py` → `tests/test_app_settings_tags.py`
+- Modify: alle Dateien aus `grep -rli area spine spine_app tests docs/*.md README.md spine.toml.example`
+  (rund 100), darunter `spine/config.py` (`[enrich] areas`), `spine/wiki/chatfile.py:104` (Kopf
+  `areas`), `spine/wiki/templates/wiki-schema.toml` (Pflichtfeld), `spine/messages.py`, beide
+  i18n-Kataloge, die App-Templates
+- Prompts: `spine/enrich/prompts/*.md` nennen das Feld der LLM-Antwort; es heißt `tags`, und
+  `ENRICH_VERSION` wird erhöht (bumps sind im Prototyp billig)
+
+**Interfaces:**
+- Produces: `[enrich] tags` (Pfad der Liste), `_meta/tags.txt`, Kopf der Chat-Datei `tags`,
+  `Enrichment.tags`, Modul `spine.enrich.tags` mit `read_effective_tags` (vorher
+  `read_effective_areas`); Meldungscodes mit `tag` statt `area`. Sink-Filter `tags`/`include_untagged`
+  bleiben, wie sie sind. Der Schlüssel im JSON `enrichments.result` heißt `tags`
+  (`spine/enrich/store.py:51`, `:118`); eine Spalte `areas` gibt es nicht. Alte Zeilen werden nicht
+  umgeschrieben und nicht abgefangen (Handarbeit unten); das SSOT-Schema bleibt unberührt.
+- App-Texte: „Bereich(e)“ → „Tag(s)“ (de), „area(s)“ → „tag(s)“ (en).
+
+- [ ] **Step 1:** Umbenennen (`git mv` für Dateien, dann Ersetzen in Code, Tests, Texten, Doku); die
+  Unterscheidung im Doku-Text: „Tags (feste Liste, Routing) und Themen (vom LLM, werden Seiten)“.
+- [ ] **Step 2:** `grep -rniw 'areas\?\|bereich\(e\)\?' spine spine_app tests docs/*.md README.md spine.toml.example tags.txt.example`
+  liefert keine Treffer mehr (außer Historie in `docs/superpowers/`).
+- [ ] **Step 3:** Test für Review Focus 6: eine Wiki mit nur `_meta/areas.txt` bringt keine Tags mit.
+- [ ] **Step 4:** Run: `uv run --extra app --with pytest pytest -q` → PASS
+- [ ] **Step 5: Commit** `refactor!: areas are tags everywhere`
 
 ### Task 1: Kern liest die neue Form
 
@@ -123,6 +156,8 @@ def test_hindsight_sink_needs_a_connection(tmp_path): ...             # base_url
 def test_unused_connection_is_fine(tmp_path): ...
 def test_old_sink_array_is_an_unknown_top_level_key(tmp_path): ...
 def test_radar_keeps_its_inline_connection(tmp_path): ...
+@pytest.mark.parametrize("extra", ['wiki = "team"', 'approval = "manual"', 'tags = ["x"]'])
+def test_home_wiki_is_local_only(tmp_path, extra): ...   # [sinks.home] home = true plus extra → ConfigError
 ```
 
 In `tests/test_config_messages.py` je Code einen Fall in `CASES` (Muster wie bestehende), die
@@ -147,6 +182,10 @@ Expected: FAIL (KeyError `sinks` / unbekannter Schlüssel).
   `api_key_file` und bekommt `hindsight`. `_parse_forge` arbeitet danach auf den aufgelösten Werten;
   die Regel „`mode`/`push_attempts` nur mit Forge“ bleibt.
 - Where-Strings `f"[sinks.{name}]:"`.
+- `_check_wikis`: eine Wiki mit `home = true` hat kein `wiki`, kein `approval = "manual"` und keinen
+  `tags`-Filter (Code `config.home_not_local`). Die Regeln, die heute einen Filter der Home-Wiki
+  voraussetzen (`wiki_without_tags`, `sink_without_tags`, `areas_not_home`, `untagged_not_home`), fallen
+  weg; ihre Tests auch.
 
 - [ ] **Step 4: Klon und `origin` auf `repo_url` umstellen**
 
@@ -279,6 +318,7 @@ git commit -m "feat(app)!: settings write [sinks.*] with their [wikis.*]/[hindsi
 def test_schema_for_a_gitlab_wiki():
     data = tomllib.loads(render_wiki_schema("gitlab"))
     assert data["anchors"] == "gitlab" and data["managed_by"] == "spine"
+    assert data["types"]["chat"]["frontmatter"]["required"] == ["type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
     assert data["types"]["chat"]["skip_rules"] == ["PLACEHOLDER"]
     assert "INDEX.md" not in data["ignore"]
 
@@ -309,6 +349,11 @@ git commit -m "feat(wiki): wiki-schema.toml tells the proxy anchors, skipped rul
 ```
 
 ## Handarbeit für den Nutzer (nicht ins Repo)
+
+Nach Task 0: Die gespeicherten Anreicherungen tragen noch `areas`. Vor dem ersten Lauf die
+Anreicherungen neu erzeugen (`spine enrich --all` bzw. „Alles neu zusammenfassen“ in der App) oder in
+eine frische DB importieren; `_meta/areas.txt` in den eigenen Wikis in `_meta/tags.txt` umbenennen und
+`[enrich] areas` in `spine.toml` in `tags`.
 
 Nach Task 1: die eigene `spine.toml` (App-Instanz) von Hand umstellen oder die beiden Test-Wikis
 löschen und in der App neu anlegen; Sinks mit `-` im Namen bekommen `_` (das ändert bei `pr_only` den

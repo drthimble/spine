@@ -54,7 +54,8 @@ Handarbeit, und beide Configs sprechen dieselbe Sprache.
 - Ein gemeinsames Python-Paket für das Config-Format (zu viel für zwei Projekte mit einem Entwickler).
 - Agentenwissen als Eingang der Pipeline (Nutzer, 2026-11-24: „brauchen wir nicht, die Chats wandern eh
   ein“).
-- Die Home-Wiki über den Proxy lesbar machen (lokal, nur Zusammenfassungen; was Agenten daraus brauchen,
+- Die Home-Wiki direkt über den Proxy lesbar machen (lokal, nur Zusammenfassungen; wer sie lesen lassen
+  will, gibt ihr eine Lese-Kopie, §5.10; was Agenten sonst daraus brauchen,
   liefert Hindsight).
 - Der Weg für claude.ai im Web und für OpenWebUI (braucht einen öffentlich erreichbaren Server).
 - Migrationshilfen für alte `spine.toml`-Dateien: V2 ist vor Version 1; der Nutzer stellt seine Config
@@ -199,9 +200,9 @@ trust = "curated"
   `provider = "wiki"` und Remote nennt `wiki = "<verbindung>"`, einer mit `provider = "hindsight"` nennt
   `hindsight = "<verbindung>"`. Den alten Weg (`base_url` direkt im Hindsight-Sink) gibt es nicht mehr:
   ein Weg, nicht zwei.
-- Der Radar-Sink behält seine Verbindung vorerst im Sink (`base_url`, `bank`, `api_key_*`), bis §5.10
+- Der Radar-Sink behält seine Verbindung vorerst im Sink (`base_url`, `bank`, `api_key_*`), bis §5.11
   einen `[radar.*]`-Block bringt. Der Proxy liest ihn nicht.
-- Eine Wiki ohne Remote (die Home-Wiki) hat keinen `[wikis.*]`-Block; ihr Sink nennt nur `repo`.
+- Die Home-Wiki ist immer lokal und hat keinen `[wikis.*]`-Block; ihr Sink nennt nur `repo` (§5.10).
 - **Namen** (Nutzer, 2026-11-24: KISS, Teil des gemeinsamen Vertrags): Namen von Verbindungen, Sinks
   und Quellen folgen in beiden Programmen `[a-z][a-z0-9_]*`, der Regel, die der Proxy heute schon hat
   (bisher erlaubt Spine auch `-`, `.` und Großbuchstaben). Der Proxy nimmt den Namen unverändert als
@@ -317,7 +318,35 @@ korrigieren Themenseiten). Unabhängig davon:
   anders aus, ist die Markierung die Stelle, an der er nur `pr_only` oder nur einen eigenen Bereich
   (etwa `notes/`) zulässt.
 
-### 5.10 Später: News-Radar
+### 5.10 Vertrag der Chat-Datei, Tags und die Home-Wiki
+
+Entschieden mit dem Nutzer am 2026-11-24, zusammen mit der Frage nach einem Umbau der Anreicherung
+(Übergabe aus der Sitzung „Projekt-Komplexität reviewen“).
+
+- **Kein Umbau der Anreicherung** (Nutzer: Komplexität). Erwogen wurden zwei Stufen („Einordnen“ in
+  die DB, „Zusammenfassen“ nur in die Home-Wiki) und als Mittelweg eine Home-Wiki, die beim Schreiben
+  selbst zusammenfasst. Beide bringen mehr neue Begriffe, als sie entfernen, für seltene Probleme. Die
+  DB behält das ganze Ergebnis der Anreicherung; dass eine von Hand gelöschte Chat-Datei beim
+  Wachsen des Chats oder nach einem Restore nur der DB als Rohfassung zurückkommt, wird dokumentiert.
+  Der Mittelweg bleibt die Option, falls das Doppel aus DB und Datei im Alltag stört.
+- **Die Home-Wiki ist immer lokal**: ohne Verbindung, ohne `approval = "manual"`, ohne `tags`-Filter.
+  Sie ist der persönliche Arbeitsstand, in dem man Zusammenfassungen korrigiert (die Historie liegt in
+  git). Die App legt sie weiter an, sobald `[enrich]` gesetzt ist. Wer sie lesen lassen will (Browser,
+  Proxy), legt eine **zweite Wiki ohne Filter und Freigabe** an: Sie kopiert wie jede andere Wiki alle
+  Chat-Dateien der Home-Wiki, kein Sonderfall. Ein Mitglied, dessen einzige Wiki eine Team-Wiki ist,
+  bekommt so trotzdem eine lokale Home-Wiki.
+- **`tags` überall** (Nutzer: „Tagging ist einfach gewohnter“, die Beschreibungen lesen sich wie
+  Tags). Was V2 „areas“/„Bereiche“ nannte, heißt in Spine, App und Doku `tags`/„Tags“:
+  `[enrich] tags`, `_meta/tags.txt`, `tags` im Kopf der Chat-Datei, die App-Texte. Der Filter der
+  Sinks heißt schon `tags`/`include_untagged`, Hindsight und der Proxy sagen ebenfalls `tags`; es gibt
+  keine Ausnahme mehr. Tags kommen aus einer festen, kleinen Liste und steuern das Routing; Themen
+  (`topics`) erzeugt das LLM, sie werden Seiten.
+- **Vertrag der Chat-Datei:** Der Kopf trägt `type = "chat"`, `chat_id`, `source`, `chat_date`,
+  `content_fingerprint`, `tags`, `topics`; die Wiki liest `topics`, `chat_id` und
+  `content_fingerprint` zurück, der Proxy wertet `type` und `tags` aus und gibt Agenten die einfachen
+  Werte mit. `[types.chat]` in `wiki-schema.toml` verlangt genau diese Felder.
+
+### 5.11 Später: News-Radar
 
 Der Radar ist schon ein Sink der Pipeline (`provider = "radar"`). Wird er ein eigener Dienst mit
 Oberfläche, folgt er demselben Muster: eigene Oberfläche, Karte in der Pipeline-App, Verbindungs-Block
