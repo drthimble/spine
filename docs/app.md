@@ -621,8 +621,7 @@ Never in a backup: the keys (`api_key_file`, `token_file`, the files in `secrets
 wikis (a team wiki, a wiki with a forge, and a home wiki with a forge too: its forge keeps it)
 and the raw-file archive. A file inside any wiki's folder never belongs to the configuration,
 even when `spine.toml` names it: it is that wiki's content and comes with that wiki (the home
-wiki's with **Home wiki**, a forge wiki's when it is cloned), so a restore never writes into a
-wiki's folder.
+wiki's with **Home wiki**, a forge wiki's when it is cloned).
 
 - **Download**: tick the parts (at first all are ticked) and click **Download**. The app runs
   `spine backup <file> --only <the ticked parts>` and sends the zip as `spine-<date>.zip`.
@@ -657,7 +656,11 @@ wiki's folder.
     new repo is made; how many chat files of deleted chats are left out.
 
   A part the core refuses (a `spine.toml` in the backup that is no valid configuration here,
-  say) shows the reason instead of a preview and no **Restore now**: untick it.
+  say) shows the reason instead of a preview and no **Restore now**: untick it. A restore
+  trusts the backup it is given, so restore only backups you made or got from someone you
+  trust: it refuses a zip that is no backup or holds an entry outside its part (an absolute
+  path, a `..`, a `.git`), and writes every file of the configuration part below the folder of
+  `spine.toml`, never through a link.
   **Restore now** restores exactly the parts the preview shows, not a tick changed since, in the
   order configuration, database, home wiki. What it replaces is kept: each replaced
   configuration file as `<name>.before-restore` beside it, the database as

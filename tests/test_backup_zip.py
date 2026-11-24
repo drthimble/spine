@@ -150,13 +150,10 @@ def test_open_backup_refuses_an_unknown_format(tmp_path):
 @pytest.mark.parametrize("stamp", [
     "not json",
     ["format", 1],
-    {"format": 1, "created": CREATED, "parts": ["db", "db"],
-     "files": {"wiki": 0, "config": 0}},
     {"format": 1, "created": CREATED, "parts": ["db", "secrets"],
      "files": {"wiki": 0, "config": 0}},
     {"format": 1, "created": 7, "parts": ["db"], "files": {"wiki": 0, "config": 0}},
-    {"format": 1, "created": CREATED, "parts": ["db"], "files": {"wiki": 3, "config": 0}},
-    {"format": 1, "created": CREATED, "parts": ["db"]},
+    {"format": 1, "created": CREATED, "parts": "db", "files": {"wiki": 0, "config": 0}},
 ])
 def test_open_backup_refuses_a_broken_stamp(tmp_path, stamp):
     with zipfile.ZipFile(tmp_path / "b.zip", "w") as zf:
@@ -167,33 +164,17 @@ def test_open_backup_refuses_a_broken_stamp(tmp_path, stamp):
     assert _code(exc) == "restore.bad_stamp"
 
 
-@pytest.mark.parametrize("name", ["../x", "/etc/x", "C:/x", "home/../../x", "home/.git/config",
-                                  "home/.GIT/config", "home/sub/.git/x", "home/.git./x",
-                                  "home/GIT~1/config", "config/../x", "home/a\\..\\..\\x",
-                                  "elsewhere/x", "home/", "home/a//b", "home/./a",
-                                  "config/C:x", ""])
-def test_open_backup_refuses_unsafe_entries(tmp_path, name):
-    out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "home/ok.md": b"", name: b"evil",
-                                    "config/spine.toml": b""},
-               _stamp(wiki=2 if name.startswith("home/") else 1,
-                      config=2 if name.startswith("config/") else 1))
+@pytest.mark.parametrize("name", ["../x", "/etc/x", "C:/x", "home/../x", "home/../../x",
+                                  "home/.git/config", "home/sub/.git/x", "config/../x",
+                                  "home/a\\..\\..\\x", "elsewhere/x", "home/", "home/a//b",
+                                  "home/./a", "config/c:x", ""])
+def test_open_backup_refuses_a_name_outside_its_part(tmp_path, name):
+    out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "home/ok.md": b"", name: b"x",
+                                    "config/spine.toml": b""}, _stamp())
     with pytest.raises(BackupError) as exc:
         open_backup(out)
     assert _code(exc) == "restore.unsafe_entry"
     assert exc.value.message.params["name"] == name
-
-
-def test_open_backup_refuses_a_symlink_entry(tmp_path):
-    out = tmp_path / "b.zip"
-    with zipfile.ZipFile(out, "w") as zf:
-        zf.writestr("backup.json", json.dumps(_stamp(parts=("wiki",), wiki=1, config=0)))
-        link = zipfile.ZipInfo("home/link.md")
-        link.external_attr = (stat.S_IFLNK | 0o777) << 16
-        zf.writestr(link, "/etc/passwd")
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.unsafe_entry"
-    assert exc.value.message.params["name"] == "home/link.md"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
@@ -233,41 +214,6 @@ def test_open_backup_refuses_config_without_spine_toml(tmp_path, parts):
     with pytest.raises(BackupError) as exc:
         open_backup(out)
     assert _code(exc) == "restore.bad_stamp"
-
-
-def test_open_backup_refuses_names_equal_but_for_case(tmp_path):
-    out = _zip(tmp_path / "b.zip", {"home/A.md": b"1", "home/a.md": b"2"},
-               _stamp(parts=("wiki",), wiki=2, config=0))
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.unsafe_entry"
-    assert exc.value.message.params["name"] == "home/a.md"
-
-
-def test_open_backup_refuses_a_name_twice(tmp_path):
-    out = tmp_path / "b.zip"
-    with zipfile.ZipFile(out, "w") as zf:
-        zf.writestr("backup.json", json.dumps(_stamp(parts=("db",), wiki=0, config=0)))
-        zf.writestr("spine.db", b"1")
-        with pytest.warns(UserWarning, match="Duplicate name"):
-            zf.writestr("spine.db", b"2")
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.unsafe_entry"
-
-
-def test_open_backup_refuses_too_much_unpacked(tmp_path, monkeypatch):
-    out = _zip(tmp_path / "b.zip", {"spine.db": b"x" * 60, "home/a.md": b"y" * 60},
-               _stamp(parts=("db", "wiki"), wiki=1, config=0))
-    monkeypatch.setattr(spine.backup_zip, "MAX_UNPACKED", 100)
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.too_large"
-    with zipfile.ZipFile(out) as zf:
-        total = sum(info.file_size for info in zf.infolist())
-    monkeypatch.setattr(spine.backup_zip, "MAX_UNPACKED", total)      # at most: not refused
-    with open_backup(out) as z:
-        assert z.names("wiki") == ["a.md"]
 
 
 def test_open_backup_closes_the_zip_it_refuses(tmp_path, monkeypatch):
@@ -324,37 +270,27 @@ def test_read_and_extract_db_refuse_a_damaged_entry(tmp_path):
         assert _code(exc) == "restore.unreadable"
 
 
-def test_open_backup_refuses_an_encrypted_entry(tmp_path):
-    out = _zip(tmp_path / "b.zip", {"spine.db": b"x"}, _stamp(parts=("db",), wiki=0, config=0))
+def test_read_and_extract_db_refuse_an_encrypted_entry(tmp_path):
+    out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "home/a.md": b"a"},
+               _stamp(parts=("db", "wiki"), wiki=1, config=0))
     raw = bytearray(out.read_bytes())
-    # The general purpose flag of spine.db, in its local header and its central directory
-    # entry: bit 0 marks it encrypted.
     with zipfile.ZipFile(out) as zf:
-        local = zf.getinfo("spine.db").header_offset
-    central = raw.rindex(b"spine.db") - 46          # the name follows a 46-byte header
-    assert raw[central:central + 4] == b"PK\x01\x02"
-    raw[local + 6] |= 1
-    raw[central + 8] |= 1
+        infos = [zf.getinfo(name) for name in ("spine.db", "home/a.md")]
+    for info in infos:
+        # The general purpose flag, in the local header and the central directory entry (its
+        # name follows a 46-byte header): bit 0 marks the entry encrypted.
+        central = raw.rindex(info.filename.encode()) - 46
+        assert raw[central:central + 4] == b"PK\x01\x02"
+        raw[info.header_offset + 6] |= 1
+        raw[central + 8] |= 1
     out.write_bytes(bytes(raw))
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.unsafe_entry"
-    assert exc.value.message.params["name"] == "spine.db"
-
-
-@pytest.mark.parametrize("name", ["backup.json", "home/a.md"])
-def test_open_backup_refuses_another_compression(tmp_path, name):
-    out = tmp_path / "b.zip"
-    with zipfile.ZipFile(out, "w") as zf:
-        for entry, data in (("backup.json",
-                             json.dumps(_stamp(parts=("wiki",), wiki=1, config=0))),
-                            ("home/a.md", "a")):
-            zf.writestr(entry, data, compress_type=zipfile.ZIP_BZIP2 if entry == name
-                        else zipfile.ZIP_DEFLATED)
-    with pytest.raises(BackupError) as exc:
-        open_backup(out)
-    assert _code(exc) == "restore.unsafe_entry"
-    assert exc.value.message.params["name"] == name
+    with open_backup(out) as z:
+        with pytest.raises(BackupError) as exc:
+            z.read("wiki", "a.md")
+        assert _code(exc) == "restore.unreadable"
+        with pytest.raises(BackupError) as exc:
+            z.extract_db(tmp_path / "x.db")
+        assert _code(exc) == "restore.unreadable"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")

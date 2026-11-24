@@ -960,29 +960,25 @@ no_delete_list = "Die Löschliste von {db} lässt sich nicht lesen ({why}); stel
 # anderen Wiederherstellung oder einem Start der App).
 copy_removed = "{path} wurde während der Wiederherstellung entfernt; erneut versuchen"
 # Ein Sicherungs-Zip, das abgewiesen wird ({name}: ein Eintrag darin, {part}: ein Teil,
-# {format}: sein Format, {known}: das, das Spine liest, {limit}: wie viel es höchstens entpackt,
-# in Bytes).
+# {format}: sein Format, {known}: das, das Spine liest).
 not_a_backup = "{path} ist keine Spine-Sicherung (ein Zip von spine backup)"
 unknown_format = "{path} ist eine Sicherung im Format {format}; dieses Spine liest Format {known}"
 bad_stamp = "{path} hat eine kaputte backup.json oder eine, die nicht zur Sicherung passt"
 unsafe_entry = "{path} enthält einen Eintrag, den eine Sicherung nicht enthalten darf: '{name}'"
-too_large = "{path} entpackt zu mehr als {limit} Bytes"
 no_entry = "{path} hat im Teil {part} kein '{name}'"
 # Ein gewählter Teil ({part}), den die Sicherung nicht hat.
 part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 # Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
-# Konfiguration, wie er ist, {name}: ein Eintrag des Teils) oder nach einem Fehler nicht
-# rückgängig gemacht ({why}: der Fehler, {copies}: die .before-restore-Kopien mit der guten
-# Fassung).
+# Konfiguration, wie er ist) oder nach einem Fehler nicht rückgängig gemacht ({why}: der
+# Fehler, {copies}: die .before-restore-Kopien mit der guten Fassung).
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
-config_entry = "Die Konfiguration der Sicherung darf '{name}' nicht wiederherstellen: nur die spine.toml und die Dateien, die sie als Einstellung nennt, nie einen Schlüssel, die Datenbank oder das Archiv, nichts in einen Wiki-Ordner, in ein .git oder hinter einen Link"
 config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
 # Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es kein
 # Home-Wiki gibt, in das er zurückkann, wie der Kern es sagt; {repo}: seine Arbeitskopie; {name}: eine
 # Datei, die er schreiben oder entfernen würde).
 wiki_target = "Der Teil wiki lässt sich nicht wiederherstellen: {why}"
 wiki_locked = "Das Home-Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.git/index.lock); bitte erneut versuchen, wenn er fertig ist"
-wiki_entry = "Das Wiederherstellen des Home-Wikis würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link, keine gewöhnliche Datei, ein Schlüssel, die Datenbank oder das Archiv, oder einer Datei im Weg, die git ignoriert"
+wiki_entry = "Das Wiederherstellen des Home-Wikis würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link oder keine gewöhnliche Datei"
 failed = "Wiederherstellen gescheitert: {why}"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
@@ -1121,7 +1117,7 @@ home_wiki_forge = "Das Home-Wiki {name} hat eine Forge, die seine Dateien hält"
 home_wiki_missing = "Das Home-Wiki {name} hat keine Arbeitskopie unter {repo}"
 home_wiki_empty = "Das Home-Wiki {name} hat noch keine Dateien"
 # Eine Datei des Home-Wikis ({name}), die der Teil wiki nicht mitnehmen kann.
-wiki_entry = "'{name}' aus dem Home-Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, ein Zwilling bis auf Groß- und Kleinschreibung, kein UTF-8)"
+wiki_entry = "'{name}' aus dem Home-Wiki kann nicht in eine Sicherung: keine gewöhnliche Datei, oder ein Wiederherstellen würde den Namen abweisen (ein : oder \\, ein .git, kein UTF-8)"
 # Ein Link im Home-Wiki, an dem eine Sicherung abbricht ({name}: die Datei).
 wiki_link = "'{name}' aus dem Home-Wiki ist ein symbolischer Link oder liegt hinter einem: Eine Sicherung nimmt keine Links mit (durch die Datei ersetzen oder entfernen)"
 # Keine Konfiguration für den Teil config.

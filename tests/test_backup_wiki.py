@@ -209,17 +209,6 @@ def test_restore_without_an_author_commits_as_git_does(repo, tmp_path):
     assert idents(repo) == (*MACHINE, *MACHINE)
 
 
-@pytest.mark.parametrize("name", [".cache/x", ".cache", ".cache/x/y.md"])
-def test_preview_refuses_a_zip_file_in_the_way_of_an_ignored_one(repo, tmp_path, name):
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n", ".gitignore": ".cache/\n",
-                            name: "theirs\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
-    assert _code(exc) == "restore.wiki_entry" and exc.value.message.params == {"name": name}
-    assert (repo / ".cache" / "x").read_text() == "ignored\n"
-    assert _log(repo) == ["start"]
-
-
 def test_restore_writes_a_folder_where_a_removed_file_was(repo, tmp_path):
     with _backup(tmp_path, {"SCHEMA.md/inner.md": "inner\n", ".gitignore": ".cache/\n"}) as z:
         preview = restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
@@ -298,16 +287,6 @@ def test_preview_refuses_a_link_it_would_write_through(repo, tmp_path):
     assert _code(exc) == "restore.wiki_entry"
     assert (tmp_path / "elsewhere" / "x.md").read_text() == "keep\n"
     assert _log(repo) == ["start"]
-
-
-def test_preview_refuses_to_overwrite_a_key_in_the_wiki(tmp_path):
-    cfg = config_from_text(ENRICH + 'api_key_file = "wikis/home/key"\n' + HOME,
-                           tmp_path / "spine.toml")
-    with _backup(tmp_path, {"key": "theirs\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            wiki_restore_preview(z, cfg, frozenset())
-    assert _code(exc) == "restore.wiki_entry"
-    assert not (tmp_path / "wikis").exists()
 
 
 def test_restore_without_changes_makes_no_commit(repo, tmp_path):

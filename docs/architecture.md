@@ -407,8 +407,10 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
   file as `<name>.before-restore` and the SSOT as `<db>.before-restore`; the home wiki commits
   uncommitted changes first (`State before restore`), then the restored files as `Restore from
   backup <created>`, into a new repo when the working copy is missing (which purges a chat from
-  its history, [deleting](deleting.md#purging-a-chat-from-the-home-wikis-history)). It refuses a
-  file that is no backup zip or has an entry outside its part, and an SSOT file that fails the
+  its history, [deleting](deleting.md#purging-a-chat-from-the-home-wikis-history)). It trusts
+  the zip, guarding against accidents only: it refuses a file that is no backup zip or has an
+  entry outside its part (an absolute path, a `..`, a `.git`), writes every file of `config`
+  below the config's folder and none through a link, and refuses an SSOT file that fails the
   integrity check, has no events, is a V1 SSOT or is the database itself. It catches up the
   delete list: a chat deleted since the backup comes back neither into the SSOT nor as a file
   into the home wiki; the home wiki without the database is refused when the current database
