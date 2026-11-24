@@ -13,7 +13,7 @@ describes the system as built; the reasons behind it are in the design specs in
                                                │                 │ enrichments
                                                │          enrich ─▶ ChatClient ─▶ LLM
                                                ▼
-                 sink runner (one per [[sink]]: cursor, gate, render) ─▶ Sink
+                 sink runner (one per sink: cursor, gate, render) ─────▶ Sink
                                                                           ├─ Hindsight bank
                                                                           ├─ news radar
                                                                           └─ wiki (git) ─▶ Forge
@@ -104,8 +104,12 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   [Branches](#branches--the-fork-doc-id)).
 - **Format** and **source**: a format is a normalizer (`[[knowledge]] format`); the source is
   what its events record. Both claude.ai formats record the source `claude-chat`.
-- **Sink**: one `[[sink]]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank** is a
-  Hindsight memory bank (for the radar, `bank` only names the cursor).
+- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank**
+  is a Hindsight memory bank (for the radar, `bank` only names the cursor).
+- **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
+  (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
+  connection's values into the fields of each sink that names it, so the rest of the core sees
+  sinks only; the knowledge-proxy reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and bank (a wiki: its repo).
   **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
@@ -242,9 +246,9 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
 
 A replay sets the cursor to 0 and syncs. **Replay and incremental sync reach the same state.**
 
-**Fan-out.** `spine sync` and `spine run` sync every `[[sink]]`: the home wiki first, then in the
-order of `spine.toml`, each on its own, so one sink's failure does not stop the others.
-`--sink NAME` syncs one. Without a `[[sink]]` they refuse. Two sinks on the same provider and bank
+**Fan-out.** `spine sync` and `spine run` sync every sink: the home wiki first, then in the order
+of `spine.toml`, each on its own, so one sink's failure does not stop the others. `--sink NAME`
+syncs one. Without a sink they refuse. Two sinks on the same provider and bank
 share one cursor and retry list: `sync` warns, and `load_config` refuses it when one of them has
 `approval = "manual"` or `content = "summary"`.
 

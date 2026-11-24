@@ -106,7 +106,7 @@ def _tag_list(entries: list[tuple[str, tuple[str, ...]]]) -> TagList:
 
 def tag_list(cfg: Config | None) -> EffectiveTags:
     """The effective tag list of `cfg` (read_effective_tags): its [enrich] tag list merged
-    with the _meta/tags.txt of every wiki [[sink]] in the order of spine.toml, the home wiki's
+    with the _meta/tags.txt of every wiki sink in the order of spine.toml, the home wiki's
     (home_wiki) a must; EffectiveTags(None, None, (), ()) without a config or without [enrich].
     Its error is not yet printed: every sink with a tags filter reports it as its own error, the
     others still run."""

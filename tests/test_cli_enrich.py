@@ -36,10 +36,11 @@ NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
 SECTION = "--- enrich ---"                # spine enrich heads its lines with it
 
 _HINDSIGHT = """
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 """
 
@@ -560,17 +561,19 @@ def test_run_with_enrich_and_a_tags_filter_routes_by_tag(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
                             f'format = "perplexity"\n' + """
-[[sink]]
-name = "ai"
+[hindsight.ai]
+url = "http://x"
+[sinks.ai]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "ai"
 bank = "ai"
 tags = ["ai"]
 
-[[sink]]
-name = "homelab"
+[hindsight.homelab]
+url = "http://x"
+[sinks.homelab]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "homelab"
 bank = "homelab"
 tags = ["homelab"]
 """)
@@ -765,8 +768,7 @@ _KNOWN = "- Known topics (other names for the same topic in parentheses):\n"
 _REUSE = "  Reuse a known topic only if it names what the chat is about"
 
 _TEAM = """
-[[sink]]
-name = "team"
+[sinks.team]
 provider = "wiki"
 repo = "team"
 """
@@ -1164,7 +1166,9 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
                                      "params": {"path": str(tmp_path / "wiki")}}]}}
 
     # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
-    forge = WIKI + 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+    forge = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+             'repo_url = "https://forgejo.example/me/wiki.git"\nforge = "forgejo"\n'
+             + WIKI + 'wiki = "wiki"\n')
     cfg = _config(tmp_path, f'db = "{db}"\n' + forge)
     error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
              f"(run spine wiki init)")
@@ -1176,7 +1180,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [
-            "config error: [[sink]] 'wiki': provider 'wiki' needs repo"]
+            "config error: [sinks.wiki]: provider 'wiki' needs repo"]
     assert client.calls == [] and _stored(db) == {}
 
 

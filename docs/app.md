@@ -571,7 +571,7 @@ another instance maintains the pages of a team wiki.
 
 **Language of the wiki** (`language`) is a choice of the language packs, first **as the
 summaries (…)**, which names the language of the summaries and leaves `language` out of the
-`[[sink]]`. It is the language of the wiki's topic pages, `README.md`, `INDEX.md` and year lists;
+sink. It is the language of the wiki's topic pages, `README.md`, `INDEX.md` and year lists;
 the chat files stay in the language of their summary. Below the choice the form says what a
 change does: `README.md`, `INDEX.md`, the year lists and the page headings are in the new
 language with the next run, the text of a page when the page is next rebuilt, all pages at once
@@ -598,7 +598,7 @@ author. Your own bank is best given whole chats; a team bank the summaries with 
 me**, so you approve exactly the text it gets ([sinks.md](sinks.md)). **Summaries** work once
 the language model is set up, since they come from the home wiki.
 
-**Remove** of a wiki or bank takes its `[[sink]]` out of `spine.toml`; its key or token file,
+**Remove** of a wiki or bank takes its sink out of `spine.toml`; its key or token file,
 its working copy and its approvals stay. A radar sink has no form and does not show on this
 page: it is written into `spine.toml` by hand.
 

@@ -1,28 +1,52 @@
 # Sinks
 
-A sink is one `[[sink]]` in `spine.toml`. Its `provider` is `hindsight` (a Hindsight memory
-bank), `radar` (the news radar) or `wiki` (a git wiki, see [The wiki](wiki.md)). Every key, with
-its default, is in [`spine.toml.example`](../spine.toml.example); how one sync works is in
+A sink is one table `[sinks.<name>]` in `spine.toml`, its name the table's key. Its `provider`
+is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a git wiki, see
+[The wiki](wiki.md)). Every key, with its default, is in
+[`spine.toml.example`](../spine.toml.example); how one sync works is in
 [architecture.md](architecture.md#sink-path).
 
+Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
+its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
+`hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `repo_url`, `forge`, `branch` and token)
+for a wiki's `wiki = "<name>"`. The knowledge-proxy reads the same tables, so one `spine.toml`
+tells both where things are. Several sinks may name one connection (two banks on one server), and
+a connection no sink names is fine. The radar keeps its address in its sink.
+
+```toml
+[hindsight.server]
+url        = "http://hindsight.example:8989"
+token_file = "secrets/hindsight.key"
+
+[sinks.main]
+provider  = "hindsight"
+hindsight = "server"
+bank      = "knowledge"
+```
+
+A name, of a sink or a connection, is a lowercase letter, then up to 39 lowercase letters, digits
+or `_`.
+
 ```bash
-spine sync                         # every [[sink]]: the home wiki first, then spine.toml's order
+spine sync                         # every sink: the home wiki first, then spine.toml's order
 spine sync --sink team             # this sink only
 spine sync --sink team --replay    # this sink, from the start of the log
 spine run                          # ingest, then the same sync (takes --sink and --replay too)
 ```
 
-Without a `[[sink]]` both refuse, and so does an unknown `--sink`; `run` checks that before it
+Without a sink both refuse, and so does an unknown `--sink`; `run` checks that before it
 reads anything in. Each sink runs on its own: one that fails is reported (rc 2), the others still
 run.
 
-When `spine.toml` is loaded, every `[[sink]]` is checked: a key its provider does not take, a
-Hindsight or radar sink without `base_url` and `bank`, and a `base_url` that is no
-`http(s)://host[:port][/path]` address or holds a user or password are config errors (rc 2). A
-sink's key never stands in `spine.toml`, so the file can be passed on without it:
-`api_key_file` names a file that holds it (relative to the config file's folder),
-`api_key_env` an environment variable, not both. A key that cannot be read is that sink's error
-when it is built; the message names the source, never the key.
+When `spine.toml` is loaded, every sink and connection is checked: a key its table does not
+take, a name outside the rule, a Hindsight sink without `hindsight` and `bank`, a radar without
+`base_url` and `bank`, a `hindsight` or `wiki` that names no connection, and a server address
+(`url`, a radar's `base_url`) that is no `http(s)://host[:port][/path]` address or holds a user
+or password are config errors (rc 2). A key never stands in `spine.toml`, so the file can be
+passed on without it: a connection's `token_file` (a radar's `api_key_file`) names a file that
+holds it (relative to the config file's folder), `token_env` (`api_key_env`) an environment
+variable, not both. A key that cannot be read is that sink's error when it is built; the message
+names the source, never the key.
 
 Each sink keeps its own sync cursor and retry list, keyed by its provider and its bank (a wiki:
 its repo), not by its name. So give every sink a bank of its own: two sinks on one bank share a
@@ -38,22 +62,20 @@ sent first without tags and right after with them. A waiting chat stays on the s
 list and is checked again on every sync. Without `[enrich]` (the **non-LLM mode**) nothing waits:
 Hindsight and the radar get every chat at once, without tags.
 
-The tags let one SSOT feed several banks. A `tags` filter on a `[[sink]]` takes only the chats
-in those tags; a sync fans out to every sink, each getting the chats it matches:
+The tags let one SSOT feed several banks. A `tags` filter on a sink takes only the chats in
+those tags; a sync fans out to every sink, each getting the chats it matches:
 
 ```toml
-[[sink]]
-name     = "med"
-provider = "hindsight"
-base_url = "http://hindsight.example:8989"
-bank     = "med"
-tags     = ["medai"]      # only chats in the tag medai
+[sinks.med]
+provider  = "hindsight"
+hindsight = "server"
+bank      = "med"
+tags      = ["medai"]     # only chats in the tag medai
 
-[[sink]]
-name     = "all"
-provider = "hindsight"
-base_url = "http://hindsight.example:8989"
-bank     = "all"          # no filter: every chat, medai included
+[sinks.all]
+provider  = "hindsight"
+hindsight = "server"
+bank      = "all"         # no filter: every chat, medai included
 ```
 
 - A filter names tags of the effective tag list: `[enrich] tags` merged with the
@@ -82,17 +104,16 @@ bank     = "all"          # no filter: every chat, medai included
 
 ## Sharing chats with a team bank
 
-A `[[sink]]` with `approval = "manual"` gets only the chats you approved for exactly this sink:
+A sink with `approval = "manual"` gets only the chats you approved for exactly this sink:
 for a Hindsight bank you share with others. Every other sink keeps `approval = "auto"` (the
 default) and gets everything.
 
 ```toml
 author = "Ada Example"        # top level: your name, as the author of this instance's chats
 
-[[sink]]
-name        = "team"
+[sinks.team]
 provider    = "hindsight"
-base_url    = "http://hindsight.example:8989"
+hindsight   = "server"
 bank        = "team"
 approval    = "manual"        # only approved chats reach this bank
 with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
@@ -155,7 +176,7 @@ nothing reaches the team bank until you approve it again.
 
 ## What a Hindsight sink gets: `content`
 
-`content` on a Hindsight `[[sink]]` sets what its bank gets of a chat:
+`content` on a Hindsight sink sets what its bank gets of a chat:
 
 - **`chat`** (the default): one transcript per branch.
 - **`summary`**: one document per chat, with the id `<chat id>#summary`. Its text is the chat
@@ -165,10 +186,9 @@ nothing reaches the team bank until you approve it again.
   timestamp the chat's newest turn, its tags the chat's tags.
 
 ```toml
-[[sink]]
-name        = "team"
+[sinks.team]
 provider    = "hindsight"
-base_url    = "http://hindsight.example:8989"
+hindsight   = "server"
 bank        = "team"
 content     = "summary"       # one document per chat: the home wiki's summary
 approval    = "manual"        # you approve exactly the text the bank gets
@@ -214,10 +234,10 @@ sending again is harmless. `bank` only names the sync cursor. A radar sink canno
 
 ## Wikis
 
-A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a git repo and,
-where it maintains pages, one page per topic through the `[enrich]` LLM; with a forge (Forgejo or
-GitLab) it pulls before every run and publishes after it. It needs `[enrich]` and takes `repo`
-instead of `base_url` and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
+A sink with `provider = "wiki"` writes one Markdown file per chat into a git repo and, where it
+maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo or GitLab,
+its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
+`[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
 sink. With several wikis one is the [home wiki](wiki.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
@@ -268,7 +288,7 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 - **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
   there, and the home wiki's repo for a sink that copies from it), then a Hindsight bank's
   document listing (`warn` while the bank does not exist yet) or a wiki's forge: whether
-  `origin` is the repository `web_url` names and whether the token may push to `branch`, or the
+  `origin` is exactly its connection's `repo_url` and whether the token may push to `branch`, or the
   branch is protected so changes go as pull requests. Without a token git pushes with your own
   credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
   `local repo`; the radar is `skip`.

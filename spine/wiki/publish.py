@@ -21,8 +21,9 @@ _UNFINISHED = "spine: changes from an unfinished run"
 
 class Publisher:
     """The `forge` of the wiki repo `repo` (v2-wiki-team-app-design §5.5.4): the repo is a clone of
-    the forge's repo (`origin`). `pull()` brings the forge's `branch` in before a run, and every
-    commit of the wiki (WikiSink's `finish` and `delete`) is published (`publish`): with `mode`
+    `repo_url`, the forge's repo (`origin`, exactly that URL). `pull()` brings the forge's
+    `branch` in before a run, and every commit of the wiki (WikiSink's `finish` and `delete`) is
+    published (`publish`): with `mode`
     "direct_write" pushed to `branch` (merged and pushed again while origin moved on before the
     push, up to `push_attempts` pushes in all), falling back to a pull request when the forge
     refuses the push on a protected branch; with "pr_only" always as a pull request from the
@@ -34,12 +35,13 @@ class Publisher:
     the forge's editor, the pages written in review.md their history, always on `branch` (also
     with "pr_only"). `mode` and `push_attempts` are taken as load_config checked them."""
 
-    def __init__(self, repo: str | Path, forge: Forge, *, name: str, token: str | None = None,
-                 token_source: str = "", branch: str = DEFAULT_BRANCH,
+    def __init__(self, repo: str | Path, forge: Forge, *, name: str, repo_url: str,
+                 token: str | None = None, token_source: str = "", branch: str = DEFAULT_BRANCH,
                  mode: str = DEFAULT_MODE, push_attempts: int = DEFAULT_PUSH_ATTEMPTS,
                  author: Author | None = None) -> None:
         self.repo = Path(repo)
         self._forge = forge
+        self._repo_url = repo_url
         self._token = token
         self._token_source = token_source
         self._branch = branch
@@ -56,6 +58,11 @@ class Publisher:
     def forge(self) -> Forge:
         """The forge it publishes to (`spine check` asks it about the branch)."""
         return self._forge
+
+    @property
+    def repo_url(self) -> str:
+        """The URL origin must be (remote.check_origin)."""
+        return self._repo_url
 
     @property
     def branch(self) -> str:
@@ -75,7 +82,7 @@ class Publisher:
     def pull(self) -> str:
         """Bring the forge's branch in before a run: check the repo, that it has a remote origin
         and is on `branch` (an unborn HEAD is pointed at it, remote.check_branch), commit what an
-        aborted run left (remote.commit_pending), check that origin is the forge's repository
+        aborted run left (remote.commit_pending), check that origin is repo_url
         (remote.check_origin), fetch, and merge origin/`branch`; returns merge_remote's "no
         remote branch", "up to date" or "merged" (a conflict in spine's generated files alone
         takes spine's side). Raises WikiRepoError on any failure, any other conflict too (the
@@ -173,7 +180,7 @@ class Publisher:
         """Fetch origin with the token, once origin is checked to be the forge's repository
         (remote.check_origin: else the token would go to another one, and publishing split
         between the two); a refused token's message names its source."""
-        check_origin(root, self._forge.full_name)
+        check_origin(root, self._repo_url)
         try:
             fetch(root, self._token)
         except WikiRepoError as exc:

@@ -32,19 +32,17 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
 ## Setting it up
 
 The [local app](app.md) sets up a home wiki by itself once `spine.toml` has `[enrich]`: when no
-wiki sink has `home = true`, it adds this `[[sink]]`, and it makes the repo with
-`spine wiki init`:
+wiki sink has `home = true`, it adds this sink, and it makes the repo with `spine wiki init`:
 
 ```toml
-[[sink]]
-name           = "home"
+[sinks.home]
 provider       = "wiki"
 repo           = "wikis/home"    # relative paths are anchored to the config file's directory
 home           = true
 maintain_pages = false          # chat files only: no topic pages
 ```
 
-Without the app, write the `[[sink]]` yourself and run `spine wiki init` (or `git init` the
+Without the app, write the sink yourself and run `spine wiki init` (or `git init` the
 folder). Then:
 
 ```bash
@@ -108,29 +106,28 @@ sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
   domain), the repo gets its own, `user.name = spine` and `user.email = spine@localhost`.
-- **With a forge** it clones the repository `web_url` names (from `<web_url>.git`) and puts the
-  clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
+- **With a forge** it clones its connection's `repo_url` and puts the clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
   it before the first commit. The token reaches git only in its environment, never the remote
   URL, `.git/config` or a message: `wiki init: cloned https://git.example/you/wiki into
   /home/you/wiki`. A repository with commits but without `branch` is refused with its branches
   named and the ways out (set `branch` to one of them, create it in the forge, or use an empty
   repository). A clone the forge refuses, or a repository it does not show, says so and names
   where the token comes from, with git's last line behind it.
-- A `repo` that is set up already (the top of a git work tree; with a forge, a clone of that
-  repository) is left as it is: `wiki init: /home/you/wiki is already set up`. Anything else
-  there stays untouched and is an error (rc 2): `… exists but is not a git repository`, or
-  `… exists but is not a clone of you/wiki`.
+- A `repo` that is set up already (the top of a git work tree; with a forge, one whose `origin`
+  is exactly `repo_url`) is left as it is: `wiki init: /home/you/wiki is already set up`.
+  Anything else there stays untouched and is an error (rc 2): `… exists but is not a git
+  repository`, or `… exists but is not a clone of you/wiki (its origin must be repo_url)`.
 
-Cloning by hand works too, with your own git credentials and the forge's clone URL; on GitLab
-clone from the `.git` address, as GitLab's Clone button gives it: the bare address redirects, and
-spine's fetch and push follow no redirect.
+Cloning by hand works too, with your own git credentials: clone `repo_url`, exactly as the
+connection writes it. On GitLab give `repo_url` the `.git` address, as GitLab's Clone button
+gives it: the bare address redirects, and spine's fetch and push follow no redirect.
 
 A command that writes into a wiki whose `repo` does not exist says `wiki repo … does not exist
 (run spine wiki init)`, and so does `spine check` (see [sinks.md](sinks.md)), also on the line of
 a sink that copies from such a home wiki. For a wiki with a forge whose repo is not there yet,
 `spine check` asks the forge whether the token sees the repository and may push to it, and
-whether the repository is empty or has `branch`; once it is there, whether `origin` is that
-repository and the token may push to `branch` (or the branch is protected).
+whether the repository is empty or has `branch`; once it is there, whether `origin` is
+`repo_url` and the token may push to `branch` (or the branch is protected).
 
 ## The repo
 
@@ -305,7 +302,7 @@ above it too.
 A candidate is **promoted** to a topic at `promote_chats` chats spread over at least
 `promote_days` days, and a topic whose last chat lies more than `dormant_days` days back is
 **dormant** (it keeps its page and stays in the index). These and the other thresholds are keys
-of the wiki's `[[sink]]`; their defaults are in [`spine.toml.example`](../spine.toml.example).
+of the wiki's sink; their defaults are in [`spine.toml.example`](../spine.toml.example).
 
 ### `_meta/topics.toml`
 
@@ -345,7 +342,7 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
 - **`README.md`** is the entry page, what a forge shows first: a head line with the date of the
   newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
   "recently added" the topics with a page by their newest chat, newest first, each with that
-  chat's date, at most `recent_limit` of them (a key of the wiki's `[[sink]]`, default 10); then
+  chat's date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
   per tag one line with its topics of the top level that have a page, linked by their titles. A
   topic without a page shows only in `INDEX.md`.
 - **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
@@ -585,7 +582,7 @@ The chat template (`chat.md`) and the page template (`page.md`) come from a
 [language pack](#languages); the prompt that writes a page (`spine/wiki/prompts/page.md`) and the
 prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one, copy it,
 edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the wiki's
-`[[sink]]` (relative to the config file's directory); a template set so goes before the pack's.
+sink (relative to the config file's directory); a template set so goes before the pack's.
 A file that cannot be read or is invalid skips the wiki before anything is written (rc 2).
 
 - **The chat template** belongs to the home wiki; every other wiki copies its chat files and
@@ -638,7 +635,7 @@ read stays English in every language: `_meta/` (`review.md` too), `SCHEMA.md`,
   different languages.
 
 Both keys take a pack's id (`language = "en"`). An id no pack has is a config error that names
-the ones there are: `[[sink]] 'wiki': language 'fr' is no language pack; available: de, en`.
+the ones there are: `[sinks.wiki]: language 'fr' is no language pack; available: de, en`.
 
 **A pack** is a folder `<id>/` (its id: `a-z` first, then `a-z`, `0-9` and `-`) with six files:
 `pack.toml`, `chat.md`, `page.md`, `readme.md`, `index.md` and `year.md`. `pack.toml`, here that
@@ -662,7 +659,7 @@ are the chat and page templates (see
 [Your own templates and prompts](#your-own-templates-and-prompts)). The other three are filled in
 on every run; spine renders the lists and puts each in as a whole:
 
-- `readme.md`, for `README.md`: `$wiki` (the name of the wiki's `[[sink]]`), `$latest` (the date
+- `readme.md`, for `README.md`: `$wiki` (the name of the wiki's sink), `$latest` (the date
   of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
   recently added topics) and `$tags` (required: per tag a `## <tag>` heading and its line of
   topics). The links to `INDEX.md` and `chats/` are part of the template.
@@ -725,13 +722,13 @@ A home wiki whose repo is missing or not the top of a git work tree, or whose `t
 `mapping.toml` is invalid or cannot be read, stops `spine enrich` and `--enrich` with rc 2 before
 anything is read in or sent to the LLM (`enrich: sink 'home': …`). Another wiki that cannot be
 read for one of these reasons, say a colleague's typo in the shared wiki's `topics.toml`, only
-loses its vocabulary: `WARNING: enrich: sink 'team-ada': <reason>; enriching without its
+loses its vocabulary: `WARNING: enrich: sink 'team_ada': <reason>; enriching without its
 topics`. The enrichment goes on with the other wikis, reading in and the sync go on too, and the
 command ends with rc 2. With a forge, the sync pulls the fix.
 
 ## Several wikis
 
-Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wiki"`. Every wiki
+Spine writes as many wikis as you give it sink tables with `provider = "wiki"`. Every wiki
 takes the same keys and switches; what sets one apart is whether it is the home wiki.
 
 ### The home wiki
@@ -742,7 +739,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
 [sinks.md](sinks.md)), copies them from the home wiki's working copy.
 
 - **Which one.** With two or more wiki sinks exactly one has `home = true` (else a config error:
-  `wiki sinks 'home', 'team-ada': set home = true on exactly one (the home wiki, the home of the
+  `wiki sinks 'home', 'team_ada': set home = true on exactly one (the home wiki, the home of the
   summaries)`). A single wiki sink is the home wiki without it, and `home = false` on it is an
   error. The home wiki the app sets up is local, without a forge and without pages
   (`maintain_pages = false`); spine does not require that, so a single wiki on a forge with pages
@@ -750,21 +747,22 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   home wiki of its own).
 - **Own repo, own branch.** Every wiki needs a repo of its own, since the sync cursor and the
   retry list are keyed by the repo's path, and a forge branch of its own: the same `web_url` with
-  the same `branch` twice is a config error; the same forge repo on another branch is fine.
+  the same `branch` twice is a config error (so is one connection named by two wiki sinks); the
+  same forge repo on another branch is fine.
 - **Coverage.** What is not in the home wiki, no other wiki can get. So when the home wiki has a
   `tags` filter, every other wiki and every summary bank needs one within it, and
   `include_untagged` only if the home wiki has it too; else it is a config error
-  (`[[sink]] 'team-ada': tags medai not in the home wiki 'home' (tags ai, homelab)`). A home
+  (`[sinks.team_ada]: tags medai not in the home wiki 'home' (tags ai, homelab)`). A home
   wiki without a filter takes every tag.
 - **Copied chat files.** Another wiki renders no chat file: it copies the chat's file from the
   home wiki's working copy, your edits and its line ends included, under the chat's own name.
   The `topics` line of the copy is its own: the raw labels of the chat's enrichment (all of
   them: a chat with several tags brings also its labels outside this wiki's `tags`, as in any
   wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split
-  differently stays split as each did it. `spine wiki relabel --sink team-ada` gives the copies
+  differently stays split as each did it. `spine wiki relabel --sink team_ada` gives the copies
   the labels of their current enrichment (files of other authors have no enrichment here and are
   skipped). Before every run it checks the home wiki's repo; a missing one skips it
-  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
+  (`sink 'team_ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
   rc 2).
 - **Waiting for the home wiki.** A chat that passes another wiki's `tags` filter is delivered to
   it only once the home wiki has the chat's file for the chat as it is now (readable, with the
@@ -784,7 +782,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   get is someone else's and left alone; a file that cannot be read, on either side, is skipped.
 - **Order.** `spine sync` and `spine run` run the home wiki before every other sink, whatever
   the order in `spine.toml`; the rest keeps that order. So the other wikis find this run's chat
-  files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
+  files. `spine sync --sink team_ada` alone neither runs nor pulls the home wiki: it reads the
   home wiki's working copy as its last run left it.
 - **Commands.** `spine wiki edit` writes into the home wiki only; `spine wiki init` sets up the
   home wiki unless `--sink` names another; `spine wiki regen` and `relabel` take the one wiki
@@ -812,44 +810,50 @@ not seen the chat as it is now. It does not help when
   [Pulling before every run](#pulling-before-every-run)).
 
 While a chat waits for the home wiki, `spine approvals` does not list it; `spine approvals --sink
-team-ada --show <id>` names the reason (`(not in the home wiki yet: <id>: no chat file in the
+team_ada --show <id>` names the reason (`(not in the home wiki yet: <id>: no chat file in the
 home wiki yet)`, or that the file cannot be read or is of an older state of the chat), and
 `spine approve` takes it all the same and marks it `(not in the home wiki yet)`; the first sync
 after the home wiki has the file delivers it.
 
 ### A shared wiki
 
-A wiki you share with colleagues lives on a forge; every member's instance gives it a `[[sink]]`
-of its own, with the same `web_url` and `branch`, and copies its chat files from that member's
-own home wiki. Yours, beside your home wiki and your wiki with pages on your forge:
+A wiki you share with colleagues lives on a forge; every member's instance gives it a connection
+and a sink of its own, with the same `web_url`, `repo_url` and `branch`, and copies its chat files
+from that member's own home wiki. Yours, beside your home wiki and your wiki with pages on your
+forge:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author and commits
 author_email = "ada@example.org"         # optional: the email of your commits
 
-[[sink]]
-name           = "home"
+[wikis.wiki]
+web_url    = "https://git.example/ada/wiki"
+repo_url   = "https://git.example/ada/wiki.git"
+forge      = "forgejo"
+token_file = "secrets/wiki-wiki-token"
+
+[wikis.team_ada]
+web_url    = "https://git.example/team/wiki"
+repo_url   = "https://git.example/team/wiki.git"
+forge      = "forgejo"
+token_file = ".team-token"
+branch     = "main"
+
+[sinks.home]
 provider       = "wiki"
 repo           = "wikis/home"
 home           = true                    # the home wiki: your own, on this computer
 maintain_pages = false
 
-[[sink]]
-name       = "wiki"                      # your pages, on your forge
+[sinks.wiki]                             # your pages, on your forge
 provider   = "wiki"
+wiki       = "wiki"
 repo       = "wikis/wiki"
-forge      = "forgejo"
-web_url    = "https://git.example/ada/wiki"
-token_file = "secrets/wiki-wiki-token"
 
-[[sink]]
-name           = "team-ada"             # with your name in it: it names the branch spine/team-ada
+[sinks.team_ada]                         # with your name in it: it names the branch spine/team_ada
 provider       = "wiki"
+wiki           = "team_ada"
 repo           = "~/team-wiki"          # your clone of the shared repo
-forge          = "forgejo"
-web_url        = "https://git.example/team/wiki"
-token_file     = ".team-token"
-branch         = "main"
 tags           = ["homelab", "ai"]      # only the chats of these tags
 approval       = "manual"               # only the chats you approve for it
 with_author    = true                   # author: "Ada Example" in every chat file it writes
@@ -874,7 +878,7 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   `author` line, or none. Turning `with_author` on, or changing the name, leaves the files there
   already as they are until their chat grows; another wiki's old copies then count as someone
   else's and follow no correction until then.
-- **A sink name of their own** (`team-bob`). The name names the branch `spine/<name>` that
+- **A sink name of their own** (`team_bob`). The name names the branch `spine/<name>` that
   `mode = "pr_only"` and the fallback push to with `--force`: two instances under the same name
   would overwrite each other's pull request. Spine cannot check this, since one instance does not
   see the other's configuration.
@@ -928,7 +932,7 @@ What goes wrong, and what it does:
 
 - **No `_meta/tags.txt`**, or one with no tag: the wiki adds no tags, silently.
 - **A wiki without its working copy** (the home wiki too): it adds no tags, with
-  `WARNING: … sink 'team-ada': no working copy (run spine wiki init); its tags are left out`,
+  `WARNING: … sink 'team_ada': no working copy (run spine wiki init); its tags are left out`,
   rc 2.
 - **Your own list, or the home wiki's `_meta/tags.txt`, cannot be read or is invalid**: an
   error. The enrichment stops before anything is read in or sent, and every sink with a `tags`
@@ -947,7 +951,7 @@ on its `tags` line.
 
 **A filter naming a tag in no list** (say the team removed `kunden` from its `_meta/tags.txt`
 while your `tags` still names it) is a warning, not an error:
-`WARNING: sink 'team-ada': tags filter names tag(s) in no tag list: kunden`, rc 2. The sink runs
+`WARNING: sink 'team_ada': tags filter names tag(s) in no tag list: kunden`, rc 2. The sink runs
 and filters as written, so a team that changes its list stops no member's sink. Take the tag
 out of the filter to end the warning.
 
@@ -995,30 +999,36 @@ is a **merge request**; this page says pull request for both.
      a Maintainer push the repo's first commit after a run committed it. `spine check` cannot
      see that protection beforehand, and it reports an instance admin who is no member of the
      project as unable to push (the run itself pushes all the same).
-2. Give the wiki's `[[sink]]` the forge:
+2. Give the wiki a connection and name it in its sink:
 
    ```toml
-   [[sink]]
-   name       = "wiki"
-   provider   = "wiki"
-   repo       = "~/wiki"
+   [wikis.wiki]
+   web_url    = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
+   repo_url   = "https://git.example/you/wiki.git"   # the URL git clones
    forge      = "forgejo"
-   web_url    = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end
    token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKEN"
    # branch   = "main"                            # the branch spine pulls, publishes and links
+
+   [sinks.wiki]
+   provider   = "wiki"
+   wiki       = "wiki"
+   repo       = "~/wiki"
    # mode     = "direct_write"                    # or "pr_only", see "Publishing"
    ```
 
 3. Let spine clone the repo into `repo`: `spine wiki init --sink wiki` (see
    [`spine wiki init`](#spine-wiki-init)).
 
-The keys:
+The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same table):
 
-- `forge` and `web_url` go together. `web_url` is the repository's address, without
-  credentials, `.git` or a `/` at the end; the pages link to it. Forgejo:
+- `forge`, `web_url` and `repo_url` are required. `web_url` is the repository's page, without
+  credentials, `.git` or a `/` at the end; the pages link to it, and the forge's API address
+  comes from it. Forgejo:
   `http(s)://host/owner/repo`; GitLab: `http(s)://host/group[/subgroup…]/project`, subgroups at
   any depth. A GitLab installed under a sub-path of its host cannot be told from a subgroup and is
   not supported.
+- `repo_url` is the URL git clones, kept as written (`https://…/you/wiki.git`, an ssh URL, a
+  path); nothing derives it from `web_url`.
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
   credentials (a credential helper, an ssh remote) and the forge's API none. A token that cannot
@@ -1027,22 +1037,23 @@ The keys:
 - `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
   must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
   first commit; another branch or a detached HEAD skips the wiki.
+- `description` (optional) is read by the knowledge-proxy; spine leaves it alone.
+
+The sink names its connection with `wiki = "<name>"` and keeps what it does with it:
+
 - `mode` (default `direct_write`) says how spine publishes, `push_attempts` (default 3) bounds
-  the pushes of one publish; see [Publishing](#publishing-mode-and-the-fallback).
-- With a forge, the sink's `name` may hold letters, digits, `.`, `_` and `-` only: it names
-  spine's own branch `spine/<name>`.
-- `branch`, `mode`, `token_env`, `token_file` and `push_attempts` without a forge are a config
-  error, and so is `mode = "pr_only"` without a token.
-- The repo's remote `origin` must be the repository `web_url` names: spine compares its whole
-  path (owner and repo; on GitLab group, subgroups and project) in any case, with or without
-  `.git`, in every form git takes (`https://…`, `ssh://…`, `git@host:owner/repo.git`), and the
-  URLs origin pushes to as well; not the host, so a clone over an internal name of the same
-  forge is fine. Another repository skips the wiki before anything is fetched or pushed.
+  the pushes of one publish; see [Publishing](#publishing-mode-and-the-fallback). The sink's name
+  names spine's own branch `spine/<name>`.
+- `mode` and `push_attempts` without a connection are a config error, and so is
+  `mode = "pr_only"` without a token.
+- The repo's remote `origin` must be exactly `repo_url`, and so must every URL origin pushes to:
+  no other form of it counts (not without `.git`, not ssh for https, not another host name).
+  Another URL skips the wiki before anything is fetched or pushed.
 
 The token goes to git only in the environment of its commands, as an HTTP header (git's
 credential helper is off then), and to the forge's API as a header; never into a URL, a command
-line, `.git/config`, a message or the run log. git sends it to the host of `origin`, so use the
-forge's own clone URL there. A forge that refuses it (401, 403) gives git's or the API's message
+line, `.git/config`, a message or the run log. git sends it to the host of `origin`, so give
+`repo_url` the forge's own clone URL. A forge that refuses it (401, 403) gives git's or the API's message
 with `(check the token in token_env SPINE_WIKI_TOKEN)` (or the token file) at the end, and
 without a token `(no token configured: set token_env or token_file)`. git never asks for
 anything (no prompt, ssh in batch mode), and a forge that stops answering fails the command:
@@ -1120,11 +1131,11 @@ its commit stay, and the next run publishes what this one could not.
 - **A staged `topics.toml`** can block a merge that is no fast-forward: commit or unstage it.
 - **A forge URL that redirects** (http to https, a renamed repo) fails with git's `The requested
   URL returned error: 301` (or 302): spine never follows a redirect with the token. Use the URL
-  the forge redirects to, as the remote `origin` and as `web_url`.
+  the forge redirects to, as `repo_url` (and the remote `origin`) and as `web_url`.
 - **Your own git configuration** scoped to the URL (`http.<url>.extraHeader`,
   `http.<url>.followRedirects`) overrides spine's settings for that remote.
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
-  Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
+  Use an `https://` `web_url` and `repo_url`, so the token never goes to a proxy in clear.
 - **`CERTIFICATE_VERIFY_FAILED`** on every https call with the python.org Python on macOS: it
   ships without CA certificates. Run its `Install Certificates.command`, or point
   `SSL_CERT_FILE` at a CA bundle.

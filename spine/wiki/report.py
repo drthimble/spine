@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                   pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
-    """README.md, the entry page of the wiki `name` (the name of its [[sink]]), from the pack's
+    """README.md, the entry page of the wiki `name` (its sink's name), from the pack's
     readme.md: the date of the newest chat, the chats and the pages that exist; recently added,
     the topics with a page (any depth) by their newest chat, newest first, then by id, at most
     `rules.recent_limit`, each with that chat's date; per tag (alphabetically) one line of its

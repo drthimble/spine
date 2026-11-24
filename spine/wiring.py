@@ -1,5 +1,5 @@
 # spine/wiring.py
-"""How the commands get their sinks from spine.toml: select the [[sink]]s a command targets
+"""How the commands get their sinks from spine.toml: select the sinks a command targets
 (select_sinks, wiki_sink, page_wiki), resolve one (ResolvedSink: its api_key, author and home
 wiki), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
 (prepared_sink_for to deliver; sink_for with only the repo and forge, to delete or check) and
@@ -60,7 +60,7 @@ class SinkSetupError(Exception):
 def add_sync_flags(parser: argparse.ArgumentParser) -> None:
     """The flags `sync` and `run` both take: --sink and --replay."""
     parser.add_argument("--sink", default=None, metavar="NAME",
-                        help="target just this [[sink]] (default: fan out to every defined sink)")
+                        help="target just this sink (default: fan out to every defined sink)")
     parser.add_argument("--replay", action="store_true", help="rebuild from offset 0")
 
 
@@ -71,15 +71,15 @@ def select_sinks(cfg: Config | None, name: str | None, cmd: str) -> list[SinkCon
 
 def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
                        cmd: str) -> list[SinkConfig]:
-    """Decide which [[sink]]s this invocation targets. `names` are the --sink values (None: not
+    """Decide which sinks this invocation targets. `names` are the --sink values (None: not
     given; only `spine delete` repeats --sink): those sinks, in spine.toml's order, else every
     sink. Raises SinkSetupError when one of them is unknown (the first) or spine.toml defines
-    no [[sink]], --sink or not. `cmd` prefixes the messages (`run` checks its selection as `run`
+    no sink, --sink or not. `cmd` prefixes the messages (`run` checks its selection as `run`
     before it reads anything in, and its sync selects again as `sync`)."""
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     if not cfg_sinks:
         raise SinkSetupError(
-            f"{cmd}: no [[sink]] is defined; add one to spine.toml (or pass --config)")
+            f"{cmd}: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)")
     if names:
         unknown = [n for n in names if n not in cfg.sinks]
         if unknown:
@@ -90,12 +90,12 @@ def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
 
 
 def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
-    """The wiki [[sink]] of `spine wiki`: the one named by --sink (`name`: any wiki, the home
+    """The wiki sink of `spine wiki`: the one named by --sink (`name`: any wiki, the home
     wiki or another), else the home wiki (home_wiki: with several wikis the one with
     home = true). Raises SinkSetupError when spine.toml has no wiki sink or `name` names none."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if not wikis:
-        raise SinkSetupError("wiki: no [[sink]] with provider 'wiki' in spine.toml")
+        raise SinkSetupError("wiki: no sink with provider 'wiki' in spine.toml")
     if name is None:
         return home_wiki(cfg)
     chosen = [s for s in wikis if s.name == name]
@@ -106,7 +106,7 @@ def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
 
 
 def page_wiki(cfg: Config | None, name: str | None) -> SinkConfig:
-    """The wiki [[sink]] of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
+    """The wiki sink of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
     as wiki_sink takes it), else the one wiki that maintains pages (maintain_pages). Raises
     SinkSetupError when none does, or several (named in spine.toml's order)."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
@@ -130,12 +130,12 @@ def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
 
 
 def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
-    """Resolve ONE [[sink]] of `cfg` into its ResolvedSink. Its config is the [[sink]] as
+    """Resolve ONE sink of `cfg` into its ResolvedSink. Its config is the sink as
     spine.toml gives it (load_config has checked its keys for its provider), with the api_key
     read from its api_key_env or api_key_file (read_secret; None without either, so the sink's
     constructor holds its default). The author is the top-level `author` for a `with_author`
     sink, else None; the commit author is `author` and `author_email` (git.author_of) for a
-    wiki, else None; the home is the home wiki's [[sink]] (home_wiki; as configured, unchecked:
+    wiki, else None; the home is the home wiki's sink (home_wiki; as configured, unchecked:
     prepared_sink_for checks it) for a sink that takes the home wiki's chat files — another
     wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary sink (provider
     "hindsight", content = "summary") — else (the home wiki itself, any other sink) None.
@@ -204,8 +204,8 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> dict:
 
 
 def wiki_forge(sink: SinkConfig) -> tuple[Forge, str | None]:
-    """(the forge, its token) of the wiki [[sink]] `sink`, which has a forge: the token read
-    from token_env or token_file (None without either) and the forge built
+    """(the forge, its token) of the wiki sink `sink`, which has a forge (its connection's): the
+    token read from token_env or token_file (None without either) and the forge built
     (FORGES[forge](web_url, token)); nothing on the network. A source that is missing, empty or
     unreadable, or a token or web_url the forge refuses, is a ValueError that names the source,
     never the token."""
@@ -243,7 +243,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     `sink '<name>': <why>`. The chat files come from the stored enrichments (`enrichment_of`).
     With maintain_pages and [enrich] (`enrich`), its provider must be known (llm_client), and
     `pages` is the PageSetup the page step writes with: through its LLM, with the wiki's pack
-    (the LLM writes in its llm_language), with its token estimate, the [[sink]]'s page_rules
+    (the LLM writes in its llm_language), with its token estimate, the sink's page_rules
     and the forge's anchor rule, printing a progress line per page fold or rebuild and per split
     check. Without [enrich] the wiki gets no page setup: it cannot deliver anyway
     (preconditions_for refuses a sink that needs the enrichment), and without maintain_pages
@@ -317,7 +317,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
 
 
 def build_sink(resolved: ResolvedSink, prepared: dict):
-    """The sink of a resolved [[sink]]. `prepared` holds the keywords _prepare_wiki (for `spine
+    """The Sink of a resolved sink table. `prepared` holds the keywords _prepare_wiki (for `spine
     delete` _prepare_wiki_forge) returned for a wiki, else it is {}. Tests patch this."""
     return SINK_BUILDERS[resolved.config.provider](resolved, prepared)
 
@@ -475,7 +475,7 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
              tag_error: Message | None) -> tuple[ResolvedSink, object, Gate]:
     """Resolve and build (prepared_sink_for) ONE sink and make its Gate: (resolved, the built
     sink, the gate). Raises SinkSetupError when the sink cannot be built or gated. The gate's
-    values come from resolved.config: its approvals by the [[sink]] name, and only a sink with
+    values come from resolved.config: its approvals by the sink name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's
     tags; without it (the non-LLM mode) none, even where an enrichment is stored.
     `tag_error` comes from spine.enrich.tags.tag_list, read once per command. A sink that

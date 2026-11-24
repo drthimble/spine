@@ -23,17 +23,18 @@ FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 
-ONE_SINK = """
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://x"
-bank = "knowledge"
-"""
+
+def hindsight_sink(name: str = "main", bank: str = "knowledge", conn: str = "") -> str:
+    """The Hindsight sink `name` on `bank` with a connection [hindsight.<name>] of its own at
+    http://x (`conn`: more keys of it, such as its token), the sink's table last."""
+    return (f'\n[hindsight.{name}]\nurl = "http://x"\n{conn}'
+            f'[sinks.{name}]\nprovider = "hindsight"\nhindsight = "{name}"\nbank = "{bank}"\n')
+
+
+ONE_SINK = hindsight_sink()
 
 WIKI = """
-[[sink]]
-name = "wiki"
+[sinks.wiki]
 provider = "wiki"
 repo = "wiki"
 """

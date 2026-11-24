@@ -18,34 +18,48 @@ from spine.messages import MESSAGES_ENV, Message
 from spine.normalizer import NORMALIZERS
 from tests.cli_helpers import assert_said
 
-# A sink name with a quote and a backslash: the old texts showed it as its repr.
-ODD = "o'n\\x"
-ODD_TOML = "o'n\\\\x"                      # the same, as a TOML basic string holds it
+# A name with a quote and a backslash, as a TOML basic string holds it: config.bad_name shows
+# the name as its repr.
+ODD_TOML = "o'n\\\\x"
 SINK_KEYS = ", ".join(sorted(config._SINK_KEYS))
 ENRICH_KEYS = ", ".join(sorted(config._ENRICH_KEYS))
 SOURCES = ", ".join(sorted({n.source for n in NORMALIZERS.values()}))
 FORMATS = ", ".join(sorted(NORMALIZERS))
 RADAR_KEYS = ", ".join(sorted(config.COMMON_SINK_KEYS | config.SINK_PROVIDER_KEYS["radar"]))
-HS = 'provider = "hindsight"\nbase_url = "http://x"\nbank = "k"\n'
-FORGE = 'forge = "forgejo"\nweb_url = "https://git.example/o/r"\n'
+RADAR = 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+FORGE = ('web_url = "https://git.example/o/r"\nrepo_url = "https://git.example/o/r.git"\n'
+         'forge = "forgejo"\n')
 ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
+RULE = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
 
 
 def _sink(name: str, body: str) -> str:
-    return f'[[sink]]\nname = "{name}"\n{body}'
+    return f'[sinks.{name}]\n{body}'
 
 
-def _wiki(name: str, repo: str, more: str = "") -> str:
-    return _sink(name, f'provider = "wiki"\nrepo = "{repo}"\n{more}')
+def _hs(name: str, more: str = "") -> str:
+    """The Hindsight sink `name` on the bank k, with a connection [hindsight.<name>] of its
+    own, and `more` keys."""
+    return (f'[hindsight.{name}]\nurl = "http://x"\n'
+            + _sink(name, f'provider = "hindsight"\nhindsight = "{name}"\nbank = "k"\n{more}'))
 
 
-# id -> (spine.toml, the code, the line after `config error: ` as the core printed it before).
+def _wiki(name: str, repo: str, more: str = "", conn: str | None = None) -> str:
+    """The wiki sink `name` on `repo` with `more` keys; with `conn`, on the connection
+    [wikis.<name>] of those keys."""
+    if conn is None:
+        return _sink(name, f'provider = "wiki"\nrepo = "{repo}"\n{more}')
+    return (f'[wikis.{name}]\n{conn}'
+            + _sink(name, f'provider = "wiki"\nrepo = "{repo}"\nwiki = "{name}"\n{more}'))
+
+
+# id -> (spine.toml, the code, the line after `config error: ` as the core prints it).
 CASES = {
     "unknown_top_keys": ("bogus = 1\n", "config.unknown_top_keys",
                          "unknown top-level key(s): bogus; valid: app, archive, author, "
-                         "author_email, db, enrich, knowledge, sink"),
-    "unknown_keys sink": (_sink(ODD_TOML, HS + "aproval = 1\n"), "config.unknown_keys",
-                          f"[[sink]] \"o'n\\\\x\": unknown key(s): aproval; valid: {SINK_KEYS}"),
+                         "author_email, db, enrich, hindsight, knowledge, sinks, wikis"),
+    "unknown_keys sink": (_hs("h", "aproval = 1\n"), "config.unknown_keys",
+                          f"[sinks.h]: unknown key(s): aproval; valid: {SINK_KEYS}"),
     "unknown_keys enrich": (ENRICH + "modell = 1\n", "config.unknown_keys",
                             f"[enrich]: unknown key(s): modell; valid: {ENRICH_KEYS}"),
     "unknown_keys archive": ('[archive]\npath = "a"\nlevle = 1\n', "config.unknown_keys",
@@ -53,104 +67,121 @@ CASES = {
     "unknown_keys knowledge": ('[[knowledge]]\npath = "x"\nformat = "hermes-legacy"\nbogus = 1\n',
                                "config.unknown_keys",
                                "[[knowledge]] #1: unknown key(s): bogus; valid: format, path"),
-    "keys_not_taken": (_sink("news", 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
-                                     'with_author = true\n'), "config.keys_not_taken",
-                       f"[[sink]] 'news': not taken by provider 'radar': with_author; valid: "
+    "keys_not_taken": (_sink("news", RADAR + 'with_author = true\n'), "config.keys_not_taken",
+                       f"[sinks.news]: not taken by provider 'radar': with_author; valid: "
                        f"{RADAR_KEYS}"),
     "no_home": ('[[knowledge]]\npath = "~nosuchuser-spine-test/x"\nformat = "hermes-legacy"\n',
                 "config.no_home", "path '~nosuchuser-spine-test/x': the ~ cannot be expanded "
                                   "(no such user or no home folder)"),
-    "base_url": (_sink("h", 'provider = "hindsight"\nbase_url = "ftp://x"\nbank = "k"\n'),
-                 "config.base_url", "[[sink]] 'h': base_url needs http:// or https:// (an "
+    "base_url": (_sink("r", 'provider = "radar"\nbase_url = "ftp://x"\nbank = "k"\n'),
+                 "config.base_url", "[sinks.r]: base_url needs http:// or https:// (an "
                                     "address http(s)://host[:port][/path])"),
+    "base_url hindsight": ('[hindsight.h]\nurl = "ftp://x"\n', "config.base_url",
+                           "[hindsight.h]: url needs http:// or https:// (an address "
+                           "http(s)://host[:port][/path])"),
     "base_url enrich": ('[enrich]\nbase_url = "x"\nmodel = "m"\ntags = "a.txt"\n',
                         "config.base_url", "[enrich] base_url needs http:// or https:// (an "
                                            "address http(s)://host[:port][/path])"),
     "not_a_string": (_sink("h", 'provider = "hindsight"\nbank = ""\n'), "config.not_a_string",
-                     "[[sink]] 'h': bank must be a non-empty string"),
+                     "[sinks.h]: bank must be a non-empty string"),
+    "not_a_string connection": ('[wikis.w]\nweb_url = "https://g/o/r"\nforge = "forgejo"\n',
+                                "config.not_a_string",
+                                "[wikis.w]: repo_url must be a non-empty string"),
     "not_a_string enrich": ('[enrich]\nbase_url = "http://x"\nmodel = "m"\n',
                             "config.not_a_string", "[enrich] tags must be a non-empty string"),
     "not_positive_integer": (_wiki("w", "w", "promote_chats = 0\n"),
                              "config.not_positive_integer",
-                             "[[sink]] 'w': promote_chats must be a positive integer"),
+                             "[sinks.w]: promote_chats must be a positive integer"),
     "not_non_negative_integer": (_wiki("w", "w", "promote_days = -1\n"),
                                  "config.not_non_negative_integer",
-                                 "[[sink]] 'w': promote_days must be a non-negative integer"),
+                                 "[sinks.w]: promote_days must be a non-negative integer"),
     "not_positive_number": (ENRICH + "chars_per_token = 0\n", "config.not_positive_number",
                             "[enrich] chars_per_token must be a positive number"),
-    "not_positive_seconds": (_sink("h", HS + "timeout = 0\n"), "config.not_positive_seconds",
-                             "[[sink]] 'h': timeout must be a positive number (seconds)"),
-    "not_a_boolean": (_sink("h", HS + 'with_author = "yes"\n'), "config.not_a_boolean",
-                      "[[sink]] 'h': with_author must be a boolean"),
-    "not_a_choice": (_sink("h", HS + 'approval = "later"\n'), "config.not_a_choice",
-                     "[[sink]] 'h': approval must be \"auto\" or \"manual\""),
-    "not_a_choice mode": (_wiki("w", "w", FORGE + 'mode = "push"\n'), "config.not_a_choice",
-                          "[[sink]] 'w': mode must be \"direct_write\" or \"pr_only\""),
-    "not_source_names": (_sink("h", HS + 'async_sources = "x"\n'), "config.not_source_names",
-                         "[[sink]] 'h': async_sources must be a list of source names"),
-    "not_tag_names": (_sink("h", HS + 'tags = "ai"\n'), "config.not_tag_names",
-                      "[[sink]] 'h': tags must be a list of tag names"),
-    "two_secret_sources": (_sink("h", HS + 'api_key_env = "K"\napi_key_file = "k"\n'),
+    "not_positive_seconds": (_hs("h", "timeout = 0\n"), "config.not_positive_seconds",
+                             "[sinks.h]: timeout must be a positive number (seconds)"),
+    "not_a_boolean": (_hs("h", 'with_author = "yes"\n'), "config.not_a_boolean",
+                      "[sinks.h]: with_author must be a boolean"),
+    "not_a_choice": (_hs("h", 'approval = "later"\n'), "config.not_a_choice",
+                     "[sinks.h]: approval must be \"auto\" or \"manual\""),
+    "not_a_choice mode": (_wiki("w", "w", 'mode = "push"\n', FORGE), "config.not_a_choice",
+                          "[sinks.w]: mode must be \"direct_write\" or \"pr_only\""),
+    "not_source_names": (_hs("h", 'async_sources = "x"\n'), "config.not_source_names",
+                         "[sinks.h]: async_sources must be a list of source names"),
+    "not_tag_names": (_hs("h", 'tags = "ai"\n'), "config.not_tag_names",
+                      "[sinks.h]: tags must be a list of tag names"),
+    "two_secret_sources": (_sink("r", RADAR + 'api_key_env = "K"\napi_key_file = "k"\n'),
                            "config.two_secret_sources",
-                           "[[sink]] 'h': api_key_env or api_key_file, not both"),
+                           "[sinks.r]: api_key_env or api_key_file, not both"),
+    "two_secret_sources connection": ('[hindsight.h]\nurl = "http://x"\ntoken_env = "K"\n'
+                                      'token_file = "k"\n', "config.two_secret_sources",
+                                      "[hindsight.h]: token_env or token_file, not both"),
     "merge_overlap": (_wiki("w", "w", "merge_overlap = 2\n"), "config.merge_overlap",
-                      "[[sink]] 'w': merge_overlap must be a number above 0 and at most 1"),
-    "unknown_forge": (_wiki("w", "w", 'forge = 5\nweb_url = "https://g/o/r"\n'),
-                      "config.unknown_forge", "[[sink]] 'w': unknown forge 5; valid: forgejo, "
+                      "[sinks.w]: merge_overlap must be a number above 0 and at most 1"),
+    "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\nrepo_url = "r"\n',
+                      "config.unknown_forge", "[wikis.w]: unknown forge 5; valid: forgejo, "
                                               "gitlab"),
-    "unknown_forge str": (_wiki("w", "w", 'forge = "it\'s"\nweb_url = "https://g/o/r"\n'),
-                          "config.unknown_forge", "[[sink]] 'w': unknown forge \"it's\"; valid: "
+    "unknown_forge str": ('[wikis.w]\nforge = "it\'s"\nweb_url = "https://g/o/r"\n'
+                          'repo_url = "r"\n',
+                          "config.unknown_forge", "[wikis.w]: unknown forge \"it's\"; valid: "
                                                   "forgejo, gitlab"),
-    "web_url": (_wiki("w", "w", 'forge = "forgejo"\nweb_url = "x"\n'), "config.web_url",
-                "[[sink]] 'w': web_url must be the repository's address "
+    "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\nrepo_url = "r"\n',
+                "config.web_url",
+                "[wikis.w]: web_url must be the repository's address "
                 "http(s)://host/owner/repo (no credentials, no '.git', no '/' at the end)"),
-    "not_a_branch": (_wiki("w", "w", FORGE + 'branch = "a b"\n'), "config.not_a_branch",
-                     "[[sink]] 'w': branch 'a b' is not a branch name"),
-    "not_a_branch number": (_wiki("w", "w", FORGE + "branch = 7\n"), "config.not_a_branch",
-                            "[[sink]] 'w': branch 7 is not a branch name"),
-    "forge_without_web_url": (_wiki("w", "w", 'forge = "forgejo"\n'),
-                              "config.forge_without_web_url",
-                              "[[sink]] 'w': forge and web_url go together"),
-    "pr_only": (_wiki("w", "w", FORGE + 'mode = "pr_only"\n'), "config.pr_only",
-                "[[sink]] 'w': mode = \"pr_only\" needs forge, web_url and a token (token_env "
-                "or token_file)"),
-    "forge_keys_unused": (_wiki("w", "w", 'branch = "main"\npush_attempts = 2\n'),
+    "not_a_branch": ('[wikis.w]\n' + FORGE + 'branch = "a b"\n', "config.not_a_branch",
+                     "[wikis.w]: branch 'a b' is not a branch name"),
+    "not_a_branch number": ('[wikis.w]\n' + FORGE + "branch = 7\n", "config.not_a_branch",
+                            "[wikis.w]: branch 7 is not a branch name"),
+    "pr_only": (_wiki("w", "w", 'mode = "pr_only"\n', FORGE), "config.pr_only",
+                "[sinks.w]: mode = \"pr_only\" needs a wiki connection with a token (token_env "
+                "or token_file in its [wikis.<name>])"),
+    "forge_keys_unused": (_wiki("w", "w", 'mode = "direct_write"\npush_attempts = 2\n'),
                           "config.forge_keys_unused",
-                          "[[sink]] 'w': branch, push_attempts not used without forge and "
-                          "web_url"),
-    "forge_name": (_wiki("w x", "w", FORGE), "config.forge_name",
-                   "[[sink]] 'w x': a wiki with a forge needs a name of letters, digits, '.', "
-                   "'_' and '-' (it names the branch spine/<name>)"),
-    "sink_without_name": ('[[sink]]\nprovider = "wiki"\n', "config.sink_without_name",
-                          "[[sink]] #1 needs a non-empty string `name`"),
-    "sink_without_provider": (_sink(ODD_TOML, 'bank = "k"\n'), "config.sink_without_provider",
-                              "[[sink]] \"o'n\\\\x\" needs a provider; valid: hindsight, radar, "
-                              "wiki"),
+                          "[sinks.w]: mode, push_attempts not used without a wiki connection "
+                          "(wiki)"),
+    "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
+                 f"sink name \"o'n\\\\x\": {RULE}"),
+    "bad_name wiki": ('[wikis.Team]\n' + FORGE, "config.bad_name", f"wiki name 'Team': {RULE}"),
+    "bad_name hindsight": ('[hindsight.mini-1]\nurl = "http://x"\n', "config.bad_name",
+                           f"hindsight name 'mini-1': {RULE}"),
+    "sinks_not_tables": ("sinks = 1\n", "config.sinks_not_tables",
+                         "sinks must hold one table per name ([sinks.<name>])"),
+    "sinks_not_tables wikis": ('[wikis]\nweb_url = "https://g/o/r"\n', "config.sinks_not_tables",
+                               "wikis must hold one table per name ([wikis.<name>])"),
+    "connection_keys": ('[hindsight.h]\nurl = "http://x"\nbank = "k"\n',
+                        "config.connection_keys",
+                        "[hindsight.h]: unknown key(s): bank; valid: token_env, token_file, url "
+                        "(what a sink does with it belongs in its [sinks.<name>])"),
+    "unknown_connection": (_sink("s", 'provider = "hindsight"\nhindsight = "it\'s"\nbank = "k"\n'),
+                           "config.unknown_connection",
+                           "[sinks.s]: hindsight \"it's\" is no connection in spine.toml"),
+    "unknown_connection wiki": (_wiki("w", "w", 'wiki = "team"\n'), "config.unknown_connection",
+                                "[sinks.w]: wiki 'team' is no connection in spine.toml"),
+    "sink_without_provider": (_sink("s", 'bank = "k"\n'), "config.sink_without_provider",
+                              "[sinks.s] needs a provider; valid: hindsight, radar, wiki"),
     "unknown_provider": (_sink("h", 'provider = "hind\'sight"\n'), "config.unknown_provider",
-                         "[[sink]] 'h': unknown provider \"hind'sight\"; valid: hindsight, radar, "
+                         "[sinks.h]: unknown provider \"hind'sight\"; valid: hindsight, radar, "
                          "wiki"),
     "unknown_provider number": (_sink("h", "provider = 1\n"), "config.unknown_provider",
-                                "[[sink]] 'h': unknown provider 1; valid: hindsight, radar, wiki"),
+                                "[sinks.h]: unknown provider 1; valid: hindsight, radar, wiki"),
     "wiki_without_repo": (_sink("w", 'provider = "wiki"\n'), "config.wiki_without_repo",
-                          "[[sink]] 'w': provider 'wiki' needs repo"),
-    "sink_without_keys": (_sink("k", 'provider = "hindsight"\nbase_url = "http://x"\n'),
+                          "[sinks.w]: provider 'wiki' needs repo"),
+    "sink_without_keys": (_sink("k", 'provider = "hindsight"\nhindsight = "h"\n'),
                           "config.sink_without_keys",
-                          "[[sink]] 'k': provider 'hindsight' needs bank"),
+                          "[sinks.k]: provider 'hindsight' needs bank"),
     "sink_without_keys both": (_sink("r", 'provider = "radar"\n'), "config.sink_without_keys",
-                               "[[sink]] 'r': provider 'radar' needs base_url, bank"),
-    "unknown_source": (_sink("h", HS + 'async_sources = ["it\'s"]\n'), "config.unknown_source",
-                       f"[[sink]] 'h': async_sources unknown source \"it's\"; valid: {SOURCES}"),
-    "format_not_source": (_sink("h", HS + 'async_sources = ["claude-chat-export"]\n'),
+                               "[sinks.r]: provider 'radar' needs base_url, bank"),
+    "unknown_source": (_hs("h", 'async_sources = ["it\'s"]\n'), "config.unknown_source",
+                       f"[sinks.h]: async_sources unknown source \"it's\"; valid: {SOURCES}"),
+    "format_not_source": (_hs("h", 'async_sources = ["claude-chat-export"]\n'),
                           "config.format_not_source",
-                          "[[sink]] 'h': async_sources unknown source 'claude-chat-export' (a "
+                          "[sinks.h]: async_sources unknown source 'claude-chat-export' (a "
                           f"format; its chats have the source 'claude-chat'); valid: {SOURCES}"),
-    "untagged_without_tags": (_sink("h", HS + "include_untagged = true\n"),
+    "untagged_without_tags": (_hs("h", "include_untagged = true\n"),
                               "config.untagged_without_tags",
-                              "[[sink]] 'h': include_untagged needs a tags filter (tags in "
-                              "[[sink]])"),
-    "summary_async": (_wiki("w", "w") + _sink("s", HS + 'content = "summary"\n'
-                                                     'async_sources = []\n'),
-                      "config.summary_async", "[[sink]] 's': async_sources is not used with "
+                              "[sinks.h]: include_untagged needs a tags filter (tags)"),
+    "summary_async": (_wiki("w", "w") + _hs("s", 'content = "summary"\nasync_sources = []\n'),
+                      "config.summary_async", "[sinks.s]: async_sources is not used with "
                                               "content = \"summary\" (a summary is sent "
                                               "synchronously)"),
     "enrich_not_table": ("enrich = 1\n", "config.enrich_not_table", "[enrich] must be a table"),
@@ -163,44 +194,44 @@ CASES = {
                           "[archive] must be a table"),
     "archive_level": ('[archive]\npath = "a"\nlevel = 10\n', "config.archive_level",
                       "[archive] level must be an integer from 0 to 9"),
-    "same_repo": (_wiki("a", "w", "home = true\n") + _wiki(ODD_TOML, "w"), "config.same_repo",
-                  "[[sink]] \"o'n\\\\x\": same repo as 'a'; every wiki needs a repo of its own"),
-    "same_branch": (_wiki("a", "w1", FORGE + "home = true\n") + _wiki("b", "w2", FORGE),
-                    "config.same_branch", "[[sink]] 'b': same forge branch as 'a' "
+    "same_repo": (_wiki("a", "w", "home = true\n") + _wiki("b", "w"), "config.same_repo",
+                  "[sinks.b]: same repo as 'a'; every wiki needs a repo of its own"),
+    "same_branch": (_wiki("a", "w1", "home = true\n", FORGE) + _wiki("b", "w2", "", FORGE),
+                    "config.same_branch", "[sinks.b]: same forge branch as 'a' "
                                           "(https://git.example/o/r main); every wiki needs a "
                                           "branch of its own"),
-    "no_home_wiki": (_wiki("a", "w1") + _wiki(ODD_TOML, "w2"), "config.no_home_wiki",
-                     "wiki sinks 'a', \"o'n\\\\x\": set home = true on exactly one (the home "
-                     "wiki, the home of the summaries)"),
+    "no_home_wiki": (_wiki("a", "w1") + _wiki("b", "w2"), "config.no_home_wiki",
+                     "wiki sinks 'a', 'b': set home = true on exactly one (the home wiki, the "
+                     "home of the summaries)"),
     "two_homes": (_wiki("a", "w1", "home = true\n") + _wiki("b", "w2", "home = true\n"),
-                  "config.two_homes", "[[sink]] 'b': home = true on more than one wiki sink "
+                  "config.two_homes", "[sinks.b]: home = true on more than one wiki sink "
                                       "(already 'a')"),
     "only_wiki_not_home": (_wiki("a", "w1", "home = false\n"), "config.only_wiki_not_home",
-                           "[[sink]] 'a': the only wiki sink is the home wiki; drop home = false"),
-    "summary_without_wiki": (_sink("s", HS + 'content = "summary"\n'),
+                           "[sinks.a]: the only wiki sink is the home wiki; drop home = false"),
+    "summary_without_wiki": (_hs("s", 'content = "summary"\n'),
                              "config.summary_without_wiki",
-                             "[[sink]] 's': content = \"summary\" needs a wiki sink (its "
+                             "[sinks.s]: content = \"summary\" needs a wiki sink (its "
                              "summaries are the chat files of the home wiki)"),
     "chat_template_not_home": (_wiki("a", "w1", "home = true\n")
                                + _wiki("b", "w2", 'chat_template = "t.md"\n'),
                                "config.chat_template_not_home",
-                               "[[sink]] 'b': chat_template belongs to the home wiki 'a': this "
+                               "[sinks.b]: chat_template belongs to the home wiki 'a': this "
                                "wiki copies its chat files"),
     "wiki_without_tags": (_wiki("a", "w1", 'home = true\ntags = ["ai", "garden"]\n')
                           + _wiki("b", "w2"), "config.wiki_without_tags",
-                          "[[sink]] 'b': the home wiki 'a' takes only the tags ai, garden; "
+                          "[sinks.b]: the home wiki 'a' takes only the tags ai, garden; "
                           "give this wiki a tags filter within them"),
-    "sink_without_tags": (_wiki("a", "w1", 'tags = ["ai"]\n')
-                          + _sink("s", HS + 'content = "summary"\n'), "config.sink_without_tags",
-                          "[[sink]] 's': the home wiki 'a' takes only the tags ai; give this "
+    "sink_without_tags": (_wiki("a", "w1", 'tags = ["ai"]\n') + _hs("s", 'content = "summary"\n'),
+                          "config.sink_without_tags",
+                          "[sinks.s]: the home wiki 'a' takes only the tags ai; give this "
                           "sink a tags filter within them"),
     "tags_not_home": (_wiki("a", "w1", 'home = true\ntags = ["ai"]\n')
                       + _wiki("b", "w2", 'tags = ["ai", "x", "y"]\n'), "config.tags_not_home",
-                      "[[sink]] 'b': tags x, y not in the home wiki 'a' (tags ai)"),
+                      "[sinks.b]: tags x, y not in the home wiki 'a' (tags ai)"),
     "untagged_not_home": (_wiki("a", "w1", 'home = true\ntags = ["ai"]\n')
                           + _wiki("b", "w2", 'tags = ["ai"]\ninclude_untagged = true\n'),
                           "config.untagged_not_home",
-                          "[[sink]] 'b': include_untagged needs include_untagged on the home "
+                          "[sinks.b]: include_untagged needs include_untagged on the home "
                           "wiki 'a' too"),
     "db_not_string": ("db = 1\n", "config.db_not_string", "`db` must be a non-empty string"),
     "author_not_string": ('author = " "\n', "config.author_not_string",
@@ -224,24 +255,20 @@ CASES = {
                          "[[knowledge]] #1: `format` must be a string"),
     "unknown_format": ('[[knowledge]]\npath = "x"\nformat = "it\'s"\n', "config.unknown_format",
                        f"[[knowledge]] #1 unknown format \"it's\"; valid: {FORMATS}"),
-    "sink_not_table": ("sink = 1\n", "config.sink_not_table",
-                       "[[sink]] must be a table (use `[[sink]]` with a `name`)"),
-    "duplicate_sink": (_sink(ODD_TOML, HS) + _sink(ODD_TOML, HS.replace('"k"', '"j"')),
-                       "config.duplicate_sink", "[[sink]] duplicate name \"o'n\\\\x\""),
-    "summary_bank_shared": (_wiki("w", "w") + _sink("s", HS + 'content = "summary"\n')
-                            + _sink("c", HS), "config.summary_bank_shared",
-                            "[[sink]] 'c': same provider and bank as 's'; a sink with content = "
+    "summary_bank_shared": (_wiki("w", "w") + _hs("s", 'content = "summary"\n') + _hs("c"),
+                            "config.summary_bank_shared",
+                            "[sinks.c]: same provider and bank as 's'; a sink with content = "
                             "\"summary\" needs a bank of its own"),
-    "manual_bank_shared": (_sink("m", HS + 'approval = "manual"\n') + _sink("c", HS),
+    "manual_bank_shared": (_hs("m", 'approval = "manual"\n') + _hs("c"),
                            "config.manual_bank_shared",
-                           "[[sink]] 'c': same provider and bank as 'm'; a sink with approval = "
+                           "[sinks.c]: same provider and bank as 'm'; a sink with approval = "
                            "\"manual\" needs a bank of its own"),
-    "author_needed": (_sink("h", HS + "with_author = true\n"), "config.author_needed",
-                      "[[sink]] 'h': with_author = true needs a top-level author = \"...\" in "
+    "author_needed": (_hs("h", "with_author = true\n"), "config.author_needed",
+                      "[sinks.h]: with_author = true needs a top-level author = \"...\" in "
                       "spine.toml"),
     "app_not_table": ("app = 1\n", "config.app_not_table", "[app] must be a table"),
     "unknown_language": (_wiki("w", "w", 'language = "German"\n'), "config.unknown_language",
-                         "[[sink]] 'w': language 'German' is no language pack; available: de, en"),
+                         "[sinks.w]: language 'German' is no language pack; available: de, en"),
 }
 
 
@@ -315,7 +342,8 @@ def test_a_config_file_that_cannot_be_read(tmp_path, monkeypatch, capsys):
 
 
 def test_a_config_error_is_a_coded_error():
-    exc = ConfigError("config.duplicate_sink", name="x")
+    exc = ConfigError("config.unknown_connection", sink="x", kind="wiki", connection="y")
     assert isinstance(exc, messages.CodedError)
-    assert exc.message == Message("config.duplicate_sink", {"name": "x"})
-    assert str(exc) == "[[sink]] duplicate name 'x'"
+    assert exc.message == Message("config.unknown_connection",
+                                  {"sink": "x", "kind": "wiki", "connection": "y"})
+    assert str(exc) == "[sinks.x]: wiki 'y' is no connection in spine.toml"

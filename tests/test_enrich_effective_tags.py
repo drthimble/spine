@@ -130,7 +130,7 @@ def test_own_list_error_is_the_error(tmp_path):
 
 
 def test_tag_list_of_a_config(tmp_path):
-    """tag_list reads [enrich] tags and every wiki [[sink]] in the order of spine.toml,
+    """tag_list reads [enrich] tags and every wiki sink in the order of spine.toml,
     the home wiki's file as a must; nothing without a config or without [enrich]."""
     from spine.config import Config, EnrichConfig, SinkConfig
     from spine.enrich.tags import tag_list
@@ -163,7 +163,7 @@ def test_tag_list_of_a_config(tmp_path):
 
 
 def test_tag_list_takes_a_single_wiki_as_the_home(tmp_path):
-    """A single wiki [[sink]] without `home = true` is the home wiki: its invalid file is the
+    """A single wiki sink without `home = true` is the home wiki: its invalid file is the
     error, not a warning."""
     from spine.config import Config, EnrichConfig, SinkConfig
     from spine.enrich.tags import tag_list

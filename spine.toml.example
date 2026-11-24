@@ -48,10 +48,51 @@ format = "claude-chat"
 path   = "knowledge/hermes"
 format = "hermes"
 
-# --- Sinks: [[sink]] ---------------------------------------------------------------------------
-# Where the SSOT goes. Each has a unique `name` and a `provider` (hindsight, radar, wiki) and
-# takes only that provider's keys. `spine sync` and `spine run` sync every sink, the home wiki
-# first, then in this order; `--sink NAME` syncs one. Without any [[sink]] they refuse.
+# --- Names -------------------------------------------------------------------------------------
+# Everything with a name is a table with the name as its key: a connection says where a wiki
+# ([wikis.<name>]) or a Hindsight server ([hindsight.<name>]) is, a sink ([sinks.<name>]) what
+# Spine does with it. A name is a lowercase letter, then up to 39 lowercase letters, digits or
+# `_` (the knowledge-proxy takes it as it is, as a source's name and its tools' prefix).
+
+# --- Connections: [hindsight.<name>], [wikis.<name>] -------------------------------------------
+# Where a server or a wiki is, in the form the knowledge-proxy reads too. A sink names its
+# connection; several sinks may name one, and a connection no sink names is fine (the proxy may
+# read it). A token is read from token_file or token_env.
+
+# A Hindsight server. Spine talks to its REST API at `url`.
+[hindsight.server]
+url        = "http://hindsight.example:8989"   # http(s)://host[:port][/path], no user or password
+token_file = "secrets/hindsight.key"           # omit for an open endpoint
+#   token_env = "HINDSIGHT_KEY"                 # or the variable that holds it
+
+# A wiki on a forge: `spine wiki init` clones `repo_url` into its sink's `repo`, and origin must
+# then be exactly `repo_url`; every command that writes into the wiki pulls first and publishes
+# after. The token's rights: docs/wiki.md.
+# [wikis.wiki]
+# web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
+#   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
+# repo_url    = "https://git.example/you/wiki.git"   # the URL git clones (required)
+# forge       = "forgejo"                 # or
+#   forge     = "gitlab"
+# branch      = "main"                    # default main
+# token_env   = "SPINE_WIKI_TOKEN"        # the variable that holds the token; or
+#   token_file = ".forgejo-token"
+# description = "My notes, written from my chats"   # read by the knowledge-proxy only
+
+# A wiki shared with colleagues. Each colleague gives the same forge repo a connection and a sink
+# of their own: their own token and `author`, and maintain_pages = false (one instance writes the
+# pages).
+# [wikis.team_wiki]
+# web_url    = "https://git.example/team/wiki"
+# repo_url   = "https://git.example/team/wiki.git"
+# forge      = "forgejo"
+# token_file = ".team-wiki-token"
+# branch     = "main"                     # two wikis on one forge repo need different branches
+
+# --- Sinks: [sinks.<name>] ---------------------------------------------------------------------
+# Where the SSOT goes. Each has a `provider` (hindsight, radar, wiki) and takes only that
+# provider's keys. `spine sync` and `spine run` sync every sink, the home wiki first, then in this
+# order; `--sink NAME` syncs one. Without any sink they refuse.
 # A sink's sync cursor is keyed by provider and bank (a wiki: its repo), not by its name: give
 # every sink a bank of its own. Sinks: docs/sinks.md; the wiki: docs/wiki.md.
 #
@@ -64,15 +105,12 @@ format = "hermes"
 # A filter added later removes nothing the bank holds already; for a clean bank, give the sink a
 # new one.
 
-# Hindsight, a memory bank. With [enrich] it waits until a chat's enrichment is current and
-# attaches its tags.
-[[sink]]
-name     = "main"
-provider = "hindsight"
-base_url = "http://hindsight.example:8989"   # http(s)://host[:port][/path], no user or password
-bank     = "knowledge"
-api_key_file = "secrets/main.key"        # omit for an open endpoint
-#   api_key_env = "HINDSIGHT_KEY"         # or the variable that holds it
+# Hindsight, a memory bank on the server its `hindsight` names. With [enrich] it waits until a
+# chat's enrichment is current and attaches its tags.
+[sinks.main]
+provider  = "hindsight"
+hindsight = "server"
+bank      = "knowledge"
 # Sources (not formats) sent with async=true: Hindsight answers at once and extracts in the
 # background. For big chats such as claude-code sessions, which would otherwise run past
 # `timeout`. Names: chatgpt, claude-chat, claude-code, hermes, perplexity.
@@ -83,8 +121,8 @@ timeout = 120                            # seconds per request (default 120)
 
 # The news radar (a separate project): it gets your own turns (attachments left out) at
 # POST <base_url>/intake. `bank` only names the sync cursor; the radar takes no async_sources.
-# [[sink]]
-# name     = "radar"
+# Its address and key stand in the sink itself.
+# [sinks.radar]
 # provider = "radar"
 # base_url = "http://radar.example:8765"
 # bank     = "radar"
@@ -92,22 +130,20 @@ timeout = 120                            # seconds per request (default 120)
 #   api_key_env = "RADAR_KEY"             # or the variable that holds it
 # timeout  = 120                          # seconds per request (default 120)
 
-# A second bank for one tag: one `spine sync` routes each chat to every sink whose filter it
-# passes (`main` above has none, so it gets these chats too).
-# [[sink]]
-# name     = "med"
-# provider = "hindsight"
-# base_url = "http://hindsight.example:8989"
-# bank     = "med"
-# tags     = ["medai"]
+# A second bank for one tag, on the same server: one `spine sync` routes each chat to every sink
+# whose filter it passes (`main` above has none, so it gets these chats too).
+# [sinks.med]
+# provider  = "hindsight"
+# hindsight = "server"
+# bank      = "med"
+# tags      = ["medai"]
 
 # A team bank: only approved chats, with your name, and the home wiki's summaries instead of the
 # transcripts. A bank with approval = "manual" or content = "summary" must be its own: no other
 # sink may use it.
-# [[sink]]
-# name        = "team"
+# [sinks.team]
 # provider    = "hindsight"
-# base_url    = "http://hindsight.example:8989"
+# hindsight   = "server"
 # bank        = "team"
 # approval    = "manual"
 # with_author = true       # names the top-level `author` in each document's context
@@ -119,36 +155,27 @@ timeout = 120                            # seconds per request (default 120)
 # summary bank copies them. With several wiki sinks exactly one has `home = true`; a single one
 # is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
-# timeout, content; it needs [enrich]. `spine wiki init --sink home` creates the repo.
-# [[sink]]
-# name           = "home"
+# timeout, content; it needs [enrich]. Without `wiki` it is a local repo, which
+# `spine wiki init --sink home` creates.
+# [sinks.home]
 # provider       = "wiki"
 # repo           = "wikis/home"           # a git repo of its own (required)
 # home           = true
 # maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
 # chat_template  = "chat-template.md"     # the home wiki only: your copy of a pack's chat.md
 
-# Another wiki, here your own on a forge, with topic pages written by the [enrich] LLM. It
-# copies its chat files from the home wiki. Without a forge it is a local repo.
-# [[sink]]
-# name          = "wiki"
+# Another wiki, here your own on the forge of [wikis.wiki], with topic pages written by the LLM
+# of [enrich]. It copies its chat files from the home wiki.
+# [sinks.wiki]
 # provider      = "wiki"
+# wiki          = "wiki"                  # its connection; `repo` is then a clone of its repo_url
 # repo          = "~/wiki"
 # approval      = "manual"
 # maintain_pages = true                   # false: chat files only; another instance writes the pages
 # language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich])
-# The forge: `repo` is then a clone (`spine wiki init --sink wiki` makes it); every command that
-# writes into the wiki pulls first and publishes after. The token's rights: docs/wiki.md.
-# forge         = "forgejo"               # or
-#   forge       = "gitlab"
-# web_url       = "https://git.example/you/wiki"   # no ".git", no "/" at the end
-#   web_url     = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
-# token_env     = "SPINE_WIKI_TOKEN"      # the variable that holds the token; or
-#   token_file  = ".forgejo-token"
-# branch        = "main"                  # default main
+# With a connection:
 # mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
 # push_attempts = 3                       # pushes in all while the branch moves on (default 3)
-# With a forge, `name` may hold only A-Z a-z 0-9 . _ - (it names the branch spine/<name>).
 # Your own copies of the shipped files; page_template goes before the language pack's page.md:
 # page_template = "page-template.md"      # spine/wiki/lang/<id>/page.md
 # page_prompt   = "page-prompt.md"        # spine/wiki/prompts/page.md
@@ -169,16 +196,11 @@ timeout = 120                            # seconds per request (default 120)
 # related_min_shared  = 2                 # ... each sharing this many chats
 # split_excerpt_chars = 600               # characters of each chat the split call sees
 
-# A wiki shared with colleagues. Each colleague gives the same forge repo a [[sink]] of their own:
-# their own name, token and `author`, and maintain_pages = false (one instance writes the pages).
-# [[sink]]
-# name           = "team-wiki"
+# The wiki shared with colleagues, on [wikis.team_wiki].
+# [sinks.team_wiki]
 # provider       = "wiki"
+# wiki           = "team_wiki"
 # repo           = "~/team-wiki"          # every wiki has a repo of its own
-# forge          = "forgejo"
-# web_url        = "https://git.example/team/wiki"
-# token_file     = ".team-wiki-token"
-# branch         = "main"                 # two wikis on one forge repo need different branches
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
 # with_author    = true                   # author: "<author>" in every chat file's front matter

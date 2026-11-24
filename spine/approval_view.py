@@ -66,7 +66,7 @@ class ApprovalChat:
 
 
 def manual_sink(cfg: Config, name: str) -> SinkConfig:
-    """The [[sink]] `name` of `cfg`; ApprovalError when there is none, or when its approval is
+    """The sink `name` of `cfg`; ApprovalError when there is none, or when its approval is
     "auto" (only a manual sink takes approvals)."""
     sink = cfg.sinks.get(name)
     if sink is None:

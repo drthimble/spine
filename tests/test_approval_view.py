@@ -17,7 +17,7 @@ from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint, document_title
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
-from tests.cli_helpers import enrich_now
+from tests.cli_helpers import enrich_now, hindsight_sink
 from tests.enrich_helpers import put_enrichment
 from tests.helpers import ingest_copy
 
@@ -31,16 +31,18 @@ ING = "2026-06-06T00:00:00+00:00"
 LATER = "2026-11-15T00:00:00+00:00"
 
 _SINKS = """
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 approval = "manual"
 """
@@ -272,12 +274,12 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
     refuses (building it: a key that cannot be read, a wiki repo that is missing) is a SinkError
     with the message `spine approvals` prints, and its open count is that message; the other
     sinks are counted."""
-    sinks = _SINKS + ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
-              'bank = "r"\napproval = "manual"\n'
-              '\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://x"\n'
-              'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
+    sinks = (_SINKS + '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\n'
+             'bank = "r"\napproval = "manual"\n'
+             + hindsight_sink("keyed", "keyed", 'token_file = "no-such-key"\n')
+             + 'approval = "manual"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
-    wiki = _config(tmp_path, db, ('\n[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
+    wiki = _config(tmp_path, db, ('\n[sinks.wiki]\nprovider = "wiki"\n'
                                   'repo = "wiki"\napproval = "manual"\n'), name="wiki.toml")
     refused = {
         (tmp_path / "spine.toml", "keyed"): (f"sink 'keyed': the api_key file "
@@ -343,7 +345,7 @@ def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
 
 
 def test_open_counts_counts_the_open_chats_of_every_manual_sink(tmp_path):
-    sinks = _SINKS + ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
+    sinks = _SINKS + ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\n'
                       'bank = "r"\napproval = "manual"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
     enrich_now(db, ("ai",), base)                     # team waits for lora's enrichment
@@ -363,7 +365,7 @@ def test_open_counts_counts_the_open_chats_of_every_manual_sink(tmp_path):
 def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
     """One text per item (branch), each ending in a newline: a document with its header lines,
     an item of a sink's own shape as JSON."""
-    sinks = _SINKS + ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
+    sinks = _SINKS + ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\n'
                       'bank = "r"\napproval = "manual"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks)
     log = EventLog(db)

@@ -82,7 +82,7 @@ class WikiSink:
     wiki writes; without it, a copy keeps the home file's `author` line as it is. `commit_author`
     (git.Author: spine.toml's `author` and `author_email`, whatever `with_author` says) is the
     author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
-    the name of its [[sink]]."""
+    the name of its [sinks.<name>]."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,

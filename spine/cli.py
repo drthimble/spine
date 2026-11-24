@@ -902,8 +902,8 @@ def _cmd_wiki_init(args) -> int:
                 forge, token = wiring.wiki_forge(sink_cfg)
             except ValueError as exc:
                 return _error(args, f"sink {name!r}: {exc}")
-            result = init_wiki(Path(sink_cfg.repo), forge, sink_cfg.branch, token,
-                               token_source=wiring.token_source(sink_cfg))
+            result = init_wiki(Path(sink_cfg.repo), sink_cfg.repo_url, forge, sink_cfg.branch,
+                               token, token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:
@@ -1007,8 +1007,8 @@ def _cmd_delete(args) -> int:
     one whose sink fails does not stop the others. A chat leaves the SSOT only once every
     configured sink that can delete has deleted it in this run: after a failed sink or a --sink
     run it stays on the delete list with its events, the run ends with rc 2 and the line
-    `re-run to finish: <ids>`, and a re-run finishes it. Without [[sink]], --ssot-only deletes
-    from the SSOT alone; it is refused with a [[sink]]. The run's "delete" details hold one entry
+    `re-run to finish: <ids>`, and a re-run finishes it. Without sinks, --ssot-only deletes
+    from the SSOT alone; it is refused with sinks. The run's "delete" details hold one entry
     per chat: its id, `purged`, the status per sink and the `pending` deleting sinks (failed or
     not touched). A pull request that published a deletion is named on the wiki's status line."""
     cfg = getattr(args, "_config", None)
@@ -1351,7 +1351,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     pack (`[enrich] language`, from Config.languages or shipped) that is none or broken, or a
     home wiki whose tag list or vocabulary cannot be read. The Enricher writes in the pack's
     llm_language. The tags are the effective list (tag_list); the vocabulary comes from the
-    working copy of every wiki [[sink]] (in the order of spine.toml), each as its last run left
+    working copy of every wiki sink (in the order of spine.toml), each as its last run left
     it, merged; without a wiki there is none. A
     side wiki whose tag list or vocabulary cannot be read is left out of it with a warning
     naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
@@ -1691,17 +1691,17 @@ def _build_parser() -> argparse.ArgumentParser:
     pd.add_argument("--yes", action="store_true",
                     help="really delete (without it: only a preview, rc 2)")
     pd.add_argument("--sink", action="append", default=None, metavar="NAME",
-                    help="delete from just this [[sink]] (repeatable; default: every defined "
+                    help="delete from just this sink (repeatable; default: every defined "
                          "sink). The chats stay in the SSOT until every sink that can delete "
                          "has deleted them")
     pd.add_argument("--ssot-only", action="store_true",
-                    help="delete from the SSOT alone; only for an instance without [[sink]]")
+                    help="delete from the SSOT alone; only for an instance without sinks")
     add_common(pd)
     pd.set_defaults(func=_cmd_delete)
 
     def add_manual_sink(sp, func):
         sp.add_argument("--sink", required=True, metavar="NAME",
-                        help='the [[sink]] with approval = "manual"')
+                        help='the sink with approval = "manual"')
         add_common(sp)
         sp.set_defaults(func=func)
 
@@ -1728,7 +1728,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
                               "pages, relabel or rewrite its chat files, or edit a summary in "
-                              "the home wiki (needs a wiki [[sink]]; regen, relabel and "
+                              "the home wiki (needs a wiki sink; regen, relabel and "
                               "rewrite need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
                                  metavar="{init,regen,relabel,rewrite,edit}")
@@ -1737,7 +1737,7 @@ def _build_parser() -> argparse.ArgumentParser:
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         if sink:
             sp.add_argument("--sink", default=None, metavar="NAME",
-                            help=f"the wiki [[sink]] (default: {sink})")
+                            help=f"the wiki sink (default: {sink})")
         add_common(sp)
         sp.set_defaults(func=func)
         return sp
@@ -1787,7 +1787,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pk.add_argument("--enrich", action="store_true",
                     help="[enrich]: the tag list, the prompts, the key and the LLM endpoint")
     pk.add_argument("--sink", action="append", default=None, metavar="NAME",
-                    help="this [[sink]]: its key or token, its repo, and its service or forge "
+                    help="this sink: its key or token, its repo, and its service or forge "
                          "(repeatable)")
     add_common(pk)
     pk.set_defaults(func=_cmd_check)

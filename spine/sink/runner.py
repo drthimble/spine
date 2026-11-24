@@ -43,7 +43,7 @@ class SyncSummary:
     n_items: int = 0              # branch documents upserted
     n_failed: int = 0             # documents whose upsert(s) errored this run
     n_deferred: int = 0           # documents held back: a precondition is not ready yet
-    n_excluded: int = 0           # documents the [[sink]] tags filter routed elsewhere (not pushed)
+    n_excluded: int = 0           # documents the sink tags filter routed elsewhere (not pushed)
     n_unapproved: int = 0         # documents an approval = "manual" sink holds back (not approved)
     # chats the correction pass sent again (their provider copy differed); None: the sink has no
     # `delivered`, so it does not sync with what it already holds
@@ -64,7 +64,7 @@ class SyncSummary:
 class Gate:
     """What decides whether sync delivers a chat (`verdict`): the delete list of `log`, the
     `preconditions` (a document reaches the sink only once every one is ready; wiring gives
-    them from the sink type's requires/uses and its tags filter), the [[sink]] tags
+    them from the sink type's requires/uses and its tags filter), the sink tags
     include-filter (`tags_filter`, () for none, with `include_untagged`) on the tags
     `tags_of` reads (document_id -> the chat's tags, which a delivery carries; None: no tags),
     the `delivery_preconditions` (checked past the filter: what a delivery needs besides, for
@@ -101,7 +101,7 @@ class Gate:
         if waiting:
             return Verdict("deferred", waiting=waiting)
         tags = self.tags_of(document_id) if self.tags_of is not None else ()
-        # Filter: a [[sink]] tags include-filter pushes only documents whose tags overlap it —
+        # Filter: a sink tags include-filter pushes only documents whose tags overlap it —
         # or, with include_untagged, documents that ended up without tags. The CLI always pairs
         # a filter with EnrichmentCurrent, so these tags come from a current enrichment.
         if self.tags_filter and not self._matches(tags):
@@ -158,7 +158,7 @@ class SinkRunner:
     """Generic engine: projects the append-only log into a Sink (provider-agnostic;
     the analog of ingest.py for normalizers), delivering what `gate` lets through (Gate(log),
     which checks only the delete list, when none is given). The provider names the cursor and
-    the retry list (with the sink's namespace), never the `[[sink]]` name. Chats of
+    the retry list (with the sink's namespace), never the sink name. Chats of
     `async_sources` are submitted with async_=True, after all others."""
 
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink, *, provider: str,

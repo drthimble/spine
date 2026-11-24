@@ -10,6 +10,7 @@ from spine.enrich.store import EnrichStore
 from spine.log import DocumentInfo, EventLog
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
+from tests.cli_helpers import hindsight_sink
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeSink
 from tests.helpers import ingest_copy, make_event
@@ -198,8 +199,7 @@ def test_sync_and_enrich_skip_a_listed_chat_with_events(tmp_path):
     assert enrichments.get(base) is None
     # The approvals list LORA alone.
     toml = tmp_path / "spine.toml"
-    toml.write_text(f'db = "{db}"\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
-                    f'base_url = "http://x"\nbank = "team"\napproval = "manual"\n',
+    toml.write_text(f'db = "{db}"\n' + hindsight_sink("team", "team") + 'approval = "manual"\n',
                     encoding="utf-8")
     chats = approval_view.list_chats(load_config(toml), "team", db)
     assert [chat.document_id for chat in chats] == [lora]

@@ -67,8 +67,8 @@ CODES: dict[str, str] = {
                                 "{why}"),
     # What `spine delete` refuses (spine.cli._cmd_delete, spine.delete.refuse_v1_database),
     # after `delete: `.
-    "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
-    "delete.no_sinks": ("no [[sink]] is defined; add every sink the chat was synced to in "
+    "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without sinks",
+    "delete.no_sinks": ("no sink is defined; add every sink the chat was synced to in "
                         "spine.toml (or pass --config) so it is deleted there too; an instance "
                         "without sinks deletes with --ssot-only"),
     "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into a "
@@ -187,11 +187,11 @@ CODES: dict[str, str] = {
     "sink.home.unusable": "the home wiki {home!r}: {why}",
     # What is wrong with a spine.toml (spine.config.ConfigError, load_config): the CLI prints it
     # after `config error: `, the app at the settings. `where` is the table as spine.toml names
-    # it, ending as the message goes on (`[[sink]] 'x':`, `[enrich]`, `[enrich]:`, `[[knowledge]]
-    # #2:`), `key` a key of it, `keys` and `valid` lists of keys, `number` a table's position
-    # (from 1). A value that need not be a string (a forge, a branch, a provider) comes as its
-    # repr. `why` and `problem` are the reasons as they are (os_reason, TOML's, a forge's,
-    # spine.probe.url_problem's).
+    # it, ending as the message goes on (`[sinks.x]:`, `[wikis.x]:`, `[enrich]`, `[enrich]:`,
+    # `[[knowledge]] #2:`), `key` a key of it, `keys` and `valid` lists of keys, `number` a
+    # table's position (from 1). A value that need not be a string (a forge, a branch, a
+    # provider) comes as its repr. `why` and `problem` are the reasons as they are (os_reason,
+    # TOML's, a forge's, spine.probe.url_problem's).
     "config.not_found": "config file not found: {path}",
     "config.not_utf8": "{path} is not UTF-8 text",
     "config.unreadable": "cannot read {path}: {why}",
@@ -201,7 +201,7 @@ CODES: dict[str, str] = {
     "config.keys_not_taken": "{where} not taken by provider {provider!r}: {keys}; valid: {valid}",
     "config.no_home": ("path {value!r}: the ~ cannot be expanded (no such user or no home "
                        "folder)"),
-    "config.base_url": "{where} base_url {problem} (an address http(s)://host[:port][/path])",
+    "config.base_url": "{where} {key} {problem} (an address http(s)://host[:port][/path])",
     "config.not_a_string": "{where} {key} must be a non-empty string",
     "config.not_positive_integer": "{where} {key} must be a positive integer",
     "config.not_non_negative_integer": "{where} {key} must be a non-negative integer",
@@ -216,22 +216,28 @@ CODES: dict[str, str] = {
     "config.unknown_forge": "{where} unknown forge {forge}; valid: {valid}",
     "config.web_url": "{where} {why}",
     "config.not_a_branch": "{where} branch {branch} is not a branch name",
-    "config.forge_without_web_url": "{where} forge and web_url go together",
-    "config.pr_only": ('{where} mode = "pr_only" needs forge, web_url and a token (token_env or '
-                       'token_file)'),
-    "config.forge_keys_unused": "{where} {keys} not used without forge and web_url",
-    "config.forge_name": ("{where} a wiki with a forge needs a name of letters, digits, '.', '_' "
-                          "and '-' (it names the branch spine/<name>)"),
-    "config.sink_without_name": "[[sink]] #{number} needs a non-empty string `name`",
-    "config.sink_without_provider": "[[sink]] {name!r} needs a provider; valid: {valid}",
+    "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
+                       'or token_file in its [wikis.<name>])'),
+    "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
+    # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
+    # "hindsight".
+    "config.bad_name": ("{kind} name {name!r}: a lowercase letter, then up to 39 lowercase "
+                        "letters, digits or '_'"),
+    # `key` is sinks, wikis or hindsight.
+    "config.sinks_not_tables": "{key} must hold one table per name ([{key}.<name>])",
+    "config.connection_keys": ("{where} unknown key(s): {keys}; valid: {valid} (what a sink does "
+                               "with it belongs in its [sinks.<name>])"),
+    # The `wiki` or `hindsight` (`kind`) of the sink `sink` names no connection `connection`.
+    "config.unknown_connection": ("[sinks.{sink}]: {kind} {connection!r} is no connection in "
+                                  "spine.toml"),
+    "config.sink_without_provider": "[sinks.{name}] needs a provider; valid: {valid}",
     "config.unknown_provider": "{where} unknown provider {provider}; valid: {valid}",
     "config.wiki_without_repo": "{where} provider 'wiki' needs repo",
     "config.sink_without_keys": "{where} provider {provider!r} needs {keys}",
     "config.unknown_source": "{where} async_sources unknown source {source!r}; valid: {valid}",
     "config.format_not_source": ("{where} async_sources unknown source {source!r} (a format; its "
                                  "chats have the source {chat_source!r}); valid: {valid}"),
-    "config.untagged_without_tags": ("{where} include_untagged needs a tags filter (tags in "
-                                     "[[sink]])"),
+    "config.untagged_without_tags": "{where} include_untagged needs a tags filter (tags)",
     "config.summary_async": ('{where} async_sources is not used with content = "summary" (a '
                              'summary is sent synchronously)'),
     "config.enrich_not_table": "[enrich] must be a table",
@@ -240,27 +246,27 @@ CODES: dict[str, str] = {
                             "character and finite"),
     "config.archive_not_table": "[archive] must be a table",
     "config.archive_level": "[archive] level must be an integer from 0 to 9",
-    "config.same_repo": ("[[sink]] {name!r}: same repo as {other!r}; every wiki needs a repo of "
+    "config.same_repo": ("[sinks.{name}]: same repo as {other!r}; every wiki needs a repo of "
                          "its own"),
-    "config.same_branch": ("[[sink]] {name!r}: same forge branch as {other!r} ({web_url} "
+    "config.same_branch": ("[sinks.{name}]: same forge branch as {other!r} ({web_url} "
                            "{branch}); every wiki needs a branch of its own"),
     "config.no_home_wiki": ("wiki sinks {names}: set home = true on exactly one (the home wiki, "
                             "the home of the summaries)"),
-    "config.two_homes": ("[[sink]] {name!r}: home = true on more than one wiki sink (already "
+    "config.two_homes": ("[sinks.{name}]: home = true on more than one wiki sink (already "
                          "{other!r})"),
-    "config.only_wiki_not_home": ("[[sink]] {name!r}: the only wiki sink is the home wiki; drop "
+    "config.only_wiki_not_home": ("[sinks.{name}]: the only wiki sink is the home wiki; drop "
                                   "home = false"),
-    "config.summary_without_wiki": ('[[sink]] {name!r}: content = "summary" needs a wiki sink '
+    "config.summary_without_wiki": ('[sinks.{name}]: content = "summary" needs a wiki sink '
                                     '(its summaries are the chat files of the home wiki)'),
-    "config.chat_template_not_home": ("[[sink]] {name!r}: chat_template belongs to the home "
+    "config.chat_template_not_home": ("[sinks.{name}]: chat_template belongs to the home "
                                       "wiki {home!r}: this wiki copies its chat files"),
-    "config.wiki_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the tags "
+    "config.wiki_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "
                                  "{tags}; give this wiki a tags filter within them"),
-    "config.sink_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the tags "
+    "config.sink_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "
                                  "{tags}; give this sink a tags filter within them"),
-    "config.tags_not_home": ("[[sink]] {name!r}: tags {outside} not in the home wiki {home!r} "
+    "config.tags_not_home": ("[sinks.{name}]: tags {outside} not in the home wiki {home!r} "
                              "(tags {tags})"),
-    "config.untagged_not_home": ("[[sink]] {name!r}: include_untagged needs include_untagged on "
+    "config.untagged_not_home": ("[sinks.{name}]: include_untagged needs include_untagged on "
                                  "the home wiki {home!r} too"),
     "config.db_not_string": "`db` must be a non-empty string",
     "config.author_not_string": "`author` must be a non-empty string",
@@ -274,13 +280,11 @@ CODES: dict[str, str] = {
     "config.knowledge_path": "[[knowledge]] #{number}: `path` must be a non-empty string",
     "config.knowledge_format": "[[knowledge]] #{number}: `format` must be a string",
     "config.unknown_format": "[[knowledge]] #{number} unknown format {format!r}; valid: {valid}",
-    "config.sink_not_table": "[[sink]] must be a table (use `[[sink]]` with a `name`)",
-    "config.duplicate_sink": "[[sink]] duplicate name {name!r}",
-    "config.summary_bank_shared": ('[[sink]] {name!r}: same provider and bank as {other!r}; a '
+    "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
                                    'sink with content = "summary" needs a bank of its own'),
-    "config.manual_bank_shared": ('[[sink]] {name!r}: same provider and bank as {other!r}; a '
+    "config.manual_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
                                   'sink with approval = "manual" needs a bank of its own'),
-    "config.author_needed": ('[[sink]] {name!r}: with_author = true needs a top-level author = '
+    "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "

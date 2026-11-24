@@ -62,7 +62,7 @@ def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
     [[knowledge]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
-    [enrich]), every [[sink]] (in spine.toml's order); each result is yielded as its check
+    [enrich]), every sink (in spine.toml's order); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
     does not define is a fail line); None checks everything. A part outside these is a
@@ -92,7 +92,7 @@ def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[Chec
         yield _check_enrich(cfg)
     if parts is None:
         if not cfg.sinks:
-            yield CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
+            yield CheckResult("skip", "sinks", "no sink in spine.toml")
         names = list(cfg.sinks)
     else:
         named = {part.removeprefix("sink:") for part in parts if part.startswith("sink:")}
@@ -255,14 +255,14 @@ def _probe(subject: str, adapter, without: CheckResult) -> CheckResult:
 
 
 def _check_sink(cfg: Config, name: str) -> CheckResult:
-    """One [[sink]]: built as sink_for builds it without an enrichment store (its key or token
+    """One sink: built as sink_for builds it without an enrichment store (its key or token
     read, a wiki's repo and forge checked), the home wiki's repo of a sink that copies from it
     (check_home), then a wiki's forge (_check_wiki) or the sink's probe. A wiki with a forge
     whose repo does not exist yet has only its forge asked (_check_forge_ahead)."""
     subject = f"sink {name!r}"
     sink = cfg.sinks.get(name)
     if sink is None:
-        return CheckResult("fail", subject, (f"no such [[sink]] in spine.toml; defined: "
+        return CheckResult("fail", subject, (f"no such sink in spine.toml; defined: "
                                              f"{', '.join(cfg.sinks) or 'none'}"))
     try:
         if sink.provider == "wiki" and sink.forge is not None and not os.path.lexists(sink.repo):
@@ -287,7 +287,7 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
 
 
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
-    """A wiki [[sink]] with a forge whose repo is not there yet: its token read and its forge
+    """A wiki sink with a forge whose repo is not there yet: its token read and its forge
     built as for a run (wiring.wiki_forge), then the forge asked what the clone and the first
     push need: that it shows the repository (Forge.repository), that the token may push to it
     (spine pushes its branch, or in mode pr_only spine/<name>, there), and that the repository
@@ -354,7 +354,7 @@ def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
 
 def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     """A built wiki: without a forge its repo is all (sink_for checked it); with one, origin must
-    be the forge's repository (read from git's configuration, no fetch). Then, in mode pr_only,
+    be exactly repo_url (read from git's configuration, no fetch). Then, in mode pr_only,
     changes go as pull requests: the branch's rights do not matter, but spine pushes
     spine/<name> into the repository, so the token (pr_only needs one) must be allowed to push
     there (Forge.repository). Else the forge tells the token's rights on the branch: can push,
@@ -368,7 +368,7 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
         return CheckResult("ok", subject, "local repo")
     repo, forge, branch = publisher.repo, publisher.forge, publisher.branch
     require_origin(repo)
-    check_origin(repo, forge.full_name)
+    check_origin(repo, publisher.repo_url)
     token = publisher.has_token
     try:
         if publisher.mode == "pr_only":

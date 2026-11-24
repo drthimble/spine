@@ -20,16 +20,18 @@ LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"
 
 _SINKS = """
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 approval = "manual"
 with_author = true
@@ -54,7 +56,7 @@ def _ssot(tmp_path, team_extra=""):
 
 
 def _two_sinks(tmp_path, monkeypatch, team_extra=""):
-    """_ssot, with every sink built as one FakeSink per [[sink]] name (looked up at build time,
+    """_ssot, with every sink built as one FakeSink per sink name (looked up at build time,
     so a test may swap one in the dict before running a command)."""
     db, cfg, base_doc, lora_doc = _ssot(tmp_path, team_extra)
     sinks = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
@@ -179,13 +181,16 @@ def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
         assert main(cmd + ["--sink", "team", "--config", str(no_sinks)]) == 2
         assert capsys.readouterr().out.splitlines() == [
-            f"{cmd[0]}: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+            f"{cmd[0]}: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
 
 
 def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):
     """The list builds the sink as sync does, like approve and reject: a key that cannot be read
     stops it with sync's message, rc 2."""
-    db, cfg, base_doc, _ = _ssot(tmp_path, team_extra='api_key_file = "no-such-key"\n')
+    db, cfg, base_doc, _ = _ssot(tmp_path)
+    team = '[hindsight.team]\nurl = "http://x"\n'
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(
+        team, team + 'token_file = "no-such-key"\n'), encoding="utf-8")
     key = str(tmp_path / "no-such-key")
     capsys.readouterr()
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
@@ -235,7 +240,7 @@ def _side_wiki(tmp_path, monkeypatch, filtered):
     team = 'tags = ["ai"]\n' if filtered else ""
     db, cfg, _, base_doc, _ = _two_sinks(
         tmp_path, monkeypatch,
-        team_extra=(team + '\n[[sink]]\nname = "side"\nprovider = "wiki"\nrepo = "side"\n'
+        team_extra=(team + '\n[sinks.side]\nprovider = "wiki"\nrepo = "side"\n'
                     + _enrich(tmp_path)))
     enrich_now(db, ("ai",))
     return db, cfg, base_doc
@@ -652,7 +657,7 @@ def test_a_misspelled_approval_key_stops_every_command_with_rc2(tmp_path, monkey
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.startswith(
-        "config error: [[sink]] 'team': unknown key(s): aproval; valid: ")
+        "config error: [sinks.team]: unknown key(s): aproval; valid: ")
     assert sinks["team"].calls == 0 and sinks["main"].calls == 0
 
 
@@ -660,14 +665,12 @@ def test_a_misspelled_approval_key_stops_every_command_with_rc2(tmp_path, monkey
 
 _AUTHOR = "Ada Example"
 _WIKIS = """
-[[sink]]
-name = "own"
+[sinks.own]
 provider = "wiki"
 repo = "own"
 home = true
 
-[[sink]]
-name = "team"
+[sinks.team]
 provider = "wiki"
 repo = "team"
 approval = "manual"
@@ -869,15 +872,15 @@ def test_reject_removes_only_the_copy(tmp_path, monkeypatch, capsys):
 # --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
 
 _SUMMARY_SINKS = """
-[[sink]]
-name = "own"
+[sinks.own]
 provider = "wiki"
 repo = "own"
 
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://h"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://h"
+hindsight = "team"
 bank = "team"
 content = "summary"
 approval = "manual"

@@ -305,7 +305,7 @@ def test_a_copy_lands_under_a_longer_name_when_taken(wikis):
 
 
 def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
-    """The CLI resolves `home` (the home wiki's [[sink]]) and `author` for every sink, and the
+    """The CLI resolves `home` (the home wiki's sink) and `author` for every sink, and the
     builder hands the home wiki's repo and the author to the wiki, the enrichment lookup from
     `prepared`; a wiki takes with_author."""
     doc = wikis.chat("ai/x")

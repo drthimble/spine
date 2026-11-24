@@ -15,7 +15,7 @@ from tests.wiki_helpers import copy_pack
 
 CREATED = "2026-11-19T10:00:00+00:00"
 ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\n'
-HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
+HOME = '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
 
 
 def _write(path: Path, data: str | bytes) -> Path:
@@ -91,9 +91,10 @@ def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
     toml = _write(tmp_path / "spine.toml",
                   ENRICH + 'tags = "tags.txt"\n' + HOME + 'home = true\n'
                   'page_template = "wikis/home/_meta/page.md"\n'
-                  '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
-                  'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
-                  'page_prompt = "wikis/team/_meta/prompt.md"\n')
+                  '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\nwiki = "team"\n'
+                  'page_prompt = "wikis/team/_meta/prompt.md"\n'
+                  '[wikis.team]\nweb_url = "https://git.example/Karl/wiki"\n'
+                  'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
     _write(tmp_path / "tags.txt", "Arbeit\n")
     _write(tmp_path / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
     _write(tmp_path / "wikis" / "team" / "_meta" / "prompt.md", "Write.\n")
@@ -152,18 +153,44 @@ def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path, toml, name
     assert exc.value.message.params == {"part": "config", "name": named}
 
 
+# A wiki connection on Forgejo, its secret source (or none) to follow.
+WIKI_CONNECTION = ('web_url = "https://git.example/Karl/wiki"\n'
+                   'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
+
+
 def test_forbidden_paths_are_the_keys_the_database_and_the_archive(tmp_path):
+    """Every key file: [enrich]'s, a radar's, and each connection's, also one no sink names
+    (the knowledge-proxy may read it)."""
     path = _write(tmp_path / "spine.toml",
                   'db = "d/spine.db"\n[archive]\npath = "raw"\n' + ENRICH
                   + 'tags = "a.txt"\napi_key_file = "k1"\n'
-                  '[[sink]]\nname = "h"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                  'bank = "b"\napi_key_file = "k2"\n'
-                  '[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "w"\nforge = "forgejo"\n'
-                  'web_url = "https://git.example/Karl/wiki"\ntoken_file = "t"\n')
+                  '[hindsight.h]\nurl = "http://h:1"\ntoken_file = "k2"\n'
+                  '[sinks.h]\nprovider = "hindsight"\nhindsight = "h"\nbank = "b"\n'
+                  '[sinks.r]\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n'
+                  'api_key_file = "k3"\n'
+                  '[wikis.w]\n' + WIKI_CONNECTION + 'token_file = "t"\n'
+                  '[sinks.w]\nprovider = "wiki"\nrepo = "w"\nwiki = "w"\n'
+                  '[wikis.facts]\n' + WIKI_CONNECTION.replace("wiki", "facts")
+                  + 'token_file = "unused-wiki"\n'
+                  '[hindsight.other]\nurl = "http://o:1"\ntoken_file = "unused-hindsight"\n')
     d = tmp_path / "d"
     assert forbidden_paths(load_config(path)) == {
-        tmp_path / "k1", tmp_path / "k2", tmp_path / "t", tmp_path / "raw",
+        tmp_path / "k1", tmp_path / "k2", tmp_path / "k3", tmp_path / "t",
+        tmp_path / "unused-wiki", tmp_path / "unused-hindsight", tmp_path / "raw",
         d / "spine.db", d / "spine.db-wal", d / "spine.db-shm", d / "spine.db-journal"}
+
+
+def test_a_settings_file_that_is_an_unused_connections_token_is_refused(tmp_path):
+    """A connection no sink names keeps its token out of the part all the same."""
+    path = _write(tmp_path / "spine.toml",
+                  ENRICH + 'tags = "a.txt"\nprompt = "secrets/proxy"\n'
+                  '[hindsight.proxy]\nurl = "http://h:1"\ntoken_file = "secrets/proxy"\n')
+    _write(tmp_path / "a.txt", "A\n")
+    _write(tmp_path / "secrets" / "proxy", "token\n")
+    with pytest.raises(BackupError) as exc:
+        config_files(load_config(path), path)
+    assert _code(exc) == "backup.secret_in_part"
+    assert exc.value.message.params == {"part": "config", "name": "secrets/proxy"}
 
 
 # --- config_restore_preview ---------------------------------------------------------------------
@@ -209,15 +236,22 @@ def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monk
     toml = ('author = "someone"\n[[knowledge]]\npath = "/no/such"\nformat = "claude-code"\n'
             f'[[knowledge]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes-legacy"\n'
             + ENRICH + 'tags = "tags.txt"\napi_key_env = "NOPE"\n'
-            '[[sink]]\nname = "h"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-            'bank = "b"\napi_key_file = "secrets/present"\n'
-            '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\n'
+            '[hindsight.h]\nurl = "http://h:1"\ntoken_file = "secrets/present"\n'
+            '[sinks.h]\nprovider = "hindsight"\nhindsight = "h"\nbank = "b"\n'
+            '[sinks.r]\nprovider = "radar"\nbase_url = "http://r:1"\n'
             'bank = "b"\napi_key_env = "THERE"\n'
-            '[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "w"\nforge = "forgejo"\n'
-            'web_url = "https://git.example/Karl/wiki"\ntoken_file = "secrets/t"\n')
+            '[sinks.n]\nprovider = "radar"\nbase_url = "http://r:1"\n'
+            'bank = "n"\napi_key_file = "secrets/n"\n'
+            '[wikis.w]\n' + WIKI_CONNECTION + 'token_file = "secrets/t"\n'
+            '[sinks.w]\nprovider = "wiki"\nrepo = "w"\nwiki = "w"\n'
+            '[hindsight.unused]\nurl = "http://h:1"\ntoken_env = "NOPE"\n')
     with _backup(tmp_path, {"spine.toml": toml}) as z:
         p = config_restore_preview(z, here / "spine.toml")
-    assert p.missing_secrets == ("[enrich]: api_key_env NOPE", "[[sink]] w: token_file secrets/t")
+    # Each key with the table that names it, a connection's once whatever names it, an unused
+    # one's too; [enrich], then the connections, then the radars.
+    assert p.missing_secrets == ("[enrich]: api_key_env NOPE", "[wikis.w]: token_file secrets/t",
+                                 "[hindsight.unused]: token_env NOPE",
+                                 "[sinks.n]: api_key_file secrets/n")
     assert p.missing_sources == ("/no/such",)
     assert p.author == "someone"
     assert p.config.sinks["w"].token_file == str(here / "secrets" / "t")   # anchored here

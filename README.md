@@ -56,7 +56,7 @@ the file `--config` names; `--db` overrides the database.
 |---|---|
 | `ingest [PATH --source FORMAT]` | read every `[[knowledge]]` folder, or one path, into the SSOT |
 | `enrich [ID…]` | enrich the chats whose enrichment is missing or stale (needs `[enrich]`) |
-| `sync [--sink NAME] [--replay]` | pass the SSOT on to every `[[sink]]`, or one; `--replay` from the start |
+| `sync [--sink NAME] [--replay]` | pass the SSOT on to every sink, or one; `--replay` from the start |
 | `run [--enrich]` | `ingest`, optionally `enrich`, then `sync` |
 | `check` | check the configuration and what it reaches, read-only |
 | `stats`, `docs` | counts and the last run; the list of chats |

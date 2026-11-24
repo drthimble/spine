@@ -325,8 +325,8 @@ def test_refusals_print_as_before():
         "wiki.edit.empty_body": "empty body",
         "wiki.edit.unreadable": f"cannot read {path}: {why}",
         "wiki.edit.not_written": f"cannot write {path}: {why}",
-        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
-        "delete.no_sinks": ("no [[sink]] is defined; add every sink the chat was synced to in "
+        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without sinks",
+        "delete.no_sinks": ("no sink is defined; add every sink the chat was synced to in "
                             "spine.toml (or pass --config) so it is deleted there too; an "
                             "instance without sinks deletes with --ssot-only"),
         "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into "

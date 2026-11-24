@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.wiki.forge import ForgejoForge, GitLabForge
+from spine.wiki.forge import ForgejoForge
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_wiki, missing_branch_message
 from spine.wiki.remote import check_origin
@@ -24,12 +24,11 @@ FORGE = ForgejoForge(WEB_URL, None)
 
 
 @pytest.fixture
-def forge(tmp_path, monkeypatch):
+def forge(tmp_path):
     """The forge's repository owner/wiki: an empty bare repo (default branch main) at
-    <tmp>/forge/owner/wiki.git, which FORGE's clone_url gives."""
+    <tmp>/forge/owner/wiki.git, the repo_url its connection gives (as `str(forge)`)."""
     bare = tmp_path / "forge" / "owner" / "wiki.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
-    monkeypatch.setattr(ForgejoForge, "clone_url", lambda self: str(bare))
     return bare
 
 
@@ -51,41 +50,47 @@ def _leftovers(repo) -> list:
     return sorted(repo.parent.glob(f".{repo.name}.init-*"))
 
 
-def test_clone_url_is_the_web_url_with_dot_git():
-    assert FORGE.clone_url() == WEB_URL + ".git"
-
-
-@pytest.mark.parametrize("forge_class, web_url, full_name", [
-    (ForgejoForge, "https://forge.test/owner/wiki", "owner/wiki"),
-    (GitLabForge, "https://gitlab.com/g/s/p", "g/s/p"),
-])
-def test_an_origin_set_to_clone_url_passes_check_origin(tmp_path, forge_class, web_url,
-                                                        full_name):
-    """An origin set to clone_url (<web_url>.git) names the repository web_url names (nothing
-    is cloned here), on a forge's owner/repo and on a GitLab subgroup's group/subgroup/project."""
+@pytest.mark.parametrize("repo_url", ["https://forge.test/owner/wiki.git",
+                                      "https://gitlab.com/g/s/p.git",
+                                      "git@forge.test:owner/wiki.git"])
+def test_an_origin_set_to_repo_url_passes_check_origin(tmp_path, repo_url):
+    """An origin that is exactly repo_url passes (nothing is cloned here)."""
     repo = init_repo(tmp_path / "wiki")
-    forge = forge_class(web_url, None)
-    assert forge.full_name == full_name
-    git(repo, "remote", "add", "origin", forge.clone_url())
-    check_origin(repo, full_name)
+    git(repo, "remote", "add", "origin", repo_url)
+    check_origin(repo, repo_url)
+
+
+@pytest.mark.parametrize("origin", ["https://forge.test/owner/wiki",
+                                    "https://forge.test/Owner/wiki.git",
+                                    "git@forge.test:owner/wiki.git",
+                                    "https://other.test/owner/wiki.git"])
+def test_check_origin_takes_repo_url_exactly(tmp_path, origin):
+    """No form of repo_url counts as the same: the same URL without .git, another case, ssh for
+    https, another host. The message names neither URL."""
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", origin)
+    with pytest.raises(WikiRepoError) as exc:
+        check_origin(repo, "https://forge.test/owner/wiki.git")
+    assert str(exc.value) == (f"wiki repo {repo}: origin is not the repo_url of its wiki "
+                              f"connection; clone repo_url (spine wiki init)")
 
 
 def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):
     """An empty project: the clone's HEAD is pointed at the branch (no commit yet), its origin
-    is the repository web_url names, core.autocrlf is false; missing parent folders are made and
+    is repo_url, core.autocrlf is false; missing parent folders are made and
     no temp folder is left."""
     repo = tmp_path / "home" / "you" / "wiki"
-    assert init_wiki(repo, FORGE, "main", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "main", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
-    check_origin(repo, "owner/wiki")
+    check_origin(repo, str(forge))
     assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
     assert _leftovers(repo) == []
 
 
 def test_init_clones_an_empty_project_onto_another_branch(tmp_path, forge):
-    """The branch of the [[sink]], not the forge's default (main)."""
+    """The branch of the connection, not the forge's default (main)."""
     repo = tmp_path / "wiki"
-    assert init_wiki(repo, FORGE, "wiki", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "wiki", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/wiki"
 
 
@@ -93,7 +98,7 @@ def test_init_clones_into_a_relative_repo_below_the_current_folder(tmp_path, for
     """A relative repo is taken against the current folder: the clone lands there, once (not in
     <parent>/<parent>/...), and no temp folder is left."""
     monkeypatch.chdir(tmp_path)
-    assert init_wiki(Path("home") / "wiki", FORGE, "main", None) == "cloned"
+    assert init_wiki(Path("home") / "wiki", str(forge), FORGE, "main", None) == "cloned"
     repo = tmp_path / "home" / "wiki"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     assert not (tmp_path / "home" / "home").exists()
@@ -104,7 +109,7 @@ def test_init_clones_a_project_with_commits(tmp_path, forge):
     """A project with a commit on main: the work tree has it, on main."""
     commit = _push(tmp_path, forge, "main")
     repo = tmp_path / "wiki"
-    assert init_wiki(repo, FORGE, "main", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "main", None) == "cloned"
     assert git(repo, "rev-parse", "HEAD").stdout.strip() == commit
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     assert (repo / "README.md").read_text(encoding="utf-8") == "hello\n"
@@ -117,7 +122,7 @@ def test_init_checks_out_the_branch_beside_the_default(tmp_path, forge):
     _push(tmp_path, forge, "main", "main\n")
     commit = _push(tmp_path, forge, "wiki", "wiki\n")
     repo = tmp_path / "wiki"
-    assert init_wiki(repo, FORGE, "wiki", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "wiki", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/wiki"
     assert git(repo, "rev-parse", "HEAD").stdout.strip() == commit
     assert (repo / "README.md").read_text(encoding="utf-8") == "wiki\n"
@@ -132,7 +137,7 @@ def test_init_refuses_a_missing_branch_naming_the_branches(tmp_path, forge):
         _push(tmp_path, forge, branch, f"{branch}\n")
     repo = tmp_path / "wiki"
     with pytest.raises(WikiRepoError) as exc:
-        init_wiki(repo, FORGE, "testinstall", None)
+        init_wiki(repo, str(forge), FORGE, "testinstall", None)
     assert str(exc.value) == (
         "the repository has commits but no branch 'testinstall' (its branches: main, "
         "spine/wiki, team); set branch to one of them, create 'testinstall' in the forge, or "
@@ -160,17 +165,15 @@ def test_missing_branch_message_without_branches():
         "empty repository")
 
 
-def test_failed_clone_leaves_nothing_behind(tmp_path, forge, monkeypatch):
+def test_failed_clone_leaves_nothing_behind(tmp_path, forge):
     """A clone that fails (the source does not exist) leaves neither the repo nor a temp folder;
     the next call with the right source clones."""
-    monkeypatch.setattr(ForgejoForge, "clone_url", lambda self: str(tmp_path / "nowhere.git"))
     repo = tmp_path / "wiki"
     with pytest.raises(WikiRepoError) as exc:
-        init_wiki(repo, FORGE, "main", None)
+        init_wiki(repo, str(tmp_path / "nowhere.git"), FORGE, "main", None)
     assert str(exc.value).startswith("git clone failed: ")
     assert not repo.exists() and _leftovers(repo) == []
-    monkeypatch.setattr(ForgejoForge, "clone_url", lambda self: str(forge))
-    assert init_wiki(repo, FORGE, "main", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "main", None) == "cloned"
 
 
 _REFUSED = ("the forge refused access to owner/wiki: the token is invalid or lacks read and write "
@@ -193,19 +196,18 @@ _NO_TOKEN = "(no token configured: set token_env or token_file)"
      "not found"),
     (404, "", None, "", f"{_NO_REPOSITORY} {_NO_TOKEN}", "not found"),
 ])
-def test_a_clone_the_forge_refuses_says_why(tmp_path, monkeypatch, status, body, token, source,
-                                            expected, git_line):
+def test_a_clone_the_forge_refuses_says_why(tmp_path, status, body, token, source, expected,
+                                            git_line):
     """The forge refusing the token (401, 403) or showing no repository (404): the message says
     so for owner/wiki, names the token's source (or that none is configured), and ends with
     git's last line alone (`; git: fatal: …`, no `remote:` line before it); nothing is left
     behind."""
     server = Server(answer_with(status, body))
     try:
-        monkeypatch.setattr(ForgejoForge, "clone_url",
-                            lambda self: f"http://127.0.0.1:{server.port}/owner/wiki")
         repo = tmp_path / "wiki"
         with pytest.raises(WikiRepoError) as exc:
-            init_wiki(repo, FORGE, "main", token, token_source=source)
+            init_wiki(repo, f"http://127.0.0.1:{server.port}/owner/wiki", FORGE, "main", token,
+                      token_source=source)
     finally:
         server.close()
     message = str(exc.value)
@@ -220,21 +222,26 @@ def test_present_clone_is_left_alone(tmp_path, forge):
     """A second call finds the clone: "present", and nothing changes."""
     _push(tmp_path, forge, "main")
     repo = tmp_path / "wiki"
-    assert init_wiki(repo, FORGE, "main", None) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "main", None) == "cloned"
     head = git(repo, "rev-parse", "HEAD").stdout
     config = (repo / ".git" / "config").read_bytes()
     _push(tmp_path, forge, "main", "newer\n")
-    assert init_wiki(repo, FORGE, "main", None) == "present"
+    assert init_wiki(repo, str(forge), FORGE, "main", None) == "present"
     assert git(repo, "rev-parse", "HEAD").stdout == head
     assert (repo / ".git" / "config").read_bytes() == config
 
 
-def test_a_clone_by_another_url_of_the_same_repository_is_present(tmp_path, forge):
-    """Only owner/repo count, as check_origin decides (a clone by the forge's ssh URL, with
-    .git)."""
+def test_a_clone_by_another_url_of_the_same_repository_is_refused(tmp_path):
+    """Only repo_url counts, exactly, as check_origin decides: a clone by the forge's ssh URL is
+    refused, untouched."""
     repo = init_repo(tmp_path / "wiki")
-    git(repo, "remote", "add", "origin", "git@forge.test:Owner/wiki.git")
-    assert init_wiki(repo, FORGE, "main", None) == "present"
+    git(repo, "remote", "add", "origin", "git@forge.test:owner/wiki.git")
+    with pytest.raises(WikiRepoError) as exc:
+        init_wiki(repo, "https://forge.test/owner/wiki.git", FORGE, "main", None)
+    assert str(exc.value) == (f"wiki repo {repo} exists but is not a clone of owner/wiki (its "
+                              f"origin must be repo_url)")
+    assert git(repo, "remote", "get-url", "origin").stdout.strip() == (
+        "git@forge.test:owner/wiki.git")
 
 
 @pytest.mark.parametrize("kind", ["empty folder", "other clone", "no origin", "inside a repo",
@@ -248,41 +255,41 @@ def test_foreign_folder_is_refused(tmp_path, forge, kind):
         repo.mkdir()
     elif kind == "other clone":
         init_repo(repo)
-        git(repo, "remote", "add", "origin", "https://forge.test/owner/other")
+        git(repo, "remote", "add", "origin", "https://forge.test/owner/other.git")
     elif kind == "no origin":
         init_repo(repo)
     elif kind == "inside a repo":
         outer = init_repo(tmp_path / "outer")
-        git(outer, "remote", "add", "origin", "https://forge.test/owner/wiki")
+        git(outer, "remote", "add", "origin", str(forge))
         repo = outer / "wiki"
         repo.mkdir()
     else:
         repo.write_text("not a folder\n", encoding="utf-8")
     before = sorted(str(path) for path in tmp_path.rglob("*"))
     with pytest.raises(WikiRepoError) as exc:
-        init_wiki(repo, FORGE, "main", None)
-    assert str(exc.value) == f"wiki repo {repo} exists but is not a clone of owner/wiki"
+        init_wiki(repo, str(forge), FORGE, "main", None)
+    assert str(exc.value) == (f"wiki repo {repo} exists but is not a clone of owner/wiki (its "
+                              f"origin must be repo_url)")
     assert sorted(str(path) for path in tmp_path.rglob("*")) == before
 
 
-def test_token_never_lands_in_config_or_messages(tmp_path, forge, monkeypatch):
+def test_token_never_lands_in_config_or_messages(tmp_path, forge):
     """The token reaches git only in its environment: after a clone with it (the local source
     ignores the header) neither .git/config nor `git remote -v` holds it, in any form. A clone
     over http that the forge refuses sent it as a Basic header, and the WikiRepoError (git's
     last line in it too) holds neither the token nor the header."""
     repo = tmp_path / "wiki"
-    assert init_wiki(repo, FORGE, "main", TOKEN) == "cloned"
+    assert init_wiki(repo, str(forge), FORGE, "main", TOKEN) == "cloned"
     for text in ((repo / ".git" / "config").read_text(encoding="utf-8"),
                  git(repo, "remote", "-v").stdout):
         assert TOKEN not in text and BASIC not in text
 
     server = Server(unauthorized)
     try:
-        monkeypatch.setattr(ForgejoForge, "clone_url",
-                            lambda self: f"http://127.0.0.1:{server.port}/owner/wiki")
         other = tmp_path / "other"
         with pytest.raises(WikiRepoError) as exc:
-            init_wiki(other, FORGE, "main", TOKEN, token_source="token_env SPINE_TOKEN")
+            init_wiki(other, f"http://127.0.0.1:{server.port}/owner/wiki", FORGE, "main", TOKEN,
+                      token_source="token_env SPINE_TOKEN")
     finally:
         server.close()
     assert any(auth == f"Basic {BASIC}" for _, _, auth in server.seen)

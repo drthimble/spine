@@ -22,7 +22,7 @@ from tests.helpers import ingest_copy
 ING = "2026-06-06T00:00:00+00:00"
 ENRICH = ('[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.txt"\n'
           'api_key_file = "secrets/k"\n')
-HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
+HOME = '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
 
 
 def _write(path: Path, data: str) -> Path:

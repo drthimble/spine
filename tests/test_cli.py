@@ -16,8 +16,8 @@ from spine.normalizer import NORMALIZERS
 from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
-                               delete_setup, enrich_block, enrich_now, hindsight_posts, log_state,
-                               runs, toml)
+                               delete_setup, enrich_block, enrich_now, hindsight_posts,
+                               hindsight_sink, log_state, runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
                            dir_with_a_latin1_file, export_zip, ingest_copy,
                            needs_an_unlistable_folder, needs_git, unlistable_folder,
@@ -323,12 +323,13 @@ def test_cli_sync_args_from_config(tmp_path, monkeypatch):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://cfg-host:8989"
+token_file = "hs.key"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://cfg-host:8989"
+hindsight = "main"
 bank = "knowledge"
-api_key_file = "hs.key"
 """)
     (tmp_path / "hs.key").write_text("cfgtok\n", encoding="utf-8")
     rc = main(["sync", "--config", str(cfg)])
@@ -343,7 +344,8 @@ def _api_key_file_config(tmp_path):
     """One chat in an SSOT and a spine.toml whose Hindsight sink 'main' reads its api_key from
     secrets/hs.key next to it (not created here); returns (spine.toml, the key file)."""
     db = _ingest_one(tmp_path)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + 'api_key_file = "secrets/hs.key"\n')
+    cfg = toml(tmp_path, f'db = "{db}"\n'
+               + hindsight_sink(conn='token_file = "secrets/hs.key"\n'))
     return cfg, tmp_path / "secrets" / "hs.key"
 
 
@@ -371,15 +373,14 @@ def test_cli_sync_missing_sink_config_errors(tmp_path, capsys, monkeypatch):
     rc = main(["sync"])
     assert rc == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sync: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+        "sync: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
 
 
 def test_cli_sync_unknown_provider_in_config_errors(tmp_path, capsys):
     cfg = toml(tmp_path, f"""
 db = "{tmp_path / 's.db'}"
 
-[[sink]]
-name = "main"
+[sinks.main]
 provider = "bogus"
 base_url = "http://x"
 bank = "knowledge"
@@ -408,10 +409,11 @@ db = "{db}"
 path = "{gpt_dir}"
 format = "chatgpt"
 
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 """)
     rc = main(["run", "--config", str(cfg)])
@@ -562,16 +564,18 @@ db = "{db}"
 [[knowledge]]
 path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
-[[sink]]
-name = "med"
+[hindsight.med]
+url = "http://x"
+[sinks.med]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "med"
 bank = "med"
 tags = ["medical"]
-[[sink]]
-name = "garden"
+[hindsight.garden]
+url = "http://x"
+[sinks.garden]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "garden"
 bank = "garden"
 tags = ["garden"]
 """ + enrich_block(tmp_path))
@@ -598,16 +602,18 @@ def test_cli_tags_filter_without_enrich_is_a_config_error(tmp_path, monkeypatch,
     db = _ingest_one(tmp_path)
     cfg = toml(tmp_path, f"""
 db = "{db}"
-[[sink]]
-name = "med"
+[hindsight.med]
+url = "http://x"
+[sinks.med]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "med"
 bank = "med"
 tags = ["medical"]
-[[sink]]
-name = "all"
+[hindsight.all]
+url = "http://x"
+[sinks.all]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "all"
 bank = "all"
 """)
     sinks = {}
@@ -689,7 +695,7 @@ def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
     cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
-                         + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+                         + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
                          + enrich_block(tmp_path, "ai\n"))
     assert main(["ingest", "--config", str(cfg)]) == 0
     enrich_now(db, ("ai",))
@@ -842,10 +848,11 @@ def test_cli_sync_warns_when_nothing_enriched_yet(tmp_path, monkeypatch, capsys)
     log.close()
     cfg = toml(tmp_path, f"""
 db = "{db}"
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 tags = ["medical"]
 """ + enrich_block(tmp_path))
@@ -861,15 +868,17 @@ tags = ["medical"]
 # --- multi-sink fan-out -------------------------------------------------------------------
 
 _TWO_SINKS = """
-[[sink]]
-name = "a"
+[hindsight.a]
+url = "http://x"
+[sinks.a]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "a"
 bank = "bank-a"
-[[sink]]
-name = "b"
+[hindsight.b]
+url = "http://x"
+[sinks.b]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "b"
 bank = "bank-b"
 """
 
@@ -940,7 +949,7 @@ def test_sync_and_run_take_no_sink_flags_but_sink_and_replay(tmp_path, capsys, c
 @pytest.mark.parametrize("cmd", ["sync", "run"])
 @pytest.mark.parametrize("sink", [[], ["--sink", "x"]], ids=["fan-out", "--sink"])
 def test_sync_and_run_refuse_a_config_without_a_sink(tmp_path, capsys, cmd, sink):
-    """Without a [[sink]] there is nothing to sync: `run` refuses before it reads anything in."""
+    """Without a sink there is nothing to sync: `run` refuses before it reads anything in."""
     from spine.log import EventLog
 
     db = tmp_path / "t.db"
@@ -948,14 +957,14 @@ def test_sync_and_run_refuse_a_config_without_a_sink(tmp_path, capsys, cmd, sink
                          f'format = "perplexity"\n')
     assert main([cmd, "--config", str(cfg), *sink]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        f"{cmd}: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+        f"{cmd}: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
     if cmd == "run":
         with closing(EventLog(db)) as log:
             assert log.max_offset() == 0                   # nothing was read in
 
 
 def test_run_enrich_without_a_sink_refuses_before_the_llm(tmp_path, monkeypatch, capsys):
-    """`run --enrich` without a [[sink]] refuses before it builds the LLM client or reads
+    """`run --enrich` without a sink refuses before it builds the LLM client or reads
     anything in; the run log records the refusal."""
     from spine import wiring
     from spine.log import EventLog
@@ -967,7 +976,7 @@ def test_run_enrich_without_a_sink_refuses_before_the_llm(tmp_path, monkeypatch,
     db = tmp_path / "t.db"
     cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{copy_to(tmp_path, FIX)}"\n'
                          f'format = "perplexity"\n' + enrich_block(tmp_path))
-    message = "run: no [[sink]] is defined; add one to spine.toml (or pass --config)"
+    message = "run: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [message]
     assert llms == []                                       # no LLM client built
@@ -1018,16 +1027,18 @@ db = "{db}"
 [[knowledge]]
 path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
-[[sink]]
-name = "med"
+[hindsight.med]
+url = "http://x"
+[sinks.med]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "med"
 bank = "med-bank"
 tags = ["medical"]
-[[sink]]
-name = "garden"
+[hindsight.garden]
+url = "http://x"
+[sinks.garden]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "garden"
 bank = "garden-bank"
 tags = ["garden"]
 """ + enrich_block(tmp_path))
@@ -1071,7 +1082,7 @@ def test_cli_sync_one_sink_failure_does_not_block_others(tmp_path, monkeypatch):
 
 
 def test_each_sink_is_built_from_its_own_values_only(tmp_path, monkeypatch):
-    """In fan-out, every sink is built from its own [[sink]] alone: the second sink keeps its
+    """In fan-out, every sink is built from its own table alone: the second sink keeps its
     constructor's defaults (timeout, no api_key), nothing the first one set."""
     from spine import wiring
     from spine.sink import SINK_BUILDERS
@@ -1079,16 +1090,16 @@ def test_each_sink_is_built_from_its_own_values_only(tmp_path, monkeypatch):
 
     db = _ingest_one(tmp_path)
     cfg = toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n' + """
-[[sink]]
-name = "a"
+[hindsight.a]
+url = "http://a"
+token_env = "SPINE_TEST_KEY_A"
+[sinks.a]
 provider = "hindsight"
-base_url = "http://a"
+hindsight = "a"
 bank = "a"
-api_key_env = "SPINE_TEST_KEY_A"
 timeout = 5
 with_author = true
-[[sink]]
-name = "b"
+[sinks.b]
 provider = "radar"
 base_url = "http://b"
 bank = "b"
@@ -1153,15 +1164,17 @@ def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsy
     db = _ingest_one(tmp_path)
     cfg = toml(tmp_path, f"""
 db = "{db}"
-[[sink]]
-name = "first"
+[hindsight.first]
+url = "http://x"
+[sinks.first]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "first"
 bank = "shared"
-[[sink]]
-name = "second"
+[hindsight.second]
+url = "http://x"
+[sinks.second]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "second"
 bank = "shared"
 """)
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -1346,7 +1359,7 @@ def test_cli_delete_without_sink_config_errors(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out
-    assert out.startswith("delete: ") and "[[sink]]" in out and "--ssot-only" in out
+    assert out.startswith("delete: no sink is defined") and "--ssot-only" in out
     assert log_state(db, doc) == (4, False)
 
 
@@ -1364,14 +1377,14 @@ def test_cli_delete_with_sink_names_the_deleting_sinks_it_did_not_touch(tmp_path
     from spine import wiring
     from tests.fakes import FakeSink
     three = ONE_SINK + """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 
-[[sink]]
-name = "radar"
+[sinks.radar]
 provider = "radar"
 base_url = "http://x"
 bank = "r"
@@ -1406,12 +1419,13 @@ def test_delete_names_an_untouched_sink_whose_config_would_not_resolve(tmp_path,
     (an api_key file it cannot read) could still have the chat."""
     from tests.fakes import FakeSink
     unreadable_key = ONE_SINK + """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+token_file = "no-such-key"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
-api_key_file = "no-such-key"
 """
     fake = FakeSink()
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=unreadable_key)
@@ -1429,10 +1443,11 @@ def test_cli_delete_removes_the_chat_from_every_sink_and_forgets_approvals(tmp_p
     from spine.approvals import Approval, ApprovalStore
     from tests.fakes import FakeSink
     two = ONE_SINK + """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 approval = "manual"
 """
@@ -1457,10 +1472,11 @@ approval = "manual"
 
 
 _TEAM = """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 """
 
@@ -1545,7 +1561,7 @@ def test_delete_unknown_id_among_several_touches_nothing(tmp_path, monkeypatch, 
 def test_delete_with_two_sinks_flags(tmp_path, monkeypatch, capsys):
     from spine import wiring
     from tests.fakes import FakeSink
-    radar = '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+    radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
     by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
     built = []
@@ -1571,7 +1587,7 @@ def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monk
     delete: not named), before its last line, which still asks for --yes."""
     from spine import wiring
     from tests.fakes import FakeSink
-    radar = '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+    radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
     by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -1588,8 +1604,7 @@ def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monk
     assert by_name["main"].deleted == [] and log_state(db, doc) == (4, False)
 
 
-_KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-          'bank = "keyed"\napi_key_file = "no-such-key"\n')
+_KEYED = hindsight_sink("keyed", "keyed", 'token_file = "no-such-key"\n')
 
 
 def test_preview_names_an_unreachable_sink(tmp_path, monkeypatch, capsys):
@@ -1629,7 +1644,7 @@ def test_ssot_only_without_sinks(tmp_path, monkeypatch, capsys):
     assert main(["delete", doc, "--yes", "--ssot-only", "--sink", "main",
                  "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "delete: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+        "delete: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
     assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{doc}: events_purged=4 branches=1"]
     assert log_state(db, doc) == (0, True)
@@ -1645,7 +1660,7 @@ def test_ssot_only_refused_with_sinks(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.strip() == (
-        "delete: --ssot-only is only for an instance without [[sink]]")
+        "delete: --ssot-only is only for an instance without sinks")
     assert fake.deleted == [] and log_state(db, doc) == (4, False)
 
 
@@ -1665,9 +1680,9 @@ def test_the_refusals_of_delete_say_their_codes(tmp_path, monkeypatch, capsys):
         return capsys.readouterr().out
 
     assert_said(said(doc, "--ssot-only", "--config", str(cfg)), "delete.ssot_only_with_sinks",
-                "delete: --ssot-only is only for an instance without [[sink]]")
+                "delete: --ssot-only is only for an instance without sinks")
     assert_said(said(doc, "--config", str(bare)), "delete.no_sinks",
-                "delete: no [[sink]] is defined; add every sink the chat was synced to in "
+                "delete: no sink is defined; add every sink the chat was synced to in "
                 "spine.toml (or pass --config) so it is deleted there too; an instance without "
                 "sinks deletes with --ssot-only")
     for yes in ((), ("--yes",)):
@@ -1692,10 +1707,11 @@ def test_cli_sync_holds_back_unapproved_chats_for_a_manual_sink_only(tmp_path, m
     from tests.fakes import FakeSink
     from spine.sink.cursor import CursorStore
     two = ONE_SINK + """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 approval = "manual"
 """
@@ -1719,7 +1735,7 @@ approval = "manual"
     assert r.details["sinks"]["team"]["n_unapproved"] == 1
     assert r.details["sinks"]["main"]["n_unapproved"] == 0
 
-    # An approval is kept per [[sink]] name; the retry list per (provider, bank).
+    # An approval is kept per sink name; the retry list per (provider, bank).
     log, store, cursor = EventLog(db), ApprovalStore(db), CursorStore(db)
     ApprovalGate(log, store, "team").decide(doc, "approved", "2026-06-07T00:00:00+00:00")
     cursor.pending_add("hindsight", "team", doc)
@@ -1738,10 +1754,11 @@ def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monk
     from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
     team_first = 'author = "Ada Example"\n' + """
-[[sink]]
-name = "team"
+[hindsight.team]
+url = "http://x"
+[sinks.team]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "team"
 bank = "team"
 with_author = true
 """ + ONE_SINK
@@ -1868,7 +1885,7 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
                                                "pending": ["main"]}]}}
 
     # A sink that cannot be resolved is recorded with the message the CLI prints.
-    keyless = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + 'api_key_file = "none.key"\n',
+    keyless = toml(tmp_path, f'db = "{db}"\n' + hindsight_sink(conn='token_file = "none.key"\n'),
                    name="keyless.toml")
     assert main(["sync", "--config", str(keyless)]) == 2
     r = runs(db)[0]
@@ -1951,12 +1968,13 @@ def test_cli_fan_out_sync_records_an_unresolvable_sink_and_counts_the_other(tmp_
 
     db, doc, _ = delete_setup(tmp_path, monkeypatch, FakeSink())
     cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + """
-[[sink]]
-name = "broken"
+[hindsight.broken]
+url = "http://x"
+token_file = "no-such-key"
+[sinks.broken]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "broken"
 bank = "other"
-api_key_file = "no-such-key"
 """, name="fanout.toml")
     assert main(["sync", "--config", str(cfg)]) == 2
     (r,) = runs(db)
@@ -1978,16 +1996,18 @@ def _stale_tag_setup(tmp_path, monkeypatch):
     db = _ingest_one(tmp_path)
     enrich_now(db, ("ai",))
     cfg = toml(tmp_path, f'db = "{db}"\n' + """
-[[sink]]
-name = "med"
+[hindsight.med]
+url = "http://x"
+[sinks.med]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "med"
 bank = "med"
 tags = ["Medical"]
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 """ + enrich_block(tmp_path, tags="ai\nhomelab\n"))
     sinks = {}
@@ -2058,15 +2078,15 @@ def test_cli_missing_tag_list_skips_only_the_filter_sinks(tmp_path, monkeypatch,
         else SINK_BUILDERS[resolved.config.provider](resolved, prepared)))
     posted = hindsight_posts(monkeypatch)
     cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + """
-[[sink]]
-name = "med"
+[hindsight.med]
+url = "http://x"
+[sinks.med]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "med"
 bank = "med"
 tags = ["medical"]
 
-[[sink]]
-name = "radar"
+[sinks.radar]
 provider = "radar"
 base_url = "http://x"
 bank = "r"
@@ -2132,8 +2152,7 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     assert counts["warnings"] == []
 
     # Behind a tags filter with nothing enriched yet, the chat is deferred and the run warns.
-    cfg = toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "med"\nprovider = "hindsight"\n'
-                         f'base_url = "http://x"\nbank = "k"\ntags = ["medical"]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n' + hindsight_sink("med", "k") + 'tags = ["medical"]\n'
                          + enrich_block(tmp_path), name="routed.toml")
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: FakeSink())
     assert main(["sync", "--config", str(cfg)]) == 0     # all deferred + warned, not a failure
@@ -2183,11 +2202,11 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     assert (r.details["enrich"]["n_failed"], r.details["ingest"]["n_new"]) == (1, 4)
 
 
-# --- every [[sink]] names its provider -----------------------------------------------------------
+# --- every [sinks.<name>] names its provider ---------------------------------------------------
 
 def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, capsys):
     """Every error of the sink selection stops `run` (rc 2, `run: …`) before it reads anything
-    in: an unknown --sink (and no [[sink]] at all:
+    in: an unknown --sink (and no sink at all:
     test_sync_and_run_refuse_a_config_without_a_sink)."""
     db = tmp_path / "k.db"
     knowledge = f'db = "{db}"\n[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
@@ -2201,18 +2220,19 @@ def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, cap
 
 def test_a_sink_without_its_bank_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
                                                                     capsys):
-    """A hindsight or radar [[sink]] names its base_url and bank: nothing gives them at run time,
+    """A hindsight or radar sink names its server and bank: nothing gives them at run time,
     so spine.toml without one is an error that stops every command, also one that never reaches
     the sink."""
     from tests.fakes import FakeSink
     _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="""
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 approval = "manual"
 """)
-    line = "config error: [[sink]] 'main': provider 'hindsight' needs bank"
+    line = "config error: [sinks.main]: provider 'hindsight' needs bank"
     capsys.readouterr()
     for argv in (["sync"], ["delete", doc, "--yes"], ["approvals", "--sink", "main"],
                  ["stats"]):
@@ -2222,15 +2242,14 @@ approval = "manual"
 
 def test_include_untagged_without_tags_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
                                                                         capsys):
-    """A [[sink]] with include_untagged = true and no tags is an error of spine.toml: every
+    """A sink with include_untagged = true and no tags is an error of spine.toml: every
     command stops with it, also one that never reaches the sink."""
     from tests.fakes import FakeSink
     _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=ONE_SINK + """
 approval = "manual"
 include_untagged = true
 """)
-    line = ("config error: [[sink]] 'main': include_untagged needs a tags filter "
-            "(tags in [[sink]])")
+    line = "config error: [sinks.main]: include_untagged needs a tags filter (tags)"
     capsys.readouterr()
     for argv in (["sync"], ["delete", doc, "--yes"], ["approvals", "--sink", "main"],
                  ["stats"]):
@@ -2240,23 +2259,23 @@ include_untagged = true
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["sync"]])
 def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
-    """A [[sink]] without a provider, or with a key its provider does not take, is an error of
+    """A sink without a provider, or with a key its provider does not take, is an error of
     spine.toml: every command stops with it (rc 2), also one that never reaches a sink."""
     db = tmp_path / "k.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "main"\nbase_url = "http://x"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[sinks.main]\nbase_url = "http://x"\n'
                          f'bank = "k"\n')
     capsys.readouterr()
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "config error: [[sink]] 'main' needs a provider; valid: hindsight, radar, wiki"]
-    cfg = toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n[[sink]]\nname = "news"\n'
+        "config error: [sinks.main] needs a provider; valid: hindsight, radar, wiki"]
+    cfg = toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n[sinks.news]\n'
                          f'provider = "radar"\nbase_url = "http://x"\nbank = "radar"\n'
                          f'with_author = true\n', name="radar.toml")
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
-        "api_key_env, api_key_file, approval, bank, base_url, include_untagged, name, provider, "
-        "tags, timeout"]
+        "config error: [sinks.news]: not taken by provider 'radar': with_author; valid: "
+        "api_key_env, api_key_file, approval, bank, base_url, include_untagged, provider, tags, "
+        "timeout"]
 
 
 # --- a database the command cannot use ----------------------------------------------------------
@@ -2268,10 +2287,11 @@ _EVERY_COMMAND = [["ingest"], ["export", "out.jsonl"], ["import", "dump.jsonl"],
 
 # approvals/approve/reject check the config before they open the database.
 _MANUAL_SINK = """
-[[sink]]
-name = "s"
+[hindsight.s]
+url = "http://x"
+[sinks.s]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "s"
 bank = "s"
 approval = "manual"
 """
@@ -2475,7 +2495,7 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
                     "skip  sources: no [[knowledge]] in spine.toml\n"
                     "ok    tags: 4 tags (own 4)\n"]
     assert capsys.readouterr().out.splitlines() == [
-        "ok    [enrich]: reachable; answers directly", "skip  sinks: no [[sink]] in spine.toml",
+        "ok    [enrich]: reachable; answers directly", "skip  sinks: no sink in spine.toml",
         "all checks passed"]
 
 
@@ -2609,7 +2629,7 @@ def test_check_of_the_tag_lists_names_the_codes(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
     (tmp_path / "team" / "_meta" / "tags.txt").mkdir(parents=True)      # unreadable: a folder
     cfg = toml(tmp_path, ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
-               + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+               + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
                + enrich_block(tmp_path))
     argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]
     monkeypatch.setenv(MESSAGES_ENV, "json")
@@ -2667,8 +2687,7 @@ def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import fake_bank
     fake_bank(monkeypatch)
     cfg = toml(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n' + ONE_SINK
-                         + ONE_SINK.replace('"main"', '"b"').replace('"knowledge"', '"other"')
-                         + ONE_SINK.replace('"main"', '"c"').replace('"knowledge"', '"third"'))
+                         + hindsight_sink("b", "other") + hindsight_sink("c", "third"))
     db = str(tmp_path / "d.db")
     assert main(["check", "--config", str(cfg), "--db", db, "--ssot", "--sources"]) == 0
     assert [line.split(":")[0] for line in capsys.readouterr().out.splitlines()] == [
@@ -2681,7 +2700,7 @@ def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
         "skip  [enrich]: no [enrich] (non-LLM mode)", "all checks passed"]
     assert main(["check", "--config", str(cfg), "--db", db, "--sink", "nope"]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "fail  sink 'nope': no such [[sink]] in spine.toml; defined: main, b, c", "1 problem(s)"]
+        "fail  sink 'nope': no such sink in spine.toml; defined: main, b, c", "1 problem(s)"]
 
 
 def _raise(exc):
