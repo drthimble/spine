@@ -624,6 +624,22 @@ def test_tick_variants():
         front='chat_id: "c:1"\ntitle: "- [ ] key: `v (2)` (path; confirmed; user)"\n')
 
 
+def test_a_scope_with_an_unbalanced_paren_keeps_only_the_note():
+    """The group a ticked line ends in is found by its last field, the origin: a scope with a
+    `)` or a `(` of its own does not glue part of the group onto the note, and a note written
+    right after the group, without a space, is kept too."""
+    old = _file("- [x] k: `v` (port; a); confirmed; observed) stimmt\n"
+                "- [x] j: `w` (port; (b; confirmed; user) auch\n"
+                "- [x] i: `x` (port; confirmed; assistant)direkt\n")
+    new = _file("- [ ] k: `v` (port; mini; confirmed; observed)\n"
+                "- [ ] j: `w` (port; mini; confirmed; user)\n"
+                "- [ ] i: `x` (port; mini; discussed; assistant)\n")
+    assert keep_ticks(new, old) == _file(
+        "- [x] k: `v` (port; mini; confirmed; observed) stimmt\n"
+        "- [x] j: `w` (port; mini; confirmed; user) auch\n"
+        "- [x] i: `x` (port; mini; discussed; assistant)direkt\n")
+
+
 def test_the_first_ticked_line_gives_the_note_and_both_need_front_matter():
     old = _file("- [x] k: `v` (port; confirmed; observed) eins\n"
                 "- [x] k: `v` (port; confirmed; observed) zwei\n")

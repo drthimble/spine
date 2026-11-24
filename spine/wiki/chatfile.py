@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -22,7 +23,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.schema import FACT_ORIGIN, TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
@@ -278,14 +279,23 @@ def _fact_head(rest: str) -> str | None:
     return None
 
 
+# The end of a hard fact's group: _hard_fact writes its origin last, `…; <origin>)`.
+_GROUP_END = re.compile("; (?:" + "|".join(map(re.escape, FACT_ORIGIN)) + r")\)")
+
+
 def _note_after(line: str, head: str) -> str | None:
-    """The rest of `line` behind the group of parentheses that closes the ` (` after
-    `- [x] <head>` (or `- [X] `), counted forward; None when the line does not start so or the
-    group never closes."""
+    """The rest of `line` behind the group that the ` (` after `- [x] <head>` (or `- [X] `)
+    opens: the group ends at its last field, `; <origin>)`, so a scope with a `)` or `(` of its
+    own does not move its end; a group changed by hand so that it has no such end closes where
+    its parentheses balance, counted forward. None when the line does not start so or the group
+    never closes."""
     start = next((p + head + " (" for p in ("- [x] ", "- [X] ")
                   if line.startswith(p + head + " (")), None)
     if start is None:
         return None
+    end = _GROUP_END.search(line, len(start))
+    if end is not None:
+        return line[end.end():]
     depth = 1
     for j in range(len(start), len(line)):
         depth += {"(": 1, ")": -1}.get(line[j], 0)
