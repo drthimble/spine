@@ -48,7 +48,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .lang .btn{background:transparent;color:var(--muted)}
 .lang .btn.on{background:var(--chip);color:var(--text)}
 /* The button that folds the sidebar, beside the brand; "Quit" shows its icon only folded. */
-.fold{margin:0 0 0 auto}
+.side-fold{margin:0 0 0 auto}
 .icon{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;cursor:default}
 .icon:hover{background:rgba(0,0,0,.065)}
 .icon svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -59,7 +59,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
   .window.folded{grid-template-columns:60px 1fr}
   .folded .side{padding:18px 8px 14px;align-items:center}
   .folded .brand{flex-direction:column;padding:0 0 18px}
-  .folded .fold{margin:0}
+  .folded .side-fold{margin:0}
   .folded .label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .folded .nav a{position:relative;justify-content:center;padding:8px}
   .folded .nav .badge{position:absolute;top:1px;right:-2px;line-height:15px;padding:0 5px;font-size:10px}
@@ -289,7 +289,7 @@ table.chats td:not(.title):not(:first-child){white-space:nowrap;color:var(--mute
   .window{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .side{flex-direction:row;flex-wrap:wrap;align-items:center;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
   .brand{padding:0 8px 0 0}
-  .fold{display:none}
+  .side-fold{display:none}
   .nav{display:flex;flex-wrap:wrap;gap:2px}
   .side-foot{margin:0 0 0 auto;padding:0;border-top:0;display:flex;align-items:center;gap:8px}
   .lang{margin-top:0}

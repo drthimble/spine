@@ -1,5 +1,8 @@
 """spine_app.web.sidebar: the button that folds the sidebar to a rail of icons (POST /sidebar), its
 cookie, and the page rendered folded or not."""
+import re
+from pathlib import Path
+
 import pytest
 
 flask = pytest.importorskip("flask")
@@ -87,3 +90,11 @@ def test_the_folded_page_names_each_link_in_its_title(client, inst):
     # Any other value of the cookie counts as unfolded.
     client.set_cookie(sidebar_cookie(inst), "x", domain="127.0.0.1")
     assert _page(client).one("form[action='/sidebar'] button[name=folded]")["value"] == "1"
+
+
+def test_the_sidebar_toggle_has_a_class_of_its_own():
+    """The cards fold with details.fold; the sidebar's toggle has its own class, so the narrow
+    layout that hides the toggle does not hide every card."""
+    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text(
+        encoding="utf-8")
+    assert re.search(r"(?<![\w.-])\.fold\b", css.replace("details.fold", "")) is None
