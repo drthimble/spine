@@ -44,6 +44,10 @@ Stand des Codes: `v2/develop` 170d299, auf forgejo gepusht.
 - **Schmale Fenster:** die aufklappbaren Karten waren unter 760 px unsichtbar (Klassenname der
   Seitenleiste); behoben.
 
+- **Alles neu zusammenfassen (2026-11-24):** versteckter Knopf unter Verarbeitung → Bestätigung
+  (mit bisheriger Fassung als Grundlage oder frisch) → ein Lauf `enrich --all [--fresh]`,
+  `wiki rewrite --since <Klickzeit>`, `sync`. Kein Fortsetzen nach Abbruch (nicht simpel genug).
+
 ## Offen, nach Priorität
 
 ### 0. Erster Prototyp für neue Nutzer (Entscheidung offen)
@@ -52,15 +56,6 @@ Importierte Chats bleiben über Updates erhalten (SSOT-Schema bleibt). Zu entsch
 Herausgabe: Ab dann wird eine Konfiguration, die nach einem Update nicht mehr gilt, automatisch
 umgestellt oder die App sagt genau, was zu ändern ist (statt „vor v1 ohne Übergang“). Dazu das
 geplante Zurücksetzen der ENRICH_VERSION.
-
-### 0a. „Alles neu zusammenfassen“ (Idee, braucht Entwurf)
-
-Eine Chat-Datei folgt künftig ihrer Zusammenfassung, nicht nur dem Wachsen des Chats: Wird ein
-Chat neu zusammengefasst (neue ENRICH_VERSION, versteckter Knopf in Verarbeitung mit
-Bestätigungsseite), schreibt Spine seine Datei über denselben Weg wie bei einem gewachsenen Chat
-neu (alte Fassung committet, Haken bleiben, bisherige Fassung als Einfluss). Immer mit Einfluss,
-keine Wahl „frisch“, kein Knopf je Chat (Nutzer, KISS). Der Knopf markiert nur; die Arbeit machen
-die normalen Klicks in Portionen.
 
 ### 1. OpenWebUI (wartet auf das Gespräch mit dem Admin)
 
