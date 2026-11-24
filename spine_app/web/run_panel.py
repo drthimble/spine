@@ -57,19 +57,21 @@ RUN_HINTS = {
     "check.thinking.forced": text_key("run.hints.stuck"),
 }
 
-# The labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`) in a
-# run panel's bar (run_bar), by the keys of their texts: the user reads what the step does, not
-# the core's name for it.
+# The labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`,
+# `--- rewrite ---`) in a run panel's bar (run_bar), by the keys of their texts: the user reads
+# what the step does, not the core's name for it.
 SECTION_LABELS = {"enrich": text_key("run.sections.enrich"),
                   "sync": text_key("run.sections.sync"),
-                  "archive": text_key("run.sections.archive")}
+                  "archive": text_key("run.sections.archive"),
+                  "rewrite": text_key("run.sections.rewrite")}
 
-# What a section's counter counts (`[i/n]`), by the keys of its "i of n": chats when summarizing
-# and sending, files when archiving. A `sink: <name>` sends chats too; any other section counts
-# without a noun (run.count).
+# What a section's counter counts (`[i/n]`), by the keys of its "i of n": chats when summarizing,
+# sending and rewriting their chat files, files when archiving. A `sink: <name>` sends chats too;
+# any other section counts without a noun (run.count).
 COUNT_KEYS = {"enrich": text_key("run.count_chats"),
               "sync": text_key("run.count_chats"),
-              "archive": text_key("run.count_files")}
+              "archive": text_key("run.count_files"),
+              "rewrite": text_key("run.count_chats")}
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
@@ -129,9 +131,10 @@ def run_bar(job: Job) -> dict | None:
     request's language: the label of the step's section (SECTION_LABELS; "Sending to <name>"
     for a `sink: <name>`, any other section as it is) with "i of n chats" or "i of n files" once
     there is a counter (COUNT_KEYS; a section it does not name "i of n"). Before
-    its first section a `run` or an `ingest` reads the sources; the other commands print no
-    sections, so no label. Between two steps the job still holds the last step's numbers, but
-    each step starts afresh: no number and no label then."""
+    its first section a `run` or an `ingest` reads the sources; any other command has no label
+    before its first section (`enrich` and `wiki rewrite` print one of their own, a check
+    none). Between two steps the job still holds the last step's numbers, but each step starts
+    afresh: no number and no label then."""
     if job.state != "running":
         return None
     argv = job.step_argv

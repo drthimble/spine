@@ -12,12 +12,14 @@ from pathlib import Path
 
 import pytest
 
+from spine.config import load_config
 from spine.messages import MESSAGE_LINE, MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog
 from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
                                NoSource, Progress, Runner, StepProgress, next_progress, one_step,
-                               run_spine, update_command, update_plan_for, update_progress)
+                               redo_plan, redo_steps, run_spine, update_command, update_plan_for,
+                               update_progress)
 from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 from tests.app_helpers import FAKE, TIMEOUT, wait_until
 
@@ -903,3 +905,53 @@ def test_update_plan_for_refuses_a_broken_config_and_no_source(make_runner, inst
         _start_update(runner, instance, 25)
     assert str(exc.value) == "spine.toml has no [[knowledge]] source yet"
     assert runner.current() is None
+
+
+# --- "Alles neu zusammenfassen": enrich --all [--fresh], wiki rewrite --since T, sync ---
+
+T = "2026-11-24T10:00:00.123456+00:00"      # the click's time
+HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+
+
+def _redo_config(cfg: Path, *, enrich: bool = True, home: bool = True,
+                 bank: bool = True) -> Path:
+    """Write a spine.toml with a source and, as asked, [enrich], the home wiki and a Hindsight
+    bank."""
+    _update_config(cfg, enrich=enrich, sinks=bank)
+    if home:
+        cfg.write_text(cfg.read_text(encoding="utf-8") + HOME, encoding="utf-8")
+    return cfg
+
+
+def test_redo_steps(instance):
+    everything = load_config(_redo_config(instance))
+    assert redo_steps(everything, since=T, fresh=False) == [
+        ("enrich", "--all"), ("wiki", "rewrite", "--since", T), ("sync",)]
+    assert redo_steps(everything, since=T, fresh=True) == [
+        ("enrich", "--all", "--fresh"), ("wiki", "rewrite", "--since", T), ("sync",)]
+    # Without a home wiki no chat file to rewrite; the bank still takes the new summaries.
+    assert redo_steps(load_config(_redo_config(instance, home=False)), since=T, fresh=False) \
+        == [("enrich", "--all"), ("sync",)]
+    # The home wiki alone is a sink too: the sync finishes it as every run does.
+    assert redo_steps(load_config(_redo_config(instance, bank=False)), since=T, fresh=False) \
+        == [("enrich", "--all"), ("wiki", "rewrite", "--since", T), ("sync",)]
+    assert redo_steps(load_config(_redo_config(instance, home=False, bank=False)), since=T,
+                      fresh=True) == [("enrich", "--all", "--fresh")]
+
+
+def test_redo_plan_runs_on_after_a_failed_step(make_runner, instance):
+    # A chat whose summary failed is left by `wiki rewrite --since T`; the others are written.
+    runner = make_runner([{"rc": 2}, {}, {}])
+    job = _finished(runner.start("t", redo_plan(_redo_config(instance), since=T, fresh=False)))
+    assert [(s.argv, s.rc) for s in job.steps] == [
+        (("enrich", "--all"), 2), (("wiki", "rewrite", "--since", T), 0), (("sync",), 0)]
+    assert job.state == "done" and job.rc == 2
+
+
+def test_redo_plan_refuses_a_broken_config_and_no_enrich(instance):
+    instance.write_text("db = [broken\n", encoding="utf-8")
+    with pytest.raises(ActionError, match=r"^invalid TOML in "):
+        redo_plan(instance, since=T, fresh=False)
+    with pytest.raises(ActionError) as exc:
+        redo_plan(_redo_config(instance, enrich=False), since=T, fresh=False)
+    assert str(exc.value) == "spine.toml has no [enrich]: there is nothing to summarize"

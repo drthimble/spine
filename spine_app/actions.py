@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
+from spine.config import Config, home_wiki
 from spine.errtext import os_reason
 from spine.messages import MESSAGES_ENV, Message, parse_line, recorded_text
 from spine.runlog import RunLog, RunRecord
@@ -95,8 +96,10 @@ _COUNTER_LINE = re.compile(r"^\[(\d{1,9})/(\d{1,9})\] ")
 def next_progress(progress: StepProgress, line: str) -> StepProgress:
     """`progress` after one more line of the step's output. The core prints the section lines
     (`--- enrich ---`, `--- sync ---`, and `--- sink: <name> ---` with more than one sink: _cmd_run
-    and _cmd_sync of spine/cli.py) and a counter line per chat in a section (`[i/n] <document_id>
-    -> …`: _enrich_progress, and _cmd_sync's _progress). A section line is the whole line, with a
+    and _cmd_sync of spine/cli.py; `--- enrich ---` of _cmd_enrich; `--- rewrite ---` of
+    `spine wiki rewrite`, in _cmd_wiki; `--- archive ---` of _print_mirror) and a counter line
+    per chat in a section (`[i/n] <document_id> -> …`: _enrich_progress, _cmd_sync's _progress,
+    _rewrite_progress), per file in the archive's. A section line is the whole line, with a
     text that is not blank; a counter has numbers of at most nine digits (int() refuses a very
     long one, and this runs for every line of the child), and one with n = 0 counts as none. Any
     other line changes nothing: should the core change a form, the page only shows no number,
@@ -667,3 +670,37 @@ def _limit(argv: tuple[str, ...]) -> int | None:
     except (ValueError, IndexError):
         return None
     return int(value) if value.isascii() and value.isdigit() and int(value) > 0 else None
+
+
+# --- "Redo every summary" (the settings' Processing: web.settings.processing) ---
+
+
+def redo_steps(config: Config, *, since: str, fresh: bool) -> list[tuple[str, ...]]:
+    """The steps of "Redo every summary" for `config`: `enrich --all` (with `fresh`
+    `--fresh`: from the chat alone, without the previous summary); with a home wiki
+    `wiki rewrite --since <since>`, which writes anew only the chat files of chats enriched since
+    `since` (the click's time, ISO with its zone), so a chat whose new summary failed keeps its
+    file and a correction in it; with a [[sink]] `sync`, which passes the new texts on (other
+    wikis, a bank with summaries) and rebuilds the topic pages whose chats changed. The same
+    argv of `spine` in a terminal do what the button does."""
+    steps: list[tuple[str, ...]] = [("enrich", "--all", *(("--fresh",) if fresh else ()))]
+    if home_wiki(config) is not None:
+        steps.append(("wiki", "rewrite", "--since", since))
+    if config.sinks:
+        steps.append(("sync",))
+    return steps
+
+
+def redo_plan(config_path: Path, *, since: str, fresh: bool) -> Plan:
+    """The plan of "Redo every summary" for the spine.toml at `config_path`: redo_steps, each
+    run whatever the step before it returned (`--since` keeps a failed chat's file; a cancel ends
+    the job as any). A spine.toml the core rejects or cannot read (load_checked's message), or one
+    without [enrich], is an ActionError. A relative `config_path` is resolved against the current
+    folder."""
+    config, error = load_checked(Path(config_path).resolve())
+    if config is None:
+        raise ActionError(error)
+    if config.enrich is None:
+        raise ActionError("spine.toml has no [enrich]: there is nothing to summarize")
+    steps = redo_steps(config, since=since, fresh=fresh)
+    return lambda job: steps[len(job.steps)] if len(job.steps) < len(steps) else None

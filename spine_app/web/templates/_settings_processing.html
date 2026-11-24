@@ -1,6 +1,7 @@
 {# The settings' page Processing (web.settings.processing): its help, the cards Areas and
-   Language model (one form, with the batch size of [app]). #}
-{% from "_ui.html" import note, more, check_button, remove_button %}
+   Language model (one form, with the batch size of [app]), and with [enrich] the folded card
+   "Redo every summary", which links its confirmation page (redo.html). #}
+{% from "_ui.html" import note, more, fold, check_button, remove_button %}
 {% from "_forms.html" import form_note, marked, text_field, secret_field, secret_state with context %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 
@@ -93,3 +94,13 @@ baking: bread, sourdough, cakes, recipes</pre>
     {% endcall %}
   </div>
 {% endcall %}
+
+{# No card of PARTS: it opens by a click alone, never by itself (`?open=`, a saved form). #}
+{% if view.enrich %}
+{% call fold(t("settings.redo.card"), id="redo", card="redo") %}
+  <div class="row">
+    <div class="grow"><div class="d list">{{ t("settings.redo.card_text") }}</div></div>
+    <div class="acts"><a class="btn plain" href="{{ url_for('processing.redo') }}">{{ t("settings.redo.open") }}</a></div>
+  </div>
+{% endcall %}
+{% endif %}

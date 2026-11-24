@@ -2181,6 +2181,9 @@ def test_an_update_and_a_cancel_render_in_english(run_client, runner, inst):
     (("ingest",), StepProgress("archive", 3, 10), "Archiving raw data: 3 of 10 files"),
     (("run",), StepProgress("wiki pages"), "wiki pages"),
     (("run",), StepProgress("wiki pages", 3, 7), "wiki pages: 3 of 7"),
+    (("enrich", "--all"), StepProgress(), None),
+    (("enrich", "--all"), StepProgress("enrich", 1, 4), "Summarizing chats: 1 of 4 chats"),
+    (("wiki", "rewrite"), StepProgress("rewrite", 2, 5), "Rewriting chat files: 2 of 5 chats"),
 ])
 def test_the_bar_names_the_section_in_english(app, argv, progress, text):
     job = SimpleNamespace(state="running", step_argv=argv, step_progress=progress)
@@ -2194,6 +2197,8 @@ def test_the_bar_names_the_section_in_english(app, argv, progress, text):
     (("run",), StepProgress("sink: team", 1, 2), "Übertragen nach team: 1 von 2 Chats"),
     (("run",), StepProgress("sync", 1, 2), "An die Ziele übertragen: 1 von 2 Chats"),
     (("run",), StepProgress("other", 3, 7), "other: 3 von 7"),
+    (("wiki", "rewrite"), StepProgress("rewrite", 2, 5),
+     "Chat-Dateien neu schreiben: 2 von 5 Chats"),
 ])
 def test_the_bar_counts_chats_and_files(app, argv, progress, text):
     # Each count says what it counts: chats when summarizing and sending, files when archiving;

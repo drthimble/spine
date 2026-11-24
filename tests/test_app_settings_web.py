@@ -20,6 +20,7 @@ flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
+from spine.log import EventLog                                  # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine.wiki.language import SHIPPED_LANGUAGES               # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
@@ -35,6 +36,7 @@ from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  #
                                settings_raw, wait_until)
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, options, parse, posts_to)
+from tests.helpers import make_event                            # noqa: E402
 from tests.wiki_helpers import copy_pack                        # noqa: E402
 
 REPO = Path(__file__).parent.parent
@@ -2791,8 +2793,9 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     summaries = page.all("summary")
     # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
-    # archive's and the backup's; what the sink forms share in the help of the page "Ziele".
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3 + 1
+    # archive's and the backup's; what the sink forms share in the help of the page "Ziele"; the
+    # folded card "Alles neu zusammenfassen" (no card of CARDS).
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3 + 1 + 1
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -4831,3 +4834,165 @@ def test_either_names_one_choice_alone(app, lang, names, text):
     from spine_app.web.settings.sinks import either
     with in_request(app, lang):
         assert either(names) == text
+
+
+# --- "Alles neu zusammenfassen": a folded card under Processing, a confirmation page, one job ---
+
+REDO_COUNT = ("2 Chats werden neu zusammengefasst: je Chat ein Aufruf des Sprachmodells, ein "
+              "sehr langer Chat einer je Teil und einer zum Zusammenführen.")
+REDO_CANCEL = ("Abbrechen kostet keine Daten; die Chat-Dateien bleiben dann wie vorher. Ein "
+               "erneuter Klick beginnt von vorn.")
+
+
+def _redo_instance(inst, chats: int = 3, deleted: int = 1, config: str = "") -> None:
+    """The instance with [enrich], the home wiki and a Hindsight bank (or `config`), and
+    `chats` chats in its SSOT, the first `deleted` of them on the delete list."""
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(config or SOURCE + LLM + HOME_WIKI + HINDSIGHT_BANK,
+                                encoding="utf-8")
+    log = EventLog(inst.home / "spine.db")
+    try:
+        for i in range(chats):
+            log.append([make_event(f"perplexity:chat-{i}", f"Chat {i}")])
+        for i in range(deleted):
+            log.mark_deleted(f"perplexity:chat-{i}", [f"perplexity:chat-{i}"],
+                             "2026-11-24T00:00:00+00:00")
+    finally:
+        log.close()
+
+
+HINDSIGHT_BANK = ('[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                  'bank = "b"\n')
+
+
+def _redo(client, **form):
+    return client.post(f"{BASE}/settings/redo", data=form, headers=OWN)
+
+
+def test_redo_card_is_folded_and_links_the_page(client, inst):
+    # Without a language model there is nothing to summarize anew: no card.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _page(client, part="processing").all("[data-card=redo]") == []
+    _redo_instance(inst)
+    card = _card(_page(client, part="processing"), "redo")
+    assert card["id"] == "redo"
+    assert not is_open(card.one("details"))
+    assert card.one("summary").text == "Alles neu zusammenfassen"
+    assert ("Fasst jeden Chat neu zusammen und schreibt seine Chat-Datei neu, etwa wenn ein "
+            "deutlich besseres Sprachmodell da ist. Vorher siehst du, was es kostet.") in card.text
+    assert card.one("a", text="Weiter zur Bestätigung")["href"] == "/settings/redo"
+    # A link to the card (the page's way back) never opens it: it is no card of PARTS.
+    assert not is_open(_card(_page(client, "?open=redo", part="processing"), "redo")
+                       .one("details"))
+
+
+def test_redo_page_counts(client, inst):
+    _redo_instance(inst)
+    page = _parsed(client.get(f"{BASE}/settings/redo"))
+    assert page.one("h2").text == "Alles neu zusammenfassen"
+    assert page.one(".eyebrow a")["href"] == "/settings/processing#redo"
+    text = page.text
+    assert REDO_COUNT in text                                   # the deleted chat not counted
+    assert ("Danach werden die Chat-Dateien im Home-Wiki aus den neuen Zusammenfassungen neu "
+            "geschrieben. Angehakte Fakten und ihre Notizen bleiben, solange Thema, Schlüssel "
+            "und Wert gleich bleiben.") in text
+    assert "Zum Schluss ein Abgleich" in text
+    assert ("Jede bisherige Fassung bleibt auf der Seite des Chats unter Frühere Fassungen "
+            "zurückholbar.") in text
+    assert "Themenseiten" not in text                   # no wiki maintains pages
+    assert REDO_CANCEL in text
+    start = form(page, "/settings/redo")
+    assert fields(start) == {"basis": "previous"}               # preselected
+    radios = {radio["value"]: radio.closest("label").text for radio in start.all("input")}
+    assert radios == {"previous": "Mit der bisherigen Zusammenfassung als Grundlage",
+                      "fresh": "Frisch aus dem Chat"}
+    assert ("Behält deine Korrekturen und Formulierungen – gut nach einer Änderung an Prompt oder "
+            "Vorlage.") in start.text
+    assert "deine Korrekturen stehen dann nur noch unter „Frühere Fassungen“." in start.text
+    assert start.one("button").text == "Jetzt alles neu zusammenfassen"
+    english = english_page(in_english(client).get(f"{BASE}/settings/redo"))
+    assert ("2 chats are summarized anew: one call of the language model per chat; a very long "
+            "chat takes one per part and one to merge them.") in english.text
+    assert "under Earlier versions" in english.text
+
+
+def test_redo_page_names_only_what_the_instance_has(client, inst):
+    # One chat; no home wiki, a bank alone; a wiki that maintains pages names its topic pages.
+    _redo_instance(inst, chats=1, deleted=0, config=SOURCE + LLM + HINDSIGHT_BANK)
+    text = _text(client.get(f"{BASE}/settings/redo"))
+    assert ("1 Chat wird neu zusammengefasst: ein Aufruf des Sprachmodells, bei einem sehr "
+            "langen Chat einer je Teil und einer zum Zusammenführen.") in text
+    assert "Chat-Dateien im Home-Wiki" not in text and "Jede bisherige Fassung" not in text
+    assert "Zum Schluss ein Abgleich" in text
+    pages = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true")
+    inst.config_path.write_text(SOURCE + LLM + pages, encoding="utf-8")
+    text = _text(client.get(f"{BASE}/settings/redo"))
+    assert "Themenseiten, deren Chats sich ändern, schreibt das Sprachmodell neu." in text
+
+
+def test_redo_page_without_chats_or_language_model_has_no_button(client, inst):
+    _redo_instance(inst, chats=1, deleted=1)
+    page = _parsed(client.get(f"{BASE}/settings/redo"))
+    assert "Noch keine Chats: Es gibt nichts neu zusammenzufassen." in _infos(page)
+    assert page.all('form[action="/settings/redo"]') == []
+    assert _redo(client, basis="previous").status_code == 422
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    page = _parsed(client.get(f"{BASE}/settings/redo"))
+    assert ("Ohne Sprachmodell gibt es nichts neu zusammenzufassen: Richte es zuerst unter "
+            "„Sprachmodell“ ein.") in _infos(page)
+    assert page.all('form[action="/settings/redo"]') == []
+    response = _redo(client, basis="previous")
+    assert response.status_code == 422
+    assert _parsed(response).all('form[action="/settings/redo"]') == []
+    inst.config_path.write_text("db = [broken\n", encoding="utf-8")
+    page = _parsed(client.get(f"{BASE}/settings/redo"))
+    assert page.all('form[action="/settings/redo"]') == []
+    assert _warns(page)
+    assert _redo(client, basis="previous").status_code == 422
+
+
+@pytest.mark.parametrize("basis, first", [("previous", ("enrich", "--all")),
+                                          ("fresh", ("enrich", "--all", "--fresh"))])
+def test_start_redo_starts_one_job(client, inst, runner, basis, first):
+    from datetime import datetime, timezone
+    _redo_instance(inst)
+    before = datetime.now(timezone.utc)
+    response = _redo(client, basis=basis)
+    after = datetime.now(timezone.utc)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/processing#run"
+    job = runner.current()
+    assert job.title == "Alles neu zusammenfassen" and job.wait(TIMEOUT)
+    (enrich, rewrite, sync) = [step.argv for step in job.steps]
+    assert enrich == first and sync == ("sync",)
+    assert rewrite[:3] == ("wiki", "rewrite", "--since")
+    since = datetime.fromisoformat(rewrite[3])                  # the click's time, with its zone
+    assert since.tzinfo is not None and before <= since <= after
+
+
+def test_start_redo_refuses_an_unknown_basis(client, inst, runner):
+    _redo_instance(inst)
+    for form_data in ({"basis": "both"}, {}):
+        response = _redo(client, **form_data)
+        assert response.status_code == 422
+        page = _parsed(response)
+        assert "Bitte wähle, worauf die neuen Zusammenfassungen aufbauen." in _warns(page)
+        assert fields(form(page, "/settings/redo")) == {"basis": "previous"}
+    assert runner.current() is None
+
+
+def test_start_while_a_job_runs_is_refused(client, inst, runner):
+    # A double click, or a job of another tab: the second start is refused, no second job.
+    _redo_instance(inst)
+    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
+    assert _redo(client, basis="previous").status_code == 303
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    response = _redo(client, basis="previous")
+    assert response.status_code == 422
+    assert "Es läuft schon ein Lauf." in _warns(_parsed(response))
+    assert disabled(form(_parsed(response), "/settings/redo").one("button"))     # locked
+    assert runner.current() is job
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert len(job.steps) == 3

@@ -237,7 +237,8 @@ While a run goes on, every page shows it under its head, titled with what it doe
 its state ("running · started …"), the output live (the last 200 lines), folded under
 **Output**, and a bar with the section it is in and how far it got, counted with a noun:
 "Reading sources", "Summarizing chats: 2 of 9 chats", "Sending to the sinks: 3 of 7 chats",
-"Sending to <name>: 1 of 200 chats", "Archiving raw data: 3 of 10 files". Once an update with
+"Sending to <name>: 1 of 200 chats", "Archiving raw data: 3 of 10 files", "Rewriting chat
+files: 2 of 5 chats" ([Redo every summary](#processing)). Once an update with
 a language model ended, it shows "x of y chats summarized that needed a new summary" (with "k
 chats not summarized (error)" and their reasons under **Reasons**) and, while some are left,
 how many are not summarized yet and how many more the next click summarizes. Its state uses
@@ -472,6 +473,35 @@ done right now, the card says so. **Remove** takes `[enrich]` out of `spine.toml
 and `areas.txt` stay. The home wiki stays in `spine.toml` too, and since a wiki needs the
 enrichment, every run then reports it as an error and leaves it out, until you remove it under
 **Wiki**, which offers that once there is no language model.
+
+**Redo every summary**, a folded card below the others (with a language model only), is for the
+rare case that every chat should be summarized anew: a clearly better model, a changed prompt or
+template. Otherwise a summary is only written anew when its chat grows. **Continue to
+confirmation** opens a page that says what it costs and does, as the instance has it: the
+number of chats (the deleted ones left out), one call of the language model per chat (a very
+long chat one per part and one to merge them); the home wiki's chat files written anew from the
+new summaries, where ticked facts and their notes stay while topic, key and value stay the same;
+topic pages whose chats change rewritten by the language model (with a wiki that maintains
+pages); a sync at the end; and that the wording changes, while every previous version stays
+retrievable on the chat's page under **Earlier versions**. Without chats the page has no button.
+You choose the basis:
+
+- **With the previous summary as a basis** (preselected) keeps your corrections and wording:
+  good after a change to the prompt or template;
+- **Fresh from the chat** lets a new, better model write everything from the chat alone; your
+  corrections are then only under **Earlier versions**.
+
+**Redo every summary now** starts one run of up to three steps, shown in the run panel like any
+other, each step whatever the one before returned:
+
+1. `spine enrich --all` (with **Fresh from the chat** `--fresh`);
+2. with a home wiki `spine wiki rewrite --since <the click's time>` ([wiki.md](wiki.md)): only
+   chats summarized anew in step 1 get their file written anew, so a chat whose new summary
+   failed keeps its file and a correction in it;
+3. with a sink `spine sync`, so other wikis and banks with summaries take the new texts.
+
+**Cancel** loses no data; the chat files then stay as they were. A new click starts over: it
+summarizes every chat again.
 
 ### Sinks
 
@@ -747,8 +777,11 @@ The app covers the daily work: updating, approving, reading, correcting and dele
 backup and restore, and the setup. The rest stays with the CLI, pointed at the same instance
 with `--config` (see `spine <command> --help` and the [README](../README.md)):
 
-- `spine ingest PATH --source FORMAT` (one file or folder), `spine enrich --all` (re-enrich every
-  chat), `spine sync --replay` (rebuild the sinks from the start);
-- `spine wiki regen` and `spine wiki relabel` for a wiki's topic pages ([wiki.md](wiki.md));
+- `spine ingest PATH --source FORMAT` (one file or folder), `spine enrich <id…>` or
+  `--since`/`--limit` (re-enrich some chats; **Redo every summary** under
+  [Processing](#processing) does all of them), `spine sync --replay` (rebuild the sinks from the
+  start);
+- `spine wiki regen` and `spine wiki relabel` for a wiki's topic pages, and `spine wiki rewrite`
+  without `--since` ([wiki.md](wiki.md));
 - `spine export` and `spine import`, for repair and moving (not a backup);
 - `spine stats` and `spine docs`.

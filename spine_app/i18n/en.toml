@@ -158,6 +158,7 @@ enrich = "Summarizing chats"
 sync = "Sending to the sinks"
 archive = "Archiving raw data"
 sink = "Sending to {name}"
+rewrite = "Rewriting chat files"
 
 # Why a job did not start (run_panel.JOB_ERRORS).
 [run.errors]
@@ -702,6 +703,37 @@ batch = "Please enter a whole number from 1 to {max} for “Chats per update”.
 # text, core.areas.*) as a sentence.
 [settings.processing.area_messages]
 sentence = "{message}."
+
+# "Redo every summary": the folded card under Processing (with a language model only), its
+# confirmation page (redo.html) and the run's title (processing.start_redo). The page's lines name
+# only what the instance has: files and versions_html with a home wiki, pages with a wiki that
+# maintains topic pages, sync with a sink.
+[settings.redo]
+card = "Redo every summary"
+card_text = "Summarizes every chat anew and rewrites its chat file, for instance when a clearly better language model is available. You see what it costs first."
+open = "Continue to confirmation"
+title = "Redo every summary"
+files = "Then the chat files in the home wiki are rewritten from the new summaries. Ticked facts and their notes stay while topic, key and value stay the same."
+pages = "Topic pages whose chats change are rewritten by the language model."
+sync = "Finally a sync: other wikis and sinks that take summaries take over the new texts."
+versions_html = "The wording changes. Every previous version stays retrievable on the chat's page under <b>Earlier versions</b>."
+# The choice of what the new summaries build on, each with a line on when it fits.
+basis = "Basis of the new summaries"
+previous = "With the previous summary as a basis"
+previous_hint = "Keeps your corrections and wording – good after a change to the prompt or template."
+fresh = "Fresh from the chat"
+fresh_hint = "A new, better model writes everything from the chat alone; your corrections are then only under “Earlier versions”."
+start = "Redo every summary now"
+cancel_note = "Cancelling loses no data; the chat files then stay as they were. A new click starts over."
+# Why the page shows no button, and a choice the page does not offer.
+no_enrich = "Without a language model there is nothing to summarize anew: set it up under “Language model” first."
+no_chats = "No chats yet: there is nothing to summarize anew."
+bad_basis = "Please choose what the new summaries build on."
+
+# What it costs: the chats of the SSOT that are not deleted.
+[settings.redo.chats]
+one = "{count} chat is summarized anew: one call of the language model; for a very long chat one per part and one to merge them."
+other = "{count} chats are summarized anew: one call of the language model per chat; a very long chat takes one per part and one to merge them."
 
 # The choice of a language (settings.language_choices) and the language packs that cannot be
 # chosen (the macro broken_languages, _settings_parts.html); {why}: the core's reason.

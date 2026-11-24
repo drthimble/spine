@@ -159,6 +159,7 @@ enrich = "Chats zusammenfassen"
 sync = "An die Ziele übertragen"
 archive = "Rohdaten archivieren"
 sink = "Übertragen nach {name}"
+rewrite = "Chat-Dateien neu schreiben"
 
 # Warum ein Auftrag nicht gestartet ist (run_panel.JOB_ERRORS).
 [run.errors]
@@ -709,6 +710,37 @@ batch = "Bitte bei „Chats je Aktualisierung“ eine ganze Zahl von 1 bis {max}
 # (processing.area_message; {message}: ihr Text, core.areas.*) als Satz.
 [settings.processing.area_messages]
 sentence = "{message}."
+
+# „Alles neu zusammenfassen“: die eingeklappte Karte unter Verarbeitung (nur mit Sprachmodell),
+# ihre Bestätigungsseite (redo.html) und der Titel des Laufs (processing.start_redo). Die Zeilen
+# der Seite nennen nur, was die Instanz hat: files und versions_html mit Home-Wiki, pages mit
+# einem Wiki, das Themenseiten pflegt, sync mit einem Ziel.
+[settings.redo]
+card = "Alles neu zusammenfassen"
+card_text = "Fasst jeden Chat neu zusammen und schreibt seine Chat-Datei neu, etwa wenn ein deutlich besseres Sprachmodell da ist. Vorher siehst du, was es kostet."
+open = "Weiter zur Bestätigung"
+title = "Alles neu zusammenfassen"
+files = "Danach werden die Chat-Dateien im Home-Wiki aus den neuen Zusammenfassungen neu geschrieben. Angehakte Fakten und ihre Notizen bleiben, solange Thema, Schlüssel und Wert gleich bleiben."
+pages = "Themenseiten, deren Chats sich ändern, schreibt das Sprachmodell neu."
+sync = "Zum Schluss ein Abgleich: andere Wikis und Ziele mit Zusammenfassungen übernehmen die neuen Texte."
+versions_html = "Formulierungen ändern sich. Jede bisherige Fassung bleibt auf der Seite des Chats unter <b>Frühere Fassungen</b> zurückholbar."
+# Die Wahl, worauf die neuen Zusammenfassungen aufbauen, je mit einer Zeile, wann sie passt.
+basis = "Grundlage der neuen Zusammenfassungen"
+previous = "Mit der bisherigen Zusammenfassung als Grundlage"
+previous_hint = "Behält deine Korrekturen und Formulierungen – gut nach einer Änderung an Prompt oder Vorlage."
+fresh = "Frisch aus dem Chat"
+fresh_hint = "Ein neues, besseres Modell schreibt alles allein aus dem Chat; deine Korrekturen stehen dann nur noch unter „Frühere Fassungen“."
+start = "Jetzt alles neu zusammenfassen"
+cancel_note = "Abbrechen kostet keine Daten; die Chat-Dateien bleiben dann wie vorher. Ein erneuter Klick beginnt von vorn."
+# Warum die Seite keinen Knopf zeigt, und eine Wahl, die die Seite nicht anbietet.
+no_enrich = "Ohne Sprachmodell gibt es nichts neu zusammenzufassen: Richte es zuerst unter „Sprachmodell“ ein."
+no_chats = "Noch keine Chats: Es gibt nichts neu zusammenzufassen."
+bad_basis = "Bitte wähle, worauf die neuen Zusammenfassungen aufbauen."
+
+# Was es kostet: die nicht gelöschten Chats der SSOT.
+[settings.redo.chats]
+one = "{count} Chat wird neu zusammengefasst: ein Aufruf des Sprachmodells, bei einem sehr langen Chat einer je Teil und einer zum Zusammenführen."
+other = "{count} Chats werden neu zusammengefasst: je Chat ein Aufruf des Sprachmodells, ein sehr langer Chat einer je Teil und einer zum Zusammenführen."
 
 # Die Auswahl einer Sprache (settings.language_choices) und die Sprachpakete, die nicht zur Wahl
 # stehen (das Makro broken_languages, _settings_parts.html); {why}: der Grund des Kerns.

@@ -15,13 +15,23 @@ action holds the runner, Runner.hold). Every save of the language model sets up 
 well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
 goes into the log, the card says so (`&error=home`). Its set-up holds the runner too: while a
 job runs or another short action holds it, the card says the wiki comes later
-(`&error=homelater`)."""
+(`&error=homelater`).
+
+Below the cards, with [enrich] alone, the folded card "Redo every summary" links its
+confirmation page (GET /settings/redo, redo.html): what the job costs and does, as the instance
+has it (queries.redo.read_redo), and the choice of the basis, the previous summary (preselected)
+or the chat alone. Its button (POST /settings/redo) starts one job (actions.redo_plan) with the
+time of the click as `wiki rewrite --since`, and goes to the run panel (`#run`); a start refused
+(a running job, a short action holding the runner, a basis the page does not offer, no [enrich],
+no chat) is the page again with why (422). The card is no card of PARTS: it never opens by
+itself, and the page's way back leads to its anchor."""
 from __future__ import annotations
 
 import logging
 import os
 import re
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import flask
@@ -30,17 +40,18 @@ from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded
-from spine_app.actions import Busy
+from spine_app.actions import ActionError, Busy, redo_plan
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
+from spine_app.queries.redo import RedoView, read_redo
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, named_file_is_set,
                                         non_empty_file, read_settings, thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
-from spine_app.web.run_panel import start_job
+from spine_app.web.run_panel import job_error, page_run, start_job
 from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept,
                                     form_values, render, saved)
 from spine_app.web.state import app_state
@@ -316,3 +327,48 @@ def _area_problem(folder: Path, text: str) -> str | None:
     finally:
         Path(name).unlink(missing_ok=True)
     return None
+
+
+# "Redo every summary": the choices of its basis (the form's `basis`), whether each is --fresh.
+REDO_BASES = {"previous": False, "fresh": True}
+
+
+@bp.get("/settings/redo")
+def redo():
+    return _redo_page(read_redo(app_state().config_path))
+
+
+@bp.post("/settings/redo")
+def start_redo():
+    """Start "Redo every summary": one job (redo_plan) of the basis the form chose, titled
+    settings.redo.title in the language of the request, its `wiki rewrite --since` the time of
+    this click (UTC, ISO with its zone); then the run panel. Refused (422, the page with why):
+    a basis the page does not offer, a page that shows no button (no [enrich], no chat, a
+    spine.toml or SSOT that cannot be read), a job that cannot start (job_error)."""
+    fresh = REDO_BASES.get(flask.request.form.get("basis", ""))
+    view = read_redo(app_state().config_path)
+    if fresh is None:
+        return _redo_page(view, t("settings.redo.bad_basis"), 422)
+    if not _redo_offered(view):
+        return _redo_page(view, status=422)
+    since = datetime.now(timezone.utc).isoformat()
+    try:
+        plan = redo_plan(app_state().config_path, since=since, fresh=fresh)
+    except ActionError:     # spine.toml changed since it was read
+        return _redo_page(view, job_error("config"), 422)
+    code = start_job(t("settings.redo.title"), plan)
+    if code is not None:
+        return _redo_page(view, job_error(code), 422)
+    return flask.redirect(flask.url_for("processing.page", _anchor="run"), code=303)
+
+
+def _redo_offered(view: RedoView) -> bool:
+    """Whether the page shows the button: spine.toml and the SSOT read, [enrich], a chat."""
+    return view.error is None and view.enrich and view.chats > 0
+
+
+def _redo_page(view: RedoView, refusal: str | None = None, status: int = 200):
+    """redo.html of `view`, with `refusal` (why the start was refused) above it. Its button is
+    locked while a job runs."""
+    return flask.render_template("redo.html", view=view, offered=_redo_offered(view),
+                                 refusal=refusal, running=page_run()["running"]), status
