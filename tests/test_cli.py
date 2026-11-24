@@ -363,7 +363,7 @@ def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, ca
     calls = capture_posts(monkeypatch, hindsight)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert (f"sink 'main': the api_key file {str(key)!r} cannot be read "
+    assert (f"sink 'main': the token file {str(key)!r} cannot be read "
             f"(No such file or directory)") in capsys.readouterr().out.splitlines()
     assert calls == []                                     # the sink posts nothing
 
@@ -1611,7 +1611,7 @@ def test_preview_names_an_unreachable_sink(tmp_path, monkeypatch, capsys):
     from tests.fakes import FakeSink
     fake = FakeSink()
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=ONE_SINK + _KEYED)
-    reason = (f"the api_key file {str(tmp_path / 'no-such-key')!r} cannot be read "
+    reason = (f"the token file {str(tmp_path / 'no-such-key')!r} cannot be read "
               f"(No such file or directory)")
     capsys.readouterr()
     assert main(["delete", doc, "--config", str(cfg)]) == 2
@@ -1891,7 +1891,7 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
     r = runs(db)[0]
     assert (r.command, r.rc) == ("sync", 2)
     assert r.details == {"sinks": {"main": {"error": (
-        f"sink 'main': the api_key file {str(tmp_path / 'none.key')!r} cannot be read "
+        f"sink 'main': the token file {str(tmp_path / 'none.key')!r} cannot be read "
         f"(No such file or directory)")}}}
 
 
@@ -1980,7 +1980,7 @@ bank = "other"
     (r,) = runs(db)
     assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
     assert r.details["sinks"]["broken"] == {
-        "error": f"sink 'broken': the api_key file {str(tmp_path / 'no-such-key')!r} cannot be "
+        "error": f"sink 'broken': the token file {str(tmp_path / 'no-such-key')!r} cannot be "
                  f"read (No such file or directory)"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1

@@ -181,7 +181,7 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
     page = _page(client)
     assert _item(page).chips == ["3"]
     card = _card(page, "keyed")
-    message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
+    message = (f"sink 'keyed': the token file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
     assert notes(card) == [("warn", message)]
     assert card.all("input[type=checkbox]") == [] and "Ausgewählte freigeben" not in card.text
@@ -336,7 +336,7 @@ def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst)
 
 def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, inst):
     _config(inst, TEAM, KEYED)
-    message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
+    message = (f"sink 'keyed': the token file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
     for path in ("/", "/settings/sinks"):
         chip = _approvals_chip(_sink_row(_page(client, path), "keyed"))
@@ -359,7 +359,7 @@ def test_open_of_gives_the_count_or_why_not(inst):
     _config(inst, AUTO, TEAM, KEYED)
     view = read_approvals(inst.config_path, with_chats=False)
     assert view.open_of("team") == 2
-    assert view.open_of("keyed").startswith("sink 'keyed': the api_key file")
+    assert view.open_of("keyed").startswith("sink 'keyed': the token file")
     assert view.open_of("main") is None and view.open_of("gone") is None    # no manual sink
     (inst.home / "spine.db").write_bytes(b"no database " * 100)
     view = read_approvals(inst.config_path, with_chats=False)
@@ -565,7 +565,7 @@ def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
     team, keyed = view.sinks
     assert team.open == 2 and [c.document_id for c in team.chats] == [BASE_ID, LORA_ID]
     assert team.listed == 2 and team.error is None
-    assert keyed.open is None and keyed.error.startswith("sink 'keyed': the api_key file")
+    assert keyed.open is None and keyed.error.startswith("sink 'keyed': the token file")
     assert view.total == 2
     counted = read_approvals(inst.config_path, with_chats=False)
     assert [s.open for s in counted.sinks] == [2, None] and counted.sinks[0].chats == ()
@@ -605,7 +605,7 @@ def test_a_card_that_cannot_be_built_is_open(client, inst):
     _config(inst, TEAM, KEYED)
     keyed = _card(_page(client), "keyed")
     assert is_open(_fold(keyed))
-    assert _note(keyed, "the api_key file")[0] == "warn"
+    assert _note(keyed, "the token file")[0] == "warn"
 
 
 def test_a_filter_opens_every_card(client, inst):
@@ -716,11 +716,11 @@ def test_a_chat_of_a_sink_that_cannot_be_built_shows_why(client, inst):
     _config(inst, KEYED)
     page = _page(client, "/chats/chat", id=BASE_ID, sink="keyed")
     kind, text = _note(page, "Was das Ziel bekäme, lässt sich nicht zeigen")
-    assert kind == "warn" and "sink 'keyed': the api_key file" in text
+    assert kind == "warn" and "sink 'keyed': the token file" in text
     assert page.all("pre#preview") == [] and page.all("[formaction]") == []
     keyed = _target(page, "keyed")                      # its row says why as well
     assert keyed.one("[data-state]").text == "lässt sich nicht lesen"
-    assert _note(keyed, "the api_key file")[0] == "warn"
+    assert _note(keyed, "the token file")[0] == "warn"
 
 
 def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
@@ -960,7 +960,7 @@ def test_approvals_renders_in_english(client, inst):
             "again") in team.text
     assert ("Reject: Radar cannot delete, so a copy already sent is kept; if the chat changes, "
             "it comes up for approval again") in _card(page, "radar").text
-    assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the api_key file")
+    assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the token file")
     # The refusals, and the cards without a chat to list.
     for code, text in (("none", "No chat is selected."),
                        ("toomany", "At most 200 chats at a time."),

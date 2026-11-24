@@ -196,8 +196,14 @@ def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
         assert main(cmd + ["--sink", "team", "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [
-            f"sink 'team': the api_key file {key!r} cannot be read (No such file or directory)"]
+            f"sink 'team': the token file {key!r} cannot be read (No such file or directory)"]
     assert _status(db, base_doc) == "new"
+    # The message names the key of the connection that was written, token_env as token_file.
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(
+        'token_file = "no-such-key"', 'token_env = "SPINE_NO_SUCH_TOKEN"'), encoding="utf-8")
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'team': token_env SPINE_NO_SUCH_TOKEN is not set"]
 
 
 def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):

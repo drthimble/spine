@@ -282,7 +282,7 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
     wiki = _config(tmp_path, db, ('\n[sinks.wiki]\nprovider = "wiki"\n'
                                   'repo = "wiki"\napproval = "manual"\n'), name="wiki.toml")
     refused = {
-        (tmp_path / "spine.toml", "keyed"): (f"sink 'keyed': the api_key file "
+        (tmp_path / "spine.toml", "keyed"): (f"sink 'keyed': the token file "
                                              f"{str(tmp_path / 'no-such-key')!r} cannot be read "
                                              f"(No such file or directory)"),
         (tmp_path / "wiki.toml", "wiki"): (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not "

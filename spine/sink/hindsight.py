@@ -222,7 +222,7 @@ class HindsightSummarySink(HindsightSink):
                     tags: tuple[str, ...] = ()) -> list[SinkDocument]:
         """The chat's one summary document, [] without events: the body of the home wiki's
         chat file as content, summary_context (with the sink's author, the chat's title) as
-        context, the chat's newest turn as timestamp, `tags` (its tags). Raises RuntimeError
+        context, the chat's newest turn as timestamp, `tags`. Raises RuntimeError
         "<document_id>: <reason>" while the home wiki has no readable file of the chat as it
         is now (home_chat_file's reason): the runner counts the chat as failed and retries
         it."""

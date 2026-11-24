@@ -140,10 +140,14 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary sink (provider
     "hindsight", content = "summary") — else (the home wiki itself, any other sink) None.
     Raises SinkSetupError, `sink '<name>': …`, when the api_key's source is missing, empty or
-    unreadable (the message names the source, never the key)."""
+    unreadable (the message names the source as written, a Hindsight connection's token_env or
+    token_file, never the key)."""
     name = sink.name
+    # A Hindsight sink's key comes from its connection's token_env or token_file: the message
+    # names those keys.
+    kind = "token" if sink.provider == "hindsight" else "api_key"
     try:
-        api_key = read_secret("api_key", sink.api_key_env, sink.api_key_file)
+        api_key = read_secret(kind, sink.api_key_env, sink.api_key_file)
     except ValueError as exc:
         raise SinkSetupError(f"sink {name!r}: {exc}")
     config = replace(sink, api_key=api_key)
