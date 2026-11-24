@@ -71,12 +71,11 @@ def select_sinks(cfg: Config | None, name: str | None, cmd: str) -> list[SinkCon
 
 def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
                        cmd: str) -> list[SinkConfig]:
-    """Decide which [[sink]]s this invocation targets: the sinks, or raises SinkSetupError (the
-    caller prints and records its text). `names` are the --sink values (None: not
-    given; only `spine delete` repeats --sink): those sinks, in spine.toml's order (the first
-    unknown one is an error), else every sink. Without a [[sink]] in spine.toml it is an error,
-    --sink or not. `cmd` prefixes the messages (`run` checks its selection as `run` before it
-    reads anything in, and its sync selects again as `sync`)."""
+    """Decide which [[sink]]s this invocation targets. `names` are the --sink values (None: not
+    given; only `spine delete` repeats --sink): those sinks, in spine.toml's order, else every
+    sink. Raises SinkSetupError when one of them is unknown (the first) or spine.toml defines
+    no [[sink]], --sink or not. `cmd` prefixes the messages (`run` checks its selection as `run`
+    before it reads anything in, and its sync selects again as `sync`)."""
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     if not cfg_sinks:
         raise SinkSetupError(
@@ -93,7 +92,7 @@ def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
 def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
     """The wiki [[sink]] of `spine wiki`: the one named by --sink (`name`: any wiki, the home
     wiki or another), else the home wiki (home_wiki: with several wikis the one with
-    home = true); raises SinkSetupError."""
+    home = true). Raises SinkSetupError when spine.toml has no wiki sink or `name` names none."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if not wikis:
         raise SinkSetupError("wiki: no [[sink]] with provider 'wiki' in spine.toml")
@@ -108,8 +107,8 @@ def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
 
 def page_wiki(cfg: Config | None, name: str | None) -> SinkConfig:
     """The wiki [[sink]] of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
-    as wiki_sink takes it), else the one wiki that maintains pages (maintain_pages); raises
-    SinkSetupError for none, or several (named in spine.toml's order)."""
+    as wiki_sink takes it), else the one wiki that maintains pages (maintain_pages). Raises
+    SinkSetupError when none does, or several (named in spine.toml's order)."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if name is not None or not wikis:
         return wiki_sink(cfg, name)
@@ -131,18 +130,17 @@ def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
 
 
 def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
-    """Resolve ONE [[sink]] of `cfg`: its ResolvedSink, or raises SinkSetupError (the caller
-    prints and records its text). Its config is the [[sink]] as spine.toml
-    gives it (load_config has checked its keys for its provider), with the api_key read from
-    its api_key_env or api_key_file (read_secret; None without either, so the sink's
+    """Resolve ONE [[sink]] of `cfg` into its ResolvedSink. Its config is the [[sink]] as
+    spine.toml gives it (load_config has checked its keys for its provider), with the api_key
+    read from its api_key_env or api_key_file (read_secret; None without either, so the sink's
     constructor holds its default). The author is the top-level `author` for a `with_author`
     sink, else None; the commit author is `author` and `author_email` (git.author_of) for a
     wiki, else None; the home is the home wiki's [[sink]] (home_wiki; as configured, unchecked:
     prepared_sink_for checks it) for a sink that takes the home wiki's chat files — another
     wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary sink (provider
-    "hindsight", content = "summary") — else (the home wiki itself, any other sink) None. The
-    error, `sink '<name>': …`: the api_key's source is missing, empty or unreadable (the
-    message names the source, never the key)."""
+    "hindsight", content = "summary") — else (the home wiki itself, any other sink) None.
+    Raises SinkSetupError, `sink '<name>': …`, when the api_key's source is missing, empty or
+    unreadable (the message names the source, never the key)."""
     name = sink.name
     try:
         api_key = read_secret("api_key", sink.api_key_env, sink.api_key_file)
@@ -187,7 +185,8 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> dict:
     a forge, its token is read and the forge built (wiki_forge: a missing, empty or
     unreadable source names itself, never the token).
     Returns the Publisher's keywords: {} without a forge, else the forge, the token and its
-    source (`forge`, `token`, `token_source`); raises SinkSetupError.
+    source (`forge`, `token`, `token_source`). Raises SinkSetupError when check_repo refuses
+    the repo or the token cannot be read or the forge refuses it.
     Deleting never reads the home wiki, so its repo is not checked here (check_home is for a
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
@@ -227,7 +226,7 @@ def token_source(sink: SinkConfig) -> str:
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_store: EnrichStore,
                   languages: str | None) -> dict:
     """Check a resolved wiki sink before it is built and return the keywords its builder takes
-    besides the resolved sink, or raises SinkSetupError: the repo
+    besides the resolved sink. Raises SinkSetupError when one of these checks fails: the repo
     and the forge as _prepare_wiki_forge checks them (its keywords, which build the Publisher;
     every other one is a WikiSink keyword); for another wiki than the home wiki, the home
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
@@ -256,8 +255,8 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     maintain_pages = c.maintain_pages
 
     def pack_of(pack_id: str) -> LanguagePack:
-        """The language pack `pack_id`; raises SinkSetupError (why it cannot be used, the sink
-        named)."""
+        """The language pack `pack_id`. Raises SinkSetupError when it is none or broken (why,
+        the sink named)."""
         try:
             return find_pack(pack_id, languages)
         except PackError as exc:
@@ -330,7 +329,7 @@ def build_llm_client(cfg: EnrichConfig) -> ChatClient:
 
 def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
     """`enrich` with its api_key read from api_key_env or api_key_file by read_secret (None
-    without either), as build_llm_client takes it; raises SinkSetupError, its text without the
+    without either), as build_llm_client takes it. Raises SinkSetupError, its text without the
     caller's prefix, when `[enrich] provider` is unknown or the key's source is missing, empty
     or unreadable (the message names the source, never the key)."""
     if enrich.provider not in LLM_PROVIDERS:
@@ -344,7 +343,7 @@ def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
 
 
 def llm_client(enrich: EnrichConfig) -> ChatClient:
-    """The LLM client of [enrich] (build_llm_client, handed keyed_enrich's `enrich`); raises
+    """The LLM client of [enrich] (build_llm_client, handed keyed_enrich's `enrich`). Raises
     keyed_enrich's SinkSetupError: _prepare_wiki puts `sink '<name>': ` before its text,
     cli._enrich_setup `<cmd>: `."""
     return build_llm_client(keyed_enrich(enrich))
@@ -352,11 +351,10 @@ def llm_client(enrich: EnrichConfig) -> ChatClient:
 
 def sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:
     """Resolve ONE sink (_resolve) and build it with only what deleting and checking need:
-    (resolved, the built sink), or raises SinkSetupError — not yet printed or recorded; the
-    caller does that. A wiki gets only its repo and forge checked
-    (_prepare_wiki_forge): `spine delete` writes no chat file and reads no home wiki, `spine
-    check` checks the home wiki's repo itself. Such a sink can delete, never deliver: a sink
-    that delivers comes from prepared_sink_for."""
+    (resolved, the built sink). Raises SinkSetupError when it cannot be resolved or prepared.
+    A wiki gets only its repo and forge checked (_prepare_wiki_forge): `spine delete` writes
+    no chat file and reads no home wiki, `spine check` checks the home wiki's repo itself. Such
+    a sink can delete, never deliver: a sink that delivers comes from prepared_sink_for."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
@@ -368,9 +366,9 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *,
                       enrich_store: EnrichStore) -> tuple[ResolvedSink, object]:
     """Resolve ONE sink (_resolve), prepare it whole and build it, as everything that writes
     chats into it needs it (sync, the approval commands, `spine wiki`): (resolved, the built
-    sink), or raises SinkSetupError — not yet printed or recorded; the caller does that. A wiki
-    is prepared by _prepare_wiki (its chat files come from `enrich_store`), a summary sink gets
-    the home wiki's repo checked (check_home: it sends the chat files from there)."""
+    sink). Raises SinkSetupError when it cannot be resolved or prepared. A wiki is prepared by
+    _prepare_wiki (its chat files come from `enrich_store`), a summary sink gets the home
+    wiki's repo checked (check_home: it sends the chat files from there)."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
@@ -396,7 +394,7 @@ def pull(name: str, sink) -> None:
 
 def enrich_prompts(enrich: EnrichConfig) -> tuple[str, str]:
     """The prompt and the merge prompt of [enrich] (`enrich`; each configured or shipped), read
-    and checked, as (prompt, merge prompt); raises SinkSetupError, its text without the
+    and checked, as (prompt, merge prompt). Raises SinkSetupError, its text without the
     caller's prefix, for the first that cannot be read or is invalid."""
     prompts = []
     for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
@@ -440,11 +438,11 @@ def previous_summary(home_repo: Path | None, store: EnrichStore) -> PreviousFn:
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
                       area_error: Message | None) -> list[Precondition]:
-    """The preconditions the Gate checks for this (built) sink; raises SinkSetupError. Needed =
-    the sink type's `requires`, plus "areas" when a tags filter is set; used = its `uses`.
-    Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else nothing.
-    A needed part that is not available is a config error (without [enrich]: the
-    non-LLM mode). A tags filter needs the effective area list readable and valid; that it
+    """The preconditions the Gate checks for this (built) sink. Needed = the sink type's
+    `requires`, plus "areas" when a tags filter is set; used = its `uses`. Available are the
+    ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else nothing. Raises
+    SinkSetupError when a needed part is not available (without [enrich]: the non-LLM mode),
+    or a tags filter is set and the effective area list cannot be read or is invalid; that it
     names areas in no list is only a warning (spine.enrich.areas.stale_tags), the caller's to
     print. A needed or used, available part makes the sink wait for a current enrichment (a sink
     that only uses it waits too, so a chat is not sent without and right after with it).
@@ -476,12 +474,11 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
              approval_store: ApprovalStore,
              area_error: Message | None) -> tuple[ResolvedSink, object, Gate]:
     """Resolve and build (prepared_sink_for) ONE sink and make its Gate: (resolved, the built
-    sink, the gate), or raises SinkSetupError — not yet printed or recorded; the caller does
-    that. The gate's values come from resolved.config: its approvals
-    by the [[sink]] name, and only a sink with approval = "manual" gets an ApprovalGate. With
-    [enrich], a delivery carries the chat's areas as its tags; without it (the non-LLM mode)
-    none, even where an enrichment is stored. `area_error` comes from spine.enrich.areas.area_list,
-    read once per command. A sink that takes the home wiki's chat files (a built sink with a
+    sink, the gate). Raises SinkSetupError when the sink cannot be built or gated. The gate's
+    values come from resolved.config: its approvals by the [[sink]] name, and only a sink with
+    approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's
+    areas as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
+    `area_error` comes from spine.enrich.areas.area_list, read once per command. A sink that takes the home wiki's chat files (a built sink with a
     `home`: another wiki than the home wiki, a summary sink) delivers a chat only once the home
     wiki has its file for the chat as it is now: its gate gets HomeWikiCurrent as a delivery
     precondition, checked past the tags filter. spine.approval_view gates with this alone:
@@ -505,10 +502,10 @@ def runner_for(cfg: Config, sink: SinkConfig, *, log: EventLog, cursor: CursorSt
                enrich_store: EnrichStore, approval_store: ApprovalStore,
                area_error: Message | None,
                progress=None) -> tuple[ResolvedSink, SinkRunner]:
-    """The SinkRunner of ONE sink, its sink and Gate from gate_for: (resolved, runner), or
-    raises SinkSetupError — not yet printed or recorded; the caller does that. Its
-    cursor and retry list are keyed by the provider (and the sink's namespace); the chats of
-    the sink's async_sources go last, submitted asynchronously."""
+    """The SinkRunner of ONE sink, its sink and Gate from gate_for: (resolved, runner). Raises
+    gate_for's SinkSetupError. Its cursor and retry list are keyed by the provider (and the
+    sink's namespace); the chats of the sink's async_sources go last, submitted
+    asynchronously."""
     resolved, built, gate = gate_for(cfg, sink, log=log, enrich_store=enrich_store,
                                      approval_store=approval_store, area_error=area_error)
     c = resolved.config

@@ -636,10 +636,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
     enrichment). A filter naming areas in no list is a WARNING of that sink, which still runs;
     both make the rc 2."""
     cfg = getattr(args, "_config", None)
-    try:
-        sinks = wiring.select_sinks(cfg, args.sink, "sync")
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    sinks = wiring.select_sinks(cfg, args.sink, "sync")
     # The home wiki runs first (v2-wiki-team-app-design §5.5.5): every other wiki copies its chat
     # files from the home wiki's working copy, so they find this run's. The rest keeps the order of
     # spine.toml.
@@ -803,13 +800,10 @@ def _cmd_wiki(args) -> int:
         if error is not None:
             return _error(args, f"wiki rewrite: --since {error}")
     cfg = args._config
-    try:
-        if action == "rewrite":                   # always the home wiki: rewrite has no --sink
-            sink_cfg = wiring.wiki_sink(cfg, None)
-        else:
-            sink_cfg = wiring.page_wiki(cfg, args.sink)
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    if action == "rewrite":                       # always the home wiki: rewrite has no --sink
+        sink_cfg = wiring.wiki_sink(cfg, None)
+    else:
+        sink_cfg = wiring.page_wiki(cfg, args.sink)
     if cfg.enrich is None and action == "rewrite":
         return _error(args, "wiki rewrite: needs [enrich] in spine.toml (the chat files are "
                             "written from the enrichment)")
@@ -823,11 +817,8 @@ def _cmd_wiki(args) -> int:
                             f"(maintain_pages = false)")
     db = _resolve_db(args)
     with closing(EnrichStore(db)) as enrich_store:
-        try:
-            resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
-            wiring.pull(sink_cfg.name, sink)
-        except wiring.SinkSetupError as exc:
-            return _error(args, exc.text)
+        resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
+        wiring.pull(sink_cfg.name, sink)
         record = {"action": action, "sink": sink_cfg.name}
         try:
             if action == "regen":
@@ -900,10 +891,7 @@ def _cmd_wiki_init(args) -> int:
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
     the result ("cloned", "created" or "present")."""
-    try:
-        sink_cfg = wiring.wiki_sink(args._config, args.sink)
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    sink_cfg = wiring.wiki_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
         if sink_cfg.forge is None:
@@ -1032,10 +1020,7 @@ def _cmd_delete(args) -> int:
         return _error(args, coded(f"delete: {refused.text}", refused))
     sink_cfgs: list[SinkConfig] = []
     if has_sinks or args.sink:
-        try:
-            sink_cfgs = wiring.select_named_sinks(cfg, args.sink, "delete")
-        except wiring.SinkSetupError as exc:
-            return _error(args, exc.text)
+        sink_cfgs = wiring.select_named_sinks(cfg, args.sink, "delete")
     sinks: list[tuple[str, object]] = []
     unreachable: dict[str, str] = {}             # the preview names them, a deletion refuses
     for sink_cfg in sink_cfgs:
@@ -1066,11 +1051,8 @@ def _cmd_delete(args) -> int:
                                                "preview": True}
                 return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable,
                                        untouched)
-            try:
-                for name, sink in sinks:
-                    wiring.pull(name, sink)
-            except wiring.SinkSetupError as exc:
-                return _error(args, exc.text)
+            for name, sink in sinks:
+                wiring.pull(name, sink)
             deleted_at = datetime.now(timezone.utc).isoformat()
             chats = []
             for document_id in document_ids:
@@ -1143,10 +1125,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
     make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
     on every path."""
     cfg = getattr(args, "_config", None)
-    try:
-        sinks = wiring.select_sinks(cfg, args.sink, cmd)
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    sinks = wiring.select_sinks(cfg, args.sink, cmd)
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
     try:
         approval_view.manual_sink(cfg, sink_cfg.name)
@@ -1160,12 +1139,9 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = area_list(cfg)
         warned = _warn(args, _area_warnings(sink_cfg, areas))
-        try:
-            _, runner = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
-                                          enrich_store=enrich_store,
-                                          approval_store=approval_store, area_error=areas.error)
-        except wiring.SinkSetupError as exc:
-            return _error(args, exc.text)
+        _, runner = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
+                                      enrich_store=enrich_store, approval_store=approval_store,
+                                      area_error=areas.error)
         return max(warned, action(args, runner, log, sink_cfg.name))
 
 
@@ -1207,10 +1183,7 @@ def _cmd_approvals(args) -> int:
     if args.show is not None and misused:
         return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
     cfg = getattr(args, "_config", None)
-    try:
-        sinks = wiring.select_sinks(cfg, args.sink, "approvals")
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    sinks = wiring.select_sinks(cfg, args.sink, "approvals")
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
     warned = _warn(args, _area_warnings(sink_cfg, area_list(cfg)))
     try:
@@ -1292,10 +1265,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
-    try:
-        wiring.pull(name, runner.sink)
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    wiring.pull(name, runner.sink)
     now = datetime.now(timezone.utc).isoformat()
     delete = getattr(runner.sink, "delete", None)
     failed: list[str] = []
@@ -1350,10 +1320,7 @@ def _cmd_run(args) -> int:
         return _error(args, "run: --limit must be a positive integer")
     if args.skip and not args.enrich:
         return _error(args, "run: --skip needs --enrich")
-    try:
-        wiring.select_sinks(getattr(args, "_config", None), args.sink, "run")
-    except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+    wiring.select_sinks(getattr(args, "_config", None), args.sink, "run")
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
@@ -1575,8 +1542,18 @@ def _cmd_check(args) -> int:
     return 2 if failed else 0
 
 
+def _command(args) -> int:
+    """Run the command's args.func. A SinkSetupError it raises (a sink, or the LLM client of
+    [enrich], cannot be set up) ends the command as _error does: its text printed (say: with the
+    JSON line of a coded one) and kept as the run's `error`, rc 2."""
+    try:
+        return args.func(args)
+    except wiring.SinkSetupError as exc:
+        return _error(args, exc.text)
+
+
 def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
-    """Run the command's `func` (args.func; import's load) with one run record around it. A
+    """Run the command's `func` (_command; import's load) with one run record around it. A
     run that ends with rc 2 is recorded like any other. One that raises is recorded with the rc
     the process ends with and its `error`: a database it cannot use (`_database_unusable`) with
     rc 2 and the line `main` prints for it, any other exception with rc 1 and `<type>:
@@ -1835,8 +1812,8 @@ def main(argv=None) -> int:
     # with one line wherever it shows, also while the run log is opened.
     try:
         if args.cmd in _RECORDED_COMMANDS:
-            return _run_recorded(args, args.func)
-        return args.func(args)
+            return _run_recorded(args, _command)
+        return _command(args)
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
             raise
