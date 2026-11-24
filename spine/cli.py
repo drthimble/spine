@@ -1425,12 +1425,13 @@ def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str)
 
 def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
                     document_ids: tuple[str, ...] = (), since: str | None = None,
-                    limit: int | None = None, skip: Sequence[str] = ()) -> int:
+                    limit: int | None = None, skip: Sequence[str] = (),
+                    fresh: bool = False) -> int:
     """Enrich the chats whose enrichment is missing or stale (`force`: every candidate; the
     candidates as EnrichRunner selects them, without `skip`). Prints a line per chat sent to the
     LLM, the totals and the failed chats, and records the counts as the run's "enrich". rc 2 if
     a chat failed. Each chat sent gets its previous summary (wiring.previous_summary: the home
-    wiki's chat file, else the stored summary)."""
+    wiki's chat file, else the stored summary), unless `fresh`: then none."""
     db = _resolve_db(args)
     home = home_wiki(args._config)
     home_repo = None if home is None else Path(home.repo)
@@ -1438,7 +1439,8 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
         runner = EnrichRunner(log, store, enricher, force=force, document_ids=document_ids,
                               since=since, limit=limit, skip=skip,
                               progress=_enrich_progress,
-                              previous_of=wiring.previous_summary(home_repo, store))
+                              previous_of=(None if fresh
+                                           else wiring.previous_summary(home_repo, store)))
         summary = runner.run(now=datetime.now(timezone.utc).isoformat())
     print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
           f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
@@ -1453,7 +1455,8 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
 def _cmd_enrich(args) -> int:
     """Everything is checked before the first LLM call: a problem prints its message(s), rc 2,
     and nothing is enriched; a side wiki whose vocabulary cannot be read only warns, and the
-    command ends with rc 2. --all re-enriches every candidate (within the ids and --since)."""
+    command ends with rc 2. --all re-enriches every candidate (within the ids and --since);
+    --fresh sends no previous summary."""
     enricher, error, warnings = _enrich_setup(args, "enrich")
     if error is not None:
         return _error(args, error)
@@ -1472,9 +1475,10 @@ def _cmd_enrich(args) -> int:
         errors = [e for e in (_chat_error("enrich", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
+    print("--- enrich ---")     # as run --enrich prints it: the app's run panel names the section
     return max(warned, _run_enrichment(args, enricher, force=args.all, document_ids=ids,
                                        since=since, limit=args.limit,
-                                       skip=args.skip or ()))
+                                       skip=args.skip or (), fresh=args.fresh))
 
 
 def _cmd_stats(args) -> int:
@@ -1653,6 +1657,8 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="only these chats (default: every chat)")
     pn.add_argument("--all", action="store_true",
                     help="re-enrich every candidate, current or not")
+    pn.add_argument("--fresh", action="store_true",
+                    help="write each summary from the chat alone, without its previous summary")
     pn.add_argument("--since", default=None, metavar="YYYY-MM-DD",
                     help="only chats whose last turn is on or after this day")
     pn.add_argument("--limit", type=int, default=None, metavar="N",

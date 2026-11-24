@@ -33,6 +33,7 @@ OLD = "2026-06-01T00:00:00+00:00"        # a synthetic third chat, the oldest
 AI = json.dumps(valid_result())                                    # areas ["ai"]
 HOMELAB = json.dumps(valid_result(areas=["homelab"], topics=[]))   # areas ["homelab"]
 NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
+SECTION = "--- enrich ---"                # spine enrich heads its lines with it
 
 _HINDSIGHT = """
 [[sink]]
@@ -313,14 +314,14 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
     assert [messages[0]["content"] for messages, _ in client.calls] == (
         ["Per chat, in German:\n- ai\n- homelab\nKnown topics:\n(none yet)\n"] * 3
         + ['Merge like {"title": "..."}, $0:\n- ai\n- homelab\n'])
-    assert capsys.readouterr().out.splitlines()[0] == (
+    assert capsys.readouterr().out.splitlines()[1] == (
         f"[1/1] {doc} -> enriched parts=3 repairs=0 in=400 out=40 s=0")
 
     # At 7 characters per token the same 600 tokens hold the whole chat: one call.
     _enrich_keys(cfg, "chars_per_token = 7.0\n")
     client = _client(monkeypatch, [AI])
     assert main(["enrich", "--all", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[0] == _enriched(1, 1, doc)
+    assert capsys.readouterr().out.splitlines()[1] == _enriched(1, 1, doc)
     assert len(client.calls) == 1
 
 
@@ -357,7 +358,7 @@ def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys
     db, cfg, base, lora = _ssot(tmp_path)
     client = _client(monkeypatch, [AI, HOMELAB])
     assert main(["enrich", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 2, lora),                             # newest chat first
         _enriched(2, 2, base),
         _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)]
@@ -373,7 +374,7 @@ def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys
 
     # Both are current now: no LLM call, and a skipped chat prints no line.
     assert main(["enrich", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [_summary(total=2, skipped=2)]
+    assert capsys.readouterr().out.splitlines() == [SECTION, _summary(total=2, skipped=2)]
     assert len(client.calls) == 2
     assert _last_run(db).details["enrich"]["n_skipped"] == 2
 
@@ -382,7 +383,7 @@ def test_enrich_failed_chat_is_rc2_and_the_other_is_stored(tmp_path, monkeypatch
     db, cfg, base, lora = _ssot(tmp_path)
     _client(monkeypatch, [AI, RuntimeError("HTTP 500")])
     assert main(["enrich", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 2, lora),
         f"[2/2] {base} -> FAILED: HTTP 500",
         _summary(total=2, enriched=1, failed=1, input_tokens=100, output_tokens=10),
@@ -395,7 +396,7 @@ def test_enrich_failed_chat_is_rc2_and_the_other_is_stored(tmp_path, monkeypatch
 
     _client(monkeypatch, [HOMELAB])                        # the next run retries only that one
     assert main(["enrich", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 1, base), _summary(total=2, enriched=1, skipped=1, input_tokens=100,
                                         output_tokens=10)]
     assert _stored(db) == {lora: ("ai",), base: ("homelab",)}
@@ -407,20 +408,20 @@ def test_enrich_ids_since_and_limit(tmp_path, monkeypatch, capsys):
 
     # --limit caps the chats sent to the LLM; the stale one after it is left for the next run.
     assert main(["enrich", "--limit", "1", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 1, lora), _summary(total=2, enriched=1, left=1, input_tokens=100,
                                         output_tokens=10)]
     assert _stored(db) == {lora: ("ai",)}
 
     # --since drops the chats whose last turn is older: BASE (ING) is out, LORA (LATER) current.
     assert main(["enrich", "--since", "2026-06-07", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [_summary(total=1, skipped=1)]
+    assert capsys.readouterr().out.splitlines() == [SECTION, _summary(total=1, skipped=1)]
     assert main(["enrich", "--since", "20260607", "--config", str(cfg)]) == 0   # ISO basic form
-    assert capsys.readouterr().out.splitlines() == [_summary(total=1, skipped=1)]
+    assert capsys.readouterr().out.splitlines() == [SECTION, _summary(total=1, skipped=1)]
 
     # --all re-enriches every candidate, current or not; with --since only LORA.
     assert main(["enrich", "--all", "--since", "2026-06-07", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 1, lora), _summary(total=1, enriched=1, input_tokens=100,
                                         output_tokens=10)]
     assert _stored(db) == {lora: ("ai",)}
@@ -428,11 +429,11 @@ def test_enrich_ids_since_and_limit(tmp_path, monkeypatch, capsys):
 
     # Explicit IDs, a duplicate included: each chat once, in the given order.
     assert main(["enrich", base, base, "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 1, base), _summary(total=1, enriched=1, input_tokens=100,
                                         output_tokens=10)]
     assert main(["enrich", base, lora, base, "--all", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 2, base), _enriched(2, 2, lora),
         _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)]
     assert len(client.calls) == 5
@@ -440,7 +441,7 @@ def test_enrich_ids_since_and_limit(tmp_path, monkeypatch, capsys):
 
     # `spine enrich ID --all` re-enriches just that chat.
     assert main(["enrich", lora, "--all", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines() == [SECTION,
         _enriched(1, 1, lora), _summary(total=1, enriched=1, input_tokens=100,
                                         output_tokens=10)]
     assert len(client.calls) == 6
@@ -1125,7 +1126,7 @@ def test_a_cut_off_answer_has_its_code_before_its_lines(tmp_path, monkeypatch, c
     cut = ("output cut off at max_output_tokens: run spine check --enrich (it finds what turns "
            "the model's thinking off, or says what is left), or raise [enrich] max_output_tokens")
     assert _coded(capsys.readouterr().out) == [
-        _enriched(1, 2, lora),
+        SECTION, _enriched(1, 2, lora),
         "[enrich.answer_cut]", f"[2/2] {base} -> FAILED: {cut}",
         _summary(total=2, enriched=1, failed=1, input_tokens=200, output_tokens=20),
         "[enrich.answer_cut]", f"  FAILED {base}: {cut}"]
@@ -1229,3 +1230,43 @@ def test_enrich_sends_the_corrected_summary_of_a_grown_chat(tmp_path, monkeypatc
     (message,) = user_messages(client)
     assert ("<previous_summary>\n# Summary\n\nCorrected by hand: the export runs weekly.\n"
             "</previous_summary>") in message
+
+
+@needs_git
+def test_enrich_fresh_sends_no_previous_summary(tmp_path, monkeypatch):
+    """--fresh writes each summary from the chat alone: a corrected home-wiki file does not go
+    along; without it, it does."""
+    from tests.wiki_helpers import init_repo, user_messages
+    init_repo(tmp_path / "wiki")
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.close()
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n")
+    _client(monkeypatch, [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    body = tmp_path / "body.md"
+    body.write_text("# Summary\n\nCorrected by hand: the export runs weekly.\n", encoding="utf-8")
+    assert main(["wiki", "edit", doc, "--file", str(body), "--config", str(cfg)]) == 0
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--fresh", "--config", str(cfg)]) == 0
+    (message,) = user_messages(client)
+    assert "<previous_summary>" not in message
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 0
+    (message,) = user_messages(client)
+    assert "<previous_summary>\n# Summary\n\nCorrected by hand: the export runs weekly.\n" in message
+
+
+def test_enrich_prints_its_section(tmp_path, monkeypatch, capsys):
+    """`spine enrich` heads its counter lines with `--- enrich ---` as `run --enrich` does, so
+    the app's run panel names the section; once."""
+    db, cfg, base, lora = _ssot(tmp_path)
+    _client(monkeypatch, [AI, AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert out.count("--- enrich ---") == 1
+    assert out.index("--- enrich ---") < out.index(_enriched(1, 2, lora))
+    assert _enrich_counters(out) == [(1, 2), (2, 2)]

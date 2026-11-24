@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from spine.enrich.schema import ENRICH_VERSION
@@ -60,6 +61,20 @@ def is_current(e: Enrichment | None, content_fp: str) -> bool:
     version (ENRICH_VERSION: what the code decides). A different model does not make it stale,
     nor does a changed prompt file (configuration: that needs `spine enrich --all`)."""
     return e is not None and e.content_fp == content_fp and e.enrich_version == ENRICH_VERSION
+
+
+def enriched_before(e: Enrichment | None, before: datetime) -> bool:
+    """True when the chat has no enrichment `e` or it was made before `before` (a time with a
+    time zone), compared as times, so `Z` and `+00:00` are the same instant. An `enriched_at`
+    without a time zone, or one that cannot be read, counts as before: the chat is redone
+    rather than left out."""
+    if e is None:
+        return True
+    try:
+        made = datetime.fromisoformat(e.enriched_at)
+    except ValueError:
+        return True
+    return made.tzinfo is None or made < before
 
 
 class EnrichStore:

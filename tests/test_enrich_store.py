@@ -1,10 +1,11 @@
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from spine.enrich.schema import ENRICH_VERSION
-from spine.enrich.store import EnrichStore, Enrichment, is_current
+from spine.enrich.store import EnrichStore, Enrichment, enriched_before, is_current
 from spine.log import EventLog, content_fingerprint
 from tests.enrich_helpers import put_enrichment, stored_enrichments, valid_result
 from tests.helpers import ingest_copy
@@ -68,6 +69,22 @@ def test_is_current_needs_fingerprint_and_version(tmp_path):
     assert not is_current(e, content_fingerprint(log.event_ids_for_document(lora)))
     assert not is_current(put_enrichment(db, log, base, version=ENRICH_VERSION - 1), fp)
     log.close()
+
+
+def test_enriched_before():
+    """Compared as times, not as text: no enrichment, an older one, and one whose time has no
+    time zone or cannot be read count as before; the same instant (`Z` or `+00:00`) or a later
+    one does not."""
+    t = datetime.fromisoformat("2026-11-24T10:00:00+00:00")
+    assert enriched_before(None, t)
+    assert enriched_before(_enrichment(enriched_at="2026-11-24T09:59:59+00:00"), t)
+    assert enriched_before(_enrichment(enriched_at="2026-11-24T11:00:00+02:00"), t)
+    assert not enriched_before(_enrichment(enriched_at="2026-11-24T10:00:00+00:00"), t)
+    assert not enriched_before(_enrichment(enriched_at="2026-11-24T10:00:00Z"), t)
+    assert not enriched_before(_enrichment(enriched_at="2026-11-24T10:00:01+00:00"), t)
+    assert not enriched_before(_enrichment(enriched_at="2026-11-24T11:00:00+01:00"), t)
+    assert enriched_before(_enrichment(enriched_at="2026-11-24T12:00:00"), t)   # no time zone
+    assert enriched_before(_enrichment(enriched_at="not a time"), t)
 
 
 def test_areas_of_an_unenriched_chat_is_empty(tmp_path):

@@ -45,6 +45,7 @@ spine enrich --limit 40             # at most 40 chats to the LLM; the rest wait
 spine enrich --since 2026-07-10     # only chats whose last turn is on or after that day
 spine enrich perplexity:3f2a… claude-code:9b1c…   # only these chats
 spine enrich --all                  # every chat again, current or not (narrow it with ids or --since)
+spine enrich --all --fresh          # the same, each summary from the chat alone (no previous one)
 spine run --enrich                  # ingest, enrich, sync (also: ingest --enrich, import --enrich)
 spine run --enrich --limit 40       # the same, at most 40 chats to the LLM
 spine run --enrich --skip perplexity:3f2a…   # leave this chat out of this run (repeatable; also on enrich)
@@ -66,10 +67,10 @@ run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
 appends no events and an incremental sync does not pick it up (a wiki's chat files stay too: see
 [Chat files](wiki.md#chat-files)).
 
-- Each chat sent to the LLM prints a line `[i/n] <document_id> -> enriched …` (its parts,
-  repair rounds, tokens and seconds) or `-> FAILED: <reason>`; a current chat prints nothing.
-  The totals follow: `total=… enriched=… skipped=… failed=… left=… …` (`left`: stale chats past
-  `--limit`).
+- `spine enrich` heads its lines with `--- enrich ---`, as `run --enrich` does. Each chat sent to
+  the LLM prints a line `[i/n] <document_id> -> enriched …` (its parts, repair rounds, tokens and
+  seconds) or `-> FAILED: <reason>`; a current chat prints nothing. The totals follow:
+  `total=… enriched=… skipped=… failed=… left=… …` (`left`: stale chats past `--limit`).
 - A request whose connection dropped is sent once more at once; an HTTP error or a timeout is not
   retried. An answer that does not fit the schema gets one repair round. A chat that still fails,
   or whose answer was cut off at `max_output_tokens`, is listed as `FAILED <document_id>:
@@ -128,6 +129,11 @@ correction you made survives the chat's next enrichment (when it grows, or with 
   and follow it where it differs from the model's own reading unless the chat clearly contradicts
   it; a ticked hard fact (`[x]`) keeps its value unless the chat clearly gives a newer one. An
   own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
+- **`--fresh` leaves it out:** `spine enrich --fresh` (mostly with `--all`) writes each summary
+  from the chat alone, for instance when a much better model should write everything anew without
+  the old wording steering it. A correction by hand then does not go along: once the chat's file
+  is written anew, it remains only among the file's earlier versions (see
+  [Chat files](wiki.md#chat-files)).
 
 ## Thinking models
 
