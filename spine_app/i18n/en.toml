@@ -909,9 +909,11 @@ missing_db = "Anything imported since the backup will then be missing from the S
 missing_wiki = "The chat files of chats imported since the backup will then be missing from the home wiki, until the next run writes them."
 confirm = "Restore now"
 cancel = "Cancel"
-# Under a part the core refuses: the app restores every part of the zip.
-only_hint = "Single parts can be restored in a terminal with spine restore --only."
-# A download without a tick.
+# The button that gets the preview anew with the ticks set, and the hint under a part the core
+# refuses.
+repreview = "Update preview"
+untick_hint = "Untick the refused part and update the preview."
+# A download, an updated preview or a restore without a tick.
 no_part = "No part chosen."
 
 # The core's coded messages (spine.messages.CODES), by code: core.<code>, with the code's

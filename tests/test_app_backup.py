@@ -2,8 +2,10 @@
 <the ticked parts>` (the real core, waited for in the request) into a temp file of the instance
 and sends that file as the download spine-<date>.zip; the temp file is gone afterwards.
 "Hochladen" takes a backup zip into restore/upload.zip, shows the preview of `spine restore` (the
-real core) and "Endgültig wiederherstellen" runs `spine restore --yes` as a job of the real core
-(core_runner); the upload is gone after the job, after a refusal and when the app starts. Locked
+real core) with a tick per part of the zip ("Vorschau aktualisieren" shows it anew with `--only
+<the ticked parts>`), and "Endgültig wiederherstellen" runs `spine restore --only <the parts
+previewed> --yes` as a job of the real core (core_runner); the upload is gone after the job,
+after a refusal at the card and when the app starts. Locked
 while a job runs (the jobs of `runner` run tests/app_fake_spine.py in place of `python -m
 spine`)."""
 import io
@@ -353,8 +355,9 @@ MISSING_DB = ("Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT
               "Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.")
 MISSING_WIKI = ("Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach "
                 "im Home-Wiki, bis der nächste Lauf sie schreibt.")
-ONLY_HINT = "Einzelne Teile stellt spine restore --only im Terminal wieder her."
+UNTICK_HINT = "Den Haken beim abgelehnten Teil entfernen und die Vorschau aktualisieren."
 UNKNOWN_PART = "Unbekannter Teil 'raw' (die Teile: db, wiki, config)"
+UPDATE = "Vorschau aktualisieren"
 
 
 @pytest.fixture
@@ -378,9 +381,26 @@ def _upload(client, content: bytes, name: str = "spine-2026-11-17.zip"):
                        content_type="multipart/form-data", headers=OWN)
 
 
-def _confirm(client):
-    """"Endgültig wiederherstellen" of the preview's page (its form has no fields)."""
-    return client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+def _confirm(client, parts=SHOWN):
+    """"Endgültig wiederherstellen" of a preview of the `parts` (the form's hidden fields)."""
+    return client.post(f"{BASE}/settings/restore/confirm", data={"parts": list(parts)},
+                       headers=OWN)
+
+
+def _update(client, parts):
+    """"Vorschau aktualisieren" with the ticks `parts`."""
+    return client.post(f"{BASE}/settings/restore/preview", data={"parts": list(parts)},
+                       headers=OWN)
+
+
+def _restore_ticks(page: Node) -> dict[str, Node]:
+    """The ticks of the preview's form, by the part they choose."""
+    return {box["value"]: box for box in
+            form(page, "/settings/restore/preview").all("input[type=checkbox][name=parts]")}
+
+
+def _ticked(page: Node) -> list[str]:
+    return [part for part, box in _restore_ticks(page).items() if box.has("checked")]
 
 
 def _zip_of(path: Path, *, db: Path | None = None, config: str | None = None) -> Path:
@@ -436,12 +456,11 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert "re-run with --yes" not in page.text and "spine-message" not in page.text
     assert "--- db ---" in preview and "--- config ---" in preview
     assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
-    # No ticks: the button restores every part the zip has.
-    assert not page.all("input[type=checkbox]")
+    # The button restores the parts the preview shows (hidden fields, not the ticks).
     confirm = form(page, "/settings/restore/confirm")
     upload = inst.home / "restore" / "upload.zip"
     assert confirm["method"] == "post"
-    assert fields(confirm) == {}
+    assert fields(confirm) == {"parts": SHOWN}
     assert confirm.one("button").text == "Endgültig wiederherstellen"
     assert upload.read_bytes() == backup
     assert _chats(db) == before | {new}         # the preview changes nothing
@@ -454,7 +473,7 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert job.wait(TIMEOUT)
     assert job.rc == 0, job.tail(50)
     assert [step.argv for step in job.steps] == [
-        ("restore", str(upload), "--yes")]
+        ("restore", str(upload), "--only", "db,config", "--yes")]
     assert _chats(db) == before
     assert new in _chats(inst.home / "spine.db.before-restore")
     assert not upload.exists()
@@ -476,10 +495,68 @@ def test_the_missing_notes_follow_the_parts_of_the_zip(client, inst, home):
         assert _notes(parse(response.get_data(as_text=True))) == [CONFIRM_TEXT, *missing], parts
 
 
-def test_a_refused_part_stands_on_the_preview_page(client, inst, tmp_path):
+def test_restore_preview_ticks_every_part_of_the_zip(client, inst):
+    response = _upload(client, _download(client))
+    assert response.status_code == 200
+    page = parse(response.get_data(as_text=True))
+    ticks = _restore_ticks(page)
+    # A tick per part of the zip's stamp, all ticked; the home wiki is not in the zip.
+    assert list(ticks) == ["db", "config"]
+    assert _ticked(page) == ["db", "config"]
+    assert [box.closest("label").text for box in ticks.values()] == [
+        "Datenbank (SSOT)", "Konfiguration (spine.toml)"]
+    update = form(page, "/settings/restore/preview")
+    assert update["method"] == "post"
+    assert update.one("button").text == UPDATE
+    assert not update.all("[data-repreview]")       # no JavaScript sends it
+    assert form(page, "/settings/restore/confirm").one("button").text == \
+        "Endgültig wiederherstellen"
+
+
+def test_update_preview_shows_only_the_ticked_parts(client, inst, monkeypatch):
+    from spine_app.web.settings import data
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    real, argvs = data.run_spine, []
+
+    def run_spine(config_path, argv, **kwargs):
+        argvs.append(tuple(argv))
+        return real(config_path, argv, **kwargs)
+
+    monkeypatch.setattr(data, "run_spine", run_spine)
+    response = _update(client, ["db"])
+    assert response.status_code == 200
+    assert argvs == [("restore", str(upload), "--only", "db")]
+    page = parse(response.get_data(as_text=True))
+    preview = page.one("[data-card=preview] pre").raw_text
+    assert "--- db ---" in preview and "--- config ---" not in preview
+    # The ticks as sent; config is in the zip, so it can be ticked again.
+    assert list(_restore_ticks(page)) == ["db", "config"]
+    assert _ticked(page) == ["db"]
+    assert fields(form(page, "/settings/restore/confirm")) == {"parts": "db"}
+    assert _notes(page) == [CONFIRM_TEXT, MISSING_DB]
+    assert upload.exists()
+
+
+def test_restore_now_restores_only_the_previewed_parts(client, inst, runner):
+    upload = inst.home / "restore" / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = _confirm(client, ["db"])
+    assert response.status_code == 303
+    job = runner.current()
+    assert not job.cancellable
+    assert job.wait(TIMEOUT)
+    assert [step.argv for step in job.steps] == [
+        ("restore", str(upload), "--only", "db", "--yes")]
+    assert not upload.exists()
+
+
+def test_a_refused_part_can_be_unticked(client, inst, tmp_path):
     """A part the core refuses (here a spine.toml that is no valid configuration here) leaves
-    the preview's page with the refusal, the hint to `spine restore --only` and no
-    confirmation; the upload stays for "Abbrechen"."""
+    the preview's page with the refusal, the ticks, "Vorschau aktualisieren", the hint to
+    untick it and no confirmation; without that part the preview shows, and the rest can be
+    restored."""
     backup = _zip_of(tmp_path / "b.zip", db=inst.home / "spine.db", config="db = 1\n")
     response = _upload(client, backup.read_bytes())
     assert response.status_code == 422
@@ -488,25 +565,61 @@ def test_a_refused_part_stands_on_the_preview_page(client, inst, tmp_path):
     # core wrote it.
     assert _warnings(page) == ["restore failed: the backup's spine.toml is no valid config here: "
                                "`db` must be a non-empty string"]
-    assert ONLY_HINT in [text for kind, text in notes(page) if kind == "info"]
+    assert UNTICK_HINT in [text for kind, text in notes(page) if kind == "info"]
+    assert _ticked(page) == ["db", "config"]
+    assert form(page, "/settings/restore/preview").one("button").text == UPDATE
     assert not page.all('form[action="/settings/restore/confirm"]')
     assert form(page, "/settings/restore/cancel")
-    assert (inst.home / "restore" / "upload.zip").exists()
+    upload = inst.home / "restore" / "upload.zip"
+    assert upload.exists()
+    response = _update(client, ["db"])
+    assert response.status_code == 200
+    page = parse(response.get_data(as_text=True))
+    assert "--- db ---" in page.one("[data-card=preview] pre").raw_text
+    assert UNTICK_HINT not in page.text
+    assert fields(form(page, "/settings/restore/confirm")) == {"parts": "db"}
     page = english_page(_upload(in_english(client), backup.read_bytes()), 422)
-    assert "Single parts can be restored in a terminal with spine restore --only." in [
+    assert "Untick the refused part and update the preview." in [
         text for kind, text in notes(page) if kind == "info"]
 
 
-def test_confirm_restores_every_part_of_the_zip(client, inst, runner):
+def test_update_preview_without_a_tick_is_refused(client, inst, monkeypatch):
+    from spine_app.web.settings import data
+    assert _upload(client, _download(client)).status_code == 200
+    upload = inst.home / "restore" / "upload.zip"
+    monkeypatch.setattr(data, "run_spine", lambda *args, **kwargs: pytest.fail("core ran"))
+    response = _update(client, [])
+    assert response.status_code == 422
+    page = parse(response.get_data(as_text=True))
+    # The page stays, its ticks as sent (none), without "Restore now" or the hint to untick.
+    assert _warnings(page) == ["Kein Teil gewählt."]
+    assert UNTICK_HINT not in page.text
+    assert _ticked(page) == [] and list(_restore_ticks(page)) == ["db", "config"]
+    assert not page.all('form[action="/settings/restore/confirm"]')
+    assert form(page, "/settings/restore/cancel")
+    assert upload.exists()
+
+
+def test_restore_now_without_a_part_or_with_an_unknown_one_is_refused(client, inst, runner):
+    # Fail loud: an unknown part is refused, not filtered out.
     upload = inst.home / "restore" / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"PK of a preview")
-    response = _confirm(client)
-    assert response.status_code == 303
-    job = runner.current()
-    assert job.wait(TIMEOUT)
-    assert [step.argv for step in job.steps] == [("restore", str(upload), "--yes")]
-    assert not upload.exists()
+    for response, refusal in ((_confirm(client, []), "Kein Teil gewählt."),
+                              (_confirm(client, ["db", "raw"]), UNKNOWN_PART),
+                              (_update(client, ["db", "raw"]), UNKNOWN_PART)):
+        assert response.status_code == 422
+        card = _card(response.get_data(as_text=True))
+        assert _opened(card) and _warnings(card) == [refusal]
+    assert runner.current() is None
+    assert upload.exists()
+
+
+def test_update_preview_without_an_upload_is_refused(client, inst):
+    response = _update(client, ["db"])
+    assert response.status_code == 422
+    [refusal] = _warnings(_card(response.get_data(as_text=True)))
+    assert "noch einmal hochladen" in refusal
 
 
 HINDSIGHT = ('\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
@@ -642,6 +755,14 @@ def test_restore_locked_while_a_job_runs(client, inst, running_job):
     assert response.status_code == 422
     assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "restore").exists()
+    # A preview shown before the job started: its update is refused, the upload stays.
+    upload = inst.home / "restore" / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = _update(client, ["db"])
+    assert response.status_code == 422
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
+    assert upload.read_bytes() == b"PK of a preview"
 
 
 def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, inst, runner):
@@ -706,6 +827,8 @@ def test_restore_needs_the_own_origin(client, inst):
         assert client.post(f"{BASE}/settings/restore", headers=headers).status_code == 403
         assert client.post(f"{BASE}/settings/restore/confirm", headers=headers).status_code == 403
         assert client.post(f"{BASE}/settings/restore/cancel", headers=headers).status_code == 403
+        assert client.post(f"{BASE}/settings/restore/preview",
+                           headers=headers).status_code == 403
     assert not (inst.home / "restore").exists()
 
 
@@ -849,6 +972,9 @@ def test_restore_preview_renders_in_english(core_client, inst, core_runner):
         "kept). Anything imported since the backup will then be missing from the SSOT; the next "
         "run imports it again, as long as the source files are still there. Approvals made "
         "since the backup are missing too: you will be asked about those chats again."]
+    assert [box.closest("label").text for box in _restore_ticks(page).values()] == [
+        "Database (SSOT)", "Configuration (spine.toml)"]
+    assert form(page, "/settings/restore/preview").one("button").text == "Update preview"
     confirm = form(page, "/settings/restore/confirm")
     assert confirm.one("button").text == "Restore now"
     assert form(page, "/settings/restore/cancel").one("button").text == "Cancel"

@@ -13,22 +13,26 @@ instance has none to save (page_context, spine.backup_wiki.backup_home). The cor
 stands at the card (422).
 "Restore" takes a backup zip as an upload into the instance's restore_dir as RESTORE_FILE (an
 earlier one is replaced) and shows the preview of `spine restore` (run_spine, RESTORE_TIMEOUT) of
-every part the zip has on a page of its own (restore.html, _show_preview). "Restore now" starts
-`spine restore <file> --yes` as a job that cannot be cancelled (actions.restore_plan, which
-removes the file after it): a restore killed mid-swap could leave no database. A file that is no
-backup zip is refused at the card by the core, the file removed; a refusal of a zip's part (a
-spine.toml that is no valid config here, say) stands on the preview's page without "Restore
-now", with the hint that `spine restore --only` restores single parts. The uploaded zip may hold
-an old SSOT in full, chats deleted since included: the job, a refusal at the card and the
-preview's "Cancel" (cancel_restore) remove it, and the app's start removes restore_dir (an
-upload left without either, a confirmation refused while a job ran, say) and the copy a killed
-restore left beside the SSOT (instance.remove_ssot_copies). Upload, confirmation and "Cancel"
-are refused while a job runs (it may be the restore reading the file) or another short action
-holds the runner. An upload above MAX_CONTENT_LENGTH says so at this card (settings.too_large).
+every part the zip has on a page of its own (restore.html, _show_preview), with a tick per part
+of the zip's stamp, all ticked. "Update preview" (repreview, a plain submit) shows the preview
+anew with `--only <the ticked parts>`, the ticks as sent. "Restore now" starts `spine restore
+<file> --only <the parts previewed> --yes` as a job that cannot be cancelled
+(actions.restore_plan, which removes the file after it): a restore killed mid-swap could leave
+no database. Its form carries the parts the preview was made of, so a tick changed since
+restores nothing that was not previewed. A file that is no backup zip is refused at the card by
+the core, the file removed; a refusal of a zip's part (a spine.toml that is no valid config
+here, say) stands on the preview's page with the ticks and without "Restore now", so the part
+can be unticked. The uploaded zip may hold an old SSOT in full, chats deleted since included:
+the job, a refusal at the card and the preview's "Cancel" (cancel_restore) remove it, and the
+app's start removes restore_dir (an upload left without either, a confirmation refused while a
+job ran, say) and the copy a killed restore left beside the SSOT (instance.remove_ssot_copies).
+Upload, update, confirmation and "Cancel" are refused while a job runs (it may be the restore
+reading the file) or another short action holds the runner. An upload above MAX_CONTENT_LENGTH
+says so at this card (settings.too_large).
 
-The backup, the upload with its preview and "Cancel" are no jobs: each holds the runner
-(Runner.hold) while it runs, so it is refused while a job runs or another such action holds it
-(job_error, busy_code), and no job starts from another tab meanwhile."""
+The backup, the upload with its preview, its update and "Cancel" are no jobs: each holds the
+runner (Runner.hold) while it runs, so it is refused while a job runs or another such action
+holds it (job_error, busy_code), and no job starts from another tab meanwhile."""
 from __future__ import annotations
 
 import logging
@@ -65,7 +69,7 @@ BACKUP_TIMEOUT = 600
 RESTORE_FILE = "upload.zip"
 RESTORE_TIMEOUT = 120
 RESTORE_TITLE = text_key("settings.data.restore")
-# A download without a tick.
+# A download, an updated preview or a restore without a tick.
 NO_PART = text_key("settings.restore.no_part")
 
 
@@ -172,18 +176,41 @@ def _restore():
         except OSError as gone:             # restore_dir no folder, or the file open elsewhere
             log.warning("cannot remove the upload %s: %s", path, os_reason(gone))
         return render(422, "backup", t("settings.file_not_saved", reason=os_reason(exc)))
-    return _show_preview(path)
+    return _show_preview(path, None)
 
 
-def _show_preview(path: Path):
-    """The page restore.html for the upload at `path`: the preview of `spine restore` of every
-    part the zip has, what is missing after it by the parts of the zip's stamp, and "Restore
-    now". A file that is no backup zip (open_backup refuses it, or it is gone) is the core's
-    refusal at the card, the file removed. A zip's preview that fails (a part the core refuses)
-    is the page with the refusal and the hint to `spine restore --only`, without "Restore now"
-    (422), the upload kept."""
+@bp.post("/settings/restore/preview")
+def repreview():
+    """"Update preview": the preview of the upload anew, of the parts ticked (the form's
+    `parts`; _show_preview). No upload, or a part the page does not offer (_unknown_part), is
+    refused at the card. The runner is held for the preview."""
+    path = _upload()
+    parts = _parts()
+    unknown = _unknown_part(parts)
+    if unknown is not None:
+        return render(422, "backup", unknown)
+    try:
+        with app_state().runner.hold("restore preview"):
+            if not path.is_file():
+                return render(422, "backup", t("settings.data.errors.no_upload"))
+            return _show_preview(path, parts)
+    except Busy as exc:
+        return render(422, "backup", job_error(busy_code(exc)))
+
+
+def _show_preview(path: Path, parts: tuple[str, ...] | None):
+    """The page restore.html for the upload at `path`: the preview of `spine restore` of the
+    `parts` (`--only`; None: every part the zip has), a tick per part of the zip's stamp,
+    ticked as chosen, what is missing after it by the parts chosen, and "Restore now" with
+    those parts. A file that is no backup zip (open_backup refuses it, or it is gone) is the
+    core's refusal at the card, the file removed. A zip's preview that fails (a part the core
+    refuses) or no part ticked (NO_PART, the core not run) is the page with the refusal and the
+    ticks, without "Restore now" (422), the upload kept."""
     in_backup = _parts_in(path)
-    rc, output, messages = run_spine(app_state().config_path, ("restore", str(path)),
+    if parts == () and in_backup is not None:
+        return _preview_page(in_backup, (), refusal=t(NO_PART))
+    only = () if parts is None else ("--only", ",".join(parts))
+    rc, output, messages = run_spine(app_state().config_path, ("restore", str(path), *only),
                                      timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
     # A preview is known by the code of its question; the question is its last line (a line
@@ -195,10 +222,18 @@ def _show_preview(path: Path):
     if in_backup is None:
         path.unlink(missing_ok=True)
         return render(422, "backup", refusal or t("settings.data.errors.no_upload"))
-    preview = lines[:-1] if refusal is None else None
+    chosen = in_backup if parts is None else parts
+    return _preview_page(in_backup, chosen, preview=None if refusal else lines[:-1],
+                         refusal=refusal)
+
+
+def _preview_page(in_backup: tuple[str, ...], chosen: tuple[str, ...], *,
+                  preview: list[str] | None = None, refusal: str | None = None):
+    """restore.html for a zip whose stamp names the parts `in_backup`, the ticks set for
+    `chosen`: the `preview` (its lines, 200), or the `refusal` instead (422)."""
     return (flask.render_template("restore.html", preview=preview, refusal=refusal,
-                                  in_backup=in_backup),
-            200 if refusal is None else 422)
+                                  in_backup=in_backup, chosen=chosen),
+            422 if refusal else 200)
 
 
 def _parts_in(path: Path) -> tuple[str, ...] | None:
@@ -213,14 +248,21 @@ def _parts_in(path: Path) -> tuple[str, ...] | None:
 
 @bp.post("/settings/restore/confirm")
 def confirm_restore():
-    """Start `spine restore <upload> --yes`, every part the zip has, as a job that cannot be
-    cancelled (restore_plan, which removes the upload after it). Refused to start (a job runs,
-    another action holds the runner), the upload stays for the preview's "Cancel" or the app's
-    next start."""
+    """Start `spine restore <upload> --only <parts> --yes` as a job that cannot be cancelled
+    (restore_plan, which removes the upload after it), of the parts the page previewed (the
+    form's hidden `parts`; none: NO_PART, a part the page does not offer: _unknown_part, both at
+    the card). Refused to start (a job runs, another action holds the runner), the upload stays
+    for the preview's "Cancel" or the app's next start."""
     path = _upload()
     if not path.is_file():
         return render(422, "backup", t("settings.data.errors.no_upload"))
-    code = start_job(t(RESTORE_TITLE), restore_plan(path), cancellable=False)
+    parts = _parts()
+    if not parts:
+        return render(422, "backup", t(NO_PART))
+    unknown = _unknown_part(parts)
+    if unknown is not None:
+        return render(422, "backup", unknown)
+    code = start_job(t(RESTORE_TITLE), restore_plan(path, parts), cancellable=False)
     if code is None:        # to the run panel (the form's anchor is the card's)
         return flask.redirect(flask.url_for("data.page", _anchor="run"), code=303)
     return render(422, "backup", job_error(code))

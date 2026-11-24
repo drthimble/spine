@@ -917,9 +917,11 @@ missing_db = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT;
 missing_wiki = "Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach im Home-Wiki, bis der nächste Lauf sie schreibt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
-# Unter einem Teil, den der Kern ablehnt: Die App stellt jeden Teil des Zips wieder her.
-only_hint = "Einzelne Teile stellt spine restore --only im Terminal wieder her."
-# Ein Herunterladen ohne Haken.
+# Der Knopf, der die Vorschau mit den gesetzten Haken neu holt, und der Hinweis unter einem Teil,
+# den der Kern ablehnt.
+repreview = "Vorschau aktualisieren"
+untick_hint = "Den Haken beim abgelehnten Teil entfernen und die Vorschau aktualisieren."
+# Ein Herunterladen, eine aktualisierte Vorschau oder ein Wiederherstellen ohne Haken.
 no_part = "Kein Teil gewählt."
 
 # Die codierten Meldungen des Kerns (spine.messages.CODES), nach Code: core.<code>, mit den

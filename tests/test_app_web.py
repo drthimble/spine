@@ -1427,7 +1427,8 @@ def test_quit_during_a_restore_says_it_waits_for_it(run_client, runner, inst, sh
     upload = inst.restore_dir / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"PK of a preview")
-    assert run_client.post(f"{BASE}/settings/restore/confirm", headers=OWN).status_code == 303
+    assert run_client.post(f"{BASE}/settings/restore/confirm", data={"parts": ["db"]},
+                           headers=OWN).status_code == 303
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
     expected = {
@@ -1467,7 +1468,8 @@ def test_a_restore_job_has_no_cancel_button(run_client, runner, inst, shutdown):
     upload = inst.restore_dir / "upload.zip"
     upload.parent.mkdir()
     upload.write_bytes(b"PK of a preview")
-    response = run_client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    response = run_client.post(f"{BASE}/settings/restore/confirm", data={"parts": ["db"]},
+                               headers=OWN)
     assert response.status_code == 303
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
