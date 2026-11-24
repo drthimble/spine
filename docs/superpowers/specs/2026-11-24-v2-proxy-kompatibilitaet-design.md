@@ -80,11 +80,12 @@ git-Repo ohne Remote, ohne `README.md` und ohne `wiki-schema.toml`. Nicht geprü
 | | Spine heute (`[[sink]]`) | Proxy heute (`[sources.<name>]`) |
 |---|---|---|
 | Form | Liste, Name als Feld `name` | Tabelle, Name als Schlüssel |
-| Wiki-Ort | `repo` = lokaler Klon, URL aus dessen `origin` | `repo_url` (eigener Klon im Datenordner) |
-| Forge | `forge = "forgejo"` (API aus `origin` abgeleitet) | `forge = { type, api_url }` |
+| Wiki-Ort | `repo` = lokaler Klon; Klon-URL = `web_url + ".git"` über die Forge | `repo_url` (eigener Klon im Datenordner) |
+| Forge | `forge = "forgejo"` (API aus `web_url` abgeleitet) | `forge = { type, api_url }` |
+| `web_url` | Seite des Repos | Präfix der Seiten-URLs (`…/src/branch/main/`) |
 | Hindsight | `base_url` + `bank` (REST) | `url` = MCP-Adresse `…/mcp/<bank>/` |
 | Token | `token_file`/`token_env` (Wiki), `api_key_file`/`api_key_env` (Hindsight) | `token_file`/`token_env` |
-| gleich | `web_url`, `branch`, `mode` (`direct_write`/`pr_only`) | dieselben |
+| gleich | `branch`, `mode` (`direct_write`/`pr_only`) | dieselben |
 
 Spine schreibt in diese Orte, der Proxy liest aus ihnen. Das ist der ganze inhaltliche Unterschied.
 
@@ -146,10 +147,9 @@ Datei.
 
 ```toml
 [wikis.team_homelab]
-repo_url    = "https://git.example.com/team/homelab.git"
-web_url     = "https://git.example.com/team/homelab/src/branch/main/"
+web_url     = "https://git.example.com/team/homelab"   # die Seite des Repos, wie Spine sie heute nimmt
 branch      = "main"
-forge       = "forgejo"            # oder "gitlab"; optional api_url, sonst aus repo_url abgeleitet
+forge       = "forgejo"            # oder "gitlab"; Pflicht
 token_file  = "secrets/wiki-team_homelab-token"   # oder token_env
 description = "Homelab: Server, Netzwerk, Container"   # optional, Vorlage für den purpose des Proxys
 
@@ -157,6 +157,14 @@ description = "Homelab: Server, Netzwerk, Container"   # optional, Vorlage für 
 url        = "http://192.0.2.10:30007"   # Server; REST und /mcp/<bank>/ leitet jedes Programm ab
 token_file = "secrets/hindsight-mini-key"
 ```
+
+- **Ein Ort, alles abgeleitet** (Claudes Entscheidung nach der Kartierung beider Codes, 2026-11-24):
+  Spine kennt keine `repo_url`; es leitet aus `web_url` (der Seite des Repos) über die Forge die
+  Klon-URL (`web_url + ".git"`) und die API-Adresse ab. Der Proxy nimmt dieselbe `web_url` und leitet
+  daraus ebenso Klon-URL, API-Adresse und den Präfix seiner Seiten-URLs ab (Forgejo
+  `…/src/branch/<branch>/`, GitLab `…/-/blob/<branch>/`). Heute meint `web_url` im Proxy genau diesen
+  Präfix; in V2 meint es in beiden Programmen die Seite des Repos. `forge` ist deshalb Pflicht, eine
+  eigene `repo_url` oder `api_url` gibt es nicht.
 
 **Rollen** (je Programm eigene Blöcke, verweisen auf Verbindungen):
 
@@ -272,14 +280,22 @@ trust = "curated"
 1. `INDEX.md` zählt als Index wie `README.md`: fertig auf `claude/wiki-index-struktur-d03818`
    (`da8a830`), muss gemergt werden. Danach nimmt Spine `INDEX.md` aus `ignore` in
    `spine/wiki/templates/wiki-schema.toml`.
-2. GitLab: Ankerregel für Abschnitts-Links (wie Spine sie in `spine/wiki/anchors.py` hat). Beim Bau
-   prüfen, ob GitLab das Klonen mit `kp:<token>` als Basic-Auth annimmt. Die Forge-Registry braucht der
-   Proxy nur zum Schreiben und für `kp smoke`.
-3. `wiki-schema.toml` darf eine Regel je Seitentyp abschalten (etwa `PLACEHOLDER` für `chat`). Spine
-   schaltet sie für Chat-Dateien ab.
+2. GitLab: Ankerregel für Abschnitts-Links (wie Spine sie in `spine/wiki/anchors.py` hat). Der Proxy
+   nutzt Anker heute nur in seiner Link-Prüfung (`check_link`); falsche Anker wären also falsche
+   Warnungen. Die Regel steht in `wiki-schema.toml` (`anchors = "forgejo" | "gitlab"`, Vorgabe
+   `forgejo`), damit auch `kp validate` ohne Config sie kennt (Claudes Entscheidung). Beim Bau prüfen,
+   ob GitLab das Klonen mit `kp:<token>` als Basic-Auth annimmt. Die Forge-Registry braucht der Proxy
+   nur zum Schreiben und für `kp smoke`.
+3. `wiki-schema.toml` darf eine Regel je Seitentyp abschalten (`[types.chat] skip_rules =
+   ["PLACEHOLDER"]`). Spine schaltet sie für Chat-Dateien ab.
+- **Reihenfolge ist Pflicht:** Der heutige Proxy lehnt jeden unbekannten Schlüssel in
+  `wiki-schema.toml` ab (dann scheitert seine Wiki-Prüfung, jede Antwort trägt einen Hinweis, Schreiben
+  wird verweigert; Lesen und Suchen gehen weiter). Spine schreibt die neuen Schlüssel deshalb erst, wenn
+  der Proxy sie kennt.
 
 **In Spine:**
-- `wiki-schema.toml` bekommt die Abschaltung aus Punkt 3 und die Markierung aus §5.9.
+- `wiki-schema.toml` bekommt `anchors` (je Wiki aus ihrer Forge eingesetzt; heute wird die Vorlage
+  unverändert kopiert), die Abschaltung aus Punkt 3 und die Markierung aus §5.9.
 - `updated` braucht keine Änderung; die `purpose`-Vorlage für Pipeline-Wikis sagt, was es dort bedeutet.
 
 ### 5.9 Schreiben in Pipeline-Wikis: offen
@@ -291,8 +307,11 @@ korrigieren Themenseiten). Unabhängig davon:
 - Spine trägt in seine `wiki-schema.toml` ein, dass es die Wiki führt (z. B. `managed_by = "spine"`).
 - Der Proxy erkennt daran eine Pipeline-Wiki. Er sieht die Markierung erst nach dem Klonen und kann
   sie nach einem Pull neu sehen, deshalb wirkt sie zur Laufzeit, nicht beim Start (Claudes
-  Entscheidung): Solange die Frage offen ist, bietet er für eine markierte Wiki keine Schreibwerkzeuge
-  an und warnt, wenn ein Schreib-`mode` eingestellt ist. Er startet trotzdem. Fällt die Entscheidung
+  Entscheidung): Solange die Frage offen ist, **verweigert** er für eine markierte Wiki jeden
+  Schreibaufruf mit einer klaren Meldung, und seine Wiki-Prüfung warnt, wenn ein Schreib-`mode`
+  eingestellt ist. Er startet trotzdem. Die Werkzeuge bleiben sichtbar: Der Proxy meldet seine
+  Werkzeuge einmal beim Start an, ein Aus- und Einblenden zur Laufzeit wäre neue Mechanik für einen
+  Fall, den ohnehin nur eine falsche Config auslöst. Fällt die Entscheidung
   anders aus, ist die Markierung die Stelle, an der er nur `pr_only` oder nur einen eigenen Bereich
   (etwa `notes/`) zulässt.
 
