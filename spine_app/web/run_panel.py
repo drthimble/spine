@@ -2,8 +2,9 @@
 (start_job, and why one did not start: JOB_ERRORS, busy_code, job_error), what the panel shows
 of the runner's job (run_context: its output, how it ended (job_outcome), the hints its messages
 and notes give, the bar of its running step; page_run for the page of the request) and its
-routes: GET /run, which htmx polls while the job runs, and "Cancel" (POST /run/cancel). Its
-texts are in the request's language, so what makes them (run_context) runs in a request."""
+routes: GET /run, which htmx polls while the job runs, and "Cancel" (POST /run/cancel; a job
+that is not cancellable, a restore, runs on). Its texts are in the request's language, so what
+makes them (run_context) runs in a request."""
 from __future__ import annotations
 
 import logging
@@ -89,12 +90,13 @@ PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "approvals": "approvals
              "chats": "chats", **{page: page for page in SETTINGS_PAGES}}
 
 
-def start_job(title: str, plan: Plan) -> str | None:
-    """Start the job of `plan` titled `title` on the app's runner: None once it runs, else why
-    not, as a code of JOB_ERRORS: "busy" while a job runs, "held" while a short action holds
-    the runner (busy_code), "log" when its log file cannot be created (logged)."""
+def start_job(title: str, plan: Plan, *, cancellable: bool = True) -> str | None:
+    """Start the job of `plan` titled `title` on the app's runner (Runner.start, `cancellable`
+    as given): None once it runs, else why not, as a code of JOB_ERRORS: "busy" while a job
+    runs, "held" while a short action holds the runner (busy_code), "log" when its log file
+    cannot be created (logged)."""
     try:
-        app_state().runner.start(title, plan)
+        app_state().runner.start(title, plan, cancellable=cancellable)
     except Busy as exc:
         return busy_code(exc)
     except OSError as exc:              # Runner.start's log file: logs/ not writable, full

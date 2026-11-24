@@ -85,11 +85,11 @@ a missing working copy makes a new repo with a single commit.
    run again before step 3. Check `notes/` and anything else you wrote yourself for the chat's
    text; the backup takes every file git sees.
 3. Make a backup with the home wiki: **Download** on the **Backup** card with **Home wiki**
-   ticked, or `spine backup purge.zip --only wiki`.
+   ticked alone, or `spine backup purge.zip --only wiki`.
 4. Delete the home wiki's folder: `wikis/home` in the instance folder the **Instance** card
    shows, or the `repo` of the home wiki in `spine.toml`.
-5. Restore the home wiki from that backup: upload it on the **Backup** card and tick **Home
-   wiki** alone (the configuration and the database are not needed for this), or
+5. Restore the home wiki from that backup: upload it on the **Backup** card (it holds the home
+   wiki alone; the configuration and the database are not needed for this), or
    `spine restore purge.zip --only wiki`, then the same with `--yes`. The preview says `working
    copy missing: a new repo is made`. The restore leaves out the chat file of every chat on the
    delete list, should the backup hold one.

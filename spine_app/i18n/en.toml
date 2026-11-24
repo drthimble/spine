@@ -894,7 +894,6 @@ config_hint = "With the configuration alone the backup holds no chats and can be
 no_backup = "The backup cannot be created: {reason}"
 not_removed = "The uploaded backup cannot be removed: {reason}"
 no_upload = "There is no uploaded backup. Please upload the file again and check its preview."
-stale_preview = "Not restored: this preview is out of date, as another backup has been uploaded since. Please look at that backup's preview, or upload the file again."
 
 # The preview of a restore (restore.html), shown after the upload.
 [settings.restore]
@@ -907,11 +906,9 @@ missing_db = "Anything imported since the backup will then be missing from the S
 missing_wiki = "The chat files of chats imported since the backup will then be missing from the home wiki, until the next run writes them."
 confirm = "Restore now"
 cancel = "Cancel"
-# The ticks of the preview: a part the backup does not have, and the button that gets the preview
-# anew with the ticks set.
-not_in_backup = "not in the backup"
-repreview = "Update preview"
-# A download or a restore without a tick.
+# Under a part the core refuses: the app restores every part of the zip.
+only_hint = "Single parts can be restored in a terminal with spine restore --only."
+# A download without a tick.
 no_part = "No part chosen."
 
 # The core's coded messages (spine.messages.CODES), by code: core.<code>, with the code's

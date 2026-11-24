@@ -123,13 +123,15 @@ def _utc_now() -> str:
 class Job:
     """One job of a Runner: its state, its steps, how far the running step got, the last
     BUFFER_LINES lines of its output, the core's distinct coded messages its steps printed
-    (`messages`, in their order) and the app's own notes (`notes`, as note() got them). The
-    runner's worker changes it under the runner's lock; tail() reads the buffer under it."""
+    (`messages`, in their order) and the app's own notes (`notes`, as note() got them), and
+    whether Runner.cancel ends it (`cancellable`). The runner's worker changes it under the
+    runner's lock; tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
-                 log_file: TextIO) -> None:
+                 log_file: TextIO, *, cancellable: bool = True) -> None:
         self.id = job_id
         self.title = title
+        self.cancellable = cancellable
         self.state = "running"              # "running" | "done" | "cancelled"
         self.started_at = _utc_now()        # ISO, UTC
         self.finished_at: str | None = None
@@ -201,11 +203,12 @@ class Runner:
         # False once it could not be made.
         self._app_job: winjob.KillOnCloseJob | None | bool = None
 
-    def start(self, title: str, plan: Plan) -> Job:
+    def start(self, title: str, plan: Plan, *, cancellable: bool = True) -> Job:
         """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs, Held
-        while a short action holds the runner (hold). The job's log file is created here (an
-        OSError goes on), and the oldest run-*.log files beyond the newest LOG_KEEP are
-        deleted."""
+        while a short action holds the runner (hold). Without `cancellable` cancel() leaves the
+        job running (a restore: a child killed mid-swap could leave no database). The job's log
+        file is created here (an OSError goes on), and the oldest run-*.log files beyond the
+        newest LOG_KEEP are deleted."""
         with self._lock:
             self._refuse_if_taken()
             self._logs_dir.mkdir(parents=True, exist_ok=True)
@@ -213,7 +216,7 @@ class Runner:
             log_path = self._logs_dir / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{job_id}.log"
             log = open(log_path, "w", encoding="utf-8", buffering=1)
             self._next_id += 1
-            job = Job(job_id, title, log_path, self._lock, log)
+            job = Job(job_id, title, log_path, self._lock, log, cancellable=cancellable)
             self._job = job
             self._thread = threading.Thread(target=self._work, args=(job, plan, log),
                                             name=f"spine-job-{job_id}", daemon=True)
@@ -222,20 +225,15 @@ class Runner:
         return job
 
     @contextmanager
-    def hold(self, what: str, *, beside_job: bool = False) -> Iterator[None]:
+    def hold(self, what: str) -> Iterator[None]:
         """Hold the runner while a short action runs in a request beside it (a backup, a preview,
         saving a summary): Busy while a job runs, Held while another hold is active (`what`
         names it in the message); else, until the block ends (by an exception too), start()
         raises Held and no other hold is granted. The check and the action are one step: no job
         starts from another tab between them. A hold is not a job: `busy` and current() do not
-        see it, so no page shows a run that is none. `beside_job` is granted while a job runs,
-        for an action that touches nothing a job does but what another short action may (a
-        refused restore confirmation removing its upload): only Held refuses it."""
+        see it, so no page shows a run that is none."""
         with self._lock:
-            if beside_job:
-                self._refuse_if_held()
-            else:
-                self._refuse_if_taken()
+            self._refuse_if_taken()
             self._hold = what
         try:
             yield
@@ -247,10 +245,6 @@ class Runner:
         """Busy while a job runs, Held while a hold is active; called under the lock."""
         if self._job is not None and self._job.state == "running":
             raise Busy(f"a job is running: {self._job.title}")
-        self._refuse_if_held()
-
-    def _refuse_if_held(self) -> None:
-        """Held while a hold is active; called under the lock."""
         if self._hold is not None:
             raise Held(f"the runner is held: {self._hold}")
 
@@ -267,17 +261,21 @@ class Runner:
 
     def cancel(self) -> None:
         """End the running step's child with its own children now (terminate, kill after
-        STOP_GRACE); no further step. Its run stays unfinished in the run log."""
+        STOP_GRACE); no further step. Its run stays unfinished in the run log. A job that is not
+        `cancellable` runs on."""
         with self._lock:
             job = self._job
-            if job is None or job.state != "running" or job._cancel_requested:
+            if (job is None or job.state != "running" or not job.cancellable
+                    or job._cancel_requested):
                 return
             job._cancel_requested = True
             if job._proc is not None:
                 _abort(job._proc, job._exited)
 
     def shutdown(self) -> None:
-        """Cancel the running job and wait for the worker (at the app's end)."""
+        """Cancel the running job (cancel: one that is not cancellable runs on) and wait for the
+        worker, at most STOP_GRACE + 5 s (at the app's end). A child left running ends on its
+        own: it runs in a session of its own."""
         self.cancel()
         thread = self._thread
         if thread is not None:
@@ -553,15 +551,15 @@ def one_step(argv: Sequence[str]) -> Plan:
     return lambda job: None if job.steps else step
 
 
-def restore_plan(path: Path, parts: tuple[str, ...]) -> Plan:
-    """The plan of "Restore": one step, `spine restore <path> --only <parts> --yes`, after
-    which `path` (the uploaded backup zip, perhaps a full copy of an old SSOT) is removed,
-    whatever the step's rc. A file
-    that cannot be removed is a line of the job, not an error of it. A cancelled job never asks
-    its plan again: its file stays until "Cancel" or the next upload, or the app starts anew."""
+def restore_plan(path: Path) -> Plan:
+    """The plan of "Restore": one step, `spine restore <path> --yes`, which restores every part
+    the zip has, after which `path` (the uploaded backup zip, perhaps a full copy of an old
+    SSOT) is removed, whatever the step's rc. A file that cannot be removed is a line of the
+    job, not an error of it; it stays until "Cancel" or the next upload, or the app starts
+    anew."""
     def plan(job: Job) -> tuple[str, ...] | None:
         if not job.steps:
-            return ("restore", str(path), "--only", ",".join(parts), "--yes")
+            return ("restore", str(path), "--yes")
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:

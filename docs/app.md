@@ -248,7 +248,8 @@ the result; the output stays open after an error or a cancel. Under the output t
 the messages it knows, such as a wiki without a working copy, or a language model that cut its
 answers off (press **Check** at the language model, see [Processing](#processing)).
 
-**Cancel** ends the running command now. What it wrote until then stays.
+**Cancel** ends the running command now. What it wrote until then stays. A restore has none (see
+[Data & instance](#data--instance)).
 
 One run at a time: while one runs (an update, a **Check**, **Create working copy**, approving,
 rejecting, deleting, restoring), the other buttons that start one are locked. A run that cannot
@@ -639,11 +640,8 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
   `spine restore <file>` in a terminal). While `spine.toml` cannot be parsed (no valid TOML),
   the upload is locked, as every form is; repair it from a backup in a terminal with `spine
   restore <zip> --only config --config <instance folder>/spine.toml`, then the same with
-  `--yes`. A page shows a tick per part and, under them, the preview of `spine restore`. The
-  parts the backup holds are ticked at first; a part it does not hold is greyed, **not in the
-  backup**. Changing a tick shows the preview anew for the parts ticked (as **Update preview**
-  does), without uploading the file again: a restored configuration names where the database
-  and the home wiki go, so their preview can change with it. The preview has a block per part:
+  `--yes`. A page shows the preview of `spine restore` for every part the backup holds; the app
+  restores them all. The preview has a block per part:
   - **config**: the files replaced and created; then what this computer still lacks for the
     restored configuration: each key whose file or environment variable is missing
     (`missing key: … — create it before the next run`) and each source whose path is missing
@@ -656,23 +654,24 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
     new repo is made; how many chat files of deleted chats are left out.
 
   A part the core refuses (a `spine.toml` in the backup that is no valid configuration here,
-  say) shows the reason instead of a preview and no **Restore now**: untick it. A restore
-  trusts the backup it is given, so restore only backups you made or got from someone you
-  trust: it refuses a zip that is no backup or holds an entry outside its part (an absolute
-  path, a `..`, a `.git`), and writes every file of the configuration part below the folder of
-  `spine.toml`, never through a link.
-  **Restore now** restores exactly the parts the preview shows, not a tick changed since, in the
-  order configuration, database, home wiki. What it replaces is kept: each replaced
-  configuration file as `<name>.before-restore` beside it, the database as
+  say) shows the reason instead of a preview and no **Restore now**. To restore the other parts,
+  run `spine restore <file> --only <parts>` in a terminal. A restore trusts the backup it is
+  given, so restore only backups you made or got from someone you trust: it refuses a zip that
+  is no backup or holds an entry outside its part (an absolute path, a `..`, a `.git`), and
+  writes every file of the configuration part below the folder of `spine.toml`, never through a
+  link.
+  **Restore now** restores every part the preview shows, in the order configuration, database,
+  home wiki. What it replaces is kept: each replaced configuration file as
+  `<name>.before-restore` beside it, the database as
   `spine.db.before-restore` (a later restore replaces these copies, so they hold only the state
   before the latest restore), and the home wiki's former state in its git history: the restore
   commits all of it as `Restore from backup <time of the backup>` (no commit when nothing
   changed).
   **Cancel** on the preview discards the upload.
 - A part that fails after others were restored leaves those restored: the output ends with
-  `restore stopped after <parts>: <reason>`. Restore the rest by uploading the backup again and
-  ticking only those parts (or `spine restore <file> --only <parts>`).
-- A running restore cannot be cancelled: it takes seconds.
+  `restore stopped after <parts>: <reason>`. Restore the rest in a terminal with
+  `spine restore <file> --only <parts>`.
+- A running restore has no **Cancel**, and quitting the app does not stop it: it takes seconds.
 
 After a restore, what was read in since the backup is missing until the next run reads it in
 again from its source files (an upload folder is empty once read, unless **Archive raw data** keeps

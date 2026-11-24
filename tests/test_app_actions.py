@@ -150,30 +150,6 @@ def test_a_running_job_refuses_a_hold(make_runner, instance):
         pass
 
 
-def test_a_hold_beside_a_job_is_refused_by_another_hold_alone(make_runner, instance):
-    """beside_job: granted while a job runs (it holds nothing the job touches), refused while
-    another hold is active; while it holds, no other hold is granted and no job starts."""
-    runner = make_runner([{"wait_for": "go"}])
-    job = runner.start("first", _steps(["run"]))
-    wait_until(lambda: "waiting" in job.tail(100))
-    with runner.hold("restore discard", beside_job=True):
-        with pytest.raises(Held, match="restore discard"):
-            with runner.hold("backup", beside_job=True):
-                pytest.fail("two holds at once")
-        (instance.parent / "go").touch()
-        _finished(job)
-        with pytest.raises(Held, match="restore discard"):
-            runner.start("second", _steps(["run"]))
-        with pytest.raises(Held, match="restore discard"):
-            with runner.hold("backup"):
-                pytest.fail("two holds at once")
-    with runner.hold("backup"):
-        with pytest.raises(Held, match="backup"):
-            with runner.hold("restore discard", beside_job=True):
-                pytest.fail("two holds at once")
-    _finished(runner.start("second", _steps(["ingest"])))
-
-
 def test_plan_runs_steps_until_none(make_runner):
     seen = []
 
@@ -273,6 +249,22 @@ def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_r
     finally:
         if _alive(pid):
             os.kill(pid, signal.SIGKILL)
+
+
+def test_cancel_leaves_a_restore_running(make_runner, instance):
+    """A job started with cancellable=False (a restore: a child killed mid-swap could leave no
+    database) is not signalled by cancel(): its child runs on and the job ends done."""
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("restore", _steps(["restore", "b.zip", "--yes"]), cancellable=False)
+    assert not job.cancellable
+    wait_until(lambda: "waiting" in job.tail(100))
+    pid = int(_value(job, "pid "))
+    runner.cancel()
+    assert job.state == "running" and not job.wait(0.3) and _alive(pid)
+    (instance.parent / "go").touch()
+    _finished(job)
+    assert job.state == "done" and job.rc == 0
+    assert [s.rc for s in job.steps] == [0]
 
 
 class _HandlePopen(subprocess.Popen):

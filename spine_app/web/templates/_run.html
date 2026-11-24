@@ -8,7 +8,8 @@
    (run_panel.run_bar): with a value once the step counts, else a bar without one that only says
    it runs. The output folds under "Output": closed while the job runs (app.js keeps it as the
    user set it across the poll); once it ended, open after an error, a cancel or a check, whose
-   output is its result (run_context's out_open). "Copy" copies the output as shown, folded
+   output is its result (run_context's out_open). "Cancel" is there while a job that can be
+   cancelled runs (not a restore: Job.cancellable). "Copy" copies the output as shown, folded
    or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
    stay where they are. The hints explain the core's coded messages and the app's notes of
    the job (run_panel.RUN_HINTS); they stay outside the fold. The state reads as the overview's
@@ -63,7 +64,7 @@
   <details class="run-out"{% if run.out_open %} open{% endif %}><summary>{{ t("run.output") }}</summary>
     <div class="out{% if run.running %} running{% endif %}"><pre id="run-out">{{ run.lines|join("\n") }}</pre></div>
   </details>
-  {% if run.running %}
+  {% if run.running and job.cancellable %}
   <div class="run-actions">
     <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.cancel_title') }}">{{ t("run.cancel") }}</button></form>
   </div>

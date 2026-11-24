@@ -2,46 +2,29 @@
 {% from "_ui.html" import page_head, note, card %}
 {% set nav = "settings" %}
 {% block title %}{{ t("settings.restore.title") }}{% endblock %}
-{# The preview of `spine restore` for the uploaded backup zip (settings.data._show_preview), as
-   the core printed it (`preview`: its lines without the last, which asks for --yes), or the
-   core's `refusal` of it. Above it a tick per part: the parts of the zip's stamp (`in_backup`)
-   ticked as previewed (`chosen`), the others greyed. "Update preview" shows the preview anew
-   with the ticks set (settings.data.repreview; app.js sends the form as a tick with
-   data-repreview changes, and locks the ticks until the page is there). Under the preview what
-   is missing after it, by the parts chosen. "Restore now", there with a preview alone, starts `spine restore
-   <upload> --only <parts> --yes` as a job (settings.data.confirm_restore; a refusal stands at
-   the Backup card, where its anchor leads) of the parts previewed (hidden fields, not the ticks)
-   for the upload previewed alone (`fingerprint`: settings.data.upload_fingerprint). "Cancel"
-   removes the upload and goes back to the card (settings.data.cancel_restore). #}
-{% macro restore_tick(part, label) -%}
-{% set there = part in in_backup %}
-<div class="tick"><label class="field check"><input type="checkbox" name="parts" value="{{ part }}" data-repreview{% if not there %} disabled{% elif part in chosen %} checked{% endif %}> {{ label }}</label>
-{%- if not there %}<div class="d list">{{ t("settings.restore.not_in_backup") }}</div>{% endif %}</div>
-{%- endmacro %}
+{# The preview of `spine restore` of every part of the uploaded backup zip
+   (settings.data._show_preview), as the core printed it (`preview`: its lines without the last,
+   which asks for --yes), or the core's `refusal` of it with the hint that `spine restore --only`
+   restores single parts. Under the preview what is missing after it, by the parts of the zip's
+   stamp (`in_backup`). "Restore now", there with a preview alone, starts `spine restore
+   <upload> --yes` as a job (settings.data.confirm_restore; a refusal stands at the Backup card,
+   where its anchor leads). "Cancel" removes the upload and goes back to the card
+   (settings.data.cancel_restore). #}
 {% block head %}{{ page_head(t("settings.restore.title"), crumbs=[(t("settings.title"), url_for('data.page', open='backup', _anchor='backup')), (t("settings.data.backup"), none)]) }}{% endblock %}
 {% block main %}
 {% call card(t("settings.restore.preview"), card="preview") %}
-  <form class="row form" method="post" action="{{ url_for('data.repreview') }}"><fieldset>
-    <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
-    <div class="ticks">
-      {{ restore_tick("db", t("settings.data.parts.db")) }}
-      {{ restore_tick("wiki", t("settings.data.parts.wiki")) }}
-      {{ restore_tick("config", t("settings.data.parts.config")) }}
-    </div>
-    <button class="btn plain" type="submit">{{ t("settings.restore.repreview") }}</button>
-  </fieldset></form>
-  {% if refusal %}{{ note("warn", text=refusal, inset=true) }}{% endif %}
+  {% if refusal %}{{ note("warn", text=refusal, inset=true) }}{{ note("info", text=t("settings.restore.only_hint"), inset=true) }}{% endif %}
   {% if preview is not none %}<div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>{% endif %}
 {% endcall %}
 {% if preview is not none %}
 {% call note("warn") %}
   <p>{{ t("settings.restore.replaced", suffix=replaced_suffix) }}</p>
-  {% if "db" in chosen %}<p>{{ t("settings.restore.missing_db") }}</p>{% endif %}
-  {% if "wiki" in chosen %}<p>{{ t("settings.restore.missing_wiki") }}</p>{% endif %}
+  {% if "db" in in_backup %}<p>{{ t("settings.restore.missing_db") }}</p>{% endif %}
+  {% if "wiki" in in_backup %}<p>{{ t("settings.restore.missing_wiki") }}</p>{% endif %}
 {% endcall %}
 {% endif %}
 <div class="actions">
-  {% if preview is not none %}<form method="post" action="{{ url_for('data.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}">{% for part in chosen %}<input type="hidden" name="parts" value="{{ part }}">{% endfor %}<button class="btn primary" type="submit">{{ t("settings.restore.confirm") }}</button></form>{% endif %}
+  {% if preview is not none %}<form method="post" action="{{ url_for('data.confirm_restore', _anchor='backup') }}"><button class="btn primary" type="submit">{{ t("settings.restore.confirm") }}</button></form>{% endif %}
   <form method="post" action="{{ url_for('data.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">{{ t("settings.restore.cancel") }}</button></form>
 </div>
 {% endblock %}

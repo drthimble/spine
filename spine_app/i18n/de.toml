@@ -903,7 +903,6 @@ config_hint = "Nur mit Konfiguration enthält die Sicherung keine Chats und läs
 no_backup = "Die Sicherung lässt sich nicht anlegen: {reason}"
 not_removed = "Die hochgeladene Sicherung lässt sich nicht entfernen: {reason}"
 no_upload = "Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen und die Vorschau prüfen."
-stale_preview = "Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine andere Sicherung hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch einmal hochladen."
 
 # Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.
 [settings.restore]
@@ -915,11 +914,9 @@ missing_db = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT;
 missing_wiki = "Chat-Dateien von Chats, die seit der Sicherung eingelesen wurden, fehlen danach im Home-Wiki, bis der nächste Lauf sie schreibt."
 confirm = "Endgültig wiederherstellen"
 cancel = "Abbrechen"
-# Die Haken der Vorschau: ein Teil, den die Sicherung nicht hat, und der Knopf, der die Vorschau
-# mit den gesetzten Haken neu holt.
-not_in_backup = "nicht in der Sicherung"
-repreview = "Vorschau aktualisieren"
-# Ein Herunterladen oder Wiederherstellen ohne Haken.
+# Unter einem Teil, den der Kern ablehnt: Die App stellt jeden Teil des Zips wieder her.
+only_hint = "Einzelne Teile stellt spine restore --only im Terminal wieder her."
+# Ein Herunterladen ohne Haken.
 no_part = "Kein Teil gewählt."
 
 # Die codierten Meldungen des Kerns (spine.messages.CODES), nach Code: core.<code>, mit den

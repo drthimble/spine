@@ -1419,6 +1419,30 @@ def test_quit_with_cancel_without_a_run_quits(run_client, shutdown):
     assert shutdown.calls == 1
 
 
+def test_a_restore_job_has_no_cancel_button(run_client, runner, inst, shutdown):
+    """A restore killed mid-swap could leave no database: its run panel has no "Abbrechen", and
+    neither POST /run/cancel nor quitting with cancel=1 ends it."""
+    _scenario(inst, {"wait_for": "go"})
+    upload = inst.restore_dir / "upload.zip"
+    upload.parent.mkdir()
+    upload.write_bytes(b"PK of a preview")
+    response = run_client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    assert response.status_code == 303
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    run = _panel(run_client, "/run")
+    assert run["hx-trigger"] == "every 1s"
+    assert not run.all('form[action="/run/cancel"]') and "Abbrechen" not in _buttons(run)
+    assert run_client.post(f"{BASE}/run/cancel", headers=OWN).status_code == 303
+    with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
+        assert response.status_code == 200
+    assert shutdown.calls == 1
+    assert not job.wait(0.3) and job.state == "running"
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.state == "done" and job.rc == 0
+    assert not upload.exists()
+
+
 def test_output_is_escaped(run_client, runner, inst):
     _write_config(inst)
     _scenario(inst, {"lines": ["<script>alert(1)</script>"]})
