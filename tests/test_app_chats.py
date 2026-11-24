@@ -48,7 +48,7 @@ SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"
 AUTO = '\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "main"\n'
 HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
         'maintain_pages = false\n')
-ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
@@ -80,7 +80,7 @@ def wiki(inst):
     finally:
         log.close()
     init_repo(inst.home / "wikis" / "home")
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, AUTO, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0
     [path] = (inst.home / "wikis" / "home" / "chats").rglob("*.md")
@@ -1171,7 +1171,7 @@ def test_deleted_chat_leaves_the_list(client, inst, runner, wiki):
 # --- in English -------------------------------------------------------------------------------
 
 # A chat in English (the fixtures' chats have German letters in their turns), and sinks with
-# approval = "manual": one that lists it, one that cannot be built, one whose area filter keeps it
+# approval = "manual": one that lists it, one that cannot be built, one whose tag filter keeps it
 # away.
 EN_ID = "perplexity:english"
 TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
@@ -1188,7 +1188,7 @@ LIMITS_EN = ("In Git, the text stays in the history of the home wiki and of ever
 
 
 def _english_chat(inst) -> None:
-    """EN_ID with two turns, enriched in the area "work"."""
+    """EN_ID with two turns, enriched in the tag "work"."""
     first = make_event(EN_ID, "How do I export my chats?", ts="2026-11-01T00:00:00+00:00",
                        meta={"title": "Exporting chats"})
     answer = make_event(EN_ID, "Use the export.", first.id, role="assistant",
@@ -1197,7 +1197,7 @@ def _english_chat(inst) -> None:
     log = EventLog(db)
     try:
         log.append([first, answer])
-        put_enrichment(db, log, EN_ID, areas=("work",), title="Chat export")
+        put_enrichment(db, log, EN_ID, tags=("work",), title="Chat export")
     finally:
         log.close()
 
@@ -1258,7 +1258,7 @@ def test_chats_renders_in_english(client, inst):
 
 def test_chat_renders_in_english(client, inst, runner, fake_spine):
     _english_chat(inst)
-    (inst.home / "areas.txt").write_text("ai\nwork\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\nwork\n", encoding="utf-8")
     _config(inst, AUTO, TEAM, BROKEN, TAGGED, ENRICH)
     fake_spine({"wait_for": "go"})
     runner.start("Run", one_step(("sync",)))
@@ -1284,10 +1284,10 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     assert [button.text for button in team.all("button")] == ["Approve", "Reject"]
     assert team.one("a", text="Preview")["aria-current"] == "true"
     assert targets.one("[data-sink=broken] [data-state]").text == "cannot be read"
-    # A sink whose area filter keeps the chat away.
+    # A sink whose tag filter keeps the chat away.
     assert targets.one("[data-sink=tagged] [data-state]").text == "not up for approval"
     assert ("info", "Not up for approval: the sink still holds the chat back (no summary yet, or "
-                    "not in the home wiki yet), or the sink's area filter leaves it out.") in notes(targets)
+                    "not in the home wiki yet), or the sink's tag filter leaves it out.") in notes(targets)
     assert page.one("[data-card=preview] h3").text == "What team would get"
     summary = page.one("[data-card=summary]")
     assert summary.one("h3").text == "Summary"

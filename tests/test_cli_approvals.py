@@ -102,17 +102,17 @@ def _rows(out):
     return [line.split("  ") for line in out.splitlines() if line.startswith("perplexity:")]
 
 
-def _enrich(tmp_path, areas="ai\nmedical\ngarden\n"):
-    """An [enrich] table (to append as team_extra) whose area list `areas.txt` sits next to the
-    spine.toml and holds `areas`."""
-    (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
-    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+def _enrich(tmp_path, tags="ai\nmedical\ngarden\n"):
+    """An [enrich] table (to append as team_extra) whose tag list `tags.txt` sits next to the
+    spine.toml and holds `tags`."""
+    (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
+    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 
 
-class _UsesAreasSink(FakeSink):
-    """A FakeSink that uses areas, as HindsightSink does: with [enrich] configured, a chat waits
+class _UsesTagsSink(FakeSink):
+    """A FakeSink that uses tags, as HindsightSink does: with [enrich] configured, a chat waits
     until its enrichment is current."""
-    uses = frozenset({"areas"})
+    uses = frozenset({"tags"})
 
 
 def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_path, monkeypatch,
@@ -196,15 +196,15 @@ def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):
 
 
 def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
-    """A tags filter naming an area in no area list (say the team removed it from its list) is
+    """A tags filter naming a tag in no tag list (say the team removed it from its list) is
     a warning, not the sink's error: approvals (also --show), approve and reject build the sink,
-    print the warning first and end with rc 2. The filter works as written: the old area still
+    print the warning first and end with rc 2. The filter works as written: the old tag still
     takes the chats whose enrichment carries it."""
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(
         tmp_path, monkeypatch, team_extra='tags = ["nope"]\n' + _enrich(tmp_path, "ai\n"))
     enrich_now(db, ("nope",), base_doc)
     enrich_now(db, ("ai",), lora_doc)
-    warning = "WARNING: sink 'team': tags filter names area(s) in no area list: nope"
+    warning = "WARNING: sink 'team': tags filter names tag(s) in no tag list: nope"
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out
@@ -224,13 +224,13 @@ def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
     assert _status(db, base_doc) == "rejected"
 
 
-_LEFT_OUT = "WARNING: sink 'side': no working copy (run spine wiki init); its areas are left out"
+_LEFT_OUT = "WARNING: sink 'side': no working copy (run spine wiki init); its tags are left out"
 
 
 def _side_wiki(tmp_path, monkeypatch, filtered):
     """_two_sinks in the folder `tmp_path` (made here) with [enrich] and a wiki sink `side`
-    whose working copy is missing, so the effective area list warns that its areas are left
-    out; the team sink filters by the area ai when `filtered`. Every chat is enriched with ai."""
+    whose working copy is missing, so the effective tag list warns that its tags are left
+    out; the team sink filters by the tag ai when `filtered`. Every chat is enriched with ai."""
     tmp_path.mkdir(exist_ok=True)
     team = 'tags = ["ai"]\n' if filtered else ""
     db, cfg, _, base_doc, _ = _two_sinks(
@@ -241,9 +241,9 @@ def _side_wiki(tmp_path, monkeypatch, filtered):
     return db, cfg, base_doc
 
 
-def test_approvals_print_the_area_list_warnings_only_with_a_tags_filter(tmp_path, monkeypatch,
+def test_approvals_print_the_tag_list_warnings_only_with_a_tags_filter(tmp_path, monkeypatch,
                                                                        capsys):
-    """The area list matters to a sink only through its tags filter, as in sync: a wiki left out
+    """The tag list matters to a sink only through its tags filter, as in sync: a wiki left out
     of it is a WARNING first (rc 2) in approvals, list and --show, for a sink with a filter, and
     nothing for one without."""
     db, cfg, base_doc = _side_wiki(tmp_path, monkeypatch, True)
@@ -256,7 +256,7 @@ def test_approvals_print_the_area_list_warnings_only_with_a_tags_filter(tmp_path
     # The app (SPINE_MESSAGES=json) gets the warning's code just before it.
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.sink.no_copy", _LEFT_OUT)
+    assert_said(capsys.readouterr().out, "tags.sink.no_copy", _LEFT_OUT)
     monkeypatch.delenv(MESSAGES_ENV)
 
     db, cfg, base_doc = _side_wiki(tmp_path / "unfiltered", monkeypatch, False)
@@ -266,9 +266,9 @@ def test_approvals_print_the_area_list_warnings_only_with_a_tags_filter(tmp_path
         assert "WARNING" not in capsys.readouterr().out
 
 
-def test_approve_and_reject_print_the_area_list_warnings_only_with_a_tags_filter(
+def test_approve_and_reject_print_the_tag_list_warnings_only_with_a_tags_filter(
         tmp_path, monkeypatch, capsys):
-    """As approvals: approve and reject print the warnings of the area list first (rc 2) for a
+    """As approvals: approve and reject print the warnings of the tag list first (rc 2) for a
     sink with a tags filter, and none for a sink without; the decision is made either way."""
     db, cfg, base_doc = _side_wiki(tmp_path, monkeypatch, True)
     capsys.readouterr()
@@ -286,14 +286,14 @@ def test_approve_and_reject_print_the_area_list_warnings_only_with_a_tags_filter
     assert _status(db, base_doc) == "rejected"
 
 
-def test_an_unreadable_own_area_list_still_stops_a_filtered_sink(tmp_path, monkeypatch, capsys):
-    """Without the own area list there is no effective list: a sink with a tags filter stays
-    refused with that error (no warning about its areas), in the approval commands as in sync,
+def test_an_unreadable_own_tag_list_still_stops_a_filtered_sink(tmp_path, monkeypatch, capsys):
+    """Without the own tag list there is no effective list: a sink with a tags filter stays
+    refused with that error (no warning about its tags), in the approval commands as in sync,
     where the other sinks still run."""
     db, cfg, sinks, base_doc, _ = _two_sinks(
         tmp_path, monkeypatch, team_extra=('tags = ["ai"]\n\n[enrich]\nbase_url = "http://x"\n'
-                                           'model = "m"\nareas = "missing.txt"\n'))
-    error = (f"sink 'team': the [enrich] area list {str(tmp_path / 'missing.txt')!r} cannot be "
+                                           'model = "m"\ntags = "missing.txt"\n'))
+    error = (f"sink 'team': the [enrich] tag list {str(tmp_path / 'missing.txt')!r} cannot be "
              f"read (No such file or directory)")
     capsys.readouterr()
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
@@ -307,7 +307,7 @@ def test_an_unreadable_own_area_list_still_stops_a_filtered_sink(tmp_path, monke
     monkeypatch.setenv(MESSAGES_ENV, "json")
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc], ["sync"]):
         assert main(cmd + ["--sink", "team", "--config", str(cfg)]) == 2
-        assert_said(capsys.readouterr().out, "areas.own.unreadable", error)
+        assert_said(capsys.readouterr().out, "tags.own.unreadable", error)
 
 
 def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):
@@ -378,7 +378,7 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     import json
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch,
                                                     team_extra=_enrich(tmp_path))
-    sinks["team"] = _UsesAreasSink("team")
+    sinks["team"] = _UsesTagsSink("team")
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
         ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
@@ -431,8 +431,8 @@ def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path
 
 
 def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatch, capsys):
-    """With [enrich], the real HindsightSink (it uses areas) waits for a current enrichment:
-    --show says so instead of `(none)`, and never shows the areas of a stale enrichment."""
+    """With [enrich], the real HindsightSink (it uses tags) waits for a current enrichment:
+    --show says so instead of `(none)`, and never shows the tags of a stale enrichment."""
     from spine.sink import hindsight
 
     def _no_network(req, timeout):
@@ -454,10 +454,10 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
     enrich_now(db, ("ai",), base_doc)
     assert tags_lines() == ["tags: ai"]
     log = EventLog(db)
-    ingest_copy(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)    # the stored tags are stale now
     log.close()
     assert tags_lines() == ["tags: (not summarized yet)"]
-    enrich_now(db, (), base_doc)                                 # current, but without areas
+    enrich_now(db, (), base_doc)                                 # current, but without tags
     assert tags_lines() == ["tags: (none)"]
 
 
@@ -901,7 +901,7 @@ def _summary(tmp_path, monkeypatch):
     (base_doc,) = log.document_ids()
     ingest_copy(LORA, source="perplexity", log=log, now=ING)
     (lora_doc,) = set(log.document_ids()) - {base_doc}
-    put_enrichment(db, log, base_doc, areas=("garden",), topics=("garden/topic-layer",))
+    put_enrichment(db, log, base_doc, tags=("garden",), topics=("garden/topic-layer",))
     log.close()
     own = init_repo(tmp_path / "own")
     cfg = tmp_path / "spine.toml"
@@ -916,7 +916,7 @@ def _summary(tmp_path, monkeypatch):
 @needs_git
 def test_show_of_a_summary_sink_prints_the_document_it_would_get(tmp_path, monkeypatch, capsys):
     """`spine approvals --show` for a summary sink prints its one document: `<chat id>#summary`,
-    the summary's context with the author, the chat's newest turn, its areas and the body of the
+    the summary's context with the author, the chat's newest turn, its tags and the body of the
     home wiki's chat file (a hand correction there included), as it is, without a blank line
     after it. Showing contacts no bank; the sync after `spine approve` sends exactly that."""
     from spine.sink.render import summary_context

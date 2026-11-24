@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from spine.cli import DEFAULT_DB, main
-from spine.enrich.areas import stale_tags_warning
 from spine.enrich.runner import EnrichSummary
+from spine.enrich.tags import stale_tags_warning
 from spine.log import EventLog
 from spine.messages import messages_of, record_messages
 from spine.runlog import RunLog
@@ -221,10 +221,10 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
                                "sinks": {"own": {"n_failed": 1, "failed": [("a:1", reason)]}}})
     run = read_overview(_last_run_with(tmp_path, details), today=TODAY).last_run
     assert run.warnings == (str(warning),)
-    assert messages_of(run.warnings[0])[0].code == "areas.sink.stale_tags"
+    assert messages_of(run.warnings[0])[0].code == "tags.sink.stale_tags"
     (failure,) = run.sinks[0].failures
     assert failure.reason == str(reason)
-    assert messages_of(failure.reason)[0].params == {"name": "wiki", "areas": "x"}
+    assert messages_of(failure.reason)[0].params == {"name": "wiki", "tags": "x"}
 
 
 @pytest.mark.parametrize("rc, details, outcome", [
@@ -384,7 +384,7 @@ def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
     for name in ("a.json", "b.json"):
         (pages / name).write_text("{}", encoding="utf-8")
     assert read_overview(cfg, today=today).topics == 2
-    # A topic id is a path (area/topic/...), and so is its page data file, as the core reads it.
+    # A topic id is a path (tag/topic/...), and so is its page data file, as the core reads it.
     (pages / "ai").mkdir()
     (pages / "ai" / "x.json").write_text("{}", encoding="utf-8")
     assert read_overview(cfg, today=today).topics == 3
@@ -458,7 +458,7 @@ def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path)
 def test_enrich_says_whether_enrich_is_configured(tmp_path):
     cfg = _config(tmp_path, '[[knowledge]]\npath = "c"\nformat = "claude-chat"\n')
     assert read_overview(cfg, today=TODAY).enrich is False
-    cfg.write_text('[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n',
+    cfg.write_text('[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n',
                    encoding="utf-8")
     assert read_overview(cfg, today=TODAY).enrich is True
 
@@ -491,7 +491,7 @@ def _forge_wiki(name: str) -> str:
             f'forge = "forgejo"\nweb_url = "https://forgejo.example/{name}/wiki"\n')
 
 
-_ENRICH = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+_ENRICH = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
 
 
 def test_a_wiki_with_a_forge_and_no_working_copy_is_named(tmp_path):
@@ -529,7 +529,7 @@ def test_home_missing_with_enrich_and_no_home_wiki_or_its_copy(tmp_path):
 
 def test_sinks_say_what_they_do(tmp_path):
     # How a wiki publishes (its mode, the branch, main when it names none), whether a sink takes
-    # every chat or the approved ones, the areas it takes, what a bank gets, and the author.
+    # every chat or the approved ones, the tags it takes, what a bank gets, and the author.
     cfg = _config(tmp_path, 'author = "Ada Example"\n'
                             '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
                             'home = true\nforge = "forgejo"\n'

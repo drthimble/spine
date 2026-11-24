@@ -109,7 +109,7 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .row .grow{flex:1;min-width:0}
 .row .t{font-weight:500}
 .row .d{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* A line that lists (the areas of a wiki) wraps rather than cut an entry off. */
+/* A line that lists (the tags of a wiki) wraps rather than cut an entry off. */
 .row .d.list{white-space:normal;overflow-wrap:anywhere}
 .row.top-aligned{align-items:flex-start}
 .card-h form,.row form{margin:0}
@@ -190,9 +190,9 @@ textarea{font:12.5px/1.45 var(--mono);resize:vertical;width:100%;box-sizing:bord
 input[type=number]{width:90px}
 input[type=file]{font-size:12px;max-width:100%}
 [aria-invalid=true]{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
-/* A sink's area filter: a box per area, wrapping; a hint beside a box stands at its height. */
-.field.areas .checks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--text)}
-.field.areas label{display:inline-flex;align-items:center;gap:6px}
+/* A sink's tag filter: a box per tag, wrapping; a hint beside a box stands at its height. */
+.field.tags .checks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--text)}
+.field.tags label{display:inline-flex;align-items:center;gap:6px}
 .hint.check{padding-bottom:7px}
 /* A hint on a line of its own in a form, right after the field it is about. */
 .hint.wide{flex:1 1 100%}

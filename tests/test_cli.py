@@ -586,7 +586,7 @@ tags = ["garden"]
     assert sinks["garden"].calls == 0                            # non-match -> excluded
 
 
-_NON_LLM_MSG = ("sink {name!r}: needs areas from the enrichment but no [enrich] is configured "
+_NON_LLM_MSG = ("sink {name!r}: needs tags from the enrichment but no [enrich] is configured "
                 "(non-LLM mode)")
 
 
@@ -642,7 +642,7 @@ def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp
 
     enrich_now(db, ("ai",))
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert [item["tags"] for item in posted] == [["ai"]]   # pushed once, already with its areas
+    assert [item["tags"] for item in posted] == [["ai"]]   # pushed once, already with its tags
 
 
 def test_cli_hindsight_pushes_immediately_without_enrich(tmp_path, monkeypatch):
@@ -671,9 +671,9 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
 
 
 @needs_git
-def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
-    """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
-    areas: with a tags filter among the sinks synced, the sync prints the warning once, before
+def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
+    """A side wiki whose _meta/tags.txt is invalid (a colleague's typo) leaves out only its
+    tags: with a tags filter among the sinks synced, the sync prints the warning once, before
     the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
     warning. Only a filter makes the list matter to the sync: without one among the sinks
     synced there is no warning."""
@@ -681,10 +681,10 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     init_repo(tmp_path / "wiki")
     team = init_repo(tmp_path / "team")
     (team / "_meta").mkdir()
-    area_file = team / "_meta" / "areas.txt"
-    area_file.write_text("Kunden\n", encoding="utf-8")
+    tag_file = team / "_meta" / "tags.txt"
+    tag_file.write_text("Kunden\n", encoding="utf-8")
     git(team, "add", "-A")
-    git(team, "commit", "-q", "-m", "areas")
+    git(team, "commit", "-q", "-m", "tags")
     db = tmp_path / "t.db"
     cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
@@ -697,8 +697,8 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    warning = (f"sink 'team': its area list _meta/areas.txt is invalid: {area_file}:1: area "
-               f"'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its areas are left out")
+    warning = (f"sink 'team': its tag list _meta/tags.txt is invalid: {tag_file}:1: tag "
+               f"'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its tags are left out")
     assert out[0] == f"WARNING: {warning}"
     assert out.count(f"WARNING: {warning}") == 1
     assert [line for line in out if line.startswith("--- sink:")] == [
@@ -714,18 +714,18 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.side.invalid", f"WARNING: {warning}")
+    assert_said(capsys.readouterr().out, "tags.side.invalid", f"WARNING: {warning}")
 
 
 def _pre(log, store, sink, tags=(), cfg=None):
     """wiring.preconditions_for for `sink` (named 's') as `sync` calls it."""
     from spine import wiring
     from spine.config import SinkConfig
-    from spine.enrich.areas import area_list
+    from spine.enrich.tags import tag_list
     from spine.sink import ResolvedSink
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
     return wiring.preconditions_for(resolved, sink, log, store, cfg.enrich if cfg else None,
-                                    area_error=area_list(cfg).error)
+                                    tag_error=tag_list(cfg).error)
 
 
 def _pre_error(log, store, sink, tags=(), cfg=None) -> str:
@@ -736,9 +736,9 @@ def _pre_error(log, store, sink, tags=(), cfg=None) -> str:
     return refused.value.text
 
 
-def _enrich_cfg(areas):
+def _enrich_cfg(tags):
     from spine.config import Config, EnrichConfig
-    return Config(enrich=EnrichConfig(base_url="http://x", model="m", areas=str(areas)))
+    return Config(enrich=EnrichConfig(base_url="http://x", model="m", tags=str(tags)))
 
 
 def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
@@ -748,16 +748,16 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     from spine.sink.preconditions import EnrichmentCurrent
     from spine.sink.radar import RadarSink
 
-    areas = tmp_path / "areas.txt"
-    areas.write_text("ai\nhomelab\n", encoding="utf-8")
+    tags = tmp_path / "tags.txt"
+    tags.write_text("ai\nhomelab\n", encoding="utf-8")
     db = tmp_path / "t.db"
     log, store = EventLog(db), EnrichStore(db)
-    enrich = _enrich_cfg(areas)
+    enrich = _enrich_cfg(tags)
     hindsight, radar = HindsightSink("http://x", "k"), RadarSink("http://x", "r")
 
-    class _RequiresAreas:                                  # a sink type that cannot do without
+    class _RequiresTags:                                   # a sink type that cannot do without
         namespace = ""
-        requires = frozenset({"areas"})
+        requires = frozenset({"tags"})
 
     def pre(sink, tags=(), cfg=None):
         return _pre(log, store, sink, tags, cfg)
@@ -767,29 +767,29 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
 
     assert pre(radar) == []                                # needs nothing, uses nothing
     assert pre(radar, cfg=enrich) == []                    # the radar uses no enrichment
-    assert pre(hindsight) == []                            # uses areas, but no [enrich]: at once
-    (gate,) = pre(hindsight, cfg=enrich)                   # uses areas and [enrich] exists
+    assert pre(hindsight) == []                            # uses tags, but no [enrich]: at once
+    (gate,) = pre(hindsight, cfg=enrich)                   # uses tags and [enrich] exists
     assert isinstance(gate, EnrichmentCurrent) and gate.store is store
-    (gate,) = pre(radar, tags=("ai",), cfg=enrich)         # a tags filter needs areas
+    (gate,) = pre(radar, tags=("ai",), cfg=enrich)         # a tags filter needs tags
     assert isinstance(gate, EnrichmentCurrent)
     assert pre_error(radar, tags=("ai",)) == _NON_LLM_MSG.format(name="s")
-    assert pre_error(_RequiresAreas()) == _NON_LLM_MSG.format(name="s")
-    (gate,) = pre(_RequiresAreas(), cfg=enrich)
+    assert pre_error(_RequiresTags()) == _NON_LLM_MSG.format(name="s")
+    (gate,) = pre(_RequiresTags(), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
 
     gone = tmp_path / "gone.txt"                           # configured, but cannot be read
     unreadable = _enrich_cfg(gone)
-    gone_msg = (f"sink 's': the [enrich] area list {str(gone)!r} cannot be read "
+    gone_msg = (f"sink 's': the [enrich] tag list {str(gone)!r} cannot be read "
                 f"(No such file or directory)")
     assert pre(radar, cfg=unreadable) == []                # needs nothing: unaffected
-    (gate,) = pre(hindsight, cfg=unreadable)               # only uses areas: waits, no error
+    (gate,) = pre(hindsight, cfg=unreadable)               # only uses tags: waits, no error
     assert isinstance(gate, EnrichmentCurrent)
     assert pre_error(radar, tags=("ai",), cfg=unreadable) == gone_msg   # the filter needs it
 
-    invalid = tmp_path / "invalid.txt"                     # readable, but not an area list
+    invalid = tmp_path / "invalid.txt"                     # readable, but not a tag list
     invalid.write_text("Medical\n", encoding="utf-8")
     assert pre_error(radar, tags=("ai",), cfg=_enrich_cfg(invalid)) == (
-        f"sink 's': the [enrich] area list is invalid: {invalid}:1: area 'Medical' is not a "
+        f"sink 's': the [enrich] tag list is invalid: {invalid}:1: tag 'Medical' is not a "
         f"lowercase slug (a-z, 0-9, '-')")
     (gate,) = pre(hindsight, cfg=_enrich_cfg(invalid))
     assert isinstance(gate, EnrichmentCurrent)
@@ -801,11 +801,11 @@ def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
     from spine.log import EventLog
     from spine.sink.preconditions import EnrichmentCurrent
 
-    areas = tmp_path / "areas.txt"
-    areas.write_text("ai\n", encoding="utf-8")
+    tags = tmp_path / "tags.txt"
+    tags.write_text("ai\n", encoding="utf-8")
     db = tmp_path / "t.db"
     log, store = EventLog(db), EnrichStore(db)
-    enrich = _enrich_cfg(areas)
+    enrich = _enrich_cfg(tags)
 
     def sink(**declared):
         return type("_Sink", (), {"namespace": "", **declared})()
@@ -820,7 +820,7 @@ def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
         "sink 's': needs summary from the enrichment but no [enrich] is configured "
         "(non-LLM mode)")
     assert _pre_error(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
-        "sink 's': needs areas, summary from the enrichment but no [enrich] is configured "
+        "sink 's': needs summary, tags from the enrichment but no [enrich] is configured "
         "(non-LLM mode)")
     assert _pre(log, store, sink(uses=frozenset({"summary"}))) == []   # non-LLM: at once
     log.close(); store.close()
@@ -1969,8 +1969,8 @@ api_key_file = "no-such-key"
 
 
 def _stale_tag_setup(tmp_path, monkeypatch):
-    """An SSOT with one chat enriched under "ai", a config whose sink "med" filters on the area
-    "Medical" in no area list and whose sink "main" has no filter, FakeSinks for both by bank:
+    """An SSOT with one chat enriched under "ai", a config whose sink "med" filters on the tag
+    "Medical" in no tag list and whose sink "main" has no filter, FakeSinks for both by bank:
     (db, cfg, sinks)."""
     from spine import wiring
     from tests.fakes import FakeSink
@@ -1989,7 +1989,7 @@ name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
-""" + enrich_block(tmp_path, areas="ai\nhomelab\n"))
+""" + enrich_block(tmp_path, tags="ai\nhomelab\n"))
     sinks = {}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
@@ -1997,8 +1997,8 @@ bank = "knowledge"
 
 
 def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys):
-    """A tags filter naming an area in no area list (an old `tags = ["Medical"]` after the
-    switch to areas, an area a team removed from its list) is a warning, not the sink's error:
+    """A tags filter naming a tag in no tag list (an old `tags = ["Medical"]` after the
+    switch to tags, a tag a team removed from its list) is a warning, not the sink's error:
     the sink runs and filters as written, the sync ends with rc 2."""
     from spine.sink.cursor import CursorStore
 
@@ -2006,7 +2006,7 @@ def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    warning = "  WARNING: sink 'med': tags filter names area(s) in no area list: Medical"
+    warning = "  WARNING: sink 'med': tags filter names tag(s) in no tag list: Medical"
     assert out.count(warning) == 1
     assert out.index(warning) == out.index("--- sink: med ---") + 1
     assert not [line for line in out if "error" in line.lower()]
@@ -2037,21 +2037,21 @@ def test_run_record_keeps_the_codes_of_its_texts(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     details = runs(db)[0].details
     (warning,) = details["warnings"]
-    assert details["messages"] == {warning: [{"code": "areas.sink.stale_tags",
-                                              "params": {"name": "med", "areas": "Medical"}}]}
-    assert_said(out, "areas.sink.stale_tags", f"  WARNING: {warning}")
+    assert details["messages"] == {warning: [{"code": "tags.sink.stale_tags",
+                                              "params": {"name": "med", "tags": "Medical"}}]}
+    assert_said(out, "tags.sink.stale_tags", f"  WARNING: {warning}")
 
 
-def test_cli_missing_area_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: the area list is missing, then invalid. Only the sink with a tags filter
+def test_cli_missing_tag_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
+    """Review Focus 5: the tag list is missing, then invalid. Only the sink with a tags filter
     needs it: it reports the error and is skipped (rc 2). The real Hindsight sink, which only
-    uses areas, still runs and parks the chat; the radar, which needs nothing, delivers."""
+    uses tags, still runs and parks the chat; the radar, which needs nothing, delivers."""
     from spine import wiring
     from spine.sink import SINK_BUILDERS
     from tests.fakes import FakeSink
 
     db, doc, _ = delete_setup(tmp_path, monkeypatch, FakeSink())
-    radar = FakeSink()                 # needs nothing; the real HindsightSink uses areas
+    radar = FakeSink()                 # needs nothing; the real HindsightSink uses tags
     filtered = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         radar if resolved.config.provider == "radar" else filtered if resolved.config.name == "med"
@@ -2074,10 +2074,10 @@ bank = "r"
 [enrich]
 base_url = "http://x"
 model = "m"
-areas = "does-not-exist.txt"
-""", name="missing-areas.toml")
+tags = "does-not-exist.txt"
+""", name="missing-tags.toml")
     missing = cfg.resolve().parent / "does-not-exist.txt"     # anchored at the config's folder
-    msg = (f"sink 'med': the [enrich] area list {str(missing)!r} cannot be read "
+    msg = (f"sink 'med': the [enrich] tag list {str(missing)!r} cannot be read "
            f"(No such file or directory)")
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
@@ -2096,7 +2096,7 @@ areas = "does-not-exist.txt"
 
     missing.write_text("Medical\n", encoding="utf-8")      # now readable, but invalid
     assert main(["sync", "--config", str(cfg)]) == 2
-    msg = (f"sink 'med': the [enrich] area list is invalid: {missing}:1: area 'Medical' is not "
+    msg = (f"sink 'med': the [enrich] tag list is invalid: {missing}:1: tag 'Medical' is not "
            f"a lowercase slug (a-z, 0-9, '-')")
     assert msg in capsys.readouterr().out.splitlines()
     assert runs(db)[0].details["sinks"]["med"] == {"error": msg}
@@ -2106,11 +2106,11 @@ areas = "does-not-exist.txt"
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.own.invalid", msg)
+    assert_said(capsys.readouterr().out, "tags.own.invalid", msg)
     missing.unlink()
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.own.unreadable",
-                f"sink 'med': the [enrich] area list {str(missing)!r} cannot be read "
+    assert_said(capsys.readouterr().out, "tags.own.unreadable",
+                f"sink 'med': the [enrich] tag list {str(missing)!r} cannot be read "
                 f"(No such file or directory)")
 
 
@@ -2473,7 +2473,7 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
     assert seen == ["ok    db: not created yet; the first run creates it\n"
                     "skip  sources: no [[knowledge]] in spine.toml\n"
-                    "ok    areas: 4 areas (own 4)\n"]
+                    "ok    tags: 4 tags (own 4)\n"]
     assert capsys.readouterr().out.splitlines() == [
         "ok    [enrich]: reachable; answers directly", "skip  sinks: no [[sink]] in spine.toml",
         "all checks passed"]
@@ -2510,7 +2510,7 @@ def test_check_prints_the_thinking_setting_after_its_line(tmp_path, monkeypatch,
     cfg = toml(tmp_path, enrich_block(tmp_path).replace('model = "m"\n', extra))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "ok    areas: 4 areas (own 4)"
+    assert out[0] == "ok    tags: 4 tags (own 4)"
     assert out[1].startswith("warn  [enrich]: reachable; thinks first")
     assert out[2:] == [setting, "all checks passed"]
 
@@ -2531,7 +2531,7 @@ def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, cap
     cfg = toml(tmp_path, enrich_block(tmp_path) + "max_output_tokens = 16384\n")
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "ok    areas: 4 areas (own 4)",
+        "ok    tags: 4 tags (own 4)",
         "warn  [enrich]: reachable; thinks first and no known way turns it off",
         "all checks passed"]
 
@@ -2588,11 +2588,11 @@ def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypat
         "1 problem(s)"]
 
 
-def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
-    # The app (SPINE_MESSAGES=json) gets the code of each area list's message before the line
+def test_check_of_the_tag_lists_names_the_codes(tmp_path, monkeypatch, capsys):
+    # The app (SPINE_MESSAGES=json) gets the code of each tag list's message before the line
     # that carries it: the home wiki without its working copy and a side wiki's list that cannot
-    # be read (the areas line warns, among other warnings), then the home wiki's list that
-    # cannot be read or is invalid and the own list that cannot be read (the areas line and the
+    # be read (the tags line warns, among other warnings), then the home wiki's list that
+    # cannot be read or is invalid and the own list that cannot be read (the tags line and the
     # [enrich] line fail).
     from spine import wiring
     from spine.enrich.llm import Completion
@@ -2607,7 +2607,7 @@ def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
             return Completion("OK", "stop", 5, 1)
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
-    (tmp_path / "team" / "_meta" / "areas.txt").mkdir(parents=True)     # unreadable: a folder
+    (tmp_path / "team" / "_meta" / "tags.txt").mkdir(parents=True)      # unreadable: a folder
     cfg = toml(tmp_path, ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
                + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
                + enrich_block(tmp_path))
@@ -2615,36 +2615,36 @@ def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(argv) == 0
     out = capsys.readouterr().out
-    [areas] = [line for line in out.splitlines() if line.startswith("warn  areas: ")]
-    assert areas.endswith("; sink 'wiki': no working copy (run spine wiki init); its areas are "
-                          "left out; sink 'team': its area list _meta/areas.txt cannot be read "
-                          "(Is a directory); its areas are left out; sink 'main': tags filter "
-                          "names area(s) in no area list: nope")
-    assert_said(out, "areas.sink.stale_tags", areas)
+    [tags] = [line for line in out.splitlines() if line.startswith("warn  tags: ")]
+    assert tags.endswith("; sink 'wiki': no working copy (run spine wiki init); its tags are "
+                         "left out; sink 'team': its tag list _meta/tags.txt cannot be read "
+                         "(Is a directory); its tags are left out; sink 'main': tags filter "
+                         "names tag(s) in no tag list: nope")
+    assert_said(out, "tags.sink.stale_tags", tags)
     lines = out.splitlines()
-    assert parse_line(lines[lines.index(areas) - 2]).code == "areas.side.unreadable"
-    assert parse_line(lines[lines.index(areas) - 3]).code == "areas.sink.no_copy"
-    # The home wiki's list that cannot be read, then is invalid: the error (no areas left out).
-    home_list = tmp_path / "wiki" / "_meta" / "areas.txt"
+    assert parse_line(lines[lines.index(tags) - 2]).code == "tags.side.unreadable"
+    assert parse_line(lines[lines.index(tags) - 3]).code == "tags.sink.no_copy"
+    # The home wiki's list that cannot be read, then is invalid: the error (no tags left out).
+    home_list = tmp_path / "wiki" / "_meta" / "tags.txt"
     home_list.mkdir(parents=True)
     assert main(argv) == 2
-    error = "sink 'wiki': its area list _meta/areas.txt cannot be read (Is a directory)"
-    assert_said(capsys.readouterr().out, "areas.sink.unreadable", f"fail  areas: {error}")
+    error = "sink 'wiki': its tag list _meta/tags.txt cannot be read (Is a directory)"
+    assert_said(capsys.readouterr().out, "tags.sink.unreadable", f"fail  tags: {error}")
     home_list.rmdir()
     home_list.write_text("Not A Slug\n", encoding="utf-8")
     assert main(argv) == 2
-    error = (f"sink 'wiki': its area list _meta/areas.txt is invalid: {home_list}:1: area "
+    error = (f"sink 'wiki': its tag list _meta/tags.txt is invalid: {home_list}:1: tag "
              f"'Not A Slug' is not a lowercase slug (a-z, 0-9, '-')")
     out = capsys.readouterr().out
-    assert_said(out, "areas.sink.invalid", f"fail  areas: {error}")
-    assert_said(out, "areas.sink.invalid", f"fail  [enrich]: {error}")
-    (tmp_path / "areas.txt").unlink()
+    assert_said(out, "tags.sink.invalid", f"fail  tags: {error}")
+    assert_said(out, "tags.sink.invalid", f"fail  [enrich]: {error}")
+    (tmp_path / "tags.txt").unlink()
     assert main(argv) == 2
     out = capsys.readouterr().out
-    error = (f"the [enrich] area list {str(tmp_path / 'areas.txt')!r} cannot be read (No such "
+    error = (f"the [enrich] tag list {str(tmp_path / 'tags.txt')!r} cannot be read (No such "
              f"file or directory)")
-    assert_said(out, "areas.own.unreadable", f"fail  areas: {error}")
-    assert_said(out, "areas.own.unreadable", f"fail  [enrich]: {error}")
+    assert_said(out, "tags.own.unreadable", f"fail  tags: {error}")
+    assert_said(out, "tags.own.unreadable", f"fail  [enrich]: {error}")
 
 
 def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):

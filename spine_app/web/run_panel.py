@@ -42,12 +42,12 @@ JOB_ERRORS = {
 # a code of the core's messages (spine.messages; the job's `messages`) or a note of the app's
 # own lines (Job.notes: the NOTE_ of the language model's check, spine_app.thinking). Never the
 # text of a line. Each hint once, however often the job has its code or note, in this order;
-# two codes may share a hint (a wiki's missing working copy, which leaves its areas out too).
+# two codes may share a hint (a wiki's missing working copy, which leaves its tags out too).
 # The check's line of a raise has no code: NOTE_RAISED explains it.
 RUN_HINTS = {
     "wiki.no_working_copy": text_key("run.hints.wiki_init"),
     "sink.home.no_working_copy": text_key("run.hints.wiki_init"),
-    "areas.sink.no_copy": text_key("run.hints.wiki_init"),
+    "tags.sink.no_copy": text_key("run.hints.wiki_init"),
     "enrich.answer_cut": text_key("run.hints.cut_off"),
     NOTE_OFF: text_key("run.hints.thinking_off"),
     NOTE_RAISED: text_key("run.hints.raised"),

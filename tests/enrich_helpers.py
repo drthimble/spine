@@ -8,12 +8,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from spine.enrich.areas import AreaList
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment
+from spine.enrich.tags import TagList
 from spine.log import EventLog, content_fingerprint
 
-AREAS = AreaList(("ai", "homelab"), "- ai\n- homelab")
+TAGS = TagList(("ai", "homelab"), "- ai\n- homelab")
 DEEP_JSON = "[" * 100_000 + "]" * 100_000       # nesting json.loads refuses with a RecursionError
 
 
@@ -45,7 +45,7 @@ def stored_enrichments(db: str | Path) -> list[Enrichment]:
 
 
 def valid_result(**overrides) -> dict:
-    """A valid LLM answer for one enrichment call: the spec's §5.2 example with areas ["ai"],
+    """A valid LLM answer for one enrichment call: the spec's §5.2 example with tags ["ai"],
     without `known` (set by code, not the LLM) and without `schema_version` (set by
     validate_result). Keyword arguments replace or add top-level keys. When `topics` is replaced
     but a list of records is not, the `topic` of each of its entries becomes the first `raw` of
@@ -53,7 +53,7 @@ def valid_result(**overrides) -> dict:
     dict, so a test may change it in place."""
     result = {
         "title": "Topic layer for the knowledge-pipeline",
-        "areas": ["ai"],
+        "tags": ["ai"],
         "topics": [
             {"raw": "ai/topic-layer", "role": "primary"},
             {"raw": "ai/hindsight", "role": "secondary"},
@@ -82,17 +82,17 @@ def valid_result(**overrides) -> dict:
 
 
 def put_enrichment(db: str | Path, log: EventLog, document_id: str, *,
-                   areas: tuple[str, ...] = ("ai",), title: str = "T",
+                   tags: tuple[str, ...] = ("ai",), title: str = "T",
                    version: int = ENRICH_VERSION, content_fp: str | None = None,
                    topics: tuple[str, ...] = (),
                    chat_date: str = "2026-06-06T00:00:00+00:00",
                    hard_facts: list[dict] | None = None) -> Enrichment:
     """Store an enrichment of `document_id` in the SSOT file `db` as `spine enrich` would, current
     unless told otherwise: the chat's content fingerprint of today (or `content_fp`) and
-    `version`. Its result has exactly `areas` and `topics` (raw labels, the first one primary,
+    `version`. Its result has exactly `tags` and `topics` (raw labels, the first one primary,
     none known; the records file under the first one, "" without topics), and `hard_facts` when
     given (else valid_result's); it is not run through validate_result, which would add the
-    areas of the topics."""
+    tags of the topics."""
     if content_fp is None:
         content_fp = content_fingerprint(log.event_ids_for_document(document_id))
     raws = [{"raw": raw, "role": "primary" if i == 0 else "secondary", "known": False}
@@ -101,7 +101,7 @@ def put_enrichment(db: str | Path, log: EventLog, document_id: str, *,
         document_id=document_id, content_fp=content_fp, enrich_version=version,
         chat_date=chat_date, model="fake-model",
         enriched_at="2026-11-11T00:00:00+00:00", parts=1, input_tokens=100, output_tokens=10,
-        seconds=1.0, result=valid_result(areas=list(areas), title=title, topics=raws,
+        seconds=1.0, result=valid_result(tags=list(tags), title=title, topics=raws,
                                          **({} if hard_facts is None
                                             else {"hard_facts": hard_facts})))
     store = EnrichStore(db)

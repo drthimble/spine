@@ -1563,7 +1563,7 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
     repo = init_repo(tmp_path / "wiki")
     config = SinkConfig(name="wiki", provider="wiki", repo=str(repo),
                         **{"maintain_pages": True, **wiki_keys})
-    enrich = EnrichConfig(base_url="http://x", model="m", areas=str(tmp_path / "areas.txt"),
+    enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))
     return wiring._prepare_wiki(ResolvedSink(config), enrich, store, languages), llm
@@ -2167,10 +2167,10 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
 
 
 @needs_git
-def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkeypatch, capsys):
+def test_a_chat_outside_the_team_tags_is_excluded_not_deferred(tmp_path, monkeypatch, capsys):
     """The team wiki's tags filter comes before the wait for the home wiki: a chat outside its
-    areas is excluded (never on its retry list), also while the home wiki lacks it; a chat in
-    its areas waits for the home wiki and is copied once the home wiki has it."""
+    tags is excluded (never on its retry list), also while the home wiki lacks it; a chat in
+    its tags waits for the home wiki and is copied once the home wiki has it."""
     from spine.log import EventLog
     from spine.sink.cursor import CursorStore
     from tests.enrich_helpers import put_enrichment
@@ -2178,7 +2178,7 @@ def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkey
     log = EventLog(db)
     ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (lora,) = set(log.document_ids()) - {doc}
-    put_enrichment(db, log, lora, areas=("medical",), topics=("medical/lora",))
+    put_enrichment(db, log, lora, tags=("medical",), topics=("medical/lora",))
     log.close()
     _LLM(monkeypatch)
     capsys.readouterr()
@@ -2321,7 +2321,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
         if make:
             own.mkdir()
         assert main(["sync", "--config", str(cfg)]) == 2
-        # No sink has a tags filter: the home wiki's areas left out are no warning of the sync.
+        # No sink has a tags filter: the home wiki's tags left out are no warning of the sync.
         assert capsys.readouterr().out.splitlines() == [
             "--- sink: own ---", f"sink 'own': {reason}",
             "--- sink: team ---", f"sink 'team': the home wiki 'own': {reason}"]
@@ -2366,7 +2366,7 @@ def test_sync_summary_sink_delivers_the_home_files_after_the_home_wiki(tmp_path,
     """One sync with a summary sink listed before the home wiki: the home wiki runs first, and
     the summary sink sends the chat file it wrote in this run, without its front matter, as one
     document per chat (`<chat id>#summary`), with the summary's context, the chat's last turn
-    and its areas."""
+    and its tags."""
     from spine.sink.render import summary_context
     from spine.wiki.chatfile import chat_file_body
     db, doc, repo, cfg = _summary_setup(tmp_path)
@@ -2422,7 +2422,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     reason = f"wiki repo {repo} does not exist (run spine wiki init)"
-    assert capsys.readouterr().out.splitlines() == [        # no filter: no area warning
+    assert capsys.readouterr().out.splitlines() == [        # no filter: no tag warning
         "--- sink: wiki ---", f"sink 'wiki': {reason}",
         "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
         "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]

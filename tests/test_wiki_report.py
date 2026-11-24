@@ -55,7 +55,7 @@ def review_chats():
         # ai/z: promoted 2026-05-01, every chat shared with homelab/x.
         record("c:14", "2026-05-01", "ai/x", "ai/z"),
         record("c:15", "2026-05-04", "ai/x/tls"),
-        # y in three areas: two listed, web/y on its own.
+        # y in three tags: two listed, web/y on its own.
         record("c:21", "2026-05-05", "ai/y"), record("c:22", "2026-05-06", "garden/y"),
         record("c:23", "2026-05-07", "web/y"),
         # web/c: a candidate since its second chat on 05-12 (three chats within 14 days);
@@ -69,7 +69,7 @@ def review_chats():
 
 @pytest.fixture
 def tree():
-    """A model with pages in three areas, a subpage, an own page, a dormant page, two topics
+    """A model with pages in three tags, a subpage, an own page, a dormant page, two topics
     without a page and a candidate: (model, chats, pages)."""
     chats = [
         record("c:01", "2025-01-01", "garden/old"), record("c:02", "2025-01-10", "garden/old"),
@@ -107,7 +107,7 @@ def tree():
 
 def test_index_is_a_tree_of_pages_with_descriptions(tree):
     model, chats, pages = tree
-    # Per area (alphabetically, only areas with a topic) the tree of the pages, a subpage
+    # Per tag (alphabetically, only tags with a topic) the tree of the pages, a subpage
     # indented below its parent (ai/v/s under ai/v, before its sibling ai/v-w): a generated
     # page by its title and description, an own page by its id, a topic whose page does not
     # exist (no data yet, or a first rebuild that failed after a batch) as plain text. The
@@ -266,7 +266,7 @@ def year_chat(chat_id: str, chat_date: str, title: str, path: str) -> ChatRecord
 def test_readme_is_a_short_entry(tree):
     model, chats, pages = tree
     # The head line counts the chats and the pages that exist; recently added are the topics
-    # with a page (any depth) by their newest chat, at most recent_limit; per area one line of
+    # with a page (any depth) by their newest chat, at most recent_limit; per tag one line of
     # the topics with a page and no promoted ancestor, by their link text.
     assert render_readme("team-ada", model, chats, pages, Rules(recent_limit=2), DE) == (
         "# Wiki „team-ada“\n\nStand 25.05.2026 · 22 Chats · 5 Themenseiten\n\n"
@@ -316,7 +316,7 @@ def symbol_pack(folder) -> LanguagePack:
     """A pack whose texts are symbols and whose list templates are only their placeholders."""
     return LanguagePack(
         id="xx", name="∅", llm_language="∅", folder=folder, chat="", page="",
-        readme="$wiki $latest $chats $pages\n\n$recent\n\n$areas\n",
+        readme="$wiki $latest $chats $pages\n\n$recent\n\n$tags\n",
         index="$latest $chats $topics $pages\n\n$tree\n\n$vocabulary_chats $candidates\n\n"
               "$fewer_count\n\n$fewer\n",
         year="$year\n\n$list\n", date_pattern="{day}/{month}/{year}", none="∅", dormant="⌛",
@@ -325,11 +325,11 @@ def symbol_pack(folder) -> LanguagePack:
 
 
 def words_of(model, chats, pages, *more: str) -> set[str]:
-    """The words of what the lists are given: ids, areas, titles, descriptions, paths and
+    """The words of what the lists are given: ids, tags, titles, descriptions, paths and
     `more`."""
     texts = [*more]
     for topic in model.topics.values():
-        texts += [topic.id, topic.area]
+        texts += [topic.id, topic.tag]
     for status in pages.values():
         texts += [status.title, status.description, status.path]
     for chat in chats:
@@ -371,12 +371,12 @@ def test_review_sections_in_order_with_counts():
         "- 2026-04-20 **homelab/x** (5 chats)\n"
         "- 2025-01-20 **garden/old** (3 chats)\n"
         "\n"
-        "## Mapped by path without area (2)\n"
+        "## Mapped by path without tag (2)\n"
         "\n"
         "- 2026-05-04 `ai/x/tls` → **homelab/x/tls**\n"
         "- 2026-05-01 `ai/x` → **homelab/x**\n"
         "\n"
-        "## Same path in several areas (1)\n"
+        "## Same path in several tags (1)\n"
         "\n"
         "- 2026-05-07 `y`: **ai/y**, **garden/y**, **web/y**\n"
         "\n"
@@ -429,11 +429,11 @@ def test_review_keeps_path_mappings_and_same_paths_on_the_next_run():
     first = render_review(m1, chats, [], Rules(), {}, [])
     second = render_review(m2, chats, [], Rules(), {}, [])
     # ... and review.md still lists them.
-    assert section(second, "Mapped by path without area") == [
+    assert section(second, "Mapped by path without tag") == [
         "- 2026-05-04 `ai/x/tls` → **homelab/x/tls**",
         "- 2026-05-01 `ai/x` → **homelab/x**",
     ]
-    assert section(second, "Same path in several areas") == [
+    assert section(second, "Same path in several tags") == [
         "- 2026-05-07 `y`: **ai/y**, **garden/y**, **web/y**"]
     assert second == first
 
@@ -491,13 +491,13 @@ def test_review_lists_every_unreadable_file():
     model = build_model(chats, TopicsFile({}), {}, Rules(), TODAY)
     unreadable = [("chats/2026/c.md", "duplicate chat_id of chats/2026/a.md"),
                   ("chats/2026/a.md", "no front matter"),
-                  ("chats/2026/b.md", "topics: 'x' is not a topic path\narea/topic[/subtopic]")]
+                  ("chats/2026/b.md", "topics: 'x' is not a topic path\ntag/topic[/subtopic]")]
     text = render_review(model, chats, unreadable, Rules(review_limit=1), {}, [])
     # Not capped, by path, each on one line.
     assert "## Unreadable chat files (3)\n" in text
     assert section(text, "Unreadable chat files") == [
         "- chats/2026/a.md: no front matter",
-        "- chats/2026/b.md: topics: 'x' is not a topic path area/topic[/subtopic]",
+        "- chats/2026/b.md: topics: 'x' is not a topic path tag/topic[/subtopic]",
         "- chats/2026/c.md: duplicate chat_id of chats/2026/a.md",
     ]
 
@@ -513,11 +513,11 @@ def test_review_says_none_for_empty_sections():
         "\n"
         "- none\n"
         "\n"
-        "## Mapped by path without area (0)\n"
+        "## Mapped by path without tag (0)\n"
         "\n"
         "- none\n"
         "\n"
-        "## Same path in several areas (0)\n"
+        "## Same path in several tags (0)\n"
         "\n"
         "- none\n"
         "\n"

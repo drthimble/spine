@@ -21,11 +21,11 @@ def test_labels_are_ids_and_aliases():
         {"ai/hindsight", "homelab/rp", "homelab/caddy", "homelab/nginx"})
 
 
-def test_within_keeps_the_topics_and_aliases_of_the_areas():
+def test_within_keeps_the_topics_and_aliases_of_the_tags():
     vocab = Vocabulary((("ai/hindsight", ("garden/hindsight", "ai/memory")),
                         ("garden/tomatoes", ("ai/tomatoes",)),
                         ("homelab/rp", ())))
-    # An alias outside the areas is left out; a topic outside them goes with all its aliases.
+    # An alias outside the tags is left out; a topic outside them goes with all its aliases.
     assert vocab.within(["ai", "homelab"]) == Vocabulary(
         (("ai/hindsight", ("ai/memory",)), ("homelab/rp", ())))
     assert vocab.within(("homelab",)) == Vocabulary((("homelab/rp", ()),))

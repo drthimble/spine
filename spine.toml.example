@@ -56,16 +56,16 @@ format = "hermes"
 # every sink a bank of its own. Sinks: docs/sinks.md; the wiki: docs/wiki.md.
 #
 # Keys every sink takes:
-#   tags             = [...]  only chats with one of these areas (needs [enrich]); a filter
-#                             that names an area in no area list is a warning, the sink runs
-#   include_untagged = true   with `tags`: also chats whose enrichment has no area
+#   tags             = [...]  only chats with one of these tags (needs [enrich]); a filter
+#                             that names a tag in no tag list is a warning, the sink runs
+#   include_untagged = true   with `tags`: also chats whose enrichment has no tag
 #   approval         = "manual"  only chats approved for this sink (`spine approvals`,
 #                             `spine approve`, `spine reject`); default "auto"
 # A filter added later removes nothing the bank holds already; for a clean bank, give the sink a
 # new one.
 
 # Hindsight, a memory bank. With [enrich] it waits until a chat's enrichment is current and
-# attaches its areas as tags.
+# attaches its tags.
 [[sink]]
 name     = "main"
 provider = "hindsight"
@@ -92,7 +92,7 @@ timeout = 120                            # seconds per request (default 120)
 #   api_key_env = "RADAR_KEY"             # or the variable that holds it
 # timeout  = 120                          # seconds per request (default 120)
 
-# A second bank for one area: one `spine sync` routes each chat to every sink whose filter it
+# A second bank for one tag: one `spine sync` routes each chat to every sink whose filter it
 # passes (`main` above has none, so it gets these chats too).
 # [[sink]]
 # name     = "med"
@@ -186,15 +186,15 @@ timeout = 120                            # seconds per request (default 120)
 
 # --- The enrichment: [enrich] ------------------------------------------------------------------
 # The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
-# endpoint gives its title, areas, topics, summary, decisions and facts.
+# endpoint gives its title, tags, topics, summary, decisions and facts.
 # `spine enrich`, and `--enrich` on ingest, import and run, use it. Without [enrich] nothing is
 # enriched, and a wiki or a sink with `tags` is a config error. A new `language` applies to new
-# and growing chats. To redo every summary after changing the model, `language`, the area list
+# and growing chats. To redo every summary after changing the model, `language`, the tag list
 # or a prompt: `spine enrich --all`, then `spine sync --replay --sink NAME`.
 # [enrich]
 # base_url = "http://localhost:4000/v1"   # required
 # model    = "qwen3-32b"                  # required
-# areas    = "areas.txt"                  # required: the area list, see areas.txt.example
+# tags     = "tags.txt"                   # required: the tag list, see tags.txt.example
 # provider = "openai"                     # the adapter (default and only one: "openai")
 # api_key_file = "secrets/llm.key"        # omit for an open endpoint
 #   api_key_env = "LLM_KEY"               # or the variable that holds it
@@ -207,7 +207,7 @@ timeout = 120                            # seconds per request (default 120)
 # max_output_tokens = 8192                # default 8192; an answer cut off at it fails the chat
 # timeout  = 900                          # seconds per call (default 900)
 # Your own copies of the prompts (default spine/enrich/prompts/enrich.md and merge.md).
-# Placeholders: $areas (required in both), $topics (required in prompt), $language; $$ is a $.
+# Placeholders: $tags (required in both), $topics (required in prompt), $language; $$ is a $.
 # prompt       = "enrich-prompt.md"
 # merge_prompt = "merge-prompt.md"
 # Merged into every request body; wins over the fields Spine sets. `spine check --enrich` finds

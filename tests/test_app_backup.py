@@ -654,9 +654,9 @@ def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
     from spine_app.home_wiki import ensure_home_wiki
     from tests.app_helpers import FAKE
     from tests.wiki_helpers import commits
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n')
+        fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')
     out = inst.home / "b.zip"
     config = str(inst.config_path)
     assert main(["backup", str(out), "--config", config]) == 0

@@ -160,25 +160,25 @@ CODES: dict[str, str] = {
     "database.unusable": "cannot use the database {db}: {why}",
     "backup.failed": "backup failed: {why}",
     "restore.failed": "restore failed: {why}",
-    # What reading the effective area list found (spine.enrich.areas.read_effective_areas): the
-    # own list ([enrich] areas) that cannot be read or is invalid (the error), the home wiki's
-    # _meta/areas.txt that cannot be read or is invalid (the error), a side wiki's (a warning:
-    # its areas are left out), a wiki without its working copy (a warning). `why` is the reason
-    # as it is (os_reason, the AreaListError).
-    "areas.own.unreadable": "the [enrich] area list {file!r} cannot be read ({why})",
-    "areas.own.invalid": "the [enrich] area list is invalid: {why}",
-    "areas.sink.unreadable": "sink {name!r}: its area list {file} cannot be read ({why})",
-    "areas.sink.invalid": "sink {name!r}: its area list {file} is invalid: {why}",
-    "areas.side.unreadable": ("sink {name!r}: its area list {file} cannot be read ({why}); its "
-                              "areas are left out"),
-    "areas.side.invalid": ("sink {name!r}: its area list {file} is invalid: {why}; its areas "
-                           "are left out"),
-    "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
-                          "left out",
-    # A sink whose tags filter names areas in no area list: a warning, the sink runs and filters
-    # as written (spine.enrich.areas.stale_tags_warning; spine sync/run under the sink's header,
-    # spine check). `name` is the sink, `areas` those areas of its filter, joined by ", ".
-    "areas.sink.stale_tags": "sink {name!r}: tags filter names area(s) in no area list: {areas}",
+    # What reading the effective tag list found (spine.enrich.tags.read_effective_tags): the
+    # own list ([enrich] tags) that cannot be read or is invalid (the error), the home wiki's
+    # _meta/tags.txt that cannot be read or is invalid (the error), a side wiki's (a warning:
+    # its tags are left out), a wiki without its working copy (a warning). `why` is the reason
+    # as it is (os_reason, the TagListError).
+    "tags.own.unreadable": "the [enrich] tag list {file!r} cannot be read ({why})",
+    "tags.own.invalid": "the [enrich] tag list is invalid: {why}",
+    "tags.sink.unreadable": "sink {name!r}: its tag list {file} cannot be read ({why})",
+    "tags.sink.invalid": "sink {name!r}: its tag list {file} is invalid: {why}",
+    "tags.side.unreadable": ("sink {name!r}: its tag list {file} cannot be read ({why}); its "
+                             "tags are left out"),
+    "tags.side.invalid": ("sink {name!r}: its tag list {file} is invalid: {why}; its tags "
+                          "are left out"),
+    "tags.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its tags are "
+                         "left out",
+    # A sink whose tags filter names tags in no tag list: a warning, the sink runs and filters
+    # as written (spine.enrich.tags.stale_tags_warning; spine sync/run under the sink's header,
+    # spine check). `name` is the sink, `tags` those tags of its filter, joined by ", ".
+    "tags.sink.stale_tags": "sink {name!r}: tags filter names tag(s) in no tag list: {tags}",
     # The home wiki a sink copies from (another wiki, a summary sink) cannot be used
     # (spine.wiring.check_home), after `sink '<name>': `: its working copy is missing, or
     # check_repo's other reason (`why`, as it is).
@@ -254,12 +254,12 @@ CODES: dict[str, str] = {
                                     '(its summaries are the chat files of the home wiki)'),
     "config.chat_template_not_home": ("[[sink]] {name!r}: chat_template belongs to the home "
                                       "wiki {home!r}: this wiki copies its chat files"),
-    "config.wiki_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the areas "
-                                 "{areas}; give this wiki a tags filter within them"),
-    "config.sink_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the areas "
-                                 "{areas}; give this sink a tags filter within them"),
-    "config.areas_not_home": ("[[sink]] {name!r}: areas {outside} not in the home wiki {home!r} "
-                              "(tags {areas})"),
+    "config.wiki_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the tags "
+                                 "{tags}; give this wiki a tags filter within them"),
+    "config.sink_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the tags "
+                                 "{tags}; give this sink a tags filter within them"),
+    "config.tags_not_home": ("[[sink]] {name!r}: tags {outside} not in the home wiki {home!r} "
+                             "(tags {tags})"),
     "config.untagged_not_home": ("[[sink]] {name!r}: include_untagged needs include_untagged on "
                                  "the home wiki {home!r} too"),
     "config.db_not_string": "`db` must be a non-empty string",

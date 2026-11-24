@@ -658,7 +658,7 @@ def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
         text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
                  'base_url = "http://h:1"\nbank = "b"\n')
     if enrich:
-        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
     cfg.write_text(text, encoding="utf-8")
     return cfg
 

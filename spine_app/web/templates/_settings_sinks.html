@@ -1,24 +1,24 @@
 {# The settings' page Sinks (web.settings.sinks): its help, which says once what both sink
-   forms share (approval, areas, "with author"; where a token or key lives), then the
+   forms share (approval, tags, "with author"; where a token or key lives), then the
    cards Author, Wiki and Hindsight.
    Wikis and banks are rows (sink_row); each sink is a place of its own (sink-<name>: its row,
    the notes on it, its form folded under "Edit", and the messages of its forms), the form that
    adds one folds under "Add …" (wiki-new, hindsight-new). Each row says what its sink does
    (sink_chips, as on the overview); the wiki's state line names how the home wiki publishes. Both
-   sink forms take the approval, the area filter and "with author" (approval_field, area_fields,
+   sink forms take the approval, the tag filter and "with author" (approval_field, tag_fields,
    author_field, explained once in the page's help); the name "with author" sends is set in the
-   card Author, for every sink. A sink's row says which areas of its wiki its filter lacks and which
-   of its filter stand in no list, each with its button (area_notes). #}
+   card Author, for every sink. A sink's row says which tags of its wiki its filter lacks and which
+   of its filter stand in no list, each with its button (tag_notes). #}
 {% from "_ui.html" import note, more, remove_button %}
-{% from "_forms.html" import form_note, marked, text_field, select_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
+{% from "_forms.html" import form_note, marked, text_field, select_field, secret_field, approval_field, author_field, tag_fields, sink_row with context %}
 {% from "_sink_chips.html" import publish_mode with context %}
-{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, area_notes, broken_languages with context %}
+{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, tag_notes, broken_languages with context %}
 
 <div class="help plain" data-help>
   <p>{{ t("settings.sinks.help") }}</p>
   {% call more(t("settings.sinks.shared")) %}
     <p>{{ t("settings.sinks.shared_approval_html") }}</p>
-    <p>{{ t("settings.sinks.shared_areas_html") }}</p>
+    <p>{{ t("settings.sinks.shared_tags_html") }}</p>
     <p>{{ t("settings.sinks.shared_author_html", href=url_for('sinks.page', open='author', _anchor='author')) }}</p>
     <p>{{ t("settings.sinks.shared_secrets_html") }}</p>
   {% endcall %}
@@ -75,7 +75,7 @@
     <label class="field check"><input type="checkbox" name="maintain_pages"{% if form.maintain_pages %} checked{% endif %}> {{ t("settings.sinks.wiki.maintain_pages") }}</label>
 {{ approval_field(form) }}
 {{ author_field(form, view.author) }}
-{{ area_fields(form) }}
+{{ tag_fields(form) }}
 {%- endmacro %}
 
 {# Every wiki is a row, the home wiki first ("home wiki" once there are several), with its
@@ -101,7 +101,7 @@
   {% if not each.repo_exists %}
   {{ note("info", text=t("settings.sinks.wiki.next_clone") if each.forge else t("settings.sinks.wiki.next_local"), inset=true) }}
   {% endif %}
-{{ area_notes(each, off) }}
+{{ tag_notes(each, off) }}
   {% if each is sameas wiki and view.enrich %}
   {# The language of the summaries ([enrich] language), chosen at the home wiki's row (with
      [enrich]: without it there are no summaries), a form of its own (summary-language, its
@@ -173,7 +173,7 @@
     {{ secret_field(t("settings.secret.key"), "api_key") }}
 {{ approval_field(form) }}
 {{ author_field(form, view.author) }}
-{{ area_fields(form) }}
+{{ tag_fields(form) }}
 {%- endmacro %}
 
 {% set banks = view.hindsight|length %}
@@ -187,7 +187,7 @@
   <div class="sink-item" id="{{ at }}">
   {{ sink_row(bank, "hindsight", desc, (), t("settings.secret.key"), none, (url_for('sinks.remove_hindsight', name=bank.name, _anchor=at), t("settings.sinks.hindsight.remove_title")), off, checks_locked) }}
   {{ form_note(refusal, at) }}
-{{ area_notes(bank, off) }}
+{{ tag_notes(bank, off) }}
   {% set form = bank_forms[bank.name] %}
   {% call form_fold(t("settings.sinks.edit"), form.open) %}
   <form class="row form" method="post" action="{{ url_for('sinks.save_hindsight', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>

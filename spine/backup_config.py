@@ -24,7 +24,7 @@ from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
 NAMED_FILE_KEYS: dict[str, tuple[str, ...]] = {
-    "enrich": ("areas", "prompt", "merge_prompt", "thinking_off"),
+    "enrich": ("tags", "prompt", "merge_prompt", "thinking_off"),
     "wiki": ("chat_template", "page_template", "page_prompt", "split_prompt"),
 }
 # The config's name in the part; a restore writes it to the config path it is given.

@@ -82,20 +82,20 @@ def test_topics_file_errors():
     with pytest.raises(TopicsFileError, match=r"^_meta/mapping\.toml: invalid TOML: .+"):
         parse_mapping('[labels]\n"ai/x" = \n')
     cases = [
-        (parse_topics, '[topic."ai/x"]\n[areas]\n',
-         f"{t}: unknown top-level key(s): areas, topic; valid: topics"),
+        (parse_topics, '[topic."ai/x"]\n[tags]\n',
+         f"{t}: unknown top-level key(s): tags, topic; valid: topics"),
         (parse_mapping, '[labels]\n[topics."ai/x"]\n',
          f"{m}: unknown top-level key(s): topics; valid: labels"),
         (parse_topics, '[topics."ai/x"]\nalias = ["ai/y"]\nsee = []\n',
          f"{t}: [topics.'ai/x'] unknown key(s): alias, see; valid: aliases, see_also"),
         (parse_topics, '[topics."Homelab"]\n',
-         f"{t}: 'Homelab' is not a topic path area/topic[/subtopic]"),
+         f"{t}: 'Homelab' is not a topic path tag/topic[/subtopic]"),
         (parse_topics, '[topics."ai/x"]\naliases = ["ai/c++"]\n',
-         f"{t}: 'ai/c++' is not a topic path area/topic[/subtopic]"),
+         f"{t}: 'ai/c++' is not a topic path tag/topic[/subtopic]"),
         (parse_mapping, '[labels]\n"ai" = "ai/x"\n',
-         f"{m}: 'ai' is not a topic path area/topic[/subtopic]"),
+         f"{m}: 'ai' is not a topic path tag/topic[/subtopic]"),
         (parse_mapping, '[labels]\n"ai/x" = "/ x /"\n',
-         f"{m}: '/ x /' is not a topic path area/topic[/subtopic]"),
+         f"{m}: '/ x /' is not a topic path tag/topic[/subtopic]"),
         (parse_topics, '[topics."ai/x"]\naliases = "ai/y"\n',
          f"{t}: [topics.'ai/x'] aliases must be a list of strings"),
         (parse_topics, '[topics."ai/x"]\nsee_also = ["notes/a.md", 1]\n',
@@ -255,7 +255,7 @@ def test_alias_wins_over_mapping_and_rules():
     }
 
 
-def test_path_without_area_joins_the_existing_topic():
+def test_path_without_tag_joins_the_existing_topic():
     a = assign_labels([record("c:1", "2026-05-01", "homelab/hindsight"),
                        record("c:2", "2026-05-02", "ai/hindsight")], TopicsFile({}), {})
     assert (a["ai/hindsight"].topic, a["ai/hindsight"].how) == ("homelab/hindsight", "path")
@@ -516,7 +516,7 @@ def test_no_target_is_an_alias_or_below_one():
     topics = parse_topics('[topics."a/y"]\naliases = ["b/x"]\n'
                           '[topics."c/x/s"]\naliases = ["a/x/t", "b/y"]\n'
                           '[topics."c/y"]\naliases = ["a/y/s", "b/y/s/u"]\n')
-    labels = [f"{area}/{name}" for area in "abc" for name in "xy"]
+    labels = [f"{tag}/{name}" for tag in "abc" for name in "xy"]
     labels += [f"{label}/{sub}" for label in labels for sub in "st"]
     labels += [f"{label}/{sub}" for label in labels if label.count("/") == 2 for sub in "uv"]
     rng = random.Random(20261112)

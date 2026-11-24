@@ -30,9 +30,9 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     """README.md, the entry page of the wiki `name` (the name of its [[sink]]), from the pack's
     readme.md: the date of the newest chat, the chats and the pages that exist; recently added,
     the topics with a page (any depth) by their newest chat, newest first, then by id, at most
-    `rules.recent_limit`, each with that chat's date; per area (alphabetically) one line of its
+    `rules.recent_limit`, each with that chat's date; per tag (alphabetically) one line of its
     topics with a page and no promoted ancestor, by their link text. A topic without a page shows
-    nowhere; an area without such a topic has no line. `chats` are the chats `model` was built
+    nowhere; a tag without such a topic has no line. `chats` are the chats `model` was built
     from."""
     linked = _linked(model, pages)
     recent = sorted(linked, key=lambda topic: topic.id)
@@ -42,21 +42,21 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     promoted = {topic.id for topic in model.topics.values() if topic.promoted}
     top = [topic for topic in linked
            if not any(topic.id.startswith(f"{other}/") for other in promoted)]
-    areas = []
-    for area in sorted({topic.area for topic in top}):
-        ordered = sorted((topic for topic in top if topic.area == area),
+    tags = []
+    for tag in sorted({topic.tag for topic in top}):
+        ordered = sorted((topic for topic in top if topic.tag == tag),
                          key=lambda topic: (_text(topic, pages[topic.id]).casefold(), topic.id))
-        areas.append(f"## {area}\n\n"
-                     + " · ".join(_link(topic, pages[topic.id]) for topic in ordered))
+        tags.append(f"## {tag}\n\n"
+                    + " · ".join(_link(topic, pages[topic.id]) for topic in ordered))
     return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
-                 recent="\n".join(lines) or f"- {pack.none}", areas="\n\n".join(areas))
+                 recent="\n".join(lines) or f"- {pack.none}", tags="\n\n".join(tags))
 
 
 def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
     """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics and
-    the pages that exist; per area (alphabetically, only areas with one) the tree of the topics
+    the pages that exist; per tag (alphabetically, only tags with one) the tree of the topics
     and dormant topics, each subtopic indented below its parent; then the candidates with at
     least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
     enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
@@ -71,14 +71,14 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     fewer = [topic for topic in candidates if 0 < len(topic.chats) < rules.vocabulary_chats]
     shown = {topic.id for topic in promoted}
     tree = []
-    for area in sorted({topic.area for topic in promoted}):
+    for tag in sorted({topic.tag for topic in promoted}):
         # By segments, so a subtopic follows its parent (`ai/a/b` before `ai/a-c`).
-        ordered = sorted((topic for topic in promoted if topic.area == area),
+        ordered = sorted((topic for topic in promoted if topic.tag == tag),
                          key=lambda topic: topic.id.split("/"))
         lines = [_page_line(topic, pages.get(topic.id),
                             sum(1 for other in shown if topic.id.startswith(f"{other}/")), pack)
                  for topic in ordered]
-        tree.append(f"## {area}\n\n" + "\n".join(lines))
+        tree.append(f"## {tag}\n\n" + "\n".join(lines))
     return _fill(pack.index, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)),
                  topics=pack.count("topics", len(promoted)),
@@ -107,8 +107,8 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   pages: Mapping[str, PageStatus], problems: Sequence[str], *,
                   links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
-    promoted topics, labels mapped by their path without the area, topics with the same path in
-    several areas, merge suggestions (by ratio), the candidates with at least
+    promoted topics, labels mapped by their path without the tag, topics with the same path in
+    several tags, merge suggestions (by ratio), the candidates with at least
     `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
     they reached that many), dormant topics (dated by their first dormant day), the unreadable
     chat files `(path, reason)` by path; then from `pages`, the status of the pages after the page step:
@@ -171,8 +171,8 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
         f"# Review\n\nLatest chat {_latest(chats)}. "
         "Corrections go into _meta/topics.toml; it always wins.\n",
         _section("Promoted", _newest_first(promoted), limit),
-        _section("Mapped by path without area", _newest_first(by_path), limit),
-        _section("Same path in several areas", same_path, limit),
+        _section("Mapped by path without tag", _newest_first(by_path), limit),
+        _section("Same path in several tags", same_path, limit),
         _section("Merge?", merges, limit),
         _section(f"New candidates ({several}+ chats)", _newest_first(candidates), limit),
         _section("Dormant", _newest_first(dormant), limit),
@@ -251,10 +251,10 @@ def _chat_text(chat: ChatRecord, pack: LanguagePack) -> str:
 
 
 def _by_path(label: str, topic: str) -> bool:
-    """Whether `topic` lies in another area than `label`, under the same path without it."""
-    label_area, label_rest = label.split("/", 1)
-    topic_area, topic_rest = topic.split("/", 1)
-    return label_area != topic_area and label_rest == topic_rest
+    """Whether `topic` lies under another tag than `label`, with the same path below it."""
+    label_tag, label_rest = label.split("/", 1)
+    topic_tag, topic_rest = topic.split("/", 1)
+    return label_tag != topic_tag and label_rest == topic_rest
 
 
 def _after(day: str, days: int) -> str:

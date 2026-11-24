@@ -198,7 +198,7 @@ def _openai(cfg: EnrichConfig) -> ChatClient:
                             max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)
 
 
-# `[enrich] provider` names the entry. The rest of EnrichConfig (areas, language,
+# `[enrich] provider` names the entry. The rest of EnrichConfig (tags, language,
 # max_input_tokens) belongs to the enricher, not the client.
 LLM_PROVIDERS: dict[str, Callable[[EnrichConfig], ChatClient]] = {"openai": _openai}
 

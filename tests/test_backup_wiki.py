@@ -18,7 +18,7 @@ pytestmark = needs_git
 
 CREATED = "2026-11-19T10:00:00+00:00"
 RESTORED = f"Restore from backup {CREATED}"
-ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\nareas = "areas.txt"\n'
+ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.txt"\n'
 HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
 CHAT_A = "---\nchat_id: A\ntitle: a\n---\nbody of A\n"
 NOTHING: frozenset[Path] = frozenset()

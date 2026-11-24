@@ -28,7 +28,7 @@ FORMATS = ", ".join(sorted(NORMALIZERS))
 RADAR_KEYS = ", ".join(sorted(config.COMMON_SINK_KEYS | config.SINK_PROVIDER_KEYS["radar"]))
 HS = 'provider = "hindsight"\nbase_url = "http://x"\nbank = "k"\n'
 FORGE = 'forge = "forgejo"\nweb_url = "https://git.example/o/r"\n'
-ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "a.txt"\n'
+ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
 
 
 def _sink(name: str, body: str) -> str:
@@ -63,13 +63,13 @@ CASES = {
     "base_url": (_sink("h", 'provider = "hindsight"\nbase_url = "ftp://x"\nbank = "k"\n'),
                  "config.base_url", "[[sink]] 'h': base_url needs http:// or https:// (an "
                                     "address http(s)://host[:port][/path])"),
-    "base_url enrich": ('[enrich]\nbase_url = "x"\nmodel = "m"\nareas = "a.txt"\n',
+    "base_url enrich": ('[enrich]\nbase_url = "x"\nmodel = "m"\ntags = "a.txt"\n',
                         "config.base_url", "[enrich] base_url needs http:// or https:// (an "
                                            "address http(s)://host[:port][/path])"),
     "not_a_string": (_sink("h", 'provider = "hindsight"\nbank = ""\n'), "config.not_a_string",
                      "[[sink]] 'h': bank must be a non-empty string"),
     "not_a_string enrich": ('[enrich]\nbase_url = "http://x"\nmodel = "m"\n',
-                            "config.not_a_string", "[enrich] areas must be a non-empty string"),
+                            "config.not_a_string", "[enrich] tags must be a non-empty string"),
     "not_positive_integer": (_wiki("w", "w", "promote_chats = 0\n"),
                              "config.not_positive_integer",
                              "[[sink]] 'w': promote_chats must be a positive integer"),
@@ -188,15 +188,15 @@ CASES = {
                                "wiki copies its chat files"),
     "wiki_without_tags": (_wiki("a", "w1", 'home = true\ntags = ["ai", "garden"]\n')
                           + _wiki("b", "w2"), "config.wiki_without_tags",
-                          "[[sink]] 'b': the home wiki 'a' takes only the areas ai, garden; "
+                          "[[sink]] 'b': the home wiki 'a' takes only the tags ai, garden; "
                           "give this wiki a tags filter within them"),
     "sink_without_tags": (_wiki("a", "w1", 'tags = ["ai"]\n')
                           + _sink("s", HS + 'content = "summary"\n'), "config.sink_without_tags",
-                          "[[sink]] 's': the home wiki 'a' takes only the areas ai; give this "
+                          "[[sink]] 's': the home wiki 'a' takes only the tags ai; give this "
                           "sink a tags filter within them"),
-    "areas_not_home": (_wiki("a", "w1", 'home = true\ntags = ["ai"]\n')
-                       + _wiki("b", "w2", 'tags = ["ai", "x", "y"]\n'), "config.areas_not_home",
-                       "[[sink]] 'b': areas x, y not in the home wiki 'a' (tags ai)"),
+    "tags_not_home": (_wiki("a", "w1", 'home = true\ntags = ["ai"]\n')
+                      + _wiki("b", "w2", 'tags = ["ai", "x", "y"]\n'), "config.tags_not_home",
+                      "[[sink]] 'b': tags x, y not in the home wiki 'a' (tags ai)"),
     "untagged_not_home": (_wiki("a", "w1", 'home = true\ntags = ["ai"]\n')
                           + _wiki("b", "w2", 'tags = ["ai"]\ninclude_untagged = true\n'),
                           "config.untagged_not_home",

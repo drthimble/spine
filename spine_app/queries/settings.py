@@ -11,7 +11,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of, load_config
-from spine.enrich.areas import EffectiveAreas, read_effective_areas, stale_tags
+from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
@@ -40,8 +40,8 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "hermes-legacy": None}
 MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
-# The area file the form "Areas" writes, in the instance's folder (spec §5.8).
-AREAS_FILE = "areas.txt"
+# The tag file the form "Tags" writes, in the instance's folder (spec §5.8).
+TAGS_FILE = "tags.txt"
 # The page counts a source's files on every load: it stops at COUNT_LIMIT files ("more than"), and
 # skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
 # path such as the home folder).
@@ -94,7 +94,7 @@ class EnrichForm:
     base_url: str           # "" when absent, or when it holds a user or password
     model: str
     language: str
-    areas: str              # the area file as written in [enrich]
+    tags: str               # the tag file as written in [enrich]
     key_set: bool
     key_env: str | None     # an api_key_env written by hand
     thinking_off: bool      # extra_body holds a way to turn thinking off (holds_way)
@@ -116,7 +116,7 @@ class WikiForm:
     mode: str | None = None
     publish_branch: str | None = None
     approval: str = "auto"
-    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
+    tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
     with_author: bool = False
     # Its forge, the key [[sink]] forge names ("forgejo", "gitlab"; one the core does not know
@@ -124,11 +124,11 @@ class WikiForm:
     forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
     home: bool = False               # home = true as written: the home wiki the app set up
-    # With a `tags` filter: the areas of this wiki's own _meta/areas.txt the filter lacks.
-    missing_areas: tuple[str, ...] = ()
-    # The areas of `tags` in no area list (stale_tags); () while the effective list is unknown.
+    # With a `tags` filter: the tags of this wiki's own _meta/tags.txt the filter lacks.
+    missing_tags: tuple[str, ...] = ()
+    # The tags of `tags` in no tag list (stale_tags); () while the effective list is unknown.
     # Both () for the home wiki: its filter exists only by hand, the app never edits it.
-    stale_areas: tuple[str, ...] = ()
+    stale_tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,9 +141,9 @@ class HindsightForm:
     with_author: bool
     key_set: bool
     key_env: str | None     # an api_key_env written by hand
-    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
+    tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
-    stale_areas: tuple[str, ...] = ()  # as WikiForm.stale_areas
+    stale_tags: tuple[str, ...] = ()   # as WikiForm.stale_tags
 
 
 @dataclass(frozen=True)
@@ -156,12 +156,12 @@ class SettingsView:
     editable: bool                # tomllib could parse it
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
-    areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
-    area_count: int | None        # the areas of the effective list (area_names); None without
-                                  # one: no area file, or the core refuses a list
-    area_names: tuple[str, ...] | None  # those areas, in the order of the merge (area_names); None
-                                        # as area_count: the sinks' area filter is locked then
-    areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
+    tags_text: str                # the text of the form's tag file (TAGS_FILE), "" without one
+    tag_count: int | None         # the tags of the effective list (tag_names); None without
+                                  # one: no tag file, or the core refuses a list
+    tag_names: tuple[str, ...] | None   # those tags, in the order of the merge (tag_names); None
+                                        # as tag_count: the sinks' tag filter is locked then
+    tags_elsewhere: str | None    # [enrich] tags as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
     other_wikis: tuple[WikiForm, ...]   # the other wiki sinks, in the order of spine.toml (all
                                         # of them while the core finds no home wiki)
@@ -169,15 +169,15 @@ class SettingsView:
     author: str                   # the top-level author, "" without one
     author_email: str             # the top-level author_email, "" without one
     batch: int
-    # (sink name, its areas) per wiki whose _meta/areas.txt brings areas, in spine.toml order.
-    wiki_areas: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    area_warnings: tuple[Message, ...] = ()   # the core's warnings on the wikis' lists (coded)
-    area_error: Message | None = None     # why the core has no effective list (EffectiveAreas
+    # (sink name, its tags) per wiki whose _meta/tags.txt brings tags, in spine.toml order.
+    wiki_tags: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    tag_warnings: tuple[Message, ...] = ()    # the core's warnings on the wikis' lists (coded)
+    tag_error: Message | None = None      # why the core has no effective list (EffectiveTags
                                           # .error, coded): the own list, or the home wiki's
-    own_areas_valid: bool = False         # the form's area file alone is a valid list: an
-                                          # area_error is then the home wiki's
-    # (area, ((label, hint), ...)) per area of the effective list that the lists describe in
-    # more than one way; label None for the own list (the area file), else the wiki's sink name
+    own_tags_valid: bool = False          # the form's tag file alone is a valid list: a
+                                          # tag_error is then the home wiki's
+    # (tag, ((label, hint), ...)) per tag of the effective list that the lists describe in
+    # more than one way; label None for the own list (the tag file), else the wiki's sink name
     # (which may be "own" too), in merge order.
     hint_conflicts: tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...] = ()
     # The raw-file archive ([archive]): its `path` as written, None without the table ("" for a
@@ -231,16 +231,16 @@ def read_settings(instance: Instance) -> SettingsView:
     sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
-    effective = _effective_areas(wikis, config_dir)
-    names = None if effective.areas is None else effective.areas.names
+    effective = _effective_tags(wikis, config_dir)
+    names = None if effective.tags is None else effective.tags.names
     archive = data.get("archive")
     archive_path = _str(archive, "path") if isinstance(archive, dict) else None
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
-        areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
-        area_names=names,
-        areas_elsewhere=_areas_elsewhere(enrich, config_dir),
+        tags_text=_tags_text(config_dir), tag_count=None if names is None else len(names),
+        tag_names=names,
+        tags_elsewhere=_tags_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(home, instance, effective, is_home=True),
         other_wikis=tuple(_wiki(w, instance, effective, is_home=False)
                           for w in wikis if w is not home),
@@ -251,10 +251,10 @@ def read_settings(instance: Instance) -> SettingsView:
         batch=app.enrich_batch,
         # sources[0] is the own list (any sources are), the rest the wikis' (a wiki sink may be
         # named "own" too).
-        wiki_areas=tuple((s.label, s.areas.names) for s in effective.sources[1:]),
-        area_warnings=effective.warnings,
-        area_error=effective.error,
-        own_areas_valid=read_effective_areas(config_dir / AREAS_FILE, []).error is None,
+        wiki_tags=tuple((s.label, s.tags.names) for s in effective.sources[1:]),
+        tag_warnings=effective.warnings,
+        tag_error=effective.error,
+        own_tags_valid=read_effective_tags(config_dir / TAGS_FILE, []).error is None,
         hint_conflicts=_hint_conflicts(effective),
         archive_path=archive_path,
         archive_size=_folder_size(anchored(archive_path or "", config_dir)),
@@ -266,8 +266,8 @@ def _unreadable(message: str, config_dir: Path) -> SettingsView:
     the core's and [app]'s error alike (as read_app_settings has it), the forms empty and
     locked; the language packs of `config_dir` as ever."""
     return SettingsView(config_error=message, app_error=message, editable=False, sources=(),
-                        enrich=None, areas_text="", area_count=None, area_names=None,
-                        areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
+                        enrich=None, tags_text="", tag_count=None, tag_names=None,
+                        tags_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
                         author_email="", batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
 
 
@@ -410,7 +410,7 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
     key_set, key_env = _secret(table, "api_key", ENRICH_KEY_NAME, instance)
     return EnrichForm(base_url=_url(table, "base_url"), model=_str(table, "model"),
                       language=_str(table, "language", DEFAULT_LANGUAGE),
-                      areas=_str(table, "areas"),
+                      tags=_str(table, "tags"),
                       key_set=key_set, key_env=key_env,
                       thinking_off=_thinking_off(table, instance.config_path.parent))
 
@@ -442,20 +442,20 @@ def _thinking_off(enrich: dict, config_dir: Path) -> bool:
         return False
 
 
-def _areas_text(config_dir: Path) -> str:
-    """The text of the form's area file; "" without one, or when it cannot be read as UTF-8.
-    It is read whether [enrich] names it or not: the areas come first when setting up."""
+def _tags_text(config_dir: Path) -> str:
+    """The text of the form's tag file; "" without one, or when it cannot be read as UTF-8.
+    It is read whether [enrich] names it or not: the tags come first when setting up."""
     try:
-        return (config_dir / AREAS_FILE).read_text(encoding="utf-8")
+        return (config_dir / TAGS_FILE).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
 
 
-def area_names(config_path: Path) -> tuple[str, ...] | None:
-    """The areas of the effective list of the spine.toml `config_path` (_effective_areas), in the
-    order of the merge: what a sink's area filter (`tags`) may name in the forms. The wikis come
+def tag_names(config_path: Path) -> tuple[str, ...] | None:
+    """The tags of the effective list of the spine.toml `config_path` (_effective_tags), in the
+    order of the merge: what a sink's tag filter (`tags`) may name in the forms. The wikis come
     from the raw TOML; a file that cannot be read or is no TOML names none (the own list alone).
-    None without the form's area file, or when the core refuses a list (read_effective_areas)."""
+    None without the form's tag file, or when the core refuses a list (read_effective_tags)."""
     try:
         data = tomllib.loads(config_path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -463,51 +463,51 @@ def area_names(config_path: Path) -> tuple[str, ...] | None:
     sinks = data.get("sink")
     wikis = ([s for s in sinks if isinstance(s, dict) and s.get("provider") == "wiki"]
              if isinstance(sinks, list) else [])
-    effective = _effective_areas(wikis, config_path.parent)
-    return None if effective.areas is None else effective.areas.names
+    effective = _effective_tags(wikis, config_path.parent)
+    return None if effective.tags is None else effective.tags.names
 
 
-def _effective_areas(wikis: list[dict], config_dir: Path) -> EffectiveAreas:
-    """The core's effective area list (read_effective_areas) for the wiki sinks `wikis` (their
-    tables as written, in spine.toml order) of the spine.toml in `config_dir`: the form's area
+def _effective_tags(wikis: list[dict], config_dir: Path) -> EffectiveTags:
+    """The core's effective tag list (read_effective_tags) for the wiki sinks `wikis` (their
+    tables as written, in spine.toml order) of the spine.toml in `config_dir`: the form's tag
     file as the own list, the working copy of each wiki that names a `repo`, anchored as the
     core anchors it (a `repo` whose ~ cannot be expanded as none: the core refuses it), the
     home wiki as _home_wiki finds it."""
     home = _home_wiki(wikis)
     repos = ((w, anchored(_str(w, "repo"), config_dir)) for w in wikis)
-    return read_effective_areas(config_dir / AREAS_FILE,
-                                [(_str(w, "name"), repo, w is home)
-                                 for w, repo in repos if repo is not None])
+    return read_effective_tags(config_dir / TAGS_FILE,
+                               [(_str(w, "name"), repo, w is home)
+                                for w, repo in repos if repo is not None])
 
 
-def _hint_conflicts(effective: EffectiveAreas
+def _hint_conflicts(effective: EffectiveTags
                     ) -> tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...]:
-    """(area, ((label, hint), ...)) per area of the effective list for which the merge kept more
+    """(tag, ((label, hint), ...)) per tag of the effective list for which the merge kept more
     than one distinct hint: every (label, hint) the lists give it, in the order of the lists.
     The own list is sources[0] and labelled None (a wiki sink may be named "own")."""
-    if effective.areas is None:
+    if effective.tags is None:
         return ()
     conflicts = []
-    for area, hints in zip(effective.areas.names, effective.areas.hints, strict=True):
+    for tag, hints in zip(effective.tags.names, effective.tags.hints, strict=True):
         if len(hints) > 1:
-            conflicts.append((area, tuple(
+            conflicts.append((tag, tuple(
                 (None if i == 0 else source.label, hint)
                 for i, source in enumerate(effective.sources)
-                for hint in dict(zip(source.areas.names, source.areas.hints)).get(area, ()))))
+                for hint in dict(zip(source.tags.names, source.tags.hints)).get(tag, ()))))
     return tuple(conflicts)
 
 
-def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
-    """[enrich] areas as written, when it names another file than the form's AREAS_FILE."""
-    areas = _str(enrich or {}, "areas")
-    if not areas:
+def _tags_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
+    """[enrich] tags as written, when it names another file than the form's TAGS_FILE."""
+    tags = _str(enrich or {}, "tags")
+    if not tags:
         return None
-    path = anchored(areas, config_dir)
+    path = anchored(tags, config_dir)
     try:
-        same = path is not None and path.resolve() == (config_dir / AREAS_FILE).resolve()
+        same = path is not None and path.resolve() == (config_dir / TAGS_FILE).resolve()
     except (OSError, RuntimeError, ValueError):
         same = False
-    return None if same else areas
+    return None if same else tags
 
 
 def _is_dir(path: Path | None) -> bool:
@@ -519,10 +519,10 @@ def _home_wiki(wikis: list[dict]) -> dict | None:
     return home_of(wikis, lambda wiki: wiki.get("home") is True)
 
 
-def _wiki(table: dict, instance: Instance, effective: EffectiveAreas, *,
+def _wiki(table: dict, instance: Instance, effective: EffectiveTags, *,
           is_home: bool) -> WikiForm:
     """The form of the wiki sink `table`; `is_home`: it is the home wiki (_home_wiki), whose
-    filter the app never edits (no missing or stale areas)."""
+    filter the app never edits (no missing or stale tags)."""
     name = _str(table, "name")
     key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
     repo = _str(table, "repo")
@@ -545,23 +545,23 @@ def _wiki(table: dict, instance: Instance, effective: EffectiveAreas, *,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     maintain_pages=maintain_pages,
                     home=table.get("home") is True,
-                    missing_areas=() if is_home else _missing_areas(name, routing["tags"],
-                                                                    effective),
-                    stale_areas=() if is_home else stale_tags(routing["tags"], effective.areas),
+                    missing_tags=() if is_home else _missing_tags(name, routing["tags"],
+                                                                  effective),
+                    stale_tags=() if is_home else stale_tags(routing["tags"], effective.tags),
                     **routing)
 
 
-def _missing_areas(name: str, tags: tuple[str, ...], effective: EffectiveAreas
-                   ) -> tuple[str, ...]:
-    """The areas of the wiki sink `name`'s own _meta/areas.txt (its list among the effective
-    list's sources) that its `tags` filter lacks; () without a filter (it takes every area)."""
+def _missing_tags(name: str, tags: tuple[str, ...], effective: EffectiveTags
+                  ) -> tuple[str, ...]:
+    """The tags of the wiki sink `name`'s own _meta/tags.txt (its list among the effective
+    list's sources) that its `tags` filter lacks; () without a filter (it takes every tag)."""
     if not tags:
         return ()
-    own = next((s.areas.names for s in effective.sources[1:] if s.label == name), ())
-    return tuple(area for area in own if area not in tags)
+    own = next((s.tags.names for s in effective.sources[1:] if s.label == name), ())
+    return tuple(tag for tag in own if tag not in tags)
 
 
-def _hindsight(table: dict, instance: Instance, effective: EffectiveAreas) -> HindsightForm:
+def _hindsight(table: dict, instance: Instance, effective: EffectiveTags) -> HindsightForm:
     name = _str(table, "name")
     key_set, key_env = _secret(table, "api_key", hindsight_key_name(name), instance)
     routing = _routing(table)
@@ -569,7 +569,7 @@ def _hindsight(table: dict, instance: Instance, effective: EffectiveAreas) -> Hi
                          content=_str(table, "content", "chat"),
                          approval=_str(table, "approval", "auto"), key_set=key_set,
                          key_env=key_env,
-                         stale_areas=stale_tags(routing["tags"], effective.areas), **routing)
+                         stale_tags=stale_tags(routing["tags"], effective.tags), **routing)
 
 
 def _routing(table: dict) -> dict:

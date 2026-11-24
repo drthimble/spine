@@ -91,10 +91,10 @@ class SinkConfig:
 class EnrichConfig:
     base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
     model: str
-    areas: str                        # area-list file, anchored to the config file's directory
+    tags: str                         # tag-list file, anchored to the config file's directory
     provider: str = "openai"          # LLM adapter; checked when the client is built
     api_key_env: str | None = None    # the api_key's environment variable ...
-    api_key_file: str | None = None   # ... or file, anchored like areas
+    api_key_file: str | None = None   # ... or file, anchored like tags
     api_key: str | None = None        # the key itself: set by spine.wiring, not load_config
     language: str = DEFAULT_LANGUAGE  # the id of the language pack of the enrichment's prose;
                                       # structure stays English
@@ -102,11 +102,11 @@ class EnrichConfig:
     max_output_tokens: int = 8192
     timeout: float = 900.0            # per-call HTTP timeout in seconds
     extra_body: dict = field(default_factory=dict)   # merged into every request; wins
-    prompt: str | None = None         # prompt file, anchored like areas; None = shipped default
+    prompt: str | None = None         # prompt file, anchored like tags; None = shipped default
     merge_prompt: str | None = None   # prompt file for merging the parts of a split chat
     chars_per_token: float = 3.0      # the token estimate: characters per token
     thinking_off: str | None = None   # the ways to turn thinking off (spine.enrich.thinking),
-                                      # anchored like areas; None = the shipped list
+                                      # anchored like tags; None = the shipped list
 
 
 @dataclass(frozen=True)
@@ -244,7 +244,7 @@ SINK_PROVIDER_KEYS = {
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 # The [enrich] keys: EnrichConfig's fields but api_key, which spine.wiring reads from api_key_env
 # or api_key_file (the key itself never stands in spine.toml).
-_ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env", "api_key_file",
+_ENRICH_KEYS = frozenset({"base_url", "model", "tags", "provider", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
                           "thinking_off"})
@@ -529,8 +529,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     """Validate the [enrich] table into an EnrichConfig. Required: base_url (an address
-    http(s)://host[:port][/path] without a user or password, _check_base_url), model and areas;
-    a relative `areas`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
+    http(s)://host[:port][/path] without a user or password, _check_base_url), model and tags;
+    a relative `tags`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The provider name is not checked here but
     where the client is built, as for a sink; the files are not read here either, nor is the
@@ -539,7 +539,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
     _reject_unknown_keys(e, _ENRICH_KEYS, "config.unknown_keys", where=f"{where}:")
-    for key in ("base_url", "model", "areas"):
+    for key in ("base_url", "model", "tags"):
         _str(e, key, where, required=True)
     for key in ("provider", "language", "prompt", "merge_prompt", "thinking_off"):
         _str(e, key, where)
@@ -555,7 +555,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     paths = {key: anchor_path(e[key], config_dir)
-             for key in ("areas", "prompt", "merge_prompt", "thinking_off") if key in e}
+             for key in ("tags", "prompt", "merge_prompt", "thinking_off") if key in e}
     cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths))
     # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
     if not 1 <= cfg.max_input_tokens * cfg.chars_per_token < math.inf:
@@ -589,7 +589,7 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     "summary") sends the home wiki's chat files, so it needs a wiki sink. Every other wiki copies
     its chat files from the home wiki, so it has no chat_template; and what the home wiki lacks
     neither another wiki nor a summary sink can copy: when the home wiki has a tags filter, each
-    of them (in declaration order) needs one within its areas, and include_untagged only if the
+    of them (in declaration order) needs one within its tags, and include_untagged only if the
     home wiki has that too (the messages say "this wiki" or "this sink"). Raises ConfigError on
     the first violation."""
     wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
@@ -631,19 +631,19 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
         if wiki.chat_template is not None:
             raise ConfigError("config.chat_template_not_home", name=wiki.name, home=home.name)
     if not home.tags:
-        return                                       # the home wiki takes every area
-    areas = ", ".join(home.tags)
+        return                                       # the home wiki takes every tag
+    tags = ", ".join(home.tags)
     # Everything that copies from the home wiki, in declaration order.
     copiers = [sink for sink in sinks.values() if sink in others or sink in summaries]
     for sink in copiers:
         if not sink.tags:
             raise ConfigError("config.wiki_without_tags" if sink.provider == "wiki"
                               else "config.sink_without_tags", name=sink.name, home=home.name,
-                              areas=areas)
+                              tags=tags)
         outside = [tag for tag in sink.tags if tag not in home.tags]
         if outside:
-            raise ConfigError("config.areas_not_home", name=sink.name, home=home.name,
-                              outside=", ".join(outside), areas=areas)
+            raise ConfigError("config.tags_not_home", name=sink.name, home=home.name,
+                              outside=", ".join(outside), tags=tags)
         if sink.include_untagged and not home.include_untagged:
             raise ConfigError("config.untagged_not_home", name=sink.name, home=home.name)
 
@@ -667,7 +667,7 @@ def load_config(path) -> Config:
     on another wiki than the home wiki, another wiki or a summary sink whose tags filter does
     not lie within the home wiki's, an incomplete or mistyped [enrich] table, an [archive] that
     is no table, lacks its path or has a level outside 0-9, or an [app] that is no table (the
-    area list, the wiki repo and its files are not read here, nor the archive folder, nor any
+    tag list, the wiki repo and its files are not read here, nor the archive folder, nor any
     secret, nor the keys of [app], which belong to the local app). Then the language packs it
     chooses (chosen_languages: [enrich] language, then each wiki's, also the one a wiki gets
     without `language`) are read from the own ones (Config.languages) or the shipped ones:

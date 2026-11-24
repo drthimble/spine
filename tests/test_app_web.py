@@ -19,8 +19,8 @@ from types import SimpleNamespace                               # noqa: E402
 
 from spine.check import _thinking_result                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
-from spine.enrich.areas import stale_tags_warning              # noqa: E402
 from spine.enrich.llm import AnswerCutOff                       # noqa: E402
+from spine.enrich.tags import stale_tags_warning                # noqa: E402
 from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
@@ -443,7 +443,7 @@ HELD_ENRICHMENT = "2 Chats zurückgehalten, noch ohne Zusammenfassung"
 def _spec_example(inst) -> None:
     """The run of the spec's example: an update with three sinks (the home wiki, another wiki, a
     bank) that summarized 5 chats, left 84 and held 2 back from each sink for their summary."""
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
         CONFIGURED +
         '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
@@ -452,7 +452,7 @@ def _spec_example(inst) -> None:
         'maintain_pages = false\n'
         '[[sink]]\nname = "test-install"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
         'bank = "b"\n'
-        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
         "[app]\nenrich_batch = 5\n", encoding="utf-8")
     held = {"n_conversations": 2, "n_deferred": 2, "n_waiting": {"enrichment": 2, "home wiki": 0}}
     _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 84},
@@ -589,7 +589,7 @@ def test_the_last_run_lists_its_warnings_in_the_page_language(client, inst, secr
     page = _page(log_in(client, secret))
     box = page.one('[data-reasons="warnings"]')
     assert box.one("summary").text == "1 Warnung"
-    assert box.one("li").text == ("Der Bereichsfilter des Ziels „team“ nennt Bereiche, die in "
+    assert box.one("li").text == ("Der Tag-Filter des Ziels „team“ nennt Tags, die in "
                                   "keiner Liste stehen: x")
 
 
@@ -806,15 +806,15 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
         encoding="utf-8")
     page = _page(log_in(client, secret))
-    # No filter: every area, no "Bereiche" chip.
+    # No filter: every tag, no "Tags" chip.
     assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
                                      "alle Chats", "nennt den Autor"]
-    # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
+    # An auto sink with a filter takes the chats of its tags: its "Tags" chip says so.
     assert _target(page, "team-wiki") == ["Wiki", "veröffentlicht per Pull-Request",
-                                          "Bereiche: ai, homelab + ohne Bereich"]
+                                          "Tags: ai, homelab + ohne Tag"]
     assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
     assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats"]
-    assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Bereiche: ai"]
+    assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Tags: ai"]
     assert _target(page, "r") == ["Radar", "alle Chats"]
 
 
@@ -998,8 +998,8 @@ HOME_NO_COPY = "Das Home-Wiki „home“ hat keine Arbeitskopie." + HOME_REST
 
 
 def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
-    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(CONFIGURED + enrich, encoding="utf-8")
     assert ("info", HOME_NONE) in notes(_page(log_in(client, secret)))
     inst.config_path.write_text(
@@ -1079,7 +1079,7 @@ def _write_config(inst, *, knowledge=True, sinks=True, enrich=False, extra="") -
         text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
                  'base_url = "http://h:1"\nbank = "b"\n')
     if enrich:
-        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
     inst.config_path.write_text(text + extra, encoding="utf-8")
 
 
@@ -1532,15 +1532,15 @@ def test_run_hints_name_each_known_message_once(german):
     assert run_hints(_job([TOKENS_MESSAGE, AnswerCutOff(None).message])) == [TOKENS_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
     assert run_hints(_job()) == []
-    # A wiki without its working copy leaves its areas out too: both codes, one hint.
-    no_copy = Message("areas.sink.no_copy", {"name": "home"})
+    # A wiki without its working copy leaves its tags out too: both codes, one hint.
+    no_copy = Message("tags.sink.no_copy", {"name": "home"})
     assert run_hints(_job([no_copy])) == [WIKI_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, no_copy, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
 
 
 @pytest.mark.parametrize("code, hint", [
     ("wiki.no_working_copy", "Die Arbeitskopie des Wikis fehlt noch"),
-    ("areas.sink.no_copy", "Die Arbeitskopie des Wikis fehlt noch"),
+    ("tags.sink.no_copy", "Die Arbeitskopie des Wikis fehlt noch"),
     ("enrich.answer_cut", "Das Sprachmodell hat Antworten abgeschnitten"),
     ("check.thinking.direct", "Das Modell antwortet direkt."),
     ("check.thinking.forced", "Das Modell denkt und lässt sich nicht abschalten")])
@@ -2084,8 +2084,8 @@ def test_the_spec_example_renders_in_english(client, inst, secret):
 
 
 def test_overview_notes_render_in_english(client, inst, secret):
-    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
         CONFIGURED + enrich + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
         'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
@@ -2165,11 +2165,11 @@ def test_the_shared_blocks_render_in_english(app):
                               in_instance=False, files=1, files_more=False)
     missing = SimpleNamespace(**{**vars(present), "exists": False, "in_instance": True})
     form = SimpleNamespace(approval="manual", with_author=False, key_env="KEY",
-                           areas=SimpleNamespace(locked=True, listed=[], chosen=["x"],
-                                                 untagged=False))
+                           tag_boxes=SimpleNamespace(locked=True, listed=[], chosen=["x"],
+                                                     untagged=False))
     template = """{% from "_ui.html" import db_state_note, config_error_note, more, copy_button,
         remove_button, check_button, filter_form, listed_note %}
-    {% from "_forms.html" import secret_state, approval_field, author_field, area_fields,
+    {% from "_forms.html" import secret_state, approval_field, author_field, tag_fields,
         source_line %}
     <div id=a>{{ db_state_note(true, none) }}</div>
     <div id=b>{{ db_state_note(false, "x", "/db") }}</div>
@@ -2179,7 +2179,7 @@ def test_the_shared_blocks_render_in_english(app):
       {{- check_button("sources", false) }}</div>
     <div id=f>{{ filter_form("/f", "Match", "", "", false) }}{{ listed_note(30, 10) }}</div>
     <div id=g>{{ secret_state(form) }}</div><div id=h>{{ approval_field(form) }}</div>
-    <div id=i>{{ author_field(form, none) }}</div><div id=j>{{ area_fields(form) }}</div>
+    <div id=i>{{ author_field(form, none) }}</div><div id=j>{{ tag_fields(form) }}</div>
     <div id=k>{{ source_line(present, files=true) }}</div>
     <div id=l>{{ source_line(missing) }}</div>"""
     with in_request(app, "en"):
@@ -2201,7 +2201,7 @@ def test_the_shared_blocks_render_in_english(app):
     assert text["h"] == "Approval automatic (all chats) by me (approved chats only)"
     assert page.one("#i label").text == "with author"
     assert page.one("#i .hint").text == "needs an author (see the Author section)"
-    assert text["j"] == ("Areas x also chats without an area Locked until the Areas section has a "
+    assert text["j"] == ("Tags x also chats without a tag Locked until the Tags section has a "
                          "valid list; saving keeps the filter as it is.")
     assert text["k"] == "Claude Code 1 file p"
     assert text["l"] == "Claude Code file or folder missing – not read in"

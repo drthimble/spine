@@ -170,10 +170,10 @@ def test_no_source_is_a_skip(tmp_path):
 # -- enrich ------------------------------------------------------------------------------------
 
 def _enrich_checks(tmp_path, cfg) -> list[CheckResult]:
-    """The results of the enrich part of `cfg` but its areas line (the area list's own tests
+    """The results of the enrich part of `cfg` but its tags line (the tag list's own tests
     check that)."""
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
-    return [result for result in results if result.subject != "areas"]
+    return [result for result in results if result.subject != "tags"]
 
 
 def _enrich(tmp_path, monkeypatch, finding, extra=""):
@@ -183,72 +183,72 @@ def _enrich(tmp_path, monkeypatch, finding, extra=""):
 
 
 def test_no_enrich_is_a_skip(tmp_path):
-    # Without [enrich] there is no area list: no areas line either.
+    # Without [enrich] there is no tag list: no tags line either.
     result = _one(_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"enrich"})))
     assert result == CheckResult("skip", "[enrich]", "no [enrich] (non-LLM mode)")
 
 
-def _wiki(tmp_path, name, areas=None, *, home=False):
-    """A wiki [[sink]] `name` whose working copy (a plain folder: the area list needs no git)
-    holds `areas` as its _meta/areas.txt, or no such file."""
+def _wiki(tmp_path, name, tags=None, *, home=False):
+    """A wiki [[sink]] `name` whose working copy (a plain folder: the tag list needs no git)
+    holds `tags` as its _meta/tags.txt, or no such file."""
     repo = tmp_path / name
     repo.mkdir()
-    if areas is not None:
+    if tags is not None:
         (repo / "_meta").mkdir()
-        (repo / "_meta" / "areas.txt").write_text(areas, encoding="utf-8")
+        (repo / "_meta" / "tags.txt").write_text(tags, encoding="utf-8")
     return (f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "{repo}"\n'
             + ("home = true\n" if home else ""))
 
 
-def _areas(tmp_path, monkeypatch, text, areas="ai\nhomelab\nmedical\ngarden\nfood\n"):
+def _tags(tmp_path, monkeypatch, text, tags="ai\nhomelab\nmedical\ngarden\nfood\n"):
     """The results of the enrich part of the config `text` after an [enrich] whose own list
-    holds `areas`; the LLM is a stand-in."""
+    holds `tags`; the LLM is a stand-in."""
     _llm(monkeypatch, "reachable; model m listed")
-    cfg = _config(tmp_path, enrich_block(tmp_path, areas) + text)
+    cfg = _config(tmp_path, enrich_block(tmp_path, tags) + text)
     return _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
 
 
-def test_check_areas_counts_own_and_wikis(tmp_path, monkeypatch):
-    # The effective list (an area once, at its first place), then each list that contributes:
-    # the home wiki without _meta/areas.txt contributes nothing and is not named.
-    results = _areas(tmp_path, monkeypatch,
-                     _wiki(tmp_path, "wiki", home=True)
-                     + _wiki(tmp_path, "team", "ai\nkunden\nnetzwerk\n"))
-    assert results[0] == CheckResult("ok", "areas", "7 areas (own 5, wiki 'team' 3)")
-    assert [result.subject for result in results] == ["areas", "[enrich]"]
+def test_check_tags_counts_own_and_wikis(tmp_path, monkeypatch):
+    # The effective list (a tag once, at its first place), then each list that contributes:
+    # the home wiki without _meta/tags.txt contributes nothing and is not named.
+    results = _tags(tmp_path, monkeypatch,
+                    _wiki(tmp_path, "wiki", home=True)
+                    + _wiki(tmp_path, "team", "ai\nkunden\nnetzwerk\n"))
+    assert results[0] == CheckResult("ok", "tags", "7 tags (own 5, wiki 'team' 3)")
+    assert [result.subject for result in results] == ["tags", "[enrich]"]
     assert results[1].status == "ok"
 
 
-def test_check_areas_with_the_own_list_alone(tmp_path, monkeypatch):
-    results = _areas(tmp_path, monkeypatch, "", areas="ai\n")
-    assert results[0] == CheckResult("ok", "areas", "1 area (own 1)")
+def test_check_tags_with_the_own_list_alone(tmp_path, monkeypatch):
+    results = _tags(tmp_path, monkeypatch, "", tags="ai\n")
+    assert results[0] == CheckResult("ok", "tags", "1 tag (own 1)")
 
 
-def test_check_areas_warns_on_side_wiki_and_stale_tags(tmp_path, monkeypatch):
-    # A side wiki's invalid list is left out with a warning; a tags filter naming an area in no
+def test_check_tags_warns_on_side_wiki_and_stale_tags(tmp_path, monkeypatch):
+    # A side wiki's invalid list is left out with a warning; a tags filter naming a tag in no
     # list is a warning too (the sink still runs), never an error.
-    results = _areas(tmp_path, monkeypatch,
-                     _HINDSIGHT + 'tags = ["ai", "nope"]\n'
-                     + _wiki(tmp_path, "wiki", "kunden\n", home=True)
-                     + _wiki(tmp_path, "team", "Kunden\n"))
-    area_file = tmp_path / "team" / "_meta" / "areas.txt"
+    results = _tags(tmp_path, monkeypatch,
+                    _HINDSIGHT + 'tags = ["ai", "nope"]\n'
+                    + _wiki(tmp_path, "wiki", "kunden\n", home=True)
+                    + _wiki(tmp_path, "team", "Kunden\n"))
+    tag_file = tmp_path / "team" / "_meta" / "tags.txt"
     assert results[0] == CheckResult(
-        "warn", "areas",
-        f"6 areas (own 5, wiki 'wiki' 1); sink 'team': its area list _meta/areas.txt is "
-        f"invalid: {area_file}:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its "
-        f"areas are left out; sink 'main': tags filter names area(s) in no area list: nope")
+        "warn", "tags",
+        f"6 tags (own 5, wiki 'wiki' 1); sink 'team': its tag list _meta/tags.txt is "
+        f"invalid: {tag_file}:1: tag 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its "
+        f"tags are left out; sink 'main': tags filter names tag(s) in no tag list: nope")
     assert results[1].subject == "[enrich]" and results[1].status == "ok"
 
 
-def test_check_areas_fails_on_the_own_list(tmp_path, monkeypatch):
+def test_check_tags_fails_on_the_own_list(tmp_path, monkeypatch):
     built = _llm(monkeypatch, "fine")
     cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
-                            'areas = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
+                            'tags = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
-    error = (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
+    error = (f"the [enrich] tag list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
              f"file or directory)")
-    assert results == [CheckResult("fail", "areas", error),
+    assert results == [CheckResult("fail", "tags", error),
                        CheckResult("fail", "[enrich]", error)]
     assert built == []
 
@@ -432,7 +432,7 @@ def test_a_client_without_a_probe_gets_no_test_question(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or Bare())
     cfg = _config(tmp_path, enrich_block(tmp_path))
     result = _one(_enrich_checks(tmp_path, cfg))
-    assert result == CheckResult("ok", "[enrich]", "area list and prompts readable; no "
+    assert result == CheckResult("ok", "[enrich]", "tag list and prompts readable; no "
                                                    "reachability check for provider 'openai'")
     assert len(built) == 1
 
@@ -940,7 +940,7 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
                                                     .replace('"knowledge"', '"other"')
                             + enrich_block(tmp_path))
     subjects = [r.subject for r in _checks(cfg, db=str(tmp_path / "d.db"))]
-    assert subjects == ["db", f"source perplexity {FIX}", "areas", "[enrich]", "sink 'main'",
+    assert subjects == ["db", f"source perplexity {FIX}", "tags", "[enrich]", "sink 'main'",
                         "sink 'b'"]
 
 
@@ -951,7 +951,7 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
     checks = iter_checks(cfg, db=str(tmp_path / "d.db"))
     assert next(checks).subject == "db"
     assert built == []                                     # [enrich] not checked yet
-    assert [r.subject for r in checks] == ["sources", "areas", "[enrich]", "sink 'main'"]
+    assert [r.subject for r in checks] == ["sources", "tags", "[enrich]", "sink 'main'"]
     assert len(built) == 2                                 # the GET's client, a test question
     with pytest.raises(ValueError, match="unknown check part"):
         iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))

@@ -4,7 +4,7 @@ ignore = ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
 
 [types.chat]
 paths = ["chats/*/*.md"]
-frontmatter = { required = ["type", "chat_id", "source", "chat_date", "content_fingerprint", "topics"], properties = { type = { const = "chat" } } }
+frontmatter = { required = ["type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"], properties = { type = { const = "chat" } } }
 
 [types.topic]
 paths = ["pages/**/*.md"]

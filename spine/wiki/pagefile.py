@@ -231,7 +231,7 @@ def page_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
     invalid, such as a missing H1. The template's own links are taken to exist; one that leaves
     the repository is a finding. Its anchors are made and checked by the rule `slug`, the
     wiki's forge's (as in PageContext)."""
-    topic = "area/topic"
+    topic = "tag/topic"
     data = PageData(topic, PageContent.empty(topic), {}, "2000-01-01", "new", 0)
     text = render_page(data, PageContext("topic", None, (), (), (), {}, slug=slug), template)
     return validate_page(text, template_headings(template), lambda path: True, page_path(topic),
@@ -251,7 +251,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
     front = {"type": "topic", "topic_id": data.topic, "title": content.title,
-             "description": content.description, "area": data.topic.split("/")[0],
+             "description": content.description, "tag": data.topic.split("/")[0],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
              "synthesized": True, "sources": len(data.sources),
@@ -477,7 +477,7 @@ def _ref(raw, at: str) -> str:
 
 def _topic(raw, at: str) -> str:
     if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
-        raise _Invalid(f"{at}: {raw!r} is not a topic path area/topic[/subtopic…]")
+        raise _Invalid(f"{at}: {raw!r} is not a topic path tag/topic[/subtopic…]")
     return raw
 
 

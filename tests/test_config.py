@@ -703,7 +703,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
                                "related_min_shared": 2, "split_excerpt_chars": 600}
     assert PageRules(**wiki.page_rules) == PageRules()  # the defaults, too
     e = cfg.enrich
-    assert e is not None and e.areas == str(tmp_path / "areas.txt")
+    assert e is not None and e.tags == str(tmp_path / "tags.txt")
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
         "openai", "de", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
@@ -1165,7 +1165,7 @@ _AI_GARDEN = 'tags = ["ai", "garden"]\n'
 
 
 @pytest.mark.parametrize("home, team, ok", [
-    # Without a filter the home wiki takes every area: every other wiki lies within it.
+    # Without a filter the home wiki takes every tag: every other wiki lies within it.
     ("", "", True),
     ("", 'tags = ["baking"]\ninclude_untagged = true\n', True),
     (_AI_GARDEN, 'tags = ["garden"]\n', True),
@@ -1173,21 +1173,21 @@ _AI_GARDEN = 'tags = ["ai", "garden"]\n'
     (_AI_GARDEN + "include_untagged = true\n", 'tags = ["ai"]\ninclude_untagged = true\n', True),
     (_AI_GARDEN + "include_untagged = true\n", 'tags = ["ai"]\n', True),
     (_AI_GARDEN, "",
-     "the home wiki 'own' takes only the areas ai, garden; give this wiki a tags filter within "
+     "the home wiki 'own' takes only the tags ai, garden; give this wiki a tags filter within "
      "them"),
     (_AI_GARDEN, "tags = []\n",
-     "the home wiki 'own' takes only the areas ai, garden; give this wiki a tags filter within "
+     "the home wiki 'own' takes only the tags ai, garden; give this wiki a tags filter within "
      "them"),
     (_AI_GARDEN, 'tags = ["ai", "baking"]\n',
-     "areas baking not in the home wiki 'own' (tags ai, garden)"),
+     "tags baking not in the home wiki 'own' (tags ai, garden)"),
     (_AI_GARDEN, 'tags = ["cooking", "ai", "baking"]\n',
-     "areas cooking, baking not in the home wiki 'own' (tags ai, garden)"),
+     "tags cooking, baking not in the home wiki 'own' (tags ai, garden)"),
     (_AI_GARDEN, 'tags = ["ai"]\ninclude_untagged = true\n',
      "include_untagged needs include_untagged on the home wiki 'own' too"),
 ])
-def test_another_wikis_areas_lie_within_the_home(tmp_path, home, team, ok):
+def test_another_wikis_tags_lie_within_the_home(tmp_path, home, team, ok):
     """What the home wiki lacks, no other wiki can copy: with a filter on the home wiki, every
-    other wiki needs one within its areas, and include_untagged only if the home wiki has it.
+    other wiki needs one within its tags, and include_untagged only if the home wiki has it.
     Each other wiki is checked ('club' always lies within), whatever the order."""
     text = (_wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + home)
             + _wiki_on("team", team))
@@ -1271,23 +1271,23 @@ def test_summary_needs_a_wiki_sink(tmp_path):
         "team"]
 
 
-def test_summary_sink_lies_within_the_home_wikis_areas(tmp_path):
+def test_summary_sink_lies_within_the_home_wikis_tags(tmp_path):
     # home wiki tags ["ai", "homelab"]; summary sink tags ["garden"]
     text = _wiki(_AI_HOMELAB) + _TEAM + _SUMMARY + 'tags = ["garden"]\n'
-    with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': areas garden not in the home wiki 'wiki' \(tags ai, homelab\)$"):
+    with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': tags garden not in the home wiki 'wiki' \(tags ai, homelab\)$"):
         load_config(_write(tmp_path, text))
     # Among several wikis it is the one with home = true, wherever the summary sink stands.
     team = _TEAM + _SUMMARY + 'tags = ["ai", "garden"]\n'
     wikis = _wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + _AI_HOMELAB)
     for text in (team + wikis, wikis + team):
         assert _config_error(tmp_path, text) == (
-            "[[sink]] 'team': areas garden not in the home wiki 'own' (tags ai, homelab)")
+            "[[sink]] 'team': tags garden not in the home wiki 'own' (tags ai, homelab)")
     # The other wikis and the summary sinks are checked in declaration order.
     late = _wiki_on("late", 'tags = ["garden"]\n')
     assert _config_error(tmp_path, wikis + late + team) == (
-        "[[sink]] 'late': areas garden not in the home wiki 'own' (tags ai, homelab)")
+        "[[sink]] 'late': tags garden not in the home wiki 'own' (tags ai, homelab)")
     assert _config_error(tmp_path, wikis + team + late).startswith("[[sink]] 'team': ")
-    # Within the home wiki's areas, or a home wiki without a filter (it takes every area).
+    # Within the home wiki's tags, or a home wiki without a filter (it takes every tag).
     for home, tags in ((_AI_HOMELAB, 'tags = ["homelab"]\n'), (_AI_HOMELAB, _AI_HOMELAB),
                        ("", 'tags = ["garden"]\n'), ("", ""),
                        ("", 'tags = ["garden"]\ninclude_untagged = true\n')):
@@ -1298,7 +1298,7 @@ def test_summary_sink_lies_within_the_home_wikis_areas(tmp_path):
 def test_summary_sink_needs_a_filter_when_the_home_wiki_has_one(tmp_path):
     for tags in ("", "tags = []\n"):
         text = _wiki(_AI_HOMELAB) + _TEAM + _SUMMARY + tags
-        with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': the home wiki 'wiki' takes only the areas ai, homelab; give this sink a tags filter within them$"):
+        with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': the home wiki 'wiki' takes only the tags ai, homelab; give this sink a tags filter within them$"):
             load_config(_write(tmp_path, text))
 
 
@@ -1310,8 +1310,8 @@ def test_summary_sink_include_untagged_needs_it_at_home(tmp_path):
     assert cfg.sinks["team"].include_untagged is True
 
 
-def test_chat_sink_is_free_of_the_home_wikis_areas(tmp_path):
-    # content absent or "chat": a filter outside the home wiki's areas loads fine
+def test_chat_sink_is_free_of_the_home_wikis_tags(tmp_path):
+    # content absent or "chat": a filter outside the home wiki's tags loads fine
     for content in ("", 'content = "chat"\n'):
         for tags in ('tags = ["garden"]\n', "", 'tags = ["garden"]\ninclude_untagged = true\n'):
             text = _wiki(_AI_HOMELAB) + _TEAM + content + tags
@@ -1351,7 +1351,7 @@ def test_summary_sink_takes_no_async_sources(tmp_path):
 def _enrich_block(**over):
     """An [enrich] table with the three required keys; `key=None` drops a key, any other value
     (a TOML literal) replaces or adds it."""
-    keys = {"base_url": '"http://llm/v1"', "model": '"m"', "areas": '"areas.txt"'}
+    keys = {"base_url": '"http://llm/v1"', "model": '"m"', "tags": '"tags.txt"'}
     keys.update(over)
     return "[enrich]\n" + "".join(f"{k} = {v}\n" for k, v in keys.items() if v is not None)
 
@@ -1451,12 +1451,12 @@ def test_the_config_imports_the_language_module_without_a_cycle():
 
 def test_enrich_block_parses_with_defaults(tmp_path):
     p = tmp_path / "spine.toml"
-    p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n',
+    p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n',
                  encoding="utf-8")
     e = load_config(p).enrich
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
             e.extra_body) == ("openai", "de", 100_000, 8192, 900.0, {})
-    assert e.areas == str(tmp_path / "areas.txt")
+    assert e.tags == str(tmp_path / "tags.txt")
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
     assert (e.prompt, e.merge_prompt, e.chars_per_token, e.thinking_off) == (None, None, 3.0, None)
@@ -1470,13 +1470,13 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 
 def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
-        areas='"/abs/areas.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
+        tags='"/abs/tags.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
         language='"en"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
         merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
     assert load_config(p).enrich == EnrichConfig(
-        base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
+        base_url="http://llm/v1", model="m", tags="/abs/tags.txt",     # absolute: kept
         provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
         language="en", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
@@ -1510,10 +1510,10 @@ def test_enrich_missing_model_is_an_error(tmp_path):
 
 
 def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
-    for key in ("base_url", "areas"):                      # the other two required keys
+    for key in ("base_url", "tags"):                       # the other two required keys
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
-    for key in ("base_url", "model", "areas", "provider", "language", "prompt", "merge_prompt",
+    for key in ("base_url", "model", "tags", "provider", "language", "prompt", "merge_prompt",
                 "api_key_env", "api_key_file", "thinking_off"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
@@ -1563,9 +1563,9 @@ def test_enrich_rejects_bad_types(tmp_path):
             == "[enrich] extra_body must be a table")
 
 
-_ENRICH_VALID = ("api_key_env, api_key_file, areas, base_url, chars_per_token, extra_body, "
+_ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
-                 "provider, thinking_off, timeout")
+                 "provider, tags, thinking_off, timeout")
 
 
 def test_enrich_unknown_key_is_an_error(tmp_path):

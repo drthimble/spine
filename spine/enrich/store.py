@@ -48,8 +48,8 @@ class Enrichment:
     result: dict
 
     @property
-    def areas(self) -> tuple[str, ...]:
-        return tuple(self.result["areas"])
+    def tags(self) -> tuple[str, ...]:
+        return tuple(self.result["tags"])
 
     @property
     def title(self) -> str:
@@ -115,10 +115,10 @@ class EnrichStore:
              json.dumps(e.result, ensure_ascii=False)))
         self._con.commit()
 
-    def areas(self, document_id: str) -> tuple[str, ...]:
-        """The areas of the chat's stored enrichment, current or not; () without one."""
+    def tags(self, document_id: str) -> tuple[str, ...]:
+        """The tags of the chat's stored enrichment, current or not; () without one."""
         e = self.get(document_id)
-        return () if e is None else e.areas
+        return () if e is None else e.tags
 
     def forget(self, document_id: str) -> int:
         """Drop the chat's enrichment (it was deleted); returns the number of rows removed."""

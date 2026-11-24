@@ -437,21 +437,21 @@ def previous_summary(home_repo: Path | None, store: EnrichStore) -> PreviousFn:
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
-                      area_error: Message | None) -> list[Precondition]:
+                      tag_error: Message | None) -> list[Precondition]:
     """The preconditions the Gate checks for this (built) sink. Needed = the sink type's
-    `requires`, plus "areas" when a tags filter is set; used = its `uses`. Available are the
+    `requires`, plus "tags" when a tags filter is set; used = its `uses`. Available are the
     ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else nothing. Raises
     SinkSetupError when a needed part is not available (without [enrich]: the non-LLM mode),
-    or a tags filter is set and the effective area list cannot be read or is invalid; that it
-    names areas in no list is only a warning (spine.enrich.areas.stale_tags), the caller's to
+    or a tags filter is set and the effective tag list cannot be read or is invalid; that it
+    names tags in no list is only a warning (spine.enrich.tags.stale_tags), the caller's to
     print. A needed or used, available part makes the sink wait for a current enrichment (a sink
     that only uses it waits too, so a chat is not sent without and right after with it).
-    Without [enrich], a sink that only uses areas pushes at once. `area_error` comes from
-    spine.enrich.areas.area_list; the error holds its code (spine.messages.coded)."""
+    Without [enrich], a sink that only uses tags pushes at once. `tag_error` comes from
+    spine.enrich.tags.tag_list; the error holds its code (spine.messages.coded)."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
-        needed.add("areas")
+        needed.add("tags")
     used = set(getattr(sink, "uses", frozenset()))
     available = ENRICHMENT_PARTS if enrich is not None else frozenset()
     missing = needed - available
@@ -463,8 +463,8 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
         raise SinkSetupError(
             f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
             f"does not provide")
-    if tags and area_error is not None:
-        raise SinkSetupError(coded(f"sink {name!r}: {area_error.text}", area_error))
+    if tags and tag_error is not None:
+        raise SinkSetupError(coded(f"sink {name!r}: {tag_error.text}", tag_error))
     if (needed | used) & available:
         return [EnrichmentCurrent(log, enrich_store)]
     return []
@@ -472,13 +472,13 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: EnrichStore,
              approval_store: ApprovalStore,
-             area_error: Message | None) -> tuple[ResolvedSink, object, Gate]:
+             tag_error: Message | None) -> tuple[ResolvedSink, object, Gate]:
     """Resolve and build (prepared_sink_for) ONE sink and make its Gate: (resolved, the built
     sink, the gate). Raises SinkSetupError when the sink cannot be built or gated. The gate's
     values come from resolved.config: its approvals by the [[sink]] name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's
-    areas as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
-    `area_error` comes from spine.enrich.areas.area_list, read once per command. A sink that
+    tags; without it (the non-LLM mode) none, even where an enrichment is stored.
+    `tag_error` comes from spine.enrich.tags.tag_list, read once per command. A sink that
     takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its gate gets HomeWikiCurrent as a delivery precondition, checked past the tags
@@ -486,12 +486,12 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
     resolved, built = prepared_sink_for(cfg, sink, enrich_store=enrich_store)
     enrich = cfg.enrich
     preconditions = preconditions_for(resolved, built, log, enrich_store, enrich,
-                                      area_error=area_error)
+                                      tag_error=tag_error)
     c = resolved.config
     home = getattr(built, "home", None)
     approvals = ApprovalGate(log, approval_store, c.name) if c.approval == "manual" else None
     gate = Gate(log, preconditions=preconditions,
-                areas_of=enrich_store.areas if enrich is not None else None,
+                tags_of=enrich_store.tags if enrich is not None else None,
                 tags_filter=c.tags, include_untagged=c.include_untagged,
                 delivery_preconditions=[HomeWikiCurrent(log, home)] if home is not None else [],
                 approvals=approvals)
@@ -500,14 +500,14 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
 
 def runner_for(cfg: Config, sink: SinkConfig, *, log: EventLog, cursor: CursorStore,
                enrich_store: EnrichStore, approval_store: ApprovalStore,
-               area_error: Message | None,
+               tag_error: Message | None,
                progress=None) -> tuple[ResolvedSink, SinkRunner]:
     """The SinkRunner of ONE sink, its sink and Gate from gate_for: (resolved, runner). Raises
     gate_for's SinkSetupError. Its cursor and retry list are keyed by the provider (and the
     sink's namespace); the chats of the sink's async_sources go last, submitted
     asynchronously."""
     resolved, built, gate = gate_for(cfg, sink, log=log, enrich_store=enrich_store,
-                                     approval_store=approval_store, area_error=area_error)
+                                     approval_store=approval_store, tag_error=tag_error)
     c = resolved.config
     return resolved, SinkRunner(log, cursor, built, provider=c.provider, gate=gate,
                                 progress=progress, async_sources=set(c.async_sources))

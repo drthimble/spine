@@ -22,8 +22,8 @@ ProgressFn = Callable[[int, int, str, int], None]
 @dataclass(frozen=True)
 class Verdict:
     """What sync does with one chat (Gate.verdict). `kind` is "deleted", "deferred",
-    "excluded", "unapproved" or "deliver"; `tags` are the areas a delivery carries (empty while
-    the chat is deleted or waits for one of the gate's `preconditions`: its areas are not read
+    "excluded", "unapproved" or "deliver"; `tags` are the tags a delivery carries (empty while
+    the chat is deleted or waits for one of the gate's `preconditions`: its tags are not read
     then); `waiting` names the preconditions a deferred chat waits for, in the gate's order
     (empty unless `kind` is "deferred")."""
     kind: str
@@ -65,20 +65,20 @@ class Gate:
     """What decides whether sync delivers a chat (`verdict`): the delete list of `log`, the
     `preconditions` (a document reaches the sink only once every one is ready; wiring gives
     them from the sink type's requires/uses and its tags filter), the [[sink]] tags
-    include-filter (`tags_filter`, () for none, with `include_untagged`) on the areas
-    `areas_of` reads (document_id -> its areas, the tags a delivery carries; None: no areas),
+    include-filter (`tags_filter`, () for none, with `include_untagged`) on the tags
+    `tags_of` reads (document_id -> the chat's tags, which a delivery carries; None: no tags),
     the `delivery_preconditions` (checked past the filter: what a delivery needs besides, for
     another wiki the home wiki's file) and the `approvals` of an approval = "manual" sink (None:
     "auto"). It reads, never writes: spine.approval_view gates with it alone."""
 
     def __init__(self, log: EventLog, *, preconditions: Sequence[Precondition] = (),
-                 areas_of: Callable[[str], tuple[str, ...]] | None = None,
+                 tags_of: Callable[[str], tuple[str, ...]] | None = None,
                  tags_filter: tuple[str, ...] = (), include_untagged: bool = False,
                  delivery_preconditions: Sequence[Precondition] = (),
                  approvals: ApprovalGate | None = None):
         self.log = log
         self.preconditions = tuple(preconditions)
-        self.areas_of = areas_of
+        self.tags_of = tags_of
         self.tags_filter = tags_filter
         self.include_untagged = include_untagged
         self.delivery_preconditions = tuple(delivery_preconditions)
@@ -93,17 +93,17 @@ class Gate:
         once approved. Where it stops at a stage of preconditions, it asks each of that stage
         once and names the ones not ready in `waiting` (an unenriched chat waits for its
         enrichment, not also for the home wiki: the later stage is not asked then). `tags` are
-        the ones a delivery carries: the chat's areas, read with `areas_of` (empty without
+        the ones a delivery carries: the chat's tags, read with `tags_of` (empty without
         it)."""
         if self.log.is_deleted(document_id):
             return Verdict("deleted")
         waiting = tuple(p.name for p in self.preconditions if not p.ready(document_id))
         if waiting:
             return Verdict("deferred", waiting=waiting)
-        tags = self.areas_of(document_id) if self.areas_of is not None else ()
-        # Filter: a [[sink]] tags include-filter pushes only documents whose areas overlap it —
-        # or, with include_untagged, documents that ended up without areas. The CLI always pairs
-        # a filter with EnrichmentCurrent, so these areas come from a current enrichment.
+        tags = self.tags_of(document_id) if self.tags_of is not None else ()
+        # Filter: a [[sink]] tags include-filter pushes only documents whose tags overlap it —
+        # or, with include_untagged, documents that ended up without tags. The CLI always pairs
+        # a filter with EnrichmentCurrent, so these tags come from a current enrichment.
         if self.tags_filter and not self._matches(tags):
             return Verdict("excluded", tags)
         waiting = tuple(p.name for p in self.delivery_preconditions if not p.ready(document_id))
@@ -114,7 +114,7 @@ class Gate:
         return Verdict("deliver", tags)
 
     def _matches(self, tags: tuple[str, ...]) -> bool:
-        """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""
+        """Routing match: any overlap with the include-filter, or (include_untagged) no tags."""
         if set(tags) & set(self.tags_filter):
             return True
         return self.include_untagged and not tags

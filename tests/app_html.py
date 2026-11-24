@@ -9,7 +9,7 @@ not how the markup is built (stdlib html.parser, no dependency).
 
 Select by the pages' hooks and by what an element is, never by a CSS class or a wrapper:
 
-    data-card="<name>"   a card or tile: settings cards (sources, archive, areas, enrich, author,
+    data-card="<name>"   a card or tile: settings cards (sources, archive, tags, enrich, author,
                          wiki, hindsight, backup), the overview's tiles (chats, topics, last-run)
                          and cards (sources, sinks), the run panel (run, also id="run"), a chat's
                          sections (targets, preview, summary, transcript), the delete page's
@@ -42,7 +42,7 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
-VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+VOID = frozenset({"tag", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
                   "source", "track", "wbr"})
 INVISIBLE = frozenset({"head", "script", "style", "template", "title"})
 # Phrasing elements whose text runs on with its neighbours'; any other element (and an inline one

@@ -54,21 +54,21 @@ def test_the_checks_run_in_order(tmp_path):
 
 def test_missing_placeholders_are_reported_in_the_given_order(tmp_path):
     p = tmp_path / "t.md"
-    allowed = ("areas", "topics")
+    allowed = ("tags", "topics")
     # Both missing: the first of `required` is named (not the first allowed, not the first by name).
-    assert _error(tmp_path, "none", allowed=allowed, required=("topics", "areas")) == (
+    assert _error(tmp_path, "none", allowed=allowed, required=("topics", "tags")) == (
         f"{p}: $topics is missing")
-    # `why` gives the reason for the names it holds; `$$areas` is a literal, no placeholder.
-    why = {"areas": "see the list"}
-    assert _error(tmp_path, "$topics; $$areas", allowed=allowed, required=("topics", "areas"),
-                  why=why) == f"{p}: $areas is missing (see the list)"
-    assert _error(tmp_path, "$areas", allowed=allowed, required=("topics", "areas"),
+    # `why` gives the reason for the names it holds; `$$tags` is a literal, no placeholder.
+    why = {"tags": "see the list"}
+    assert _error(tmp_path, "$topics; $$tags", allowed=allowed, required=("topics", "tags"),
+                  why=why) == f"{p}: $tags is missing (see the list)"
+    assert _error(tmp_path, "$tags", allowed=allowed, required=("topics", "tags"),
                   why=why) == f"{p}: $topics is missing"
 
 
 def test_placeholders_not_required_may_be_left_out(tmp_path):
-    allowed = ("areas", "language", "topics")
-    assert _load(tmp_path, "Areas: $areas", allowed=allowed, required=("areas",)) == "Areas: $areas"
+    allowed = ("tags", "language", "topics")
+    assert _load(tmp_path, "Tags: $tags", allowed=allowed, required=("tags",)) == "Tags: $tags"
     assert _load(tmp_path, "No placeholder.", allowed=allowed) == "No placeholder."
 
 

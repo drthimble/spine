@@ -315,7 +315,7 @@ class Wiki:
                              chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,
                              **kw)
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
-                                 gate=Gate(self.log, areas_of=self.store.areas,
+                                 gate=Gate(self.log, tags_of=self.store.tags,
                                            preconditions=[EnrichmentCurrent(self.log,
                                                                             self.store)]))
 

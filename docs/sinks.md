@@ -29,17 +29,17 @@ its repo), not by its name. So give every sink a bank of its own: two sinks on o
 cursor, and `sync` warns; when one of them has `approval = "manual"` or `content = "summary"` it
 is a config error.
 
-## Routing by area
+## Routing by tag
 
-With `[enrich]` configured (see [Enrichment](enrichment.md)), a delivery carries the chat's areas
+With `[enrich]` configured (see [Enrichment](enrichment.md)), a delivery carries the chat's tags
 as its tags, which Hindsight stores as document tags. A sink that uses or needs the enrichment
 waits until the chat's enrichment is current; a Hindsight sink always does, so a new chat is not
-sent first without areas and right after with them. A waiting chat stays on the sink's retry
+sent first without tags and right after with them. A waiting chat stays on the sink's retry
 list and is checked again on every sync. Without `[enrich]` (the **non-LLM mode**) nothing waits:
 Hindsight and the radar get every chat at once, without tags.
 
-The areas let one SSOT feed several banks. A `tags` filter on a `[[sink]]` takes only the chats
-in those areas; a sync fans out to every sink, each getting the chats it matches:
+The tags let one SSOT feed several banks. A `tags` filter on a `[[sink]]` takes only the chats
+in those tags; a sync fans out to every sink, each getting the chats it matches:
 
 ```toml
 [[sink]]
@@ -47,7 +47,7 @@ name     = "med"
 provider = "hindsight"
 base_url = "http://hindsight.example:8989"
 bank     = "med"
-tags     = ["medai"]      # only chats in the area medai
+tags     = ["medai"]      # only chats in the tag medai
 
 [[sink]]
 name     = "all"
@@ -56,24 +56,24 @@ base_url = "http://hindsight.example:8989"
 bank     = "all"          # no filter: every chat, medai included
 ```
 
-- A filter names areas of the effective area list: `[enrich] areas` merged with the
-  `_meta/areas.txt` of every wiki (see
-  [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)).
-  `include_untagged = true` also takes the chats whose enrichment has no area.
-- A filtered sink waits for a current enrichment, since routing by stale or missing areas would
+- A filter names tags of the effective tag list: `[enrich] tags` merged with the
+  `_meta/tags.txt` of every wiki (see
+  [The tags a wiki brings along](wiki.md#the-tags-a-wiki-brings-along-_metatagstxt)).
+  `include_untagged = true` also takes the chats whose enrichment has no tag.
+- A filtered sink waits for a current enrichment, since routing by stale or missing tags would
   route a chat wrongly for good (the [reason](architecture.md#preconditions--the-non-llm-mode)).
   So a filter needs `[enrich]`: without it, `sync` skips that sink with a message (rc 2) and runs
-  the others. An area list that cannot be read or is invalid fails every filtered sink the same
+  the others. A tag list that cannot be read or is invalid fails every filtered sink the same
   way.
-- A filter that names an area in no list (a typo, or an area a team took out of its wiki's
-  list) is a warning: `sync` prints `WARNING: sink '<name>': tags filter names area(s) in no
-  area list: …`, records it in the run log and ends with rc 2, but the sink runs and filters as
-  written. With a filtered sink, `sync` also warns about every wiki whose areas are left out of
+- A filter that names a tag in no list (a typo, or a tag a team took out of its wiki's
+  list) is a warning: `sync` prints `WARNING: sink '<name>': tags filter names tag(s) in no
+  tag list: …`, records it in the run log and ends with rc 2, but the sink runs and filters as
+  written. With a filtered sink, `sync` also warns about every wiki whose tags are left out of
   the list.
 - If nothing is enriched yet, a sync defers every chat and warns that they wait for a current
   enrichment: run `spine enrich` (or `spine run --enrich`).
-- A chat that grows waits again until it is enriched again, then goes out with its new areas.
-  A changed area list re-enriches nothing by itself: run `spine enrich --all`, then
+- A chat that grows waits again until it is enriched again, then goes out with its new tags.
+  A changed tag list re-enriches nothing by itself: run `spine enrich --all`, then
   `spine sync --replay --sink NAME`, since a new enrichment of an unchanged chat appends no
   events and an incremental sync does not pick it up.
 - A sync never takes back what a bank already got: a filter added to an existing bank leaves the
@@ -122,11 +122,11 @@ spine sync                                   # delivers them
 - `--show ID` prints what the sink would get: per branch the document id, `context`,
   `timestamp`, `tags` and the transcript (with `content = "summary"` the one summary document).
   `context` reads `(none)` when the sink sends none; `tags` reads `(none)` for a chat without
-  areas and `(not summarized yet)` while its enrichment is not current.
+  tags and `(not summarized yet)` while its enrichment is not current.
 - `approve` approves the chat as it is at that moment, so `--show` right before is the check of
   what you share. It sends nothing: the next `sync` delivers it. A chat still waiting for its
   enrichment is approved all the same and marked `(not summarized yet)`; the first sync
-  after its enrichment is current delivers it, unless its areas then miss the sink's filter. One
+  after its enrichment is current delivers it, unless its tags then miss the sink's filter. One
   id that is unknown, deleted or excluded by the filter approves nothing (rc 2).
 - A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
   about again (`changed`); the version delivered before stays in the bank until you approve the
@@ -148,7 +148,7 @@ spine sync                                   # delivers them
   syncs never deliver a rejected chat.
 
 `approvals`, `approve` and `reject` need `--sink NAME`, a sink with `approval = "manual"` (else
-rc 2). For a sink with a `tags` filter they print the area list's warnings as `sync` does and end
+rc 2). For a sink with a `tags` filter they print the tag list's warnings as `sync` does and end
 with rc 2. `approve` and `reject` write a run record, `approvals` does not. The approvals live in
 the SSOT file and are **not part of `spine export`**: after an `import` into a fresh database
 nothing reaches the team bank until you approve it again.
@@ -162,7 +162,7 @@ nothing reaches the team bank until you approve it again.
   file of the [home wiki](wiki.md#the-home-wiki) without its front matter: the summary you read
   and correct there. Its `context` is `Summary of a conversation between Ada Example ("User") and
   an AI assistant: <title>` (with `with_author`; else `between a user and an AI assistant`), its
-  timestamp the chat's newest turn, its tags the chat's areas.
+  timestamp the chat's newest turn, its tags the chat's tags.
 
 ```toml
 [[sink]]
@@ -234,7 +234,7 @@ commit, no push) and writes no run record.
 ```bash
 spine check                      # everything
 spine check --ssot --sources     # the database and the [[knowledge]] entries
-spine check --enrich             # the area list and [enrich]
+spine check --enrich             # the tag list and [enrich]
 spine check --sink main --sink team
 ```
 
@@ -245,7 +245,7 @@ It prints one line per check as soon as that check ends, `<status>  <subject>: <
 ok    db: 1520 chats
 ok    source claude-code /Users/ada/.claude/projects: 312 files
 fail  source perplexity knowledge/perplexity: missing
-ok    areas: 7 areas (own 5, wiki 'wiki' 2)
+ok    tags: 7 tags (own 5, wiki 'wiki' 2)
 ok    [enrich]: reachable; model qwen3 listed; answers directly
 warn  sink 'team': bank team does not exist yet (the first delivery creates it)
 ok    sink 'wiki': main is protected: changes go as pull requests
@@ -257,11 +257,11 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   cannot be used.
 - **`source <format> <path>`**: the path as written, read as `spine ingest` reads it: `1 file`,
   or the number of files its format finds in the folder; `missing`, or why it cannot be read.
-- **`areas`** (only with `[enrich]`): the size of the effective area list, then of your own list
-  and of each wiki's `_meta/areas.txt`. A wiki left out of it and a `tags` filter naming an area
+- **`tags`** (only with `[enrich]`): the size of the effective tag list, then of your own list
+  and of each wiki's `_meta/tags.txt`. A wiki left out of it and a `tags` filter naming a tag
   in no list make it a `warn`; your own list or the home wiki's file that cannot be read or is
   invalid, a `fail`.
-- **`[enrich]`**: the area list, the prompts, the list of ways to turn thinking off, the key's
+- **`[enrich]`**: the tag list, the prompts, the list of ways to turn thinking off, the key's
   source and the endpoint (`GET <base_url>/models`), the first failure ending it; `skip` without
   `[enrich]`. Then a test question tells whether the model thinks first and what turns that off:
   see [Thinking models](enrichment.md#thinking-models).

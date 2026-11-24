@@ -63,20 +63,20 @@ def toml(tmp_path, content, name="spine.toml"):
     return p
 
 
-def enrich_block(tmp_path, areas="ai\nhomelab\nmedical\ngarden\n"):
-    """An [enrich] table whose area list (`areas.txt` in tmp_path) holds `areas`."""
-    area_file = tmp_path / "areas.txt"
-    area_file.write_text(areas, encoding="utf-8")
-    return f'[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "{area_file}"\n'
+def enrich_block(tmp_path, tags="ai\nhomelab\nmedical\ngarden\n"):
+    """An [enrich] table whose tag list (`tags.txt` in tmp_path) holds `tags`."""
+    tag_file = tmp_path / "tags.txt"
+    tag_file.write_text(tags, encoding="utf-8")
+    return f'[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "{tag_file}"\n'
 
 
-def enrich_now(db, areas, *document_ids):
-    """Store a current enrichment with `areas` for each chat of `document_ids` (none given: every
+def enrich_now(db, tags, *document_ids):
+    """Store a current enrichment with `tags` for each chat of `document_ids` (none given: every
     chat in the SSOT), as `spine enrich` would."""
     log = EventLog(db)
     try:
         for document_id in document_ids or log.document_ids():
-            put_enrichment(db, log, document_id, areas=areas)
+            put_enrichment(db, log, document_id, tags=tags)
     finally:
         log.close()
 

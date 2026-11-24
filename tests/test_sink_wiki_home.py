@@ -76,7 +76,7 @@ class _Wikis:
     def _runner(self, sink: WikiSink, approvals: ApprovalGate | None = None) -> SinkRunner:
         delivery = [HomeWikiCurrent(self.log, sink.home)] if sink.home is not None else []
         return SinkRunner(self.log, self.cursor, sink, provider="wiki",
-                          gate=Gate(self.log, areas_of=self.store.areas,
+                          gate=Gate(self.log, tags_of=self.store.tags,
                                     preconditions=[EnrichmentCurrent(self.log, self.store)],
                                     delivery_preconditions=delivery, approvals=approvals))
 

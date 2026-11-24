@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import re
 
-from spine.enrich.areas import AreaList
 from spine.enrich.llm import strict_object
+from spine.enrich.tags import TagList
 from spine.enrich.vocabulary import Vocabulary
 
 # Covers what the code decides: the schema (response_format), the message layout (user message,
@@ -14,13 +14,13 @@ from spine.enrich.vocabulary import Vocabulary
 # labels, and the validation (validator normalisation). Bump on a change to any of them; that
 # makes every stored enrichment stale. The prompt files are configuration and not covered, the
 # shipped defaults included: a changed prompt file asks for `spine enrich --all` (then
-# `spine sync --replay --sink NAME`), like a change of model, language or area list.
-ENRICH_VERSION = 6
+# `spine sync --replay --sink NAME`), like a change of model, language or tag list.
+ENRICH_VERSION = 7
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
-ENRICHMENT_PARTS = frozenset({"areas", "topics", "summary"})
-# area/topic[/subtopic...]: an area, then one or more segments, each a lowercase slug. Any depth
+ENRICHMENT_PARTS = frozenset({"tags", "topics", "summary"})
+# tag/topic[/subtopic...]: a tag, then one or more segments, each a lowercase slug. Any depth
 # is a topic path; how deep the enrichment may go is NEW_TOPIC_SEGMENTS.
 TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)+$")
 # The most segments of a topic the enrichment names on its own. The wiki's topics may be deeper
@@ -56,12 +56,12 @@ class ResultError(ValueError):
     """Raised on an LLM answer that does not fit the schema; the message names the field."""
 
 
-def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None = None) -> dict:
+def validate_result(data: object, tags: TagList, vocabulary: Vocabulary | None = None) -> dict:
     """Check an LLM answer (parsed JSON) and return it normalised: keys in schema order, led by
-    `schema_version`; unknown keys dropped at every level; duplicate areas and topics dropped
+    `schema_version`; unknown keys dropped at every level; duplicate tags and topics dropped
     (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
     one; a `known` from the LLM is ignored); a topic with more than NEW_TOPIC_SEGMENTS segments
-    valid only if it is known; the area of every topic added to `areas`; a numeric
+    valid only if it is known; the tag of every topic added to `tags`; a numeric
     `hard_facts` value turned into a string; recalled hard facts dropped once checked, and a hard
     fact only the assistant states or without a scope made "discussed" (FACT_STATUS). The
     `topic` of every record must be one of the chat's raw topics ("" if it has none). Raises
@@ -71,8 +71,8 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     labels = vocabulary.labels if vocabulary is not None else frozenset()
     out = {"schema_version": SCHEMA_VERSION}
     out["title"] = _non_empty(_get(data, "title"), "title")
-    out["areas"] = _areas(_list(data, "areas"), areas)
-    out["topics"] = _topics(_list(data, "topics"), areas, labels)
+    out["tags"] = _tags(_list(data, "tags"), tags)
+    out["topics"] = _topics(_list(data, "topics"), tags, labels)
     # A chat without topics files its records under "".
     own = {topic["raw"] for topic in out["topics"]} or {""}
     out["summary"] = _non_empty(_get(data, "summary"), "summary")
@@ -83,9 +83,9 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     out["hard_facts"] = [_fact_status(fact) for fact in _records(data, "hard_facts", own)
                          if fact["origin"] != "recalled"]
     for topic in out["topics"]:
-        area = topic["raw"].split("/", 1)[0]
-        if area not in out["areas"]:
-            out["areas"].append(area)
+        tag = topic["raw"].split("/", 1)[0]
+        if tag not in out["tags"]:
+            out["tags"].append(tag)
     return out
 
 
@@ -97,7 +97,7 @@ def _fact_status(fact: dict) -> dict:
     return fact
 
 
-def response_format(areas: AreaList) -> dict:
+def response_format(tags: TagList) -> dict:
     """The `response_format` of a chat completion request: a strict JSON schema of the result
     without `schema_version`, and without `known` (set by code). Under `strict` every object,
     nested ones included, requires all its keys and allows no others."""
@@ -119,7 +119,7 @@ def response_format(areas: AreaList) -> dict:
 
     schema = strict_object({
         "title": string(),
-        "areas": array({"type": "string", "enum": list(areas.names)}),
+        "tags": array({"type": "string", "enum": list(tags.names)}),
         "topics": array(strict_object({"raw": string(),
                                        "role": {"type": "string", "enum": list(_ROLES)}})),
         "summary": string(),
@@ -152,13 +152,13 @@ def _non_empty(value, where: str) -> str:
     return value
 
 
-def _areas(value: list, areas: AreaList) -> list[str]:
+def _tags(value: list, tags: TagList) -> list[str]:
     out: list[str] = []
-    for i, area in enumerate(value):
-        if not isinstance(area, str) or area not in areas.names:
-            raise ResultError(f"areas[{i}]: unknown area {area!r}")
-        if area not in out:
-            out.append(area)
+    for i, tag in enumerate(value):
+        if not isinstance(tag, str) or tag not in tags.names:
+            raise ResultError(f"tags[{i}]: unknown tag {tag!r}")
+        if tag not in out:
+            out.append(tag)
     return out
 
 
@@ -169,7 +169,7 @@ def _segments_hint(deep: bool) -> str:
     return f"{hint}; deeper only for a known topic" if deep else hint
 
 
-def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
+def _topics(value: list, tags: TagList, labels: frozenset[str]) -> list[dict]:
     out: list[dict] = []
     for i, item in enumerate(value):
         if not isinstance(item, dict):
@@ -182,13 +182,13 @@ def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
             segments = [s for s in raw.split("/") if s] if isinstance(raw, str) else []
             hint = _segments_hint(len(segments) > NEW_TOPIC_SEGMENTS)
             raise ResultError(f"topics[{i}].raw: {raw!r} is not a lowercase slug path "
-                              f"area/topic[/subtopic] ({hint})")
+                              f"tag/topic[/subtopic] ({hint})")
         if len(raw.split("/")) > NEW_TOPIC_SEGMENTS and raw not in labels:
-            raise ResultError(f"topics[{i}].raw: {raw!r} is not a topic path area/topic[/subtopic] "
+            raise ResultError(f"topics[{i}].raw: {raw!r} is not a topic path tag/topic[/subtopic] "
                               f"({_segments_hint(True)})")
         segment = raw.split("/", 1)[0]
-        if segment not in areas.names:
-            raise ResultError(f"topics[{i}].raw: {segment!r} is not an area")
+        if segment not in tags.names:
+            raise ResultError(f"topics[{i}].raw: {segment!r} is not a tag")
         role = _get(item, "role", f"topics[{i}].role")
         if not isinstance(role, str) or role not in _ROLES:
             raise ResultError(f"topics[{i}].role: must be 'primary' or 'secondary'")

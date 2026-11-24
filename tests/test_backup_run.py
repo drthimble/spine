@@ -20,7 +20,7 @@ from tests.cli_helpers import BASE, LORA, assert_said
 from tests.helpers import ingest_copy
 
 ING = "2026-06-06T00:00:00+00:00"
-ENRICH = ('[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\nareas = "areas.txt"\n'
+ENRICH = ('[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.txt"\n'
           'api_key_file = "secrets/k"\n')
 HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
 
@@ -42,10 +42,10 @@ def _ssot(db: Path) -> Path:
 
 def _make_instance(tmp_path: Path, monkeypatch, *, wiki: bool) -> Path:
     """An instance in tmp_path, the current folder: spine.toml (db spine.db, [enrich] with
-    areas.txt and the key secrets/k, the home wiki wikis/home when `wiki`), areas.txt,
+    tags.txt and the key secrets/k, the home wiki wikis/home when `wiki`), tags.txt,
     secrets/k, spine.db with 2 chats and the home wiki with one committed and one new file."""
     _write(tmp_path / "spine.toml", 'db = "spine.db"\n' + ENRICH + (HOME if wiki else ""))
-    _write(tmp_path / "areas.txt", "Arbeit\n")
+    _write(tmp_path / "tags.txt", "Arbeit\n")
     _write(tmp_path / "secrets" / "k", "sk-secret\n")
     _ssot(tmp_path / "spine.db")
     if wiki:
@@ -104,14 +104,14 @@ def test_cli_backup_writes_all_three_parts(instance, capsys):
     with open_backup(out) as z:
         stamp = z.stamp
         assert {"SCHEMA.md", "notes/n.md"} <= set(z.names("wiki"))   # committed and new
-        assert z.names("config") == ["areas.txt", "spine.toml"]
+        assert z.names("config") == ["spine.toml", "tags.txt"]
     assert stamp.parts == ("db", "wiki", "config")
     assert all("secrets/k" not in name for name in _names(out))
     assert "spine.db" in _names(out)
     assert lines[0].startswith(f"backup: {out} chats=2 events=")
     assert lines[0].endswith(f" bytes={out.stat().st_size}")
     assert lines[1:] == [f"home wiki: {stamp.files['wiki']} files",
-                         "config: 2 files (spine.toml, areas.txt)"]
+                         "config: 2 files (spine.toml, tags.txt)"]
     assert (out.stat().st_mode & 0o777) == 0o600
     assert sorted(p.name for p in out.parent.iterdir()) == ["spine.zip"]   # no temp file left
 
@@ -124,7 +124,7 @@ def test_cli_backup_only_config_has_no_database_and_no_wiki(instance, capsys):
     with open_backup(out) as z:
         assert z.stamp.parts == ("config",)
     assert lines == [f"backup: {out} bytes={out.stat().st_size}",
-                     "config: 2 files (spine.toml, areas.txt)"]
+                     "config: 2 files (spine.toml, tags.txt)"]
     assert _backup_runs(instance / "spine.db") == []          # no database, no run record
 
 
@@ -237,7 +237,7 @@ def test_backup_without_database_skips_it_unless_chosen(instance, capsys):
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
 def test_backup_aborts_on_a_symlink_in_the_home_wiki(instance, capsys):
     out = instance / "b" / "x.zip"
-    (instance / "wikis" / "home" / "notes" / "link.md").symlink_to(instance / "areas.txt")
+    (instance / "wikis" / "home" / "notes" / "link.md").symlink_to(instance / "tags.txt")
     rc, lines = _run(capsys, str(out))
     assert rc == 2
     (line,) = lines
@@ -248,8 +248,8 @@ def test_backup_aborts_on_a_symlink_in_the_home_wiki(instance, capsys):
 
 def test_backup_aborts_on_a_key_in_a_part(instance, capsys):
     toml = instance / "spine.toml"
-    toml.write_text(toml.read_text(encoding="utf-8").replace('areas = "areas.txt"',
-                                                             'areas = "secrets/k"'),
+    toml.write_text(toml.read_text(encoding="utf-8").replace('tags = "tags.txt"',
+                                                             'tags = "secrets/k"'),
                     encoding="utf-8")
     out = instance / "b" / "x.zip"
     rc, lines = _run(capsys, str(out))
@@ -264,12 +264,12 @@ def test_backup_names_config_files_it_leaves_out(instance, capsys, tmp_path_fact
     _write(instance / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
     toml = instance / "spine.toml"
     toml.write_text(toml.read_text(encoding="utf-8").replace(
-        'areas = "areas.txt"', f'areas = "areas.txt"\nprompt = "{elsewhere.as_posix()}"')
+        'tags = "tags.txt"', f'tags = "tags.txt"\nprompt = "{elsewhere.as_posix()}"')
         + 'page_template = "wikis/home/_meta/page.md"\n', encoding="utf-8")
     out = instance / "b" / "x.zip"
     rc, lines = _run(capsys, str(out))
     assert rc == 0, lines
-    assert lines[2:] == ["config: 2 files (spine.toml, areas.txt)",
+    assert lines[2:] == ["config: 2 files (spine.toml, tags.txt)",
                          f"config: not saved (outside the folder): {elsewhere.as_posix()}",
                          "config: not saved (in wiki home): wikis/home/_meta/page.md"]
     with open_backup(out) as z:
@@ -309,7 +309,7 @@ def test_backup_without_the_db_part_never_replaces_the_database(instance, capsys
     assert db.read_bytes() == before
 
 
-@pytest.mark.parametrize("name, only", [("spine.toml", "config"), ("areas.txt", "config"),
+@pytest.mark.parametrize("name, only", [("spine.toml", "config"), ("tags.txt", "config"),
                                         ("wikis/home/SCHEMA.md", "wiki"),
                                         ("spine.toml", None)])
 def test_backup_never_replaces_a_file_it_takes(instance, capsys, name, only):
@@ -346,8 +346,8 @@ def test_backup_never_takes_the_database_given_by_db_into_the_wiki(instance, cap
 
 def test_backup_never_takes_the_database_given_by_db_into_the_config(instance, capsys):
     toml = instance / "spine.toml"
-    toml.write_text(toml.read_text(encoding="utf-8").replace('areas = "areas.txt"',
-                                                             'areas = "other.db"'),
+    toml.write_text(toml.read_text(encoding="utf-8").replace('tags = "tags.txt"',
+                                                             'tags = "other.db"'),
                     encoding="utf-8")
     db = _ssot(instance / "other.db")
     out = instance / "b" / "x.zip"
@@ -419,7 +419,7 @@ def _change_everything(instance: Path) -> None:
     _write(repo / "SCHEMA.md", "changed\n")
     _write(repo / "extra.md", "extra\n")
     (repo / "notes" / "n.md").unlink()
-    _write(instance / "areas.txt", "Freizeit\n")
+    _write(instance / "tags.txt", "Freizeit\n")
 
 
 def test_restore_round_trip_all_parts(instance, capsys):
@@ -434,8 +434,8 @@ def test_restore_round_trip_all_parts(instance, capsys):
     assert (repo / "SCHEMA.md").read_text(encoding="utf-8") == "schema\n"
     assert (repo / "notes" / "n.md").read_text(encoding="utf-8") == "note\n"
     assert not (repo / "extra.md").exists()
-    assert (instance / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
-    assert (instance / "areas.txt.before-restore").read_text(encoding="utf-8") == "Freizeit\n"
+    assert (instance / "tags.txt").read_text(encoding="utf-8") == "Arbeit\n"
+    assert (instance / "tags.txt.before-restore").read_text(encoding="utf-8") == "Freizeit\n"
     assert (instance / "spine.toml").read_bytes() == toml_before
     with open_backup(out) as z:
         created = z.stamp.created
@@ -444,7 +444,7 @@ def test_restore_round_trip_all_parts(instance, capsys):
     db = instance / "spine.db"
     assert lines[-3:] == [f"restored db, wiki, config from {out}",
                           f"the replaced database is {db}.before-restore",
-                          f"the replaced config files are {instance / 'areas.txt'}"
+                          f"the replaced config files are {instance / 'tags.txt'}"
                           f".before-restore"]
     assert lines[0] == "parts: db, wiki, config"
     with closing(RunLog(db, readonly=True)) as runlog:
@@ -570,7 +570,7 @@ def _zip_with(instance: Path, out: Path, *, toml: str, db: Path) -> Path:
     from spine.backup_zip import write_backup_zip
     bad = _write(instance / "b" / "zip-spine.toml", toml)
     write_backup_zip(out, created=ING, db_file=db, wiki=(),
-                     config=[("spine.toml", bad), ("areas.txt", instance / "areas.txt")])
+                     config=[("spine.toml", bad), ("tags.txt", instance / "tags.txt")])
     return out
 
 
@@ -628,7 +628,7 @@ def test_partial_success_keeps_what_is_done(instance, capsys, monkeypatch):
     assert rc == 2
     assert lines == ["restore stopped after config, db: [Errno 28] No space left on device"]
     assert _events(instance / "spine.db") == events
-    assert (instance / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
+    assert (instance / "tags.txt").read_text(encoding="utf-8") == "Arbeit\n"
 
 
 def test_restore_config_into_an_instance_without_one(instance, capsys, tmp_path_factory,
@@ -639,9 +639,9 @@ def test_restore_config_into_an_instance_without_one(instance, capsys, tmp_path_
     rc, lines = _restore(capsys, str(out), "--only", "config", "--yes")
     assert rc == 0, lines
     assert (fresh / "spine.toml").read_bytes() == (instance / "spine.toml").read_bytes()
-    assert (fresh / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
+    assert (fresh / "tags.txt").read_text(encoding="utf-8") == "Arbeit\n"
     assert lines[-1] == f"restored config from {out}"
-    assert sorted(p.name for p in fresh.iterdir()) == ["areas.txt", "spine.toml"]
+    assert sorted(p.name for p in fresh.iterdir()) == ["spine.toml", "tags.txt"]
 
 
 def test_config_only_backup_into_a_fresh_instance(instance, capsys, tmp_path_factory,
@@ -658,13 +658,13 @@ def test_config_only_backup_into_a_fresh_instance(instance, capsys, tmp_path_fac
     monkeypatch.chdir(fresh)
     rc, lines = _restore(capsys, str(out))
     assert rc == 2
-    assert lines == ["parts: config", "--- config ---", "created: spine.toml, areas.txt",
+    assert lines == ["parts: config", "--- config ---", "created: spine.toml, tags.txt",
                      "missing key: [enrich]: api_key_file secrets/k — create it before the next "
                      "run",
                      "missing source: chats", "author: tcgoellnitz", ASK]
     rc, lines = _restore(capsys, str(out), "--yes")
     assert rc == 0, lines
-    assert sorted(p.name for p in fresh.iterdir()) == ["areas.txt", "spine.toml"]
+    assert sorted(p.name for p in fresh.iterdir()) == ["spine.toml", "tags.txt"]
 
 
 def test_restore_config_repairs_a_broken_config(instance, capsys):
@@ -695,7 +695,7 @@ def test_restore_without_the_db_part_records_in_the_database_there(instance, cap
     monkeypatch.chdir(fresh)
     rc, _ = _restore(capsys, str(out), "--only", "config", "--yes")
     assert rc == 0
-    assert sorted(p.name for p in fresh.iterdir()) == ["areas.txt", "spine.toml"]
+    assert sorted(p.name for p in fresh.iterdir()) == ["spine.toml", "tags.txt"]
 
 
 def test_restore_config_with_a_config_path_that_does_not_exist(instance, capsys):
@@ -705,7 +705,7 @@ def test_restore_config_with_a_config_path_that_does_not_exist(instance, capsys)
     assert rc == 0, lines
     assert (instance / "new" / "spine.toml").read_bytes() == \
         (instance / "spine.toml").read_bytes()
-    assert (instance / "new" / "areas.txt").read_text(encoding="utf-8") == "Arbeit\n"
+    assert (instance / "new" / "tags.txt").read_text(encoding="utf-8") == "Arbeit\n"
     # Without the part config the missing --config is the error it always was.
     rc, lines = _restore(capsys, str(out), "--config", "other/spine.toml", "--only", "db")
     assert rc == 2
@@ -821,7 +821,7 @@ def test_restore_preview_ends_with_the_ask(instance, capsys, monkeypatch):
     assert rc == 2
     db = instance / "spine.db"
     repo = (instance / "wikis" / "home").resolve()
-    assert lines[:5] == ["parts: db, wiki, config", "--- config ---", "replaced: areas.txt",
+    assert lines[:5] == ["parts: db, wiki, config", "--- config ---", "replaced: tags.txt",
                          "missing key: [enrich]: api_key_file secrets/k — create it before the "
                          "next run", "--- db ---"]
     assert lines[5].startswith("backup: chats=2 ")

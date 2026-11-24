@@ -17,10 +17,10 @@ Rules:
   summary is not a memory system or earlier notes (origin "recalled"): a fact kept from it
   takes the status and origin the partial results give it. Its headings and lists are the chat
   file's layout: summary stays prose, every field follows these rules.
-- areas: the union of the parts' areas, from this list only:
-$areas
-- topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] of at most
-  three segments whose first segment is an area from the list. A known topic may be deeper; keep
+- tags: the union of the parts' tags, from this list only:
+$tags
+- topics: the union of the parts' topics; each raw is a path tag/topic[/subtopic] of at most
+  three segments whose first segment is a tag from the list. A known topic may be deeper; keep
   it exactly as written, but never invent a deeper path. Where parts name the same topic
   differently, keep one path and prefer a known topic (other names in parentheses):
 $topics

@@ -163,7 +163,7 @@ THINKS = {"choices": [{"message": {"content": None}, "finish_reason": "length"}]
 
 
 def _cfg(**kwargs) -> EnrichConfig:
-    return EnrichConfig("http://llm/v1", "m", "areas.txt", api_key=KEY, **kwargs)
+    return EnrichConfig("http://llm/v1", "m", "tags.txt", api_key=KEY, **kwargs)
 
 
 def _off(payload) -> bool:

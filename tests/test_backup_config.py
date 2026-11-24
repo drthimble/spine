@@ -63,15 +63,15 @@ def test_load_config_still_names_a_missing_file(tmp_path):
 # --- config_files and forbidden_paths -----------------------------------------------------------
 
 def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """spine.toml in cfg/ naming areas.txt (there), a prompt outside the folder, a missing merge
+    """spine.toml in cfg/ naming tags.txt (there), a prompt outside the folder, a missing merge
     prompt, a key file and a page template in the home wiki: (toml, folder, outside prompt)."""
     folder = tmp_path / "cfg"
     elsewhere = _write(tmp_path / "elsewhere.md", "prompt\n")
     toml = _write(folder / "spine.toml",
-                  ENRICH + 'areas = "areas.txt"\napi_key_file = "secrets/k"\n'
+                  ENRICH + 'tags = "tags.txt"\napi_key_file = "secrets/k"\n'
                   f'prompt = "{elsewhere.as_posix()}"\nmerge_prompt = "missing.md"\n'
                   + HOME + 'page_template = "wikis/home/_meta/page.md"\n')
-    _write(folder / "areas.txt", "Arbeit\n")
+    _write(folder / "tags.txt", "Arbeit\n")
     _write(folder / "secrets" / "k", "sk-secret\n")
     _write(folder / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
     return toml, folder, elsewhere
@@ -80,7 +80,7 @@ def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:
 def test_config_files_takes_named_files_below_the_folder_and_never_secrets(tmp_path):
     toml, folder, elsewhere = _config_with_files(tmp_path)
     files = config_files(load_config(toml), toml)
-    assert files.files == (("spine.toml", toml), ("areas.txt", folder / "areas.txt"))
+    assert files.files == (("spine.toml", toml), ("tags.txt", folder / "tags.txt"))
     assert files.outside == (str(elsewhere),)          # the missing merge prompt is in neither
     assert files.in_wiki == (("home", "wikis/home/_meta/page.md"),)
 
@@ -89,16 +89,16 @@ def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
     # The home wiki's template and a forge wiki's prompt are that wiki's content, versioned
     # there: the part wiki carries the one, a clone brings the other.
     toml = _write(tmp_path / "spine.toml",
-                  ENRICH + 'areas = "areas.txt"\n' + HOME + 'home = true\n'
+                  ENRICH + 'tags = "tags.txt"\n' + HOME + 'home = true\n'
                   'page_template = "wikis/home/_meta/page.md"\n'
                   '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
                   'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
                   'page_prompt = "wikis/team/_meta/prompt.md"\n')
-    _write(tmp_path / "areas.txt", "Arbeit\n")
+    _write(tmp_path / "tags.txt", "Arbeit\n")
     _write(tmp_path / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
     _write(tmp_path / "wikis" / "team" / "_meta" / "prompt.md", "Write.\n")
     files = config_files(load_config(toml), toml)
-    assert [name for name, _ in files.files] == ["spine.toml", "areas.txt"]
+    assert [name for name, _ in files.files] == ["spine.toml", "tags.txt"]
     assert files.in_wiki == (("home", "wikis/home/_meta/page.md"),
                              ("team", "wikis/team/_meta/prompt.md"))
     assert files.outside == ()
@@ -111,25 +111,25 @@ def test_config_files_names_a_linked_file_without_taking_it(tmp_path):
     folder.mkdir()
     (folder / "prompts").symlink_to(tmp_path / "shared")
     toml = _write(folder / "spine.toml",
-                  ENRICH + 'areas = "areas.txt"\nprompt = "prompts/p.md"\n')
-    _write(folder / "areas.txt", "Arbeit\n")
+                  ENRICH + 'tags = "tags.txt"\nprompt = "prompts/p.md"\n')
+    _write(folder / "tags.txt", "Arbeit\n")
     files = config_files(load_config(toml), toml)
-    assert [name for name, _ in files.files] == ["spine.toml", "areas.txt"]
+    assert [name for name, _ in files.files] == ["spine.toml", "tags.txt"]
     assert files.outside == ("prompts/p.md",)
 
 
 def test_config_files_takes_two_spellings_of_one_file_once(tmp_path):
-    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nprompt = "Areas.txt"\n'
-                  'merge_prompt = "./areas.txt"\n')
-    _write(tmp_path / "areas.txt", "Arbeit\n")      # Areas.txt: the same file, or none at all
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'tags = "tags.txt"\nprompt = "Tags.txt"\n'
+                  'merge_prompt = "./tags.txt"\n')
+    _write(tmp_path / "tags.txt", "Arbeit\n")       # Tags.txt: the same file, or none at all
     files = config_files(load_config(toml), toml)
-    assert files.files == (("spine.toml", toml), ("areas.txt", tmp_path / "areas.txt"))
+    assert files.files == (("spine.toml", toml), ("tags.txt", tmp_path / "tags.txt"))
     assert files.outside == ()
 
 
 @pytest.mark.parametrize("value", ["spine.toml", "a:b.txt", "back\\\\slash.txt"])
 def test_config_files_names_a_file_a_backup_cannot_hold_without_taking_it(tmp_path, value):
-    toml = _write(tmp_path / "spine.toml", ENRICH + f'areas = "{value}"\n')
+    toml = _write(tmp_path / "spine.toml", ENRICH + f'tags = "{value}"\n')
     named = value.replace("\\\\", "\\")
     if named != "spine.toml":
         _write(tmp_path / named, "Arbeit\n")
@@ -139,9 +139,9 @@ def test_config_files_names_a_file_a_backup_cannot_hold_without_taking_it(tmp_pa
 
 
 @pytest.mark.parametrize("toml, named", [
-    (ENRICH + 'api_key_file = "secrets/k"\nareas = "secrets/k"\n', "secrets/k"),
-    ('db = "data/spine.db"\n' + ENRICH + 'areas = "data/spine.db-wal"\n', "data/spine.db-wal"),
-    ('[archive]\npath = "raw"\n' + ENRICH + 'areas = "raw/x.txt"\n', "raw/x.txt"),
+    (ENRICH + 'api_key_file = "secrets/k"\ntags = "secrets/k"\n', "secrets/k"),
+    ('db = "data/spine.db"\n' + ENRICH + 'tags = "data/spine.db-wal"\n', "data/spine.db-wal"),
+    ('[archive]\npath = "raw"\n' + ENRICH + 'tags = "raw/x.txt"\n', "raw/x.txt"),
 ])
 def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path, toml, named):
     path = _write(tmp_path / "spine.toml", toml)
@@ -155,7 +155,7 @@ def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path, toml, name
 def test_forbidden_paths_are_the_keys_the_database_and_the_archive(tmp_path):
     path = _write(tmp_path / "spine.toml",
                   'db = "d/spine.db"\n[archive]\npath = "raw"\n' + ENRICH
-                  + 'areas = "a.txt"\napi_key_file = "k1"\n'
+                  + 'tags = "a.txt"\napi_key_file = "k1"\n'
                   '[[sink]]\nname = "h"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
                   'bank = "b"\napi_key_file = "k2"\n'
                   '[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "w"\nforge = "forgejo"\n'
@@ -177,10 +177,10 @@ def test_restore_preview_refuses_a_config_the_core_rejects(tmp_path, text):
 
 def test_restore_config_writes_an_unnamed_file_below_the_folder(tmp_path):
     here = tmp_path / "here"
-    with _backup(tmp_path, {"spine.toml": OLD_TOML, "areas.txt": "A\n",
+    with _backup(tmp_path, {"spine.toml": OLD_TOML, "tags.txt": "A\n",
                             "notes.txt": "N\n"}) as z:
         preview = config_restore_preview(z, here / "spine.toml")
-        assert preview.created == ("spine.toml", "areas.txt", "notes.txt")
+        assert preview.created == ("spine.toml", "notes.txt", "tags.txt")
         restore_config(z, here / "spine.toml")
     assert (here / "notes.txt").read_text() == "N\n"
 
@@ -191,13 +191,13 @@ def test_restore_config_refuses_a_file_in_a_linked_folder(tmp_path):
     here.mkdir()
     _write(elsewhere / "p.md", "theirs\n")
     (here / "prompts").symlink_to(elsewhere)
-    toml = ENRICH + 'areas = "areas.txt"\nprompt = "prompts/p.md"\n'
-    with _backup(tmp_path, {"spine.toml": toml, "areas.txt": "A\n", "prompts/p.md": "P\n"}) as z:
+    toml = ENRICH + 'tags = "tags.txt"\nprompt = "prompts/p.md"\n'
+    with _backup(tmp_path, {"spine.toml": toml, "tags.txt": "A\n", "prompts/p.md": "P\n"}) as z:
         with pytest.raises(LinkedFileError, match="prompts/p.md"):
             restore_config(z, here / "spine.toml")
     assert _files_in(elsewhere) == ["p.md"]                    # no .before-restore copy there
     assert (elsewhere / "p.md").read_text() == "theirs\n"
-    assert not (here / "areas.txt").exists()                   # undone
+    assert not (here / "tags.txt").exists()                    # undone
     assert not (here / "spine.toml").exists()
 
 
@@ -208,7 +208,7 @@ def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monk
     _write(here / "secrets" / "present", "k\n")
     toml = ('author = "someone"\n[[knowledge]]\npath = "/no/such"\nformat = "claude-code"\n'
             f'[[knowledge]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes-legacy"\n'
-            + ENRICH + 'areas = "areas.txt"\napi_key_env = "NOPE"\n'
+            + ENRICH + 'tags = "tags.txt"\napi_key_env = "NOPE"\n'
             '[[sink]]\nname = "h"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
             'bank = "b"\napi_key_file = "secrets/present"\n'
             '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\n'
@@ -226,27 +226,27 @@ def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monk
 
 # --- restore_config -----------------------------------------------------------------------------
 
-OLD_TOML = ENRICH + 'areas = "areas.txt"\n'
-NEW_TOML = ENRICH + 'areas = "areas.txt"\nprompt = "prompts/p.md"\nthinking_off = "t.toml"\n'
+OLD_TOML = ENRICH + 'tags = "tags.txt"\n'
+NEW_TOML = ENRICH + 'tags = "tags.txt"\nprompt = "prompts/p.md"\nthinking_off = "t.toml"\n'
 
 
 def test_restore_config_keeps_before_restore_copies(tmp_path):
     here = tmp_path / "here"
     _write(here / "spine.toml", OLD_TOML)
-    _write(here / "areas.txt", "old areas\n")
+    _write(here / "tags.txt", "old tags\n")
     _write(here / "t.toml", "same\n")
     _write(here / "spine.toml.before-restore", "an earlier copy\n")
-    with _backup(tmp_path, {"spine.toml": NEW_TOML, "areas.txt": "zip areas\n",
+    with _backup(tmp_path, {"spine.toml": NEW_TOML, "tags.txt": "zip tags\n",
                             "prompts/p.md": "P\n", "t.toml": "same\n"}) as z:
         preview = config_restore_preview(z, here / "spine.toml")
-        assert (preview.replaced, preview.created) == (("spine.toml", "areas.txt"),
+        assert (preview.replaced, preview.created) == (("spine.toml", "tags.txt"),
                                                        ("prompts/p.md",))
-        assert restore_config(z, here / "spine.toml") == ("spine.toml", "areas.txt",
-                                                          "prompts/p.md")
+        assert restore_config(z, here / "spine.toml") == ("spine.toml", "prompts/p.md",
+                                                          "tags.txt")
     assert (here / "spine.toml.before-restore").read_text() == OLD_TOML
-    assert (here / "areas.txt.before-restore").read_text() == "old areas\n"
+    assert (here / "tags.txt.before-restore").read_text() == "old tags\n"
     assert (here / "spine.toml").read_text() == NEW_TOML
-    assert (here / "areas.txt").read_text() == "zip areas\n"
+    assert (here / "tags.txt").read_text() == "zip tags\n"
     assert (here / "prompts" / "p.md").read_text() == "P\n"
     assert not (here / "t.toml.before-restore").exists()      # the same: not written
 
@@ -255,7 +255,7 @@ def test_restore_config_keeps_before_restore_copies(tmp_path):
 def test_restore_config_writes_spine_toml_last_and_rolls_back(tmp_path, monkeypatch, exc):
     here = tmp_path / "here"
     _write(here / "spine.toml", OLD_TOML)
-    _write(here / "areas.txt", "old areas\n")
+    _write(here / "tags.txt", "old tags\n")
     real = spine.backup_config.replace_atomically
     written, failed = [], []
 
@@ -267,20 +267,20 @@ def test_restore_config_writes_spine_toml_last_and_rolls_back(tmp_path, monkeypa
         written.append(Path(path).relative_to(here).as_posix())
 
     monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
-    with _backup(tmp_path, {"spine.toml": NEW_TOML, "areas.txt": "zip areas\n",
+    with _backup(tmp_path, {"spine.toml": NEW_TOML, "tags.txt": "zip tags\n",
                             "prompts/p.md": "P\n"}) as z, pytest.raises(type(exc)):
         restore_config(z, here / "spine.toml")
-    assert "areas.txt" in written and "prompts/p.md" in written   # spine.toml came last
+    assert "tags.txt" in written and "prompts/p.md" in written    # spine.toml came last
     assert (here / "spine.toml").read_text() == OLD_TOML
-    assert (here / "areas.txt").read_text() == "old areas\n"
+    assert (here / "tags.txt").read_text() == "old tags\n"
     assert not (here / "prompts").exists()               # the folder it made is gone too
-    assert (here / "areas.txt.before-restore").read_text() == "old areas\n"
+    assert (here / "tags.txt.before-restore").read_text() == "old tags\n"
 
 
 def test_restore_config_names_the_copy_when_it_cannot_undo(tmp_path, monkeypatch):
     here = tmp_path / "here"
     _write(here / "spine.toml", OLD_TOML)
-    _write(here / "areas.txt", "old areas\n")
+    _write(here / "tags.txt", "old tags\n")
     real = spine.backup_config.replace_atomically
     failed = []
 
@@ -288,28 +288,28 @@ def test_restore_config_names_the_copy_when_it_cannot_undo(tmp_path, monkeypatch
         if Path(path).name == "spine.toml" and not failed:
             failed.append(OSError("disk full"))
             raise failed[0]
-        if Path(path).name == "areas.txt" and failed:        # putting the old one back
+        if Path(path).name == "tags.txt" and failed:         # putting the old one back
             raise OSError("disk gone")
         real(path, fill, **kwargs)
 
     monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
-    with _backup(tmp_path, {"spine.toml": NEW_TOML, "areas.txt": "zip areas\n"}) as z, \
+    with _backup(tmp_path, {"spine.toml": NEW_TOML, "tags.txt": "zip tags\n"}) as z, \
             pytest.raises(BackupError) as exc:
         restore_config(z, here / "spine.toml")
     assert _code(exc) == "restore.config_not_undone"
-    assert exc.value.message.params["copies"] == str(here / "areas.txt.before-restore")
+    assert exc.value.message.params["copies"] == str(here / "tags.txt.before-restore")
     assert exc.value.__cause__ is failed[0]
-    assert (here / "areas.txt.before-restore").read_text() == "old areas\n"
+    assert (here / "tags.txt.before-restore").read_text() == "old tags\n"
 
 
 def test_restore_config_into_a_folder_without_one(tmp_path):
     here = tmp_path / "fresh"
-    with _backup(tmp_path, {"spine.toml": OLD_TOML, "areas.txt": "A\n"}) as z:
+    with _backup(tmp_path, {"spine.toml": OLD_TOML, "tags.txt": "A\n"}) as z:
         preview = config_restore_preview(z, here / "spine.toml")
-        assert (preview.replaced, preview.created) == ((), ("spine.toml", "areas.txt"))
-        assert restore_config(z, here / "spine.toml") == ("spine.toml", "areas.txt")
-    assert _files_in(here) == ["areas.txt", "spine.toml"]
-    assert load_config(here / "spine.toml").enrich.areas == str(here / "areas.txt")
+        assert (preview.replaced, preview.created) == ((), ("spine.toml", "tags.txt"))
+        assert restore_config(z, here / "spine.toml") == ("spine.toml", "tags.txt")
+    assert _files_in(here) == ["spine.toml", "tags.txt"]
+    assert load_config(here / "spine.toml").enrich.tags == str(here / "tags.txt")
 
 
 # --- own language packs -------------------------------------------------------------------------
@@ -317,18 +317,18 @@ def test_restore_config_into_a_folder_without_one(tmp_path):
 def test_the_config_part_takes_the_chosen_own_pack(tmp_path):
     copy_pack(tmp_path / "languages" / "fr")
     copy_pack(tmp_path / "languages" / "xx")                    # an own pack nothing chooses
-    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "fr"\n')
-    _write(tmp_path / "areas.txt", "Arbeit\n")
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'tags = "tags.txt"\nlanguage = "fr"\n')
+    _write(tmp_path / "tags.txt", "Arbeit\n")
     names = [name for name, _ in config_files(load_config(toml), toml).files]
     assert sorted(n for n in names if n.startswith("languages/")) == sorted(_pack_names("fr"))
-    assert names[:2] == ["spine.toml", "areas.txt"]
+    assert names[:2] == ["spine.toml", "tags.txt"]
 
 
 def test_a_shipped_pack_brings_no_file(tmp_path):
-    toml = _write(tmp_path / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "en"\n')
-    _write(tmp_path / "areas.txt", "Arbeit\n")
+    toml = _write(tmp_path / "spine.toml", ENRICH + 'tags = "tags.txt"\nlanguage = "en"\n')
+    _write(tmp_path / "tags.txt", "Arbeit\n")
     assert [n for n, _ in config_files(load_config(toml), toml).files] == ["spine.toml",
-                                                                         "areas.txt"]
+                                                                         "tags.txt"]
 
 
 @pytest.mark.parametrize("enrich, wiki", [('language = ".."\n', ""),
@@ -337,7 +337,7 @@ def test_a_chosen_language_that_is_no_pack_id_names_no_file(tmp_path, enrich, wi
     # config_from_text does not check the packs: a language that is no pack id names no file,
     # none outside the folder languages/.
     path = tmp_path / "spine.toml"
-    _write(path, ENRICH + 'areas = "a.txt"\n' + enrich + HOME + wiki)
+    _write(path, ENRICH + 'tags = "a.txt"\n' + enrich + HOME + wiki)
     _write(tmp_path / "a.txt", "A\n")
     for name in PACK_FILES:
         _write(tmp_path / name, "x")
@@ -350,8 +350,8 @@ def test_a_chosen_language_that_is_no_pack_id_names_no_file(tmp_path, enrich, wi
 def test_restore_writes_the_chosen_pack_and_the_config_loads(tmp_path):
     source = tmp_path / "src"
     copy_pack(source / "languages" / "fr")
-    toml = _write(source / "spine.toml", ENRICH + 'areas = "areas.txt"\nlanguage = "fr"\n')
-    _write(source / "areas.txt", "Arbeit\n")
+    toml = _write(source / "spine.toml", ENRICH + 'tags = "tags.txt"\nlanguage = "fr"\n')
+    _write(source / "tags.txt", "Arbeit\n")
     out = tmp_path / "backup.zip"
     write_backup_zip(out, created=CREATED, db_file=None, wiki=[],
                      config=list(config_files(load_config(toml), toml).files))

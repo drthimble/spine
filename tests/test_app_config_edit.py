@@ -28,7 +28,7 @@ format = "claude-chat"
 [enrich]
 base_url = "http://127.0.0.1:4000"
 model = "m"
-areas = "areas.toml"
+tags = "tags.toml"
 """
 
 
@@ -156,11 +156,11 @@ def test_write_secret_refuses_a_name_that_is_no_plain_file_name(inst, name):
 
 
 def test_write_text_file_replaces_atomically(tmp_path):
-    path = tmp_path / "areas.toml"
+    path = tmp_path / "tags.toml"
     write_text_file(path, "a\n")
     write_text_file(path, "b\r\n")
     assert path.read_bytes() == b"b\r\n"
-    assert [p.name for p in tmp_path.iterdir()] == ["areas.toml"]      # no temporary file left
+    assert [p.name for p in tmp_path.iterdir()] == ["tags.toml"]       # no temporary file left
 
 
 @pytest.mark.parametrize("before, after", [
@@ -275,7 +275,7 @@ def test_every_write_is_synced_before_it_replaces(inst, tmp_path, monkeypatch):
     edit_config(inst.config_path, _set_port(8123))
     assert calls == ["fsync", "replace"]
     calls.clear()
-    write_text_file(tmp_path / "areas.txt", "ai\n")
+    write_text_file(tmp_path / "tags.txt", "ai\n")
     assert calls == ["fsync", "replace"]
     calls.clear()
     write_secret(inst, "x.key", "v")
@@ -287,10 +287,10 @@ def test_write_text_file_gives_a_new_file_the_mode_of_the_umask(tmp_path):
         pytest.skip("POSIX modes")
     mask = os.umask(0o027)
     try:
-        write_text_file(tmp_path / "areas.txt", "ai\n")
+        write_text_file(tmp_path / "tags.txt", "ai\n")
     finally:
         os.umask(mask)
-    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o640
-    (tmp_path / "areas.txt").chmod(0o600)                   # a file that was there keeps its mode
-    write_text_file(tmp_path / "areas.txt", "homelab\n")
-    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o600
+    assert stat.S_IMODE((tmp_path / "tags.txt").stat().st_mode) == 0o640
+    (tmp_path / "tags.txt").chmod(0o600)                    # a file that was there keeps its mode
+    write_text_file(tmp_path / "tags.txt", "homelab\n")
+    assert stat.S_IMODE((tmp_path / "tags.txt").stat().st_mode) == 0o600

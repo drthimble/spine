@@ -60,7 +60,7 @@ HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome
 WIKI = '\n[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
 SUMMARY = ('\n[[sink]]\nname = "summary"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
            'bank = "summary"\ncontent = "summary"\napproval = "manual"\n')
-ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 EDIT_HINT = "Gilt für jedes Ziel, das diesen Chat bekommt"
 KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
@@ -186,7 +186,7 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
 def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
     # A manual wiki without its working copy: the core's coded message (wiki.no_working_copy,
     # after `sink 'wiki': `) in the page's language; the card names the sink.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     (inst.home / "wikis" / "home").mkdir(parents=True)
     _config(inst, HOME, WIKI, ENRICH)
     repo = inst.home / "wikis" / "team"
@@ -208,7 +208,7 @@ def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
 def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
     # The home wiki of a summary sink has no working copy: the card says it is the home wiki
     # this sink copies from (sink.home.no_working_copy), in German and in English.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, SUMMARY, ENRICH)
     repo = inst.home / "wikis" / "home"
     german = (f"Das Home-Wiki „home“, von dem dieses Ziel kopiert, hat keine Arbeitskopie "
@@ -720,9 +720,9 @@ def test_a_chat_of_a_sink_that_cannot_be_built_shows_why(client, inst):
 
 def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     # With [enrich] and no enrichment the chat waits: it is shown, but not offered to decide.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(SOURCE + TEAM + '\n[enrich]\nbase_url = "http://x"\n'
-                                'model = "m"\nareas = "areas.txt"\n', encoding="utf-8")
+                                'model = "m"\ntags = "tags.txt"\n', encoding="utf-8")
     page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert "(not summarized yet)" in page.one("pre#preview").raw_text
     assert page.all("[formaction]") == []
@@ -1020,7 +1020,7 @@ def test_the_sink_chips_render_in_english(client, app, inst):
                      "team": ["gets summaries", "approved only · 2 approvals open"],
                      "keyed": ["gets whole chats", "approved only"],
                      "gone": ["gets whole chats", "approved only"],
-                     "tagged": ["gets whole chats", "Areas: ai, work + no area"]}
+                     "tagged": ["gets whole chats", "Tags: ai, work + no tag"]}
     overview = english_page(in_english(client).get(f"{BASE}/"))
     assert _sink_row(overview, "main").chips == ["Hindsight", "gets whole chats", "all chats"]
     assert _approvals_chip(_sink_row(overview, "team")).text == "approved only · 2 approvals open"
@@ -1041,7 +1041,7 @@ def wiki(inst):
         log.close()
     for repo in ("home", "team"):
         init_repo(inst.home / "wikis" / repo)
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, WIKI, SUMMARY, TEAM, RADAR, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0
     [path] = (inst.home / "wikis" / "home" / "chats").rglob("*.md")
@@ -1147,9 +1147,9 @@ def test_the_field_is_the_chats_whatever_the_sink(client, inst, wiki):
 
 @needs_git
 def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst, wiki):
-    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (area ai) away: it does
+    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (tag ai) away: it does
     # not list the chat, so its row has no buttons; the field stays (the chat's summary).
-    (inst.home / "areas.txt").write_text("ai\nmedical\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\nmedical\n", encoding="utf-8")
     medical = (SUMMARY.replace('name = "summary"', 'name = "medical"')
                .replace('bank = "summary"', 'bank = "medical"') + 'tags = ["medical"]\n')
     _config(inst, HOME, WIKI, SUMMARY, TEAM, medical, ENRICH)
@@ -1157,7 +1157,7 @@ def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst
     row = _target(page, "medical")
     assert row.one("[data-state]").text == "steht nicht zur Freigabe an"
     assert row.all("[formaction]") == [] and _target(page, "wiki").all("[formaction]")
-    assert _note(page, "Bereichsfilter des Ziels")[0] == "info"
+    assert _note(page, "Tag-Filter des Ziels")[0] == "info"
     page.one("textarea[name=body]")
 
 

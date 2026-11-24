@@ -55,10 +55,10 @@ class Sink(Protocol):
     a sink that takes the home wiki's chat files (WikiSink of another wiki, HindsightSummarySink);
     wiring.gate_for then gives its gate HomeWikiCurrent as a delivery precondition.
     Optional class attributes (read with getattr, default: empty) naming the parts of the
-    enrichment the sink type depends on, from ENRICHMENT_PARTS ("areas", "topics", "summary"):
+    enrichment the sink type depends on, from ENRICHMENT_PARTS ("tags", "topics", "summary"):
     - `requires: frozenset[str]`: the sink cannot work without them; with no [enrich]
       configured the CLI refuses to sync it (non-LLM mode).
     - `uses: frozenset[str]`: the sink uses them when they exist; with [enrich] configured, a
-      conversation waits until its enrichment is current (HindsightSink: uses {"areas"})."""
+      conversation waits until its enrichment is current (HindsightSink: uses {"tags"})."""
     namespace: str
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...

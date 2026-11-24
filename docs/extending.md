@@ -125,7 +125,7 @@ in `spine/sink/base.py` is their contract.
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
-| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"areas"}` |
+| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"tags"}` |
 
 What to mind with them:
 
@@ -151,9 +151,9 @@ What to mind with them:
   raise `ProbeError` with the reason (fail). Neither may hold the key, a header, the URL or the
   response body.
 - **`requires`** and **`uses`** are `frozenset`s of `ENRICHMENT_PARTS` (`spine/enrich/schema.py`:
-  `areas`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
+  `tags`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
   (the non-LLM mode); with `[enrich]` a sink that requires or uses one waits for a current
-  enrichment. A `tags` filter adds `areas` to what any sink requires. See
+  enrichment. A `tags` filter adds `tags` to what any sink requires. See
   [Preconditions & the non-LLM mode](architecture.md#preconditions--the-non-llm-mode).
 
 **2. Register it** in `SINK_BUILDERS` (`spine/sink/__init__.py`):
@@ -265,7 +265,7 @@ LLM_PROVIDERS = {
 `[enrich] provider = "yourapi"` picks it (default `"openai"`). The builder gets the whole
 `EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without them);
 pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`, `max_output_tokens`,
-`extra_body`. `areas`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
+`extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
 free TOML table that `OpenAIChatClient` merges into every request body; give it the meaning that
 fits your API, or raise on a non-empty one rather than drop it silently.
 

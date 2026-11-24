@@ -227,3 +227,4 @@ hängt davon ab, ob andere Nutzer denkende Modelle nutzen werden. K12 und K13 ge
     - K6 fängt `SinkSetupError` einmal je Befehl statt an jeder Aufrufstelle.
 - **Stufe 2 und 3:** Jeder Punkt wird einzeln besprochen.
 - **Fazit des Nutzers:** Einen großen Wurf zur Vereinfachung gibt es nicht. Das ist ein gutes Zeichen.
+- 2026-11-24: Kein Umbau der Anreicherung (Einordnen/Zusammenfassen); K18 bleibt gültig. Home-Wiki in der Regel lokal, ohne neue Regel; `areas` heißt `tags`. Siehe `specs/2026-11-24-v2-proxy-kompatibilitaet-design.md` §5.10.

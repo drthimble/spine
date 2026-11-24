@@ -1,5 +1,5 @@
 """The settings' page Sinks: the top-level author (the card Author), the wikis and the
-Hindsight banks ([[sink]] entries), and their areas.
+Hindsight banks ([[sink]] entries), and their tags.
 
 The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
 itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [enrich] (with
@@ -10,16 +10,16 @@ that, as a job: a clone, or for a wiki without a forge a git repository. A wiki 
 shown, checked and given its working copy, but has no form. A form names the sink it edits by
 `original_name` and changes only the keys it has fields for. Renaming a sink keeps its repo and
 the secret file it names (both are tied to what is there already); a secret typed in goes into the
-file of the new name. Both forms set the approval, the area filter (`tags`, `include_untagged`:
-_set_filter checks the areas against the area list, which the core does only when it runs) and
+file of the new name. Both forms set the approval, the tag filter (`tags`, `include_untagged`:
+_set_filter checks the tags against the tag list, which the core does only when it runs) and
 "with author"; the name that "with author" sends is the top-level `author` of the card Author, one
 for every sink (plan E4, R6).
 
-The areas the wikis bring along (their _meta/areas.txt) have two buttons at the sinks' rows, each
-sending the areas the page showed: "Add" adds those of a wiki's own list that its filter
-lacks (WikiForm.missing_areas) to the end of its `tags`, "Remove" takes from a sink's `tags` the
-areas in no list (stale_areas), and the filter with include_untagged when none is left. Both
-compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
+The tags the wikis bring along (their _meta/tags.txt) have two buttons at the sinks' rows, each
+sending the tags the page showed: "Add" adds those of a wiki's own list that its filter
+lacks (WikiForm.missing_tags) to the end of its `tags`, "Remove" takes from a sink's `tags` the
+tags in no list (stale_tags), and the filter with include_untagged when none is left. Both
+compute the tags anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
 The home wiki has neither: its filter exists only by hand, the app never edits it.
 
 The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as
@@ -45,8 +45,8 @@ from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
-from spine_app.queries.settings import (area_names, hindsight_key_name, named_file_is_set,
-                                        non_empty_file, read_settings, wiki_token_name)
+from spine_app.queries.settings import (hindsight_key_name, named_file_is_set, non_empty_file,
+                                        read_settings, tag_names, wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
@@ -82,7 +82,7 @@ NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
 NO_AUTHOR = text_key("settings.sinks.errors.no_author")
 # The card Author's keys, at the top of spine.toml: the name and the e-mail.
 AUTHOR_KEYS = ("author", "author_email")
-NO_AREA_LIST = text_key("settings.sinks.errors.no_area_list")
+NO_TAG_LIST = text_key("settings.sinks.errors.no_tag_list")
 NO_MANUAL_RENAME = text_key("settings.sinks.errors.no_manual_rename")
 NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
 # The place of the form of the summaries' language in the home wiki's row (its anchor).
@@ -97,7 +97,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     one's inputs in their place (form_values). `saved_sinks` names the sink of a card ("wiki",
     "hindsight") whose form was just saved: it stays open, as does a refused one and the form
     that adds a first one."""
-    names = view.area_names
+    names = view.tag_names
     wikis = _wikis(view)
     languages = _wiki_languages(view)
     summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
@@ -163,7 +163,7 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     same, packs = languages
     form.languages = [same, *language_choices(packs, form.language)]
     form.own_language = own_language
-    return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
+    return _with_boxes(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
 
 def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
@@ -178,7 +178,7 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
                       bank=bank.bank, content=bank.content or "chat", **_routing_values(bank))
     form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
                        values)
-    return _with_areas(form, bank, names, add_first or (bank is not None and saved == bank.name))
+    return _with_boxes(form, bank, names, add_first or (bank is not None and saved == bank.name))
 
 
 def _routing_values(sink) -> dict:
@@ -189,15 +189,15 @@ def _routing_values(sink) -> dict:
                 include_untagged=sink.include_untagged)
 
 
-def _with_areas(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
+def _with_boxes(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
     """`form` with whether its fold is open (a refused form, a saved one, the first to add) and
-    its area boxes (R4): one per area of the list `names`, ticked as the form has them. Without
+    its tag boxes (R4): one per tag of the list `names`, ticked as the form has them. Without
     a valid list (`names` None) the boxes are locked and show the sink's filter as written,
     whatever a refused form sent: a locked box sends nothing, and the form leaves the filter as
     it is."""
     locked = names is None
     form.open = opened or form.refusal is not None
-    form.areas = SimpleNamespace(
+    form.tag_boxes = SimpleNamespace(
         listed=names or (), locked=locked,
         chosen=(sink.tags if sink else ()) if locked else form.tags,
         untagged=(sink.include_untagged if sink else False) if locked else form.include_untagged)
@@ -275,7 +275,7 @@ def save_wiki():
         return refused(_unknown_forge(), "forge")
     instance = app_state().instance
     token_name = wiki_token_name(wiki.name)
-    names = area_names(instance.config_path)
+    names = tag_names(instance.config_path)
 
     def change(doc) -> None:
         sinks = tables(doc, "sink")
@@ -353,7 +353,7 @@ def save_hindsight():
         return refused(bad_name(name), "name")
     instance = app_state().instance
     key_name = hindsight_key_name(name)
-    names = area_names(instance.config_path)
+    names = tag_names(instance.config_path)
 
     def change(doc) -> None:
         sinks = tables(doc, "sink")
@@ -389,16 +389,16 @@ def remove_hindsight(name: str):
     return _edit("hindsight", change, {}, at=f"sink-{name}") or saved("hindsight", "removed")
 
 
-# --- the areas of the sinks ----------------------------------------------------------------------
+# --- the tags of the sinks ----------------------------------------------------------------------
 
-@bp.post("/settings/sinks/<name>/areas/take-in")
-def take_in_areas(name: str):
+@bp.post("/settings/sinks/<name>/tags/take-in")
+def take_in_tags(name: str):
     # Only this wiki's `tags`: the core refuses what breaks the coverage rule (a home wiki
     # filtered by hand), its message stands at the card.
-    sent = tuple(flask.request.form.getlist("areas"))
+    sent = tuple(flask.request.form.getlist("tags"))
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
-    if wiki is None or not sent or sent != wiki.missing_areas:
+    if wiki is None or not sent or sent != wiki.missing_tags:
         return render(422, "wiki", t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
@@ -407,16 +407,16 @@ def take_in_areas(name: str):
     return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki")
 
 
-@bp.post("/settings/sinks/<name>/areas/remove")
-def remove_areas(name: str):
-    sent = tuple(flask.request.form.getlist("areas"))
+@bp.post("/settings/sinks/<name>/tags/remove")
+def remove_tags(name: str):
+    sent = tuple(flask.request.form.getlist("tags"))
     view = read_settings(app_state().instance)
     # A sink gone meantime has no card of its own: the message stands at the wikis'.
     section, sink = next(((section, sink)
                           for section, sinks in (("wiki", _wikis(view)),
                                                  ("hindsight", view.hindsight))
                           for sink in sinks if sink.name == name), ("wiki", None))
-    if sink is None or not sent or sent != sink.stale_areas:
+    if sink is None or not sent or sent != sink.stale_tags:
         return render(422, section, t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
@@ -425,11 +425,11 @@ def remove_areas(name: str):
         for i in reversed(range(len(tags))):
             if tags[i] in sent:
                 del tags[i]
-        if not tags:                    # no filter: the sink takes every area
+        if not tags:                    # no filter: the sink takes every tag
             del table["tags"]
             table.pop("include_untagged", None)
 
-    return _edit(section, change, {}, at=f"sink-{name}") or saved(section, "areas_removed")
+    return _edit(section, change, {}, at=f"sink-{name}") or saved(section, "tags_removed")
 
 
 # --- what the forms share ------------------------------------------------------------------------
@@ -476,7 +476,7 @@ def _named_sink(sinks: list, name: str, provider: str) -> dict:
 
 def _written_tags(table: dict, shown: tuple[str, ...]) -> list:
     """The `tags` array of the [[sink]] `table`, itself (changing it changes the document); _Stale
-    unless it holds `shown`, the filter the page's areas were computed from."""
+    unless it holds `shown`, the filter the page's tags were computed from."""
     tags = table.get("tags")
     if not isinstance(tags, list) or list(tags) != list(shown):
         raise _Stale
@@ -508,7 +508,7 @@ def _refuse_manual_rename(table: dict | None, name: str) -> None:
 @dataclass(frozen=True)
 class _WikiInput:
     """The fields of the form Wiki but the token, as sent: what goes into the wiki's [[sink]]
-    table, and the area filter and its other routing fields (`routing`)."""
+    table, and the tag filter and its other routing fields (`routing`)."""
     name: str                   # "" when sent blank: SINK_NAME refuses it
     original: str               # the name of the wiki the form edits; "" for a new one
     forge: str | None           # None from a page without the field: the wiki's forge
@@ -577,10 +577,10 @@ class _Routing:
     """The fields both sink forms have (wiki and Hindsight): which chats the sink takes and how,
     as sent."""
     approval: str               # "auto" (also when absent) or as sent; the core checks it
-    tags: tuple[str, ...]       # the areas ticked, in the form's order, each once
+    tags: tuple[str, ...]       # the tags ticked, in the form's order, each once
     include_untagged: bool
     with_author: bool
-    areas_editable: bool        # the page showed the area boxes unlocked (areas_editable=1)
+    tags_editable: bool         # the page showed the tag boxes unlocked (tags_editable=1)
 
     @classmethod
     def of(cls, form) -> _Routing:
@@ -589,7 +589,7 @@ class _Routing:
                    tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
                    include_untagged="include_untagged" in form,
                    with_author="with_author" in form,
-                   areas_editable=form.get("areas_editable") == "1")
+                   tags_editable=form.get("tags_editable") == "1")
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again."""
@@ -597,9 +597,9 @@ class _Routing:
                     include_untagged=self.include_untagged, with_author=self.with_author)
 
     def apply(self, table, names: tuple[str, ...] | None) -> None:
-        """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""
+        """Set them in the [[sink]] `table`; `names` is the tag list (tag_names)."""
         table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
-        _set_filter(table, self.tags, self.include_untagged, names, self.areas_editable)
+        _set_filter(table, self.tags, self.include_untagged, names, self.tags_editable)
         if self.with_author:
             table["with_author"] = True       # the core checks the top-level author
         else:
@@ -608,23 +608,23 @@ class _Routing:
 
 def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
                 names: tuple[str, ...] | None, editable: bool) -> None:
-    """Set the area filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
-    area (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
-    without an area anyway). An area must be in the area list `names`, or (written by hand) in the
-    table's `tags` already: the core checks the areas only when it runs. Without a valid area list
-    (`names` None) the form's filter is locked: the table's keys stay as they are, and areas or
+    """Set the tag filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
+    tag (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
+    without a tag anyway). A tag must be in the tag list `names`, or (written by hand) in the
+    table's `tags` already: the core checks the tags only when it runs. Without a valid tag list
+    (`names` None) the form's filter is locked: the table's keys stay as they are, and tags or
     include_untagged sent anyway are refused. So it is for a form whose page showed the boxes
-    locked (not `editable`: it sends no areas_editable), even when the list is valid by now: its
-    save sends no areas, and dropping the filter written by hand would give the sink every chat."""
+    locked (not `editable`: it sends no tags_editable), even when the list is valid by now: its
+    save sends no tags, and dropping the filter written by hand would give the sink every chat."""
     if names is None or not editable:
         if tags or include_untagged:
-            raise ConfigRejected(t(NO_AREA_LIST))
+            raise ConfigRejected(t(NO_TAG_LIST))
         return
     written = table.get("tags")
     known = set(names) | set(written if isinstance(written, list) else ())
     unknown = [tag for tag in tags if tag not in known]
     if unknown:
-        raise ConfigRejected(t("settings.sinks.errors.unlisted_areas", areas=", ".join(unknown)))
+        raise ConfigRejected(t("settings.sinks.errors.unlisted_tags", tags=", ".join(unknown)))
     if not tags:
         table.pop("tags", None)
         table.pop("include_untagged", None)

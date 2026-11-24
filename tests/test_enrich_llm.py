@@ -372,7 +372,7 @@ def test_fake_client_replays_strings_completions_and_exceptions():
 
 
 def test_openai_provider_is_registered(monkeypatch):
-    cfg = EnrichConfig(base_url="http://llm/v1/", model="m", areas="areas.txt", api_key="k",
+    cfg = EnrichConfig(base_url="http://llm/v1/", model="m", tags="tags.txt", api_key="k",
                        timeout=30.0, max_output_tokens=256,
                        extra_body={"chat_template_kwargs": {"enable_thinking": False}})
     client = LLM_PROVIDERS["openai"](cfg)

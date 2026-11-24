@@ -8,7 +8,7 @@ it in your browser and speaks English or German ([Language](#language)). Its pag
 - **Chats**: every chat, to find, read, correct its summary, decide and delete.
 - **Settings**: the sources, the language model, the sinks, backup and restore.
 
-The app writes `spine.toml`, `areas.txt`, uploaded files and the files of keys and tokens itself.
+The app writes `spine.toml`, `tags.txt`, uploaded files and the files of keys and tokens itself.
 Everything that changes the SSOT or a sink it does by running the CLI (`spine …`) as a child
 process, and the page names the same command for a terminal. The app lives next to the core in
 the same repository (`spine_app/` beside `spine/`); its packages (Flask, waitress, tomlkit) are
@@ -151,7 +151,7 @@ The main labels:
 |---|---|
 | Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Archive raw data · Areas, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten archivieren · Bereiche, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
+| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
@@ -205,8 +205,8 @@ The overview shows the instance at a glance:
   and shows chips for what it does: "Home wiki", how a wiki publishes ("publishes directly to
   <branch>" or "publishes as a pull request"), what a bank gets ("gets whole chats" or "gets
   summaries"), "approved only · N approvals open" for a sink that takes only approved chats
-  (just "approved only" while none are open), "Areas: …" (with "+ no area" when it also takes
-  chats without one) for an area filter, "all chats" for a sink that takes everything, and
+  (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
+  chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
@@ -267,7 +267,7 @@ The page has a card per such sink with "N approvals open" and its open chats, ne
 first: the title (the chat's own and, below it, the title of its enrichment when that differs),
 the source, the date of the newest turn, and "new" (never decided) or "changed" (decided on an
 older state of the chat). Only chats the sink would get once approved are listed: one the sink
-still holds back (no summary yet, or not in the home wiki yet), or one its area filter leaves
+still holds back (no summary yet, or not in the home wiki yet), or one its tag filter leaves
 out, is not. The filter keeps the chats whose title or id contains its text; **also show decided
 chats** adds the approved and rejected ones. A card lists at most 200 chats. A sink that cannot
 be built (an unreadable key file, a wiki without its working copy, …) shows the core's message
@@ -354,7 +354,7 @@ deleting does in the core is in [deleting.md](deleting.md).
 | Page | Address | Cards |
 |---|---|---|
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
-| **Processing** | `/settings/processing` | **Areas**, **Language model** |
+| **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
 | **Data & instance** | `/settings/data` | **Backup**, **Instance** |
 
@@ -442,13 +442,13 @@ This export holds no attachments; the console way has them.
 
 ### Processing
 
-**Areas** writes the instance's `areas.txt`: one area per line as a short lowercase name
+**Tags** writes the instance's `tags.txt`: one tag per line as a short lowercase name
 (`a-z`, `0-9`, `-`), optionally followed by `: ` and a hint; the format is that of
-`areas.txt.example`, and the card shows an example. The field starts empty: keep the list your
+`tags.txt.example`, and the card shows an example. The field starts empty: keep the list your
 team agreed on. The core checks the text before it is written; a refused list names the line.
-Below the field the card shows, read-only, the areas each wiki brings along in its own
-`_meta/areas.txt`, areas the lists describe differently, and warnings about a wiki's list that
-cannot be used. The language model and the area filters of the sinks use all of them together;
+Below the field the card shows, read-only, the tags each wiki brings along in its own
+`_meta/tags.txt`, tags the lists describe differently, and warnings about a wiki's list that
+cannot be used. The language model and the tag filters of the sinks use all of them together;
 the app never writes a wiki's list ([enrichment.md](enrichment.md), [wiki.md](wiki.md)).
 
 **Language model** writes `[enrich]`: **Address** (`base_url`, an endpoint that speaks the OpenAI
@@ -456,9 +456,9 @@ API), **Model**, **Key**, and **Chats per update** (`[app] enrich_batch`, 1 to 1
 language of the summaries is chosen at the home wiki ([Sinks](#sinks)), as the card's help says:
 this form leaves `[enrich] language` as it is, and a new `[enrich]` gets none (the default `de`
 applies); one written by hand that is no pack refuses this form too, until it is repaired at the
-home wiki. Save the areas first: without a valid `areas.txt` the form is refused. Other keys of
-`[enrich]` you wrote by hand stay. When `[enrich]` names another area file (by hand), the card
-says so, and the box **Use areas from areas.txt** switches it to `areas.txt`. With address and
+home wiki. Save the tags first: without a valid `tags.txt` the form is refused. Other keys of
+`[enrich]` you wrote by hand stay. When `[enrich]` names another tag file (by hand), the card
+says so, and the box **Use tags from tags.txt** switches it to `tags.txt`. With address and
 model unchanged and no key typed in, the form changes only **Chats per update**.
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
@@ -471,7 +471,7 @@ card's help (under **More**) and [enrichment.md](enrichment.md) say what is left
 
 Saving the language model also sets up the home wiki ([Starting](#starting)); if that cannot be
 done right now, the card says so. **Remove** takes `[enrich]` out of `spine.toml`; the key file
-and `areas.txt` stay. The home wiki stays in `spine.toml` too, and since a wiki needs the
+and `tags.txt` stay. The home wiki stays in `spine.toml` too, and since a wiki needs the
 enrichment, every run then reports it as an error and leaves it out, until you remove it under
 **Wiki**, which offers that once there is no language model.
 
@@ -514,9 +514,9 @@ common:
 
 - **Approval**: **automatic (all chats)** (`approval = "auto"`) or **by me (approved chats
   only)** (`approval = "manual"`: only the chats you approve on [Approvals](#approvals)).
-- **Areas** (`tags`): a box per area; only chats in a ticked area go in, and with **also chats
-  without an area** those without one too. No box ticked means every area. What a sink got
-  already stays. An area that is in no list is refused. Without a valid area list the boxes are
+- **Tags** (`tags`): a box per tag; only chats in a ticked tag go in, and with **also chats
+  without a tag** those without one too. No box ticked means every tag. What a sink got
+  already stays. A tag that is in no list is refused. Without a valid tag list the boxes are
   locked and a save keeps the filter as it is.
 - **with author** (`with_author`): the sink sends the name of the card **Author** with every
   chat. It needs an author.
@@ -558,7 +558,7 @@ and no choice (the default `de` applies), and the only wiki's form keeps its own
 2. Choose the **Forge**, enter the repository's address (`https://host/owner/repo` on Forgejo,
    `https://host/group/project` on GitLab, subgroups too; no `.git`, no user or password), a
    name, the branch (default `main`), the **Language of the wiki**, the token, how it
-   publishes, **Maintain pages**, approval, areas and author, and save. The card's help says
+   publishes, **Maintain pages**, approval, tags and author, and save. The card's help says
    which token each forge needs, and what GitLab needs for the first push.
 3. **Create working copy** clones the repository into `wikis/<name>` of the instance (`spine
    wiki init`). Only then does **Update now** write into that wiki.
@@ -583,7 +583,7 @@ card's forms.
 The core checks the rules of several wikis on every save (each needs a repository or branch of
 its own, and more; see [the wiki](wiki.md)), and its message stands at the form.
 
-At a sink's row the app notes areas worth a look: **The wiki has areas that your filter leaves
+At a sink's row the app notes tags worth a look: **The wiki has tags that your filter leaves
 out: …** with **Add**, which adds them to that sink's filter, and **No longer in the list: …**
 with **Remove**, which takes them out (**Remove (drops the filter)** when none would be left).
 The home wiki has neither: its filter exists only by hand.
@@ -593,7 +593,7 @@ and is changed in `spine.toml` by hand.
 
 **Hindsight** lists the Hindsight banks, each with **Check**, **Remove** and **Edit**. **Add
 bank** takes a name, the **Address** (`base_url`), the **Bank**, the **Content** (**whole
-chats** or **summaries**), the key if the Hindsight instance needs one, approval, areas and
+chats** or **summaries**), the key if the Hindsight instance needs one, approval, tags and
 author. Your own bank is best given whole chats; a team bank the summaries with **Approval: by
 me**, so you approve exactly the text it gets ([sinks.md](sinks.md)). **Summaries** work once
 the language model is set up, since they come from the home wiki.
@@ -612,7 +612,7 @@ page: it is written into `spine.toml` by hand.
   not ignored ones), each as it is on disk, edits not committed yet included, but without its
   history (`.git`).
 - **Configuration (spine.toml)**: `spine.toml` as it is on disk, each file it names as a
-  setting of its own (`[enrich]` `areas`, `prompt`, `merge_prompt` and `thinking_off`; a wiki
+  setting of its own (`[enrich]` `tags`, `prompt`, `merge_prompt` and `thinking_off`; a wiki
   sink's `chat_template`, `page_template`, `page_prompt` and `split_prompt`) that lies in the
   folder of `spine.toml` or below it, and the files of each own
   [language pack](wiki.md#languages) in `languages/<id>/` that `spine.toml` chooses. An own pack
@@ -701,7 +701,7 @@ home wiki, so it has to fit the new computer.
 #### A template for a colleague
 
 Download a backup with **Configuration** alone (CLI: `spine backup <file> --only config`). It
-holds `spine.toml` and the files it names (prompts, templates, area lists), but no chats, no
+holds `spine.toml` and the files it names (prompts, templates, tag lists), but no chats, no
 wiki and no keys. Your colleague uploads it and restores it; the preview shows the `author` it
 enters and the keys and sources their computer lacks. Their database and home wiki stay as they
 are; their own `spine.toml` is kept as `spine.toml.before-restore`. Then they enter their own

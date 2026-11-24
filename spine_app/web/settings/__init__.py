@@ -1,8 +1,8 @@
 """The settings (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Check" per
 section, on four pages (PARTS), each a module with its blueprint of the same name, its page
 (GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
-`processing` (the areas, and the language model with [app]'s batch size), `sinks` (the author,
-the wikis, the Hindsight banks and their areas) and `data` (backup and restore, and where the
+`processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
+the wikis, the Hindsight banks and their tags) and `data` (backup and restore, and where the
 instance keeps its files). A secondary tab bar links the four. This module has GET /settings,
 which goes to the page that needs something (needs_attention) or the first one, the checks
 ("Check", which go back to the page of their section) and what the forms share.
@@ -51,7 +51,7 @@ bp = flask.Blueprint("settings", __name__)
 # The pages of the settings, in the order of their tab bar: (the key of the title, cards in their
 # order). Each is the blueprint of the module of its name.
 PARTS = {"sources": (text_key("settings.parts.sources"), ("sources", "archive")),
-         "processing": (text_key("settings.parts.processing"), ("areas", "enrich")),
+         "processing": (text_key("settings.parts.processing"), ("tags", "enrich")),
          "sinks": (text_key("settings.parts.sinks"), ("author", "wiki", "hindsight")),
          "data": (text_key("settings.parts.data"), ("backup",))}
 # The page of each card.
@@ -68,11 +68,11 @@ ENRICH_CHECK_TITLE = text_key("settings.check_enrich")
 # The confirmation of a saved form (the key of its text): the redirect names the message by its
 # parameter and the section by its value; the page shows it for a known section only (no text of
 # the address goes into the page). [app]'s batch size is a field of the language model's form.
-SECTIONS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight")
+SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight")
 DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings.done.uploaded"),
         "removed": text_key("settings.done.removed"),
-        # at a sink's card: its areas, not the sink
-        "areas_removed": text_key("settings.done.areas_removed"),
+        # at a sink's card: its tags, not the sink
+        "tags_removed": text_key("settings.done.tags_removed"),
         "checking": text_key("settings.done.checking"),
         "unchecked": text_key("settings.done.unchecked")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
@@ -307,9 +307,9 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     open, and the tab bar marks their pages. All of them while the core rejects spine.toml (its
     message may be about any section), else
     - sources: no source yet, or one whose path is missing or holds no file of its format;
-    - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
-    - enrich: [app] unusable (the form's "Chats per update" repairs that), or valid areas but no
-      [enrich] yet (the areas are for the language model);
+    - tags: no valid tag file while [enrich] reads it, or one the core's load_tags refuses;
+    - enrich: [app] unusable (the form's "Chats per update" repairs that), or valid tags but no
+      [enrich] yet (the tags are for the language model);
     - wiki: a wiki without its working copy.
     A key or token "not set" alone opens no card: the core takes each as optional (an
     endpoint without a key, Hindsight without auth, pushes with your own git credentials); the
@@ -319,10 +319,10 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     cards = set()
     if not view.sources or any(not s.exists or s.files == 0 for s in view.sources):
         cards.add("sources")
-    if view.area_count is None and ((view.enrich and not view.areas_elsewhere)
-                                    or view.areas_text.strip()):
-        cards.add("areas")
-    if view.app_error or (view.enrich is None and view.area_count):
+    if view.tag_count is None and ((view.enrich and not view.tags_elsewhere)
+                                   or view.tags_text.strip()):
+        cards.add("tags")
+    if view.app_error or (view.enrich is None and view.tag_count):
         cards.add("enrich")
     if any(not w.repo_exists for w in _wikis(view)):
         cards.add("wiki")

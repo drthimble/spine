@@ -22,7 +22,7 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
   the end of a run
 - [Topics](#topics) and [topic pages](#topic-pages) · [Languages](#languages)
 - [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)
-- [Several wikis](#several-wikis): [the home wiki](#the-home-wiki), a shared wiki, the areas a
+- [Several wikis](#several-wikis): [the home wiki](#the-home-wiki), a shared wiki, the tags a
   wiki brings along
 - [Approval and `maintain_pages`](#approval-and-maintain_pages)
 - [A forge (Forgejo, GitLab)](#a-forge-forgejo-gitlab)
@@ -142,11 +142,11 @@ repository and the token may push to `branch` (or the branch is protected).
 ├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
-│   ├── areas.txt           # by hand, optional: the areas this wiki brings along
+│   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
-├── pages/<area>/<topic>[/<subtopic>…].md   # one generated page per topic
+├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
 ├── notes/…                 # by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
@@ -165,7 +165,7 @@ already lies under that name, the chat takes 12 characters, then its whole id
 chat's file under all three names, in this order.
 
 Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
-`title`, `chat_date`, `content_fingerprint`, `areas`, `topics` (the enrichment's raw labels, the
+`title`, `chat_date`, `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the
 primary ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
 The body is the chat template filled in
 (see [Your own templates and prompts](#your-own-templates-and-prompts)); in another wiki than the
@@ -262,7 +262,7 @@ the next one.
 
 - **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
   `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and
-  `_meta/review.md`. Never `topics.toml`, `areas.txt` or `notes/`, even when you staged them
+  `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
@@ -282,7 +282,7 @@ the next one.
 
 ## Topics
 
-A topic is a path `area/topic[/subtopic…]` below an area of the area list, such as
+A topic is a path `tag/topic[/subtopic…]` below a tag of the tag list, such as
 `homelab/reverse-proxy`; the path is its id, and it may be of any depth. The enrichment names
 new topics with at most three segments and goes deeper only for a topic of the vocabulary (see
 [enrichment.md](enrichment.md)); a split makes deeper ones. Each label of a chat file goes to a
@@ -291,15 +291,15 @@ topic by the first rule that fits:
 1. it is an id or an alias in `topics.toml`;
 2. `mapping.toml` pins it (a label stays where it was placed once);
 3. it is a known topic;
-4. its path without the area is that of exactly one known topic (so `ai/hindsight` lands at an
+4. its path without the tag is that of exactly one known topic (so `ai/hindsight` lands at an
    existing `homelab/hindsight` instead of opening a second topic);
 5. a subtopic goes below the topic its parent label (the label without its last segment) went
    to, at any depth (`ai/hindsight/tags` becomes `homelab/hindsight/tags`);
 6. else it is a new candidate.
 
-Labels are compared normalised (lowercase, kebab-case). Where the path without the area fits
+Labels are compared normalised (lowercase, kebab-case). Where the path without the tag fits
 several topics, nothing is guessed: the label stays a candidate of its own, and the topics show
-up in `review.md` under "Same path in several areas". A subtopic's chats count for every topic
+up in `review.md` under "Same path in several tags". A subtopic's chats count for every topic
 above it too.
 
 A candidate is **promoted** to a topic at `promote_chats` chats spread over at least
@@ -346,9 +346,9 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
   newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
   "recently added" the topics with a page by their newest chat, newest first, each with that
   chat's date, at most `recent_limit` of them (a key of the wiki's `[[sink]]`, default 10); then
-  per area one line with its topics of the top level that have a page, linked by their titles. A
+  per tag one line with its topics of the top level that have a page, linked by their titles. A
   topic without a page shows only in `INDEX.md`.
-- **`INDEX.md`** is the full index: the counts, per area the tree of its topics and dormant
+- **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
   topics with their chats and dates (a topic with a page linked by the page's title and
   description), then the candidates with at least `vocabulary_chats` chats and, folded, the
   others.
@@ -367,8 +367,8 @@ section shows at most `review_limit` lines, except "Unreadable chat files" and "
 which show all:
 
 - **Promoted**: topics that became topics, on the day they did;
-- **Mapped by path without area**: labels placed by rule 4;
-- **Same path in several areas**: merge them in `topics.toml` if they mean one thing;
+- **Mapped by path without tag**: labels placed by rule 4;
+- **Same path in several tags**: merge them in `topics.toml` if they mean one thing;
 - **Merge?**: two promoted topics, neither above the other, sharing at least
   `merge_min_shared` chats and at least `merge_overlap` of the smaller one's chats;
 - **New candidates (2+ chats)**: candidates by the day they reached `vocabulary_chats` chats
@@ -411,7 +411,7 @@ without content shows `—`. Every statement cites its chats: the LLM writes a m
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
 
-The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `area`,
+The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
 `parent`, `status` (`active` or `dormant`), `updated` (the date of the newest source),
 `synthesized: true`, `sources` (the number of chats), `sources_since_regen`, `regenerated` and
 `regen_reason`.
@@ -664,10 +664,10 @@ on every run; spine renders the lists and puts each in as a whole:
 
 - `readme.md`, for `README.md`: `$wiki` (the name of the wiki's `[[sink]]`), `$latest` (the date
   of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
-  recently added topics) and `$areas` (required: per area a `## <area>` heading and its line of
+  recently added topics) and `$tags` (required: per tag a `## <tag>` heading and its line of
   topics). The links to `INDEX.md` and `chats/` are part of the template.
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
-  `$tree` (required: per area a `## <area>` heading and its tree of topics),
+  `$tree` (required: per tag a `## <tag>` heading and its tree of topics),
   `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
   each with its count), `$fewer_count` and `$fewer` (the number and the list of the others).
 - `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
@@ -710,7 +710,7 @@ When `spine enrich` (or `--enrich`) starts, it reads the working copy of every w
 wiki's thresholds: every topic of its `topics.toml` with its aliases, and every topic with at
 least its `vocabulary_chats` chats. The vocabularies of all wikis are merged into one, every topic
 once, with the aliases any wiki gives it, so your chats land on topics that colleagues brought
-into a shared wiki or fixed in its `topics.toml`. Topics whose area is in no area list are left
+into a shared wiki or fixed in its `topics.toml`. Topics whose tag is in no tag list are left
 out. The enrichment shows the model this list through `$topics` and marks a topic of a result
 `known` when its raw label is an id or an alias in it (see [enrichment.md](enrichment.md)).
 Without a wiki sink there is no vocabulary (`(none yet)`).
@@ -754,12 +754,12 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
 - **Coverage.** What is not in the home wiki, no other wiki can get. So when the home wiki has a
   `tags` filter, every other wiki and every summary bank needs one within it, and
   `include_untagged` only if the home wiki has it too; else it is a config error
-  (`[[sink]] 'team-ada': areas medai not in the home wiki 'home' (tags ai, homelab)`). A home
-  wiki without a filter takes every area.
+  (`[[sink]] 'team-ada': tags medai not in the home wiki 'home' (tags ai, homelab)`). A home
+  wiki without a filter takes every tag.
 - **Copied chat files.** Another wiki renders no chat file: it copies the chat's file from the
   home wiki's working copy, your edits and its line ends included, under the chat's own name.
   The `topics` line of the copy is its own: the raw labels of the chat's enrichment (all of
-  them: a chat with several areas brings also its labels outside this wiki's `tags`, as in any
+  them: a chat with several tags brings also its labels outside this wiki's `tags`, as in any
   wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split
   differently stays split as each did it. `spine wiki relabel --sink team-ada` gives the copies
   the labels of their current enrichment (files of other authors have no enrichment here and are
@@ -804,7 +804,7 @@ not seen the chat as it is now. It does not help when
   if the home wiki maintains pages);
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
   approve it there first. A chat the home wiki does not get, no other wiki gets either; it waits
-  in every other wiki whose areas it is in, and the warning comes back on every run that delivers
+  in every other wiki whose tags it is in, and the warning comes back on every run that delivers
   nothing there. Rejecting it at home does not end the wait: the chat then waits in the other
   wikis for good; nor does rejecting it for another wiki, because the wait comes before that
   wiki's approval;
@@ -850,7 +850,7 @@ forge          = "forgejo"
 web_url        = "https://git.example/team/wiki"
 token_file     = ".team-token"
 branch         = "main"
-tags           = ["homelab", "ai"]      # only the chats of these areas
+tags           = ["homelab", "ai"]      # only the chats of these tags
 approval       = "manual"               # only the chats you approve for it
 with_author    = true                   # author: "Ada Example" in every chat file it writes
 maintain_pages = true                   # your instance writes the pages
@@ -888,67 +888,67 @@ labels of your copy while your run rewrote that copy), the wiki is skipped, or i
 fails, run after run, until someone resolves the conflict by hand (see
 [Pulling before every run](#pulling-before-every-run)).
 
-### The areas a wiki brings along: `_meta/areas.txt`
+### The tags a wiki brings along: `_meta/tags.txt`
 
-A wiki may carry its own area list, `_meta/areas.txt` at the top of its repo, in the format of
-`areas.txt` (see [enrichment.md](enrichment.md)): one area per line as a lowercase slug,
+A wiki may carry its own tag list, `_meta/tags.txt` at the top of its repo, in the format of
+`tags.txt` (see [enrichment.md](enrichment.md)): one tag per line as a lowercase slug,
 optionally `: hint`; blank lines and `#` lines are skipped. It is optional and kept by hand, like
-`topics.toml`: whoever sets up a team wiki creates it with the team's areas and commits it.
+`topics.toml`: whoever sets up a team wiki creates it with the team's tags and commits it.
 Spine never writes it, never commits it and never resolves a merge conflict in it, and the app
 never writes it either, so nobody's private list ends up in a shared wiki.
 
-**The effective area list** is your own list (`[enrich] areas`) merged with the
-`_meta/areas.txt` of every wiki sink, the home wiki included, in the order of `spine.toml`,
+**The effective tag list** is your own list (`[enrich] tags`) merged with the
+`_meta/tags.txt` of every wiki sink, the home wiki included, in the order of `spine.toml`,
 built anew on every read and stored nowhere:
 
-- Your own list comes first, in its order, then each wiki's; an area stands once, where it first
+- Your own list comes first, in its order, then each wiki's; a tag stands once, where it first
   occurs.
-- An area's hints come from every list that gives it one, in the same order, each once, joined
+- A tag's hints come from every list that gives it one, in the same order, each once, joined
   with `; `: your `homelab: servers, network` and the team's `homelab: company servers, VPN`
   give the model `- homelab: servers, network; company servers, VPN`. Which wiki a hint came from
-  is not shown to the model; the app shows areas the lists describe differently (see
+  is not shown to the model; the app shows tags the lists describe differently (see
   [app.md](app.md)).
-- It is the area list everywhere one counts: `$areas` in the prompt, the check of the model's
-  answer, the vocabulary, the check of every `tags` filter, and the area boxes of the app's sink
+- It is the tag list everywhere one counts: `$tags` in the prompt, the check of the model's
+  answer, the vocabulary, the check of every `tags` filter, and the tag boxes of the app's sink
   forms.
 
-So whoever joins a team wiki files their chats under the team's areas from the next run on,
-without keeping them in their own `areas.txt`. Your own `areas.txt` is still required; a
-colleague whose only wiki is the team wiki writes the team's list into it. Areas mean the same in
+So whoever joins a team wiki files their chats under the team's tags from the next run on,
+without keeping them in their own `tags.txt`. Your own `tags.txt` is still required; a
+colleague whose only wiki is the team wiki writes the team's list into it. Tags mean the same in
 every list: there is no mapping of your `homelab` onto the team's `infra`. Each wiki is read
 from its working copy as its last run left it: a change the team makes counts once a run has
-pulled it. A new area applies to chats enriched from then on; chats enriched before keep their
-areas until `spine enrich --all` and `spine sync --replay --sink NAME`.
+pulled it. A new tag applies to chats enriched from then on; chats enriched before keep their
+tags until `spine enrich --all` and `spine sync --replay --sink NAME`.
 
-**A filter does not grow by itself.** A `tags` filter is your consent to what you share: an area
+**A filter does not grow by itself.** A `tags` filter is your consent to what you share: a tag
 the team adds reaches the team wiki from your instance only once you add it to that wiki's
-`tags`. Only the list of possible areas grows by itself.
+`tags`. Only the list of possible tags grows by itself.
 
 What goes wrong, and what it does:
 
-- **No `_meta/areas.txt`**, or one with no area: the wiki adds no areas, silently.
-- **A wiki without its working copy** (the home wiki too): it adds no areas, with
-  `WARNING: … sink 'team-ada': no working copy (run spine wiki init); its areas are left out`,
+- **No `_meta/tags.txt`**, or one with no tag: the wiki adds no tags, silently.
+- **A wiki without its working copy** (the home wiki too): it adds no tags, with
+  `WARNING: … sink 'team-ada': no working copy (run spine wiki init); its tags are left out`,
   rc 2.
-- **Your own list, or the home wiki's `_meta/areas.txt`, cannot be read or is invalid**: an
+- **Your own list, or the home wiki's `_meta/tags.txt`, cannot be read or is invalid**: an
   error. The enrichment stops before anything is read in or sent, and every sink with a `tags`
   filter reports it and is skipped (rc 2); the other sinks run.
-- **Another wiki's `_meta/areas.txt` cannot be read or is invalid** (a colleague's typo): only
-  that wiki's areas are left out, with a warning; the rest goes on and the command ends with
-  rc 2. A sync pulls the fix. Chats enriched meanwhile lack that wiki's areas until they are
+- **Another wiki's `_meta/tags.txt` cannot be read or is invalid** (a colleague's typo): only
+  that wiki's tags are left out, with a warning; the rest goes on and the command ends with
+  rc 2. A sync pulls the fix. Chats enriched meanwhile lack that wiki's tags until they are
   enriched again.
-- **A `_meta/areas.txt` that is a symbolic link**, or lies in one or outside the working copy, is
+- **A `_meta/tags.txt` that is a symbolic link**, or lies in one or outside the working copy, is
   never read and counts as a file that cannot be read (see
   [The end of a run](#the-end-of-a-run)).
 
 These warnings come from `spine enrich` and `--enrich`, and from `sync`, `approvals`, `approve`
 and `reject` only when a sink they run has a `tags` filter; `spine check` names the effective list
-on its `areas` line.
+on its `tags` line.
 
-**A filter naming an area in no list** (say the team removed `kunden` from its `_meta/areas.txt`
+**A filter naming a tag in no list** (say the team removed `kunden` from its `_meta/tags.txt`
 while your `tags` still names it) is a warning, not an error:
-`WARNING: sink 'team-ada': tags filter names area(s) in no area list: kunden`, rc 2. The sink runs
-and filters as written, so a team that changes its list stops no member's sink. Take the area
+`WARNING: sink 'team-ada': tags filter names tag(s) in no tag list: kunden`, rc 2. The sink runs
+and filters as written, so a team that changes its list stops no member's sink. Take the tag
 out of the filter to end the warning.
 
 ## Approval and `maintain_pages`
@@ -1167,7 +1167,7 @@ A wiki command that stops before it starts its work (a missing wiki, no `[enrich
 pull, an invalid topic) records only the run's `error`. In `sync` and `run` a wiki is one entry
 under `sinks.<name>`: the sync's counts, its failed chats and warnings, the `finish` dict as
 above (with a forge also `pushed`, `pull_request`, `fallback`, `updated`, `push_retries` or
-`publish_error`) or `finish_error`, and, with a filter naming an area in no list, `stale_tags`.
+`publish_error`) or `finish_error`, and, with a filter naming a tag in no list, `stale_tags`.
 A wiki that could not run at all (a missing repo, a failed pull) has only its `error` there.
 
 ## Reading the wiki through the knowledge-proxy

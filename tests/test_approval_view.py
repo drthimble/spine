@@ -68,10 +68,10 @@ def _config(tmp_path, db, sinks, extra="", name="spine.toml"):
     return load_config(path)
 
 
-def _enrich(tmp_path, areas="ai\nmedical\ngarden\n"):
-    """An [enrich] table (to append) whose area list sits next to the spine.toml."""
-    (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
-    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+def _enrich(tmp_path, tags="ai\nmedical\ngarden\n"):
+    """An [enrich] table (to append) whose tag list sits next to the spine.toml."""
+    (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
+    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 
 
 def _decide(db, doc, decision, sink="team"):
@@ -301,10 +301,10 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
     assert approval_view.open_counts(wiki, db) == {"wiki": refused[tmp_path / "wiki.toml", "wiki"]}
 
 
-def test_a_filter_naming_an_area_in_no_list_still_builds_the_sink(tmp_path):
-    """A tags filter naming an area in no area list (say a team removed it from its list) is no
+def test_a_filter_naming_an_tag_in_no_list_still_builds_the_sink(tmp_path):
+    """A tags filter naming a tag in no tag list (say a team removed it from its list) is no
     longer a refusal: list, count and preview build the sink, and the filter works as written —
-    the old area still takes the chats whose enrichment carries it."""
+    the old tag still takes the chats whose enrichment carries it."""
     sinks = _SINKS.replace('bank = "team"\napproval = "manual"\n',
                            'bank = "team"\napproval = "manual"\ntags = ["nope"]\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))

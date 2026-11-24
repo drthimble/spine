@@ -22,7 +22,7 @@ db = "spine.db"   # next to the file
 [enrich]
 base_url = "http://127.0.0.1:4000"
 model = "m"
-areas = "areas.txt"
+tags = "tags.txt"
 """
 HOME = """
 [[sink]]

@@ -124,7 +124,7 @@ class WikiSink:
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
         """The chat file of the chat, from its stored enrichment, with the `author` line when the
-        wiki has an author (set_author); [] without events. `tags` are not used: the areas come
+        wiki has an author (set_author); [] without events. `tags` are not used: the tags come
         from the enrichment. With `home` the chat file is copied from the home wiki (_copy).
         Raises RuntimeError without an enrichment (the runner counts the chat as failed and
         retries it)."""

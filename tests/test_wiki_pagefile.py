@@ -159,7 +159,7 @@ def test_render_front_matter_and_template_order():
     front = parse_front_matter(text)
     assert list(front.items()) == [
         ("type", "topic"), ("topic_id", "ai/hermes-agent"), ("title", "Hermes Agent"),
-        ("description", "Der Agent auf dem Mini."), ("area", "ai"), ("parent", None),
+        ("description", "Der Agent auf dem Mini."), ("tag", "ai"), ("parent", None),
         ("status", "active"), ("updated", "2026-09-06"), ("synthesized", True), ("sources", 2),
         ("sources_since_regen", 3), ("regenerated", "2026-11-13"), ("regen_reason", "new")]
     assert text.startswith('---\ntype: "topic"\ntopic_id: "ai/hermes-agent"\n')
@@ -183,8 +183,8 @@ def test_front_matter_of_a_dormant_subtopic():
     text = render_page(_data(topic="ai/hermes-agent/memory"), _ctx(status="dormant"),
                        _template())
     front = parse_front_matter(text)
-    assert (front["area"], front["parent"], front["status"]) == ("ai", "ai/hermes-agent",
-                                                                 "dormant")
+    assert (front["tag"], front["parent"], front["status"]) == ("ai", "ai/hermes-agent",
+                                                                "dormant")
 
 
 def test_citations_become_links_relative_to_the_page():
@@ -486,7 +486,7 @@ def test_shipped_schema_files_parse():
     assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
     assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
     assert schema["types"]["chat"]["frontmatter"]["required"] == [
-        "type", "chat_id", "source", "chat_date", "content_fingerprint", "topics"]
+        "type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
     assert schema["types"]["topic"] == {
         "paths": ["pages/**/*.md"],
         "frontmatter": {"required": ["type", "title"],
