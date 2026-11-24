@@ -13,7 +13,8 @@ from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import (body_fingerprint, chat_file_body, read_front_matter,
                                  rewrite_topics)
-from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
+from spine.wiki.pagefile import (SCHEMA_MD, data_path, page_path, render_wiki_schema,
+                                 validate_page)
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import find_pack
 from spine.wiki.state import load_vocabulary
@@ -475,6 +476,15 @@ def test_load_vocabulary_reads_the_working_copy(wiki, tmp_path):
 
 # --- pages, regenerate, relabel, delete (M3) ---------------------------------------------------
 
+def test_a_gitlab_wiki_writes_gitlab_anchors_into_its_schema(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
+    wiki.use(forge="gitlab")
+    assert wiki.runner.sync().finish_error is None
+    assert wiki.text("wiki-schema.toml") == render_wiki_schema("gitlab")
+    assert 'anchors = "gitlab"' in wiki.text("wiki-schema.toml")
+
+
 def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
@@ -504,7 +514,8 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     assert wiki.text("chats/2026/README.md") == (
         f"# Chats 2026\n\n- [06.06.2026 Perplexity export]({name})\n")
     assert wiki.text("SCHEMA.md") == SCHEMA_MD.read_text(encoding="utf-8")
-    assert wiki.text("wiki-schema.toml") == WIKI_SCHEMA.read_text(encoding="utf-8")
+    assert wiki.sink.forge is None
+    assert wiki.text("wiki-schema.toml") == render_wiki_schema(None)
     assert f"- {TODAY} **{topic}** (new)" in wiki.text("_meta/review.md")
     assert commits(wiki.repo) == [
         "spine: 1 new, 0 rewritten chats; 1 pages written; 1 topics, 0 candidates"]

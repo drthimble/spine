@@ -8,7 +8,7 @@ from spine.log import EventLog, connect, content_fingerprint, no_such_table
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS approvals (
-  sink        TEXT NOT NULL,      -- [[sink]] name
+  sink        TEXT NOT NULL,      -- sink name
   document_id TEXT NOT NULL,
   decision    TEXT NOT NULL CHECK(decision IN ('approved', 'rejected')),
   content_fp  TEXT NOT NULL,      -- content_fingerprint of the chat when decided

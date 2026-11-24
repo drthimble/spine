@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import tomllib
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,10 +32,10 @@ DEFAULT_DB = "knowledge/spine.db"
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
-# config.not_a_choice names two choices (_choice): each choice of a [[sink]] key has two.
+# config.not_a_choice names two choices (_choice): each choice of a sink's key has two.
 assert len(CONTENTS) == len(MODES) == 2, "config.not_a_choice names two choices"
-# Whether a wiki writes its pages when its [[sink]] names no maintain_pages (load_config fills it
-# in).
+# Whether a wiki writes its pages when its [sinks.<name>] names no maintain_pages (load_config
+# fills it in).
 DEFAULT_MAINTAIN_PAGES = True
 
 
@@ -49,7 +50,7 @@ class KnowledgeEntry:
 
 @dataclass(frozen=True)
 class SinkConfig:
-    name: str                             # [[sink]] identity; selects the sink via `sync --sink NAME`
+    name: str                             # its [sinks.<name>]; selects it via `sync --sink NAME`
     provider: str                         # a key of SINK_PROVIDER_KEYS
     base_url: str | None = None
     bank: str | None = None
@@ -59,7 +60,7 @@ class SinkConfig:
     api_key: str | None = None            # the key itself: set by spine.wiring, not load_config
     async_sources: tuple[str, ...] = ()   # source names projected async (e.g. ("claude-code",))
     timeout: float | None = None          # per-upsert HTTP timeout (s); None: the sink's default
-    tags: tuple[str, ...] = ()            # [[sink]] include-filter; empty = no filter
+    tags: tuple[str, ...] = ()            # the sink's include-filter; empty = no filter
     include_untagged: bool = False        # with a filter: also push docs that ended up untagged
     approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
     with_author: bool = False             # render the top-level Config.author into each document
@@ -72,16 +73,18 @@ class SinkConfig:
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     language: str | None = None           # wiki: its language pack's id; None: wiki_language
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
-    # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, but load_config
-    # gives every wiki its effective maintain_pages (DEFAULT_MAINTAIN_PAGES) and a wiki with a
-    # forge its effective branch, mode and push_attempts (DEFAULT_BRANCH, DEFAULT_MODE and
-    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where its [[sink]] names none.
+    # The wiki's remote, from the connection [wikis.<name>] its `wiki` names (None for a local
+    # wiki), and its switches (WIKI_FORGE_KEYS): None when absent, but load_config gives every
+    # wiki its effective maintain_pages (DEFAULT_MAINTAIN_PAGES) and a wiki with a connection its
+    # effective branch, mode and push_attempts (DEFAULT_BRANCH, DEFAULT_MODE and
+    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names them.
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
-    web_url: str | None = None            # wiki: the repo's address on the forge (FORGES)
+    web_url: str | None = None            # wiki: the repo's page on the forge (FORGES)
+    repo_url: str | None = None           # wiki: the URL git clones; origin must be exactly it
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
     mode: str | None = None               # wiki: "direct_write" | "pr_only"
     token_env: str | None = None          # wiki: the forge token's environment variable ...
-    token_file: str | None = None         # ... or file, anchored like repo
+    token_file: str | None = None         # ... or file, anchored to the config's directory
     maintain_pages: bool | None = None    # wiki: false = write chat files only
     home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
     push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
@@ -91,10 +94,10 @@ class SinkConfig:
 class EnrichConfig:
     base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
     model: str
-    areas: str                        # area-list file, anchored to the config file's directory
+    tags: str                         # tag-list file, anchored to the config file's directory
     provider: str = "openai"          # LLM adapter; checked when the client is built
     api_key_env: str | None = None    # the api_key's environment variable ...
-    api_key_file: str | None = None   # ... or file, anchored like areas
+    api_key_file: str | None = None   # ... or file, anchored like tags
     api_key: str | None = None        # the key itself: set by spine.wiring, not load_config
     language: str = DEFAULT_LANGUAGE  # the id of the language pack of the enrichment's prose;
                                       # structure stays English
@@ -102,11 +105,11 @@ class EnrichConfig:
     max_output_tokens: int = 8192
     timeout: float = 900.0            # per-call HTTP timeout in seconds
     extra_body: dict = field(default_factory=dict)   # merged into every request; wins
-    prompt: str | None = None         # prompt file, anchored like areas; None = shipped default
+    prompt: str | None = None         # prompt file, anchored like tags; None = shipped default
     merge_prompt: str | None = None   # prompt file for merging the parts of a split chat
     chars_per_token: float = 3.0      # the token estimate: characters per token
     thinking_off: str | None = None   # the ways to turn thinking off (spine.enrich.thinking),
-                                      # anchored like areas; None = the shipped list
+                                      # anchored like tags; None = the shipped list
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,11 @@ class Config:
     author_email: str | None = None
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
+    # The connections [wikis.<name>] and [hindsight.<name>] by name, as checked (a relative
+    # token_file anchored), whether a sink names them or not: the knowledge-proxy may read one no
+    # sink uses. Each sink holds the values of the one it names.
+    wikis: dict[str, dict] = field(default_factory=dict)
+    hindsight: dict[str, dict] = field(default_factory=dict)
     enrich: EnrichConfig | None = None
     archive: ArchiveConfig | None = None  # None: no [archive], nothing is archived
     # The folder of the own language packs (LANGUAGES_DIR next to spine.toml; config_from_text
@@ -151,15 +159,15 @@ def wiki_language(wiki: SinkConfig, enrich: EnrichConfig | None) -> str:
 
 def chosen_languages(config: Config) -> dict[str, str]:
     """The ids of the language packs `config` chooses, each once, mapped to where it is chosen
-    first as a message starts (`[enrich]:`, `[[sink]] '<name>':`): [enrich] language (with
-    [enrich]), then each wiki sink's (wiki_language, also where its [[sink]] names none) in
+    first as a message starts (`[enrich]:`, `[sinks.<name>]:`): [enrich] language (with
+    [enrich]), then each wiki sink's (wiki_language, also where its table names none) in
     declaration order."""
     chosen = {}
     if config.enrich is not None:
         chosen[config.enrich.language] = "[enrich]:"
     for sink in config.sinks.values():
         if sink.provider == "wiki":
-            chosen.setdefault(wiki_language(sink, config.enrich), f"[[sink]] {sink.name!r}:")
+            chosen.setdefault(wiki_language(sink, config.enrich), f"[sinks.{sink.name}]:")
     return chosen
 
 
@@ -175,7 +183,7 @@ T = TypeVar("T")      # a wiki sink, as home_of's caller holds it
 
 
 def home_of(wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
-    """The home wiki among the wiki sinks `wikis` (SinkConfigs, or the app's raw [[sink]]
+    """The home wiki among the wiki sinks `wikis` (SinkConfigs, or the app's raw [sinks.<name>]
     tables): the one `is_home` (home = true), else the only one, else None."""
     return next((wiki for wiki in wikis if is_home(wiki)), wikis[0] if len(wikis) == 1 else None)
 
@@ -198,21 +206,35 @@ def is_summary_sink(sink: SinkConfig) -> bool:
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({
-    "db", "author", "author_email", "knowledge", "sink", "enrich", "archive",
+    "db", "author", "author_email", "knowledge", "sinks", "wikis", "hindsight", "enrich",
+    "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
+# The name of a sink or a connection, the key of its table: the rule the knowledge-proxy shares,
+# which takes a name unchanged as a source's name and its tools' prefix. The app checks it too.
+NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# The top-level keys of named tables ([<key>.<name>]), with what config.bad_name calls a name of
+# each: the connections first, then the sinks that name them.
+_NAMED_TABLES = {"wikis": "wiki", "hindsight": "hindsight", "sinks": "sink"}
+# The connections: where a wiki or a Hindsight server is, in the form the knowledge-proxy reads
+# too. A wiki sink names its [wikis.<name>] with `wiki`, a Hindsight sink its [hindsight.<name>]
+# with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key).
+# description is the proxy's; Spine checks it is text and leaves it alone.
+WIKI_CONNECTION_KEYS = frozenset({"web_url", "repo_url", "forge", "branch", "token_env",
+                                  "token_file", "description"})
+HINDSIGHT_CONNECTION_KEYS = frozenset({"url", "token_env", "token_file"})
+CONNECTIONS = {"wiki": "wikis", "hindsight": "hindsight"}
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
-# The wiki's forge keys and switches, as SinkConfig fields; token_file is a path, anchored like
-# repo.
-WIKI_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file",
-                   "maintain_pages", "home", "push_attempts")
+# The wiki's connection and switches: `wiki` names its [wikis.<name>]; the rest are SinkConfig
+# fields.
+WIKI_FORGE_KEYS = ("wiki", "mode", "maintain_pages", "home", "push_attempts")
 # What git refuses in a branch name (git check-ref-format --branch): control characters, space,
 # ~ ^ : ? * [ and \.
 _BAD_REF_CHARS = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
-# The characters of a wiki's name with a forge: it names the branch spine/<name>.
-_FORGE_NAME = re.compile(r"[A-Za-z0-9._-]+")
+# A clone URL in git's scp form user@host:path (repo_url): no '/' or ':' before the '@'.
+_SCP_URL = re.compile(r"[^\s@/:]+@[^\s@/:\[\]]+:\S+")
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
@@ -220,31 +242,34 @@ _WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "merge_min_shared", "revi
                   "recent_limit")
 _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chats",
                "merge_overlap", "merge_min_shared", "review_limit", "recent_limit")
-# The thresholds of the topic pages: [[sink]] key -> keyword of spine.wiki.plan.PageRules, in its
+# The thresholds of the topic pages: sink key -> keyword of spine.wiki.plan.PageRules, in its
 # order. Each is an integer of at least 1.
 PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_tokens",
                   "related_limit": "related_limit", "related_min_shared": "related_min_shared",
                   "split_excerpt_chars": "split_excerpt_chars"}
-# The keys every [[sink]] takes, whatever its provider.
-COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "approval"})
+# The keys every [sinks.<name>] takes, whatever its provider (its name is the table's key).
+COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"})
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
 # providers whose builder hands the author on, async_sources to those with an async mode, content
-# to Hindsight, whose bank can get the summaries instead of the transcripts. A provider with an
-# api_key takes api_key_env and api_key_file, where spine.wiring reads it (the key itself never
-# stands in spine.toml).
+# to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and Hindsight
+# take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url, and
+# api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands in
+# spine.toml).
 SINK_PROVIDER_KEYS = {
-    "hindsight": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "async_sources",
-                            "timeout", "with_author", "content"}),
+    "hindsight": frozenset({"hindsight", "bank", "async_sources", "timeout", "with_author",
+                            "content"}),
     "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "language", "with_author"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
+# What a sink of a provider must give: nothing supplies it at run time.
+_SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank")}
 # The [enrich] keys: EnrichConfig's fields but api_key, which spine.wiring reads from api_key_env
 # or api_key_file (the key itself never stands in spine.toml).
-_ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env", "api_key_file",
+_ENRICH_KEYS = frozenset({"base_url", "model", "tags", "provider", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
                           "thinking_off"})
@@ -277,14 +302,35 @@ def anchor_path(value: str, config_dir: Path) -> str:
     return str(q if q.is_absolute() else config_dir / q)
 
 
-def _check_base_url(url: str, where: str) -> None:
-    """Raise ConfigError when the base_url `url` is no address http(s)://host[:port][/path]
-    without a user or password (spine.probe.url_problem: a host getaddrinfo can encode, a port
-    from 0 to 65535). `where` starts the message, which names the rule and never the URL: it
-    may hold credentials."""
+def _check_base_url(url: str, where: str, key: str = "base_url") -> None:
+    """Raise ConfigError when the `key` (base_url, or a Hindsight connection's url) `url` is no
+    address http(s)://host[:port][/path] without a user or password (spine.probe.url_problem: a
+    host getaddrinfo can encode, a port from 0 to 65535). `where` starts the message, which
+    names the rule and never the URL: it may hold credentials."""
     problem = url_problem(url)
     if problem is not None:
-        raise ConfigError("config.base_url", where=where, problem=problem)
+        raise ConfigError("config.base_url", where=where, key=key, problem=problem)
+
+
+def check_repo_url(url: str, where: str) -> None:
+    """Raise ConfigError when the repo_url `url` is no clone URL http(s)://, ssh://, file:// or
+    user@host:path (config.repo_url), or holds a password, or a user in an http(s) URL
+    (config.repo_url_credentials: the token comes from token_env or token_file). The message
+    never repeats the URL."""
+    if "://" not in url:
+        if not _SCP_URL.fullmatch(url):
+            raise ConfigError("config.repo_url", where=where)
+        return
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        raise ConfigError("config.repo_url", where=where) from None
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https", "ssh", "file") or (scheme != "file" and not host):
+        raise ConfigError("config.repo_url", where=where)
+    if parts.password is not None or (scheme in ("http", "https") and parts.username is not None):
+        raise ConfigError("config.repo_url_credentials", where=where)
 
 
 def _str(table: dict, key: str, where: str, *, required: bool = False) -> str | None:
@@ -369,7 +415,7 @@ def _secret_source(table: dict, kind: str, where: str, config_dir: Path) -> dict
 
 
 def _parse_wiki_rules(where: str, s: dict) -> dict:
-    """The wiki thresholds the [[sink]] table `s` gives, checked, in Rules order."""
+    """The wiki thresholds the sink table `s` gives, checked, in Rules order."""
     rules = {}
     for key in _WIKI_RULES:
         if key not in s:
@@ -386,8 +432,8 @@ def _parse_wiki_rules(where: str, s: dict) -> dict:
 
 
 def _parse_page_rules(where: str, s: dict) -> dict:
-    """The page thresholds the [[sink]] table `s` gives, checked, under the keywords of
-    PageRules, in its order."""
+    """The page thresholds the sink table `s` gives, checked, under the keywords of PageRules,
+    in its order."""
     return {keyword: _int(s, key, where) for key, keyword in PAGE_RULE_KEYS.items() if key in s}
 
 
@@ -403,73 +449,114 @@ def _is_branch_name(value: object) -> bool:
                for part in value.split("/"))
 
 
-def _parse_forge(name: str, where: str, s: dict, config_dir: Path) -> dict:
-    """The forge keys and switches (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a
-    relative token_file anchored to `config_dir`. Only a wiki takes them (_parse_sink has refused
-    them on any other provider). Each value: home and maintain_pages are booleans, push_attempts
-    an integer of at least 1, one token source. How they combine: forge and web_url go together,
-    mode = "pr_only" needs forge, web_url and a token, a key that only a forge uses (branch,
-    mode, token_env, token_file, push_attempts) is an error without one, and the name must name
-    the branch spine/<name>. With a forge, branch, mode and push_attempts get their defaults
-    where `s` names none (maintain_pages gets its own in _parse_sink). Which wiki is the home
-    wiki load_config checks across the sinks."""
+def _named_tables(data: dict, key: str) -> dict[str, dict]:
+    """The tables [<key>.<name>] of spine.toml (`data`), by name in the order of the file; {}
+    without `key`. A value of `key` that is no table of tables is config.sinks_not_tables, a
+    name outside NAME config.bad_name (with what _NAMED_TABLES calls a name of `key`)."""
+    tables = data.get(key, {})
+    if not isinstance(tables, dict) or not all(isinstance(t, dict) for t in tables.values()):
+        raise ConfigError("config.sinks_not_tables", key=key)
+    for name in tables:
+        if not NAME.fullmatch(name):
+            raise ConfigError("config.bad_name", kind=_NAMED_TABLES[key], name=name)
+    return tables
+
+
+def _parse_wiki_connection(name: str, t: dict, config_dir: Path) -> dict:
+    """Validate the connection [wikis.<name>] `t` into the keys it gives, checked: no key outside
+    WIKI_CONNECTION_KEYS (config.connection_keys); web_url, a non-empty string; repo_url, a
+    clone URL without credentials (check_repo_url); forge, given and a key of FORGES, whose
+    parse_web_url takes the web_url; branch, where given, a branch name; description, where
+    given, a non-empty string; token_env or token_file, not both (_secret_source: a relative
+    token_file anchored to `config_dir`). repo_url is kept as given (git clones it, and origin
+    must be exactly it); branch gets its default in the sink (_parse_forge)."""
+    where = f"[wikis.{name}]:"
+
     def fail(code: str, **params: str):
         raise ConfigError(code, where=where, **params)
 
-    forge, web_url = s.get("forge"), s.get("web_url")
-    if "forge" in s and (not isinstance(forge, str) or forge not in FORGES):
+    _reject_unknown_keys(t, WIKI_CONNECTION_KEYS, "config.connection_keys", where=where)
+    web_url = _str(t, "web_url", where, required=True)
+    check_repo_url(_str(t, "repo_url", where, required=True), where)
+    forge = t.get("forge")
+    if forge is None:
+        fail("config.forge_missing", valid=", ".join(sorted(FORGES)))
+    if not isinstance(forge, str) or forge not in FORGES:
         fail("config.unknown_forge", forge=repr(forge), valid=", ".join(sorted(FORGES)))
-    if "web_url" in s and "forge" in s:
-        # The forge class checks its own addresses, and its message names its address form
-        # without repeating the value (credentials); a value that is not a string is checked as
-        # "". Without a forge, "forge and web_url go together".
-        try:
-            FORGES[forge].parse_web_url(web_url if isinstance(web_url, str) else "")
-        except ValueError as exc:
-            fail("config.web_url", why=str(exc))
-    token = _secret_source(s, "token", where, config_dir)
+    # The forge class checks its own addresses, and its message names its address form without
+    # repeating the value (credentials).
+    try:
+        FORGES[forge].parse_web_url(web_url)
+    except ValueError as exc:
+        fail("config.web_url", why=str(exc))
+    if "branch" in t and not _is_branch_name(t["branch"]):
+        fail("config.not_a_branch", branch=repr(t["branch"]))
+    _str(t, "description", where)
+    return dict(t) | _secret_source(t, "token", where, config_dir)
+
+
+def _parse_hindsight_connection(name: str, t: dict, config_dir: Path) -> dict:
+    """Validate the connection [hindsight.<name>] `t` into the keys it gives, checked: no key
+    outside HINDSIGHT_CONNECTION_KEYS (config.connection_keys); url, the server's address
+    http(s)://host[:port][/path] without a user or password (_check_base_url); token_env or
+    token_file, not both (_secret_source: a relative token_file anchored to `config_dir`)."""
+    where = f"[hindsight.{name}]:"
+    _reject_unknown_keys(t, HINDSIGHT_CONNECTION_KEYS, "config.connection_keys", where=where)
+    _check_base_url(_str(t, "url", where, required=True), where, key="url")
+    return dict(t) | _secret_source(t, "token", where, config_dir)
+
+
+def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
+    """The wiki's remote and switches as SinkConfig fields: those of its `connection` (the
+    checked [wikis.<name>] its `wiki` names; None for a local wiki) and the switches the sink
+    table `s` gives, checked. Only a wiki takes them (_parse_sink has refused them on any other
+    provider). Each value: home and maintain_pages are booleans, push_attempts an integer of at
+    least 1, mode one of MODES. How they combine: mode = "pr_only" needs a connection with a
+    token, mode and push_attempts are errors without a connection. With one, branch, mode and
+    push_attempts get their defaults where neither table names them (maintain_pages gets its
+    own in _parse_sink). Which wiki is the home wiki load_config checks across the sinks."""
+    def fail(code: str, **params: str):
+        raise ConfigError(code, where=where, **params)
+
     mode = _choice(s, "mode", where, MODES)
-    if "branch" in s and not _is_branch_name(s["branch"]):
-        fail("config.not_a_branch", branch=repr(s["branch"]))
     switches = {key: _bool(s, key, where) for key in ("maintain_pages", "home")}
+    given = {key: value for key, value in switches.items() if value is not None}
     push_attempts = _int(s, "push_attempts", where)
-    if ("forge" in s) != ("web_url" in s):
-        fail("config.forge_without_web_url")
-    if mode == "pr_only" and not ("forge" in s and token):
+    token = {key: connection[key] for key in ("token_env", "token_file")
+             if connection is not None and key in connection}
+    if mode == "pr_only" and not token:
         fail("config.pr_only")
-    if "forge" not in s:
-        unused = [key for key in ("branch", "mode", "token_env", "token_file", "push_attempts")
-                  if key in s]
+    if connection is None:
+        unused = [key for key in ("mode", "push_attempts") if key in s]
         if unused:
             fail("config.forge_keys_unused", keys=", ".join(unused))
-        return {key: value for key, value in switches.items() if value is not None}
-    if not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):
-        fail("config.forge_name")
-    given = {key: value for key, value in switches.items() if value is not None}
-    return {"forge": forge, "web_url": web_url, "branch": s.get("branch", DEFAULT_BRANCH),
-            "mode": mode or DEFAULT_MODE, "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS,
-            **token, **given}
+        return given
+    return {"forge": connection["forge"], "web_url": connection["web_url"],
+            "repo_url": connection["repo_url"],
+            "branch": connection.get("branch", DEFAULT_BRANCH), "mode": mode or DEFAULT_MODE,
+            "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS, **token, **given}
 
 
-def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
-    """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
-    before a name is known). In this order: a non-empty string `name`; no key outside
-    _SINK_KEYS; a `provider` of SINK_PROVIDER_KEYS; no key that provider does not take (beside
-    the common ones); `repo` on a wiki; `base_url` and `bank`, where given, non-empty strings,
-    both given on every provider but a wiki (nothing gives them at run time), the base_url an
-    address http(s)://host[:port][/path] without a user or password (_check_base_url);
-    `api_key_env` and `api_key_file` likewise, not both (_secret_source; spine.wiring
-    reads the key). A relative path of WIKI_PATH_KEYS (`repo`, the templates, the prompts),
-    `token_file` and `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept),
-    like the [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS,
-    kept as given; with content = "summary" it takes no `async_sources` (the key counts, not
-    its value). A wiki's `language`, where given, is a non-empty string, kept as given (like
-    [enrich] language; load_config checks the pack). The forge keys are checked by
-    _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
-    name = s.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ConfigError("config.sink_without_name", number=i)
-    where = f"[[sink]] {name!r}:"
+def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
+    """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
+    _named_tables). In this order: no key outside _SINK_KEYS; a `provider` of
+    SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on
+    a wiki; `base_url`, `bank` and the connection's name (`wiki`, `hindsight`), where given,
+    non-empty strings, those of _SINK_NEEDS given (nothing gives them at run time). The
+    connection's name is looked up in `connections` (the checked connections by top-level key
+    of CONNECTIONS, then by name): one that is none is config.unknown_connection. A Hindsight
+    sink takes its connection's url as base_url and its token_env/token_file as
+    api_key_env/api_key_file; a radar's base_url is an address http(s)://host[:port][/path]
+    without a user or password (_check_base_url) and its api_key_env and api_key_file
+    non-empty strings, not both (_secret_source; spine.wiring reads the key). A relative path
+    of WIKI_PATH_KEYS (`repo`, the templates, the prompts) and `api_key_file` is anchored to
+    `config_dir` (~ expanded, absolute kept), like the [enrich] files. A Hindsight sink's
+    `content`, where given, is one of CONTENTS, kept as given; with content = "summary" it
+    takes no `async_sources` (the key counts, not its value). A wiki's `language`, where
+    given, is a non-empty string, kept as given (like [enrich] language; load_config checks the
+    pack). A wiki's connection and switches are checked by _parse_forge; its maintain_pages is
+    DEFAULT_MAINTAIN_PAGES where `s` names none."""
+    where = f"[sinks.{name}]:"
     _reject_unknown_keys(s, _SINK_KEYS, "config.unknown_keys", where=where)
     providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
     if "provider" not in s:
@@ -482,14 +569,25 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
                          "config.keys_not_taken", where=where, provider=provider)
     if provider == "wiki" and "repo" not in s:
         raise ConfigError("config.wiki_without_repo", where=where)
-    base_url, bank = _str(s, "base_url", where), _str(s, "bank", where)
-    missing = [key for key, value in (("base_url", base_url), ("bank", bank)) if value is None]
-    if provider != "wiki" and missing:
+    given = {key: _str(s, key, where) for key in ("base_url", "bank", "wiki", "hindsight")}
+    missing = [key for key in _SINK_NEEDS.get(provider, ()) if given[key] is None]
+    if missing:
         raise ConfigError("config.sink_without_keys", where=where, provider=provider,
                           keys=", ".join(missing))
-    if base_url is not None:
+    connection = None
+    if provider in CONNECTIONS and given[provider] is not None:
+        connection = connections[CONNECTIONS[provider]].get(given[provider])
+        if connection is None:
+            raise ConfigError("config.unknown_connection", sink=name, kind=provider,
+                              connection=given[provider])
+    base_url, api_key_source = given["base_url"], {}
+    if provider == "hindsight":
+        base_url = connection["url"]
+        api_key_source = {f"api_key_{kind}": connection[f"token_{kind}"]
+                          for kind in ("env", "file") if f"token_{kind}" in connection}
+    elif provider == "radar":
         _check_base_url(base_url, where)
-    api_key_source = _secret_source(s, "api_key", where, config_dir)
+        api_key_source = _secret_source(s, "api_key", where, config_dir)
     async_sources = _names(s, "async_sources", where, "config.not_source_names")
     # The runner compares the source of a chat's events, which is not always the format name
     # (claude-chat-export files give source claude-chat).
@@ -516,10 +614,10 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
              for key in WIKI_PATH_KEYS if key in s}
     wiki_rules = _parse_wiki_rules(where, s)
     page_rules = _parse_page_rules(where, s)
-    forge = _parse_forge(name, where, s, config_dir)
+    forge = _parse_forge(where, s, connection) if provider == "wiki" else {}
     if provider == "wiki":
         forge.setdefault("maintain_pages", DEFAULT_MAINTAIN_PAGES)
-    return SinkConfig(name=name, provider=provider, base_url=base_url, bank=bank,
+    return SinkConfig(name=name, provider=provider, base_url=base_url, bank=given["bank"],
                       async_sources=async_sources, timeout=timeout, tags=tags,
                       include_untagged=include_untagged, approval=approval,
                       with_author=with_author, content=content, language=language,
@@ -529,8 +627,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     """Validate the [enrich] table into an EnrichConfig. Required: base_url (an address
-    http(s)://host[:port][/path] without a user or password, _check_base_url), model and areas;
-    a relative `areas`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
+    http(s)://host[:port][/path] without a user or password, _check_base_url), model and tags;
+    a relative `tags`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The provider name is not checked here but
     where the client is built, as for a sink; the files are not read here either, nor is the
@@ -539,7 +637,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
     _reject_unknown_keys(e, _ENRICH_KEYS, "config.unknown_keys", where=f"{where}:")
-    for key in ("base_url", "model", "areas"):
+    for key in ("base_url", "model", "tags"):
         _str(e, key, where, required=True)
     for key in ("provider", "language", "prompt", "merge_prompt", "thinking_off"):
         _str(e, key, where)
@@ -555,7 +653,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     paths = {key: anchor_path(e[key], config_dir)
-             for key in ("areas", "prompt", "merge_prompt", "thinking_off") if key in e}
+             for key in ("tags", "prompt", "merge_prompt", "thinking_off") if key in e}
     cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths))
     # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
     if not 1 <= cfg.max_input_tokens * cfg.chars_per_token < math.inf:
@@ -589,7 +687,7 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     "summary") sends the home wiki's chat files, so it needs a wiki sink. Every other wiki copies
     its chat files from the home wiki, so it has no chat_template; and what the home wiki lacks
     neither another wiki nor a summary sink can copy: when the home wiki has a tags filter, each
-    of them (in declaration order) needs one within its areas, and include_untagged only if the
+    of them (in declaration order) needs one within its tags, and include_untagged only if the
     home wiki has that too (the messages say "this wiki" or "this sink"). Raises ConfigError on
     the first violation."""
     wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
@@ -631,19 +729,19 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
         if wiki.chat_template is not None:
             raise ConfigError("config.chat_template_not_home", name=wiki.name, home=home.name)
     if not home.tags:
-        return                                       # the home wiki takes every area
-    areas = ", ".join(home.tags)
+        return                                       # the home wiki takes every tag
+    tags = ", ".join(home.tags)
     # Everything that copies from the home wiki, in declaration order.
     copiers = [sink for sink in sinks.values() if sink in others or sink in summaries]
     for sink in copiers:
         if not sink.tags:
             raise ConfigError("config.wiki_without_tags" if sink.provider == "wiki"
                               else "config.sink_without_tags", name=sink.name, home=home.name,
-                              areas=areas)
+                              tags=tags)
         outside = [tag for tag in sink.tags if tag not in home.tags]
         if outside:
-            raise ConfigError("config.areas_not_home", name=sink.name, home=home.name,
-                              outside=", ".join(outside), areas=areas)
+            raise ConfigError("config.tags_not_home", name=sink.name, home=home.name,
+                              outside=", ".join(outside), tags=tags)
         if sink.include_untagged and not home.include_untagged:
             raise ConfigError("config.untagged_not_home", name=sink.name, home=home.name)
 
@@ -654,30 +752,35 @@ def load_config(path) -> Config:
     not UTF-8 text`),
     malformed TOML, an unknown key in any table, a `db` that is no non-empty string, an
     incomplete [[knowledge]] entry, one whose path is no non-empty string or whose format is no
-    string, an unknown format, a [[sink]] without a provider or with an unknown one, a
-    [[sink]] key its provider does not take, include_untagged without tags, a wiki without
-    repo, a base_url, bank, api_key_env or api_key_file that is no non-empty string, a base_url
-    that is no http(s) address with a valid host and port or that holds a user or password,
-    api_key_env and api_key_file together, a mistyped [[sink]] key, an async_sources name that
-    is no source, a content other than "chat" or "summary", async_sources on a summary sink
-    (content = "summary"), a
-    summary sink without a wiki sink, a sink with content = "summary" or approval = "manual"
-    sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki
-    sinks without exactly one home = true, home = false on the only wiki sink, a chat_template
-    on another wiki than the home wiki, another wiki or a summary sink whose tags filter does
-    not lie within the home wiki's, an incomplete or mistyped [enrich] table, an [archive] that
-    is no table, lacks its path or has a level outside 0-9, or an [app] that is no table (the
-    area list, the wiki repo and its files are not read here, nor the archive folder, nor any
-    secret, nor the keys of [app], which belong to the local app). Then the language packs it
-    chooses (chosen_languages: [enrich] language, then each wiki's, also the one a wiki gets
-    without `language`) are read from the own ones (Config.languages) or the shipped ones:
-    one that is none is config.unknown_language naming those that can be used, a broken one
-    config.invalid_language with why. No CLI/IO side effects beyond reading the file and the
-    chosen packs. Empty/absent sections are legal: db, [[sink]],
-    and [[knowledge]] are all optional here (the CLI decides what a given command actually
-    requires). Every path is anchored to the config's folder (~ expanded, an absolute one
-    kept): `db` (DEFAULT_DB when absent), a [[knowledge]] entry's `resolved`, and the paths
-    of [[sink]], [enrich] and [archive]."""
+    string, an unknown format, a `sinks`, `wikis` or `hindsight` that is no table of tables or
+    names a table outside NAME, a connection [wikis.<name>] without web_url, repo_url or a
+    known forge, with a web_url its forge refuses, a branch that is no branch name or a
+    description that is no text, a connection [hindsight.<name>] whose url is no http(s)
+    address with a valid host and port or holds a user or password, token_env and token_file
+    together, a [sinks.<name>] without a provider or with an unknown one, a sink key its
+    provider does not take, include_untagged without tags, a wiki without repo, a Hindsight
+    sink without its connection (`hindsight`) and bank, a radar without base_url and bank, a
+    `wiki` or `hindsight` that names no connection, a radar base_url that is no such address,
+    a radar's api_key_env and api_key_file together, a mistyped sink key, an async_sources name
+    that is no source, a content other than "chat" or "summary", async_sources on a summary
+    sink (content = "summary"), a summary sink without a wiki sink, a sink with content =
+    "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
+    one forge branch, several wiki sinks without exactly one home = true, home = false on the
+    only wiki sink, a chat_template on another wiki than the home wiki, another wiki or a
+    summary sink whose tags filter does not lie within the home wiki's, an incomplete or
+    mistyped [enrich] table, an [archive] that is no table, lacks its path or has a level
+    outside 0-9, or an [app] that is no table (the tag list, the wiki repo and its files are
+    not read here, nor the archive folder, nor any secret, nor the keys of [app], which belong
+    to the local app). A connection no sink names is fine (the knowledge-proxy may read it).
+    Then the language packs it chooses (chosen_languages: [enrich] language, then each wiki's,
+    also the one a wiki gets without `language`) are read from the own ones (Config.languages)
+    or the shipped ones: one that is none is config.unknown_language naming those that can be
+    used, a broken one config.invalid_language with why. No CLI/IO side effects beyond reading
+    the file and the chosen packs. Empty/absent sections are legal: db, the sinks, the
+    connections and [[knowledge]] are all optional here (the CLI decides what a given command
+    actually requires). Every path is anchored to the config's folder (~ expanded, an absolute
+    one kept): `db` (DEFAULT_DB when absent), a [[knowledge]] entry's `resolved`, and the
+    paths of the sinks, the connections, [enrich] and [archive]."""
     p = Path(path)
     if not p.is_file():
         raise ConfigError("config.not_found", path=p)
@@ -754,17 +857,16 @@ def config_from_text(text: str, path) -> Config:
         knowledge.append(KnowledgeEntry(path=path, format=fmt,
                                         resolved=anchor_path(path, config_dir)))
 
-    # Sinks are an array of named tables: [[sink]] (... name = "...").
-    sinks: dict[str, SinkConfig] = {}
-    if "sink" in data:
-        raw = data["sink"]
-        if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
-            raise ConfigError("config.sink_not_table")
-        for i, s in enumerate(raw, start=1):
-            sink = _parse_sink(i, s, config_dir)
-            if sink.name in sinks:
-                raise ConfigError("config.duplicate_sink", name=sink.name)
-            sinks[sink.name] = sink
+    # Named tables, [<key>.<name>]: first the connections, then the sinks that name them (TOML
+    # refuses a name twice in one key).
+    connections = {
+        "wikis": {name: _parse_wiki_connection(name, t, config_dir)
+                  for name, t in _named_tables(data, "wikis").items()},
+        "hindsight": {name: _parse_hindsight_connection(name, t, config_dir)
+                      for name, t in _named_tables(data, "hindsight").items()},
+    }
+    sinks = {name: _parse_sink(name, s, config_dir, connections)
+             for name, s in _named_tables(data, "sinks").items()}
     _check_wikis(sinks)
     # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
     # sink on the bank of a manual one would consume its approvals (an approval only puts the chat
@@ -796,5 +898,6 @@ def config_from_text(text: str, path) -> Config:
         raise ConfigError("config.app_not_table")
 
     return Config(db=db, author=author, author_email=author_email, knowledge=knowledge,
-                  sinks=sinks, enrich=enrich, archive=archive,
+                  sinks=sinks, wikis=connections["wikis"], hindsight=connections["hindsight"],
+                  enrich=enrich, archive=archive,
                   languages=anchor_path(LANGUAGES_DIR, config_dir))

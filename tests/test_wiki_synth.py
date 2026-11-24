@@ -536,8 +536,8 @@ def test_page_prompt_placeholders(tmp_path):
     for text in ("Costs $5 in $language.", "In $language, then a lone $", "${language"):
         assert _prompt_error(tmp_path, text) == (
             f"{p}: invalid placeholder (use $language; $$ for a literal $)")
-    assert _prompt_error(tmp_path, "In $language for $foo and ${areas}.") == (
-        f"{p}: unknown placeholder(s): $areas, $foo; allowed: $language")
+    assert _prompt_error(tmp_path, "In $language for $foo and ${tags}.") == (
+        f"{p}: unknown placeholder(s): $foo, $tags; allowed: $language")
     for text in ("Write the page.", "Costs $$language."):
         assert _prompt_error(tmp_path, text) == (
             f"{p}: $language is missing (the model must know the language of the page)")

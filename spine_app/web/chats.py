@@ -16,7 +16,7 @@ of the runner, shown in the run panel of the list. Only chats with events in the
 (deletable), at most MAX_IDS per job. A sink that cannot be built would make the core refuse the
 whole deletion: then the button deletes from the reachable sinks only (`--sink` for each), and the
 chats stay listed as incompletely deleted until a later run reaches the rest. An instance without
-[[sink]] deletes with --ssot-only, which the core asks for there."""
+a sink deletes with --ssot-only, which the core asks for there."""
 from __future__ import annotations
 
 import flask
@@ -125,7 +125,7 @@ def take():
 @bp.post("/chats/delete")
 def delete():
     """The preview of deleting the chats of the form: `spine delete <ids…>` without --yes (with
-    --ssot-only on an instance without [[sink]]), waited for, as the core printed it (without its
+    --ssot-only on an instance without a sink), waited for, as the core printed it (without its
     last line, which asks for --yes), the sinks with what each does, the limits, and the button
     that deletes (confirm_delete). It holds the runner (Runner.hold): refused while a job runs
     or another short action holds it. A preview the core does not end with its question (an
@@ -149,7 +149,7 @@ def _delete_preview(ids: list[str], cancel: str):
         targets = delete_targets(state.config_path)
     except ConfigUnusable:
         return _to_settings()
-    # Without [[sink]] the core previews (and deletes) only with --ssot-only.
+    # Without a sink the core previews (and deletes) only with --ssot-only.
     ssot_only = () if targets else ("--ssot-only",)
     rc, output, messages = run_spine(state.config_path, ("delete", *ids, *ssot_only),
                                      timeout=DELETE_PREVIEW_TIMEOUT)
@@ -169,7 +169,7 @@ def _delete_preview(ids: list[str], cancel: str):
 @bp.post("/chats/delete/confirm")
 def confirm_delete():
     """Start `spine delete <ids…> --yes` as a job: with `--sink <name>` for each reachable sink
-    once one cannot be built, with --ssot-only without [[sink]]. The form's `reach` names the
+    once one cannot be built, with --ssot-only without a sink. The form's `reach` names the
     sinks the preview found reachable: if that changed since, nothing starts (a "delete
     everywhere" never turns into a partial one unseen)."""
     ids, refusal = _checked_ids()

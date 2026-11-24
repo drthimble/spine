@@ -24,8 +24,8 @@ def test_enrichment_current_follows_fingerprint_and_version(tmp_path):
     assert gate.name == "enrichment"
     assert gate.ready("s:x") is False                          # never enriched
 
-    put_enrichment(db, log, "s:x", areas=())
-    assert gate.ready("s:x") is True                           # current, even without areas
+    put_enrichment(db, log, "s:x", tags=())
+    assert gate.ready("s:x") is True                           # current, even without tags
     put_enrichment(db, log, "s:x", content_fp="other content")
     assert gate.ready("s:x") is False                          # made from other content
 

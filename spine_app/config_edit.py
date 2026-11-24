@@ -20,6 +20,7 @@ from pathlib import Path
 
 import tomlkit
 import tomlkit.exceptions
+import tomlkit.items
 
 from spine.config import ConfigError, load_config
 from spine.errtext import os_reason
@@ -95,9 +96,9 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
 
 
 def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
-    """The array of tables `key` of `doc` (`[[key]]`), itself (changing it changes `doc`); []
-    without `key`. A `key` that holds anything else (`key = "x"`, a `[key]` table, by hand) is a
-    ConfigRejected."""
+    """The array of tables `key` of `doc` (`[[key]]`: the sources), itself (changing it changes
+    `doc`); [] without `key`. A `key` that holds anything else (`key = "x"`, a `[key]` table, by
+    hand) is a ConfigRejected."""
     entries = doc.get(key)
     if entries is None:
         return []
@@ -120,6 +121,59 @@ def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
         doc.append(key, tomlkit.aot())
         entries = doc[key]
     entries.append(values)
+
+
+def named_tables(doc: tomlkit.TOMLDocument, key: str):
+    """The table of named tables `key` of `doc` (`[key.<name>]`: the sinks, the connections),
+    itself (changing it changes `doc`). A missing `key` is started at the end of the document,
+    after a blank line, as a table that holds tables only (written as `[key.<name>]` once it
+    holds one). A `key` that holds anything else (`key = "x"`, `[[key]]`, a key of its own in
+    `[key]`, an inline table, which tomlkit cannot give a table: by hand) is a ConfigRejected,
+    `doc` unchanged."""
+    named = doc.get(key)
+    if named is None:
+        text = tomlkit.dumps(doc)
+        if text and not text.endswith("\n\n"):
+            doc.add(tomlkit.nl())
+        doc.append(key, tomlkit.table(is_super_table=True))
+        return doc[key]
+    if (not isinstance(named, dict) or isinstance(named, tomlkit.items.InlineTable)
+            or not all(isinstance(t, dict) for t in named.values())):
+        raise ConfigRejected(KeyedText("config_edit.not_named_tables", key=key))
+    return named
+
+
+def set_named(doc: tomlkit.TOMLDocument, key: str, name: str, values: dict) -> None:
+    """Set `values` in the table [key.<name>] of `doc`: a new table at the end of `[key]` (which
+    named_tables starts if need be), else `values` set in the one there, whose other keys,
+    layout and comments stay. A `key` that holds no named tables is a ConfigRejected."""
+    named = named_tables(doc, key)
+    if name in named:
+        named[name].update(values)
+        return
+    table = tomlkit.table()
+    table.update(values)
+    named[name] = table
+
+
+def drop_named(doc: tomlkit.TOMLDocument, key: str, name: str) -> None:
+    """Take the table [key.<name>] out of `doc`; `[key]` goes as well once it holds none (no
+    empty `[key]` left behind). A `key` that holds no named tables is a ConfigRejected."""
+    if key not in doc:
+        return
+    named = named_tables(doc, key)
+    named.pop(name, None)
+    if not named:
+        del doc[key]
+
+
+def rename_named(doc: tomlkit.TOMLDocument, key: str, old: str, new: str) -> None:
+    """Move the table [key.<old>] of `doc` to [key.<new>], its keys and comments with it, to the
+    end of `[key]`. A `key` that holds no named tables is a ConfigRejected."""
+    named = named_tables(doc, key)
+    table = named[old]
+    del named[old]
+    named[new] = table
 
 
 def lay_over(table, piece: dict) -> None:

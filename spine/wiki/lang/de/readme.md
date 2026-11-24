@@ -8,4 +8,4 @@ Stand $latest · $chats · $pages
 
 $recent
 
-$areas
+$tags

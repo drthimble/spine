@@ -52,10 +52,10 @@ def test_subtopic_chats_count_for_the_parent():
     # ai/x has no label of its own, but its subtopics make it a topic and promote it.
     assert "ai/x" not in model.assignments
     assert model.topics["ai/x"] == Topic(
-        id="ai/x", area="ai", parent=None, chats=("c:1", "c:2", "c:3"), first="2026-05-01",
+        id="ai/x", tag="ai", parent=None, chats=("c:1", "c:2", "c:3"), first="2026-05-01",
         last="2026-05-15", status="topic", promoted_on="2026-05-15", listed=False)
     assert model.topics["ai/x/b"] == Topic(
-        id="ai/x/b", area="ai", parent="ai/x", chats=("c:2",), first="2026-05-05",
+        id="ai/x/b", tag="ai", parent="ai/x", chats=("c:2",), first="2026-05-05",
         last="2026-05-05", status="candidate", promoted_on=None, listed=False)
     assert list(model.topics) == ["ai/x", "ai/x/a", "ai/x/b", "ai/x/c"]
 
@@ -82,7 +82,7 @@ def test_deep_chats_count_for_every_ancestor():
         "ai/x": (None, False), "ai/x/y": ("ai/x", False), "ai/x/y/z": ("ai/x/y", True)}
 
 
-def test_same_path_groups_topics_across_areas():
+def test_same_path_groups_topics_across_tags():
     # Pinned in the mapping, so none joins another by its path.
     pinned = {label: label for label in ("ai/x", "homelab/x", "garden/x", "ai/y", "homelab/y")}
     chats = [record("c:1", "2026-05-03", "ai/x"), record("c:2", "2026-05-01", "homelab/x"),
@@ -97,7 +97,7 @@ def test_same_path_groups_topics_across_areas():
         ("y", ("ai/y", "homelab/y"), "2026-05-10"),
         ("x", ("ai/x", "garden/x", "homelab/x"), "2026-05-03"),
     )
-    # The rest is all of the path after the area, also for subtopics.
+    # The rest is all of the path after the tag, also for subtopics.
     chats = [record("c:1", "2026-05-01", "ai/x/s"), record("c:2", "2026-05-02", "homelab/x/s")]
     model = build_model(chats, TopicsFile({}), {"homelab/x/s": "homelab/x/s"}, Rules(),
                         "2026-06-01")
@@ -134,9 +134,9 @@ def test_dormant_after_six_months():
 def test_listed_topic_without_chats_exists_as_candidate():
     model = build_model([], parse_topics('[topics."ai/x/y"]\n'), {}, Rules(), "2026-06-01")
     assert model.topics == {
-        "ai/x": Topic(id="ai/x", area="ai", parent=None, chats=(), first=None, last=None,
+        "ai/x": Topic(id="ai/x", tag="ai", parent=None, chats=(), first=None, last=None,
                       status="candidate", promoted_on=None, listed=False),
-        "ai/x/y": Topic(id="ai/x/y", area="ai", parent="ai/x", chats=(), first=None, last=None,
+        "ai/x/y": Topic(id="ai/x/y", tag="ai", parent="ai/x", chats=(), first=None, last=None,
                         status="candidate", promoted_on=None, listed=True),
     }
     assert (model.assignments, model.same_path, model.merges) == ({}, (), ())

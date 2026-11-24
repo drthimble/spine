@@ -7,17 +7,17 @@ run; edits to them are lost.
 ## Layout
 
 ```text
-README.md                       entry: newest topics, the top topics per area
-INDEX.md                        index: the topic pages per area as a tree, the topic candidates
+README.md                       entry: newest topics, the top topics per tag
+INDEX.md                        index: the topic pages per tag as a tree, the topic candidates
 SCHEMA.md                       this file
 wiki-schema.toml                page types for the knowledge-proxy's wiki check
 chats/<year>/README.md          the chats of a year, newest first
 chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
                                 whole id when another chat holds the name)
-pages/<area>/<topic>[/<subtopic>…].md   one generated page per topic, any depth
+pages/<tag>/<topic>[/<subtopic>…].md   one generated page per topic, any depth
 notes/…                         your own pages; spine never touches them
 _meta/topics.toml               topics by hand; always wins
-_meta/areas.txt                 by hand, optional: the areas this wiki brings along
+_meta/tags.txt                  by hand, optional: the tags this wiki brings along
 _meta/mapping.toml              where spine put every other topic label
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/pages/<topic>.json        the content and the sources of each generated page
@@ -31,7 +31,7 @@ which is valid YAML. Every `README.md` and `INDEX.md` is an index page without f
 A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
 and hard facts. Each hard fact has a box (`- [ ] …`): whoever corrects the summary ticks the
 facts that hold and are worth looking up. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
-`content_fingerprint`, `areas`, `topics`, the chat's topic labels, and `author`, the name of the
+`content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the name of the
 person whose chat it is, when their spine sets it.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
@@ -54,7 +54,7 @@ run, so links, subpages, the contents line and the sources are always current. H
 generated page are lost on the next run: correct the summaries in the chat files, or the topics
 in `_meta/topics.toml`, instead.
 
-The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `area`,
+The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
 `parent` (the topic above, or `null`), `status` (`active` or `dormant`), `updated` (the date of
 the newest source), `synthesized: true`, `sources` (the number of chats), `sources_since_regen`,
 `regenerated` and `regen_reason` (when and why the page was last built from scratch).
@@ -65,7 +65,7 @@ alone as well, but spine then writes no page for that topic.
 ## Topics: `_meta/topics.toml`
 
 Only you write this file, and it always wins over what spine assigns. Each table names a topic
-by its path (`area/topic[/subtopic…]`, lowercase, kebab-case):
+by its path (`tag/topic[/subtopic…]`, lowercase, kebab-case):
 
 ```toml
 [topics."ai/hermes-agent"]

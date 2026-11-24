@@ -43,8 +43,8 @@ class SinkInfo:
     mode: str | None = None
     publish_branch: str | None = None
     forge: str | None = None         # a wiki's forge (its key in FORGES), else None
-    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
-    include_untagged: bool = False   # with tags: also the chats without an area
+    tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
+    include_untagged: bool = False   # with tags: also the chats without a tag
     with_author: bool = False        # its chats name the top-level author
     home: bool = False               # the home wiki (a wiki with home = true)
 

@@ -30,7 +30,7 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import Author, WikiRepoError
-from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA
+from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
@@ -82,7 +82,8 @@ class WikiSink:
     wiki writes; without it, a copy keeps the home file's `author` line as it is. `commit_author`
     (git.Author: spine.toml's `author` and `author_email`, whatever `with_author` says) is the
     author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
-    the name of its [[sink]]."""
+    the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
+    for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema)."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -91,9 +92,11 @@ class WikiSink:
                  chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
                  home: str | Path | None = None, author: str | None = None,
-                 commit_author: Author | None = None, name: str = "wiki") -> None:
+                 commit_author: Author | None = None, name: str = "wiki",
+                 forge: str | None = None) -> None:
         self.repo = Path(repo)
         self.name = name
+        self.forge = forge
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
         self.enrichment_of = enrichment_of
@@ -124,7 +127,7 @@ class WikiSink:
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
         """The chat file of the chat, from its stored enrichment, with the `author` line when the
-        wiki has an author (set_author); [] without events. `tags` are not used: the areas come
+        wiki has an author (set_author); [] without events. `tags` are not used: the tags come
         from the enrichment. With `home` the chat file is copied from the home wiki (_copy).
         Raises RuntimeError without an enrichment (the runner counts the chat as failed and
         retries it)."""
@@ -526,10 +529,11 @@ class WikiSink:
 
     def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
         """mapping.toml, README.md (the entry), INDEX.md (the full index), the year lists (these
-        three in the language of the wiki's pack), review.md and the schema files, from the
-        state after the page step. A year list is written for every year folder (four digits)
-        with chat files (readable or not) and removed, with its folder if that is empty then,
-        for one without. A README.md in any other folder below chats/ is the user's."""
+        three in the language of the wiki's pack), review.md, SCHEMA.md and wiki-schema.toml
+        (render_wiki_schema, with the wiki's forge), from the state after the page step. A
+        year list is written for every year folder (four digits) with chat files (readable or
+        not) and removed, with its folder if that is empty then, for one without. A README.md
+        in any other folder below chats/ is the user's."""
         model = state.model
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
         pack = self.pages.pack
@@ -556,8 +560,8 @@ class WikiSink:
                    render_review(model, state.chats, state.unreadable, self.rules,
                                  report.statuses, report.problems, links=self._links),
                    repo=root)
-        for name, shipped in (("SCHEMA.md", SCHEMA_MD), ("wiki-schema.toml", WIKI_SCHEMA)):
-            write_file(root / name, shipped.read_bytes().decode("utf-8"), repo=root)
+        write_file(root / "SCHEMA.md", SCHEMA_MD.read_bytes().decode("utf-8"), repo=root)
+        write_file(root / "wiki-schema.toml", render_wiki_schema(self.forge), repo=root)
 
     def _keep_splits(self, text: str, old: list[str]) -> str:
         """The rendered chat file `text` with the labels a split gave the chat's old file (whose

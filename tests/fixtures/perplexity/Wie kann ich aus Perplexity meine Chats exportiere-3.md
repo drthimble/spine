@@ -2,7 +2,7 @@
 
 # Wie kann ich aus Perplexity meine Chats exportieren?
 
-Ja — einzelne Chats kannst du direkt in Perplexity über das **Drei-Punkte-Menü** im jeweiligen Thread exportieren und dann als Datei speichern, etwa als PDF, Markdown oder DOCX; zusätzlich gibt es in den Hilfeseiten den allgemeinen Bereich des Help Centers für Perplexity-Funktionen.[^1_1]
+Ja — einzelne Chats kannst du direkt in Perplexity über das **Drei-Punkte-Menü** im jeweiligen Thread exportieren und dann als Datei speichern, etwa als PDF, Markdown oder DOCX; zusätzlich gibt es in den Hilfeseiten den allgemeinen Eintrag des Help Centers für Perplexity-Funktionen.[^1_1]
 
 ## So geht’s
 

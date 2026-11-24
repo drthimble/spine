@@ -13,12 +13,12 @@ from pathlib import Path
 from spine.config import home_wiki
 from spine.errtext import os_reason
 from spine_app.actions import SPINE, run_spine
-from spine_app.config_edit import ConfigRejected, append_table, edit_config
+from spine_app.config_edit import ConfigRejected, edit_config, set_named
 from spine_app.queries.ssot import load_checked
 
 HOME_NAME = "home"
-HOME_SINK = {"name": HOME_NAME, "provider": "wiki", "repo": "wikis/home", "home": True,
-             "maintain_pages": False}
+# Its table [sinks.home] (HOME_NAME): a local wiki names no connection.
+HOME_SINK = {"provider": "wiki", "repo": "wikis/home", "home": True, "maintain_pages": False}
 NAME_TAKEN = "cannot set up the home wiki: a sink is already named 'home'"
 
 
@@ -27,9 +27,10 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
     when there is nothing to do or it is set up now, else why not, in English for the log (the
     settings page names only a code). Nothing to do for a spine.toml the core rejects (the
     settings show why) or one without [enrich]. Without a wiki that has home = true, HOME_SINK
-    is appended (a sink named "home" already, or a change the core refuses, is the message
-    instead). Then a home wiki without forge whose working copy is missing gets one from `spine
-    wiki init --sink <name>` (run with `command`); its output is the message when it fails."""
+    is added as [sinks.home] (a sink named "home" already, or a change the core refuses, is the
+    message instead). Then a home wiki without a connection whose working copy is missing gets
+    one from `spine wiki init --sink <name>` (run with `command`); its output is the message when
+    it fails."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
     if cfg is None or cfg.enrich is None:
@@ -38,7 +39,8 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
         if HOME_NAME in cfg.sinks:
             return NAME_TAKEN
         try:
-            edit_config(config_path, lambda doc: append_table(doc, "sink", dict(HOME_SINK)))
+            edit_config(config_path,
+                        lambda doc: set_named(doc, "sinks", HOME_NAME, dict(HOME_SINK)))
         except ConfigRejected as exc:
             return f"cannot set up the home wiki: {exc}"
         except OSError as exc:

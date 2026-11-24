@@ -42,9 +42,9 @@ class _Forged(Wiki):
 
     def __init__(self, tmp_path):
         self.forge = FakeForge()
+        self.origin = tmp_path / "o" / "wiki.git"
         super().__init__(tmp_path)
         self.root = self.repo.resolve()
-        self.origin = tmp_path / "o" / "wiki.git"
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
         git(self.repo, "remote", "add", "origin", str(self.origin))
@@ -53,15 +53,17 @@ class _Forged(Wiki):
 
     def use(self, client=None, **kw) -> None:
         """The sink built anew: the Publisher's keywords among `kw` build its Publisher on
-        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `token`
-        TOKEN and `token_source` SOURCE unless given; the rest go to the WikiSink."""
-        keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts")
+        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `repo_url`
+        the origin, `token` TOKEN and `token_source` SOURCE unless given; the rest go to the
+        WikiSink."""
+        keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts",
+                "repo_url")
         publishing = {key: value for key, value in kw.items() if key in keys}
         rest = {key: value for key, value in kw.items() if key not in keys}
         forge = publishing.pop("forge", self.forge)
         publisher = None if forge is None else Publisher(
-            self.repo, forge, **{"name": "wiki", "token": TOKEN, "token_source": SOURCE,
-                                 **publishing})
+            self.repo, forge, **{"name": "wiki", "repo_url": str(self.origin), "token": TOKEN,
+                                 "token_source": SOURCE, **publishing})
         super().use(client, publisher=publisher, **rest)
 
     def run(self):
@@ -207,14 +209,17 @@ def test_pull_without_forge_is_local(wiki):
     assert wiki.forge.calls == []
 
 
-def test_a_publisher_needs_the_sinks_name(tmp_path):
-    # The name goes into the branch of its pull requests (spine/<name>): never a default.
+def test_a_publisher_needs_the_sinks_name_and_repo_url(tmp_path):
+    # The name goes into the branch of its pull requests (spine/<name>), repo_url is what origin
+    # must be: never a default.
     with pytest.raises(TypeError, match="name"):
-        Publisher(tmp_path, FakeForge())
+        Publisher(tmp_path, FakeForge(), repo_url="r")
+    with pytest.raises(TypeError, match="repo_url"):
+        Publisher(tmp_path, FakeForge(), name="wiki")
 
 
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
-    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki")
+    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki", repo_url="r")
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
                        pages=None, publisher=publisher)
     with pytest.raises(WikiRepoError) as exc:
@@ -271,16 +276,16 @@ def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     assert wiki.sink.pull() == "no remote branch"
 
 
-def test_origin_must_be_the_repository_web_url_names(wiki, monkeypatch):
-    """With origin another repository than web_url's, the token would go there and publishing
-    would split (the branch pushed there, the pull request opened through web_url): pull and
-    publish refuse before git fetches anything, without the credentials of origin's URL. The
-    host is not compared."""
+def test_origin_must_be_repo_url(wiki, monkeypatch):
+    """With origin another URL than repo_url, the token would go there and publishing would
+    split (the branch pushed there, the pull request opened through web_url): pull and publish
+    refuse before git fetches anything, without the credentials of origin's URL. Another URL of
+    the same repository is refused too: only repo_url counts."""
     git(wiki.repo, "remote", "set-url", "origin",
         "https://spine:pa55word@forge.invalid/other/wiki.git")
     calls = _git_calls(monkeypatch, wiki.repo)
-    error = (f"wiki repo {wiki.root}: origin is other/wiki but web_url names o/wiki; clone the "
-             f"repository web_url names")
+    error = (f"wiki repo {wiki.root}: origin is not the repo_url of its wiki connection; clone "
+             f"repo_url (spine wiki init)")
     for attempt in (wiki.sink.pull, lambda: wiki.sink.publish(UPDATE, "body")):
         git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "news")
         with pytest.raises(WikiRepoError) as exc:
@@ -288,8 +293,11 @@ def test_origin_must_be_the_repository_web_url_names(wiki, monkeypatch):
         assert str(exc.value) == error
     assert "fetch" not in [args[0] for args in calls]
     assert wiki.forge.calls == []
-    # The same repository by another URL is fine.
+    assert "pa55word" not in error
     git(wiki.repo, "remote", "set-url", "origin", f"file://{wiki.origin}")
+    with pytest.raises(WikiRepoError, match="origin is not the repo_url"):
+        wiki.sink.pull()
+    git(wiki.repo, "remote", "set-url", "origin", str(wiki.origin))
     assert wiki.sink.pull() == "no remote branch"
 
 
@@ -1133,7 +1141,9 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
 def test_a_refused_token_names_its_source(wiki):
     """git's own message for a forge that answers 401 (git may not prompt for a login)."""
     forge = Server(unauthorized)
-    git(wiki.repo, "remote", "set-url", "origin", f"http://127.0.0.1:{forge.port}/o/wiki.git")
+    url = f"http://127.0.0.1:{forge.port}/o/wiki.git"
+    git(wiki.repo, "remote", "set-url", "origin", url)
+    wiki.use(repo_url=url)
     try:
         with pytest.raises(WikiRepoError) as exc:
             wiki.sink.pull()

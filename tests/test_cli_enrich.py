@@ -30,16 +30,17 @@ LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"        # BASE
 LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
 OLD = "2026-06-01T00:00:00+00:00"        # a synthetic third chat, the oldest
-AI = json.dumps(valid_result())                                    # areas ["ai"]
-HOMELAB = json.dumps(valid_result(areas=["homelab"], topics=[]))   # areas ["homelab"]
+AI = json.dumps(valid_result())                                    # tags ["ai"]
+HOMELAB = json.dumps(valid_result(tags=["homelab"], topics=[]))    # tags ["homelab"]
 NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
 SECTION = "--- enrich ---"                # spine enrich heads its lines with it
 
 _HINDSIGHT = """
-[[sink]]
-name = "main"
+[hindsight.main]
+url = "http://x"
+[sinks.main]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "main"
 bank = "knowledge"
 """
 
@@ -54,21 +55,21 @@ def frozen_clock(monkeypatch):
     monkeypatch.setattr(runner_module, "time", _FrozenClock())
 
 
-def _config(tmp_path, text: str, areas: str | None = "ai\nhomelab\n",
+def _config(tmp_path, text: str, tags: str | None = "ai\nhomelab\n",
             name: str = "spine.toml") -> Path:
-    """A spine.toml of `text` plus an [enrich] block whose area list `areas.txt` (next to it)
-    holds `areas`; areas=None leaves the file out."""
-    if areas is not None:
-        (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
+    """A spine.toml of `text` plus an [enrich] block whose tag list `tags.txt` (next to it)
+    holds `tags`; tags=None leaves the file out."""
+    if tags is not None:
+        (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
     p = tmp_path / name
-    p.write_text(text + '\n[enrich]\nbase_url = "http://llm"\nmodel = "m"\nareas = "areas.txt"\n',
+    p.write_text(text + '\n[enrich]\nbase_url = "http://llm"\nmodel = "m"\ntags = "tags.txt"\n',
                  encoding="utf-8")
     return p
 
 
 def _ssot(tmp_path):
     """BASE (last turn at ING) and LORA (at LATER, the newest chat) in a fresh SSOT, and a
-    spine.toml with [enrich] (areas ai, homelab) for it; returns (db, cfg, base, lora)."""
+    spine.toml with [enrich] (tags ai, homelab) for it; returns (db, cfg, base, lora)."""
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
@@ -101,8 +102,8 @@ class _PerChat(FakeChatClient):
 
 
 def _stored(db) -> dict[str, tuple[str, ...]]:
-    """document_id -> areas of every stored enrichment."""
-    return {e.document_id: e.areas for e in stored_enrichments(db)}
+    """document_id -> tags of every stored enrichment."""
+    return {e.document_id: e.tags for e in stored_enrichments(db)}
 
 
 def _last_run(db):
@@ -180,30 +181,30 @@ def test_enrich_hands_the_llm_client_the_key_from_its_environment_variable(tmp_p
     assert [enrich.api_key for enrich in built] == ["s3cr3t"]
 
 
-def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, monkeypatch,
-                                                                  capsys):
-    """Review Focus 5: a missing, then an invalid area list stops `spine enrich` and
+def test_enrich_with_a_missing_tag_list_is_rc2_without_traceback(tmp_path, monkeypatch,
+                                                                 capsys):
+    """Review Focus 5: a missing, then an invalid tag list stops `spine enrich` and
     `run --enrich` with a message and rc 2 before anything is read in or sent."""
     knowledge = tmp_path / "ppx"
     knowledge.mkdir()
     shutil.copy(BASE, knowledge)
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
-                            f'format = "perplexity"\n' + _HINDSIGHT, areas=None)
-    areas = tmp_path / "areas.txt"
-    missing = f"the [enrich] area list {str(areas)!r} cannot be read (No such file or directory)"
+                            f'format = "perplexity"\n' + _HINDSIGHT, tags=None)
+    tags = tmp_path / "tags.txt"
+    missing = f"the [enrich] tag list {str(tags)!r} cannot be read (No such file or directory)"
     assert main(["enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"enrich: {missing}"]
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"run: {missing}"]
     error = f"run: {missing}"
     assert _last_run(db).details == {"error": error, "messages": {error: [  # its code kept
-        {"code": "areas.own.unreadable",
-         "params": {"file": str(areas), "why": "No such file or directory"}}]}}
+        {"code": "tags.own.unreadable",
+         "params": {"file": str(tags), "why": "No such file or directory"}}]}}
     assert _n_events(db) == 0                              # nothing was ingested
 
-    areas.write_text("Medical\n", encoding="utf-8")        # readable, but not an area list
-    invalid = (f"the [enrich] area list is invalid: {areas}:1: area 'Medical' is not a "
+    tags.write_text("Medical\n", encoding="utf-8")        # readable, but not a tag list
+    invalid = (f"the [enrich] tag list is invalid: {tags}:1: tag 'Medical' is not a "
                f"lowercase slug (a-z, 0-9, '-')")
     assert main(["enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"enrich: {invalid}"]
@@ -214,10 +215,10 @@ def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, monk
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.own.invalid", f"run: {invalid}")
-    areas.unlink()
+    assert_said(capsys.readouterr().out, "tags.own.invalid", f"run: {invalid}")
+    tags.unlink()
     assert main(["enrich", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.own.unreadable", f"enrich: {missing}")
+    assert_said(capsys.readouterr().out, "tags.own.unreadable", f"enrich: {missing}")
 
 
 def _enrich_keys(cfg: Path, keys: str) -> None:
@@ -243,17 +244,17 @@ def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path
     for content, error in [
             (None, f"the [enrich] prompt {str(prompt)!r} cannot be read "
                    f"(No such file or directory)"),
-            ("Gr\u00fc\u00dfe $areas".encode("latin-1"),
+            ("Gr\u00fc\u00dfe $tags".encode("latin-1"),
              f"the [enrich] prompt {str(prompt)!r} cannot be read ('utf-8' codec can't decode "
              f"byte 0xfc in position 2: invalid start byte)"),
-            (b"Areas: $areas, cost $5",
-             f"{invalid}: invalid placeholder (use $language, $areas, $topics; "
+            (b"Tags: $tags, cost $5",
+             f"{invalid}: invalid placeholder (use $language, $tags, $topics; "
              f"$$ for a literal $)"),
-            (b"Areas: $areas for $customer",
-             f"{invalid}: unknown placeholder(s): $customer; allowed: $areas, $language, "
+            (b"Tags: $tags for $customer",
+             f"{invalid}: unknown placeholder(s): $customer; allowed: $tags, $language, "
              f"$topics"),
             (b"Write in $language.",
-             f"{invalid}: $areas is missing (the model must see the area list)")]:
+             f"{invalid}: $tags is missing (the model must see the tag list)")]:
         if content is not None:
             prompt.write_bytes(content)
         for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
@@ -274,7 +275,7 @@ def test_custom_prompt_without_topics_is_rc2_before_any_call(tmp_path, monkeypat
                             f'format = "perplexity"\n' + _HINDSIGHT)
     _enrich_keys(cfg, 'prompt = "my-prompt.md"\n')
     prompt = tmp_path / "my-prompt.md"
-    prompt.write_text("Areas: $areas, in $language", encoding="utf-8")
+    prompt.write_text("Tags: $tags, in $language", encoding="utf-8")
     client = _client(monkeypatch, [AI])
     error = (f"the [enrich] prompt is invalid: {prompt}: $topics is missing "
              f"(the model must see the known topics)")
@@ -302,8 +303,8 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
     cfg = _config(tmp_path, f'db = "{db}"\n')
     (tmp_path / "prompts").mkdir()
     (tmp_path / "prompts" / "enrich.md").write_text(
-        "Per chat, in $language:\n$areas\nKnown topics:\n$topics\n", encoding="utf-8")
-    (tmp_path / "prompts" / "merge.md").write_text('Merge like {"title": "..."}, $$0:\n$areas\n',
+        "Per chat, in $language:\n$tags\nKnown topics:\n$topics\n", encoding="utf-8")
+    (tmp_path / "prompts" / "merge.md").write_text('Merge like {"title": "..."}, $$0:\n$tags\n',
                                                    encoding="utf-8")
     # 600 tokens at the default 3 characters each: BASE (4119 characters) takes three parts.
     _enrich_keys(cfg, 'prompt = "prompts/enrich.md"\nmerge_prompt = "prompts/merge.md"\n'
@@ -328,7 +329,7 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
 def test_enrich_prompts_in_the_packs_llm_language(tmp_path, monkeypatch):
     # [enrich] language = "en": the system prompt says "in English", not "en".
     db, cfg, _, _ = _ssot(tmp_path)
-    (tmp_path / "enrich.md").write_text("Per chat, in $language:\n$areas\n$topics\n",
+    (tmp_path / "enrich.md").write_text("Per chat, in $language:\n$tags\n$topics\n",
                                         encoding="utf-8")
     _enrich_keys(cfg, 'prompt = "enrich.md"\nlanguage = "en"\n')
     llm = _client(monkeypatch, [AI, AI])
@@ -518,11 +519,11 @@ def test_ingest_enrich_goes_on_after_a_rejected_file(tmp_path, monkeypatch):
     assert _last_run(db).rc == 2
 
 
-def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_areas(
+def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_tags(
         tmp_path, monkeypatch, capsys):
     """Review Focus 1: `run --enrich` ingests, enriches, then syncs, so the Hindsight sink, which
-    waits for a current enrichment, gets the chat in the same run, with its areas. When the chat
-    grows after its delivery, the next `run --enrich` delivers it grown and with its new areas."""
+    waits for a current enrichment, gets the chat in the same run, with its tags. When the chat
+    grows after its delivery, the next `run --enrich` delivers it grown and with its new tags."""
     knowledge = tmp_path / "ppx"
     knowledge.mkdir()
     shutil.copy(BASE, knowledge)
@@ -552,7 +553,7 @@ def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_areas(
     assert _stored(db) == {doc: ("homelab",)}
 
 
-def test_run_with_enrich_and_a_tags_filter_routes_by_area(tmp_path, monkeypatch):
+def test_run_with_enrich_and_a_tags_filter_routes_by_tag(tmp_path, monkeypatch):
     knowledge = tmp_path / "ppx"
     knowledge.mkdir()
     shutil.copy(BASE, knowledge)
@@ -560,17 +561,19 @@ def test_run_with_enrich_and_a_tags_filter_routes_by_area(tmp_path, monkeypatch)
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
                             f'format = "perplexity"\n' + """
-[[sink]]
-name = "ai"
+[hindsight.ai]
+url = "http://x"
+[sinks.ai]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "ai"
 bank = "ai"
 tags = ["ai"]
 
-[[sink]]
-name = "homelab"
+[hindsight.homelab]
+url = "http://x"
+[sinks.homelab]
 provider = "hindsight"
-base_url = "http://x"
+hindsight = "homelab"
 bank = "homelab"
 tags = ["homelab"]
 """)
@@ -580,8 +583,8 @@ tags = ["homelab"]
     _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
     assert main(["run", "--enrich", "--config", str(cfg)]) == 0
     stored = _stored(db)
-    (lora,) = [d for d, areas in stored.items() if areas == ("ai",)]
-    (base,) = [d for d, areas in stored.items() if areas == ("homelab",)]
+    (lora,) = [d for d, tags in stored.items() if tags == ("ai",)]
+    (base,) = [d for d, tags in stored.items() if tags == ("homelab",)]
     assert sinks["ai"].tags_by_doc == {lora: ("ai",)}
     assert sinks["homelab"].tags_by_doc == {base: ("homelab",)}
     counts = _last_run(db).details["sinks"]
@@ -765,8 +768,7 @@ _KNOWN = "- Known topics (other names for the same topic in parentheses):\n"
 _REUSE = "  Reuse a known topic only if it names what the chat is about"
 
 _TEAM = """
-[[sink]]
-name = "team"
+[sinks.team]
 provider = "wiki"
 repo = "team"
 """
@@ -792,7 +794,7 @@ def _known(db, document_id: str) -> list[tuple[str, bool]]:
 def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     """The CLI reads the vocabulary from the wiki's working copy: the topics of topics.toml with
     their aliases, and every topic with at least the sink's vocabulary_chats chats. The system
-    message lists it (topics outside the area list left out), and a raw label among its ids and
+    message lists it (topics outside the tag list left out), and a raw label among its ids and
     aliases is stored as known."""
     from tests.wiki_helpers import init_repo
     repo = init_repo(tmp_path / "wiki")
@@ -810,7 +812,7 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     assert main(["enrich", "--config", str(cfg)]) == 0
     (system,) = _system_messages(client)
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
-    assert "garden/roses" not in system                       # garden is not an area
+    assert "garden/roses" not in system                       # garden is not a tag
     assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", False)]
 
     # The wiki writes the chat file; ai/hindsight has one chat, below the default of 2.
@@ -863,8 +865,8 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING names its sink
     and the reason, the vocabulary of the home wiki still reaches $topics, the side wiki's does
     not, and the command goes on (`run --enrich` reads in, enriches and syncs the home wiki) and
-    ends with rc 2. The run log keeps the warning. The wikis filter by area, so the area list
-    matters to their sync too: a side wiki whose areas are left out warns once in `run --enrich`
+    ends with rc 2. The run log keeps the warning. The wikis filter by tag, so the tag list
+    matters to their sync too: a side wiki whose tags are left out warns once in `run --enrich`
     (its sync does not repeat what the enrichment said) and once in a `run` without it."""
     from tests.wiki_helpers import init_repo
     home = init_repo(tmp_path / "wiki")
@@ -872,10 +874,10 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     (home / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
     wikis = WIKI + 'home = true\ntags = ["ai"]\n' + _TEAM + 'tags = ["ai"]\n'
-    left_out = []                     # the warnings of the area list, before the vocabulary's
+    left_out = []                     # the warnings of the tag list, before the vocabulary's
     if broken == "missing repo":
         reason = f"wiki repo {tmp_path / 'team'} does not exist (run spine wiki init)"
-        left_out = ["sink 'team': no working copy (run spine wiki init); its areas are left out"]
+        left_out = ["sink 'team': no working copy (run spine wiki init); its tags are left out"]
     else:
         team = init_repo(tmp_path / "team")
         (team / "_meta").mkdir()
@@ -915,7 +917,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     assert r.details["warnings"] == warnings("run")         # the sync does not repeat them
     if left_out:
         assert r.details["messages"] == {
-            f"run: {left_out[0]}": [{"code": "areas.sink.no_copy", "params": {"name": "team"}}],
+            f"run: {left_out[0]}": [{"code": "tags.sink.no_copy", "params": {"name": "team"}}],
             warning("run"): [{"code": "wiki.no_working_copy",
                               "params": {"path": str(tmp_path / "team")}}],
             f"sink 'team': {reason}": [{"code": "wiki.no_working_copy",     # its sync's error
@@ -949,33 +951,33 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
         assert _last_run(db).details["warnings"] == left_out
 
 
-def _team_wiki_with_areas(tmp_path, areas: str):
-    """The home wiki `wiki` and the team wiki `team` (its _meta/areas.txt holding `areas`, its
+def _team_wiki_with_tags(tmp_path, tags: str):
+    """The home wiki `wiki` and the team wiki `team` (its _meta/tags.txt holding `tags`, its
     topics.toml the topic kunden/projekt-x), and BASE in a fresh SSOT with a spine.toml whose own
-    area list is "ai"; returns (db, cfg, doc, the team's area file)."""
+    tag list is "ai"; returns (db, cfg, doc, the team's tag file)."""
     from tests.wiki_helpers import init_repo
     init_repo(tmp_path / "wiki")
     team = init_repo(tmp_path / "team")
     (team / "_meta").mkdir()
     (team / "_meta" / "topics.toml").write_text('[topics."kunden/projekt-x"]\n',
                                                 encoding="utf-8")
-    area_file = team / "_meta" / "areas.txt"
-    area_file.write_text(areas, encoding="utf-8")
+    tag_file = team / "_meta" / "tags.txt"
+    tag_file.write_text(tags, encoding="utf-8")
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
-    return db, _config(tmp_path, f'db = "{db}"\n' + _TWO_WIKIS, areas="ai\n"), doc, area_file
+    return db, _config(tmp_path, f'db = "{db}"\n' + _TWO_WIKIS, tags="ai\n"), doc, tag_file
 
 
 @needs_git
-def test_enrich_offers_the_team_wikis_areas(tmp_path, monkeypatch):
-    """The areas of a wiki's _meta/areas.txt join the own list: the system message offers them
+def test_enrich_offers_the_team_wikis_tags(tmp_path, monkeypatch):
+    """The tags of a wiki's _meta/tags.txt join the own list: the system message offers them
     with their hints, the wiki's topics in them are no longer left out of the vocabulary, and
     a result naming one of them is valid."""
-    db, cfg, doc, _ = _team_wiki_with_areas(tmp_path, "kunden: customers\n")
-    kunden = json.dumps(valid_result(areas=["kunden"],
+    db, cfg, doc, _ = _team_wiki_with_tags(tmp_path, "kunden: customers\n")
+    kunden = json.dumps(valid_result(tags=["kunden"],
                                      topics=[{"raw": "kunden/projekt-x", "role": "primary"}]))
     client = _client(monkeypatch, [kunden])
     assert main(["enrich", "--config", str(cfg)]) == 0
@@ -986,15 +988,15 @@ def test_enrich_offers_the_team_wikis_areas(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_enrich_warns_on_an_invalid_side_wiki_area_file(tmp_path, monkeypatch, capsys):
-    """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
-    areas: a WARNING names its sink, the enrichment runs with the other lists, rc 2."""
-    db, cfg, doc, area_file = _team_wiki_with_areas(tmp_path, "Kunden\n")
+def test_enrich_warns_on_an_invalid_side_wiki_tag_file(tmp_path, monkeypatch, capsys):
+    """A side wiki whose _meta/tags.txt is invalid (a colleague's typo) leaves out only its
+    tags: a WARNING names its sink, the enrichment runs with the other lists, rc 2."""
+    db, cfg, doc, tag_file = _team_wiki_with_tags(tmp_path, "Kunden\n")
     client = _client(monkeypatch, [AI])
     assert main(["enrich", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    warning = (f"enrich: sink 'team': its area list _meta/areas.txt is invalid: {area_file}:1: "
-               f"area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its areas are left out")
+    warning = (f"enrich: sink 'team': its tag list _meta/tags.txt is invalid: {tag_file}:1: "
+               f"tag 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its tags are left out")
     assert out[0] == f"WARNING: {warning}"
     (system,) = _system_messages(client)
     assert "kunden" not in system.lower()
@@ -1005,7 +1007,7 @@ def test_enrich_warns_on_an_invalid_side_wiki_area_file(tmp_path, monkeypatch, c
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["enrich", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.side.invalid", f"WARNING: {warning}")
+    assert_said(capsys.readouterr().out, "tags.side.invalid", f"WARNING: {warning}")
 
 
 @needs_git
@@ -1164,7 +1166,9 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
                                      "params": {"path": str(tmp_path / "wiki")}}]}}
 
     # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
-    forge = WIKI + 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+    forge = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+             'repo_url = "https://forgejo.example/me/wiki.git"\nforge = "forgejo"\n'
+             + WIKI + 'wiki = "wiki"\n')
     cfg = _config(tmp_path, f'db = "{db}"\n' + forge)
     error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
              f"(run spine wiki init)")
@@ -1176,7 +1180,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [
-            "config error: [[sink]] 'wiki': provider 'wiki' needs repo"]
+            "config error: [sinks.wiki]: provider 'wiki' needs repo"]
     assert client.calls == [] and _stored(db) == {}
 
 

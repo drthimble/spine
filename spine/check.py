@@ -20,7 +20,7 @@ from pathlib import Path
 
 from spine import wiring
 from spine.config import Config, KnowledgeEntry, SinkConfig
-from spine.enrich.areas import area_list, stale_tags, stale_tags_warning
+from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
@@ -47,7 +47,7 @@ _SINK_FAILURES = (OSError, WikiRepoError, ForgeError, ProbeError, TemplateFileEr
 class CheckResult:
     """One line of `spine check`: `status` is "ok", "warn" (fine, but worth a note), "fail" (the
     command that needs it would fail) or "skip" (nothing to check); `subject` names what was
-    checked ("db", "source <format> <path>", "areas", "[enrich]", "sink '<name>'"), `detail` the
+    checked ("db", "source <format> <path>", "tags", "[enrich]", "sink '<name>'"), `detail` the
     finding or the reason, a CodedText when it holds a coded message (spine.messages: the line
     gets its JSON line). `data` is what a program needs of the finding, for a line that has
     some: the [enrich] line of a model that thinks first, the setting that helps
@@ -61,8 +61,8 @@ class CheckResult:
 def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
-    [[knowledge]] entry, the area list and [enrich] (the part "enrich"; no area list without
-    [enrich]), every [[sink]] (in spine.toml's order); each result is yielded as its check
+    [[knowledge]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
+    [enrich]), every sink (in spine.toml's order); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
     does not define is a fail line); None checks everything. A part outside these is a
@@ -88,11 +88,11 @@ def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[Chec
             yield _check_source(entry)
     if wanted("enrich"):
         if cfg.enrich is not None:
-            yield _check_areas(cfg)
+            yield _check_tags(cfg)
         yield _check_enrich(cfg)
     if parts is None:
         if not cfg.sinks:
-            yield CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
+            yield CheckResult("skip", "sinks", "no sink in spine.toml")
         names = list(cfg.sinks)
     else:
         named = {part.removeprefix("sink:") for part in parts if part.startswith("sink:")}
@@ -147,31 +147,31 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
                                          f"cannot be read, e.g. {place} ({os_reason(exc)})"))
 
 
-def _check_areas(cfg: Config) -> CheckResult:
-    """The effective area list of `cfg` (area_list; [enrich] configured): `<n> areas
+def _check_tags(cfg: Config) -> CheckResult:
+    """The effective tag list of `cfg` (tag_list; [enrich] configured): `<n> tags
     (own <n>, wiki '<name>' <n>, …)`, the count of the effective list and of each list that
-    contributes. A wiki left out of it and a tags filter naming areas in no list
+    contributes. A wiki left out of it and a tags filter naming tags in no list
     (stale_tags; the sink still runs) follow as a warn, each after "; "; an own list (or
     the home wiki's) that cannot be read or is invalid is a fail."""
-    effective = area_list(cfg)
+    effective = tag_list(cfg)
     if effective.error is not None:
-        return CheckResult("fail", "areas", coded_text(effective.error))
+        return CheckResult("fail", "tags", coded_text(effective.error))
     own, *wikis = effective.sources
-    counts = ", ".join([f"own {len(own.areas.names)}",
-                        *(f"wiki {wiki.label!r} {len(wiki.areas.names)}" for wiki in wikis)])
+    counts = ", ".join([f"own {len(own.tags.names)}",
+                        *(f"wiki {wiki.label!r} {len(wiki.tags.names)}" for wiki in wikis)])
     warnings: list[str] = [coded_text(warning) for warning in effective.warnings]
     for sink in cfg.sinks.values():
-        stale = stale_tags(sink.tags, effective.areas)
+        stale = stale_tags(sink.tags, effective.tags)
         if stale:
             warnings.append(stale_tags_warning(sink.name, stale))
-    detail = coded("; ".join([f"{_count(len(effective.areas.names), 'area')} ({counts})",
+    detail = coded("; ".join([f"{_count(len(effective.tags.names), 'tag')} ({counts})",
                               *warnings]), *warnings)
-    return CheckResult("warn" if warnings else "ok", "areas", detail)
+    return CheckResult("warn" if warnings else "ok", "tags", detail)
 
 
 def _check_enrich(cfg: Config) -> CheckResult:
-    """[enrich] of `cfg`, step by step, the first failure ending it: the area list (the
-    effective one, area_list), the prompts, the list of ways to turn thinking off, the
+    """[enrich] of `cfg`, step by step, the first failure ending it: the tag list (the
+    effective one, tag_list), the prompts, the list of ways to turn thinking off, the
     LLM client (its provider and key source), then the client's probe and, after a finding that
     is no Notice, the test question (probe_thinking), whose finding follows the probe's on the
     line (_thinking_result)."""
@@ -179,8 +179,8 @@ def _check_enrich(cfg: Config) -> CheckResult:
     enrich = cfg.enrich
     if enrich is None:
         return CheckResult("skip", subject, "no [enrich] (non-LLM mode)")
-    area_error = area_list(cfg).error
-    error = None if area_error is None else coded_text(area_error)
+    tag_error = tag_list(cfg).error
+    error = None if tag_error is None else coded_text(tag_error)
     if error is None:
         try:
             wiring.enrich_prompts(enrich)
@@ -201,7 +201,7 @@ def _check_enrich(cfg: Config) -> CheckResult:
     client = wiring.build_llm_client(keyed)
     probe = getattr(client, "probe", None)
     if probe is None:
-        return CheckResult("ok", subject, f"area list and prompts readable; no reachability "
+        return CheckResult("ok", subject, f"tag list and prompts readable; no reachability "
                                           f"check for provider {enrich.provider!r}")
     try:
         found = probe()
@@ -255,14 +255,14 @@ def _probe(subject: str, adapter, without: CheckResult) -> CheckResult:
 
 
 def _check_sink(cfg: Config, name: str) -> CheckResult:
-    """One [[sink]]: built as sink_for builds it without an enrichment store (its key or token
+    """One sink: built as sink_for builds it without an enrichment store (its key or token
     read, a wiki's repo and forge checked), the home wiki's repo of a sink that copies from it
     (check_home), then a wiki's forge (_check_wiki) or the sink's probe. A wiki with a forge
     whose repo does not exist yet has only its forge asked (_check_forge_ahead)."""
     subject = f"sink {name!r}"
     sink = cfg.sinks.get(name)
     if sink is None:
-        return CheckResult("fail", subject, (f"no such [[sink]] in spine.toml; defined: "
+        return CheckResult("fail", subject, (f"no such sink in spine.toml; defined: "
                                              f"{', '.join(cfg.sinks) or 'none'}"))
     try:
         if sink.provider == "wiki" and sink.forge is not None and not os.path.lexists(sink.repo):
@@ -287,7 +287,7 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
 
 
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
-    """A wiki [[sink]] with a forge whose repo is not there yet: its token read and its forge
+    """A wiki sink with a forge whose repo is not there yet: its token read and its forge
     built as for a run (wiring.wiki_forge), then the forge asked what the clone and the first
     push need: that it shows the repository (Forge.repository), that the token may push to it
     (spine pushes its branch, or in mode pr_only spine/<name>, there), and that the repository
@@ -354,7 +354,7 @@ def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
 
 def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     """A built wiki: without a forge its repo is all (sink_for checked it); with one, origin must
-    be the forge's repository (read from git's configuration, no fetch). Then, in mode pr_only,
+    be exactly repo_url (read from git's configuration, no fetch). Then, in mode pr_only,
     changes go as pull requests: the branch's rights do not matter, but spine pushes
     spine/<name> into the repository, so the token (pr_only needs one) must be allowed to push
     there (Forge.repository). Else the forge tells the token's rights on the branch: can push,
@@ -368,7 +368,7 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
         return CheckResult("ok", subject, "local repo")
     repo, forge, branch = publisher.repo, publisher.forge, publisher.branch
     require_origin(repo)
-    check_origin(repo, forge.full_name)
+    check_origin(repo, publisher.repo_url)
     token = publisher.has_token
     try:
         if publisher.mode == "pr_only":

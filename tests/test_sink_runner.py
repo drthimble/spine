@@ -34,13 +34,13 @@ def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str |
             progress=None, async_sources=None, **kw) -> SinkRunner:
     """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`, its Gate made
     with the keywords `kw`; `enriched`: the gate waits for a current enrichment and reads the
-    areas from an EnrichStore of `db`; `manual`: approval = "manual" for the sink of that name
+    tags from an EnrichStore of `db`; `manual`: approval = "manual" for the sink of that name
     (an ApprovalGate over an ApprovalStore of `db`). Every store it opens is closed after the
     test. A keyword in `kw` that `enriched` or `manual` sets as well raises TypeError instead of
     being overwritten."""
     if enriched:
         store = close_after(EnrichStore(db))
-        kw = dict(areas_of=store.areas, preconditions=[EnrichmentCurrent(log, store)], **kw)
+        kw = dict(tags_of=store.tags, preconditions=[EnrichmentCurrent(log, store)], **kw)
     if manual is not None:
         kw = dict(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual), **kw)
     return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight",
@@ -277,7 +277,7 @@ def test_async_sources_are_submitted_after_sync_sources(tmp_path, close_after):
     log.close()
 
 
-# --- SinkRunner attaches the chat's areas (from its enrichment) as tags ---
+# --- SinkRunner attaches the chat's tags (from its enrichment) ---
 
 def _one_doc(db):
     """Append one linear conversation (document_id 's:x') and return its EventLog."""
@@ -289,12 +289,12 @@ def _one_doc(db):
     return log
 
 
-def test_sync_attaches_the_chats_areas(tmp_path, close_after):
+def test_sync_attaches_the_chats_tags(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    put_enrichment(db, log, "s:x", areas=("ai", "homelab"))
+    put_enrichment(db, log, "s:x", tags=("ai", "homelab"))
     fake = FakeSink()
-    _runner(db, log, fake, close_after, areas_of=close_after(EnrichStore(db)).areas).sync()
+    _runner(db, log, fake, close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     assert fake.tags_by_doc["s:x"] == ("ai", "homelab")
     log.close()
 
@@ -305,7 +305,7 @@ def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path, close_a
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
-    put_enrichment(db, log, doc, areas=("ai",))
+    put_enrichment(db, log, doc, tags=("ai",))
     sink = FakeSink()
     runner = _runner(db, log, sink, close_after, enriched=True)
     assert runner.sync().n_items == 1
@@ -319,29 +319,29 @@ def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path, close_a
     assert sink.docs == delivered and sink.calls == 1                 # the sink is unchanged
     assert runner.sync().n_deferred == 1                              # still waiting
 
-    put_enrichment(db, log, doc, areas=("homelab",))                  # `spine enrich`
+    put_enrichment(db, log, doc, tags=("homelab",))                   # `spine enrich`
     s = runner.sync()
     assert (s.n_new_events, s.n_deferred, s.n_items) == (0, 0, 1)     # via the retry list alone
     (grown,) = render_items(sink, doc, log.events_for_document(doc), ("homelab",))
     assert grown.content != delivered[doc]
     assert sink.docs == {doc: grown.content}                          # the grown chat ...
-    assert sink.tags_by_doc == {doc: ("homelab",)}                    # ... with its new areas
+    assert sink.tags_by_doc == {doc: ("homelab",)}                    # ... with its new tags
     assert runner.cursor.pending_get("hindsight", "") == set()
     log.close()
 
 
 def test_reenrichment_of_an_unchanged_chat_needs_a_replay(tmp_path, close_after):
-    """A new enrichment of the same content (`enrich --all`, a changed area list) appends no
-    events, so an incremental sync does not revisit the chat; a replay brings the new areas."""
+    """A new enrichment of the same content (`enrich --all`, a changed tag list) appends no
+    events, so an incremental sync does not revisit the chat; a replay brings the new tags."""
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    put_enrichment(db, log, "s:x", areas=("ai",))
+    put_enrichment(db, log, "s:x", tags=("ai",))
     sink = FakeSink()
     runner = _runner(db, log, sink, close_after, enriched=True)
     runner.sync()
     assert (sink.calls, sink.tags_by_doc) == (1, {"s:x": ("ai",)})
 
-    put_enrichment(db, log, "s:x", areas=("homelab",))                # same fingerprint
+    put_enrichment(db, log, "s:x", tags=("homelab",))                 # same fingerprint
     s = runner.sync()
     assert s.n_conversations == 0 and sink.calls == 1                 # not looked at again
     assert sink.tags_by_doc == {"s:x": ("ai",)}
@@ -407,7 +407,7 @@ def test_no_preconditions_pushes_immediately(tmp_path, close_after):
     cur = close_after(CursorStore(db))
     fake = FakeSink()
     s = SinkRunner(log, cur, fake, provider="hindsight",       # never enriched, but nothing waits
-                   gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas,
+                   gate=Gate(log, tags_of=close_after(EnrichStore(db)).tags,
                              preconditions=())).sync()
     assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
     assert cur.pending_get("hindsight", "") == set()
@@ -430,8 +430,8 @@ def test_delivery_preconditions_come_after_the_filter(tmp_path, close_after):
     waiting chat is "deferred" with its tags, not "unapproved"."""
     db = tmp_path / "t.db"
     log = _two_docs(db)
-    put_enrichment(db, log, "s:med", areas=("medical",))
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:med", tags=("medical",))
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     home = _Gate(name="home wiki")                              # ready for no chat yet
     fake = FakeSink()
     runner = _runner(db, log, fake, close_after, enriched=True, manual="team",
@@ -452,7 +452,7 @@ def test_delivery_preconditions_come_after_the_filter(tmp_path, close_after):
     assert (s.n_items, set(fake.docs)) == (1, {"s:med"})
     # The plain preconditions still come first: without a current enrichment the chat waits
     # with no tags read.
-    put_enrichment(db, log, "s:med", areas=("medical",), content_fp="an-older-content")
+    put_enrichment(db, log, "s:med", tags=("medical",), content_fp="an-older-content")
     assert runner.gate.verdict("s:med") == Verdict("deferred", (), ("enrichment",))
     log.close()
 
@@ -488,8 +488,8 @@ def test_the_verdict_waits_only_for_what_stops_the_gate(tmp_path, close_after):
                      delivery_preconditions=[home])
     for doc in ("s:med", "s:gar"):                               # neither enriched
         assert runner.gate.verdict(doc) == Verdict("deferred", (), ("enrichment",))
-    put_enrichment(db, log, "s:med", areas=("medical",))
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:med", tags=("medical",))
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     assert runner.gate.verdict("s:gar") == Verdict("excluded", ("garden",))
     assert runner.gate.verdict("s:gar").waiting == ()
     assert runner.gate.verdict("s:med") == Verdict("deferred", ("medical",), ("home wiki",))
@@ -506,7 +506,7 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
     """Review Focus 5: a chat that waits for the home wiki is not blamed on the enrichment."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
-    put_enrichment(db, log, "s:med", areas=("medical",))        # s:gar never enriched
+    put_enrichment(db, log, "s:med", tags=("medical",))         # s:gar never enriched
     home = _Gate({"s:gar"}, "home wiki", HomeWikiCurrent.waiting)   # s:med: no home file yet
     s = _runner(db, log, FakeSink(), close_after, enriched=True,
                 delivery_preconditions=[home]).sync()
@@ -528,7 +528,7 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
                    gate=Gate(log, preconditions=gates)).sync()
     assert s.warnings == ["2 wait for a", "2 wait for b"]
     # Only the home wiki: no word of the enrichment.
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     s = _runner(db, log, FakeSink(), close_after, enriched=True,
                 delivery_preconditions=[home]).sync()
     assert s.warnings == [
@@ -542,12 +542,12 @@ def test_a_sync_asks_each_precondition_once_per_chat(tmp_path, close_after):
     so no precondition is asked twice for a chat (a home wiki's precondition reads its file)."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
-    put_enrichment(db, log, "s:med", areas=("medical",))
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:med", tags=("medical",))
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     a = _Gate({"s:med"}, "a")                                   # s:gar not ready
     b = _Gate((), "b")                                          # delivery: s:med not ready
     s = _runner(db, log, FakeSink(), close_after, preconditions=[a], delivery_preconditions=[b],
-                areas_of=close_after(EnrichStore(db)).areas).sync()
+                tags_of=close_after(EnrichStore(db)).tags).sync()
     assert (s.n_deferred, s.n_items) == (2, 0)
     assert s.warnings == ["1 wait for a", "1 wait for b"]       # s:gar at `a`, s:med at `b`
     assert a.calls == Counter({"s:med": 1, "s:gar": 1})
@@ -569,7 +569,7 @@ def test_n_waiting_counts_each_precondition_also_when_chats_went_out(tmp_path, c
     held-back chats waiting for it, also 0 and also when chats went out (no warning then)."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
-    put_enrichment(db, log, "s:med", areas=("medical",))        # s:gar never enriched
+    put_enrichment(db, log, "s:med", tags=("medical",))         # s:gar never enriched
     # s:med enriched and in the home wiki -> sent; s:gar not enriched -> held for its enrichment
     home = _Gate({"s:med"}, "home wiki")
     s = _runner(db, log, FakeSink(), close_after, enriched=True,
@@ -620,8 +620,8 @@ def _two_docs(db):
 def test_tags_filter_pushes_match_excludes_nonmatch(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _two_docs(db)
-    put_enrichment(db, log, "s:med", areas=("medical",))
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:med", tags=("medical",))
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     fake = FakeSink()
     runner = _runner(db, log, fake, close_after, enriched=True, tags_filter=("medical",))
     cur = runner.cursor
@@ -632,19 +632,19 @@ def test_tags_filter_pushes_match_excludes_nonmatch(tmp_path, close_after):
     log.close()
 
 
-def test_include_untagged_routes_enriched_docs_without_areas(tmp_path, close_after):
-    def _enriched_without_areas(db):               # one doc, current enrichment, zero areas
+def test_include_untagged_routes_enriched_docs_without_tags(tmp_path, close_after):
+    def _enriched_without_tags(db):                # one doc, current enrichment, zero tags
         log = _one_doc(db)
-        put_enrichment(db, log, "s:x", areas=())
+        put_enrichment(db, log, "s:x", tags=())
         return log
     # without include_untagged: excluded (own DB -> independent of the run below)
-    log1 = _enriched_without_areas(tmp_path / "a.db")
+    log1 = _enriched_without_tags(tmp_path / "a.db")
     f1 = FakeSink()
     s1 = _runner(tmp_path / "a.db", log1, f1, close_after, enriched=True,
                  tags_filter=("medical",)).sync()
     assert f1.calls == 0 and s1.n_excluded == 1
     # with include_untagged: pushed (the uncategorized sweep)
-    log2 = _enriched_without_areas(tmp_path / "b.db")
+    log2 = _enriched_without_tags(tmp_path / "b.db")
     f2 = FakeSink()
     s2 = _runner(tmp_path / "b.db", log2, f2, close_after, enriched=True,
                  tags_filter=("medical",), include_untagged=True).sync()
@@ -653,12 +653,12 @@ def test_include_untagged_routes_enriched_docs_without_areas(tmp_path, close_aft
 
 
 def test_include_untagged_still_excludes_a_tagged_non_matching_doc(tmp_path, close_after):
-    """include_untagged adds the chats without areas; a chat with areas of which none matches
+    """include_untagged adds the chats without tags; a chat with tags of which none matches
     stays excluded."""
     db = tmp_path / "t.db"
     log = _two_docs(db)
-    put_enrichment(db, log, "s:med", areas=())
-    put_enrichment(db, log, "s:gar", areas=("garden",))
+    put_enrichment(db, log, "s:med", tags=())
+    put_enrichment(db, log, "s:gar", tags=("garden",))
     fake = FakeSink()
     s = _runner(db, log, fake, close_after, enriched=True, tags_filter=("medical",),
                 include_untagged=True).sync()
@@ -670,7 +670,7 @@ def test_include_untagged_still_excludes_a_tagged_non_matching_doc(tmp_path, clo
 def test_excluded_enriched_doc_is_dropped_from_revisit_set(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    put_enrichment(db, log, "s:x", areas=("garden",))
+    put_enrichment(db, log, "s:x", tags=("garden",))
     runner = _runner(db, log, FakeSink(), close_after, enriched=True, tags_filter=("medical",))
     cur = runner.cursor
     cur.pending_add("hindsight", "", "s:x")    # pretend it was deferred on a prior run
@@ -680,7 +680,7 @@ def test_excluded_enriched_doc_is_dropped_from_revisit_set(tmp_path, close_after
     log.close()
 
 
-def test_sync_without_areas_of_attaches_nothing(tmp_path, close_after):
+def test_sync_without_tags_of_attaches_nothing(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
@@ -714,7 +714,7 @@ def test_no_warning_when_routing_off(tmp_path, close_after):
 def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _two_docs(db)                         # s:med, s:gar
-    put_enrichment(db, log, "s:med", areas=("medical",))   # s:gar never enriched (waits)
+    put_enrichment(db, log, "s:med", tags=("medical",))    # s:gar never enriched (waits)
     # _FlakySink 500s on s:med (the enriched doc that WOULD push) -> failed; s:gar -> deferred
     runner = _runner(db, log, _FlakySink("s:med"), close_after, enriched=True)
     cur = runner.cursor
@@ -761,10 +761,10 @@ def test_sink_with_render_receives_its_own_rendering(tmp_path, close_after):
 def test_sink_render_gets_the_documents_tags(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    put_enrichment(db, log, "s:x", areas=("ai",))
+    put_enrichment(db, log, "s:x", tags=("ai",))
     sink = _SelfRenderingSink()
     SinkRunner(log, close_after(CursorStore(db)), sink, provider="radar",
-               gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas)).sync()
+               gate=Gate(log, tags_of=close_after(EnrichStore(db)).tags)).sync()
     assert sink.rendered_tags == [("ai",)]
     log.close()
 
@@ -791,10 +791,10 @@ def test_render_chat_hook_gives_one_item_per_chat(tmp_path, close_after):
     (doc,) = log.document_ids()
     events = log.events_for_document(doc)
     assert len(enumerate_branches(events)) == 2
-    put_enrichment(db, log, doc, areas=("ai",))
+    put_enrichment(db, log, doc, tags=("ai",))
     sink = _ChatRenderingSink()
     runner = SinkRunner(log, close_after(CursorStore(db)), sink, provider="wiki",
-                        gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas))
+                        gate=Gate(log, tags_of=close_after(EnrichStore(db)).tags))
     summary = runner.sync()
     assert sink.received == [f"chat {doc}"]          # one upsert for the chat
     assert summary.n_items == 1 and summary.n_failed == 0
@@ -815,9 +815,9 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
-    put_enrichment(db, log, doc_id, areas=("ai",))
+    put_enrichment(db, log, doc_id, tags=("ai",))
     _runner(db, log, hindsight.HindsightSink("http://h", "knowledge"), close_after,
-            areas_of=close_after(EnrichStore(db)).areas).sync()
+            tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert [call["body"] for call in posted] == [{"async": False, "items": [
@@ -837,9 +837,9 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, clo
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
-    put_enrichment(db, log, doc_id, areas=("ai",))
+    put_enrichment(db, log, doc_id, tags=("ai",))
     _runner(db, log, hindsight.HindsightSink("http://h", "team", author="Ada Example"),
-            close_after, areas_of=close_after(EnrichStore(db)).areas).sync()
+            close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert doc.context                                  # the chat's title
@@ -1079,7 +1079,7 @@ def test_replay_delivers_only_approved_chats(tmp_path, close_after):
 def test_gate_reports_excluded_before_unapproved(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    put_enrichment(db, log, "s:x", areas=("garden",))
+    put_enrichment(db, log, "s:x", tags=("garden",))
     runner = _runner(db, log, FakeSink("team"), close_after, enriched=True, manual="team",
                      tags_filter=("medical",))
     assert runner.gate.verdict("s:x") == Verdict("excluded", ("garden",))

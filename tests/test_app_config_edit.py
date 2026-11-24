@@ -28,7 +28,7 @@ format = "claude-chat"
 [enrich]
 base_url = "http://127.0.0.1:4000"
 model = "m"
-areas = "areas.toml"
+tags = "tags.toml"
 """
 
 
@@ -94,11 +94,11 @@ def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
     monkeypatch.setattr(config_edit, "load_config", checked)
 
     def add_wiki(doc):
-        sink = tomlkit.aot()
-        sink.append(tomlkit.item({"name": "wiki", "provider": "wiki", "repo": "wikis/wiki",
-                                  "forge": "forgejo", "web_url": "https://git.example/K/wiki",
-                                  "token_file": "secrets/wiki.token"}))
-        doc["sink"] = sink
+        config_edit.set_named(doc, "wikis", "wiki", {
+            "forge": "forgejo", "web_url": "https://git.example/K/wiki",
+            "repo_url": "https://git.example/K/wiki.git", "token_file": "secrets/wiki.token"})
+        config_edit.set_named(doc, "sinks", "wiki", {"provider": "wiki", "wiki": "wiki",
+                                                     "repo": "wikis/wiki"})
 
     edit_config(inst.config_path, add_wiki)
     assert seen == [(str(inst.home / "secrets" / "wiki.token"), True)]
@@ -156,11 +156,11 @@ def test_write_secret_refuses_a_name_that_is_no_plain_file_name(inst, name):
 
 
 def test_write_text_file_replaces_atomically(tmp_path):
-    path = tmp_path / "areas.toml"
+    path = tmp_path / "tags.toml"
     write_text_file(path, "a\n")
     write_text_file(path, "b\r\n")
     assert path.read_bytes() == b"b\r\n"
-    assert [p.name for p in tmp_path.iterdir()] == ["areas.toml"]      # no temporary file left
+    assert [p.name for p in tmp_path.iterdir()] == ["tags.toml"]       # no temporary file left
 
 
 @pytest.mark.parametrize("before, after", [
@@ -193,6 +193,70 @@ def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
     assert isinstance(exc.value.text, KeyedText)
     assert (exc.value.text.key, exc.value.text.params) == ("config_edit.not_tables",
                                                            {"key": "knowledge"})
+
+
+@pytest.mark.parametrize("before, after", [
+    # A missing [key] is started at the end, after a blank line; the comment stays.
+    ('db = "x"  # mine\n',
+     'db = "x"  # mine\n\n[sinks.team]\nprovider = "wiki"\nrepo = "r"\n'),
+    # A table of another name joins the others.
+    ('[sinks.home]\nprovider = "wiki"  # mine\nrepo = "h"\n',
+     '[sinks.home]\nprovider = "wiki"  # mine\nrepo = "h"\n\n[sinks.team]\nprovider = "wiki"\n'
+     'repo = "r"\n'),
+    # One of that name: its keys are laid over, the others and the comments stay.
+    ('[sinks.team]\nprovider = "wiki"  # mine\nrepo = "old"\nmode = "pr_only"\n',
+     '[sinks.team]\nprovider = "wiki"  # mine\nrepo = "r"\nmode = "pr_only"\n'),
+])
+def test_set_named_sets_a_named_table(before, after):
+    doc = tomlkit.parse(before)
+    config_edit.set_named(doc, "sinks", "team", {"provider": "wiki", "repo": "r"})
+    assert tomlkit.dumps(doc) == after
+
+
+def test_named_tables_is_the_table_of_tables_itself():
+    doc = tomlkit.parse('[wikis.a]\nweb_url = "u"\n')
+    tables = config_edit.named_tables(doc, "wikis")
+    tables["a"]["branch"] = "dev"
+    assert doc.unwrap() == {"wikis": {"a": {"web_url": "u", "branch": "dev"}}}
+    # A missing one is started (empty), so a name can be looked up in it.
+    doc = tomlkit.parse('db = "x"\n')
+    assert dict(config_edit.named_tables(doc, "hindsight")) == {}
+
+
+@pytest.mark.parametrize("before", ['sinks = "x"\n', "sinks = 3\n", "[[sinks]]\nprovider = 'w'\n",
+                                    "[sinks]\nprovider = 'wiki'\n",
+                                    "sinks = { a = { provider = 'wiki' } }\n"])
+def test_named_tables_refuses_a_key_that_is_no_table_of_tables(before):
+    doc = tomlkit.parse(before)
+    for call in (lambda: config_edit.named_tables(doc, "sinks"),
+                 lambda: config_edit.set_named(doc, "sinks", "a", {"provider": "wiki"}),
+                 lambda: config_edit.drop_named(doc, "sinks", "a")):
+        with pytest.raises(ConfigRejected) as exc:
+            call()
+        assert isinstance(exc.value.text, KeyedText)
+        assert (exc.value.text.key, exc.value.text.params) == (
+            "config_edit.not_named_tables", {"key": "sinks"})
+    assert tomlkit.dumps(doc) == before
+
+
+def test_drop_named_takes_a_table_and_an_empty_key_out():
+    doc = tomlkit.parse('db = "x"\n\n[sinks.a]\nprovider = "wiki"\n\n[sinks.b]\n'
+                        'provider = "radar"\n\n[enrich]\nmodel = "m"\n')
+    config_edit.drop_named(doc, "sinks", "a")
+    assert doc.unwrap() == {"db": "x", "sinks": {"b": {"provider": "radar"}},
+                            "enrich": {"model": "m"}}
+    config_edit.drop_named(doc, "sinks", "b")
+    assert doc.unwrap() == {"db": "x", "enrich": {"model": "m"}}
+    assert "sinks" not in tomlkit.dumps(doc)
+
+
+def test_rename_named_moves_a_table_with_its_comments():
+    doc = tomlkit.parse('[sinks.a]\nprovider = "wiki"  # mine\nrepo = "r"\n\n[enrich]\n'
+                        'model = "m"\n')
+    config_edit.rename_named(doc, "sinks", "a", "b")
+    assert doc.unwrap() == {"sinks": {"b": {"provider": "wiki", "repo": "r"}},
+                            "enrich": {"model": "m"}}
+    assert '[sinks.b]\nprovider = "wiki"  # mine\n' in tomlkit.dumps(doc)
 
 
 PIECE = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
@@ -275,7 +339,7 @@ def test_every_write_is_synced_before_it_replaces(inst, tmp_path, monkeypatch):
     edit_config(inst.config_path, _set_port(8123))
     assert calls == ["fsync", "replace"]
     calls.clear()
-    write_text_file(tmp_path / "areas.txt", "ai\n")
+    write_text_file(tmp_path / "tags.txt", "ai\n")
     assert calls == ["fsync", "replace"]
     calls.clear()
     write_secret(inst, "x.key", "v")
@@ -287,10 +351,10 @@ def test_write_text_file_gives_a_new_file_the_mode_of_the_umask(tmp_path):
         pytest.skip("POSIX modes")
     mask = os.umask(0o027)
     try:
-        write_text_file(tmp_path / "areas.txt", "ai\n")
+        write_text_file(tmp_path / "tags.txt", "ai\n")
     finally:
         os.umask(mask)
-    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o640
-    (tmp_path / "areas.txt").chmod(0o600)                   # a file that was there keeps its mode
-    write_text_file(tmp_path / "areas.txt", "homelab\n")
-    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o600
+    assert stat.S_IMODE((tmp_path / "tags.txt").stat().st_mode) == 0o640
+    (tmp_path / "tags.txt").chmod(0o600)                    # a file that was there keeps its mode
+    write_text_file(tmp_path / "tags.txt", "homelab\n")
+    assert stat.S_IMODE((tmp_path / "tags.txt").stat().st_mode) == 0o600

@@ -230,9 +230,9 @@ def test_rewrite_topics_keeps_everything_else_byte_for_byte(tmp_path):
     assert path.read_bytes() == expected.encode("utf-8")
     assert parse_front_matter(expected)["topics"] == labels
     # A file as spine writes it (LF, JSON lines); the same labels give the same text.
-    written = '---\ntype: "chat"\ntopics: ["ai/hermes-agent"]\nareas: ["ai"]\n---\n\n# T\n'
+    written = '---\ntype: "chat"\ntopics: ["ai/hermes-agent"]\ntags: ["ai"]\n---\n\n# T\n'
     assert rewrite_topics(written, ("ai/hermes-agent/skills",)) == (
-        '---\ntype: "chat"\ntopics: ["ai/hermes-agent/skills"]\nareas: ["ai"]\n---\n\n# T\n')
+        '---\ntype: "chat"\ntopics: ["ai/hermes-agent/skills"]\ntags: ["ai"]\n---\n\n# T\n')
     assert rewrite_topics(written, ["ai/hermes-agent"]) == written
     assert rewrite_topics(written, []) == written.replace('["ai/hermes-agent"]', "[]")
     # Two `topics` lines (the last one counts when read): both are rewritten.

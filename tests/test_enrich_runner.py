@@ -14,7 +14,7 @@ from spine.log import EventLog, content_fingerprint
 from spine.messages import messages_of
 from spine.schema import RawEvent, finalize
 from spine.wiki.chatfile import chat_paths
-from tests.enrich_helpers import (AREAS, DEEP_JSON, deep_json_error, masked, put_enrichment,
+from tests.enrich_helpers import (TAGS, DEEP_JSON, deep_json_error, masked, put_enrichment,
                                   stored_enrichments, valid_result)
 from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy, needs_git
@@ -29,7 +29,7 @@ LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
 GREW = "2026-06-09T00:00:00+00:00"       # BASE grows (GROW)
 NOW = "2026-11-11T00:00:00+00:00"
 VALID = json.dumps(valid_result())
-RESULT = validate_result(valid_result(), AREAS)
+RESULT = validate_result(valid_result(), TAGS)
 
 
 class _Clock:
@@ -89,7 +89,7 @@ def _run(log, store, replies, *, now=NOW, max_input_tokens=100_000, **kwargs):
     (summary, client, progress calls)."""
     client = FakeChatClient(replies) if isinstance(replies, list) else replies
     progress = []
-    runner = EnrichRunner(log, store, Enricher(client, AREAS, max_input_tokens=max_input_tokens),
+    runner = EnrichRunner(log, store, Enricher(client, TAGS, max_input_tokens=max_input_tokens),
                           progress=lambda *call: progress.append(call), **kwargs)
     return runner.run(now), client, progress
 
@@ -341,14 +341,14 @@ def test_split_and_repaired_chats_are_counted(tmp_path, close_after):
 
 def test_enriched_detail_lists_every_repair_error(tmp_path, close_after):
     log, store, base, lora = _ssot(tmp_path, close_after)
-    cooking = json.dumps(valid_result(areas=["cooking"]))
+    cooking = json.dumps(valid_result(tags=["cooking"]))
     # LORA splits into two parts at 2000 tokens; each part needs a repair round.
     summary, _, progress = _run(log, store, ["not json", VALID, cooking, VALID, VALID, VALID],
                                 max_input_tokens=2000)
     assert _counts(summary) == (2, 2, 0, 0, 0) and summary.n_repaired == 1
     assert progress[0] == (1, 2, lora, "enriched",
                            "parts=2 repairs=2 in=500 out=50 s=0; repaired: Expecting value: "
-                           "line 1 column 1 (char 0) | areas[0]: unknown area 'cooking'")
+                           "line 1 column 1 (char 0) | tags[0]: unknown tag 'cooking'")
     assert progress[1] == (2, 2, base, "enriched", "parts=1 repairs=0 in=100 out=10 s=0")
 
 

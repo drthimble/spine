@@ -273,38 +273,38 @@ def test_coded_text_is_the_text_holding_its_message(codes):
     assert text == "hi a" and text.messages == (message,)
 
 
-# The texts of the area lists' messages as the core printed them before they had codes
-# (spine.enrich.areas.read_effective_areas), verbatim, as f-strings of its values.
-def _old_area_texts(name: str, own: str, why: str) -> dict[str, str]:
-    file = "_meta/areas.txt"
-    problem_unreadable = f"sink {name!r}: its area list {file} cannot be read ({why})"
-    problem_invalid = f"sink {name!r}: its area list {file} is invalid: {why}"
+# The texts of the tag lists' messages as the core printed them before they had codes
+# (spine.enrich.tags.read_effective_tags), verbatim, as f-strings of its values.
+def _old_tag_texts(name: str, own: str, why: str) -> dict[str, str]:
+    file = "_meta/tags.txt"
+    problem_unreadable = f"sink {name!r}: its tag list {file} cannot be read ({why})"
+    problem_invalid = f"sink {name!r}: its tag list {file} is invalid: {why}"
     return {
-        "own unreadable": f"the [enrich] area list {str(own)!r} cannot be read ({why})",
-        "own invalid": f"the [enrich] area list is invalid: {why}",
+        "own unreadable": f"the [enrich] tag list {str(own)!r} cannot be read ({why})",
+        "own invalid": f"the [enrich] tag list is invalid: {why}",
         "home unreadable": problem_unreadable,
         "home invalid": problem_invalid,
-        "side unreadable": f"{problem_unreadable}; its areas are left out",
-        "side invalid": f"{problem_invalid}; its areas are left out",
-        "no copy": (f"sink {name!r}: no working copy (run spine wiki init); its areas are "
+        "side unreadable": f"{problem_unreadable}; its tags are left out",
+        "side invalid": f"{problem_invalid}; its tags are left out",
+        "no copy": (f"sink {name!r}: no working copy (run spine wiki init); its tags are "
                     "left out")}
 
 
-@pytest.mark.parametrize("name, own", [("team", "/i/areas.txt"),
+@pytest.mark.parametrize("name, own", [("team", "/i/tags.txt"),
                                        ("o'neil \\ x", "/it's/a\\b.txt")])
-def test_area_messages_print_as_before(name, own):
+def test_tag_messages_print_as_before(name, own):
     # A name or a path with a quote or a backslash prints as its repr, as the f-string did.
-    why = "x:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
-    old = _old_area_texts(name, own, why)
-    sink = {"name": name, "file": "_meta/areas.txt", "why": why}
+    why = "x:1: tag 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
+    old = _old_tag_texts(name, own, why)
+    sink = {"name": name, "file": "_meta/tags.txt", "why": why}
     assert {
-        "own unreadable": Message("areas.own.unreadable", {"file": own, "why": why}).text,
-        "own invalid": Message("areas.own.invalid", {"why": why}).text,
-        "home unreadable": Message("areas.sink.unreadable", sink).text,
-        "home invalid": Message("areas.sink.invalid", sink).text,
-        "side unreadable": Message("areas.side.unreadable", sink).text,
-        "side invalid": Message("areas.side.invalid", sink).text,
-        "no copy": Message("areas.sink.no_copy", {"name": name}).text} == old
+        "own unreadable": Message("tags.own.unreadable", {"file": own, "why": why}).text,
+        "own invalid": Message("tags.own.invalid", {"why": why}).text,
+        "home unreadable": Message("tags.sink.unreadable", sink).text,
+        "home invalid": Message("tags.sink.invalid", sink).text,
+        "side unreadable": Message("tags.side.unreadable", sink).text,
+        "side invalid": Message("tags.side.invalid", sink).text,
+        "no copy": Message("tags.sink.no_copy", {"name": name}).text} == old
 
 
 # The refusals of `spine wiki edit`, `spine delete`, `spine restore` and `spine backup` as the
@@ -325,8 +325,8 @@ def test_refusals_print_as_before():
         "wiki.edit.empty_body": "empty body",
         "wiki.edit.unreadable": f"cannot read {path}: {why}",
         "wiki.edit.not_written": f"cannot write {path}: {why}",
-        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
-        "delete.no_sinks": ("no [[sink]] is defined; add every sink the chat was synced to in "
+        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without sinks",
+        "delete.no_sinks": ("no sink is defined; add every sink the chat was synced to in "
                             "spine.toml (or pass --config) so it is deleted there too; an "
                             "instance without sinks deletes with --ssot-only"),
         "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into "
@@ -366,7 +366,7 @@ def _a_run_with_codes():
     """A warning and a failed chat's reason that hold codes, in the details of a run, and those
     details with their messages (record_messages)."""
     from spine.messages import CodedText, coded_text, record_messages
-    w = coded_text(Message("areas.sink.stale_tags", {"name": "x", "areas": "a"}))
+    w = coded_text(Message("tags.sink.stale_tags", {"name": "x", "tags": "a"}))
     r = CodedText("cut", (Message("enrich.answer_cut", {"limit": ""}),))
     details = {"warnings": [w], "enrich": {"failed": [("d", r)]}, "error": "plain"}
     return w, details, record_messages(details)
@@ -376,7 +376,7 @@ def test_record_messages_maps_each_coded_text_to_its_messages():
     from spine.messages import record_messages
     w, details, out = _a_run_with_codes()
     assert out["messages"] == {
-        str(w): [{"code": "areas.sink.stale_tags", "params": {"name": "x", "areas": "a"}}],
+        str(w): [{"code": "tags.sink.stale_tags", "params": {"name": "x", "tags": "a"}}],
         "cut": [{"code": "enrich.answer_cut", "params": {"limit": ""}}]}
     # A flat copy: the details themselves stay as they are, the other keys are theirs.
     assert "messages" not in details

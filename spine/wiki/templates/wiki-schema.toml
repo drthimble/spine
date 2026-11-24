@@ -1,10 +1,13 @@
 # wiki-schema.toml – written by spine on every wiki run, for the knowledge-proxy's wiki check
 base = 1
-ignore = ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
+anchors = "{anchors}"
+managed_by = "spine"
+ignore = ["_meta/**", "SCHEMA.md", "notes/**"]
 
 [types.chat]
 paths = ["chats/*/*.md"]
-frontmatter = { required = ["type", "chat_id", "source", "chat_date", "content_fingerprint", "topics"], properties = { type = { const = "chat" } } }
+frontmatter = { required = ["type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"], properties = { type = { const = "chat" } } }
+skip_rules = ["PLACEHOLDER"]
 
 [types.topic]
 paths = ["pages/**/*.md"]

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Vocabulary:
-    """Known topics as (id, aliases) pairs, each a topic path area/topic[/subtopic]. The pairs are
+    """Known topics as (id, aliases) pairs, each a topic path tag/topic[/subtopic]. The pairs are
     sorted by id and the aliases of each by name, however they were given, so two vocabularies
     with the same content are equal and render the same prompt."""
     topics: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -33,11 +33,11 @@ class Vocabulary:
                  for topic_id, aliases in self.topics]
         return "\n".join(lines) or "(none yet)"
 
-    def within(self, areas: Iterable[str]) -> Vocabulary:
-        """Only the topics and aliases whose first segment is one of `areas`; a topic left out
-        takes all its aliases with it. Offering the LLM a topic outside the area list would make
+    def within(self, tags: Iterable[str]) -> Vocabulary:
+        """Only the topics and aliases whose first segment is one of `tags`; a topic left out
+        takes all its aliases with it. Offering the LLM a topic outside the tag list would make
         it propose one the validation rejects."""
-        keep = frozenset(areas)
+        keep = frozenset(tags)
 
         def inside(label: str) -> bool:
             return label.split("/", 1)[0] in keep

@@ -3,8 +3,8 @@
    (queries.settings), `provider` its provider: a wiki's mode and publish_branch (no chip when
    it publishes nowhere; a pull request by its forge's word, pr_term; publish_mode is also the
    settings' wiki state), a bank's content, then
-   for every sink its approval, its tags (no chip without a filter: it takes every area) and
-   with_author. "all chats" is an auto sink without a filter; with one, its "Areas" chip
+   for every sink its approval, its tags (no chip without a filter: it takes every tag) and
+   with_author. "all chats" is an auto sink without a filter; with one, its "Tags" chip
    says what goes in. The chip of a manual sink counts the chats open now (approvals_open, the
    counts of this page load; none open: no number) and links to its card on the approvals page;
    when they cannot be counted its title says why, and when the counts do not know the sink (a
@@ -21,6 +21,6 @@
 {%- elif count is string or count == 0 %}<a class="chip" data-chip href="{{ url_for('approvals.page', _anchor='sink-' ~ sink.name) }}"{% if count is string %} title="{{ count }}"{% endif %}>{{ t("chips.manual") }}</a>
 {%- else %}<a class="chip" data-chip href="{{ url_for('approvals.page', _anchor='sink-' ~ sink.name) }}">{{ t("chips.manual_open", count=count) }}</a>{% endif %}
 {%- elif not sink.tags %}<span class="chip" data-chip>{{ t("chips.all_chats") }}</span>{% endif %}
-{%- if sink.tags %}<span class="chip" data-chip>{{ t("chips.areas", areas=sink.tags|join(", ")) }}{% if sink.include_untagged %} {{ t("chips.untagged") }}{% endif %}</span>{% endif %}
+{%- if sink.tags %}<span class="chip" data-chip>{{ t("chips.tags", tags=sink.tags|join(", ")) }}{% if sink.include_untagged %} {{ t("chips.untagged") }}{% endif %}</span>{% endif %}
 {%- if sink.with_author %}<span class="chip" data-chip>{{ t("chips.with_author") }}</span>{% endif %}
 {%- endmacro %}

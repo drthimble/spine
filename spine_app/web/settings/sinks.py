@@ -1,32 +1,41 @@
 """The settings' page Sinks: the top-level author (the card Author), the wikis and the
-Hindsight banks ([[sink]] entries), and their areas.
+Hindsight banks (the tables [sinks.<name>]), and their tags.
 
-The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
-itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [enrich] (with
-one, the app would set it up again). The form Wiki writes a further wiki, always with a forge
-(the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki gets
-NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>` makes
-that, as a job: a clone, or for a wiki without a forge a git repository. A wiki without a forge is
-shown, checked and given its working copy, but has no form. A form names the sink it edits by
-`original_name` and changes only the keys it has fields for. Renaming a sink keeps its repo and
-the secret file it names (both are tied to what is there already); a secret typed in goes into the
-file of the new name. Both forms set the approval, the area filter (`tags`, `include_untagged`:
-_set_filter checks the areas against the area list, which the core does only when it runs) and
-"with author"; the name that "with author" sends is the top-level `author` of the card Author, one
-for every sink (plan E4, R6).
+A wiki or a bank is a sink, [sinks.<name>], and the connection it names: a wiki's remote in
+[wikis.<name>] (its `wiki`), a bank's server in [hindsight.<name>] (its `hindsight`); the token
+and the key are the connection's. A new sink's connection gets the sink's name, which no
+connection may have yet (written by hand, for another program: the form would overwrite it). One
+written by hand under another name, or shared by several sinks, is shown and saved where the
+sink's reference points. Removing a sink takes its connection along unless another sink names it;
+renaming one moves its connection along when it has the sink's old name and no other sink names
+it (the reference follows), and else leaves it where it is.
 
-The areas the wikis bring along (their _meta/areas.txt) have two buttons at the sinks' rows, each
-sending the areas the page showed: "Add" adds those of a wiki's own list that its filter
-lacks (WikiForm.missing_areas) to the end of its `tags`, "Remove" takes from a sink's `tags` the
-areas in no list (stale_areas), and the filter with include_untagged when none is left. Both
-compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
+The home wiki (`home = true`) is local, without a connection and without pages: the app sets it up
+itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [enrich] (with one,
+the app would set it up again). The form Wiki writes a further wiki, always with a connection and
+its forge (the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki
+gets NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>`
+makes that, as a job: a clone, or for a wiki without a connection a git repository. A wiki without a
+connection is shown, checked and given its working copy, but has no form. A form names the sink it
+edits by `original_name` and changes only the keys it has fields for. Renaming a sink keeps its repo
+and the secret file its connection names (both are tied to what is there already); a secret typed in
+goes into the file of the connection's name (the sink's, unless written by hand otherwise). Both
+forms set the approval, the tag filter (`tags`, `include_untagged`: _set_filter checks the tags
+against the tag list, which the core does only when it runs) and "with author"; the name that "with
+author" sends is the top-level `author` of the card Author, one for every sink (plan E4, R6).
+
+The tags the wikis bring along (their _meta/tags.txt) have two buttons at the sinks' rows, each
+sending the tags the page showed: "Add" adds those of a wiki's own list that its filter
+lacks (WikiForm.missing_tags) to the end of its `tags`, "Remove" takes from a sink's `tags` the
+tags in no list (stale_tags), and the filter with include_untagged when none is left. Both
+compute the tags anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
 The home wiki has neither: its filter exists only by hand, the app never edits it.
 
-The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as
-there is an [enrich] (save_summary_language): the home wiki follows it, and its own form (a forge,
-by hand) then has no language. A `language` of its own, by hand, counts only for its pages (with
-maintain_pages): the row says so then, and no form changes it. The form of the language model has
-no language.
+The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as there
+is an [enrich] (save_summary_language): the home wiki follows it, and its own form (with a
+connection, by hand) then has no language. A `language` of its own, by hand, counts only for its
+pages (with maintain_pages): the row says so then, and no form changes it. The form of the language
+model has no language.
 
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
@@ -37,16 +46,18 @@ from types import SimpleNamespace
 
 import flask
 
+from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME
 from spine.errtext import os_reason
-from spine.config import DEFAULT_MAINTAIN_PAGES
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
 from spine_app.actions import one_step
-from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
+from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, rename_named,
+                                   set_named, write_secret)
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
-from spine_app.queries.settings import (area_names, hindsight_key_name, named_file_is_set,
-                                        non_empty_file, read_settings, wiki_token_name)
+from spine_app.queries.settings import (hindsight_key_name, named_file_is_set, non_empty_file,
+                                        read_settings, shown_repo_url, tag_names,
+                                        wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
@@ -63,16 +74,15 @@ def page():
 # The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
 # it. An existing wiki keeps its own forge (also when sent without the field).
 NEW_FORGE = "forgejo"
-# A sink's name in the forms. The rule is this narrow because the name goes into the name of the
-# sink's secret file and into a wiki's branch; a refusal says the rule, not why (bad_name).
-SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+# A sink's name in the forms is the core's rule (spine.config.NAME), the one the knowledge-proxy
+# shares; a refusal says the rule and proposes a name that keeps it (bad_name).
 NAME_RULE = text_key("settings.sinks.errors.name_rule")
 # The German letters ä, ö, ü, ß of a refused name, spelled out in the name proposed instead:
 # data, keyed by their code points, as no string of the app's code holds German.
 _UMLAUTS = str.maketrans({0xE4: "ae", 0xF6: "oe", 0xFC: "ue", 0xDF: "ss"})
-_NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
+_NOT_IN_NAME = re.compile(r"[^a-z0-9_]+")
 # The name filled in the form that adds the very first wiki; only there: sent blank, a name is
-# refused (SINK_NAME), never filled in.
+# refused (NAME), never filled in.
 DEFAULT_WIKI = "wiki"
 # The key of the title of the job that makes a wiki's working copy: the name of its button.
 WIKI_INIT_TITLE = text_key("forms.init_wiki")
@@ -82,7 +92,7 @@ NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
 NO_AUTHOR = text_key("settings.sinks.errors.no_author")
 # The card Author's keys, at the top of spine.toml: the name and the e-mail.
 AUTHOR_KEYS = ("author", "author_email")
-NO_AREA_LIST = text_key("settings.sinks.errors.no_area_list")
+NO_TAG_LIST = text_key("settings.sinks.errors.no_tag_list")
 NO_MANUAL_RENAME = text_key("settings.sinks.errors.no_manual_rename")
 NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
 # The place of the form of the summaries' language in the home wiki's row (its anchor).
@@ -97,7 +107,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     one's inputs in their place (form_values). `saved_sinks` names the sink of a card ("wiki",
     "hindsight") whose form was just saved: it stays open, as does a refused one and the form
     that adds a first one."""
-    names = view.area_names
+    names = view.tag_names
     wikis = _wikis(view)
     languages = _wiki_languages(view)
     summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
@@ -147,13 +157,14 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     the field: a wiki without pages, or the home wiki, whose row chooses the language instead:
     not `own_language`)."""
     if wiki is None:
-        values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
+        values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="", repo_url="",
                       branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
                       maintain_pages=DEFAULT_MAINTAIN_PAGES,
                       **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
-                      web_url=wiki.web_url, branch=wiki.branch, language=wiki.language,
+                      web_url=wiki.web_url, repo_url=wiki.repo_url, branch=wiki.branch,
+                      language=wiki.language,
                       mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
                       **_routing_values(wiki))
     form = form_values(refusal, "wiki", f"sink-{wiki.name}" if wiki else "wiki-new", values)
@@ -163,7 +174,7 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     same, packs = languages
     form.languages = [same, *language_choices(packs, form.language)]
     form.own_language = own_language
-    return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
+    return _with_boxes(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
 
 def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
@@ -171,14 +182,14 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
     """The values of the form of the Hindsight bank `bank` (a HindsightForm; None: the form that
     adds one)."""
     if bank is None:
-        values = dict(original_name="", name="", base_url="", bank="", content="chat",
+        values = dict(original_name="", name="", url="", bank="", content="chat",
                       **_routing_values(None))
     else:
-        values = dict(original_name=bank.name, name=bank.name, base_url=bank.base_url,
+        values = dict(original_name=bank.name, name=bank.name, url=bank.url,
                       bank=bank.bank, content=bank.content or "chat", **_routing_values(bank))
     form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
                        values)
-    return _with_areas(form, bank, names, add_first or (bank is not None and saved == bank.name))
+    return _with_boxes(form, bank, names, add_first or (bank is not None and saved == bank.name))
 
 
 def _routing_values(sink) -> dict:
@@ -189,15 +200,15 @@ def _routing_values(sink) -> dict:
                 include_untagged=sink.include_untagged)
 
 
-def _with_areas(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
+def _with_boxes(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
     """`form` with whether its fold is open (a refused form, a saved one, the first to add) and
-    its area boxes (R4): one per area of the list `names`, ticked as the form has them. Without
+    its tag boxes (R4): one per tag of the list `names`, ticked as the form has them. Without
     a valid list (`names` None) the boxes are locked and show the sink's filter as written,
     whatever a refused form sent: a locked box sends nothing, and the form leaves the filter as
     it is."""
     locked = names is None
     form.open = opened or form.refusal is not None
-    form.areas = SimpleNamespace(
+    form.tag_boxes = SimpleNamespace(
         listed=names or (), locked=locked,
         chosen=(sink.tags if sink else ()) if locked else form.tags,
         untagged=(sink.include_untagged if sink else False) if locked else form.include_untagged)
@@ -269,36 +280,34 @@ def save_wiki():
         return render(422, "wiki", _secret_not_kept(message, token, "token"), at=at, field=field,
                       **kept)
 
-    if not SINK_NAME.fullmatch(wiki.name):
+    if not NAME.fullmatch(wiki.name):
         return refused(bad_name(wiki.name), "name")
     if wiki.forge is not None and wiki.forge not in FORGES:
         return refused(_unknown_forge(), "forge")
     instance = app_state().instance
-    token_name = wiki_token_name(wiki.name)
-    names = area_names(instance.config_path)
+    names = tag_names(instance.config_path)
+    secret = {}                 # the secret file of the connection saved
 
     def change(doc) -> None:
-        sinks = tables(doc, "sink")
-        table = _named_sink(sinks, wiki.original, "wiki") if wiki.original else None
-        if table is not None and "forge" not in table:
+        table = (_named_sink(_existing_tables(doc, "sinks"), wiki.original, "wiki")
+                 if wiki.original else None)
+        if table is not None and "wiki" not in table:
             raise ConfigRejected(t(NO_LOCAL_EDIT))
-        _refuse_taken(sinks, wiki.name, table)
-        _refuse_manual_rename(table, wiki.name)
         new = table is None
-        if new:
-            append_table(doc, "sink", {"name": wiki.name, "provider": "wiki",
-                                       "repo": f"wikis/{wiki.name}"})
-            table = tables(doc, "sink")[-1]
-        wiki.write(table, new=new)
+        table, connection_name = _saved_sink(doc, "wiki", table, wiki.original, wiki.name,
+                                             {"repo": f"wikis/{wiki.name}"})
+        connection = named_tables(doc, "wikis")[connection_name]
+        wiki.write(table, connection, new=new)
         wiki.routing.apply(table, names)
-        _name_secret(instance, table, "token", token_name, bool(token))
+        secret["name"] = wiki_token_name(connection_name)
+        _name_secret(instance, connection, secret["name"], bool(token))
 
     response = _edit("wiki", change, kept, typed=token, what="token", at=at)
     if response is not None:
         return response
     if token:
         try:
-            write_secret(instance, token_name, token)
+            write_secret(instance, secret["name"], token)
         except OSError as exc:
             return refused(t("settings.secret.token_not_saved", reason=os_reason(exc)))
     return saved("wiki", item=wiki.name)
@@ -315,15 +324,15 @@ def init_wiki(name: str):
 
 @bp.post("/settings/wiki/<name>/remove")
 def remove_wiki(name: str):
-    # Its token file and working copy stay. The core refuses what breaks its rules (a summary
+    # Its token file and working copy stay, and its connection when another sink names it
+    # (_drop_sink). The core refuses what breaks its rules (a summary
     # bank needs a wiki); the home wiki goes only without [enrich] (with it, the app would set
     # it up again; without, every run would skip it).
     def change(doc) -> None:
-        sinks = tables(doc, "sink")
-        table = _named_sink(sinks, name, "wiki")
+        table = _named_sink(_existing_tables(doc, "sinks"), name, "wiki")
         if table.get("home") is True and "enrich" in doc:
             raise ConfigRejected(t(NO_HOME_REMOVAL))
-        _drop_sink(doc, sinks, table)
+        _drop_sink(doc, "wiki", name)
 
     return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki", "removed")
 
@@ -335,12 +344,12 @@ def save_hindsight():
     form = flask.request.form
     name = form.get("name", "").strip()
     original = form.get("original_name", "").strip()
-    base_url, bank = form.get("base_url", "").strip(), form.get("bank", "").strip()
+    url, bank = form.get("url", "").strip(), form.get("bank", "").strip()
     content = form.get("content", "").strip() or "chat"
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     routing = _Routing.of(form)
     kept = dict(name=form.get("name", ""), original_name=original,
-                base_url="" if "@" in base_url else base_url, bank=bank, content=content,
+                url="" if "@" in url else url, bank=bank, content=content,
                 **routing.kept())
 
     at = f"sink-{original}" if original else "hindsight-new"
@@ -349,32 +358,30 @@ def save_hindsight():
         return render(422, "hindsight", _secret_not_kept(message, api_key, "key"), at=at,
                       field=field, **kept)
 
-    if not SINK_NAME.fullmatch(name):
+    if not NAME.fullmatch(name):
         return refused(bad_name(name), "name")
     instance = app_state().instance
-    key_name = hindsight_key_name(name)
-    names = area_names(instance.config_path)
+    names = tag_names(instance.config_path)
+    secret = {}                 # the secret file of the connection saved
 
     def change(doc) -> None:
-        sinks = tables(doc, "sink")
-        table = _named_sink(sinks, original, "hindsight") if original else None
-        _refuse_taken(sinks, name, table)
-        _refuse_manual_rename(table, name)
-        if table is None:
-            append_table(doc, "sink", {"name": name, "provider": "hindsight"})
-            table = tables(doc, "sink")[-1]
-        table["name"] = name
+        table = (_named_sink(_existing_tables(doc, "sinks"), original, "hindsight")
+                 if original else None)
+        table, connection_name = _saved_sink(doc, "hindsight", table, original, name, {})
+        connection = named_tables(doc, "hindsight")[connection_name]
         # The core checks them (content = "summary" needs a wiki, with_author an author).
-        table.update({"base_url": base_url, "bank": bank, "content": content})
+        connection["url"] = url
+        table.update({"bank": bank, "content": content})
         routing.apply(table, names)
-        _name_secret(instance, table, "api_key", key_name, bool(api_key))
+        secret["name"] = hindsight_key_name(connection_name)
+        _name_secret(instance, connection, secret["name"], bool(api_key))
 
     response = _edit("hindsight", change, kept, typed=api_key, what="key", at=at)
     if response is not None:
         return response
     if api_key:
         try:
-            write_secret(instance, key_name, api_key)
+            write_secret(instance, secret["name"], api_key)
         except OSError as exc:
             return refused(t("settings.secret.key_not_saved", reason=os_reason(exc)))
     return saved("hindsight", item=name)
@@ -383,69 +390,71 @@ def save_hindsight():
 @bp.post("/settings/hindsight/<name>/remove")
 def remove_hindsight(name: str):
     def change(doc) -> None:
-        sinks = tables(doc, "sink")
-        _drop_sink(doc, sinks, _named_sink(sinks, name, "hindsight"))
+        _named_sink(_existing_tables(doc, "sinks"), name, "hindsight")
+        _drop_sink(doc, "hindsight", name)
 
     return _edit("hindsight", change, {}, at=f"sink-{name}") or saved("hindsight", "removed")
 
 
-# --- the areas of the sinks ----------------------------------------------------------------------
+# --- the tags of the sinks ----------------------------------------------------------------------
 
-@bp.post("/settings/sinks/<name>/areas/take-in")
-def take_in_areas(name: str):
+@bp.post("/settings/sinks/<name>/tags/take-in")
+def take_in_tags(name: str):
     # Only this wiki's `tags`: the core refuses what breaks the coverage rule (a home wiki
     # filtered by hand), its message stands at the card.
-    sent = tuple(flask.request.form.getlist("areas"))
+    sent = tuple(flask.request.form.getlist("tags"))
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
-    if wiki is None or not sent or sent != wiki.missing_areas:
+    if wiki is None or not sent or sent != wiki.missing_tags:
         return render(422, "wiki", t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
-        _written_tags(_named_sink(tables(doc, "sink"), name, "wiki"), wiki.tags).extend(sent)
+        _written_tags(_named_sink(_existing_tables(doc, "sinks"), name, "wiki"),
+                      wiki.tags).extend(sent)
 
     return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki")
 
 
-@bp.post("/settings/sinks/<name>/areas/remove")
-def remove_areas(name: str):
-    sent = tuple(flask.request.form.getlist("areas"))
+@bp.post("/settings/sinks/<name>/tags/remove")
+def remove_tags(name: str):
+    sent = tuple(flask.request.form.getlist("tags"))
     view = read_settings(app_state().instance)
     # A sink gone meantime has no card of its own: the message stands at the wikis'.
     section, sink = next(((section, sink)
                           for section, sinks in (("wiki", _wikis(view)),
                                                  ("hindsight", view.hindsight))
                           for sink in sinks if sink.name == name), ("wiki", None))
-    if sink is None or not sent or sent != sink.stale_areas:
+    if sink is None or not sent or sent != sink.stale_tags:
         return render(422, section, t(STALE_SINKS), at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
-        table = _named_sink(tables(doc, "sink"), name, section)    # the card's provider
+        # the card's provider
+        table = _named_sink(_existing_tables(doc, "sinks"), name, section)
         tags = _written_tags(table, sink.tags)
         for i in reversed(range(len(tags))):
             if tags[i] in sent:
                 del tags[i]
-        if not tags:                    # no filter: the sink takes every area
+        if not tags:                    # no filter: the sink takes every tag
             del table["tags"]
             table.pop("include_untagged", None)
 
-    return _edit(section, change, {}, at=f"sink-{name}") or saved(section, "areas_removed")
+    return _edit(section, change, {}, at=f"sink-{name}") or saved(section, "tags_removed")
 
 
 # --- what the forms share ------------------------------------------------------------------------
 
 def suggested_name(name: str) -> str | None:
-    """A sink name SINK_NAME takes, built from the refused `name`, or None: lowercased, ä/ö/ü/ß
-    as ae/oe/ue/ss, each run of other characters as one "-", without "-" at either end, cut to
-    40 characters (and a "-" left at the end dropped)."""
-    text = _NOT_IN_NAME.sub("-", name.lower().translate(_UMLAUTS)).strip("-")
-    text = text[:40].rstrip("-")
-    return text if SINK_NAME.fullmatch(text) else None
+    """A sink name NAME takes, built from the refused `name`, or None: lowercased, ä/ö/ü/ß as
+    ae/oe/ue/ss, each run of other characters as one "_", without digits and "_" at the start
+    and "_" at the end, cut to 40 characters (and a "_" left at the end dropped)."""
+    text = _NOT_IN_NAME.sub("_", name.lower().translate(_UMLAUTS))
+    text = text.lstrip("0123456789_").rstrip("_")[:40].rstrip("_")
+    return text if NAME.fullmatch(text) else None
 
 
 def bad_name(name: str) -> str:
-    """The message for the sink name `name` that SINK_NAME refuses: the rule, and a valid name
-    built from it where there is one."""
+    """The message for the sink name `name` that NAME refuses: the rule, and a valid name built
+    from it where there is one."""
     suggestion = suggested_name(name)
     rule = t(NAME_RULE)
     if suggestion is None:
@@ -466,53 +475,128 @@ def either(names: list[str]) -> str:
     return t("settings.sinks.either", items=", ".join(head), last=last) if head else last
 
 
-def _named_sink(sinks: list, name: str, provider: str) -> dict:
-    """The [[sink]] table `name` of `provider` among `sinks`; _Stale when there is none."""
-    table = next((s for s in sinks if s.get("name") == name), None)
-    if table is None or table.get("provider") != provider:
+def _named_sink(sinks, name: str, provider: str) -> dict:
+    """The table [sinks.`name`] of `provider` among `sinks` (named_tables); _Stale when there is
+    none."""
+    table = sinks.get(name)
+    if not isinstance(table, dict) or table.get("provider") != provider:
         raise _Stale
     return table
 
 
 def _written_tags(table: dict, shown: tuple[str, ...]) -> list:
-    """The `tags` array of the [[sink]] `table`, itself (changing it changes the document); _Stale
-    unless it holds `shown`, the filter the page's areas were computed from."""
+    """The `tags` array of the sink `table`, itself (changing it changes the document); _Stale
+    unless it holds `shown`, the filter the page's tags were computed from."""
     tags = table.get("tags")
     if not isinstance(tags, list) or list(tags) != list(shown):
         raise _Stale
     return tags
 
 
-def _drop_sink(doc, sinks: list, table: dict) -> None:
-    """Take the [[sink]] `table` out of `sinks`, the array of tables of `doc`; without a sink left
-    the array goes as well (no `sink = []` left behind)."""
-    del sinks[next(i for i, s in enumerate(sinks) if s is table)]
-    if not sinks:
-        del doc["sink"]
+def _saved_sink(doc, provider: str, table: dict | None, original: str, name: str,
+                new_keys: dict) -> tuple[dict, str]:
+    """(the sink's table, the name of its connection) that a form of `provider` ("wiki",
+    "hindsight") saves into, under its new `name`: `table` is the sink [sinks.`original`] the
+    form edits, None for a new one. A new sink is [sinks.`name`] with `new_keys` and a reference
+    to a new connection of its name (_refuse_connection_taken), set before the sink (a file
+    without either names the connection first). A renamed one moves to [sinks.`name`], and its
+    connection along when it has the old name and no other sink names it (the reference
+    follows); any other stays where it is. Refused: a name another sink has, the rename of a
+    sink with manual approval."""
+    sinks = _existing_tables(doc, "sinks")
+    _refuse_taken(sinks, name, original)
+    _refuse_manual_rename(table, original, name)
+    key = CONNECTIONS[provider]
+    if table is None:
+        _refuse_connection_taken(doc, key, name)
+        set_named(doc, key, name, {})
+        set_named(doc, "sinks", name, {"provider": provider, provider: name, **new_keys})
+        return _existing_tables(doc, "sinks")[name], name
+    connection = _reference(table, provider, original)
+    if name != original:
+        # Asked before the move, as _drop_sink does: with the [sinks.*] tables apart in the
+        # file, `sinks` is a view that does not follow it.
+        shared = _named_elsewhere(sinks, provider, connection, original)
+        rename_named(doc, "sinks", original, name)
+        if connection == original and not shared:
+            _refuse_connection_taken(doc, key, name)
+            if original in _existing_tables(doc, key):
+                rename_named(doc, key, original, name)
+            connection = name
+    table = _existing_tables(doc, "sinks")[name]
+    if table.get(provider) != connection:
+        table[provider] = connection
+    if connection not in _existing_tables(doc, key):    # named, but missing: the form makes it
+        set_named(doc, key, connection, {})
+    return table, connection
 
 
-def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
-    """ConfigRejected when another [[sink]] than `table` has the name `name`."""
-    if any(s.get("name") == name and s is not table for s in sinks):
+def _reference(table: dict, provider: str, name: str) -> str:
+    """The connection the sink [sinks.`name`] `table` names by its key `provider`; the sink's
+    own name when it names none (the form makes it). One that is no string is the core's
+    refusal."""
+    connection = table.get(provider, name)
+    if not isinstance(connection, str):
+        raise ConfigRejected.coded("config.not_a_string", where=f"[sinks.{name}]:", key=provider)
+    return connection
+
+
+def _existing_tables(doc, key: str):
+    """The tables [`key`.<name>] of `doc` (named_tables: the sinks, the connections); {} without
+    `key`, which a look alone does not start."""
+    return named_tables(doc, key) if key in doc else {}
+
+
+def _named_elsewhere(sinks, provider: str, connection: str, name: str) -> bool:
+    """Whether a sink of `sinks` other than [sinks.`name`] names `connection` by its key
+    `provider`."""
+    return any(table.get(provider) == connection for other, table in sinks.items()
+               if other != name)
+
+
+def _drop_sink(doc, provider: str, name: str) -> None:
+    """Take [sinks.`name`] of `provider` out of `doc`, and the connection it names unless another
+    sink names it too; an empty [sinks] or connections key goes as well (drop_named)."""
+    sinks = _existing_tables(doc, "sinks")
+    connection = sinks[name].get(provider)
+    shared = _named_elsewhere(sinks, provider, connection, name)
+    drop_named(doc, "sinks", name)
+    if isinstance(connection, str) and not shared:
+        drop_named(doc, CONNECTIONS[provider], connection)
+
+
+def _refuse_taken(sinks, name: str, original: str) -> None:
+    """ConfigRejected when another sink than [sinks.`original`] ("" for a new one) has the name
+    `name`."""
+    if name != original and name in sinks:
         raise ConfigRejected(t("settings.sinks.errors.taken", name=name))
 
 
-def _refuse_manual_rename(table: dict | None, name: str) -> None:
-    """ConfigRejected when `table`, a sink with approval = "manual", would be renamed to `name`:
-    its approvals are kept under its name (spine.approvals), so all of its chats would be open
-    again."""
-    if table is not None and table.get("name") != name and table.get("approval") == "manual":
+def _refuse_connection_taken(doc, key: str, name: str) -> None:
+    """ConfigRejected when `doc` has a connection [`key`.`name`] already: a sink that took it as
+    its own would overwrite it (written by hand, maybe for another program)."""
+    if name in _existing_tables(doc, key):
+        raise ConfigRejected(t("settings.sinks.errors.connection_taken",
+                               table=f"[{key}.{name}]"))
+
+
+def _refuse_manual_rename(table: dict | None, original: str, name: str) -> None:
+    """ConfigRejected when `table`, the sink [sinks.`original`] with approval = "manual", would be
+    renamed to `name`: its approvals are kept under its name (spine.approvals), so all of its
+    chats would be open again."""
+    if table is not None and original != name and table.get("approval") == "manual":
         raise ConfigRejected(t(NO_MANUAL_RENAME))
 
 
 @dataclass(frozen=True)
 class _WikiInput:
-    """The fields of the form Wiki but the token, as sent: what goes into the wiki's [[sink]]
-    table, and the area filter and its other routing fields (`routing`)."""
-    name: str                   # "" when sent blank: SINK_NAME refuses it
+    """The fields of the form Wiki but the token, as sent: what goes into the wiki's sink table
+    and its connection, and the tag filter and its other routing fields (`routing`)."""
+    name: str                   # "" when sent blank: NAME refuses it
     original: str               # the name of the wiki the form edits; "" for a new one
     forge: str | None           # None from a page without the field: the wiki's forge
     web_url: str
+    repo_url: str
     branch: str
     language: str | None        # None from a page without the field (no pages): kept as it is
     mode: str
@@ -529,6 +613,7 @@ class _WikiInput:
                    original=form.get("original_name", "").strip(),
                    forge=forge.strip() if forge is not None else None,
                    web_url=form.get("web_url", "").strip(),
+                   repo_url=form.get("repo_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
                    mode=form.get("mode", "").strip() or DEFAULT_MODE,
@@ -538,23 +623,25 @@ class _WikiInput:
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
-        hold a password."""
+        hold a password (a web_url with an "@", a repo_url as shown_repo_url hides it)."""
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
-                    web_url="" if "@" in self.web_url else self.web_url, branch=self.raw_branch,
+                    web_url="" if "@" in self.web_url else self.web_url,
+                    repo_url=shown_repo_url(self.repo_url),
+                    branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
                     maintain_pages=self.maintain_pages, **self.routing.kept())
 
-    def write(self, table, *, new: bool) -> None:
-        """Set the form's keys in the wiki's [[sink]] `table` (`new`: just appended); its other
-        keys (repo, the thresholds, …, by hand) stay as they are. The core checks web_url by the
-        forge written: a page without the field keeps an existing wiki's forge, a new wiki gets
-        NEW_FORGE."""
-        values = {"provider": "wiki", "forge": self.forge or NEW_FORGE, "web_url": self.web_url,
-                  "branch": self.branch}
+    def write(self, table, connection, *, new: bool) -> None:
+        """Set the form's keys in the wiki's sink `table` and its `connection` (`new`: a new
+        wiki); their other keys (repo, the thresholds, description, …, by hand) stay as they
+        are. The remote goes into the connection: the core checks web_url by the forge written
+        (a page without the field keeps an existing wiki's forge, a new wiki gets NEW_FORGE), and
+        that repo_url is given: nothing derives it."""
+        values = {"forge": self.forge or NEW_FORGE, "web_url": self.web_url,
+                  "repo_url": self.repo_url, "branch": self.branch}
         if self.forge is None and not new:
             del values["forge"]
-        table["name"] = self.name
-        table.update(values)
+        connection.update(values)
         if "repo" not in table:
             table["repo"] = f"wikis/{self.name}"
         if self.language:
@@ -577,10 +664,10 @@ class _Routing:
     """The fields both sink forms have (wiki and Hindsight): which chats the sink takes and how,
     as sent."""
     approval: str               # "auto" (also when absent) or as sent; the core checks it
-    tags: tuple[str, ...]       # the areas ticked, in the form's order, each once
+    tags: tuple[str, ...]       # the tags ticked, in the form's order, each once
     include_untagged: bool
     with_author: bool
-    areas_editable: bool        # the page showed the area boxes unlocked (areas_editable=1)
+    tags_editable: bool         # the page showed the tag boxes unlocked (tags_editable=1)
 
     @classmethod
     def of(cls, form) -> _Routing:
@@ -589,7 +676,7 @@ class _Routing:
                    tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
                    include_untagged="include_untagged" in form,
                    with_author="with_author" in form,
-                   areas_editable=form.get("areas_editable") == "1")
+                   tags_editable=form.get("tags_editable") == "1")
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again."""
@@ -597,9 +684,9 @@ class _Routing:
                     include_untagged=self.include_untagged, with_author=self.with_author)
 
     def apply(self, table, names: tuple[str, ...] | None) -> None:
-        """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""
+        """Set them in the sink `table`; `names` is the tag list (tag_names)."""
         table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
-        _set_filter(table, self.tags, self.include_untagged, names, self.areas_editable)
+        _set_filter(table, self.tags, self.include_untagged, names, self.tags_editable)
         if self.with_author:
             table["with_author"] = True       # the core checks the top-level author
         else:
@@ -608,23 +695,23 @@ class _Routing:
 
 def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
                 names: tuple[str, ...] | None, editable: bool) -> None:
-    """Set the area filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
-    area (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
-    without an area anyway). An area must be in the area list `names`, or (written by hand) in the
-    table's `tags` already: the core checks the areas only when it runs. Without a valid area list
-    (`names` None) the form's filter is locked: the table's keys stay as they are, and areas or
+    """Set the tag filter of the sink `table` (R4): `tags` as ticked, none ticked = every
+    tag (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
+    without a tag anyway). A tag must be in the tag list `names`, or (written by hand) in the
+    table's `tags` already: the core checks the tags only when it runs. Without a valid tag list
+    (`names` None) the form's filter is locked: the table's keys stay as they are, and tags or
     include_untagged sent anyway are refused. So it is for a form whose page showed the boxes
-    locked (not `editable`: it sends no areas_editable), even when the list is valid by now: its
-    save sends no areas, and dropping the filter written by hand would give the sink every chat."""
+    locked (not `editable`: it sends no tags_editable), even when the list is valid by now: its
+    save sends no tags, and dropping the filter written by hand would give the sink every chat."""
     if names is None or not editable:
         if tags or include_untagged:
-            raise ConfigRejected(t(NO_AREA_LIST))
+            raise ConfigRejected(t(NO_TAG_LIST))
         return
     written = table.get("tags")
     known = set(names) | set(written if isinstance(written, list) else ())
     unknown = [tag for tag in tags if tag not in known]
     if unknown:
-        raise ConfigRejected(t("settings.sinks.errors.unlisted_areas", areas=", ".join(unknown)))
+        raise ConfigRejected(t("settings.sinks.errors.unlisted_tags", tags=", ".join(unknown)))
     if not tags:
         table.pop("tags", None)
         table.pop("include_untagged", None)
@@ -636,16 +723,16 @@ def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
         table.pop("include_untagged", None)
 
 
-def _name_secret(instance: Instance, table, key: str, form_file: str, typed: bool) -> None:
-    """Point the secret `key` (token, api_key) of the [[sink]] `table` at secrets/`form_file`:
-    when one was typed in (it replaces a `<key>_env`), or when none is set and that file was
-    placed there by hand. Else the table's secret stays as it is (a renamed sink keeps naming
-    the file of its old name)."""
+def _name_secret(instance: Instance, connection, form_file: str, typed: bool) -> None:
+    """Point the token of the `connection` (a wiki's, a Hindsight server's) at
+    secrets/`form_file`: when one was typed in (it replaces a `token_env`), or when none is set
+    and that file was placed there by hand. Else the connection's token stays as it is (a
+    renamed sink's keeps naming the file of its old name)."""
     path = f"secrets/{form_file}"
     if typed:
-        table.pop(f"{key}_env", None)
-        table[f"{key}_file"] = path
-    elif (f"{key}_env" not in table
-          and not named_file_is_set(table.get(f"{key}_file"), instance.config_path.parent)
+        connection.pop("token_env", None)
+        connection["token_file"] = path
+    elif ("token_env" not in connection
+          and not named_file_is_set(connection.get("token_file"), instance.config_path.parent)
           and non_empty_file(instance.secrets_dir / form_file)):
-        table[f"{key}_file"] = path
+        connection["token_file"] = path

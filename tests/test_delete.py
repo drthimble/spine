@@ -10,6 +10,7 @@ from spine.enrich.store import EnrichStore
 from spine.log import DocumentInfo, EventLog
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
+from tests.cli_helpers import hindsight_sink
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeSink
 from tests.helpers import ingest_copy, make_event
@@ -179,7 +180,7 @@ def test_sync_and_enrich_skip_a_listed_chat_with_events(tmp_path):
     from spine.enrich.enricher import Enricher
     from tests.fakes import FakeChatClient
     from spine.enrich.runner import EnrichRunner
-    from tests.enrich_helpers import AREAS, valid_result
+    from tests.enrich_helpers import TAGS, valid_result
     log, enrichments, approvals, base, lora, _ = _partly_deleted(tmp_path)
     db = tmp_path / "t.db"
     for d in (base, lora):
@@ -193,13 +194,12 @@ def test_sync_and_enrich_skip_a_listed_chat_with_events(tmp_path):
     cursor.close()
     # The enrichment selects LORA alone.
     client = FakeChatClient([json.dumps(valid_result())])
-    summary = EnrichRunner(log, enrichments, Enricher(client, AREAS)).run(LATER)
+    summary = EnrichRunner(log, enrichments, Enricher(client, TAGS)).run(LATER)
     assert summary.n_total == 1 and enrichments.get(lora) is not None
     assert enrichments.get(base) is None
     # The approvals list LORA alone.
     toml = tmp_path / "spine.toml"
-    toml.write_text(f'db = "{db}"\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
-                    f'base_url = "http://x"\nbank = "team"\napproval = "manual"\n',
+    toml.write_text(f'db = "{db}"\n' + hindsight_sink("team", "team") + 'approval = "manual"\n',
                     encoding="utf-8")
     chats = approval_view.list_chats(load_config(toml), "team", db)
     assert [chat.document_id for chat in chats] == [lora]
@@ -251,7 +251,7 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
     kept = put_enrichment(tmp_path / "t.db", log, other)
     store = EnrichStore(tmp_path / "t.db")
     delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, enrichments=store)
-    assert store.get(doc) is None and store.areas(doc) == ()
+    assert store.get(doc) is None and store.tags(doc) == ()
     assert store.get(other) == kept
     store.close()
     log.close()

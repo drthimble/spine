@@ -40,8 +40,8 @@ HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine V
         "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "
               "Rohdaten.")
-HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
+HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
 NO_HOME_WIKI = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
                "weitergeben.")
@@ -622,8 +622,9 @@ def test_update_preview_without_an_upload_is_refused(client, inst):
     assert "noch einmal hochladen" in refusal
 
 
-HINDSIGHT = ('\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-             'bank = "main"\napi_key_file = "secrets/hindsight-main-key"\n')
+HINDSIGHT = ('\n[hindsight.main]\nurl = "http://h:1"\n'
+             'token_file = "secrets/hindsight-main-key"\n[sinks.main]\n'
+             'provider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 
 
 def test_settings_show_the_core_complaint_after_a_config_restore(core_client, inst,
@@ -654,9 +655,9 @@ def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
     from spine_app.home_wiki import ensure_home_wiki
     from tests.app_helpers import FAKE
     from tests.wiki_helpers import commits
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n')
+        fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')
     out = inst.home / "b.zip"
     config = str(inst.config_path)
     assert main(["backup", str(out), "--config", config]) == 0

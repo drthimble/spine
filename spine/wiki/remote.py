@@ -5,7 +5,6 @@ message, which never holds the token."""
 from __future__ import annotations
 
 import re
-import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,40 +50,17 @@ def require_origin(repo: Path) -> None:
         raise WikiRepoError(f"wiki repo {repo} has no remote 'origin' (forge needs one)")
 
 
-def check_origin(repo: Path, full_name: str) -> None:
-    """Make sure origin of `repo` is the repository `full_name` (its whole path as web_url names
-    it: owner/repo, or group/subgroup/project on GitLab): the URL git fetches from and every URL
-    it pushes to. Only as many last parts of a URL's path as `full_name` has count (https, ssh,
-    scp-like `git@host:owner/repo.git`, a local path), in any case and with or without ".git";
-    the host does not (a clone over an internal name of the same forge). Otherwise a
-    WikiRepoError naming both repositories, never the URL, which may hold credentials. Reads
-    git's configuration only (`git remote get-url`)."""
+def check_origin(repo: Path, repo_url: str) -> None:
+    """Make sure origin of `repo` is `repo_url`, the URL its wiki connection clones: the URL git
+    fetches from and every URL it pushes to, each exactly as given (no form of it counts as the
+    same: with or without ".git", another host name, ssh for https). Otherwise a WikiRepoError
+    that names neither URL, which may hold credentials. Reads git's configuration only (`git
+    remote get-url`)."""
     urls = (git.output(repo, "remote", "get-url", "origin").splitlines()
             + git.output(repo, "remote", "get-url", "--push", "--all", "origin").splitlines())
-    for url in dict.fromkeys(urls):
-        found = _repository_of(url, full_name.count("/") + 1)
-        if found.lower() != full_name.lower():
-            raise WikiRepoError(f"wiki repo {repo}: origin is {found or 'no repository'} but "
-                                f"web_url names {full_name}; clone the repository web_url names")
-
-
-def _repository_of(url: str, depth: int = 2) -> str:
-    """The repository of a remote URL: the last `depth` parts of its path (owner/repo for two),
-    ".git" dropped. Never the credentials or the host: those of a URL are not in its path, and
-    anything up to an "@" left in the parts (a malformed URL) is dropped too."""
-    if "://" in url:
-        try:
-            path = urllib.parse.urlsplit(url).path
-        except ValueError:                    # a malformed host ("[" without "]")
-            path = ""
-    else:
-        # git's scp-like syntax [user@]host:path, where no "/" comes before the ":"; else a path.
-        scp = re.fullmatch(r"(?:[^@/]*@)?(?:\[[^\]/]*\]|[^:/\[]+):(.*)", url, re.DOTALL)
-        path = scp.group(1) if scp else url
-    parts = [part for part in path.split("/") if part][-depth:]
-    if parts:
-        parts[-1] = re.sub(r"\.git$", "", parts[-1], flags=re.IGNORECASE)
-    return "/".join(parts).rpartition("@")[2]
+    if any(url != repo_url for url in urls):
+        raise WikiRepoError(f"wiki repo {repo}: origin is not the repo_url of its wiki "
+                            f"connection; clone repo_url (spine wiki init)")
 
 
 def check_branch(repo: Path, branch: str) -> None:

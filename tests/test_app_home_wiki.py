@@ -22,23 +22,25 @@ db = "spine.db"   # next to the file
 [enrich]
 base_url = "http://127.0.0.1:4000"
 model = "m"
-areas = "areas.txt"
+tags = "tags.txt"
 """
 HOME = """
-[[sink]]
-name = "home"
+[sinks.home]
 provider = "wiki"
 repo = "wikis/home"
 home = true
 maintain_pages = false
 """
 FORGE_WIKI = """
-[[sink]]
-name = "team"
-provider = "wiki"
-repo = "wikis/team"
+[wikis.team]
 forge = "forgejo"
 web_url = "https://forge.example/team/wiki"
+repo_url = "https://forge.example/team/wiki.git"
+
+[sinks.team]
+provider = "wiki"
+wiki = "team"
+repo = "wikis/team"
 """
 
 
@@ -80,8 +82,18 @@ def test_with_enrich_and_no_wiki_sets_up_the_home_wiki(tmp_path):
         ("home", "wiki", True, False, None)
     assert sink.repo == str(tmp_path / "wikis" / "home")
     assert sink.approval == "auto" and sink.tags == ()
-    assert tomllib.loads(text)["sink"] == [HOME_SINK]
     assert _is_git_repo(tmp_path / "wikis" / "home")
+
+
+def test_home_wiki_lands_in_sinks_home(tmp_path):
+    # The sink's name is the key of its table: [sinks.home], without a `name` key.
+    config = _config(tmp_path, ENRICH)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    text = config.read_text(encoding="utf-8")
+    assert "name" not in HOME_SINK
+    assert tomllib.loads(text)["sinks"] == {"home": HOME_SINK}
+    assert text == ENRICH + '\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n' \
+        'home = true\nmaintain_pages = false\n'
 
 
 def test_a_second_call_changes_nothing(tmp_path):
@@ -128,8 +140,8 @@ def test_a_forge_wiki_without_home_becomes_a_further_wiki(tmp_path):
 
 
 def test_a_sink_named_home_is_the_message(tmp_path):
-    text = ENRICH + ('\n[[sink]]\nname = "home"\nprovider = "hindsight"\n'
-                     'base_url = "http://127.0.0.1:8888"\nbank = "b"\n')
+    text = ENRICH + ('\n[hindsight.home]\nurl = "http://127.0.0.1:8888"\n'
+                     '[sinks.home]\nprovider = "hindsight"\nhindsight = "home"\nbank = "b"\n')
     config = _config(tmp_path, text)
     assert ensure_home_wiki(config, command=FAKE) == \
         "cannot set up the home wiki: a sink is already named 'home'"
@@ -150,7 +162,7 @@ def test_a_change_the_core_refuses_is_the_message(tmp_path):
 
 
 def test_an_unusable_spine_toml_is_left_alone(tmp_path):
-    text = ENRICH + "[[sink\n"
+    text = ENRICH + "[sinks\n"
     config = _config(tmp_path, text)
     assert ensure_home_wiki(config, command=FAKE) is None
     assert config.read_bytes() == text.encode("utf-8")

@@ -1,0 +1,12 @@
+# The tag list of [enrich] (`tags` in spine.toml): one tag per line, a lowercase slug (a-z and
+# 0-9, words joined by single hyphens), optionally followed by a colon and a hint for the LLM.
+# Blank lines and lines starting with '#' are skipped; a duplicate tag is an error.
+# Tags are the fixed top level: broad domains, around 8-12 of them. A chat may carry several;
+# facets (testing, design) and projects are topics under a tag, not tags of their own.
+# A wiki may bring tags of its own in its _meta/tags.txt (same format); the enrichment uses
+# this list merged with those (docs/wiki.md).
+homelab: servers, network, self-hosting, containers, reverse proxy
+ai: LLMs, machine learning, models, agents, prompting
+garden: plants, soil, vegetables, plant care
+medai: medicine, health, medical AI
+baking: bread, sourdough, cakes, recipes

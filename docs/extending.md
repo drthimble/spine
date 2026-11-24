@@ -105,7 +105,7 @@ class Sink(Protocol):
 
 `upsert` writes or replaces one document keyed by `doc.document_id`; model it on
 `HindsightSink.upsert` (`spine/sink/hindsight.py`, one `urllib` POST). `async_` is a hint the
-runner sets for `[[sink]] async_sources`; a provider without an async mode accepts the argument
+runner sets for a sink's `async_sources`; a provider without an async mode accepts the argument
 and leaves `async_sources` out of its keys (step 2), as the radar does.
 
 `namespace` is the sub-target the sync cursor is kept by, beside the provider name:
@@ -125,7 +125,7 @@ in `spine/sink/base.py` is their contract.
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
-| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"areas"}` |
+| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"tags"}` |
 
 What to mind with them:
 
@@ -151,9 +151,9 @@ What to mind with them:
   raise `ProbeError` with the reason (fail). Neither may hold the key, a header, the URL or the
   response body.
 - **`requires`** and **`uses`** are `frozenset`s of `ENRICHMENT_PARTS` (`spine/enrich/schema.py`:
-  `areas`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
+  `tags`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
   (the non-LLM mode); with `[enrich]` a sink that requires or uses one waits for a current
-  enrichment. A `tags` filter adds `areas` to what any sink requires. See
+  enrichment. A `tags` filter adds `tags` to what any sink requires. See
   [Preconditions & the non-LLM mode](architecture.md#preconditions--the-non-llm-mode).
 
 **2. Register it** in `SINK_BUILDERS` (`spine/sink/__init__.py`):
@@ -172,21 +172,24 @@ SINK_BUILDERS = {
 }
 ```
 
-- `resolved.config` is the sink's `[[sink]]` as a `SinkConfig`, with `api_key` read from its
-  `api_key_env` or `api_key_file` (`None` without them); a key it does not give is `None`, and
+- `resolved.config` is the sink's `[sinks.<name>]` as a `SinkConfig`, with `api_key` read from
+  its `api_key_env` or `api_key_file` (`None` without them; a Hindsight sink's come from its
+  connection's `token_env` or `token_file`); a key it does not give is `None`, and
   `_given` leaves those out, so the constructor keeps its default. `resolved.author` is the
   top-level `author` for a sink with `with_author = true`; `resolved.commit_author` the author of a
   wiki's commits (`author` and `author_email`, a `git.Author`; `None` for other providers);
-  `resolved.home` the home wiki's `[[sink]]` for a sink that copies from it. `prepared` is `{}` for
+  `resolved.home` the home wiki's sink for a sink that copies from it. `prepared` is `{}` for
   every provider but the wiki.
 - Add the provider's keys to `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes beside
   `COMMON_SINK_KEYS`, with `with_author` only if its builder hands the author on and
   `async_sources` only if it has an async mode. A test holds this table equal to
-  `SINK_BUILDERS`; any other key on its `[[sink]]` is a config error when `spine.toml` is loaded.
+  `SINK_BUILDERS`; any other key on its table is a config error when `spine.toml` is loaded.
   A key of its own needs a `SinkConfig` field (`None` when absent) and its check in
   `_parse_sink`. A secret never stands in `spine.toml`: take `api_key_env` and `api_key_file`.
-- `load_config` requires `base_url` and `bank` on every provider but the wiki. A provider without
-  banks still takes `bank`, as its `namespace` (the radar: `bank = "radar"`).
+- `load_config` requires what `_SINK_NEEDS` lists for a provider (the radar: `base_url` and
+  `bank`). A provider without banks still takes `bank`, as its `namespace` (the radar:
+  `bank = "radar"`). A provider whose address the knowledge-proxy should read too gets a
+  connection table of its own, as Hindsight has (`CONNECTIONS`, `_parse_hindsight_connection`).
 - A default that the CLI or the app needs too is a module constant that `load_config` fills in
   (`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in
   `spine/wiki/forge.py`), so every reader sees the effective value.
@@ -265,7 +268,7 @@ LLM_PROVIDERS = {
 `[enrich] provider = "yourapi"` picks it (default `"openai"`). The builder gets the whole
 `EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without them);
 pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`, `max_output_tokens`,
-`extra_body`. `areas`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
+`extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
 free TOML table that `OpenAIChatClient` merges into every request body; give it the meaning that
 fits your API, or raise on a non-empty one rather than drop it silently.
 
@@ -293,7 +296,6 @@ shared REST base class in the same module.
 class Forge(Protocol):
     full_name: str    # the repository's path in web_url (owner/repo, group/…/project)
     slug: Slug        # the rule of heading anchors (spine/wiki/anchors.py), a staticmethod
-    def clone_url(self) -> str: ...                                 # what `spine wiki init` clones
     def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
     def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
     def repository(self) -> tuple[bool, bool]: ...                  # (empty, user_can_push)
@@ -313,7 +315,8 @@ class Forge(Protocol):
 - `parse_web_url` is the address check: the API base and `full_name` of a `web_url` of the
   forge's form, else a `ValueError` whose message names that form and never repeats the value (it
   may hold credentials). `load_config` reports that message as the sink's config error.
-- `full_name` is the repository's whole path; the wiki repo's `origin` must end in it.
+- `full_name` is the repository's whole path, as messages name the repository. What git clones
+  is the connection's `repo_url`, not the forge's to derive.
 - `slug` is a function of `spine/wiki/anchors.py` (`slug` for Forgejo, `gitlab_slug` for GitLab);
   add one there for a forge that builds anchors otherwise.
 - The links go into the pages and `review.md` as they are: quote the branch and the path.
@@ -337,7 +340,7 @@ class Forge(Protocol):
 FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
 ```
 
-`[[sink]] forge` names the entry. `load_config` checks the name and `web_url`
+A wiki connection's `forge` names the entry. `load_config` checks the name and `web_url`
 (`FORGES[forge].parse_web_url`), the CLI builds the forge as `FORGES[forge](web_url, token)`, the
 wiki builder puts the `Publisher` around it, and the wiki takes the forge's `slug` for its pages.
 

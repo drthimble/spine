@@ -1,7 +1,7 @@
 # Enrichment (optional)
 
 One LLM call per chat (the whole chat, on the branch with the newest turn) yields its title,
-`areas`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions, state
+`tags`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions, state
 changes, rejected options, open questions and hard facts. JSON keys and slugs stay English; all
 prose is in `[enrich] language`, the id of a [language pack](wiki.md#languages): `de` (the
 default), `en` or one of your own. The result is stored per chat in the `enrichments` table of
@@ -10,15 +10,16 @@ the SSOT file, never in `events`. How a run goes, step by step, is in
 
 ## Setting it up
 
-1. **The area list.** Copy `areas.txt.example` to `areas.txt`: one area per line, a lowercase
+1. **The tag list.** Copy `tags.txt.example` to `tags.txt`: one tag per line, a lowercase
    slug (`a-z`, `0-9`, `-`), optionally with a hint after a colon
-   (`homelab: servers, network, self-hosting`); blank lines and `#` lines are skipped. The areas
-   are the fixed top level, around 8–12 broad domains. A chat may get several areas or none, and
-   each topic is a path `area/topic[/subtopic]` below one of them. A wiki may bring areas of its
-   own (`_meta/areas.txt`): the enrichment uses your list merged with theirs, the effective area
+   (`homelab: servers, network, self-hosting`); blank lines and `#` lines are skipped. The tags
+   are the fixed top level, around 8–12 broad domains. Tags (a fixed list) route the chats to
+   the sinks; topics (from the LLM) become pages in a wiki. A chat may get several tags or none,
+   and each topic is a path `tag/topic[/subtopic]` below one of them. A wiki may bring tags of its
+   own (`_meta/tags.txt`): the enrichment uses your list merged with theirs, the effective tag
    list (see
-   [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)).
-2. **`[enrich]` in `spine.toml`.** `base_url`, `model` and `areas` are required; every other key
+   [The tags a wiki brings along](wiki.md#the-tags-a-wiki-brings-along-_metatagstxt)).
+2. **`[enrich]` in `spine.toml`.** `base_url`, `model` and `tags` are required; every other key
    and its default is in [`spine.toml.example`](../spine.toml.example). The one provider,
    `openai`, speaks any OpenAI-compatible `/chat/completions` endpoint (a LiteLLM proxy, vLLM,
    Ollama). There are no CLI flags for it. The endpoint's key never stands in `spine.toml`:
@@ -31,7 +32,7 @@ the SSOT file, never in `events`. How a run goes, step by step, is in
    emphases in the summary), copy it next to `spine.toml`, edit it and set
    `prompt = "enrich-prompt.md"` (or `merge_prompt`); it applies to the summaries written from
    then on, and to all of them once you redo them ([Running it](#running-it)). Placeholders:
-   `$areas` (required in both), `$topics` (the known topics; required in `prompt`, optional in
+   `$tags` (required in both), `$topics` (the known topics; required in `prompt`, optional in
    `merge_prompt`) and `$language` (optional: the `llm_language` of the pack, such as `German`);
    `$$` is a literal `$`, and braces need no escaping, so JSON examples can stand as they are.
    Any other placeholder, a `$` that starts none, or a missing required one is an error before
@@ -58,7 +59,7 @@ labels, and the validation; not the prompt files). A change to any of these rais
 makes every stored enrichment stale once: the next `spine enrich` sends every chat to the LLM
 again, at the cost of a full run. `spine enrich` skips a current chat without an LLM call, so
 running it again is cheap; a chat that grows becomes stale and is enriched again. A **different
-model does not make an enrichment stale**, nor does a change to `language`, to the area list or
+model does not make an enrichment stale**, nor does a change to `language`, to the tag list or
 to a prompt file, nor a summary corrected by hand (it counts at the chat's next enrichment: see
 [The previous summary](#the-previous-summary)). A new `language` applies to new chats and chats
 that grow; the existing summaries stay as they are. To redo them all after any of these changes,
@@ -89,11 +90,11 @@ the other wikis and the banks with summaries.
   and `--skip` on `run` need `--enrich`.
 - `--skip ID` leaves that chat out of this run altogether: it is not sent and not counted, and an
   id of no chat is no error.
-- Before the first LLM call `spine enrich` checks `[enrich]`, the key, the effective area list,
+- Before the first LLM call `spine enrich` checks `[enrich]`, the key, the effective tag list,
   both prompts, the vocabulary of every wiki sink, `--since`, `--limit` and every id; `--enrich`
   checks the same for the configuration before anything is read in. A problem is a message and
   rc 2, and nothing is enriched. The exception is a wiki other than the home wiki whose
-  vocabulary or area list cannot be read, or that has no working copy: a `WARNING` names it, it
+  vocabulary or tag list cannot be read, or that has no working copy: a `WARNING` names it, it
   is left out, the rest goes on, and the command ends with rc 2 (see
   [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)).
 - `enrich` writes a run record: the counts, the tokens, the failed chats and the warnings.
@@ -213,7 +214,7 @@ the terminal only reports and writes nothing.
 
 ## Topics, known topics and hard facts
 
-Each topic is a path `area/topic[/subtopic]` whose first segment is an area from the list. A path
+Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path
 the model makes up has at most three segments. The wiki's topics may be deeper (see
 [The wiki](wiki.md)); the model may use a deeper path only as it stands in the vocabulary, and
 any other path of more than three segments is an invalid answer that gets the repair round.
@@ -223,7 +224,7 @@ any other path of more than three segments is an invalid answer that gets the re
 inventing a new name for it. The vocabulary is that of every wiki sink, merged, as their last
 runs left it (see
 [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). Topics whose
-area is in no area list are left out; without a vocabulary the model sees `(none yet)`. Every
+tag is in no tag list are left out; without a vocabulary the model sees `(none yet)`. Every
 topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
 vocabulary. The code sets it (a `known` from the model is ignored), and it records the
 vocabulary of the moment: a grown vocabulary does not make an enrichment stale.

@@ -170,10 +170,10 @@ def test_no_source_is_a_skip(tmp_path):
 # -- enrich ------------------------------------------------------------------------------------
 
 def _enrich_checks(tmp_path, cfg) -> list[CheckResult]:
-    """The results of the enrich part of `cfg` but its areas line (the area list's own tests
+    """The results of the enrich part of `cfg` but its tags line (the tag list's own tests
     check that)."""
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
-    return [result for result in results if result.subject != "areas"]
+    return [result for result in results if result.subject != "tags"]
 
 
 def _enrich(tmp_path, monkeypatch, finding, extra=""):
@@ -183,72 +183,72 @@ def _enrich(tmp_path, monkeypatch, finding, extra=""):
 
 
 def test_no_enrich_is_a_skip(tmp_path):
-    # Without [enrich] there is no area list: no areas line either.
+    # Without [enrich] there is no tag list: no tags line either.
     result = _one(_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"enrich"})))
     assert result == CheckResult("skip", "[enrich]", "no [enrich] (non-LLM mode)")
 
 
-def _wiki(tmp_path, name, areas=None, *, home=False):
-    """A wiki [[sink]] `name` whose working copy (a plain folder: the area list needs no git)
-    holds `areas` as its _meta/areas.txt, or no such file."""
+def _wiki(tmp_path, name, tags=None, *, home=False):
+    """A wiki sink `name` whose working copy (a plain folder: the tag list needs no git)
+    holds `tags` as its _meta/tags.txt, or no such file."""
     repo = tmp_path / name
     repo.mkdir()
-    if areas is not None:
+    if tags is not None:
         (repo / "_meta").mkdir()
-        (repo / "_meta" / "areas.txt").write_text(areas, encoding="utf-8")
-    return (f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "{repo}"\n'
+        (repo / "_meta" / "tags.txt").write_text(tags, encoding="utf-8")
+    return (f'[sinks.{name}]\nprovider = "wiki"\nrepo = "{repo}"\n'
             + ("home = true\n" if home else ""))
 
 
-def _areas(tmp_path, monkeypatch, text, areas="ai\nhomelab\nmedical\ngarden\nfood\n"):
+def _tags(tmp_path, monkeypatch, text, tags="ai\nhomelab\nmedical\ngarden\nfood\n"):
     """The results of the enrich part of the config `text` after an [enrich] whose own list
-    holds `areas`; the LLM is a stand-in."""
+    holds `tags`; the LLM is a stand-in."""
     _llm(monkeypatch, "reachable; model m listed")
-    cfg = _config(tmp_path, enrich_block(tmp_path, areas) + text)
+    cfg = _config(tmp_path, enrich_block(tmp_path, tags) + text)
     return _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
 
 
-def test_check_areas_counts_own_and_wikis(tmp_path, monkeypatch):
-    # The effective list (an area once, at its first place), then each list that contributes:
-    # the home wiki without _meta/areas.txt contributes nothing and is not named.
-    results = _areas(tmp_path, monkeypatch,
-                     _wiki(tmp_path, "wiki", home=True)
-                     + _wiki(tmp_path, "team", "ai\nkunden\nnetzwerk\n"))
-    assert results[0] == CheckResult("ok", "areas", "7 areas (own 5, wiki 'team' 3)")
-    assert [result.subject for result in results] == ["areas", "[enrich]"]
+def test_check_tags_counts_own_and_wikis(tmp_path, monkeypatch):
+    # The effective list (a tag once, at its first place), then each list that contributes:
+    # the home wiki without _meta/tags.txt contributes nothing and is not named.
+    results = _tags(tmp_path, monkeypatch,
+                    _wiki(tmp_path, "wiki", home=True)
+                    + _wiki(tmp_path, "team", "ai\nkunden\nnetzwerk\n"))
+    assert results[0] == CheckResult("ok", "tags", "7 tags (own 5, wiki 'team' 3)")
+    assert [result.subject for result in results] == ["tags", "[enrich]"]
     assert results[1].status == "ok"
 
 
-def test_check_areas_with_the_own_list_alone(tmp_path, monkeypatch):
-    results = _areas(tmp_path, monkeypatch, "", areas="ai\n")
-    assert results[0] == CheckResult("ok", "areas", "1 area (own 1)")
+def test_check_tags_with_the_own_list_alone(tmp_path, monkeypatch):
+    results = _tags(tmp_path, monkeypatch, "", tags="ai\n")
+    assert results[0] == CheckResult("ok", "tags", "1 tag (own 1)")
 
 
-def test_check_areas_warns_on_side_wiki_and_stale_tags(tmp_path, monkeypatch):
-    # A side wiki's invalid list is left out with a warning; a tags filter naming an area in no
+def test_check_tags_warns_on_side_wiki_and_stale_tags(tmp_path, monkeypatch):
+    # A side wiki's invalid list is left out with a warning; a tags filter naming a tag in no
     # list is a warning too (the sink still runs), never an error.
-    results = _areas(tmp_path, monkeypatch,
-                     _HINDSIGHT + 'tags = ["ai", "nope"]\n'
-                     + _wiki(tmp_path, "wiki", "kunden\n", home=True)
-                     + _wiki(tmp_path, "team", "Kunden\n"))
-    area_file = tmp_path / "team" / "_meta" / "areas.txt"
+    results = _tags(tmp_path, monkeypatch,
+                    _HINDSIGHT + 'tags = ["ai", "nope"]\n'
+                    + _wiki(tmp_path, "wiki", "kunden\n", home=True)
+                    + _wiki(tmp_path, "team", "Kunden\n"))
+    tag_file = tmp_path / "team" / "_meta" / "tags.txt"
     assert results[0] == CheckResult(
-        "warn", "areas",
-        f"6 areas (own 5, wiki 'wiki' 1); sink 'team': its area list _meta/areas.txt is "
-        f"invalid: {area_file}:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its "
-        f"areas are left out; sink 'main': tags filter names area(s) in no area list: nope")
+        "warn", "tags",
+        f"6 tags (own 5, wiki 'wiki' 1); sink 'team': its tag list _meta/tags.txt is "
+        f"invalid: {tag_file}:1: tag 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its "
+        f"tags are left out; sink 'main': tags filter names tag(s) in no tag list: nope")
     assert results[1].subject == "[enrich]" and results[1].status == "ok"
 
 
-def test_check_areas_fails_on_the_own_list(tmp_path, monkeypatch):
+def test_check_tags_fails_on_the_own_list(tmp_path, monkeypatch):
     built = _llm(monkeypatch, "fine")
     cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
-                            'areas = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
+                            'tags = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
-    error = (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
+    error = (f"the [enrich] tag list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
              f"file or directory)")
-    assert results == [CheckResult("fail", "areas", error),
+    assert results == [CheckResult("fail", "tags", error),
                        CheckResult("fail", "[enrich]", error)]
     assert built == []
 
@@ -432,7 +432,7 @@ def test_a_client_without_a_probe_gets_no_test_question(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or Bare())
     cfg = _config(tmp_path, enrich_block(tmp_path))
     result = _one(_enrich_checks(tmp_path, cfg))
-    assert result == CheckResult("ok", "[enrich]", "area list and prompts readable; no "
+    assert result == CheckResult("ok", "[enrich]", "tag list and prompts readable; no "
                                                    "reachability check for provider 'openai'")
     assert len(built) == 1
 
@@ -459,8 +459,27 @@ def test_a_missing_llm_key_source_fails(tmp_path, monkeypatch):
 
 # -- sinks -------------------------------------------------------------------------------------
 
-_HINDSIGHT = '[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n' \
-             'bank = "knowledge"\n'
+def _hindsight(name: str = "main", bank: str = "knowledge", conn: str = "") -> str:
+    """The Hindsight sink `name` on `bank` with a connection [hindsight.<name>] of its own
+    (`conn`: more keys of it), the sink's table last."""
+    return (f'[hindsight.{name}]\nurl = "http://x"\n{conn}'
+            f'[sinks.{name}]\nprovider = "hindsight"\nhindsight = "{name}"\nbank = "{bank}"\n')
+
+
+_HINDSIGHT = _hindsight()
+# The keys of a wiki connection besides web_url, repo_url and forge (_forge_wiki).
+_CONNECTION_KEYS = ("branch", "token_env", "token_file")
+
+
+def _forge_wiki(repo, repo_url: str, keys: str = "") -> str:
+    """The wiki sink 'wiki' on `repo` with its connection [wikis.wiki] on Forgejo's WEB_URL and
+    `repo_url`: the lines of `keys` that are connection keys (_CONNECTION_KEYS) go there, the
+    others to the sink, whose table comes last."""
+    lines = keys.splitlines(keepends=True)
+    conn = "".join(line for line in lines if line.split(" =")[0] in _CONNECTION_KEYS)
+    sink = "".join(line for line in lines if line.split(" =")[0] not in _CONNECTION_KEYS)
+    return (f'[wikis.wiki]\nweb_url = "{WEB_URL}"\nrepo_url = "{repo_url}"\nforge = "forgejo"\n'
+            f'{conn}[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\nwiki = "wiki"\n{sink}')
 
 
 def _sinks(tmp_path, text, *names):
@@ -492,7 +511,7 @@ def test_an_unreachable_hindsight_fails(tmp_path, monkeypatch):
 
 def test_a_sink_that_cannot_be_built_fails_with_the_reason(tmp_path, monkeypatch):
     monkeypatch.delenv("SPINE_TEST_SINK_KEY", raising=False)
-    result = _one(_sinks(tmp_path, _HINDSIGHT + 'api_key_env = "SPINE_TEST_SINK_KEY"\n', "main"))
+    result = _one(_sinks(tmp_path, _hindsight(conn='token_env = "SPINE_TEST_SINK_KEY"\n'), "main"))
     assert result.status == "fail"
     assert result.subject == "sink 'main'"
     assert "SPINE_TEST_SINK_KEY" in result.detail
@@ -500,48 +519,49 @@ def test_a_sink_that_cannot_be_built_fails_with_the_reason(tmp_path, monkeypatch
 
 
 def test_a_radar_sink_is_a_skip(tmp_path):
-    text = '[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "b"\n'
+    text = '[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "b"\n'
     assert _one(_sinks(tmp_path, text, "radar")) == CheckResult(
         "skip", "sink 'radar'", "no reachability check for radar")
 
 
 def test_an_unknown_sink_fails(tmp_path):
     assert _one(_sinks(tmp_path, _HINDSIGHT, "nope")) == CheckResult(
-        "fail", "sink 'nope'", "no such [[sink]] in spine.toml; defined: main")
+        "fail", "sink 'nope'", "no such sink in spine.toml; defined: main")
 
 
 def test_no_sink_is_a_skip(tmp_path):
     results = _checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"))
-    assert results[-1] == CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
+    assert results[-1] == CheckResult("skip", "sinks", "no sink in spine.toml")
 
 
 @needs_git
 def test_a_local_wiki_is_ok(tmp_path):
     from tests.wiki_helpers import init_repo
     repo = init_repo(tmp_path / "wiki")
-    text = f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
     assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult("ok", "sink 'wiki'", "local repo")
 
 
 @needs_git
 def test_a_wiki_whose_repo_is_no_work_tree_fails(tmp_path):
     (tmp_path / "wiki").mkdir()
-    text = f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
     result = _one(_sinks(tmp_path, text, "wiki"))
     assert result.status == "fail"
     assert result.subject == "sink 'wiki'"
 
 
 class _ForgeWiki:
-    """A wiki [[sink]] with a forge: the repo has the bare repository o/wiki.git as its origin,
-    FORGES["forgejo"] builds `forge` (a FakeForge), the token is in SPINE_TEST_TOKEN."""
+    """A wiki sink with a forge: the repo has the bare repository o/wiki.git as its origin (its
+    connection's repo_url), FORGES["forgejo"] builds `forge` (a FakeForge), the token is in
+    SPINE_TEST_TOKEN."""
 
     def __init__(self, tmp_path, monkeypatch, keys="", token=True):
         from tests.wiki_helpers import FakeForge, git, init_repo
         self.repo = init_repo(tmp_path / "wiki")
         origin = tmp_path / "o" / "wiki.git"
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
-        git(self.repo, "remote", "add", "origin", str(origin))
+        git(self.repo, "remote", "add", "origin", origin.as_uri())
         self.forge = FakeForge()
         self.built = []
 
@@ -552,8 +572,7 @@ class _ForgeWiki:
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
-        self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
-                     f'forge = "forgejo"\nweb_url = "{WEB_URL}"\n{token_key}{keys}')
+        self.text = _forge_wiki(self.repo, origin.as_uri(), token_key + keys)
 
 
 @needs_git
@@ -628,13 +647,13 @@ def test_a_forge_error_fails(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_a_forge_wiki_whose_origin_is_another_repository_fails(tmp_path, monkeypatch):
+def test_a_forge_wiki_whose_origin_is_not_repo_url_fails(tmp_path, monkeypatch):
     from tests.wiki_helpers import git
     wiki = _ForgeWiki(tmp_path, monkeypatch)
-    git(wiki.repo, "remote", "set-url", "origin", str(tmp_path / "o" / "other.git"))
+    git(wiki.repo, "remote", "set-url", "origin", (tmp_path / "o" / "other.git").as_uri())
     result = _one(_sinks(tmp_path, wiki.text, "wiki"))
     assert result.status == "fail"
-    assert "origin is o/other but web_url names o/wiki" in result.detail
+    assert "origin is not the repo_url of its wiki connection" in result.detail
     assert wiki.forge.calls == []
 
 
@@ -713,7 +732,7 @@ def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_i
 
 
 class _ForgeAhead:
-    """A wiki [[sink]] with a forge whose repo is not there yet (spine wiki init clones it):
+    """A wiki sink with a forge whose repo is not there yet (spine wiki init clones it):
     FORGES["forgejo"] builds `forge` (a FakeForge), or a ForgejoForge with `transport` when one
     is given; the token is in SPINE_TEST_TOKEN. `missing` is what the check says first while
     cloning is the next step."""
@@ -733,8 +752,7 @@ class _ForgeAhead:
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
-        self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
-                     f'forge = "forgejo"\nweb_url = "{WEB_URL}"\n{token_key}{keys}')
+        self.text = _forge_wiki(self.repo, f"{WEB_URL}.git", token_key + keys)
         self.missing = f"wiki repo {self.repo} does not exist (run spine wiki init)"
 
 
@@ -897,8 +915,7 @@ def test_a_forge_wiki_whose_repo_is_a_dangling_link_does_not_say_run_wiki_init(t
     monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
     repo = tmp_path / "wiki"
     repo.symlink_to(tmp_path / "gone")
-    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\nforge = "forgejo"\n'
-            f'web_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n')
+    text = _forge_wiki(repo, f"{WEB_URL}.git", 'token_env = "SPINE_TEST_TOKEN"\n')
     assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", f"wiki repo {repo} does not exist (git init or clone it first)")
 
@@ -909,9 +926,7 @@ def test_a_summary_sink_whose_forge_home_wiki_is_missing_says_run_wiki_init(tmp_
     # As the home wiki's own line says it.
     fake_bank(monkeypatch)
     repo = tmp_path / "wiki"
-    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\nforge = "forgejo"\n'
-            f'web_url = "{WEB_URL}"\n'
-            + _HINDSIGHT.replace('"main"', '"team"').replace('"knowledge"', '"team"')
+    text = (_forge_wiki(repo, f"{WEB_URL}.git") + _hindsight("team", "team")
             + 'content = "summary"\n')
     assert _one(_sinks(tmp_path, text, "team")) == CheckResult(
         "fail", "sink 'team'",
@@ -922,9 +937,8 @@ def test_a_summary_sink_whose_forge_home_wiki_is_missing_says_run_wiki_init(tmp_
 def test_a_summary_sink_whose_home_wiki_is_no_repo_fails(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     (tmp_path / "wiki").mkdir()
-    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
-            + _HINDSIGHT.replace('"main"', '"team"').replace('"knowledge"', '"team"')
-            + 'content = "summary"\n')
+    text = (f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
+            + _hindsight("team", "team") + 'content = "summary"\n')
     result = _one(_sinks(tmp_path, text, "team"))
     assert result.status == "fail"
     assert result.detail.startswith("the home wiki 'wiki': ")
@@ -936,11 +950,9 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     _llm(monkeypatch, "reachable")
     cfg = _config(tmp_path, f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
-                            + _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
-                                                    .replace('"knowledge"', '"other"')
-                            + enrich_block(tmp_path))
+                            + _HINDSIGHT + _hindsight("b", "other") + enrich_block(tmp_path))
     subjects = [r.subject for r in _checks(cfg, db=str(tmp_path / "d.db"))]
-    assert subjects == ["db", f"source perplexity {FIX}", "areas", "[enrich]", "sink 'main'",
+    assert subjects == ["db", f"source perplexity {FIX}", "tags", "[enrich]", "sink 'main'",
                         "sink 'b'"]
 
 
@@ -951,7 +963,7 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
     checks = iter_checks(cfg, db=str(tmp_path / "d.db"))
     assert next(checks).subject == "db"
     assert built == []                                     # [enrich] not checked yet
-    assert [r.subject for r in checks] == ["sources", "areas", "[enrich]", "sink 'main'"]
+    assert [r.subject for r in checks] == ["sources", "tags", "[enrich]", "sink 'main'"]
     assert len(built) == 2                                 # the GET's client, a test question
     with pytest.raises(ValueError, match="unknown check part"):
         iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))
@@ -959,8 +971,7 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
 
 def test_parts_select_the_checks(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
-    cfg = _config(tmp_path, _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
-                                                   .replace('"knowledge"', '"other"'))
+    cfg = _config(tmp_path, _HINDSIGHT + _hindsight("b", "other"))
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"db", "sink:b"}))
     assert [r.subject for r in results] == ["db", "sink 'b'"]
 
@@ -972,7 +983,7 @@ def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     from tests.wiki_helpers import init_repo
     repo = init_repo(tmp_path / "wiki")
     text = (f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
-            + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
+            + f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
             + enrich_block(tmp_path))
     cfg = _config(tmp_path, text)
     db = tmp_path / "spine.db"
@@ -1012,11 +1023,11 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     from tests.wiki_helpers import git, init_repo
     repo = init_repo(tmp_path / "wiki")
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
-    git(repo, "remote", "add", "origin", str(tmp_path / "o" / "wiki.git"))
+    git(repo, "remote", "add", "origin", (tmp_path / "o" / "wiki.git").as_uri())
     # A base_url with a user and password load_config refuses (tests/test_config.py).
-    text = (_HINDSIGHT + 'api_key_env = "SPINE_TEST_KEY"\n'
-            + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
-              f'forge = "forgejo"\nweb_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+    text = (_hindsight(conn='token_env = "SPINE_TEST_KEY"\n')
+            + _forge_wiki(repo, (tmp_path / "o" / "wiki.git").as_uri(),
+                          'token_env = "SPINE_TEST_TOKEN"\n')
             + enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
     results = _checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
     by = _by_subject(results)

@@ -9,7 +9,6 @@ import threading
 import pytest
 
 from spine.wiki import git as spine_git
-from spine.wiki import remote
 from spine.wiki.git import WikiRepoError, auth_env
 from spine.wiki.remote import (Pushed, auth_refused, behind, check_origin, commit_pending,
                                differs, fetch, has_origin, head_commit, merge_remote, push,
@@ -451,61 +450,31 @@ def test_a_stalled_forge_fails_the_fetch_instead_of_hanging(tmp_path, monkeypatc
     assert TOKEN not in outcome["error"] and BASIC not in outcome["error"]
 
 
-def test_check_origin_compares_owner_and_repo_not_the_host(tmp_path):
-    """origin must be the repository web_url names (owner/repo, in any case, ".git" or not), in
-    any form git takes; the host is not compared (a clone over an internal name of the same
-    forge). Only git's configuration is read: nothing goes over the network."""
+def test_check_origin_takes_repo_url_exactly(tmp_path):
+    """origin must be exactly repo_url, as git fetches from it: no other form of it, another
+    case, another host, ssh for https, a slash at the end. Only git's configuration is read:
+    nothing goes over the network; the message names neither URL (one may hold a password)."""
+    url = "https://git.example/Karl/wiki.git"
     repo = init_repo(tmp_path / "wiki")
-    git(repo, "remote", "add", "origin", "https://git.example/Karl/wiki.git")
-    for url in ("https://git.example/Karl/wiki.git", "https://git.example/Karl/wiki",
-                "https://spine:pa55word@forgejo.lan:3000/karl/WIKI.git/",
-                "http://git.example/sub/path/Karl/wiki.git",
-                "ssh://git@git.example:2222/Karl/wiki.git",
-                "git@git.example:Karl/wiki.git", "git.example:Karl/wiki",
-                "git@[fd00::1]:Karl/wiki.git", "/srv/git/Karl/wiki.git",
-                "file:///srv/git/Karl/wiki.git"):
-        git(repo, "remote", "set-url", "origin", url)
-        check_origin(repo, "Karl/wiki")
-    for url, found in (("https://spine:pa55word@git.example/other/wiki.git", "other/wiki"),
-                       ("git@git.example:Karl/wiki-old.git", "Karl/wiki-old"),
-                       ("ssh://pa55word@git.example/wiki.git", "wiki"),
-                       (str(tmp_path / "origin.git"), f"{tmp_path.name}/origin")):
-        git(repo, "remote", "set-url", "origin", url)
+    git(repo, "remote", "add", "origin", url)
+    check_origin(repo, url)
+    refused = (f"wiki repo {repo}: origin is not the repo_url of its wiki connection; clone "
+               f"repo_url (spine wiki init)")
+    for other in ("https://git.example/Karl/wiki", "https://git.example/karl/wiki.git",
+                  "https://git.example/Karl/wiki.git/", "git@git.example:Karl/wiki.git",
+                  "https://spine:pa55word@git.example/Karl/wiki.git",
+                  "https://forgejo.lan/Karl/wiki.git"):
+        git(repo, "remote", "set-url", "origin", other)
         with pytest.raises(WikiRepoError) as exc:
-            check_origin(repo, "Karl/wiki")
-        assert str(exc.value) == (f"wiki repo {repo}: origin is {found} but web_url names "
-                                  f"Karl/wiki; clone the repository web_url names"), url
+            check_origin(repo, url)
+        assert str(exc.value) == refused, other
         assert "pa55word" not in str(exc.value)
     # Where git pushes counts too: the branch would go to another repository.
-    git(repo, "remote", "set-url", "origin", "https://git.example/Karl/wiki.git")
+    git(repo, "remote", "set-url", "origin", url)
     git(repo, "config", "remote.origin.pushurl", "https://spine:pa55word@git.example/fork/wiki")
     with pytest.raises(WikiRepoError) as exc:
-        check_origin(repo, "Karl/wiki")
-    assert str(exc.value) == (f"wiki repo {repo}: origin is fork/wiki but web_url names "
-                              f"Karl/wiki; clone the repository web_url names")
-
-
-def test_check_origin_subgroup_forms(tmp_path):
-    """A full_name with subgroups (GitLab's g/s/p) is compared whole: as many path parts of the
-    URL as it has, in any form git takes and in any case; another group is refused, naming the
-    parts compared."""
-    repo = init_repo(tmp_path / "wiki")
-    git(repo, "remote", "add", "origin", "https://gitlab.com/g/s/p.git")
-    for url in ("https://gitlab.com/g/s/p.git", "git@gitlab.com:g/s/p.git",
-                "ssh://git@gitlab.com:22/G/S/P"):
-        git(repo, "remote", "set-url", "origin", url)
-        check_origin(repo, "g/s/p")
-    git(repo, "remote", "set-url", "origin", "https://gitlab.com/g2/s/p.git")
-    with pytest.raises(WikiRepoError) as exc:
-        check_origin(repo, "g/s/p")
-    assert str(exc.value) == (f"wiki repo {repo}: origin is g2/s/p but web_url names g/s/p; "
-                              f"clone the repository web_url names")
-
-
-def test_repository_of_depth():
-    """_repository_of takes the last `depth` parts of the path, two unless told otherwise."""
-    assert remote._repository_of("https://h/a/b/c.git", 3) == "a/b/c"
-    assert remote._repository_of("https://h/a/b/c.git") == "b/c"
+        check_origin(repo, url)
+    assert str(exc.value) == refused and "pa55word" not in str(exc.value)
 
 
 def test_fetch_failure_is_a_wiki_repo_error_with_gits_message(tmp_path):

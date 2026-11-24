@@ -271,7 +271,7 @@ def editable_chat(config_path: Path, document_id: str) -> bool:
 
 @dataclass(frozen=True)
 class DeleteTarget:
-    """One [[sink]] of spine.toml as `spine delete` meets it: `can_delete` whether it deletes a
+    """One sink ([sinks.<name>]) of spine.toml as `spine delete` meets it: `can_delete` whether it deletes a
     chat (a radar sink cannot), `error` why it cannot be built (no token, no working copy, …;
     None when it can), as the core's preview has it after "cannot be reached: "."""
     name: str
@@ -280,11 +280,11 @@ class DeleteTarget:
 
 
 def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
-    """Each [[sink]] of the spine.toml at `config_path`, in its order, built as `spine delete`
+    """Each sink of the spine.toml at `config_path`, in its order, built as `spine delete`
     builds it (wiring.sink_for, the build to delete with: no enrichment read, nothing on the
     network). One that cannot
     be built has its error and can_delete by its provider (DELETING_PROVIDERS). () without
-    [[sink]]. Raises ConfigUnusable."""
+    a sink. Raises ConfigUnusable."""
     cfg = checked_ssot(config_path).config
     targets = []
     for sink_cfg in cfg.sinks.values():

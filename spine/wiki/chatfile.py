@@ -101,7 +101,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     source = events[0].source
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
              "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
-             "areas": list(e.areas), "topics": chat_labels(e)}
+             "tags": list(e.tags), "topics": chat_labels(e)}
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
@@ -412,7 +412,7 @@ def read_front_matter(text: str) -> dict:
     for label in topics:
         if not TOPIC_PATH.fullmatch(normalize_label(label)):
             raise FrontMatterError(
-                f"topics: {label!r} is not a topic path area/topic[/subtopic]")
+                f"topics: {label!r} is not a topic path tag/topic[/subtopic]")
     return front
 
 

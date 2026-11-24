@@ -16,7 +16,7 @@ from spine_app.web.language import current_language, t
 
 # A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
 FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
-# A sink's provider on the pages, by its key in [[sink]] provider.
+# A sink's provider on the pages, by its key in [sinks.<name>] provider.
 PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
 
@@ -49,7 +49,7 @@ def local_time(timestamp: str, lang: str | None = None) -> str:
 
 
 def forge_name(forge: str) -> str:
-    """The name of the forge `forge` (its key in [[sink]] forge); a key without a name in
+    """The name of the forge `forge` (its key in [wikis.<name>] forge); a key without a name in
     FORGE_NAMES shows as it is."""
     return FORGE_NAMES.get(forge, forge)
 

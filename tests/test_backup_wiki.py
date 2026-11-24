@@ -18,8 +18,11 @@ pytestmark = needs_git
 
 CREATED = "2026-11-19T10:00:00+00:00"
 RESTORED = f"Restore from backup {CREATED}"
-ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\nareas = "areas.txt"\n'
-HOME = '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
+ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.txt"\n'
+HOME = '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+# What puts the home wiki on a forge: its `wiki`, and the connection it names.
+ON_FORGE = ('wiki = "home"\n[wikis.home]\nweb_url = "https://git.example/Karl/wiki"\n'
+            'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
 CHAT_A = "---\nchat_id: A\ntitle: a\n---\nbody of A\n"
 NOTHING: frozenset[Path] = frozenset()
 
@@ -114,8 +117,9 @@ def test_wiki_files_aborts_on_a_symlink_naming_it(repo, tmp_path):
 
 def test_wiki_files_refuses_a_token_file_inside_the_wiki(repo, tmp_path):
     from spine.backup_config import forbidden_paths
-    cfg = _cfg(tmp_path, 'home = true\n[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "w"\n'
-                         'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
+    cfg = _cfg(tmp_path, 'home = true\n[sinks.w]\nprovider = "wiki"\nrepo = "w"\nwiki = "w"\n'
+                         '[wikis.w]\nweb_url = "https://git.example/Karl/wiki"\n'
+                         'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n'
                          'token_file = "wikis/home/tok"\n')
     _write(repo / "tok", "token\n")
     with pytest.raises(BackupError) as exc:
@@ -140,7 +144,7 @@ def test_backup_home_says_why_there_is_no_wiki_part(tmp_path, case, code):
     if case == "none":
         cfg = config_from_text(ENRICH, tmp_path / "spine.toml")
     elif case == "forge":
-        cfg = _cfg(tmp_path, 'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n')
+        cfg = _cfg(tmp_path, ON_FORGE)
     else:
         cfg = _cfg(tmp_path)
     repo, why = backup_home(cfg)
@@ -323,7 +327,7 @@ def test_restore_after_ensure_home_wiki_made_an_empty_repo(tmp_path):
 @pytest.mark.parametrize("case", ["forge", "none", "inside"])
 def test_restore_refuses_a_home_wiki_with_forge(tmp_path, case):
     if case == "forge":
-        cfg = _cfg(tmp_path, 'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n')
+        cfg = _cfg(tmp_path, ON_FORGE)
     elif case == "none":
         cfg = config_from_text(ENRICH, tmp_path / "spine.toml")
     else:                                    # a folder inside another repo, not its top

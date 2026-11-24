@@ -285,7 +285,7 @@ SAME_BANK = messages.Message("config.manual_bank_shared", {"name": "c", "other":
 
 
 def test_core_text_shows_a_coded_message_in_the_page_language(app):
-    german = ("[[sink]] 'c': derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
+    german = ("[sinks.c]: derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
               "\"manual\" braucht eine eigene Bank")
     with in_request(app, "de"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == german
@@ -297,7 +297,7 @@ def test_core_text_shows_a_coded_message_in_the_page_language(app):
             assert language.core_text(held) == german, place
     with in_request(app, "en"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == (
-            "[[sink]] 'c': same provider and bank as 'm'; a sink with approval = \"manual\" "
+            "[sinks.c]: same provider and bank as 'm'; a sink with approval = \"manual\" "
             "needs a bank of its own")
 
 
@@ -316,9 +316,9 @@ def test_core_text_of_a_sink_error_with_its_place_taken_off(app):
 def test_core_text_takes_off_the_command_before_a_message(app):
     # A run's error after its command (`run: <message>`): the card "Letzter Lauf" names the
     # command itself.
-    m = messages.Message("areas.sink.no_copy", {"name": "home"})
+    m = messages.Message("tags.sink.no_copy", {"name": "home"})
     with in_request(app, "de"):
-        german = language.t("core.areas.sink.no_copy", name="home")
+        german = language.t("core.tags.sink.no_copy", name="home")
         for command in ("run", "ingest", "enrich", "import", "sync"):
             assert language.core_text(messages.coded(f"{command}: {m.text}", m)) == german
         # Another word before it is no command: as it is.
@@ -357,7 +357,7 @@ def test_a_failed_run_shows_its_coded_refusal_in_the_page_language(app):
                                                    "table")
         assert language.run_refusal("config error: other\n", [refusal]) == "config error: other"
         # A run's message of a known code without its parameters is no refusal.
-        assert language.run_refusal("x\n", [messages.Message("config.duplicate_sink", {})]) == "x"
+        assert language.run_refusal("x\n", [messages.Message("config.bad_name", {})]) == "x"
         assert language.run_refusal("", [refusal]) == ""
 
 

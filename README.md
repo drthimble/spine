@@ -5,8 +5,8 @@ into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
 a news radar (a separate project) that proposes questions from your own turns, and git
 [wikis](docs/wiki.md): your home wiki, one on a Forgejo or GitLab forge, one shared with colleagues.
-An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, areas, topics and a
-summary; the areas route chats to sinks, and the wikis are built from the summaries.
+An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
+summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
 The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
@@ -45,7 +45,7 @@ uv run spine run                   # ingest every source, sync every sink
 uv run --extra app spine-app       # or the same from the browser
 ```
 
-For the enrichment, `cp areas.txt.example areas.txt`, uncomment and fill in `[enrich]` in
+For the enrichment, `cp tags.txt.example tags.txt`, uncomment and fill in `[enrich]` in
 `spine.toml`, and run `uv run spine run --enrich`. `spine.toml.example` lists every key, with
 its default where it has one. Every command reads `./spine.toml` or
 the file `--config` names; `--db` overrides the database.
@@ -56,7 +56,7 @@ the file `--config` names; `--db` overrides the database.
 |---|---|
 | `ingest [PATH --source FORMAT]` | read every `[[knowledge]]` folder, or one path, into the SSOT |
 | `enrich [ID…]` | enrich the chats whose enrichment is missing or stale (needs `[enrich]`) |
-| `sync [--sink NAME] [--replay]` | pass the SSOT on to every `[[sink]]`, or one; `--replay` from the start |
+| `sync [--sink NAME] [--replay]` | pass the SSOT on to every sink, or one; `--replay` from the start |
 | `run [--enrich]` | `ingest`, optionally `enrich`, then `sync` |
 | `check` | check the configuration and what it reaches, read-only |
 | `stats`, `docs` | counts and the last run; the list of chats |
@@ -72,8 +72,8 @@ the file `--config` names; `--db` overrides the database.
 
 - [docs/sources.md](docs/sources.md): where each export comes from and how to import it;
   [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
-- [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the area list, the prompts.
-- [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by area, manual approval, summary
+- [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
+- [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
   banks, `spine check`.
 - [docs/wiki.md](docs/wiki.md): the wikis, the home wiki, topics and pages, forges.
 - [docs/deleting.md](docs/deleting.md): deleting chats.

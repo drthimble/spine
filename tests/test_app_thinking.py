@@ -23,7 +23,7 @@ LINE = 'thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinki
 RAISE = 'thinking-setting: {"model":"m","max_output_tokens":16384}'
 CHECKED = "warn  [enrich]: reachable; model m listed; thinks first; turn it off with [enrich] " \
           "extra_body = { chat_template_kwargs = { enable_thinking = false } }"
-ENRICH = '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n'
+ENRICH = '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "tags.txt"\n'
 ENDPOINT = ("http://llm:4000", "m")      # [enrich] base_url and model as checked
 
 

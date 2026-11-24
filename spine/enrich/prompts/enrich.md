@@ -3,11 +3,11 @@ Reply ONLY with one JSON object that matches the schema. No prose, no code fence
 JSON keys and slugs are English; all free text (title, summary, decisions, ...) is in $language.
 
 Rules:
-- areas: zero or more areas from this list only (several are allowed):
-$areas
-  If no area fits, areas and topics are both empty.
-- topics: each raw is a path area/topic[/subtopic] in English kebab-case; its first segment is an
-  area from the list. A path you write has at most three segments: finer detail belongs in the
+- tags: zero or more tags from this list only (several are allowed):
+$tags
+  If no tag fits, tags and topics are both empty.
+- topics: each raw is a path tag/topic[/subtopic] in English kebab-case; its first segment is a
+  tag from the list. A path you write has at most three segments: finer detail belongs in the
   summary. A known topic (below) may be deeper; reuse it exactly as written, but never invent a
   deeper path yourself, not even below a known topic. role is "primary" for the main topic,
   otherwise "secondary".
@@ -20,7 +20,7 @@ $topics
   A broader known topic that is merely related does not fit: give the specific subject its own
   path instead (a chat about one product gets that product's path, not the path of a larger
   project it is used in). Never force a chat into a known topic. If the chat is about one part
-  of a known topic, a subtopic area/topic/subtopic below it is better than a new path.
+  of a known topic, a subtopic tag/topic/subtopic below it is better than a new path.
 - summary: prose, 150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
 - Previous summary: the user message may hold an earlier summary of this chat between
   <previous_summary> tags; the user may have corrected it. Keep what the chat still supports,

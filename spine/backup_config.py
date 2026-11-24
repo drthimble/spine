@@ -17,14 +17,14 @@ from pathlib import Path
 
 from spine.backup import REPLACED_SUFFIX, SIDE_FILES
 from spine.backup_zip import BackupError, BackupZip, plain_relative
-from spine.config import Config, ConfigError, chosen_languages, config_from_text
+from spine.config import CONNECTIONS, Config, ConfigError, chosen_languages, config_from_text
 from spine.fsio import missing_folders, replace_atomically
 from spine.wiki.language import PACK_FILES, is_pack_id
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
 NAMED_FILE_KEYS: dict[str, tuple[str, ...]] = {
-    "enrich": ("areas", "prompt", "merge_prompt", "thinking_off"),
+    "enrich": ("tags", "prompt", "merge_prompt", "thinking_off"),
     "wiki": ("chat_template", "page_template", "page_prompt", "split_prompt"),
 }
 # The config's name in the part; a restore writes it to the config path it is given.
@@ -58,12 +58,14 @@ class ConfigPreview:
 
 def forbidden_paths(cfg: Config) -> frozenset[Path]:
     """The resolved paths no part of a backup may take: every key file (`api_key_file`,
-    `token_file`), the database with its side files (`-wal`, `-shm`, `-journal`) and the
-    archive's folder. A file that resolves to one of them, or lies below one, is refused
-    (is_forbidden)."""
+    `token_file`; a connection's too where no sink names it), the database with its side files
+    (`-wal`, `-shm`, `-journal`) and the archive's folder. A file that resolves to one of them,
+    or lies below one, is refused (is_forbidden)."""
     paths = [cfg.enrich.api_key_file] if cfg.enrich is not None else []
     for sink in cfg.sinks.values():
         paths += [sink.api_key_file, sink.token_file]
+    for connection in (*cfg.wikis.values(), *cfg.hindsight.values()):
+        paths.append(connection.get("token_file"))
     paths += [cfg.db + suffix for suffix in ("", *SIDE_FILES)]
     if cfg.archive is not None:
         paths.append(cfg.archive.path)
@@ -263,15 +265,22 @@ def _named_paths(cfg: Config) -> list[str]:
 
 
 def _missing_secrets(cfg: Config, folder: Path) -> tuple[str, ...]:
-    """The keys `cfg` names that this computer lacks, [enrich] first, then the sinks in
-    declaration order: a `*_env` that is not set, a `*_file` that does not exist (never read)."""
-    tables = [("[enrich]", cfg.enrich)] if cfg.enrich is not None else []
-    tables += [(f"[[sink]] {sink.name}", sink) for sink in cfg.sinks.values()]
+    """The keys `cfg` names that this computer lacks, each with the table that names it:
+    [enrich] first, then the connections ([wikis.<name>], [hindsight.<name>]; whether a sink
+    names them or not), then the sinks that name their own (those without a connection,
+    CONNECTIONS) in declaration order: a `*_env` that is not set, a `*_file` that does not exist
+    (never read)."""
+    tables = [("[enrich]", vars(cfg.enrich))] if cfg.enrich is not None else []
+    tables += [(f"[{key}.{name}]", connection)
+               for key, connections in (("wikis", cfg.wikis), ("hindsight", cfg.hindsight))
+               for name, connection in connections.items()]
+    tables += [(f"[sinks.{sink.name}]", vars(sink)) for sink in cfg.sinks.values()
+               if sink.provider not in CONNECTIONS]
     missing = []
     for where, table in tables:
         for kind in ("api_key", "token"):
-            env = getattr(table, f"{kind}_env", None)
-            file = getattr(table, f"{kind}_file", None)
+            env = table.get(f"{kind}_env")
+            file = table.get(f"{kind}_file")
             if env is not None and env not in os.environ:
                 missing.append(f"{where}: {kind}_env {env}")
             if file is not None and not os.path.exists(file):

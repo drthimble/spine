@@ -4,7 +4,7 @@ text, marks a chat whose deletion is incomplete with the sinks that still have i
 with its main branch folded, and saves a corrected summary by running `spine wiki edit` (waited
 for, as on the approvals page). Deleting shows the preview of `spine delete` (waited for) with the
 sinks and the limits, and its button starts `spine delete … --yes` as a job: from the reachable
-sinks only (`--sink`) when one cannot be built, with --ssot-only without [[sink]]."""
+sinks only (`--sink`) when one cannot be built, with --ssot-only without a sink."""
 import functools
 import json
 import sys
@@ -45,10 +45,11 @@ BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-AUTO = '\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "main"\n'
-HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
-ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
+        '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
+HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
+ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
@@ -80,7 +81,7 @@ def wiki(inst):
     finally:
         log.close()
     init_repo(inst.home / "wikis" / "home")
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, AUTO, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0
     [path] = (inst.home / "wikis" / "home" / "chats").rglob("*.md")
@@ -824,8 +825,9 @@ def test_take_works_while_a_job_runs(client, inst, wiki, runner, fake_spine):
 
 def test_navigation_has_chats(client, inst):
     # Between "Freigaben" (shown only with a manual sink) and "Einstellungen".
-    _config(inst, AUTO, '\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
-                        'base_url = "http://h:1"\nbank = "team"\napproval = "manual"\n')
+    _config(inst, AUTO, '\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+                        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+                        'approval = "manual"\n')
     for path in ("/", "/settings/sources", "/approvals", "/chats"):
         assert _nav(_get(client, path)) == ["Übersicht", "Freigaben", "Chats", "Einstellungen"], \
             path
@@ -846,8 +848,9 @@ def test_a_config_the_core_rejects_leads_to_the_settings(client, inst):
 
 # --- deleting ---------------------------------------------------------------------------------
 
-KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-         'bank = "keyed"\napi_key_file = "no-such-key"\n')
+KEYED = ('\n[hindsight.keyed]\nurl = "http://h:1"\n'
+         'token_file = "no-such-key"\n[sinks.keyed]\n'
+         'provider = "hindsight"\nhindsight = "keyed"\nbank = "keyed"\n')
 ASK = "re-run with --yes to delete"
 # The core's last lines of a preview of deleting: the code of its question, then the question.
 ASKED = [Message("delete.ask", {}).json_line(), ASK]
@@ -994,7 +997,7 @@ def test_an_unreachable_radar_does_not_make_the_deletion_incomplete(client, inst
     """A sink that cannot delete (a radar) keeps its copy whether it is reached or not, and the
     core purges the chat all the same: no "Löschen unvollständig" for it, no "der Chat bleibt
     dort"."""
-    radar = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\n'
+    radar = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\n'
              'bank = "r"\napi_key_file = "no-such-key"\n')
     _config(inst, AUTO, radar)
     (_, target) = chats.delete_targets(inst.config_path)
@@ -1033,7 +1036,7 @@ def test_no_reachable_sink_offers_no_delete(client, inst, runner, fake_spine):
 
 
 def test_instance_without_sinks_uses_ssot_only(client, inst, runner):
-    # The real CLI for the preview: without [[sink]] it previews only with --ssot-only.
+    # The real CLI for the preview: without a sink it previews only with --ssot-only.
     _config(inst)
     assert chats.delete_targets(inst.config_path) == ()
     response = _delete(client, [BASE_ID])
@@ -1171,15 +1174,19 @@ def test_deleted_chat_leaves_the_list(client, inst, runner, wiki):
 # --- in English -------------------------------------------------------------------------------
 
 # A chat in English (the fixtures' chats have German letters in their turns), and sinks with
-# approval = "manual": one that lists it, one that cannot be built, one whose area filter keeps it
+# approval = "manual": one that lists it, one that cannot be built, one whose tag filter keeps it
 # away.
 EN_ID = "perplexity:english"
-TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "team"\napproval = "manual"\n')
-BROKEN = ('\n[[sink]]\nname = "broken"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-          'bank = "b"\napproval = "manual"\napi_key_file = "no-such-key"\n')
-TAGGED = ('\n[[sink]]\nname = "tagged"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-          'bank = "t"\napproval = "manual"\ntags = ["ai"]\n')
+TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+        'approval = "manual"\n')
+BROKEN = ('\n[hindsight.broken]\nurl = "http://h:1"\n'
+          'token_file = "no-such-key"\n[sinks.broken]\n'
+          'provider = "hindsight"\nhindsight = "broken"\nbank = "b"\n'
+          'approval = "manual"\n')
+TAGGED = ('\n[hindsight.tagged]\nurl = "http://h:1"\n[sinks.tagged]\n'
+          'provider = "hindsight"\nhindsight = "tagged"\nbank = "t"\n'
+          'approval = "manual"\ntags = ["ai"]\n')
 LIMITS_EN = ("In Git, the text stays in the history of the home wiki and of every forge wiki.",
              "A Radar sink cannot delete; a copy already sent stays.",
              "Older backups, exports and spine.db.before-restore still contain the chat.",
@@ -1188,7 +1195,7 @@ LIMITS_EN = ("In Git, the text stays in the history of the home wiki and of ever
 
 
 def _english_chat(inst) -> None:
-    """EN_ID with two turns, enriched in the area "work"."""
+    """EN_ID with two turns, enriched in the tag "work"."""
     first = make_event(EN_ID, "How do I export my chats?", ts="2026-11-01T00:00:00+00:00",
                        meta={"title": "Exporting chats"})
     answer = make_event(EN_ID, "Use the export.", first.id, role="assistant",
@@ -1197,7 +1204,7 @@ def _english_chat(inst) -> None:
     log = EventLog(db)
     try:
         log.append([first, answer])
-        put_enrichment(db, log, EN_ID, areas=("work",), title="Chat export")
+        put_enrichment(db, log, EN_ID, tags=("work",), title="Chat export")
     finally:
         log.close()
 
@@ -1258,7 +1265,7 @@ def test_chats_renders_in_english(client, inst):
 
 def test_chat_renders_in_english(client, inst, runner, fake_spine):
     _english_chat(inst)
-    (inst.home / "areas.txt").write_text("ai\nwork\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\nwork\n", encoding="utf-8")
     _config(inst, AUTO, TEAM, BROKEN, TAGGED, ENRICH)
     fake_spine({"wait_for": "go"})
     runner.start("Run", one_step(("sync",)))
@@ -1284,10 +1291,10 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     assert [button.text for button in team.all("button")] == ["Approve", "Reject"]
     assert team.one("a", text="Preview")["aria-current"] == "true"
     assert targets.one("[data-sink=broken] [data-state]").text == "cannot be read"
-    # A sink whose area filter keeps the chat away.
+    # A sink whose tag filter keeps the chat away.
     assert targets.one("[data-sink=tagged] [data-state]").text == "not up for approval"
     assert ("info", "Not up for approval: the sink still holds the chat back (no summary yet, or "
-                    "not in the home wiki yet), or the sink's area filter leaves it out.") in notes(targets)
+                    "not in the home wiki yet), or the sink's tag filter leaves it out.") in notes(targets)
     assert page.one("[data-card=preview] h3").text == "What team would get"
     summary = page.one("[data-card=summary]")
     assert summary.one("h3").text == "Summary"
@@ -1315,7 +1322,7 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
 
 
 def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
-    radar = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\n'
+    radar = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\n'
              'bank = "r"\napi_key_file = "no-such-key"\n')
     _config(inst, AUTO, radar, KEYED)
     errors = {t.name: t.error for t in chats.delete_targets(inst.config_path)}

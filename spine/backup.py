@@ -245,7 +245,7 @@ def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestoreP
 
 
 def _unknown_sinks(con: sqlite3.Connection, cfg: Config | None) -> tuple[str, ...]:
-    """The sinks the backup `con` knows and `cfg` does not: the [[sink]] names of its approvals
+    """The sinks the backup `con` knows and `cfg` does not: the sink names of its approvals
     and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them: the bank,
     a wiki's resolved repo path; a sink whose bank the config leaves open matches every bank
     of its provider). Empty without a config."""

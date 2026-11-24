@@ -1,4 +1,4 @@
-"""The settings' page Processing: the area list (AREAS_FILE, the card Areas), and
+"""The settings' page Processing: the tag list (TAGS_FILE, the card Tags), and
 the language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
 
 The form writes both in one change of spine.toml; the batch size only where it differs from what
@@ -6,8 +6,8 @@ the file says (so a first save adds no [app] for the default, and a broken enric
 repaired). The form has no language: the language of the summaries ([enrich] language) is chosen
 at the home wiki (sinks.save_summary_language), and the form leaves it as written. A form whose
 address and model are as the page showed them, without a key typed in, leaves [enrich] as
-written: it writes the batch size and, with an [enrich], takes a key file placed by hand. An area
-file written by hand into [enrich] stays until the form's box "Use areas from areas.txt" is
+written: it writes the batch size and, with an [enrich], takes a key file placed by hand. A tag
+file written by hand into [enrich] stays until the form's box "Use tags from tags.txt" is
 ticked. Saving a new language model (a new [enrich], another
 base_url or model) takes the old model's ways to turn thinking off out of extra_body and starts
 its "Check" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs or a short
@@ -36,7 +36,7 @@ from pathlib import Path
 
 import flask
 
-from spine.enrich.areas import AreaListError, load_areas
+from spine.enrich.tags import TagListError, load_tags
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded
@@ -47,7 +47,7 @@ from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.redo import RedoView, read_redo
-from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, named_file_is_set,
+from spine_app.queries.settings import (ENRICH_KEY_NAME, TAGS_FILE, named_file_is_set,
                                         non_empty_file, read_settings, thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
@@ -65,60 +65,60 @@ def page():
 
 log = logging.getLogger(__name__)
 
-# The key of why the language model cannot be saved yet (its text names AREAS_FILE: _areas_missing).
-NO_AREAS = text_key("settings.processing.errors.no_areas")
+# The key of why the language model cannot be saved yet (its text names TAGS_FILE: _tags_missing).
+NO_TAGS = text_key("settings.processing.errors.no_tags")
 _DIGITS = re.compile(r"[0-9]+")
 
 
 def page_context(view, refusal: Refusal | None) -> dict:
-    """What settings.html needs of this part: the values of its forms (the area list, the
+    """What settings.html needs of this part: the values of its forms (the tag list, the
     language model with the batch size), a refused one's inputs in their place (form_values)."""
     enrich = view.enrich
     enrich_form = form_values(refusal, "enrich", "enrich", dict(
         base_url=enrich.base_url if enrich else "",
         model=enrich.model if enrich else "",
-        enrich_batch=view.batch, own_areas=False))
-    return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
-                areas_form=form_values(refusal, "areas", "areas", dict(areas=view.areas_text)),
+        enrich_batch=view.batch, own_tags=False))
+    return dict(tags_file=TAGS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
+                tags_form=form_values(refusal, "tags", "tags", dict(tags=view.tags_text)),
                 enrich_form=enrich_form,
-                area_error=area_message(view.area_error),
-                area_warnings=[text for text in map(area_message, view.area_warnings) if text])
+                tag_error=tag_message(view.tag_error),
+                tag_warnings=[text for text in map(tag_message, view.tag_warnings) if text])
 
 
-# The core's message on an area list that its row in the Areas card says already: a wiki without
+# The core's message on a tag list that its row in the Tags card says already: a wiki without
 # its working copy ("Next: …" in the wiki's own row).
-_AREA_NO_COPY = "areas.sink.no_copy"
+_TAG_NO_COPY = "tags.sink.no_copy"
 
 
-def area_message(message: Message | None) -> str | None:
-    """`message`, a warning or the error of the core on the area lists (EffectiveAreas, coded),
-    as the Areas card shows it in the page's language: its code's text (core.<code>) with the
+def tag_message(message: Message | None) -> str | None:
+    """`message`, a warning or the error of the core on the tag lists (EffectiveTags, coded),
+    as the Tags card shows it in the page's language: its code's text (core.<code>) with the
     core's reason as it is, as a sentence; None for none, and for one the wiki's row says
     already (no working copy)."""
-    if message is None or message.code == _AREA_NO_COPY:
+    if message is None or message.code == _TAG_NO_COPY:
         return None
-    return t("settings.processing.area_messages.sentence",
+    return t("settings.processing.tag_messages.sentence",
              message=t(f"core.{message.code}", **message.params))
 
 
-@bp.post("/settings/areas")
-def save_areas():
-    given = flask.request.form.get("areas", "")
+@bp.post("/settings/tags")
+def save_tags():
+    given = flask.request.form.get("tags", "")
     text = given.replace("\r\n", "\n").replace("\r", "\n")     # a textarea sends CRLF
     if text and not text.endswith("\n"):
         text += "\n"
     folder = app_state().config_path.parent
     try:
-        problem = _area_problem(folder, text)
+        problem = _tag_problem(folder, text)
         if problem is None:
-            write_text_file(folder / AREAS_FILE, text)
+            write_text_file(folder / TAGS_FILE, text)
     except OSError as exc:
-        return render(422, "areas", t("settings.processing.errors.not_written",
-                                      reason=os_reason(exc)), areas=given)
+        return render(422, "tags", t("settings.processing.errors.not_written",
+                                     reason=os_reason(exc)), tags=given)
     if problem is not None:
-        return render(422, "areas", t("settings.processing.errors.invalid", problem=problem),
-                      field="areas", areas=given)
-    return saved("areas")
+        return render(422, "tags", t("settings.processing.errors.invalid", problem=problem),
+                      field="tags", tags=given)
+    return saved("tags")
 
 
 @bp.post("/settings/enrich")
@@ -128,9 +128,9 @@ def save_enrich():
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     given_batch = form.get("enrich_batch", "")
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
-    own_areas = "own_areas" in form     # the box beside an area file written by hand
+    own_tags = "own_tags" in form     # the box beside a tag file written by hand
     kept = dict(base_url="" if "@" in base_url else base_url, model=model,
-                enrich_batch=given_batch, own_areas=own_areas)
+                enrich_batch=given_batch, own_tags=own_tags)
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
         return render(422, "enrich", _secret_not_kept(message, api_key, "key"),
@@ -143,14 +143,14 @@ def save_enrich():
     instance = app_state().instance
     view = read_settings(instance)          # what the page showed of [enrich]
     shown = view.enrich
-    unchanged = not api_key and not own_areas and (base_url, model) == (
+    unchanged = not api_key and not own_tags and (base_url, model) == (
         (shown.base_url, shown.model) if shown else ("", ""))
-    keep_areas = view.areas_elsewhere is not None and not own_areas
-    problem = None if unchanged or keep_areas else _areas_missing(instance.config_path.parent)
+    keep_tags = view.tags_elsewhere is not None and not own_tags
+    problem = None if unchanged or keep_tags else _tags_missing(instance.config_path.parent)
     if problem is not None:
         return refused(problem)
     change = _EnrichChange(instance, base_url, model, bool(api_key), batch,
-                           batch_only=unchanged, keep_areas=keep_areas)
+                           batch_only=unchanged, keep_tags=keep_tags)
     response = _edit("enrich", change, kept, typed=api_key, what="key")
     if response is not None:
         return response
@@ -205,8 +205,8 @@ def _set_batch(doc, batch: int) -> None:
 
 class _EnrichChange:
     """The change of save_enrich to the document of spine.toml: [app] enrich_batch (_set_batch),
-    and [enrich] with the form's base_url and model and the area file AREAS_FILE (other keys stay
-    as they are: language, chosen at the home wiki, and those by hand; `keep_areas` keeps an area
+    and [enrich] with the form's base_url and model and the tag file TAGS_FILE (other keys stay
+    as they are: language, chosen at the home wiki, and those by hand; `keep_tags` keeps a tag
     file written by hand), and its api_key_file once a key was typed in (`typed`) or the form's
     key file was placed by hand.
     `batch_only` (the model's fields as the page showed them) leaves [enrich] as written but for
@@ -215,10 +215,10 @@ class _EnrichChange:
     thinking off then go, _strip_ways)."""
 
     def __init__(self, instance: Instance, base_url: str, model: str, typed: bool, batch: int, *,
-                 batch_only: bool, keep_areas: bool) -> None:
+                 batch_only: bool, keep_tags: bool) -> None:
         self._instance = instance
         self._values = {"base_url": base_url, "model": model,
-                        **({} if keep_areas else {"areas": AREAS_FILE})}
+                        **({} if keep_tags else {"tags": TAGS_FILE})}
         self._typed = typed
         self._batch = batch
         self._batch_only = batch_only
@@ -256,15 +256,15 @@ class _EnrichChange:
             enrich["api_key_file"] = key_file       # a key file placed by hand
 
 
-def _areas_missing(config_dir: Path) -> str | None:
+def _tags_missing(config_dir: Path) -> str | None:
     """Why the language model cannot be saved yet, or None: the core refuses [enrich] without a
-    valid area file AREAS_FILE (NO_AREAS, with the reason of one it refuses)."""
+    valid tag file TAGS_FILE (NO_TAGS, with the reason of one it refuses)."""
     try:
-        load_areas(config_dir / AREAS_FILE)
+        load_tags(config_dir / TAGS_FILE)
     except FileNotFoundError:
-        return t(NO_AREAS, file=AREAS_FILE)
-    except (OSError, UnicodeDecodeError, AreaListError) as exc:
-        return f"{t(NO_AREAS, file=AREAS_FILE)} ({exc})"
+        return t(NO_TAGS, file=TAGS_FILE)
+    except (OSError, UnicodeDecodeError, TagListError) as exc:
+        return f"{t(NO_TAGS, file=TAGS_FILE)} ({exc})"
     return None
 
 
@@ -311,16 +311,16 @@ def _strip_ways(enrich, config_dir: Path) -> None:
         keep_only(extra_body, kept)
 
 
-def _area_problem(folder: Path, text: str) -> str | None:
-    """What the core's load_areas finds wrong with `text` as an area file, or None: checked on a
+def _tag_problem(folder: Path, text: str) -> str | None:
+    """What the core's load_tags finds wrong with `text` as a tag file, or None: checked on a
     temporary file in `folder` (the instance's), removed again. The message names the line, not
     the temporary file. OSError (writing it) goes to the caller."""
-    fd, name = tempfile.mkstemp(dir=folder, prefix=f".{AREAS_FILE}.", suffix=".tmp")
+    fd, name = tempfile.mkstemp(dir=folder, prefix=f".{TAGS_FILE}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
-        load_areas(name)
-    except AreaListError as exc:
+        load_tags(name)
+    except TagListError as exc:
         detail = str(exc).removeprefix(f"{name}:")
         return (t("settings.processing.errors.line", detail=detail) if detail[:1].isdigit()
                 else detail.strip())

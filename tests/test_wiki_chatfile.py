@@ -110,13 +110,13 @@ def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
         'title: "Chats exportieren – Übersicht"\n'
         'chat_date: "2026-06-06T00:00:00+00:00"\n'
         f'content_fingerprint: "{enrichment.content_fp}"\n'
-        'areas: ["ai"]\n'
+        'tags: ["ai"]\n'
         'topics: ["ai/x"]\n'
         "---\n\n# Chats exportieren – Übersicht\n")
     fm = read_front_matter(cf.text)
     assert (fm["chat_id"], fm["content_fingerprint"], fm["topics"]) == (
         doc, enrichment.content_fp, ["ai/x"])
-    assert (fm["type"], fm["source"], fm["chat_date"], fm["areas"]) == (
+    assert (fm["type"], fm["source"], fm["chat_date"], fm["tags"]) == (
         "chat", "perplexity", "2026-06-06T00:00:00+00:00", ["ai"])
     # A title with line breaks (JSON keeps U+2028 as is) stays on its front matter line.
     odd = dataclasses.replace(
@@ -190,14 +190,14 @@ def test_yaml_style_hand_edits_are_read():
         "title: Plain text\n"
         "chat_date: 2026-07-14\n"
         'content_fingerprint: "fp"\n'
-        "areas: [ai, homelab]\n"
+        "tags: [ai, homelab]\n"
         "topics: [ai/x, homelab/y]\n"
         "---\n"
         "\n"
         "# Plain text\n")
     assert fm == {"type": "chat", "chat_id": "perplexity:abc", "title": "Plain text",
                   "chat_date": "2026-07-14", "content_fingerprint": "fp",
-                  "areas": ["ai", "homelab"], "topics": ["ai/x", "homelab/y"]}
+                  "tags": ["ai", "homelab"], "topics": ["ai/x", "homelab/y"]}
     # Raw labels are kept as written; they only have to normalise to a topic path.
     fm = read_front_matter(_front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy, ai/x]"}))
     assert fm["topics"] == ["Homelab/Reverse_Proxy", "ai/x"]
@@ -276,7 +276,7 @@ def test_scan_lists_a_file_with_a_bad_chat_date_as_unreadable(tmp_path):
 
 
 def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
-    # The topic model indexes labels by their path without the area; a one-segment label must
+    # The topic model indexes labels by their path without the tag; a one-segment label must
     # make its file unreadable, never reach a record. A label that normalises to a topic path is
     # kept as written. A missing title is "".
     chats = tmp_path / "chats" / "2026"

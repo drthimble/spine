@@ -78,6 +78,7 @@ summary_versions = "[app] summary_versions muss eine ganze Zahl von 1 bis {max} 
 # (spine_app/config_edit.py).
 [config_edit]
 not_tables = "{key} muss eine Liste von Tabellen ([[{key}]]) sein; in der spine.toml steht dort etwas anderes, das sich nur von Hand reparieren lässt"
+not_named_tables = "{key} muss je Name eine Tabelle enthalten ([{key}.NAME]); in der spine.toml steht dort etwas anderes, das sich nur von Hand reparieren lässt"
 
 # Die Felder der Formulare der Einstellungen (_forms.html).
 [forms]
@@ -86,10 +87,10 @@ approval_auto = "automatisch (alle Chats)"
 approval_manual = "durch mich (nur freigegebene)"
 with_author = "mit Autor"
 needs_author_html = 'braucht einen Autor (Abschnitt <a href="{href}">Autor</a>)'
-areas = "Bereiche"
-area_unlisted = "(nicht in der Liste)"
-untagged = "auch Chats ohne Bereich"
-areas_locked_html = 'Gesperrt, bis eine gültige Liste im Abschnitt <a href="{href}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.'
+tags = "Tags"
+tag_unlisted = "(nicht in der Liste)"
+untagged = "auch Chats ohne Tag"
+tags_locked_html = 'Gesperrt, bis eine gültige Liste im Abschnitt <a href="{href}">Tags</a> steht; beim Speichern bleibt der Filter, wie er ist.'
 init_wiki = "Arbeitskopie anlegen"
 
 # Ob ein Schlüssel oder Token gesetzt ist.
@@ -349,8 +350,8 @@ summaries = "erhält Zusammenfassungen"
 whole_chats = "erhält ganze Chats"
 manual = "nur freigegebene"
 all_chats = "alle Chats"
-areas = "Bereiche: {areas}"
-untagged = "+ ohne Bereich"
+tags = "Tags: {tags}"
+untagged = "+ ohne Tag"
 with_author = "nennt den Autor"
 
 [chips.manual_open]
@@ -388,10 +389,10 @@ crumb = "Ziele mit „Freigabe: durch mich“"
 help = "Ein Ziel mit „Freigabe: durch mich“ bekommt nur die Chats, die du hier freigibst; der nächste Lauf („Jetzt aktualisieren“ in der Übersicht) überträgt sie. „Ablehnen“ entfernt einen Chat aus diesem einen Ziel; eine Freigabe zurücknehmen heißt: ablehnen."
 how = "Wie Freigaben funktionieren"
 binds = "Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“); ebenso ein abgelehnter, der sich ändert. Eine korrigierte Zusammenfassung im Home-Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jedes weitere Wiki, das den Chat schon hat, bekommt sie am Ende des nächsten Laufs."
-listed = "Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Ein Chat, den das Ziel noch zurückhält (noch ohne Zusammenfassung oder noch nicht im Home-Wiki) oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. Der Titel oder „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jedes Wiki und jede Bank mit Zusammenfassungen. Aus einem Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird."
+listed = "Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Ein Chat, den das Ziel noch zurückhält (noch ohne Zusammenfassung oder noch nicht im Home-Wiki) oder den der Tag-Filter des Ziels ausschließt, fehlt darin. Der Titel oder „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jedes Wiki und jede Bank mit Zusammenfassungen. Aus einem Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird."
 terminal_html = 'Dasselbe im Terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> und <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
 no_sink = "Kein Ziel hat „Freigabe: durch mich“"
-no_sink_text_html = 'Ein Wiki oder eine Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{wiki_href}">Wiki</a> oder <a href="{hindsight_href}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.'
+no_sink_text_html = 'Ein Wiki oder eine Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{wiki_href}">Wiki</a> oder <a href="{hindsight_href}">Hindsight</a>) oder ein Ziel (<code>[sinks.&lt;name&gt;]</code>) mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.'
 filter = "Filter: Titel oder Kennung enthält"
 reset = "Nur offene, ohne Filter"
 include_decided = "auch entschiedene zeigen"
@@ -453,7 +454,7 @@ on_delete_list = "Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr e
 and = "{items} und {last}"
 unreadable = "lässt sich nicht lesen"
 not_listed = "steht nicht zur Freigabe an"
-not_listed_note = "Steht nicht zur Freigabe an: Das Ziel hält den Chat noch zurück (noch ohne Zusammenfassung oder noch nicht im Home-Wiki), oder der Bereichsfilter des Ziels schließt ihn aus."
+not_listed_note = "Steht nicht zur Freigabe an: Das Ziel hält den Chat noch zurück (noch ohne Zusammenfassung oder noch nicht im Home-Wiki), oder der Tag-Filter des Ziels schließt ihn aus."
 preview_missing = "Diesen Chat gibt es für dieses Ziel nicht"
 preview_error = "Was das Ziel bekäme, lässt sich nicht zeigen"
 preview_title = "Das bekäme {sink}"
@@ -570,7 +571,7 @@ data = "Daten & Instanz"
 saved = "Gespeichert."
 uploaded = "Datei hochgeladen."
 removed = "Entfernt."
-areas_removed = "Bereiche entfernt."
+tags_removed = "Tags entfernt."
 checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
 unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
 
@@ -584,14 +585,14 @@ homelater = "Das Home-Wiki ist noch nicht angelegt, weil gerade ein Lauf oder ei
 token = "Das eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern noch einmal ein."
 key = "Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim nächsten Speichern noch einmal ein."
 
-# Die Bereiche in der Zeile eines Ziels (_settings_parts.html).
-[settings.area_notes]
-missing = "Das Wiki führt Bereiche, die dein Filter nicht enthält: {areas}"
+# Die Tags in der Zeile eines Ziels (_settings_parts.html).
+[settings.tag_notes]
+missing = "Das Wiki führt Tags, die dein Filter nicht enthält: {tags}"
 take_in = "Aufnehmen"
-take_in_title = "Nimmt diese Bereiche in den Filter dieses Ziels auf"
-stale = "Nicht mehr in der Liste: {areas}"
-all_after = "Danach nimmt das Ziel alle Bereiche."
-remove_title = "Nimmt diese Bereiche aus dem Filter dieses Ziels"
+take_in_title = "Nimmt diese Tags in den Filter dieses Ziels auf"
+stale = "Nicht mehr in der Liste: {tags}"
+all_after = "Danach nimmt das Ziel alle Tags."
+remove_title = "Nimmt diese Tags aus dem Filter dieses Ziels"
 remove_filter = "Entfernen (Filter fällt weg)"
 
 # Die Seite Eingang (_settings_sources.html, spine_app/web/settings/sources.py): die Karten
@@ -666,52 +667,52 @@ token_not_saved = "Das Token lässt sich nicht speichern: {reason}"
 key_not_saved = "Der Schlüssel lässt sich nicht speichern: {reason}"
 
 # Die Seite Verarbeitung (_settings_processing.html, spine_app/web/settings/processing.py):
-# die Karten Bereiche und Sprachmodell.
+# die Karten Tags und Sprachmodell.
 [settings.processing]
-help = "Das Sprachmodell fasst jeden Chat zusammen und ordnet ihn den Bereichen zu. Jeder Klick auf „Jetzt aktualisieren“ tut das für so viele Chats, wie „Chats je Aktualisierung“ angibt; die übrigen sind noch nicht zusammengefasst und kommen mit den nächsten Klicks an die Reihe. Ohne Sprachmodell werden die Chats eingelesen und weitergegeben, aber nicht zusammengefasst. Zuerst die Bereiche speichern, dann das Sprachmodell."
-areas = "Bereiche"
-areas_none = "keine"
-areas_invalid = "Liste ungültig"
-areas_wiki_invalid = "Liste eines Wikis ungültig"
-areas_elsewhere_html = "Das Sprachmodell liest die Bereiche zurzeit aus <code>{elsewhere}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{file}</code>; das Sprachmodell nimmt sie, sobald es mit „Bereiche aus {file} nehmen“ gespeichert ist."
-areas_label_html = "Ein Bereich je Zeile, in <code>{file}</code> der Instanz"
-areas_aria = "Bereiche: ein Bereich je Zeile, in {file} der Instanz"
-from_wiki = "aus Wiki {name}: {areas}"
-# Ein Bereich, den die Listen verschieden beschreiben; dahinter jede Beschreibung mit ihrer Liste.
-conflict = "„{area}“ ist verschieden beschrieben:"
+help = "Das Sprachmodell fasst jeden Chat zusammen und versieht ihn mit Tags. Jeder Klick auf „Jetzt aktualisieren“ tut das für so viele Chats, wie „Chats je Aktualisierung“ angibt; die übrigen sind noch nicht zusammengefasst und kommen mit den nächsten Klicks an die Reihe. Ohne Sprachmodell werden die Chats eingelesen und weitergegeben, aber nicht zusammengefasst. Zuerst die Tags speichern, dann das Sprachmodell."
+tags = "Tags"
+tags_none = "keine"
+tags_invalid = "Liste ungültig"
+tags_wiki_invalid = "Liste eines Wikis ungültig"
+tags_elsewhere_html = "Das Sprachmodell liest die Tags zurzeit aus <code>{elsewhere}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{file}</code>; das Sprachmodell nimmt sie, sobald es mit „Tags aus {file} nehmen“ gespeichert ist."
+tags_label_html = "Ein Tag je Zeile, in <code>{file}</code> der Instanz"
+tags_aria = "Tags: ein Tag je Zeile, in {file} der Instanz"
+from_wiki = "aus Wiki {name}: {tags}"
+# Ein Tag, das die Listen verschieden beschreiben; dahinter jede Beschreibung mit ihrer Liste.
+conflict = "„{tag}“ ist verschieden beschrieben:"
 own_list = "eigene Liste"
 wiki_list = "Wiki {name}"
-areas_help_html = "Je Zeile ein Bereich als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Beispiel:"
-areas_more_html = "Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Bereiche sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams."
+tags_help_html = "Je Zeile ein Tag als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Beispiel:"
+tags_more_html = "Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Tags sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams."
 enrich = "Sprachmodell"
 no_model = "ohne Modell"
 thinking_off = "Denkmodus aus"
 not_set_up = "nicht eingerichtet"
-remove_title = "Entfernt [enrich] aus der spine.toml; die Schlüsseldatei und die Bereiche bleiben"
+remove_title = "Entfernt [enrich] aus der spine.toml; die Schlüsseldatei und die Tags bleiben"
 not_set_up_text = "Nicht eingerichtet: Die Chats werden eingelesen und weitergegeben, aber nicht zusammengefasst."
 model = "Modell"
 batch = "Chats je Aktualisierung"
-own_areas = "Bereiche aus {file} nehmen"
+own_tags = "Tags aus {file} nehmen"
 language_at_home = "Die Sprache der Zusammenfassungen wählst du am Home-Wiki (Ziele)."
-help_html = 'Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{file}"</code>).'
+help_html = 'Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und versieht sie mit Tags; die Tags müssen dafür vorher gespeichert sein (<code>tags = "{file}"</code>).'
 more_batch_html = "<b>Chats je Aktualisierung</b> (<code>[app] enrich_batch</code>): So viele Chats fasst ein Klick auf „Jetzt aktualisieren“ höchstens zusammen; die übrigen sind noch nicht zusammengefasst und kommen mit den nächsten Klicks an die Reihe. So bestimmst du, wie viel auf einmal ans Sprachmodell geht und wie viele Freigaben danach offen sind. Bleiben Adresse und Modell, wie sie stehen, und ist kein Schlüssel eingegeben, ändert das Formular nur diesen Wert; ohne Sprachmodell ebenso, solange Adresse und Modell leer sind."
 more_key_html = "Der Schlüssel liegt in <code>secrets/{key_name}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
 more_new_key_html = "Ein neuer Schlüssel ersetzt den alten, auch eine Umgebungsvariable (<code>api_key_env</code>). Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen."
 more_thinking_html = "<b>Denkmodus:</b> Ein Modell, das zuerst nachdenkt, verbraucht dafür seine Ausgabe (<code>max_output_tokens</code>), und lange Chats scheitern. „Prüfen“ stellt eine kleine Testfrage; denkt das Modell zuerst, schaltet „Prüfen“ den Denkmodus ab (in <code>extra_body</code>) oder erhöht die Ausgabegrenze und trägt das in die spine.toml ein; ist er abgeschaltet, steht oben „Denkmodus aus“. „Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt. Ein neues Modell bekommt seine eigene Einstellung: Beim Wechsel von Modell oder Adresse nimmt die App die des alten aus <code>extra_body</code>, die übrigen Schlüssel bleiben. Wer das Denken will, drückt nicht auf „Prüfen“ und stellt es nach einem Modellwechsel von Hand wieder ein."
 more_cut_off_html = "<b>Schneidet das Modell trotzdem ab</b> oder lässt sich das Denken nicht abschalten, bleibt von Hand unter <code>[enrich]</code>: ein höheres <code>max_output_tokens</code> und dafür ein kleineres <code>max_input_tokens</code>, damit beides in den Kontext passt (siehe <code>spine.toml.example</code>), oder ein Weg, den die App nicht kennt, in <code>extra_body</code> oder in einer eigenen Liste der Wege (<code>thinking_off</code>) (siehe <code>docs/enrichment.md</code>)."
 
-# Warum die Bereiche oder das Sprachmodell abgelehnt wurden (processing.py).
+# Warum die Tags oder das Sprachmodell abgelehnt wurden (processing.py).
 [settings.processing.errors]
-no_areas = "Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei {file} lehnt der Kern das Sprachmodell ab."
-not_written = "Die Bereiche lassen sich nicht speichern: {reason}"
-invalid = "Die Bereiche lassen sich so nicht speichern: {problem}"
-# Die Zeile der Bereichsdatei, um die es im Grund des Kerns geht ({detail}: ihre Nummer und der Grund).
+no_tags = "Zuerst die Tags speichern (Abschnitt „Tags“): Ohne gültige Tag-Datei {file} lehnt der Kern das Sprachmodell ab."
+not_written = "Die Tags lassen sich nicht speichern: {reason}"
+invalid = "Die Tags lassen sich so nicht speichern: {problem}"
+# Die Zeile der Tag-Datei, um die es im Grund des Kerns geht ({detail}: ihre Nummer und der Grund).
 line = "Zeile {detail}"
 batch = "Bitte bei „Chats je Aktualisierung“ eine ganze Zahl von 1 bis {max} angeben."
 
-# Eine Meldung des Kerns zu einer Bereichsliste in der Karte „Bereiche“
-# (processing.area_message; {message}: ihr Text, core.areas.*) als Satz.
-[settings.processing.area_messages]
+# Eine Meldung des Kerns zu einer Tag-Liste in der Karte „Tags“
+# (processing.tag_message; {message}: ihr Text, core.tags.*) als Satz.
+[settings.processing.tag_messages]
 sentence = "{message}."
 
 # „Alles neu zusammenfassen“: die eingeklappte Karte unter Verarbeitung (nur mit Sprachmodell),
@@ -759,7 +760,7 @@ folder_broken = "Der Ordner der eigenen Sprachpakete ist kaputt: {why}"
 help = "Wohin deine Chats gehen: in Wikis (das Home-Wiki und weitere, etwa ein Team-Wiki) und in Hindsight-Banken. Jedes Ziel legt fest, welche Chats es bekommt; der Autor gilt für alle."
 shared = "Was beide Formulare gemeinsam haben"
 shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt. Umbenennen geht dann nicht, denn die Freigaben hängen am Namen.'
-shared_areas_html = "<b>Bereiche</b> (<code>tags</code>): Nur Chats, die das Sprachmodell einem angehakten Bereich zuordnet, kommen hinein, mit „auch Chats ohne Bereich“ auch die ohne; keiner angehakt heißt alle. Schon Übertragenes bleibt."
+shared_tags_html = "<b>Tags</b> (<code>tags</code>): Nur Chats, denen das Sprachmodell ein angehaktes Tag gibt, kommen hinein, mit „auch Chats ohne Tag“ auch die ohne; keines angehakt heißt alle. Schon Übertragenes bleibt."
 shared_author_html = '<b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus <a href="{href}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.'
 shared_secrets_html = "<b>Token und Schlüssel</b> liegen in <code>secrets/</code> der Instanz (das Token eines Wikis in <code>secrets/wiki-&lt;name&gt;-token</code>, der Schlüssel einer Bank in <code>secrets/hindsight-&lt;name&gt;-key</code>), nie in der spine.toml, und werden nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
 author = "Autor"
@@ -772,8 +773,8 @@ author_email_placeholder = "vorname@example.org"
 author_commits = "Steht als Autor in jedem Commit, den Spine in einem Wiki macht, selbst angegeben und nicht geprüft (bei einem gemeinsamen Forge-Token zeigt die Forge den Besitzer des Tokens als den, der pusht). Ohne E-Mail nehmen die Commits die von git."
 author_help_html = "Der Name, den jedes Ziel mit „mit Autor“ nennt, Wiki wie Bank (<code>author</code> oben in der spine.toml): Wer ein Ziel mit dir teilt, sieht, von wem ein Chat stammt. „Entfernen“ geht erst, wenn kein Ziel mehr „mit Autor“ hat."
 edit = "Ändern"
-# Von Hand im [[sink]] eines Ziels ({a}, {b}: zwei seiner Schlüssel).
-by_hand_html = "<b>Von Hand</b> in der spine.toml: weitere Schlüssel des <code>[[sink]]</code> (etwa <code>{a}</code> oder <code>{b}</code>); das Formular lässt sie stehen."
+# Von Hand im [sinks.<name>] eines Ziels ({a}, {b}: zwei seiner Schlüssel).
+by_hand_html = "<b>Von Hand</b> in der spine.toml: weitere Schlüssel des Ziels <code>[sinks.&lt;name&gt;]</code> (etwa <code>{a}</code> oder <code>{b}</code>) oder seiner Verbindung; das Formular lässt sie stehen."
 # „Forgejo oder GitLab“: eine Liste von Namen, deren letzter mit „oder“ angefügt ist.
 either = "{items} oder {last}"
 
@@ -798,13 +799,15 @@ init_clone = "Klont das Repository aus {forge} in die Arbeitskopie (spine wiki i
 init_local = "Legt die Arbeitskopie als git-Repository an (spine wiki init)"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben"
 remove_local_title = "Entfernt den Eintrag aus der spine.toml; die Arbeitskopie bleibt"
-next_clone = "Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
-next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es mitbringt."
+next_clone = "Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es mitbringt."
+next_local = "Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es mitbringt."
 empty = "Kein Home-Wiki. Die App legt es an, sobald das Sprachmodell eingerichtet ist."
 add = "Wiki hinzufügen"
 unknown_forge = "{forge} (unbekannt)"
 web_url = "Adresse des Repositorys (web_url)"
 web_url_placeholder = "https://gitlab.com/gruppe/projekt"
+repo_url = "Klon-URL (repo_url)"
+repo_url_placeholder = "https://gitlab.com/gruppe/projekt.git"
 branch = "Zweig"
 language = "Sprache des Wikis"
 language_same = "wie die Zusammenfassung ({name})"
@@ -815,14 +818,14 @@ pr = "als {pr}"
 maintain_pages = "Seitenpflege"
 help_html = "Das Home-Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; es bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa ein Team-Wiki."
 name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys. Ein neuer Name behält Arbeitskopie und Token-Datei."
-more_setup_html = "<b>Einrichten:</b> Ein weiteres Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
+more_setup_html = "<b>Einrichten:</b> Ein weiteres Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse (ohne <code>.git</code>, ohne Benutzer und Passwort) und seine Klon-URL eintragen und speichern: bei Forgejo <code>https://host/besitzer/repo</code> und <code>https://host/besitzer/repo.git</code>, bei GitLab <code>https://host/gruppe/projekt</code> und <code>https://host/gruppe/projekt.git</code>, auch mit Untergruppen. Adresse, Klon-URL, Forge, Branch und Token kommen in die Verbindung des Wikis <code>[wikis.&lt;name&gt;]</code>, der Rest in sein Ziel <code>[sinks.&lt;name&gt;]</code>. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository; bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es liegt in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: ein Token mit der Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit der Arbeitskopie selbst; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request."
 more_publish_html = "<b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich hinein; ist der Zweig geschützt, kommt sie als Pull-Request. „als Pull-Request“ schlägt jede Änderung aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in der Forge mergt; das braucht das Token. GitLab sagt Merge-Request."
 more_summary_language_html = "<b>Sprache der Zusammenfassungen und des Home-Wikis</b> (<code>[enrich] language</code>): Zur Wahl stehen die mitgelieferten Sprachpakete und die im Ordner <code>languages/</code> neben <code>spine.toml</code>. Die weiteren Wikis nehmen sie, solange ihre Sprache „wie die Zusammenfassung“ ist."
 more_pages_html = "<b>Seitenpflege</b> (<code>maintain_pages</code>): Das Wiki schreibt aus seinen Chats mit dem Sprachmodell Themenseiten und Übersichten. Ohne Haken schreibt es nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten eines Team-Wikis pflegt."
 more_language_html = "<b>Sprache des Wikis:</b> die der Themenseiten, der <code>README.md</code>, der <code>INDEX.md</code> und der Jahreslisten. Die Chat-Dateien bleiben in der Sprache ihrer Zusammenfassung."
-more_several_html = "<b>Mehrere Wikis:</b> Jedes weitere Wiki kopiert seine Chat-Dateien aus dem Home-Wiki (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt das Home-Wiki nur bestimmte Bereiche, nimmt das weitere nur Bereiche daraus."
+more_several_html = "<b>Mehrere Wikis:</b> Jedes weitere Wiki kopiert seine Chat-Dateien aus dem Home-Wiki (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt das Home-Wiki nur bestimmte Tags, nimmt das weitere nur Tags daraus."
 more_remove_html = "<b>Entfernen</b> nimmt nur den Eintrag aus der spine.toml; Token-Datei und Arbeitskopie bleiben liegen. Das Home-Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt es sich entfernen."
 more_local_html = "<b>Lokal:</b> Ein Wiki ohne Forge bleibt auf diesem Rechner und lässt sich nur in der spine.toml ändern, denn das Formular richtet nur Wikis mit einer Forge (Forgejo oder GitLab) ein; „Arbeitskopie anlegen“ macht seinen Ordner zu einem git-Repository."
 
@@ -835,6 +838,7 @@ other = "{count} weitere"
 [settings.sinks.hindsight]
 none = "keine"
 name_placeholder = "eigene"
+url = "Server-URL (url)"
 bank = "Bank"
 content = "Inhalt"
 content_chat = "ganze Chats"
@@ -845,7 +849,7 @@ add = "Bank hinzufügen"
 help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus dem Home-Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt."
 name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight. Ein neuer Name behält die Schlüsseldatei."
 more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann das Home-Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
-more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>."
+more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>. Server-URL und Schlüssel kommen in die Verbindung der Bank <code>[hindsight.&lt;name&gt;]</code>, der Rest in ihr Ziel <code>[sinks.&lt;name&gt;]</code>."
 
 [settings.sinks.hindsight.banks]
 one = "{count} Bank"
@@ -853,17 +857,19 @@ other = "{count} Banken"
 
 # Warum ein Ziel oder der Autor abgelehnt wurde (sinks.py).
 [settings.sinks.errors]
-name_rule = "Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit einem Bindestrich beginnen und höchstens 40 Zeichen lang sein."
+name_rule = "Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit einem Buchstaben beginnen und darf höchstens 40 Zeichen lang sein."
 for_example = "Zum Beispiel: „{name}“."
-taken = "Der Name „{name}“ ist schon vergeben: Jeder Eintrag [[sink]] braucht einen eigenen Namen."
+taken = "Der Name „{name}“ ist schon vergeben: Jedes Ziel braucht einen eigenen Namen."
+# Eine Verbindung ({table}: etwa [hindsight.mini]), die der neue Name eines Ziels übernähme.
+connection_taken = "In der spine.toml steht schon eine Verbindung {table} (von Hand, vielleicht für ein anderes Programm); ein Ziel dieses Namens würde sie überschreiben. Bitte wähle einen anderen Namen."
 no_enrich = "Das Sprachmodell ist in der spine.toml nicht mehr eingerichtet; ohne es gibt es keine Zusammenfassungen. Bitte die Seite neu laden."
 no_home_removal = "Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus der spine.toml, legt die App es beim nächsten Start wieder an."
-no_local_edit = "Dieses Wiki hat keine Forge: Das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein; ein Wiki ohne Forge ändert man von Hand in der spine.toml."
+no_local_edit = "Dieses Wiki hat keine Verbindung: Das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein; ein Wiki ohne Verbindung ändert man von Hand in der spine.toml."
 unknown_forge = "Unbekannte Forge: Die App richtet Wikis mit {forges} ein."
 no_author = "Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel „mit Autor“ hat)."
-no_area_list = "Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche speichern (Abschnitt „Bereiche“)."
+no_tag_list = "Ein Tag-Filter braucht eine gültige Tag-Liste: zuerst die Tags speichern (Abschnitt „Tags“)."
 no_manual_rename = "Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben."
-unlisted_areas = "Diese Bereiche stehen nicht in der Bereichsliste: {areas}. Zuerst im Abschnitt „Bereiche“ eintragen."
+unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abschnitt „Tags“ eintragen."
 
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten
 # Sicherung und Instanz.
@@ -940,8 +946,8 @@ forced = "denkt zuerst, und kein bekannter Weg schaltet das ab"
 [core.delete]
 ask = "mit --yes erneut ausführen, um zu löschen"
 # Was `spine delete` ablehnt.
-ssot_only_with_sinks = "--ssot-only gilt nur für eine Instanz ohne [[sink]]"
-no_sinks = "Es ist kein [[sink]] eingetragen; jedes Ziel, an das der Chat ging, in der spine.toml eintragen (oder --config angeben), damit er auch dort gelöscht wird; eine Instanz ohne Ziele löscht mit --ssot-only"
+ssot_only_with_sinks = "--ssot-only gilt nur für eine Instanz ohne Ziele"
+no_sinks = "Es ist kein Ziel eingetragen; jedes Ziel, an das der Chat ging, in der spine.toml eintragen (oder --config angeben), damit er auch dort gelöscht wird; eine Instanz ohne Ziele löscht mit --ssot-only"
 v1_database = "Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie erst in eine neue V2-Datenbank importieren"
 
 [core.restore]
@@ -980,26 +986,26 @@ wiki_locked = "Das Home-Wiki {repo} ist von einem anderen Git-Befehl gesperrt (.
 wiki_entry = "Das Wiederherstellen des Home-Wikis würde '{name}' schreiben oder entfernen, ein Link, etwas hinter einem Link oder keine gewöhnliche Datei"
 failed = "Wiederherstellen gescheitert: {why}"
 
-# Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
+# Was das Lesen der Tag-Listen fand ({why}: der Grund des Kerns, wie er ist): die eigene
 # Liste oder die eines Wikis ({name}, {file}: die Liste in seiner Arbeitskopie). Die Karte
-# „Bereiche“ macht einen Satz daraus (settings.processing.area_messages).
-[core.areas.own]
-unreadable = "Die eigene Bereichsliste ('{file}') lässt sich nicht lesen ({why})"
-invalid = "Die eigene Bereichsliste ist ungültig: {why}"
+# „Tags“ macht einen Satz daraus (settings.processing.tag_messages).
+[core.tags.own]
+unreadable = "Die eigene Tag-Liste ('{file}') lässt sich nicht lesen ({why})"
+invalid = "Die eigene Tag-Liste ist ungültig: {why}"
 
-[core.areas.sink]
-unreadable = "Die Bereichsliste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why})"
-invalid = "Die Bereichsliste des Wikis „{name}“ ({file}) ist ungültig: {why}"
-no_copy = "Das Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); seine Bereiche fehlen in der Liste"
-stale_tags = "Der Bereichsfilter des Ziels „{name}“ nennt Bereiche, die in keiner Liste stehen: {areas}"
+[core.tags.sink]
+unreadable = "Die Tag-Liste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why})"
+invalid = "Die Tag-Liste des Wikis „{name}“ ({file}) ist ungültig: {why}"
+no_copy = "Das Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); seine Tags fehlen in der Liste"
+stale_tags = "Der Tag-Filter des Ziels „{name}“ nennt Tags, die in keiner Liste stehen: {tags}"
 
-# Die Liste eines weiteren Wikis: Seine Bereiche fehlen in der Liste.
-[core.areas.side]
-unreadable = "Die Bereichsliste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why}); seine Bereiche fehlen in der Liste"
-invalid = "Die Bereichsliste des Wikis „{name}“ ({file}) ist ungültig: {why}; seine Bereiche fehlen in der Liste"
+# Die Liste eines weiteren Wikis: Seine Tags fehlen in der Liste.
+[core.tags.side]
+unreadable = "Die Tag-Liste des Wikis „{name}“ ({file}) lässt sich nicht lesen ({why}); seine Tags fehlen in der Liste"
+invalid = "Die Tag-Liste des Wikis „{name}“ ({file}) ist ungültig: {why}; seine Tags fehlen in der Liste"
 
 # Was an einer spine.toml nicht stimmt (spine.config.ConfigError), wie der Kern es sagt. {where}
-# ist die Tabelle, wie die spine.toml sie nennt („[[sink]] 'x':“, „[enrich]“); {why} und
+# ist die Tabelle, wie die spine.toml sie nennt („[sinks.x]:“, „[wikis.x]:“, „[enrich]“); {why} und
 # {problem} sind die Gründe des Kerns, wie sie sind.
 [core.config]
 not_found = "Die Konfigurationsdatei fehlt: {path}"
@@ -1010,7 +1016,7 @@ unknown_top_keys = "Unbekannte Schlüssel auf oberster Ebene: {keys}; gültig: {
 unknown_keys = "{where} unbekannte Schlüssel: {keys}; gültig: {valid}"
 keys_not_taken = "{where} vom Anbieter '{provider}' nicht genutzt: {keys}; gültig: {valid}"
 no_home = "Pfad '{value}': Das ~ lässt sich nicht auflösen (kein solcher Benutzer oder kein Home-Ordner)"
-base_url = "{where} base_url {problem} (eine Adresse http(s)://host[:port][/path])"
+base_url = "{where} {key} {problem} (eine Adresse http(s)://host[:port][/path])"
 not_a_string = "{where} {key} muss ein nicht leerer Text sein"
 not_positive_integer = "{where} {key} muss eine positive ganze Zahl sein"
 not_non_negative_integer = "{where} {key} muss eine nicht negative ganze Zahl sein"
@@ -1019,41 +1025,45 @@ not_positive_seconds = "{where} {key} muss eine positive Zahl sein (Sekunden)"
 not_a_boolean = "{where} {key} muss true oder false sein"
 not_a_choice = "{where} {key} muss \"{first}\" oder \"{second}\" sein"
 not_source_names = "{where} {key} muss eine Liste von Quellennamen sein"
-not_tag_names = "{where} {key} muss eine Liste von Bereichsnamen sein"
+not_tag_names = "{where} {key} muss eine Liste von Tag-Namen sein"
 two_secret_sources = "{where} {env} oder {file}, nicht beides"
 merge_overlap = "{where} merge_overlap muss eine Zahl über 0 und höchstens 1 sein"
+forge_missing = "{where} forge fehlt; gültig: {valid}"
 unknown_forge = "{where} unbekannte Forge {forge}; gültig: {valid}"
 web_url = "{where} {why}"
+repo_url = "{where} repo_url muss eine Klon-URL sein: http(s)://, ssh://, file:// oder user@host:path"
+repo_url_credentials = "{where} repo_url darf kein Passwort enthalten und in einer http(s)-URL keinen Benutzer (das Token kommt aus token_env oder token_file)"
 not_a_branch = "{where} branch {branch} ist kein Branch-Name"
-forge_without_web_url = "{where} forge und web_url gehören zusammen"
-pr_only = "{where} mode = \"pr_only\" braucht forge, web_url und ein Token (token_env oder token_file)"
-forge_keys_unused = "{where} {keys} ohne forge und web_url nicht genutzt"
-forge_name = "{where} Ein Wiki mit Forge braucht einen Namen aus Buchstaben, Ziffern, '.', '_' und '-' (er benennt den Branch spine/NAME)"
-sink_without_name = "[[sink]] #{number} braucht einen nicht leeren Text als `name`"
-sink_without_provider = "[[sink]] '{name}' braucht einen Anbieter (provider); gültig: {valid}"
+pr_only = "{where} mode = \"pr_only\" braucht eine Wiki-Verbindung mit Token (token_env oder token_file in ihrem [wikis.NAME])"
+forge_keys_unused = "{where} {keys} ohne Wiki-Verbindung (wiki) nicht genutzt"
+bad_name = "Name '{name}' ({kind}): ein Kleinbuchstabe, dann bis zu 39 Kleinbuchstaben, Ziffern oder '_'"
+sinks_not_tables = "{key} muss je Name eine Tabelle enthalten ([{key}.NAME])"
+connection_keys = "{where} unbekannte Schlüssel: {keys}; gültig: {valid} (was ein Ziel mit ihr tut, gehört in sein [sinks.NAME])"
+unknown_connection = "[sinks.{sink}]: {kind} '{connection}' ist keine Verbindung in der spine.toml"
+sink_without_provider = "[sinks.{name}] braucht einen Anbieter (provider); gültig: {valid}"
 unknown_provider = "{where} unbekannter Anbieter {provider}; gültig: {valid}"
 wiki_without_repo = "{where} Der Anbieter 'wiki' braucht repo"
 sink_without_keys = "{where} Der Anbieter '{provider}' braucht {keys}"
 unknown_source = "{where} async_sources: unbekannte Quelle '{source}'; gültig: {valid}"
 format_not_source = "{where} async_sources: unbekannte Quelle '{source}' (ein Format; seine Chats haben die Quelle '{chat_source}'); gültig: {valid}"
-untagged_without_tags = "{where} include_untagged braucht einen Bereichsfilter (tags in [[sink]])"
+untagged_without_tags = "{where} include_untagged braucht einen Tag-Filter (tags)"
 summary_async = "{where} async_sources gilt nicht mit content = \"summary\" (eine Zusammenfassung wird synchron gesendet)"
 enrich_not_table = "[enrich] muss eine Tabelle sein"
 extra_body_not_table = "[enrich] extra_body muss eine Tabelle sein"
 split_budget = "[enrich] max_input_tokens * chars_per_token muss mindestens 1 Zeichen und endlich sein"
 archive_not_table = "[archive] muss eine Tabelle sein"
 archive_level = "[archive] level muss eine ganze Zahl von 0 bis 9 sein"
-same_repo = "[[sink]] '{name}': dasselbe Repo wie '{other}'; jedes Wiki braucht ein eigenes Repo"
-same_branch = "[[sink]] '{name}': derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jedes Wiki braucht einen eigenen Branch"
+same_repo = "[sinks.{name}]: dasselbe Repo wie '{other}'; jedes Wiki braucht ein eigenes Repo"
+same_branch = "[sinks.{name}]: derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jedes Wiki braucht einen eigenen Branch"
 no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einem setzen (deinem Home-Wiki, der Heimat deiner Zusammenfassungen)"
-two_homes = "[[sink]] '{name}': home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
-only_wiki_not_home = "[[sink]] '{name}': Das einzige Wiki-Ziel ist das Home-Wiki; home = false entfernen"
-summary_without_wiki = "[[sink]] '{name}': content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien des Home-Wikis)"
-chat_template_not_home = "[[sink]] '{name}': chat_template gehört zum Home-Wiki '{home}': Dieses Wiki kopiert seine Chatdateien"
-wiki_without_tags = "[[sink]] '{name}': Das Home-Wiki '{home}' nimmt nur die Bereiche {areas}; diesem Wiki einen Bereichsfilter darin geben"
-sink_without_tags = "[[sink]] '{name}': Das Home-Wiki '{home}' nimmt nur die Bereiche {areas}; diesem Ziel einen Bereichsfilter darin geben"
-areas_not_home = "[[sink]] '{name}': Bereiche {outside} nicht im Home-Wiki '{home}' (tags {areas})"
-untagged_not_home = "[[sink]] '{name}': include_untagged braucht include_untagged auch beim Home-Wiki '{home}'"
+two_homes = "[sinks.{name}]: home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
+only_wiki_not_home = "[sinks.{name}]: Das einzige Wiki-Ziel ist das Home-Wiki; home = false entfernen"
+summary_without_wiki = "[sinks.{name}]: content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien des Home-Wikis)"
+chat_template_not_home = "[sinks.{name}]: chat_template gehört zum Home-Wiki '{home}': Dieses Wiki kopiert seine Chatdateien"
+wiki_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Wiki einen Tag-Filter darin geben"
+sink_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Ziel einen Tag-Filter darin geben"
+tags_not_home = "[sinks.{name}]: Tags {outside} nicht im Home-Wiki '{home}' (tags {tags})"
+untagged_not_home = "[sinks.{name}]: include_untagged braucht include_untagged auch beim Home-Wiki '{home}'"
 db_not_string = "`db` muss ein nicht leerer Text sein"
 author_not_string = "`author` muss ein nicht leerer Text sein"
 author_ident = "`author` darf keine Steuerzeichen (Zeilenumbrüche) oder spitzen Klammern enthalten: git würde sie aus dem Autor eines Commits streichen; eine E-Mail gehört in author_email"
@@ -1063,11 +1073,9 @@ knowledge_incomplete = "[[knowledge]] #{number} braucht `path` und `format`"
 knowledge_path = "[[knowledge]] #{number}: `path` muss ein nicht leerer Text sein"
 knowledge_format = "[[knowledge]] #{number}: `format` muss ein Text sein"
 unknown_format = "[[knowledge]] #{number}: unbekanntes Format '{format}'; gültig: {valid}"
-sink_not_table = "[[sink]] muss eine Tabelle sein (`[[sink]]` mit einem `name`)"
-duplicate_sink = "[[sink]] Der Name '{name}' kommt doppelt vor"
-summary_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit content = \"summary\" braucht eine eigene Bank"
-manual_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
-author_needed = "[[sink]] '{name}': with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
+summary_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit content = \"summary\" braucht eine eigene Bank"
+manual_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
+author_needed = "[sinks.{name}]: with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
 app_not_table = "[app] muss eine Tabelle sein"
 unknown_language = "{where} Sprache '{language}' ist kein Sprachpaket; vorhanden: {valid}"
 invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {why}"

@@ -59,7 +59,7 @@ def test_the_shipped_headings_follow_the_language():
     assert "## Entscheidungen" in find_pack("de", None).chat
     assert template_headings(find_pack("en", None).page)[0] == "Current state"
     assert template_headings(find_pack("de", None).page)[0] == "Aktueller Stand"
-    assert "$list" in find_pack("de", None).year and "$areas" in find_pack("en", None).readme
+    assert "$list" in find_pack("de", None).year and "$tags" in find_pack("en", None).readme
 
 
 def test_an_own_pack_is_listed_and_replaces_a_shipped_one(tmp_path):
@@ -120,7 +120,7 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
     ({"pack.toml": EN_TOML.replace('one = "{count} chat"', 'single = "{count} chat"')},
      "unknown key(s): count.chats.single"),
     ({"chat.md": "# $title\n"}, "$summary is missing"),
-    ({"readme.md": "# $wiki\n"}, "$areas is missing"),
+    ({"readme.md": "# $wiki\n"}, "$tags is missing"),
     ({"index.md": "$tree $oops\n"}, "unknown placeholder(s): $oops"),
     ({"year.md": "# $year $chats\n"}, "unknown placeholder(s): $chats"),
     ({"page.md": "$overview $state $sections $sources\n"}, "H1"),   # page_template_findings

@@ -78,6 +78,7 @@ summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
 not_tables = "{key} must be an array of tables ([[{key}]]); spine.toml has something else there, which only a change by hand can repair"
+not_named_tables = "{key} must hold one table per name ([{key}.NAME]); spine.toml has something else there, which only a change by hand can repair"
 
 # The fields of the settings' forms (_forms.html).
 [forms]
@@ -86,10 +87,10 @@ approval_auto = "automatic (all chats)"
 approval_manual = "by me (approved chats only)"
 with_author = "with author"
 needs_author_html = 'needs an author (see the <a href="{href}">Author</a> section)'
-areas = "Areas"
-area_unlisted = "(not in the list)"
-untagged = "also chats without an area"
-areas_locked_html = 'Locked until the <a href="{href}">Areas</a> section has a valid list; saving keeps the filter as it is.'
+tags = "Tags"
+tag_unlisted = "(not in the list)"
+untagged = "also chats without a tag"
+tags_locked_html = 'Locked until the <a href="{href}">Tags</a> section has a valid list; saving keeps the filter as it is.'
 init_wiki = "Create working copy"
 
 # Whether a key or token is set.
@@ -344,8 +345,8 @@ summaries = "gets summaries"
 whole_chats = "gets whole chats"
 manual = "approved only"
 all_chats = "all chats"
-areas = "Areas: {areas}"
-untagged = "+ no area"
+tags = "Tags: {tags}"
+untagged = "+ no tag"
 with_author = "names the author"
 
 [chips.manual_open]
@@ -382,10 +383,10 @@ crumb = "Sinks with “Approval: by me”"
 help = "A sink with “Approval: by me” only gets the chats you approve here; the next run (“Update now” on the overview) sends them. “Reject” removes a chat from this one sink; to take back an approval, reject the chat."
 how = "How approvals work"
 binds = "An approval covers the chat as it is now: its content, not a fixed text. When the chat grows (a new answer, a new branch), it comes up for approval again (“changed”); so does a rejected chat that changes. A summary corrected in the home wiki, on the other hand, is passed on without a new approval: every bank and every other wiki that already has the chat gets it at the end of the next run."
-listed = "The list only shows chats the sink would get once approved: a chat the sink still holds back (no summary yet, or not in the home wiki yet), or one the sink's area filter leaves out, is not in it. The title or “View” opens the chat's page with exactly the text the sink would get. You can correct the summary there, before or after approving; every wiki and every bank that gets summaries gets the corrected text. From a wiki, “Reject” removes the chat with a commit that is published right away."
+listed = "The list only shows chats the sink would get once approved: a chat the sink still holds back (no summary yet, or not in the home wiki yet), or one the sink's tag filter leaves out, is not in it. The title or “View” opens the chat's page with exactly the text the sink would get. You can correct the summary there, before or after approving; every wiki and every bank that gets summaries gets the corrected text. From a wiki, “Reject” removes the chat with a commit that is published right away."
 terminal_html = 'The same in a terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> and <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
 no_sink = "No sink has “Approval: by me”"
-no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only)” (in the settings under <a href="{wiki_href}">Wiki</a> or <a href="{hindsight_href}">Hindsight</a>), or a <code>[[sink]]</code> with <code>approval = "manual"</code> in spine.toml, only gets the chats you approve here.'
+no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only)” (in the settings under <a href="{wiki_href}">Wiki</a> or <a href="{hindsight_href}">Hindsight</a>), or a sink (<code>[sinks.&lt;name&gt;]</code>) with <code>approval = "manual"</code> in spine.toml, only gets the chats you approve here.'
 filter = "Filter: title or ID contains"
 reset = "Open chats only, no filter"
 include_decided = "also show decided chats"
@@ -447,7 +448,7 @@ on_delete_list = "The chat is on the delete list; no run imports or sends it any
 and = "{items} and {last}"
 unreadable = "cannot be read"
 not_listed = "not up for approval"
-not_listed_note = "Not up for approval: the sink still holds the chat back (no summary yet, or not in the home wiki yet), or the sink's area filter leaves it out."
+not_listed_note = "Not up for approval: the sink still holds the chat back (no summary yet, or not in the home wiki yet), or the sink's tag filter leaves it out."
 preview_missing = "This chat does not exist for this sink"
 preview_error = "What the sink would get cannot be shown"
 preview_title = "What {sink} would get"
@@ -564,7 +565,7 @@ data = "Data & instance"
 saved = "Saved."
 uploaded = "Uploaded."
 removed = "Removed."
-areas_removed = "Areas removed."
+tags_removed = "Tags removed."
 checking = "Saved. The language model is being checked now."
 unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
 
@@ -578,14 +579,14 @@ homelater = "The home wiki is not set up yet because a run or another action is 
 token = "The token you entered has not been saved; enter it again the next time you save."
 key = "The key you entered has not been saved; enter it again the next time you save."
 
-# The areas at a sink's row (_settings_parts.html).
-[settings.area_notes]
-missing = "The wiki has areas that your filter leaves out: {areas}"
+# The tags at a sink's row (_settings_parts.html).
+[settings.tag_notes]
+missing = "The wiki has tags that your filter leaves out: {tags}"
 take_in = "Add"
-take_in_title = "Adds these areas to this sink's filter"
-stale = "No longer in the list: {areas}"
-all_after = "The sink then takes all areas."
-remove_title = "Takes these areas out of this sink's filter"
+take_in_title = "Adds these tags to this sink's filter"
+stale = "No longer in the list: {tags}"
+all_after = "The sink then takes all tags."
+remove_title = "Takes these tags out of this sink's filter"
 remove_filter = "Remove (drops the filter)"
 
 # The Sources page (_settings_sources.html, spine_app/web/settings/sources.py): the Sources and
@@ -659,52 +660,52 @@ token_not_saved = "The token cannot be saved: {reason}"
 key_not_saved = "The key cannot be saved: {reason}"
 
 # The Processing page (_settings_processing.html, spine_app/web/settings/processing.py): the
-# Areas and Language model cards.
+# Tags and Language model cards.
 [settings.processing]
-help = "The language model summarizes each chat and assigns it to areas. Each click on “Update now” does this for as many chats as “Chats per update” says; the rest are not summarized yet and get their turn with the following clicks. Without a language model, chats are imported and passed on but not summarized. Save the areas first, then the language model."
-areas = "Areas"
-areas_none = "none"
-areas_invalid = "list invalid"
-areas_wiki_invalid = "a wiki's list is invalid"
-areas_elsewhere_html = "The language model currently reads the areas from <code>{elsewhere}</code> (set by hand). This field writes <code>{file}</code>; the language model switches to it once you save it with “Use areas from {file}” ticked."
-areas_label_html = "One area per line, in the instance's <code>{file}</code>"
-areas_aria = "Areas: one area per line, in the instance's {file}"
-from_wiki = "from wiki {name}: {areas}"
-# An area the lists describe differently; each description follows, with the list it is from.
-conflict = "“{area}” is described differently:"
+help = "The language model summarizes each chat and tags it. Each click on “Update now” does this for as many chats as “Chats per update” says; the rest are not summarized yet and get their turn with the following clicks. Without a language model, chats are imported and passed on but not summarized. Save the tags first, then the language model."
+tags = "Tags"
+tags_none = "none"
+tags_invalid = "list invalid"
+tags_wiki_invalid = "a wiki's list is invalid"
+tags_elsewhere_html = "The language model currently reads the tags from <code>{elsewhere}</code> (set by hand). This field writes <code>{file}</code>; the language model switches to it once you save it with “Use tags from {file}” ticked."
+tags_label_html = "One tag per line, in the instance's <code>{file}</code>"
+tags_aria = "Tags: one tag per line, in the instance's {file}"
+from_wiki = "from wiki {name}: {tags}"
+# A tag the lists describe differently; each description follows, with the list it is from.
+conflict = "“{tag}” is described differently:"
 own_list = "your list"
 wiki_list = "wiki {name}"
-areas_help_html = "One area per line, as a short name of lowercase letters, digits and <code>-</code>, optionally followed by a colon and a hint at what belongs to it. For example:"
-areas_more_html = "Blank lines and lines starting with <code>#</code> are ignored. Areas are the top level: broad fields, around 8 to 12; topics and projects sit below them. You maintain the list yourself, following your team's conventions."
+tags_help_html = "One tag per line, as a short name of lowercase letters, digits and <code>-</code>, optionally followed by a colon and a hint at what belongs to it. For example:"
+tags_more_html = "Blank lines and lines starting with <code>#</code> are ignored. Tags are the top level: broad fields, around 8 to 12; topics and projects sit below them. You maintain the list yourself, following your team's conventions."
 enrich = "Language model"
 no_model = "no model"
 thinking_off = "thinking off"
 not_set_up = "not set up"
-remove_title = "Removes [enrich] from spine.toml; the key file and the areas stay"
+remove_title = "Removes [enrich] from spine.toml; the key file and the tags stay"
 not_set_up_text = "Not set up: chats are imported and passed on but not summarized."
 model = "Model"
 batch = "Chats per update"
-own_areas = "Use areas from {file}"
+own_tags = "Use tags from {file}"
 language_at_home = "You choose the language of the summaries at the home wiki (Sinks)."
-help_html = 'An endpoint that speaks the OpenAI API (such as LiteLLM or Ollama), at its address <code>http(s)://host[:port][/path]</code> without user name or password. It summarizes the chats and assigns them to areas, so the areas must be saved first (<code>areas = "{file}"</code>).'
+help_html = 'An endpoint that speaks the OpenAI API (such as LiteLLM or Ollama), at its address <code>http(s)://host[:port][/path]</code> without user name or password. It summarizes the chats and tags them, so the tags must be saved first (<code>tags = "{file}"</code>).'
 more_batch_html = "<b>Chats per update</b> (<code>[app] enrich_batch</code>): at most this many chats one click on “Update now” summarizes; the rest are not summarized yet and get their turn with the following clicks. That way you decide how much goes to the language model at once and how many approvals are open afterwards. If the address and model stay as they are and no key is entered, the form changes only this value; the same goes without a language model, as long as the address and model are empty."
 more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</code>, never in spine.toml, and is never shown. Leaving the field empty keeps the current value; if you'd rather not type the key into the browser, create the file yourself and save with the field empty."
 more_new_key_html = "A new key replaces the old one, including an environment variable (<code>api_key_env</code>). Other settings in <code>[enrich]</code> (such as <code>timeout</code>) are set by hand; the form leaves them as they are."
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."
 more_cut_off_html = "<b>If the model still cuts off answers</b> or its thinking cannot be turned off, you can still adjust <code>[enrich]</code> by hand: a higher <code>max_output_tokens</code> with a lower <code>max_input_tokens</code>, so that both fit in the context (see <code>spine.toml.example</code>), or a method the app doesn't know, in <code>extra_body</code> or in your own list of methods (<code>thinking_off</code>; see <code>docs/enrichment.md</code>)."
 
-# Why the areas or the language model were refused (processing.py).
+# Why the tags or the language model were refused (processing.py).
 [settings.processing.errors]
-no_areas = "Save the areas first (in the Areas section): without a valid area file {file}, the core refuses the language model."
-not_written = "The areas cannot be saved: {reason}"
-invalid = "The areas cannot be saved like this: {problem}"
-# The line of the area file the core's reason is about ({detail}: its number and the reason).
+no_tags = "Save the tags first (in the Tags section): without a valid tag file {file}, the core refuses the language model."
+not_written = "The tags cannot be saved: {reason}"
+invalid = "The tags cannot be saved like this: {problem}"
+# The line of the tag file the core's reason is about ({detail}: its number and the reason).
 line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per update”."
 
-# The core's message on an area list in the Areas card (processing.area_message; {message}: its
-# text, core.areas.*) as a sentence.
-[settings.processing.area_messages]
+# The core's message on a tag list in the Tags card (processing.tag_message; {message}: its
+# text, core.tags.*) as a sentence.
+[settings.processing.tag_messages]
 sentence = "{message}."
 
 # "Redo every summary": the folded card under Processing (with a language model only), its
@@ -751,7 +752,7 @@ folder_broken = "The folder of your own language packs is broken: {why}"
 help = "Where your chats go: into wikis (the home wiki and others, such as a team wiki) and into Hindsight banks. Each sink decides which chats it gets; the author applies to all of them."
 shared = "What both forms share"
 shared_approval_html = '<b>Approval: by me</b> (<code>approval = "manual"</code>): only chats you approve under “Approvals” go in; the page appears in the navigation as soon as there is such a sink. Such a sink cannot be renamed, because its approvals are tied to its name.'
-shared_areas_html = "<b>Areas</b> (<code>tags</code>): only chats the language model assigns to a ticked area go in, and with “also chats without an area” those without one too; none ticked means all. What was already sent stays."
+shared_tags_html = "<b>Tags</b> (<code>tags</code>): only chats the language model gives a ticked tag go in, and with “also chats without a tag” those without one too; none ticked means all. What was already sent stays."
 shared_author_html = '<b>With author</b> (<code>with_author</code>) adds the name from <a href="{href}">Author</a> to every chat, so whoever shares the sink with you can see who a chat is from.'
 shared_secrets_html = "<b>Tokens and keys</b> are kept in the instance's <code>secrets/</code> (a wiki's token in <code>secrets/wiki-&lt;name&gt;-token</code>, a bank's key in <code>secrets/hindsight-&lt;name&gt;-key</code>), never in spine.toml, and are never shown. Leaving a field empty keeps the current value; if you'd rather not type a value into the browser, create the file yourself and save with the field empty."
 author = "Author"
@@ -764,8 +765,8 @@ author_email_placeholder = "jane@example.org"
 author_commits = "Shown as the author of every commit Spine makes in a wiki, self-declared and not checked (with a shared forge token the forge shows the token's owner as the pusher). Without an e-mail the commits take git's own."
 author_help_html = "The name every sink with “with author” adds, wiki or bank (<code>author</code> at the top of spine.toml): whoever shares a sink with you can see who a chat is from. “Remove” only works once no sink has “with author” any more."
 edit = "Edit"
-# By hand in a sink's [[sink]] ({a}, {b}: two of its keys).
-by_hand_html = "<b>By hand</b> in spine.toml: other keys of the <code>[[sink]]</code> (such as <code>{a}</code> or <code>{b}</code>); the form leaves them as they are."
+# By hand in a sink's [sinks.<name>] ({a}, {b}: two of its keys).
+by_hand_html = "<b>By hand</b> in spine.toml: other keys of the sink's <code>[sinks.&lt;name&gt;]</code> (such as <code>{a}</code> or <code>{b}</code>) or of its connection; the form leaves them as they are."
 # “Forgejo or GitLab”: a list of names whose last one is joined with “or”.
 either = "{items} or {last}"
 
@@ -789,13 +790,15 @@ init_clone = "Clones the repository from {forge} into the working copy (spine wi
 init_local = "Creates the working copy as a git repository (spine wiki init)"
 remove_title = "Removes the entry from spine.toml; the token file and the working copy stay"
 remove_local_title = "Removes the entry from spine.toml; the working copy stays"
-next_clone = "Next: “Create working copy” clones the repository; only then does “Update now” write to this wiki. Until then, the areas it brings are missing too."
-next_local = "Next: “Create working copy” sets it up as a git repository; only then does “Update now” write to this wiki. Until then, the areas it brings are missing too."
+next_clone = "Next: “Create working copy” clones the repository; only then does “Update now” write to this wiki. Until then, the tags it brings are missing too."
+next_local = "Next: “Create working copy” sets it up as a git repository; only then does “Update now” write to this wiki. Until then, the tags it brings are missing too."
 empty = "No home wiki yet. The app creates it once the language model is set up."
 add = "Add wiki"
 unknown_forge = "{forge} (unknown)"
 web_url = "Repository address (web_url)"
 web_url_placeholder = "https://gitlab.com/group/project"
+repo_url = "Clone URL (repo_url)"
+repo_url_placeholder = "https://gitlab.com/group/project.git"
 branch = "Branch"
 language = "Language of the wiki"
 language_same = "as the summaries ({name})"
@@ -806,14 +809,14 @@ pr = "as a {pr}"
 maintain_pages = "Maintain pages"
 help_html = "The app creates the home wiki once the language model is set up: the instance's <code>wikis/home</code>, a git repository without a forge and without pages, the home of your summaries; it stays on this computer. Add other wikis here, such as a team wiki."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as wiki), not the repository's name. A new name keeps the working copy and the token file."
-more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address (without <code>.git</code>, without user name or password) and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included. Then “Create working copy” clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>)."
+more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address (without <code>.git</code>, without user name or password) and its clone URL, and save: on Forgejo <code>https://host/owner/repo</code> and <code>https://host/owner/repo.git</code>, on GitLab <code>https://host/group/project</code> and <code>https://host/group/project.git</code>, subgroups included. The address, the clone URL, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. Then “Create working copy” clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>api</code> and <code>write_repository</code> (<code>read_api</code> is not enough). It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers, so changes then come as a merge request."
 more_publish_html = "<b>Publish:</b> “directly to the branch” writes every change straight into it; if the branch is protected, the change comes as a pull request. “as a pull request” proposes every change from the branch <code>spine/&lt;name&gt;</code>, which you or your team merge on the forge; this needs the token. GitLab calls it a merge request."
 more_summary_language_html = "<b>Language of the summaries and the home wiki</b> (<code>[enrich] language</code>): the choice holds the shipped language packs and those in the folder <code>languages/</code> next to <code>spine.toml</code>. The other wikis take it while their language is “as the summaries”."
 more_pages_html = "<b>Maintain pages</b> (<code>maintain_pages</code>): the wiki uses the language model to write topic pages and overviews from its chats. Unticked, it only writes the chat files, for example when another instance maintains the pages of a team wiki."
 more_language_html = "<b>Language of the wiki:</b> that of the topic pages, the <code>README.md</code>, the <code>INDEX.md</code> and the year lists. The chat files stay in the language of their summary."
-more_several_html = "<b>Several wikis:</b> every additional wiki copies its chat files from the home wiki (<code>home = true</code>) and needs a repository or branch of its own. If the home wiki takes only certain areas, an additional wiki can only take areas from among them."
+more_several_html = "<b>Several wikis:</b> every additional wiki copies its chat files from the home wiki (<code>home = true</code>) and needs a repository or branch of its own. If the home wiki takes only certain tags, an additional wiki can only take tags from among them."
 more_remove_html = "<b>Remove</b> only takes the entry out of spine.toml; the token file and the working copy stay. The home wiki stays as long as a language model is set up; without one, it can be removed."
 more_local_html = "<b>Local:</b> a wiki without a forge stays on this computer and can only be changed in spine.toml, since the form only sets up wikis with a forge (Forgejo or GitLab); “Create working copy” turns its folder into a git repository."
 
@@ -826,6 +829,7 @@ other = "{count} more wikis"
 [settings.sinks.hindsight]
 none = "none"
 name_placeholder = "personal"
+url = "Server URL (url)"
 bank = "Bank"
 content = "Content"
 content_chat = "whole chats"
@@ -836,7 +840,7 @@ add = "Add bank"
 help_content_html = "<b>Content:</b> your own bank is best given whole chats, a team bank is better off with the summaries from the home wiki: less noise, and you approve exactly the text it gets."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as personal), not the bank's name in Hindsight. A new name keeps the key file."
 more_content_html = '<b>Whole chats</b> (<code>content = "chat"</code>): Hindsight recommends keeping the richest form. <b>Summaries</b> (<code>content = "summary"</code>) are available once the language model is set up, as the app then creates the home wiki. A sink with summaries or with “Approval: by me” needs a bank of its own.'
-more_key_html = "<b>Key:</b> the API key of the Hindsight instance, if it requires one; it is kept in <code>secrets/hindsight-&lt;name&gt;-key</code>."
+more_key_html = "<b>Key:</b> the API key of the Hindsight instance, if it requires one; it is kept in <code>secrets/hindsight-&lt;name&gt;-key</code>. The server URL and the key go into the bank's connection <code>[hindsight.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>."
 
 [settings.sinks.hindsight.banks]
 one = "{count} bank"
@@ -844,17 +848,19 @@ other = "{count} banks"
 
 # Why a sink or the author was refused (sinks.py).
 [settings.sinks.errors]
-name_rule = "The name may only contain lowercase letters, digits and hyphens, must not start with a hyphen, and can be at most 40 characters long."
+name_rule = "The name may only contain lowercase letters, digits and underscores, must start with a letter, and can be at most 40 characters long."
 for_example = "For example: “{name}”."
-taken = "The name “{name}” is already taken: every [[sink]] entry needs a name of its own."
+taken = "The name “{name}” is already taken: every sink needs a name of its own."
+# A connection ({table}: such as [hindsight.mini]) that the new name of a sink would take over.
+connection_taken = "spine.toml already has a connection {table} (written by hand, perhaps for another program); a sink of this name would overwrite it. Choose another name."
 no_enrich = "The language model is no longer set up in spine.toml; without it there are no summaries. Please reload the page."
 no_home_removal = "The home wiki stays: it is the home of your summaries, and the other wikis and the banks copy from it. If you remove it from spine.toml by hand, the app sets it up again at the next start."
-no_local_edit = "This wiki has no forge: the form sets up wikis with a forge (Forgejo or GitLab); a wiki without a forge is changed by hand in spine.toml."
+no_local_edit = "This wiki has no connection: the form sets up wikis with a forge (Forgejo or GitLab); a wiki without a connection is changed by hand in spine.toml."
 unknown_forge = "Unknown forge: the app sets up wikis with {forges}."
 no_author = "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no sink has “with author”)."
-no_area_list = "An area filter needs a valid area list: save the areas first (in the Areas section)."
+no_tag_list = "A tag filter needs a valid tag list: save the tags first (in the Tags section)."
 no_manual_rename = "Approvals are tied to the name: a sink with “Approval: by me” cannot be renamed, since under a new name all its chats would be open again. For a new name, add a new sink and approve its chats again."
-unlisted_areas = "These areas are not in the area list: {areas}. Add them in the Areas section first."
+unlisted_tags = "These tags are not in the tag list: {tags}. Add them in the Tags section first."
 
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and
 # Instance cards.
@@ -932,8 +938,8 @@ forced = "thinks first and no known way turns it off"
 [core.delete]
 ask = "re-run with --yes to delete"
 # What `spine delete` refuses.
-ssot_only_with_sinks = "--ssot-only is only for an instance without [[sink]]"
-no_sinks = "no [[sink]] is defined; add every sink the chat was synced to in spine.toml (or pass --config) so it is deleted there too; an instance without sinks deletes with --ssot-only"
+ssot_only_with_sinks = "--ssot-only is only for an instance without sinks"
+no_sinks = "no sink is defined; add every sink the chat was synced to in spine.toml (or pass --config) so it is deleted there too; an instance without sinks deletes with --ssot-only"
 v1_database = "this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
 
 [core.restore]
@@ -971,26 +977,26 @@ wiki_locked = "the home wiki {repo} is locked by another git command (.git/index
 wiki_entry = "restoring the home wiki would write or remove '{name}', which is a link, lies behind one or is no plain file"
 failed = "restore failed: {why}"
 
-# What reading the area lists found ({why}: the core's reason as it is): your own list, or a
-# wiki's ({name}, {file}: the list in its working copy). The Areas card makes a sentence of it
-# (settings.processing.area_messages).
-[core.areas.own]
-unreadable = "Your area list ('{file}') cannot be read ({why})"
-invalid = "Your area list is invalid: {why}"
+# What reading the tag lists found ({why}: the core's reason as it is): your own list, or a
+# wiki's ({name}, {file}: the list in its working copy). The Tags card makes a sentence of it
+# (settings.processing.tag_messages).
+[core.tags.own]
+unreadable = "Your tag list ('{file}') cannot be read ({why})"
+invalid = "Your tag list is invalid: {why}"
 
-[core.areas.sink]
-unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})"
-invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}"
-no_copy = "The wiki “{name}” has no working copy (run spine wiki init); its areas are left out of the list"
-stale_tags = "The area filter of the sink “{name}” names areas that are in no list: {areas}"
+[core.tags.sink]
+unreadable = "The tag list of the wiki “{name}” ({file}) cannot be read ({why})"
+invalid = "The tag list of the wiki “{name}” ({file}) is invalid: {why}"
+no_copy = "The wiki “{name}” has no working copy (run spine wiki init); its tags are left out of the list"
+stale_tags = "The tag filter of the sink “{name}” names tags that are in no list: {tags}"
 
-# A side wiki's list: its areas are left out of the list.
-[core.areas.side]
-unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why}); its areas are left out of the list"
-invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}; its areas are left out of the list"
+# A side wiki's list: its tags are left out of the list.
+[core.tags.side]
+unreadable = "The tag list of the wiki “{name}” ({file}) cannot be read ({why}); its tags are left out of the list"
+invalid = "The tag list of the wiki “{name}” ({file}) is invalid: {why}; its tags are left out of the list"
 
 # What is wrong with a spine.toml (spine.config.ConfigError), as the core says it. {where} is the
-# table as spine.toml names it ("[[sink]] 'x':", "[enrich]"); {why} and {problem} are the
+# table as spine.toml names it ("[sinks.x]:", "[wikis.x]:", "[enrich]"); {why} and {problem} are the
 # core's reasons as they are.
 [core.config]
 not_found = "config file not found: {path}"
@@ -1001,7 +1007,7 @@ unknown_top_keys = "unknown top-level key(s): {keys}; valid: {valid}"
 unknown_keys = "{where} unknown key(s): {keys}; valid: {valid}"
 keys_not_taken = "{where} not taken by provider '{provider}': {keys}; valid: {valid}"
 no_home = "path '{value}': the ~ cannot be expanded (no such user or no home folder)"
-base_url = "{where} base_url {problem} (an address http(s)://host[:port][/path])"
+base_url = "{where} {key} {problem} (an address http(s)://host[:port][/path])"
 not_a_string = "{where} {key} must be a non-empty string"
 not_positive_integer = "{where} {key} must be a positive integer"
 not_non_negative_integer = "{where} {key} must be a non-negative integer"
@@ -1013,38 +1019,42 @@ not_source_names = "{where} {key} must be a list of source names"
 not_tag_names = "{where} {key} must be a list of tag names"
 two_secret_sources = "{where} {env} or {file}, not both"
 merge_overlap = "{where} merge_overlap must be a number above 0 and at most 1"
+forge_missing = "{where} forge is missing; valid: {valid}"
 unknown_forge = "{where} unknown forge {forge}; valid: {valid}"
 web_url = "{where} {why}"
+repo_url = "{where} repo_url must be a clone URL: http(s)://, ssh://, file:// or user@host:path"
+repo_url_credentials = "{where} repo_url must not hold a password, nor a user in an http(s) URL (the token comes from token_env or token_file)"
 not_a_branch = "{where} branch {branch} is not a branch name"
-forge_without_web_url = "{where} forge and web_url go together"
-pr_only = "{where} mode = \"pr_only\" needs forge, web_url and a token (token_env or token_file)"
-forge_keys_unused = "{where} {keys} not used without forge and web_url"
-forge_name = "{where} a wiki with a forge needs a name of letters, digits, '.', '_' and '-' (it names the branch spine/NAME)"
-sink_without_name = "[[sink]] #{number} needs a non-empty string `name`"
-sink_without_provider = "[[sink]] '{name}' needs a provider; valid: {valid}"
+pr_only = "{where} mode = \"pr_only\" needs a wiki connection with a token (token_env or token_file in its [wikis.NAME])"
+forge_keys_unused = "{where} {keys} not used without a wiki connection (wiki)"
+bad_name = "{kind} name '{name}': a lowercase letter, then up to 39 lowercase letters, digits or '_'"
+sinks_not_tables = "{key} must hold one table per name ([{key}.NAME])"
+connection_keys = "{where} unknown key(s): {keys}; valid: {valid} (what a sink does with it belongs in its [sinks.NAME])"
+unknown_connection = "[sinks.{sink}]: {kind} '{connection}' is no connection in spine.toml"
+sink_without_provider = "[sinks.{name}] needs a provider; valid: {valid}"
 unknown_provider = "{where} unknown provider {provider}; valid: {valid}"
 wiki_without_repo = "{where} provider 'wiki' needs repo"
 sink_without_keys = "{where} provider '{provider}' needs {keys}"
 unknown_source = "{where} async_sources unknown source '{source}'; valid: {valid}"
 format_not_source = "{where} async_sources unknown source '{source}' (a format; its chats have the source '{chat_source}'); valid: {valid}"
-untagged_without_tags = "{where} include_untagged needs a tags filter (tags in [[sink]])"
+untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
 summary_async = "{where} async_sources is not used with content = \"summary\" (a summary is sent synchronously)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
 split_budget = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 archive_not_table = "[archive] must be a table"
 archive_level = "[archive] level must be an integer from 0 to 9"
-same_repo = "[[sink]] '{name}': same repo as '{other}'; every wiki needs a repo of its own"
-same_branch = "[[sink]] '{name}': same forge branch as '{other}' ({web_url} {branch}); every wiki needs a branch of its own"
+same_repo = "[sinks.{name}]: same repo as '{other}'; every wiki needs a repo of its own"
+same_branch = "[sinks.{name}]: same forge branch as '{other}' ({web_url} {branch}); every wiki needs a branch of its own"
 no_home_wiki = "wiki sinks {names}: set home = true on exactly one (the home wiki, the home of the summaries)"
-two_homes = "[[sink]] '{name}': home = true on more than one wiki sink (already '{other}')"
-only_wiki_not_home = "[[sink]] '{name}': the only wiki sink is the home wiki; drop home = false"
-summary_without_wiki = "[[sink]] '{name}': content = \"summary\" needs a wiki sink (its summaries are the chat files of the home wiki)"
-chat_template_not_home = "[[sink]] '{name}': chat_template belongs to the home wiki '{home}': this wiki copies its chat files"
-wiki_without_tags = "[[sink]] '{name}': the home wiki '{home}' takes only the areas {areas}; give this wiki a tags filter within them"
-sink_without_tags = "[[sink]] '{name}': the home wiki '{home}' takes only the areas {areas}; give this sink a tags filter within them"
-areas_not_home = "[[sink]] '{name}': areas {outside} not in the home wiki '{home}' (tags {areas})"
-untagged_not_home = "[[sink]] '{name}': include_untagged needs include_untagged on the home wiki '{home}' too"
+two_homes = "[sinks.{name}]: home = true on more than one wiki sink (already '{other}')"
+only_wiki_not_home = "[sinks.{name}]: the only wiki sink is the home wiki; drop home = false"
+summary_without_wiki = "[sinks.{name}]: content = \"summary\" needs a wiki sink (its summaries are the chat files of the home wiki)"
+chat_template_not_home = "[sinks.{name}]: chat_template belongs to the home wiki '{home}': this wiki copies its chat files"
+wiki_without_tags = "[sinks.{name}]: the home wiki '{home}' takes only the tags {tags}; give this wiki a tags filter within them"
+sink_without_tags = "[sinks.{name}]: the home wiki '{home}' takes only the tags {tags}; give this sink a tags filter within them"
+tags_not_home = "[sinks.{name}]: tags {outside} not in the home wiki '{home}' (tags {tags})"
+untagged_not_home = "[sinks.{name}]: include_untagged needs include_untagged on the home wiki '{home}' too"
 db_not_string = "`db` must be a non-empty string"
 author_not_string = "`author` must be a non-empty string"
 author_ident = "`author` must hold no control characters (line breaks) or angle brackets: git would drop them from a commit's author; an email goes into author_email"
@@ -1054,11 +1064,9 @@ knowledge_incomplete = "[[knowledge]] #{number} needs both `path` and `format`"
 knowledge_path = "[[knowledge]] #{number}: `path` must be a non-empty string"
 knowledge_format = "[[knowledge]] #{number}: `format` must be a string"
 unknown_format = "[[knowledge]] #{number} unknown format '{format}'; valid: {valid}"
-sink_not_table = "[[sink]] must be a table (use `[[sink]]` with a `name`)"
-duplicate_sink = "[[sink]] duplicate name '{name}'"
-summary_bank_shared = "[[sink]] '{name}': same provider and bank as '{other}'; a sink with content = \"summary\" needs a bank of its own"
-manual_bank_shared = "[[sink]] '{name}': same provider and bank as '{other}'; a sink with approval = \"manual\" needs a bank of its own"
-author_needed = "[[sink]] '{name}': with_author = true needs a top-level author = \"...\" in spine.toml"
+summary_bank_shared = "[sinks.{name}]: same provider and bank as '{other}'; a sink with content = \"summary\" needs a bank of its own"
+manual_bank_shared = "[sinks.{name}]: same provider and bank as '{other}'; a sink with approval = \"manual\" needs a bank of its own"
+author_needed = "[sinks.{name}]: with_author = true needs a top-level author = \"...\" in spine.toml"
 app_not_table = "[app] must be a table"
 unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
 invalid_language = "{where} language pack '{language}' cannot be used: {why}"

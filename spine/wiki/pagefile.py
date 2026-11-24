@@ -28,9 +28,19 @@ from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_l
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
-# Both are copied into the wiki repo as they are.
+# Copied into the wiki repo as it is.
 SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
-WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+# Written into the wiki repo with its anchor rule filled in (render_wiki_schema).
+_WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+
+
+def render_wiki_schema(forge: str | None) -> str:
+    """The wiki's `wiki-schema.toml` for the knowledge-proxy: the shipped one with `anchors`
+    set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): "gitlab"
+    on GitLab, else "forgejo" (a local wiki too, as anchors.slug builds them)."""
+    anchors = "gitlab" if forge == "gitlab" else "forgejo"
+    return _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
+
 
 # A ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such names).
 REF = r"\d{4}/[a-z0-9][a-z0-9-]*"
@@ -231,7 +241,7 @@ def page_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
     invalid, such as a missing H1. The template's own links are taken to exist; one that leaves
     the repository is a finding. Its anchors are made and checked by the rule `slug`, the
     wiki's forge's (as in PageContext)."""
-    topic = "area/topic"
+    topic = "tag/topic"
     data = PageData(topic, PageContent.empty(topic), {}, "2000-01-01", "new", 0)
     text = render_page(data, PageContext("topic", None, (), (), (), {}, slug=slug), template)
     return validate_page(text, template_headings(template), lambda path: True, page_path(topic),
@@ -251,7 +261,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
     front = {"type": "topic", "topic_id": data.topic, "title": content.title,
-             "description": content.description, "area": data.topic.split("/")[0],
+             "description": content.description, "tag": data.topic.split("/")[0],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
              "synthesized": True, "sources": len(data.sources),
@@ -477,7 +487,7 @@ def _ref(raw, at: str) -> str:
 
 def _topic(raw, at: str) -> str:
     if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
-        raise _Invalid(f"{at}: {raw!r} is not a topic path area/topic[/subtopic…]")
+        raise _Invalid(f"{at}: {raw!r} is not a topic path tag/topic[/subtopic…]")
     return raw
 
 

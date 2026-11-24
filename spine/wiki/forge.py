@@ -1,7 +1,7 @@
 """The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links, the rights
 on a branch and pull requests (GitLab: merge requests). FORGES lists the known types, Forgejo and
-GitLab, as in the knowledge-proxy; `[[sink]] forge` names the entry. The API goes over urllib, the
-token only in a header, and never into a message."""
+GitLab, as in the knowledge-proxy; `forge` in a wiki connection [wikis.<name>] names the entry.
+The API goes over urllib, the token only in a header, and never into a message."""
 from __future__ import annotations
 
 import http.client
@@ -17,13 +17,13 @@ from spine.wiki.anchors import Slug, gitlab_slug, slug
 
 TIMEOUT = 15.0
 EXCERPT_CHARS = 300
-# The forge branch a wiki pulls and publishes when its [[sink]] names none.
+# The forge branch a wiki pulls and publishes when its connection names none.
 DEFAULT_BRANCH = "main"
-# The ways a wiki with a forge publishes (`[[sink]] mode`): push to its branch, or a pull request
+# The ways a wiki with a forge publishes (its sink's `mode`): push to its branch, or a pull request
 # from spine/<name>.
 MODES = ("direct_write", "pr_only")
 # How it publishes, and how often it pushes while the forge's branch moves on, when its
-# [[sink]] says nothing.
+# sink says nothing.
 DEFAULT_MODE = "direct_write"
 DEFAULT_PUSH_ATTEMPTS = 3
 
@@ -64,10 +64,6 @@ class Forge(Protocol):
     # The forge's rule of heading anchors (spine/wiki/anchors.py), by which the wiki's pages link
     # and check their headings: a staticmethod of the class.
     slug: Slug
-
-    def clone_url(self) -> str:
-        """The URL git clones the repository from (`spine wiki init`)."""
-        ...
 
     def edit_url(self, branch: str, path: str) -> str:
         """The web page that edits `path` (relative to the repo) on `branch`."""
@@ -204,12 +200,6 @@ class _RestForge:
             raise ValueError("the forge token is not one word of printable ASCII")
         self._token = token
         self._transport = transport or self._http
-
-    def clone_url(self) -> str:
-        """`<web_url>.git`: GitLab answers git at the bare address with a redirect to it, which
-        spine never follows (git.auth_env); Forgejo serves git there as well. check_origin drops
-        the ".git", so a clone from either form passes."""
-        return self._web + ".git"
 
     # -- API shared by the forges --------------------------------------------------------------
 
@@ -588,6 +578,6 @@ def _field(pull: object, side: str, key: str) -> object:
     return branch.get(key) if isinstance(branch, dict) else None
 
 
-# `[[sink]] forge` names the entry: Forgejo (and Gitea) or GitLab. Each entry is a class with a
-# static parse_web_url, which config uses to check web_url.
+# A wiki connection's `forge` names the entry: Forgejo (and Gitea) or GitLab. Each entry is a
+# class with a static parse_web_url, which config uses to check web_url.
 FORGES: dict[str, type] = {"forgejo": ForgejoForge, "gitlab": GitLabForge}

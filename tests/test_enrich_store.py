@@ -20,7 +20,7 @@ def _enrichment(document_id="perplexity:a", **overrides) -> Enrichment:
     fields = dict(document_id=document_id, content_fp="cfp", enrich_version=ENRICH_VERSION,
                   chat_date=ING, model="m1", enriched_at="2026-11-11T00:00:00+00:00", parts=1,
                   input_tokens=None, output_tokens=None, seconds=12.5,
-                  result=valid_result(areas=["homelab"], title="Ports", topics=[]))
+                  result=valid_result(tags=["homelab"], title="Ports", topics=[]))
     fields.update(overrides)
     return Enrichment(**fields)
 
@@ -46,11 +46,11 @@ def test_put_get_roundtrip_and_replace(tmp_path):
     store = EnrichStore(tmp_path / "t.db")                 # survives reopening the file
     got = store.get("perplexity:a")
     assert got == first and got.input_tokens is None and got.output_tokens is None
-    assert got.areas == ("homelab",) and got.title == "Ports"
+    assert got.tags == ("homelab",) and got.title == "Ports"
 
     second = _enrichment(content_fp="cfp2", model="m2", parts=3, input_tokens=900,
                          output_tokens=90, seconds=0.25,
-                         result=valid_result(areas=["ai", "homelab"], title="Ü", topics=[]))
+                         result=valid_result(tags=["ai", "homelab"], title="Ü", topics=[]))
     store.put(second)                                      # replaces, no second row
     store.put(_enrichment("perplexity:0"))
     assert store.get("perplexity:a") == second
@@ -87,16 +87,16 @@ def test_enriched_before():
     assert enriched_before(_enrichment(enriched_at="not a time"), t)
 
 
-def test_areas_of_an_unenriched_chat_is_empty(tmp_path):
+def test_tags_of_an_unenriched_chat_is_empty(tmp_path):
     db, log, (base, lora) = _ssot(tmp_path)
     store = EnrichStore(db)
-    assert store.areas(base) == () and store.areas("perplexity:nope") == ()
-    put_enrichment(db, log, base, areas=("ai", "homelab"))
-    put_enrichment(db, log, lora, areas=(), content_fp="stale")
-    assert store.areas(base) == ("ai", "homelab")
-    assert store.areas(lora) == ()                         # enriched, no area fits
-    put_enrichment(db, log, lora, areas=("homelab",), content_fp="stale")
-    assert store.areas(lora) == ("homelab",)               # stale rows still answer
+    assert store.tags(base) == () and store.tags("perplexity:nope") == ()
+    put_enrichment(db, log, base, tags=("ai", "homelab"))
+    put_enrichment(db, log, lora, tags=(), content_fp="stale")
+    assert store.tags(base) == ("ai", "homelab")
+    assert store.tags(lora) == ()                          # enriched, no tag fits
+    put_enrichment(db, log, lora, tags=("homelab",), content_fp="stale")
+    assert store.tags(lora) == ("homelab",)                # stale rows still answer
     store.close()
     log.close()
 
@@ -107,7 +107,7 @@ def test_forget_removes_the_row(tmp_path):
     kept = put_enrichment(db, log, lora)
     store = EnrichStore(db)
     assert store.forget(base) == 1
-    assert store.get(base) is None and store.areas(base) == ()
+    assert store.get(base) is None and store.tags(base) == ()
     assert store.get(lora) == kept
     assert store.forget(base) == 0
     store.close()
@@ -127,13 +127,13 @@ def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_pa
     enrichment; once a writer has stored one, the same store reads it. Every write fails."""
     db, log, (base, lora) = _ssot(tmp_path)            # an EventLog alone: no enrichments table
     ro = EnrichStore(db, readonly=True)
-    assert ro.get(base) is None and ro.areas(base) == () and stored_enrichments(db) == []
+    assert ro.get(base) is None and ro.tags(base) == () and stored_enrichments(db) == []
     with pytest.raises(sqlite3.OperationalError):
         ro.put(_enrichment(base))
     assert "enrichments" not in _tables(db)
 
-    stored = put_enrichment(db, log, base, areas=("ai",))
-    assert ro.get(base) == stored and ro.areas(base) == ("ai",)
+    stored = put_enrichment(db, log, base, tags=("ai",))
+    assert ro.get(base) == stored and ro.tags(base) == ("ai",)
     assert stored_enrichments(db) == [stored]
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         ro.forget(base)

@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,7 @@ def inst(tmp_path):
 
 # The pages of the settings, in the order of their tab bar, and the page of each card.
 PARTS = SETTINGS_PARTS
-PART_OF = {"sources": "sources", "archive": "sources", "areas": "processing",
+PART_OF = {"sources": "sources", "archive": "sources", "tags": "processing",
            "enrich": "processing", "author": "sinks", "wiki": "sinks", "hindsight": "sinks",
            "backup": "data"}
 
@@ -180,9 +181,9 @@ def test_settings_goes_to_the_page_that_needs_something_or_the_first(client, ins
     (inst.home / "chats").mkdir()
     (inst.home / "chats" / "claude-export-1.json").write_text("[]", encoding="utf-8")
     assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/sources"
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")      # areas, no model
-    response = client.get(f"{BASE}/settings", query_string={"open": ["wiki", "areas"]})
-    assert response.headers["Location"] == "/settings/processing?open=wiki&open=areas"
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")       # tags, no model
+    response = client.get(f"{BASE}/settings", query_string={"open": ["wiki", "tags"]})
+    assert response.headers["Location"] == "/settings/processing?open=wiki&open=tags"
 
 
 def test_the_tab_bar_links_the_four_pages(client, inst):
@@ -225,7 +226,7 @@ def test_navigation_marks_the_current_page(client, inst):
     ("saved=sources", "sources", "Gespeichert."),
     ("uploaded=sources", "sources", "Datei hochgeladen."),
     ("removed=sources", "sources", "Entfernt."),
-    ("saved=areas", "areas", "Gespeichert."),
+    ("saved=tags", "tags", "Gespeichert."),
     ("saved=enrich", "enrich", "Gespeichert."),
     ("checking=enrich", "enrich", "Gespeichert. Das Sprachmodell wird jetzt geprüft."),
     ("unchecked=enrich", "enrich", "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade "
@@ -237,8 +238,8 @@ def test_navigation_marks_the_current_page(client, inst):
     ("saved=wiki", "wiki", "Gespeichert."),
     ("saved=hindsight", "hindsight", "Gespeichert."),
     ("removed=hindsight", "hindsight", "Entfernt."),
-    ("areas_removed=wiki", "wiki", "Bereiche entfernt."),       # not the sink: its areas
-    ("areas_removed=hindsight", "hindsight", "Bereiche entfernt.")])
+    ("tags_removed=wiki", "wiki", "Tags entfernt."),            # not the sink: its tags
+    ("tags_removed=hindsight", "hindsight", "Tags entfernt.")])
 def test_a_saved_form_says_so_at_its_section(client, query, card, text):
     page = _page(client, f"?{query}")
     [note] = page.all("[data-note=ok]")                  # one confirmation on the whole page
@@ -265,18 +266,18 @@ def test_only_known_sections_are_confirmed():
     # The page looks up its own section names only; the route keeps no other text either: the
     # message is the key of its text.
     from spine_app.web.settings import _confirmations
-    args = {"saved": "<b>zzmark</b>", "removed": "wiki", "uploaded": "", "done": "areas"}
+    args = {"saved": "<b>zzmark</b>", "removed": "wiki", "uploaded": "", "done": "tags"}
     assert _confirmations(args) == {"wiki": "settings.done.removed"}
 
 
 def test_a_refused_form_never_says_saved(client, inst):
     # Not at its own section, nor at another one an address might name.
-    response = client.post(f"{BASE}/settings/areas?saved=areas&removed=wiki",
-                           data={"areas": "Not A Slug\n"}, headers=OWN)
+    response = client.post(f"{BASE}/settings/tags?saved=tags&removed=wiki",
+                           data={"tags": "Not A Slug\n"}, headers=OWN)
     assert response.status_code == 422
     page = _parsed(response)
-    assert any(text.startswith("Die Bereiche lassen sich so nicht speichern")
-               for text in _warns(_card(page, "areas")))
+    assert any(text.startswith("Die Tags lassen sich so nicht speichern")
+               for text in _warns(_card(page, "tags")))
     assert _ok(page) == []
 
 
@@ -965,8 +966,8 @@ def test_wrong_key_and_foreign_host_get_the_apps_page(app, secret):
 
 def test_check_button_runs_spine_check(client, inst, runner):
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "b"\n', encoding="utf-8")
+        SOURCE + '[hindsight.own]\nurl = "http://h:1"\n[sinks.own]\n'
+                 'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
     for part, title, argv in (("sources", "Prüfen: Quellen", ["check", "--sources"]),
                               ("enrich", "Prüfen: Sprachmodell", ["check", "--enrich"]),
                               ("sink-own", "Prüfen: own", ["check", "--sink", "own"])):
@@ -992,8 +993,8 @@ def test_check_button_runs_spine_check(client, inst, runner):
 def test_the_run_panel_of_the_settings_has_its_hints_and_copy_button(client, inst, runner):
     # "Prüfen" of a wiki whose working copy is missing: the core says so, the panel in German.
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "b"\n', encoding="utf-8")
+        SOURCE + '[hindsight.own]\nurl = "http://h:1"\n[sinks.own]\n'
+                 'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
     missing = MissingWorkingCopy("/w").message
     line = "fail  sink 'own': " + missing.text
     (inst.home / "fake.json").write_text(json.dumps([{"lines": [missing.json_line(), line],
@@ -1014,7 +1015,7 @@ def test_the_language_models_check_writes_what_it_found(client, inst, runner):
     # The core's check finds the way that turns the model's thinking off; once it ended, the job
     # writes it into [enrich] extra_body and the panel says so in German.
     inst.config_path.write_text(
-        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n'
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "tags.txt"\n'
                  'extra_body = { top_k = 5 }  # by hand\n', encoding="utf-8")
     setting = ('thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",'
                '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}')
@@ -1093,7 +1094,7 @@ def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
     assert response.status_code == 303
     response = _bank(client, name="mine", bank="team", approval="manual")
     assert response.status_code == 422
-    assert ("[[sink]] 'mine': same provider and bank as 'team'; a sink with approval = "
+    assert ("[sinks.mine]: same provider and bank as 'team'; a sink with approval = "
             "\"manual\" needs a bank of its own") in " ".join(_warns(english_page(response, 422)))
 
 
@@ -1105,13 +1106,14 @@ def test_a_path_whose_tilde_cannot_be_expanded_counts_as_missing(client, inst):
     inst.config_path.write_text(
         f'[[knowledge]]\npath = "{NO_USER}"\nformat = "claude-code"\n'
         f'[archive]\npath = "{NO_USER}"\n'
-        f'[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "{NO_USER}"\n'
+        f'[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "{NO_USER}"\n'
         f'thinking_off = "{NO_USER}"\napi_key_file = "{NO_USER}"\n'
         f'extra_body = {{ think = false }}\n'
-        f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{NO_USER}"\n'
+        f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{NO_USER}"\n'
         f'token_file = "{NO_USER}"\n'
-        f'[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        f'bank = "b"\napi_key_file = "{NO_USER}"\n', encoding="utf-8")
+        f'[hindsight.own]\nurl = "http://h:1"\ntoken_file = "{NO_USER}"\n'
+        f'[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\n'
+        f'bank = "b"\n', encoding="utf-8")
     for url in ("/", "/chats", "/approvals", "/run"):
         assert client.get(f"{BASE}{url}", follow_redirects=True).status_code == 200, url
     page = _page(client)                                    # every part answers 200
@@ -1122,7 +1124,7 @@ def test_a_path_whose_tilde_cannot_be_expanded_counts_as_missing(client, inst):
                                                                           None)
     assert view.archive_size is None and view.enrich.key_set is False
     assert view.wiki.repo_exists is False and view.wiki.key_set is False
-    assert view.areas_elsewhere == NO_USER
+    assert view.tags_elsewhere == NO_USER
     [row] = _source_rows(page)
     assert NO_USER in row.text
     # A form that saves still refuses to write what the core refuses.
@@ -1146,17 +1148,18 @@ def test_another_folder_whose_tilde_cannot_be_expanded_is_refused(client, inst):
 # --- what the page shows of the other sections ------------------------------------------------
 
 def test_secrets_show_only_whether_they_are_set(client, inst):
-    (inst.home / "areas.txt").write_text("Homelab: Server\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("Homelab: Server\n", encoding="utf-8")
     inst.config_path.write_text(
-        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n'
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "tags.txt"\n'
                  'api_key_file = "secrets/llm-api-key"\n'
-                 '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "b"\napi_key_env = "OWN_KEY"\n', encoding="utf-8")
+                 '[hindsight.own]\nurl = "http://h:1"\ntoken_env = "OWN_KEY"\n'
+                 '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\n'
+                 'bank = "b"\n', encoding="utf-8")
     (inst.secrets_dir / "llm-api-key").write_text("sk-VERY-SECRET\n", encoding="utf-8")
     view = read_settings(inst)
     assert view.editable and view.config_error is None
     assert view.enrich.key_set and view.enrich.key_env is None
-    assert view.areas_text == "Homelab: Server\n"
+    assert view.tags_text == "Homelab: Server\n"
     assert view.hindsight[0].key_set and view.hindsight[0].key_env == "OWN_KEY"
     raw = _raw(client)
     assert "sk-VERY-SECRET" not in raw
@@ -1169,7 +1172,7 @@ def test_secrets_show_only_whether_they_are_set(client, inst):
 
 def test_a_secret_placed_by_hand_counts_as_set(inst):
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "wikis/w"\n', encoding="utf-8")
+        SOURCE + '[sinks.w]\nprovider = "wiki"\nrepo = "wikis/w"\n', encoding="utf-8")
     assert not read_settings(inst).wiki.key_set
     (inst.secrets_dir / "wiki-w-token").write_text("tok\n", encoding="utf-8")
     view = read_settings(inst)
@@ -1178,10 +1181,10 @@ def test_a_secret_placed_by_hand_counts_as_set(inst):
 
 def test_a_url_with_credentials_is_never_shown(client, inst):
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\n'
-                 'base_url = "http://user:pass@host:1"\nbank = "b"\n', encoding="utf-8")
+        SOURCE + '[hindsight.own]\nurl = "http://user:pass@host:1"\n[sinks.own]\n'
+                 'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
     raw = _raw(client)
-    assert "base_url must not hold a user or password" in parse(raw).text    # the core refuses it
+    assert "[hindsight.own]: url must not hold a user or password" in parse(raw).text  # refused
     assert "pass@" not in raw and "user:" not in raw
 
 
@@ -1213,16 +1216,16 @@ def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
             "else there") in english_page(response, 422).text
 
 
-# --- Sprachmodell, Bereiche, [app] ----------------------------------------------------------
+# --- Sprachmodell, Tags, [app] ----------------------------------------------------------
 
 KEY = "sk-test-123"          # made up
-AREAS = "homelab: servers, network\nai\n"
-# The name of the text field of the areas for a screen reader (its visible label in the name).
-AREAS_LABEL = "Bereiche: ein Bereich je Zeile, in areas.txt der Instanz"
+TAGS = "homelab: servers, network\nai\n"
+# The name of the text field of the tags for a screen reader (its visible label in the name).
+TAGS_LABEL = "Tags: ein Tag je Zeile, in tags.txt der Instanz"
 
 
-def _areas_field(page: Node) -> Node:
-    return form(_card(page, "areas"), "/settings/areas").one("textarea[name=areas]")
+def _tags_field(page: Node) -> Node:
+    return form(_card(page, "tags"), "/settings/tags").one("textarea[name=tags]")
 
 
 def _enrich_form(page: Node) -> Node:
@@ -1235,8 +1238,8 @@ def _blank_secret(field: Node) -> bool:
         "password", None, "new-password")
 
 
-def _areas(client, text):
-    return client.post(f"{BASE}/settings/areas", data={"areas": text}, headers=OWN)
+def _tags(client, text):
+    return client.post(f"{BASE}/settings/tags", data={"tags": text}, headers=OWN)
 
 
 def _enrich(client, **fields):
@@ -1254,56 +1257,56 @@ def _no_key_anywhere(inst, *texts):
     assert KEY not in inst.config_path.read_text(encoding="utf-8")
 
 
-def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
+def test_tags_round_trip_and_invalid_tag_is_refused(client, inst):
     page = _page(client)
-    # Help with the format and the example of areas.txt.example; no list filled in.
-    example = (Path(__file__).parent.parent / "areas.txt.example").read_text(encoding="utf-8")
-    areas = [line for line in example.splitlines() if line and not line.startswith("#")]
-    assert len(areas) >= 3 and _help(_card(page, "areas")).one("pre").raw_text == "\n".join(areas)
-    field = _areas_field(page)
-    assert field.raw_text == "" and field["aria-label"] == AREAS_LABEL   # an accessible name
-    response = _areas(client, "homelab: Server\r\nai\r\n")
+    # Help with the format and the example of tags.txt.example; no list filled in.
+    example = (Path(__file__).parent.parent / "tags.txt.example").read_text(encoding="utf-8")
+    tags = [line for line in example.splitlines() if line and not line.startswith("#")]
+    assert len(tags) >= 3 and _help(_card(page, "tags")).one("pre").raw_text == "\n".join(tags)
+    field = _tags_field(page)
+    assert field.raw_text == "" and field["aria-label"] == TAGS_LABEL    # an accessible name
+    response = _tags(client, "homelab: Server\r\nai\r\n")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/processing?saved=areas#areas"
-    areas = inst.home / "areas.txt"
-    assert areas.read_bytes() == b"homelab: Server\nai\n"
+    assert response.headers["Location"] == "/settings/processing?saved=tags#tags"
+    tags = inst.home / "tags.txt"
+    assert tags.read_bytes() == b"homelab: Server\nai\n"
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
-    assert _areas_field(_page(client)).raw_text == "homelab: Server\nai\n"   # edited from here
-    for text, message in (("Homelab: Server\n", "Zeile 1: area 'Homelab' is not"),
-                          ("ai\nai\n", "Zeile 2: duplicate area 'ai'"),
-                          ("# only a comment\n", "no areas"), ("", "no areas")):
-        response = _areas(client, text)
+    assert _tags_field(_page(client)).raw_text == "homelab: Server\nai\n"    # edited from here
+    for text, message in (("Homelab: Server\n", "Zeile 1: tag 'Homelab' is not"),
+                          ("ai\nai\n", "Zeile 2: duplicate tag 'ai'"),
+                          ("# only a comment\n", "no tags"), ("", "no tags")):
+        response = _tags(client, text)
         assert response.status_code == 422, text
         raw = response.get_data(as_text=True)
         page = parse(raw)
-        assert message in " ".join(_warns(_card(page, "areas")))
-        assert _areas_field(page).raw_text == text                        # kept
-        assert ".areas" not in raw                                    # no temporary path
-    assert areas.read_bytes() == b"homelab: Server\nai\n"
+        assert message in " ".join(_warns(_card(page, "tags")))
+        assert _tags_field(page).raw_text == text                         # kept
+        assert ".tags" not in raw                                     # no temporary path
+    assert tags.read_bytes() == b"homelab: Server\nai\n"
     assert sorted(p.name for p in inst.home.iterdir() if p.name.startswith(".")) == []
 
 
-def test_areas_named_elsewhere_by_hand_are_said(client, inst):
+def test_tags_named_elsewhere_by_hand_are_said(client, inst):
     (inst.home / "mine.txt").write_text("only-mine\n", encoding="utf-8")
     inst.config_path.write_text(
-        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "mine.txt"\n',
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "mine.txt"\n',
         encoding="utf-8")
     raw = _raw(client)
-    [note] = _infos(_card(parse(raw), "areas"))
+    [note] = _infos(_card(parse(raw), "tags"))
     assert "mine.txt" in note and "only-mine" not in raw
-    assert "sobald es mit „Bereiche aus areas.txt nehmen“ gespeichert ist" in note
+    assert "sobald es mit „Tags aus tags.txt nehmen“ gespeichert ist" in note
 
 
 def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplog):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
     assert enrich.language == "de"                                  # the default
-    assert enrich.areas == str(inst.home / "areas.txt")
+    assert enrich.tags == str(inst.home / "tags.txt")
     assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
     assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
     secret_file = inst.secrets_dir / "llm-api-key"
@@ -1322,7 +1325,7 @@ def test_enrich_rejected_writes_no_secret_and_shows_no_url(client, inst, caplog)
     # The core refuses a base_url with a user or password; neither it nor the key comes back,
     # and the key is not written (B3-R3: spine.toml first).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     before = inst.config_path.read_bytes()
     response = _enrich(client, base_url="http://user:pw@llm:4000", model="mine", api_key=KEY)
     assert response.status_code == 422
@@ -1335,27 +1338,27 @@ def test_enrich_rejected_writes_no_secret_and_shows_no_url(client, inst, caplog)
     _no_key_anywhere(inst, raw, caplog.text)
 
 
-def test_enrich_without_areas_is_refused_unchanged(client, inst):
+def test_enrich_without_tags_is_refused_unchanged(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
     response = _enrich(client, model="mine", api_key=KEY)
     assert response.status_code == 422
     page = _parsed(response)
     [refusal] = _warns(_card(page, "enrich"))
-    assert "„Bereiche“" in refusal and fields(_enrich_form(page))["model"] == "mine"
+    assert "„Tags“" in refusal and fields(_enrich_form(page))["model"] == "mine"
     assert "Der eingegebene Schlüssel ist nicht gespeichert" in refusal
     assert inst.config_path.read_bytes() == before
     assert not (inst.secrets_dir / "llm-api-key").exists()
-    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")   # invalid by hand
+    (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8")    # invalid by hand
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 422
-    assert "„Bereiche“" in " ".join(_warns(_card(_parsed(response), "enrich")))
+    assert "„Tags“" in " ".join(_warns(_card(_parsed(response), "enrich")))
     assert inst.config_path.read_bytes() == before
 
 
 def test_enrich_blank_key_keeps_the_old_one(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     assert _enrich(client, api_key=KEY).status_code == 303
     assert _enrich(client, model="other").status_code == 303
     enrich = load_config(inst.config_path).enrich
@@ -1370,9 +1373,9 @@ def test_enrich_blank_key_keeps_the_old_one(client, inst):
 def test_enrich_takes_a_key_file_placed_by_hand(client, inst):
     # Without a key in spine.toml, a blank field and secrets/llm-api-key placed by hand: the
     # form names that file, so the key never has to be typed into a browser.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(
-        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n',
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "tags.txt"\n',
         encoding="utf-8")
     assert _enrich(client).status_code == 303
     assert load_config(inst.config_path).enrich.api_key_file is None      # none there: none named
@@ -1385,10 +1388,10 @@ def test_enrich_takes_a_key_file_placed_by_hand(client, inst):
 
 
 def test_enrich_keeps_hand_made_keys_and_a_new_key_replaces_the_env(client, inst):
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(
         SOURCE + '\n# my model\n[enrich]\nbase_url = "http://old:1"\nmodel = "m"  # fast\n'
-                 'areas = "areas.txt"\napi_key_env = "MY_LLM_KEY"\ntimeout = 60\n'
+                 'tags = "tags.txt"\napi_key_env = "MY_LLM_KEY"\ntimeout = 60\n'
                  'extra_body = { think = false }\n', encoding="utf-8")
     assert "Schlüssel gesetzt (Umgebungsvariable MY_LLM_KEY)" in _card(_page(client),
                                                                       "enrich").chips
@@ -1407,7 +1410,7 @@ def test_enrich_keeps_hand_made_keys_and_a_new_key_replaces_the_env(client, inst
 
 def test_enrich_remove_keeps_the_key_file(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     assert _enrich(client, api_key=KEY).status_code == 303
     response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
     assert response.status_code == 303
@@ -1415,7 +1418,7 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
     assert load_config(inst.config_path).enrich is None
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
-    assert (inst.home / "areas.txt").exists()
+    assert (inst.home / "tags.txt").exists()
     assert "Nicht eingerichtet: Die Chats werden eingelesen und weitergegeben, aber nicht " \
         "zusammengefasst." in _card(_page(client), "enrich").text
 
@@ -1452,7 +1455,7 @@ def test_enrich_batch_saved(client, inst):
 
 def test_the_language_model_and_the_batch_size_save_together(client, inst):
     # One form, one change of spine.toml; the default adds no [app].
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _enrich(client).status_code == 303
     assert "[app]" not in inst.config_path.read_text(encoding="utf-8")
@@ -1471,15 +1474,15 @@ def _shown(client) -> dict:
 
 
 @pytest.mark.parametrize("enrich", [
-    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n'
+    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n'
     'language = "en"\ntimeout = 99\n',
-    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "other.txt"\n',
+    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "other.txt"\n',
 ])
 def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst, enrich):
-    # The model's fields as the page shows them (an area file written by hand stays): a save of
+    # The model's fields as the page shows them (a tag file written by hand stays): a save of
     # another batch size changes [app] only.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
-    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
+    (inst.home / "other.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + enrich, encoding="utf-8")
     before = load_config(inst.config_path).enrich
     sent = _shown(client) | {"enrich_batch": "7"}
@@ -1491,29 +1494,29 @@ def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst,
         == enrich.count("language")
 
 
-def test_the_box_takes_the_own_area_file(client, inst):
-    # An area file written by hand stays when the model changes; the box switches to areas.txt.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
-    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+def test_the_box_takes_the_own_tag_file(client, inst):
+    # A tag file written by hand stays when the model changes; the box switches to tags.txt.
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
+    (inst.home / "other.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
-                                'areas = "other.txt"\n', encoding="utf-8")
+                                'tags = "other.txt"\n', encoding="utf-8")
     card = _card(_page(client, part="processing"), "enrich")
-    box = card.one("input[name=own_areas]")
-    assert box.closest("label").text == "Bereiche aus areas.txt nehmen" and not box.has("checked")
+    box = card.one("input[name=own_tags]")
+    assert box.closest("label").text == "Tags aus tags.txt nehmen" and not box.has("checked")
     sent = _shown(client)
     assert client.post(f"{BASE}/settings/enrich", data=sent | {"model": "n"},
                        headers=OWN).status_code == 303
-    assert load_config(inst.config_path).enrich.areas.endswith("other.txt")
-    assert client.post(f"{BASE}/settings/enrich", data=sent | {"own_areas": "on"},
+    assert load_config(inst.config_path).enrich.tags.endswith("other.txt")
+    assert client.post(f"{BASE}/settings/enrich", data=sent | {"own_tags": "on"},
                        headers=OWN).status_code == 303
-    assert load_config(inst.config_path).enrich.areas.endswith("areas.txt")
-    assert _page(client, part="processing").all("input[name=own_areas]") == []
+    assert load_config(inst.config_path).enrich.tags.endswith("tags.txt")
+    assert _page(client, part="processing").all("input[name=own_tags]") == []
 
 
-def test_the_batch_size_alone_needs_no_area_file(client, inst):
+def test_the_batch_size_alone_needs_no_tag_file(client, inst):
     inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
-                                'areas = "other.txt"\n', encoding="utf-8")
-    (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
+                                'tags = "other.txt"\n', encoding="utf-8")
+    (inst.home / "other.txt").write_text(TAGS, encoding="utf-8")
     sent = _shown(client) | {"enrich_batch": "8"}
     assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 303
     assert read_app_settings(inst.config_path).enrich_batch == 8
@@ -1522,9 +1525,9 @@ def test_the_batch_size_alone_needs_no_area_file(client, inst):
 def test_an_unchanged_save_takes_a_key_file_placed_by_hand(client, inst):
     # "Leer gelassen …: wer den Wert nicht in den Browser tippen will, legt die Datei selbst an
     # und speichert mit leerem Feld" holds for an unchanged form as well.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
-                                'areas = "areas.txt"\n', encoding="utf-8")
+                                'tags = "tags.txt"\n', encoding="utf-8")
     inst.secrets_dir.mkdir(exist_ok=True)
     (inst.secrets_dir / "llm-api-key").write_text("made-up\n", encoding="utf-8")
     assert client.post(f"{BASE}/settings/enrich", data=_shown(client),
@@ -1576,7 +1579,7 @@ def test_saving_the_language_model_leaves_the_language_as_written(client, inst, 
 
 def test_a_new_language_model_writes_no_language(client, inst):
     # A first [enrich]: no language key, the default (de) applies.
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _enrich(client, language="en").status_code == 303
     assert load_config(inst.config_path).enrich.language == "de"
@@ -1737,11 +1740,14 @@ def test_a_home_wiki_language_by_hand_is_said_and_kept(client, inst, pages, own,
     assert load_config(inst.config_path).sinks["home"].language == ("en" if own else None)
 
 
-HOME_FORGE = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-              'forge = "forgejo"\nweb_url = "https://forgejo.example/me/home"\n'
-              'language = "en"\n')
-TEAM = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "forgejo"\n'
-        'web_url = "https://forgejo.example/me/team"\n')
+HOME_FORGE = ('[wikis.home]\nweb_url = "https://forgejo.example/me/home"\n'
+              'repo_url = "https://forgejo.example/me/home.git"\n'
+              'forge = "forgejo"\n[sinks.home]\nprovider = "wiki"\n'
+              'repo = "wikis/home"\nhome = true\nwiki = "home"\nlanguage = "en"\n')
+TEAM = ('[wikis.team]\nweb_url = "https://forgejo.example/me/team"\n'
+        'repo_url = "https://forgejo.example/me/team.git"\n'
+        'forge = "forgejo"\n[sinks.team]\nprovider = "wiki"\n'
+        'repo = "wikis/team"\nwiki = "team"\n')
 
 
 def test_the_home_wiki_s_form_has_no_language_of_its_own(client, inst):
@@ -1854,17 +1860,17 @@ OFF = ('thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinki
 
 def _enrich_toml(inst, model: str = "old", extra: str = "") -> None:
     """spine.toml with a source and [enrich] (the form's base_url, `model`, `extra` lines)."""
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(
         SOURCE + f'[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "{model}"\n'
-                 f'areas = "areas.txt"\n{extra}', encoding="utf-8")
+                 f'tags = "tags.txt"\n{extra}', encoding="utf-8")
 
 
 def test_a_new_model_starts_the_check(client, inst, runner):
     # The first save of [enrich] starts "Prüfen" of the language model, the job of the button:
     # it writes the way the check found.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     (inst.home / "fake.json").write_text(json.dumps([{"lines": [OFF]}]), encoding="utf-8")
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
@@ -1883,7 +1889,7 @@ def test_a_language_change_starts_no_check(client, inst, runner):
     # Only a new [enrich], base_url or model starts it: not the same model again, nor a new key,
     # nor the language of the summaries (chosen at the home wiki).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     assert _enrich(client).headers["Location"] == "/settings/processing?checking=enrich#enrich"
     job = runner.current()
     assert job.wait(TIMEOUT)
@@ -1900,7 +1906,7 @@ def test_a_language_change_starts_no_check(client, inst, runner):
 def test_a_busy_runner_says_unchecked(client, inst, runner):
     # A job runs already: the form saves, starts no check and says to press "Prüfen" later.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
@@ -1921,7 +1927,7 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
 def test_a_held_runner_says_unchecked(client, inst, runner):
     # Another tab's short action (a backup, say) holds the runner: as with a running job.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     with runner.hold("backup"):
         response = _enrich(client)
     assert response.headers["Location"] \
@@ -1938,7 +1944,7 @@ def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, 
 
     monkeypatch.setattr(runner, "start", no_log)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/processing?saved=enrich&error=log#enrich"
@@ -2021,12 +2027,18 @@ def test_same_model_keeps_the_way(client, inst, runner):
      "[enrich] muss eine Tabelle sein"),
     ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}, "app = 3\n",
      "[app] muss eine Tabelle sein"),
-    ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
-     "sink muss eine Liste von Tabellen ([[sink]]) sein"),
-    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
-     "sink muss eine Liste von Tabellen ([[sink]]) sein")])
+    ("/settings/hindsight", {"name": "own", "url": "http://h:1", "bank": "b"}, "sinks = 3\n",
+     "sinks muss je Name eine Tabelle enthalten ([sinks.NAME])"),
+    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki",
+                        "repo_url": "https://f.example/me/wiki.git"}, 'sinks = "x"\n',
+     "sinks muss je Name eine Tabelle enthalten ([sinks.NAME])"),
+    ("/settings/hindsight", {"name": "own", "url": "http://h:1", "bank": "b"}, "hindsight = 3\n",
+     "hindsight muss je Name eine Tabelle enthalten ([hindsight.NAME])"),
+    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki",
+                        "repo_url": "https://f.example/me/wiki.git"},
+     'wikis = ["x"]\n', "wikis muss je Name eine Tabelle enthalten ([wikis.NAME])")])
 def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(hand_written + SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
     response = client.post(f"{BASE}{url}", data=data, headers=OWN)
@@ -2040,29 +2052,31 @@ def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_writte
 TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
+REPO_URL = WEB + ".git"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
-             "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Bereiche, die es "
+             "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es "
              "mitbringt.")
 NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie als git-Repository "
               "an; erst dann schreibt „Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch "
-              "die Bereiche, die es mitbringt.")
+              "die Tags, die es mitbringt.")
 
 
 def _wiki(client, **fields):
     """Post the wiki form, named "wiki" unless given; a field given as None is not sent (an
-    unticked box). As the page sends it with the area boxes unlocked (areas_editable);
-    areas_editable=None as it sends it with them locked."""
-    data = {"name": "wiki", "original_name": "", "web_url": WEB, "branch": "", "language": "",
-            "token": "", "maintain_pages": "on", "areas_editable": "1"}
+    unticked box). As the page sends it with the tag boxes unlocked (tags_editable);
+    tags_editable=None as it sends it with them locked."""
+    data = {"name": "wiki", "original_name": "", "web_url": WEB, "repo_url": REPO_URL,
+            "branch": "", "language": "",
+            "token": "", "maintain_pages": "on", "tags_editable": "1"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
 
 
 def _bank(client, **fields):
     """Post the bank form, like _wiki."""
-    data = {"name": "own", "original_name": "", "base_url": "http://hindsight:8888",
+    data = {"name": "own", "original_name": "", "url": "http://hindsight:8888",
             "bank": "own", "content": "chat", "approval": "auto", "api_key": "",
-            "areas_editable": "1"}
+            "tags_editable": "1"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/hindsight", data=data, headers=OWN)
 
@@ -2099,7 +2113,7 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert sink.branch == "dev" and sink.push_attempts == 5
     assert sink.token_file == str(token_file)
     assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
-    # A name of the wrong form, or one another [[sink]] has, is refused at the form.
+    # A name of the wrong form, or one another sink has, is refused at the form.
     assert _bank(client).status_code == 303
     before = inst.config_path.read_bytes()
     for name, message in (("Mein Wiki", "Kleinbuchstaben"), ("own", "schon vergeben")):
@@ -2118,29 +2132,29 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
 def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert NEXT_INIT not in _page(client).text                      # no wiki yet
-    response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
+    response = client.post(f"{BASE}/settings/wiki/team_wiki/init", headers=OWN)
     assert response.status_code == 422
     assert "inzwischen geändert" in _text(response)
     assert runner.current() is None
-    assert _wiki(client, name="team-wiki").status_code == 303
+    assert _wiki(client, name="team_wiki").status_code == 303
     card = _card(_page(client), "wiki")
-    row = _row(card, "team-wiki")
-    init = form(row, "/settings/wiki/team-wiki/init").one("button")
+    row = _row(card, "team_wiki")
+    init = form(row, "/settings/wiki/team_wiki/init").one("button")
     assert init.text == "Arbeitskopie anlegen" and not disabled(init)
     assert "ohne Arbeitskopie" in row.chips
     # Without a working copy, cloning is the next step: a line says so.
     assert _infos(card) == [NEXT_INIT]
-    form(row, "/settings/check/sink-team-wiki")                       # "Prüfen" of the wiki
-    response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
+    form(row, "/settings/check/sink-team_wiki")                       # "Prüfen" of the wiki
+    response = client.post(f"{BASE}/settings/wiki/team_wiki/init", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/settings/sinks"
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
-    argv = ["wiki", "init", "--sink", "team-wiki", "--config", str(inst.config_path.resolve())]
+    argv = ["wiki", "init", "--sink", "team_wiki", "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
-    (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
+    (inst.home / "wikis" / "team_wiki").mkdir(parents=True)
     page = _page(client)
-    assert "Arbeitskopie vorhanden" in _row(_card(page, "wiki"), "team-wiki").chips
+    assert "Arbeitskopie vorhanden" in _row(_card(page, "wiki"), "team_wiki").chips
     assert page.all('form[action*="/init"]') == []
     assert NEXT_INIT not in page.text
     assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
@@ -2166,8 +2180,9 @@ def test_the_wiki_language_offers_same_as_the_summaries_first(client, inst):
     # _enrich_toml writes spine.toml anew: the wiki goes back in, beside the home wiki (whose
     # form has no language with a language model), to show its form.
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(HOME_WIKI + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
-                 f'forge = "forgejo"\nweb_url = "{WEB}"\n')
+        fh.write(HOME_WIKI + f'[wikis.wiki]\nweb_url = "{WEB}"\nrepo_url = "{WEB}.git"\n'
+                 f'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+                 f'repo = "wikis/wiki"\nwiki = "wiki"\n')
     assert options(_wiki_language(client))[0] == ("", "wie die Zusammenfassung (English)", True)
 
 
@@ -2196,15 +2211,16 @@ def test_a_wiki_language_outside_the_packs_is_refused(client, inst):
     before = inst.config_path.read_bytes()
     response = _wiki(client, original_name="wiki", language="xx")
     assert response.status_code == 422
-    assert ("[[sink]] 'wiki': Sprache 'xx' ist kein Sprachpaket; vorhanden: de, en"
+    assert ("[sinks.wiki]: Sprache 'xx' ist kein Sprachpaket; vorhanden: de, en"
             in " ".join(_warns(_card(_parsed(response), "wiki"))))
     assert inst.config_path.read_bytes() == before
 
 
 def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
-    inst.config_path.write_text(SOURCE + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
-                                         f'repo = "wikis/wiki"\nforge = "forgejo"\n'
-                                         f'web_url = "{WEB}"\nlanguage = "English"\n',
+    inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
+                                         f'repo_url = "{WEB}.git"\nforge = "forgejo"\n'
+                                         '[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+                                         'wiki = "wiki"\nlanguage = "English"\n',
                                 encoding="utf-8")
     assert options(_wiki_language(client))[1:] == [
         ("de", "Deutsch", False), ("en", "English", False),
@@ -2212,10 +2228,11 @@ def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
 
 
 def test_a_wiki_without_pages_shows_no_language_and_keeps_it(client, inst):
-    inst.config_path.write_text(SOURCE + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
-                                         f'repo = "wikis/wiki"\nforge = "forgejo"\n'
-                                         f'web_url = "{WEB}"\nmaintain_pages = false\n'
-                                         f'language = "en"\n', encoding="utf-8")
+    inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
+                                         f'repo_url = "{WEB}.git"\nforge = "forgejo"\n'
+                                         '[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+                                         'wiki = "wiki"\nmaintain_pages = false\n'
+                                         'language = "en"\n', encoding="utf-8")
     form_ = _form_of(_card(_page(client), "wiki"), "wiki")
     assert form_.first("select[name=language]") is None
     sent = fields(form_)                                    # what the page sends: no language
@@ -2279,8 +2296,8 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert len(page.all("[aria-describedby]")) == 6
 
 
-NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
-             "einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.")
+NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit "
+             "einem Buchstaben beginnen und darf höchstens 40 Zeichen lang sein.")
 TOKEN_NOT_KEPT = ("Das eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern "
                   "noch einmal ein.")
 KEY_NOT_KEPT = ("Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim nächsten "
@@ -2288,9 +2305,11 @@ KEY_NOT_KEPT = ("Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim 
 
 
 @pytest.mark.parametrize("given, expected", [
-    ("my_test_wiki", "my-test-wiki"), ("Team Bank", "team-bank"), ("Prüf_Wiki", "pruef-wiki"),
-    ("-wiki-", "wiki"), ("___", None), ("", None), ("a" * 45, "a" * 40),
-    ("a" * 39 + "_b", "a" * 39)])           # cut to 40, then the "-" at the end goes
+    ("My Wiki", "my_wiki"), ("team-wiki", "team_wiki"), ("Größe", "groesse"), ("1abc", "abc"),
+    ("my-test-wiki", "my_test_wiki"), ("Team Bank", "team_bank"), ("Prüf-Wiki", "pruef_wiki"),
+    ("-wiki-", "wiki"), ("_1_wiki", "wiki"), ("---", None), ("123", None), ("", None),
+    ("a" * 45, "a" * 40),
+    ("a" * 39 + "-b", "a" * 39)])           # cut to 40, then the "_" at the end goes
 def test_suggested_name(given, expected):
     assert suggested_name(given) == expected
 
@@ -2300,12 +2319,12 @@ def test_bad_name_says_the_rule_and_suggests_a_name(client, inst):
     # secret file the name goes into is an inner detail the page does not name (finding 29).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
-    response = _wiki(client, name="my_test_wiki")
+    response = _wiki(client, name="my-test-wiki")
     assert response.status_code == 422
     card = _card(_parsed(response), "wiki")
-    assert _warns(card) == [f"{NAME_RULE} Zum Beispiel: „my-test-wiki“."]
+    assert _warns(card) == [f"{NAME_RULE} Zum Beispiel: „my_test_wiki“."]
     assert "Geheimnis-Datei" not in _text(response)
-    assert fields(_form_of(card))["name"] == "my_test_wiki"
+    assert fields(_form_of(card))["name"] == "my-test-wiki"
     # Nothing valid to build from the input: the rule alone.
     response = _bank(client, name="___")
     assert response.status_code == 422
@@ -2344,22 +2363,22 @@ def test_a_refused_form_says_a_typed_secret_is_not_kept(client, inst, caplog):
     # A refused form never fills a secret in again, so its message says the one typed in is not
     # saved: else the next save, with the field empty, leaves the sink without one (finding 30).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     before, files = inst.config_path.read_bytes(), sorted(inst.secrets_dir.iterdir())
-    response = _wiki(client, name="my_test_wiki", token=TOKEN)
+    response = _wiki(client, name="my-test-wiki", token=TOKEN)
     assert response.status_code == 422
     raw = response.get_data(as_text=True)
-    assert f"„my-test-wiki“. {TOKEN_NOT_KEPT}" in " ".join(_warns(_card(parse(raw), "wiki")))
+    assert f"„my_test_wiki“. {TOKEN_NOT_KEPT}" in " ".join(_warns(_card(parse(raw), "wiki")))
     assert TOKEN not in raw
     # Nothing typed in: nothing to say.
-    response = _wiki(client, name="my_test_wiki")
+    response = _wiki(client, name="my-test-wiki")
     assert response.status_code == 422
     assert "eingegebene" not in _text(response)
     # A bank's key, and the language model's key when the core refuses the form.
     response = _bank(client, name="Team Bank", api_key=HKEY)
     assert response.status_code == 422
     raw = response.get_data(as_text=True)
-    assert f"„team-bank“. {KEY_NOT_KEPT}" in " ".join(_warns(_card(parse(raw), "hindsight")))
+    assert f"„team_bank“. {KEY_NOT_KEPT}" in " ".join(_warns(_card(parse(raw), "hindsight")))
     assert HKEY not in raw
     response = _enrich(client, base_url="http://user:pw@llm:4000", api_key=KEY)
     assert response.status_code == 422
@@ -2468,7 +2487,7 @@ def test_secrets_never_echoed(client, inst, caplog):
     assert response.status_code == 422
     texts.append(response.get_data(as_text=True))
     assert TOKEN_NOT_KEPT in texts[-1]          # the core's refusal says it as well
-    response = _bank(client, original_name="own", base_url="http://u:pw@h:1", api_key=secrets[3])
+    response = _bank(client, original_name="own", url="http://u:pw@h:1", api_key=secrets[3])
     assert response.status_code == 422
     texts.append(response.get_data(as_text=True))
     assert KEY_NOT_KEPT in texts[-1]
@@ -2500,11 +2519,233 @@ def test_rename_of_a_manual_sink_is_refused(client, inst):
     assert inst.config_path.read_bytes() == before
     # Unrenamed it saves; an auto sink renames.
     response = _bank(client, original_name="team", name="team", bank="team", approval="manual",
-                     base_url="http://other:1")
+                     url="http://other:1")
     assert response.status_code == 303
     assert _bank(client).status_code == 303
     assert _bank(client, original_name="own", name="mine").status_code == 303
     assert set(load_config(inst.config_path).sinks) == {"team", "mine"}
+
+
+# --- a sink and its connection ([sinks.<name>], [wikis.<name>], [hindsight.<name>]) -----------
+
+def _toml(inst) -> dict:
+    return tomllib.loads(inst.config_path.read_text(encoding="utf-8"))
+
+
+def test_new_wiki_writes_connection_and_sink(client, inst):
+    # The app names a sink's connection like the sink: the wiki's remote goes into
+    # [wikis.<name>], the sink names it with `wiki`; the clone URL is a field of its own.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, name="team", token=TOKEN).status_code == 303
+    data = _toml(inst)
+    assert data["wikis"]["team"] == {"web_url": WEB, "repo_url": REPO_URL, "forge": "forgejo",
+                                     "branch": "main",
+                                     "token_file": "secrets/wiki-team-token"}
+    assert data["sinks"]["team"] == {"provider": "wiki", "wiki": "team", "repo": "wikis/team",
+                                     "approval": "auto"}
+    assert "sink" not in data
+    sink = load_config(inst.config_path).sinks["team"]
+    assert (sink.web_url, sink.repo_url, sink.forge) == (WEB, REPO_URL, "forgejo")
+    form = fields(_form_of(_card(_page(client), "wiki"), "team"))
+    assert (form["web_url"], form["repo_url"]) == (WEB, REPO_URL)
+    # The clone URL is required, as the web address is: nothing derives it.
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, name="other", web_url="https://forgejo.example/me/other",
+                     repo_url="")
+    assert response.status_code == 422
+    assert "repo_url" in " ".join(_warns(_card(_parsed(response), "wiki")))
+    assert inst.config_path.read_bytes() == before
+
+
+def test_new_bank_writes_connection_and_sink(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client, api_key=HKEY).status_code == 303
+    data = _toml(inst)
+    assert data["hindsight"]["own"] == {"url": "http://hindsight:8888",
+                                        "token_file": "secrets/hindsight-own-key"}
+    assert data["sinks"]["own"] == {"provider": "hindsight", "hindsight": "own", "bank": "own",
+                                    "content": "chat", "approval": "auto"}
+    form = fields(_form_of(_card(_page(client), "hindsight"), "own"))
+    assert (form["url"], form["bank"]) == ("http://hindsight:8888", "own")
+
+
+def test_a_new_sink_never_takes_over_a_connection_of_that_name(client, inst):
+    # A connection written by hand (for the knowledge-proxy, say) is no sink's: a new sink of its
+    # name would overwrite it, so the form refuses.
+    inst.config_path.write_text(SOURCE + '[hindsight.own]\nurl = "http://mini:1"\n',
+                                encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _bank(client)
+    assert response.status_code == 422
+    assert "[hindsight.own]" in " ".join(_warns(_card(_parsed(response), "hindsight")))
+    assert inst.config_path.read_bytes() == before
+
+
+SHARED = ('[hindsight.mini]\nurl = "http://mini:30007"\n'
+          'token_file = "secrets/hindsight-mini-key"\n'
+          '[sinks.own]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "own"\n'
+          '[sinks.team]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "team"\n')
+
+
+def test_settings_read_a_hand_shared_connection(client, inst):
+    # Two sinks, one connection (by hand): both forms show its url, each its own bank.
+    inst.config_path.write_text(SOURCE + SHARED, encoding="utf-8")
+    secret_file = inst.secrets_dir / "hindsight-mini-key"
+    secret_file.parent.mkdir(exist_ok=True)
+    secret_file.write_text(HKEY + "\n", encoding="utf-8")
+    view = read_settings(inst)
+    assert view.config_error is None
+    assert [(b.name, b.url, b.bank, b.key_set) for b in view.hindsight] == [
+        ("own", "http://mini:30007", "own", True), ("team", "http://mini:30007", "team", True)]
+    card = _card(_page(client), "hindsight")
+    for name in ("own", "team"):
+        form = fields(_form_of(card, name))
+        assert (form["url"], form["bank"]) == ("http://mini:30007", name)
+        assert "Schlüssel gesetzt" in _row(card, name).chips
+    # Saving one writes the connection it names, not one of its own name.
+    assert _bank(client, original_name="own", name="own", url="http://mini:30008").status_code \
+        == 303
+    data = _toml(inst)
+    assert set(data["hindsight"]) == {"mini"}
+    assert data["hindsight"]["mini"]["url"] == "http://mini:30008"
+    assert data["sinks"]["own"]["hindsight"] == "mini"
+    assert load_config(inst.config_path).sinks["team"].base_url == "http://mini:30008"
+
+
+def test_removing_a_sink_keeps_a_shared_connection(client, inst):
+    inst.config_path.write_text(SOURCE + SHARED, encoding="utf-8")
+    response = client.post(f"{BASE}/settings/hindsight/own/remove", headers=OWN)
+    assert response.status_code == 303
+    data = _toml(inst)
+    assert set(data["sinks"]) == {"team"} and set(data["hindsight"]) == {"mini"}
+    # The last sink that names it takes it along.
+    assert client.post(f"{BASE}/settings/hindsight/team/remove", headers=OWN).status_code == 303
+    data = _toml(inst)
+    assert "sinks" not in data and "hindsight" not in data
+
+
+def test_removing_a_wiki_takes_its_own_connection_along(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, name="team").status_code == 303
+    assert client.post(f"{BASE}/settings/wiki/team/remove", headers=OWN).status_code == 303
+    data = _toml(inst)
+    assert "sinks" not in data and "wikis" not in data
+
+
+def test_rename_moves_sink_and_its_connection(client, inst):
+    # A connection of the old name that no other sink names goes along; the reference follows.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, name="team", token=TOKEN).status_code == 303
+    assert _wiki(client, original_name="team", name="crew").status_code == 303
+    data = _toml(inst)
+    assert set(data["sinks"]) == {"crew"} and set(data["wikis"]) == {"crew"}
+    assert data["sinks"]["crew"]["wiki"] == "crew"
+    assert data["sinks"]["crew"]["repo"] == "wikis/team"                     # kept
+    assert data["wikis"]["crew"]["token_file"] == "secrets/wiki-team-token"  # kept
+    sink = load_config(inst.config_path).sinks["crew"]
+    assert sink.web_url == WEB and sink.token_file == str(inst.secrets_dir / "wiki-team-token")
+    # A bank, too.
+    assert _bank(client).status_code == 303
+    assert _bank(client, original_name="own", name="mine").status_code == 303
+    data = _toml(inst)
+    assert set(data["hindsight"]) == {"mine"} and data["sinks"]["mine"]["hindsight"] == "mine"
+
+
+def test_rename_leaves_a_shared_connection_where_it_is(client, inst):
+    inst.config_path.write_text(SOURCE + SHARED, encoding="utf-8")
+    assert _bank(client, original_name="own", name="mine", url="http://mini:30007").status_code \
+        == 303
+    data = _toml(inst)
+    assert set(data["sinks"]) == {"mine", "team"} and set(data["hindsight"]) == {"mini"}
+    assert data["sinks"]["mine"]["hindsight"] == "mini"
+
+
+def test_rename_never_takes_over_a_connection_of_the_new_name(client, inst):
+    inst.config_path.write_text(SOURCE + '[hindsight.mine]\nurl = "http://mini:1"\n',
+                                encoding="utf-8")
+    assert _bank(client).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _bank(client, original_name="own", name="mine")
+    assert response.status_code == 422
+    assert "[hindsight.mine]" in " ".join(_warns(_card(_parsed(response), "hindsight")))
+    assert inst.config_path.read_bytes() == before
+
+
+SSH_REPO_URL = "git@forgejo.example:me/wiki.git"
+
+
+def test_the_clone_url_is_shown_as_written_and_kept(client, inst):
+    # The core refuses credentials in repo_url, so the form shows it as written, an ssh URL too,
+    # and a save that changes something else sends it back unchanged.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, repo_url=SSH_REPO_URL).status_code == 303
+    form = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+    assert form["repo_url"] == SSH_REPO_URL
+    form = {key: value for key, value in form.items() if isinstance(value, str)}
+    assert _wiki(client, **(form | {"approval": "manual"})).status_code == 303
+    data = _toml(inst)
+    assert data["wikis"]["wiki"]["repo_url"] == SSH_REPO_URL
+    assert data["sinks"]["wiki"]["approval"] == "manual"
+    # A refused form gives the typed clone URL back, but never one with credentials.
+    response = _wiki(client, original_name="wiki", repo_url="ssh://git@forgejo.example/me/w.git",
+                     branch="a b")
+    assert response.status_code == 422
+    assert fields(_form_of(_card(_parsed(response), "wiki"), "wiki"))["repo_url"] == (
+        "ssh://git@forgejo.example/me/w.git")
+    response = _wiki(client, original_name="wiki", repo_url="https://u:pw@forgejo.example/me/w")
+    assert response.status_code == 422
+    assert "repo_url darf kein Passwort enthalten" in " ".join(
+        _warns(_card(_parsed(response), "wiki")))
+    assert "u:pw@" not in response.get_data(as_text=True)
+
+
+def test_a_clone_url_that_may_hold_a_password_is_never_shown(client, inst):
+    # A hand-written repo_url with credentials: the core refuses spine.toml, the page still
+    # shows the forms, but never the token. A refused form with a password in a clone URL
+    # refused for its form does not echo it either.
+    conn = ('[wikis.wiki]\nweb_url = "' + WEB + '"\n'
+            'repo_url = "https://oauth2:SECRETTOK@forgejo.example/me/wiki.git"\n'
+            'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\nwiki = "wiki"\n'
+            'repo = "wikis/wiki"\n')
+    inst.config_path.write_text(SOURCE + conn, encoding="utf-8")
+    view = read_settings(inst)
+    assert view.config_error is not None
+    assert [w.repo_url for w in (view.wiki, *view.other_wikis)] == [""]
+    assert "SECRETTOK" not in _raw(client)
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    for typed in ("ftp://u:pw@forgejo.example/me/r", "u:pw@forgejo.example:me/r",
+                  "https://u:pw@/me/r"):
+        response = _wiki(client, original_name="wiki", repo_url=typed)
+        assert response.status_code == 422, typed
+        assert "u:pw@" not in response.get_data(as_text=True), typed
+
+
+INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\nrepo_url = "' + REPO_URL + '"\n'
+               'forge = "forgejo"\n[sinks.a]\nprovider = "wiki"\nwiki = "a"\nrepo = "wikis/a"\n'
+               '[hindsight.srv]\nurl = "http://mini:1"\n'
+               '[sinks.bank]\nprovider = "hindsight"\nhindsight = "srv"\nbank = "bank"\n')
+
+
+def test_rename_in_a_file_with_interleaved_tables(client, inst):
+    # Whether another sink names the connection is asked before the sink moves: with the
+    # tables of [sinks] apart in the file, the connection goes along all the same.
+    inst.config_path.write_text(SOURCE + INTERLEAVED, encoding="utf-8")
+    assert _wiki(client, original_name="a", name="b").status_code == 303
+    data = _toml(inst)
+    assert set(data["wikis"]) == {"b"} and set(data["sinks"]) == {"b", "bank"}
+    assert data["sinks"]["b"]["wiki"] == "b"
+    assert load_config(inst.config_path).sinks["b"].web_url == WEB
+    # A bank, too: [hindsight.own] / [sinks.own] / [wikis.a] / [sinks.a].
+    own = ('[hindsight.own]\nurl = "http://mini:1"\n'
+           '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "own"\n')
+    inst.config_path.write_text(SOURCE + own + INTERLEAVED.split("[hindsight.srv]")[0],
+                                encoding="utf-8")
+    assert _bank(client, original_name="own", name="mine", url="http://mini:1").status_code \
+        == 303
+    data = _toml(inst)
+    assert set(data["hindsight"]) == {"mine"} and set(data["sinks"]) == {"mine", "a"}
+    assert data["sinks"]["mine"]["hindsight"] == "mine"
 
 
 # --- the final review's fixes -----------------------------------------------------------------
@@ -2560,9 +2801,9 @@ def test_upload_without_hard_links_falls_back_to_rename(client, chat_folder, mon
                                                               "claude-export.json"]
 
 
-def test_the_areas_come_before_the_language_model(client):
+def test_the_tags_come_before_the_language_model(client):
     page = _page(client)
-    assert _card(page, "sources").pos < _card(page, "areas").pos < _card(page, "enrich").pos
+    assert _card(page, "sources").pos < _card(page, "tags").pos < _card(page, "enrich").pos
 
 
 def test_an_app_table_the_app_cannot_use_is_said(client, inst):
@@ -2640,7 +2881,7 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CARDS = ["sources", "archive", "areas", "enrich", "author", "wiki", "hindsight", "backup"]
+CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "backup"]
 CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
 BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 HOME = "testpipelineinstall"
@@ -2651,21 +2892,24 @@ format = "claude-chat"
 [enrich]
 base_url = "http://llm:1"
 model = "ExampleLLM"
-areas = "areas.txt"
+tags = "tags.txt"
 api_key_file = "secrets/llm-api-key"
-[[sink]]
-name = "{HOME}"
+[wikis.{HOME}]
+web_url = "https://forgejo.example/me/wiki"
+repo_url = "https://forgejo.example/me/wiki.git"
+forge = "forgejo"
+token_file = "secrets/wiki-{HOME}-token"
+[sinks.{HOME}]
 provider = "wiki"
 repo = "wikis/{HOME}"
-forge = "forgejo"
-web_url = "https://forgejo.example/me/wiki"
-token_file = "secrets/wiki-{HOME}-token"
-[[sink]]
-name = "own"
+wiki = "{HOME}"
+[hindsight.own]
+url = "http://hindsight:8888"
+token_file = "secrets/hindsight-own-key"
+[sinks.own]
 provider = "hindsight"
-base_url = "http://hindsight:8888"
+hindsight = "own"
 bank = "own"
-api_key_file = "secrets/hindsight-own-key"
 """
 
 
@@ -2675,7 +2919,7 @@ def complete(inst):
     inst.config_path.write_text(COMPLETE, encoding="utf-8")
     (inst.home / "chats").mkdir()
     (inst.home / "chats" / "claude-export-1.json").write_text("[]", encoding="utf-8")
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # two areas
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")           # two tags
     for name in ("llm-api-key", f"wiki-{HOME}-token", "hindsight-own-key"):
         (inst.secrets_dir / name).write_text("made-up\n", encoding="utf-8")
     (inst.home / "wikis" / HOME).mkdir(parents=True)
@@ -2718,20 +2962,20 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert [card["data-card"] for card in page.all("[data-card]")] == CARDS + ["instance"]
     assert _opened(page) == {"sources"}
     assert "Zuerst eine Quelle eintragen" in page.text
-    assert _states(page) == {"sources": "keine", "archive": "aus", "areas": "keine",
+    assert _states(page) == {"sources": "keine", "archive": "aus", "tags": "keine",
                              "enrich": "nicht eingerichtet", "author": "kein Autor",
                              "wiki": "keine", "hindsight": "keine",
                              "backup": BACKUP_STATE}
     # The head of each card, which shows while it is closed: its title and its state.
     assert [_fold(_card(page, card)).one("summary h3").text for card in CARDS] == [
-        "Quellen", "Rohdaten archivieren", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight",
+        "Quellen", "Rohdaten archivieren", "Tags", "Sprachmodell", "Autor", "Wiki", "Hindsight",
         "Sicherung"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
     page = _page(client)
     assert _opened(page) == set()
-    assert _states(page) == {"sources": CHAT, "archive": "aus", "areas": "2",
+    assert _states(page) == {"sources": CHAT, "archive": "aus", "tags": "2",
                              "enrich": "ExampleLLM", "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
                              "hindsight": "1 Bank", "backup": BACKUP_STATE}
@@ -2748,9 +2992,10 @@ def test_the_state_lines(client, complete):
           '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n')
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "team"\napi_key_file = "secrets/hindsight-team-key"\n'
-                 '[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
+        fh.write('[hindsight.team]\nurl = "http://h:1"\n'
+                 'token_file = "secrets/hindsight-team-key"\n[sinks.team]\n'
+                 'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+                 '[sinks.teamwiki]\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
     (inst.home / "wikis" / "teamwiki").mkdir()
     shutil.rmtree(inst.home / "wikis" / HOME)
     page = _page(client)
@@ -2759,9 +3004,9 @@ def test_the_state_lines(client, complete):
     assert states["sources"] == f"{CHAT}, Claude Code"        # each format once, by its name
     assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · veröffentlicht direkt in main · 1 weiteres"
     assert states["hindsight"] == "2 Banken"
-    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8")
     _edit(inst, 'model = "ExampleLLM"\n', "")
-    assert _states(_page(client))["areas"] == "Liste ungültig"
+    assert _states(_page(client))["tags"] == "Liste ungültig"
     assert _states(_page(client))["enrich"] == "ohne Modell"
 
 
@@ -2818,7 +3063,7 @@ def _no_file(inst):
 
 
 def _no_enrich(inst):
-    _edit(inst, 'base_url = "http://llm:1"\nmodel = "ExampleLLM"\nareas = "areas.txt"\n'
+    _edit(inst, 'base_url = "http://llm:1"\nmodel = "ExampleLLM"\ntags = "tags.txt"\n'
                 'api_key_file = "secrets/llm-api-key"\n', "")
     _edit(inst, "[enrich]\n", "")
 
@@ -2826,10 +3071,10 @@ def _no_enrich(inst):
 @pytest.mark.parametrize("change, card", [
     (_no_file, "sources"),                                                  # nothing to read
     (lambda inst: shutil.rmtree(inst.home / "chats"), "sources"),           # the path is gone
-    (lambda inst: (inst.home / "areas.txt").unlink(), "areas"),             # [enrich] needs it
-    (lambda inst: (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8"),
-     "areas"),                                                              # the core refuses it
-    (_no_enrich, "enrich"),                                 # areas saved: the language model next
+    (lambda inst: (inst.home / "tags.txt").unlink(), "tags"),               # [enrich] needs it
+    (lambda inst: (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8"),
+     "tags"),                                                               # the core refuses it
+    (_no_enrich, "enrich"),                                 # tags saved: the language model next
     (lambda inst: inst.config_path.write_text(
         COMPLETE + "[app]\nfoo = 1\n", encoding="utf-8"), "enrich"),       # its [app] form repairs
     (lambda inst: shutil.rmtree(inst.home / "wikis" / HOME), "wiki"),       # no working copy
@@ -2851,7 +3096,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {
-        "sources": CHAT, "archive": "aus", "areas": "2",
+        "sources": CHAT, "archive": "aus", "tags": "2",
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
@@ -2859,15 +3104,16 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich").chips     # the chip in the row
     # With several, the line names those without one.
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "team"\napi_key_env = "TEAM_KEY"\n')
+        fh.write('[hindsight.team]\nurl = "http://h:1"\ntoken_env = "TEAM_KEY"\n'
+                 '[sinks.team]\nprovider = "hindsight"\nhindsight = "team"\n'
+                 'bank = "team"\n')
     assert _states(_page(client))["hindsight"] == "2 Banken · Schlüssel nicht gesetzt: own"
 
 
-def test_without_enrich_and_areas_nothing_misses(client, complete):
-    # Areas and the language model are optional: neither card opens while both are absent.
+def test_without_enrich_and_tags_nothing_misses(client, complete):
+    # Tags and the language model are optional: neither card opens while both are absent.
     _no_enrich(complete)
-    (complete.home / "areas.txt").unlink()
+    (complete.home / "tags.txt").unlink()
     assert _opened(_page(client)) == set()
 
 
@@ -2876,7 +3122,7 @@ def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complet
     # row shows no token at all.
     _edit(complete, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with complete.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
+        fh.write('[sinks.teamwiki]\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
     page = _page(client)
     assert read_settings(complete).config_error is None
     card = _card(page, "wiki")
@@ -2902,7 +3148,7 @@ def test_every_card_opens_while_the_core_rejects_the_file(client, complete, text
 
 @pytest.mark.parametrize("url, data, card", [
     ("/settings/sources/add", {"format": "nope", "path": ""}, "sources"),
-    ("/settings/areas", {"areas": "Not A Slug\n"}, "areas"),
+    ("/settings/tags", {"tags": "Not A Slug\n"}, "tags"),
     ("/settings/enrich", {"base_url": "ftp://llm", "model": "m", "language": "", "api_key": ""},
      "enrich"),
     ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "0"}, "enrich"),
@@ -2918,7 +3164,7 @@ def test_a_refused_form_opens_its_card(client, complete, url, data, card):
 
 @pytest.mark.parametrize("url, data, part", [
     ("/settings/sources/add", {"format": "nope", "path": ""}, "sources"),
-    ("/settings/areas", {"areas": "Not A Slug\n"}, "processing"),
+    ("/settings/tags", {"tags": "Not A Slug\n"}, "processing"),
     ("/settings/author", {"author": " "}, "sinks"),
     ("/settings/restore", {}, "data"),
 ])
@@ -2942,7 +3188,7 @@ def test_a_too_large_upload_opens_the_sources(client, complete, app):
 
 @pytest.mark.parametrize("query, card", [
     ("saved=sources", "sources"), ("uploaded=sources", "sources"), ("removed=sources", "sources"),
-    ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
+    ("saved=tags", "tags"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
     ("saved=author", "author"), ("removed=author", "author"),
     ("saved=wiki", "wiki"), ("removed=wiki", "wiki"), ("saved=hindsight", "hindsight"),
     ("removed=hindsight", "hindsight"), ("saved=archive", "archive")])
@@ -2951,9 +3197,9 @@ def test_a_saved_form_opens_its_card(client, complete, query, card):
 
 
 @pytest.mark.parametrize("query, cards", [
-    ("open=wiki", {"wiki"}), ("open=wiki&open=areas", {"wiki", "areas"}),
+    ("open=wiki", {"wiki"}), ("open=wiki&open=tags", {"wiki", "tags"}),
     ("open=author", {"author"}),
-    ("open=hindsight&saved=areas", {"hindsight", "areas"}), ("open=app", set()),
+    ("open=hindsight&saved=tags", {"hindsight", "tags"}), ("open=app", set()),
     ("open=nope", set()), ("open=", set()), ("open=Wiki", set()),
     ("open=%3Cb%3Ezzmark%3C%2Fb%3E", set())])
 def test_the_address_opens_the_card_it_names(client, complete, query, cards):
@@ -2966,10 +3212,10 @@ def test_open_cards_takes_known_cards_only(complete):
     # The page looks up its own card names only; nothing of the address goes into the page.
     from spine_app.web.settings import open_cards
     view = read_settings(complete)
-    asked = ["app", "wiki", "<b>zzmark</b>", "", "Areas"]
+    asked = ["app", "wiki", "<b>zzmark</b>", "", "Tags"]
     assert open_cards(view, {}, {}, asked) == {"wiki"}
     assert open_cards(view, {"enrich": "nein"}, {}, []) == {"enrich"}
-    assert open_cards(view, {}, {"wiki": "Gespeichert."}, ["areas"]) == {"wiki", "areas"}
+    assert open_cards(view, {}, {"wiki": "Gespeichert."}, ["tags"]) == {"wiki", "tags"}
 
 
 def test_links_to_a_card_open_it(client, complete):
@@ -3006,8 +3252,9 @@ def test_the_banks_fold_their_forms(client, complete):
     inst = complete
     (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                 'bank = "team"\napi_key_file = "secrets/hindsight-team-key"\n')
+        fh.write('[hindsight.team]\nurl = "http://h:1"\n'
+                 'token_file = "secrets/hindsight-team-key"\n[sinks.team]\n'
+                 'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n')
     closed = [("Ändern", False), ("Ändern", False), ("Bank hinzufügen", False)]
     assert _forms(_card(_page(client), "hindsight")) == closed
     # A refused form opens only itself.
@@ -3077,7 +3324,7 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     assert form(page, "/settings/sources/add").one("select[name=format]")["aria-invalid"] \
         == "true"
     # A form of a card of its own: its message at the card's top, its field marked.
-    for path, data, field in (("/settings/areas", {"areas": "Not A Slug"}, "textarea[name=areas]"),
+    for path, data, field in (("/settings/tags", {"tags": "Not A Slug"}, "textarea[name=tags]"),
                               ("/settings/author", {"author": " "}, "input[name=author]")):
         page = _parsed(client.post(f"{BASE}{path}", data=data, headers=OWN))
         card = page.one(path.replace("/settings/", "#"))
@@ -3114,21 +3361,22 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     page = _page(client)
     wiki = _row(_card(page, "wiki"), HOME).chips
     assert "veröffentlicht direkt in main" in wiki and "alle Chats" in wiki
-    assert "Bereiche" not in _chips(_card(page, "wiki"), HOME)
+    assert "Tags" not in _chips(_card(page, "wiki"), HOME)
     assert "nennt den Autor" not in _chips(_card(page, "wiki"), HOME)
     own = _row(_card(page, "hindsight"), "own").chips
     assert "erhält ganze Chats" in own and "alle Chats" in own
-    assert "Bereiche" not in _chips(_card(page, "hindsight"), "own")
+    assert "Tags" not in _chips(_card(page, "hindsight"), "own")
     assert "nennt den Autor" not in _chips(_card(page, "hindsight"), "own")
-    # By hand: the home wiki as pull requests into its branch, with areas and the author; a
-    # further wiki without a forge, approved by me; a bank with areas and the author.
+    # By hand: the home wiki as pull requests into its branch, with tags and the author; a
+    # further wiki without a forge, approved by me; a bank with tags and the author.
     _edit(inst, 'provider = "wiki"\n',
-          'provider = "wiki"\nhome = true\nmode = "pr_only"\nbranch = "dev"\n'
+          'provider = "wiki"\nhome = true\nmode = "pr_only"\n'
           'tags = ["ai", "homelab"]\ninclude_untagged = true\nwith_author = true\n')
+    _edit(inst, 'forge = "forgejo"\n', 'forge = "forgejo"\nbranch = "dev"\n')
     _edit(inst, 'bank = "own"\n', 'bank = "own"\ntags = ["homelab"]\nwith_author = true\n'
                                   'content = "summary"\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n'
+        fh.write('[sinks.teamwiki]\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n'
                  'approval = "manual"\ntags = ["ai"]\n')
     inst.config_path.write_text('author = "Ada Example"\n'
                                 + inst.config_path.read_text(encoding="utf-8"), encoding="utf-8")
@@ -3138,8 +3386,8 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     card = _card(page, "wiki")
     wiki = _row(card, HOME).chips
     assert "veröffentlicht per Pull-Request" in wiki and "direkt" not in _chips(card, HOME)
-    assert "Bereiche: ai, homelab + ohne Bereich" in wiki and "nennt den Autor" in wiki
-    assert "alle Chats" not in _chips(card, HOME)   # auto with a filter: the areas say what goes in
+    assert "Tags: ai, homelab + ohne Tag" in wiki and "nennt den Autor" in wiki
+    assert "alle Chats" not in _chips(card, HOME)   # auto with a filter: the tags say what goes in
     team = _row(card, "teamwiki")
     # No forge: it publishes nowhere. No SSOT yet: nothing open.
     assert "Pull-Request" not in _chips(card, "teamwiki")
@@ -3147,11 +3395,11 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     approvals = team.one("a[data-chip]")                    # the chip links to the approvals
     assert approvals.text == "nur freigegebene"                 # no "· 0 Freigaben offen"
     assert approvals["href"] == "/approvals#sink-teamwiki"           # at the sink's card
-    assert "Bereiche: ai" in team.chips                     # manual and filtered
+    assert "Tags: ai" in team.chips                         # manual and filtered
     assert "nennt den Autor" not in _chips(card, "teamwiki")
     own = _row(_card(page, "hindsight"), "own").chips
-    assert "erhält Zusammenfassungen" in own and "Bereiche: homelab" in own
-    assert "nennt den Autor" in own and "ohne Bereich" not in _chips(_card(page, "hindsight"), "own")
+    assert "erhält Zusammenfassungen" in own and "Tags: homelab" in own
+    assert "nennt den Autor" in own and "ohne Tag" not in _chips(_card(page, "hindsight"), "own")
     assert "alle Chats" not in _chips(_card(page, "hindsight"), "own")
     assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht per Pull-Request · 1 weiteres"
 
@@ -3159,15 +3407,18 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
 def test_the_settings_read_what_the_sinks_do_as_written(inst):
     # As written, a value of the wrong type as absent; a mode the core does not know shows none.
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
-                 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
-                 'mode = "pr_only"\nbranch = "dev"\napproval = "manual"\ntags = ["ai"]\n'
-                 'include_untagged = true\nwith_author = true\nmaintain_pages = false\n'
-                 '[[sink]]\nname = "odd"\nprovider = "wiki"\nrepo = "odd"\nforge = "forgejo"\n'
-                 'mode = "sometimes"\ntags = "ai"\ninclude_untagged = "yes"\nwith_author = 1\n'
-                 'maintain_pages = "no"\n'
-                 '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
-                 '[[sink]]\nname = "own"\nprovider = "hindsight"\ntags = ["ai", 3]\n'
+        SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+                 'repo_url = "https://forgejo.example/me/wiki.git"\n'
+                 'forge = "forgejo"\nbranch = "dev"\n[sinks.wiki]\n'
+                 'provider = "wiki"\nrepo = "wiki"\nhome = true\nwiki = "wiki"\n'
+                 'mode = "pr_only"\napproval = "manual"\ntags = ["ai"]\n'
+                 'include_untagged = true\nwith_author = true\n'
+                 'maintain_pages = false\n'
+                 '[wikis.odd]\nforge = "forgejo"\n[sinks.odd]\nprovider = "wiki"\n'
+                 'repo = "odd"\nwiki = "odd"\nmode = "sometimes"\ntags = "ai"\n'
+                 'include_untagged = "yes"\nwith_author = 1\nmaintain_pages = "no"\n'
+                 '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'
+                 '[sinks.own]\nprovider = "hindsight"\ntags = ["ai", 3]\n'
                  'include_untagged = true\n', encoding="utf-8")
     view = read_settings(inst)
     assert view.config_error is not None                   # the core rejects "odd"
@@ -3185,8 +3436,10 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     assert (own.tags, own.include_untagged) == (("ai",), True)
     # A forge wiki without mode and branch: direct to the default branch.
     inst.config_path.write_text(
-        SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
-                 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
+        SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+                 'repo_url = "https://forgejo.example/me/wiki.git"\n'
+                 'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+                 'repo = "wiki"\nwiki = "wiki"\n',
         encoding="utf-8")
     wiki = read_settings(inst).wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch) == ("direct_write", "main", "")
@@ -3204,13 +3457,13 @@ def _sink_form(card: str):
 
 
 def _tag_boxes(sink_form: Node) -> list[tuple[str, bool, bool]]:
-    """(area, ticked, locked) of the area boxes of a sink's form, in their order."""
+    """(tag, ticked, locked) of the tag boxes of a sink's form, in their order."""
     return [(box["value"], box.has("checked"), disabled(box))
             for box in sink_form.all("input[type=checkbox][name=tags]")]
 
 
 def _untagged_box(sink_form: Node) -> tuple[bool, bool]:
-    """(ticked, locked) of the box "auch Chats ohne Bereich"."""
+    """(ticked, locked) of the box "auch Chats ohne Tag"."""
     box = sink_form.one("input[type=checkbox][name=include_untagged]")
     return box.has("checked"), disabled(box)
 
@@ -3370,7 +3623,7 @@ def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
     response = _wiki(client, mode="pr_only")
     assert response.status_code == 422
     wiki = _card(_parsed(response), "wiki")
-    assert "braucht forge, web_url und ein Token" in " ".join(_warns(wiki))
+    assert "braucht eine Wiki-Verbindung mit Token" in " ".join(_warns(wiki))
     assert fields(_form_of(wiki))["mode"] == "pr_only"
     assert inst.config_path.read_bytes() == before
     assert _wiki(client, mode="pr_only", token=TOKEN).status_code == 303
@@ -3409,40 +3662,40 @@ def test_the_approval_says_what_goes_in(client, inst, card):
 
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
-def test_the_area_filter_of_a_sink(client, inst, card):
+def test_the_tag_filter_of_a_sink(client, inst, card):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
-    assert read_settings(inst).area_names == ("homelab", "ai")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")           # homelab, ai
+    assert read_settings(inst).tag_names == ("homelab", "ai")
     post, name = _sink_form(card)
     add = _form_of(_card(_page(client), card))
     assert _tag_boxes(add) == [("homelab", False, False), ("ai", False, False)]
     assert _untagged_box(add) == (False, False)
-    assert add.one("[role=group][aria-label=Bereiche]")         # the boxes named as a group
+    assert add.one("[role=group][aria-label=Tags]")             # the boxes named as a group
     # The boxes are unlocked: the form says so (only then does a save set the filter).
-    assert fields(add)["areas_editable"] == "1"
+    assert fields(add)["tags_editable"] == "1"
     assert post(client, tags=["ai"], include_untagged="on").status_code == 303
     sink = load_config(inst.config_path).sinks[name]
     assert (sink.tags, sink.include_untagged) == (("ai",), True)
     edit = _form_of(_card(_page(client), card), name)
     assert _tag_boxes(edit) == [("homelab", False, False), ("ai", True, False)]
     assert _untagged_box(edit) == (True, False)
-    # No area ticked: every chat, so no tags, and "ohne Bereich" means nothing and goes too.
+    # No tag ticked: every chat, so no tags, and "ohne Tag" means nothing and goes too.
     assert post(client, original_name=name, include_untagged="on").status_code == 303
     assert _lines(inst, "tags") == [] and _lines(inst, "include_untagged") == []
-    # An area not in the list is refused at the form (the core checks it only when it runs).
+    # A tag not in the list is refused at the form (the core checks it only when it runs).
     before = inst.config_path.read_bytes()
     response = post(client, original_name=name, tags=["ai", "garden"])
     assert response.status_code == 422
     sinks = _card(_parsed(response), card)
-    assert "nicht in der Bereichsliste: garden" in " ".join(_warns(sinks))
+    assert "nicht in der Tag-Liste: garden" in " ".join(_warns(sinks))
     assert ("ai", True, False) in _tag_boxes(_form_of(sinks, name))              # kept
     assert inst.config_path.read_bytes() == before
 
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
-def test_an_area_written_by_hand_stays_while_ticked(client, inst, card):
+def test_an_tag_written_by_hand_stays_while_ticked(client, inst, card):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     post, name = _sink_form(card)
     assert post(client).status_code == 303
     with inst.config_path.open("a", encoding="utf-8") as fh:
@@ -3460,11 +3713,11 @@ def test_an_area_written_by_hand_stays_while_ticked(client, inst, card):
 
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
-@pytest.mark.parametrize("areas", [None, "Not A Slug\n"])
-def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, areas):
+@pytest.mark.parametrize("tags", [None, "Not A Slug\n"])
+def test_without_a_valid_tag_list_the_filter_is_locked(client, inst, card, tags):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    if areas is not None:
-        (inst.home / "areas.txt").write_text(areas, encoding="utf-8")
+    if tags is not None:
+        (inst.home / "tags.txt").write_text(tags, encoding="utf-8")
     post, name = _sink_form(card)
     assert post(client).status_code == 303
     with inst.config_path.open("a", encoding="utf-8") as fh:
@@ -3472,19 +3725,19 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
     sinks = _card(_page(client), card)
     edit = _form_of(sinks, name)
     assert _tag_boxes(edit) == [("ai", True, True)] and _untagged_box(edit) == (True, True)
-    assert edit.one('a[href="/settings/processing?open=areas#areas"]').text == "Bereiche"
-    assert "Gesperrt, bis eine gültige Liste im Abschnitt Bereiche steht" in edit.text
+    assert edit.one('a[href="/settings/processing?open=tags#tags"]').text == "Tags"
+    assert "Gesperrt, bis eine gültige Liste im Abschnitt Tags steht" in edit.text
     assert "nicht in der Liste" not in sinks.text
-    assert sinks.all("input[name=areas_editable]") == []             # in no form of the card
-    # A save keeps the filter as written (a locked box sends nothing); areas sent past the
+    assert sinks.all("input[name=tags_editable]") == []              # in no form of the card
+    # A save keeps the filter as written (a locked box sends nothing); tags sent past the
     # form are refused.
-    assert post(client, original_name=name, areas_editable=None).status_code == 303
+    assert post(client, original_name=name, tags_editable=None).status_code == 303
     sink = load_config(inst.config_path).sinks[name]
     assert (sink.tags, sink.include_untagged) == (("ai",), True)
     before = inst.config_path.read_bytes()
     response = post(client, original_name=name, tags=["ai"])
     assert response.status_code == 422
-    assert "gültige Bereichsliste" in " ".join(_warns(_card(_parsed(response), card)))
+    assert "gültige Tag-Liste" in " ".join(_warns(_card(_parsed(response), card)))
     assert inst.config_path.read_bytes() == before
     # A form refused for another reason still shows the filter as written, not what it sent.
     response = post(client, original_name=name, name="Bad Name")
@@ -3495,29 +3748,29 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
 def test_a_form_rendered_locked_keeps_the_filter_once_the_list_is_valid(client, inst, card):
-    # The page was rendered while the list was invalid (the boxes locked, no areas_editable);
-    # meanwhile a valid list is saved (another tab). Its save sends no areas, and must not drop
+    # The page was rendered while the list was invalid (the boxes locked, no tags_editable);
+    # meanwhile a valid list is saved (another tab). Its save sends no tags, and must not drop
     # the filter written by hand: a team sink would then take every chat.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     post, name = _sink_form(card)
     assert post(client).status_code == 303
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('tags = ["ai"]\ninclude_untagged = true\n')
-    assert _card(_page(client), card).all("input[name=areas_editable]") == []
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
+    assert _card(_page(client), card).all("input[name=tags_editable]") == []
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")           # homelab, ai
     assert post(client, original_name=name, approval="manual",
-                areas_editable=None).status_code == 303
+                tags_editable=None).status_code == 303
     sink = load_config(inst.config_path).sinks[name]
     assert (sink.approval, sink.tags, sink.include_untagged) == ("manual", ("ai",), True)
-    # Areas sent with no areas_editable never come from the page: refused, the file unchanged.
+    # Tags sent with no tags_editable never come from the page: refused, the file unchanged.
     before = inst.config_path.read_bytes()
     response = post(client, original_name=name, approval="manual", tags=["homelab"],
-                    areas_editable=None)
+                    tags_editable=None)
     assert response.status_code == 422
-    assert "gültige Bereichsliste" in " ".join(_warns(_card(_parsed(response), card)))
+    assert "gültige Tag-Liste" in " ".join(_warns(_card(_parsed(response), card)))
     assert inst.config_path.read_bytes() == before
-    # The page now shows the boxes (areas_editable): a save with none ticked drops the filter.
-    assert fields(_form_of(_card(_page(client), card), name))["areas_editable"] == "1"
+    # The page now shows the boxes (tags_editable): a save with none ticked drops the filter.
+    assert fields(_form_of(_card(_page(client), card), name))["tags_editable"] == "1"
     assert post(client, original_name=name, approval="manual").status_code == 303
     assert _lines(inst, "tags") == [] and _lines(inst, "include_untagged") == []
 
@@ -3578,10 +3831,10 @@ def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
 
 TEAM_WEB = "https://forgejo.example/team/wiki"
 # The home wiki as the app sets it up (spine_app.home_wiki.HOME_SINK).
-HOME_WIKI = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-             'maintain_pages = false\n')
+HOME_WIKI = ('[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+             'home = true\nmaintain_pages = false\n')
 # With a language model the home wiki stays (the app would set it up again); without, it can go.
-LLM = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+LLM = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
 HOME_LINE = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
 NO_HOME_REMOVAL = ("Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die "
                    "weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus "
@@ -3594,7 +3847,7 @@ def _remove_wiki(client, name):
 
 
 def test_several_wikis_add_change_remove(client, inst):
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
     assert _wiki(client).status_code == 303                       # a further wiki, "wiki"
     response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
@@ -3668,15 +3921,15 @@ def test_several_wikis_add_change_remove(client, inst):
 
 
 def test_the_rules_of_several_wikis_show_at_the_form(client, inst):
-    # The core checks them on save (a branch of its own, the areas within the home wiki's): its
+    # The core checks them on save (a branch of its own, the tags within the home wiki's): its
     # message stands at the form that adds the wiki, the inputs kept, the file unchanged.
     inst.config_path.write_text(SOURCE + HOME_WIKI + 'tags = ["ai"]\n', encoding="utf-8")
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")           # homelab, ai
     assert _wiki(client, tags=["ai"]).status_code == 303
     before = inst.config_path.read_bytes()
     for sent, message in (
             ({"web_url": WEB, "tags": ["ai"]}, "derselbe Forge-Branch"),
-            ({"web_url": TEAM_WEB}, "diesem Wiki einen Bereichsfilter darin geben"),
+            ({"web_url": TEAM_WEB}, "diesem Wiki einen Tag-Filter darin geben"),
             ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab nicht im Home-Wiki")):
         response = _wiki(client, name="team", **sent)
         assert response.status_code == 422, sent
@@ -3733,7 +3986,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     inst = complete
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n')
+        fh.write('[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n')
     (inst.home / "wikis" / "local").mkdir()
     assert read_settings(inst).config_error is None
     card = _card(_page(client), "wiki")
@@ -3750,7 +4003,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     response = _wiki(client, original_name="local", name="local", web_url=TEAM_WEB)
     assert response.status_code == 422 and runner.current() is None
     [refusal] = _warns(_card(_parsed(response), "wiki"))
-    assert refusal.startswith("Dieses Wiki hat keine Forge") and FORGE_ONLY in refusal
+    assert refusal.startswith("Dieses Wiki hat keine Verbindung") and FORGE_ONLY in refusal
     assert inst.config_path.read_bytes() == before
     assert _remove_wiki(client, "local").status_code == 303
     assert set(load_config(inst.config_path).sinks) == {HOME, "own"}
@@ -3764,7 +4017,7 @@ HOME_FAILED = ("Das Home-Wiki lässt sich nicht anlegen; der Grund steht in logs
 
 def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
@@ -3787,7 +4040,7 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
     message = "cannot set up the home wiki: a sink is already named 'home'"
     monkeypatch.setattr(processing, "ensure_home_wiki", lambda config_path: message)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] \
@@ -3811,7 +4064,7 @@ def test_the_home_wiki_is_set_up_under_a_hold(client, inst, runner, monkeypatch)
     later save or the next start."""
     from spine_app.web.settings import processing
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     with runner.hold("backup"):
         response = _enrich(client)
     assert response.headers["Location"] \
@@ -3848,7 +4101,7 @@ def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(
 
     monkeypatch.setattr(processing, "ensure_home_wiki", ensure)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _areas(client, AREAS).status_code == 303
+    assert _tags(client, TAGS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] \
@@ -3868,9 +4121,10 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
         ("home", True), ("wiki", None), ("team", None)]
     assert _lines(inst, "home") == ["home = true"]
     # Without the home wiki the core asks for one: the app never makes a forge wiki the home.
-    inst.config_path.write_text(SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
-                                'repo = "wikis/wiki"\nforge = "forgejo"\n'
-                                f'web_url = "{WEB}"\n', encoding="utf-8")
+    inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
+                                f'repo_url = "{WEB}.git"\n'
+                                'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+                                'repo = "wikis/wiki"\nwiki = "wiki"\n', encoding="utf-8")
     response = _wiki(client, name="team", web_url=TEAM_WEB)
     assert response.status_code == 422
     assert "home = true bei genau einem setzen" in " ".join(
@@ -3879,7 +4133,7 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
 
 
 def test_the_home_wiki_stays(client, inst):
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
     (inst.home / "wikis" / "home").mkdir(parents=True)
     row = _row(_card(_page(client), "wiki"), "home")
@@ -3980,8 +4234,9 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
 # --- wikis on GitLab --------------------------------------------------------------------------
 
 GITLAB_WEB = "https://gitlab.com/g/s/p"         # in a subgroup: no Forgejo address
-GITLAB_WIKI = ('[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
-               f'forge = "gitlab"\nweb_url = "{GITLAB_WEB}"\n')
+GITLAB_WIKI = (f'[wikis.wiki]\nweb_url = "{GITLAB_WEB}"\n'
+               f'repo_url = "{GITLAB_WEB}.git"\nforge = "gitlab"\n[sinks.wiki]\n'
+               'provider = "wiki"\nrepo = "wikis/wiki"\nwiki = "wiki"\n')
 
 
 def _forge_options(wiki_form: Node) -> list[tuple[str, bool]]:
@@ -4018,6 +4273,9 @@ def test_wiki_form_offers_the_forges(client, inst):
     url = add.one("input[name=web_url]")
     assert url.closest("label").text == "Adresse des Repositorys (web_url)"
     assert url["placeholder"] == "https://gitlab.com/gruppe/projekt"
+    clone = add.one("input[name=repo_url]")
+    assert clone.closest("label").text == "Klon-URL (repo_url)"
+    assert clone["placeholder"] == "https://gitlab.com/gruppe/projekt.git"
     inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
     card = _card(_page(client), "wiki")
     assert _forge_options(_form_of(card, "wiki")) == [("forgejo", False), ("gitlab", True)]
@@ -4403,27 +4661,27 @@ def test_sources_refusals_render_in_english(app, client, inst, runner, monkeypat
 
 
 def test_processing_renders_in_english(client, inst):
-    # The Processing page without areas and language model: its help, both cards, their forms.
+    # The Processing page without tags and language model: its help, both cards, their forms.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert page.one("[data-part=processing] > [data-help]").text == (
-        "The language model summarizes each chat and assigns it to areas. Each click on “Update "
+        "The language model summarizes each chat and tags it. Each click on “Update "
         "now” does this for as many chats as “Chats per update” says; the rest are not "
         "summarized yet and get their turn with the following clicks. Without a language model, "
-        "chats are imported and passed on but not summarized. Save the areas first, then the "
+        "chats are imported and passed on but not summarized. Save the tags first, then the "
         "language model.")
-    card = _card(page, "areas")
-    assert card.one("h3").text == "Areas" and card.one("[data-state]").text == "none"
-    areas = form(card, "/settings/areas")
-    assert areas.one("label").text.startswith("One area per line, in the instance's areas.txt")
-    assert areas.one("textarea")["aria-label"] == (
-        "Areas: one area per line, in the instance's areas.txt")
-    assert areas.one("button[type=submit]").text == "Save"
+    card = _card(page, "tags")
+    assert card.one("h3").text == "Tags" and card.one("[data-state]").text == "none"
+    tags = form(card, "/settings/tags")
+    assert tags.one("label").text.startswith("One tag per line, in the instance's tags.txt")
+    assert tags.one("textarea")["aria-label"] == (
+        "Tags: one tag per line, in the instance's tags.txt")
+    assert tags.one("button[type=submit]").text == "Save"
     assert _help(card).text.startswith(
-        "One area per line, as a short name of lowercase letters, digits and -, optionally "
+        "One tag per line, as a short name of lowercase letters, digits and -, optionally "
         "followed by a colon and a hint at what belongs to it. For example:")
-    assert ("Blank lines and lines starting with # are ignored. Areas are the top level"
+    assert ("Blank lines and lines starting with # are ignored. Tags are the top level"
             in _help(card).one("summary", text="More").closest("details").text)
     card = _card(page, "enrich")
     assert card.one("h3").text == "Language model"
@@ -4436,7 +4694,7 @@ def test_processing_renders_in_english(client, inst):
     help_ = _help(card)
     assert help_.text.startswith("An endpoint that speaks the OpenAI API (such as LiteLLM or "
                                  "Ollama), at its address http(s)://host[:port][/path]")
-    assert 'the areas must be saved first (areas = "areas.txt").' in help_.text
+    assert 'the tags must be saved first (tags = "tags.txt").' in help_.text
     assert "You choose the language of the summaries at the home wiki (Sinks)." in help_.text
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Chats per update ([app] enrich_batch): at most this many chats one click on "
@@ -4452,18 +4710,18 @@ def test_processing_renders_in_english(client, inst):
     # The refusals of both forms; a key typed in is not kept.
     response = _enrich(client, api_key=KEY)
     assert _warns(_card(english_page(response, 422), "enrich")) == [
-        "Save the areas first (in the Areas section): without a valid area file areas.txt, the "
+        "Save the tags first (in the Tags section): without a valid tag file tags.txt, the "
         "core refuses the language model. The key you entered has not been saved; enter it again "
         "the next time you save."]
     response = _enrich(client, enrich_batch="0")
     assert _warns(_card(english_page(response, 422), "enrich")) == [
         "Please enter a whole number from 1 to 10000 for “Chats per update”."]
-    [refusal] = _warns(_card(english_page(_areas(client, "Not A Slug\n"), 422), "areas"))
-    assert refusal.startswith("The areas cannot be saved like this: Line 1: ")
-    # Saved areas, then a language model (state lines with and without a key, thinking off).
-    assert _areas(client, AREAS).status_code == 303
-    page = english_page(client.get(f"{BASE}/settings/processing?saved=areas"))
-    assert _states(page)["areas"] == "2" and _ok(_card(page, "areas")) == ["Saved."]
+    [refusal] = _warns(_card(english_page(_tags(client, "Not A Slug\n"), 422), "tags"))
+    assert refusal.startswith("The tags cannot be saved like this: Line 1: ")
+    # Saved tags, then a language model (state lines with and without a key, thinking off).
+    assert _tags(client, TAGS).status_code == 303
+    page = english_page(client.get(f"{BASE}/settings/processing?saved=tags"))
+    assert _states(page)["tags"] == "2" and _ok(_card(page, "tags")) == ["Saved."]
     _enrich_toml(inst, "m", 'extra_body = { chat_template_kwargs = { enable_thinking = false } }\n')
     page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["enrich"] == "m · thinking off · key not set"
@@ -4471,7 +4729,7 @@ def test_processing_renders_in_english(client, inst):
     assert "http://llm:4000/v1" in card.text and "Language:" not in card.text
     assert card.one("[data-chip]").text == "Key not set"
     assert card.one('button[title^="Removes"]')["title"] == (
-        "Removes [enrich] from spine.toml; the key file and the areas stay")
+        "Removes [enrich] from spine.toml; the key file and the tags stay")
     _edit(inst, 'model = "m"\n', "")
     assert _states(english_page(client.get(f"{BASE}/settings/processing")))["enrich"] == (
         "no model · thinking off · key not set")
@@ -4526,53 +4784,55 @@ def test_the_language_choice_renders_in_english(client, inst):
             "not a folder of language packs") in _warns(card)
 
 
-def test_the_area_list_renders_in_english(client, inst):
-    # What the Areas card says about the lists: the wikis', descriptions that differ, an area
+def test_the_tag_list_renders_in_english(client, inst):
+    # What the Tags card says about the lists: the wikis', descriptions that differ, a tag
     # file named by hand, and why there is no list.
-    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+    team = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
     inst.config_path.write_text(SOURCE + HOME_WIKI + team + '[enrich]\nbase_url = "http://llm:1"\n'
-                                'model = "m"\nareas = "mine.txt"\n', encoding="utf-8")
-    for name, text in (("areas.txt", AREAS), ("mine.txt", AREAS)):
+                                'model = "m"\ntags = "mine.txt"\n', encoding="utf-8")
+    for name, text in (("tags.txt", TAGS), ("mine.txt", TAGS)):
         (inst.home / name).write_text(text, encoding="utf-8")
     for name, text in (("home", "garden\n"), ("team", "homelab: company servers, VPN\n")):
         (inst.home / "wikis" / name / "_meta").mkdir(parents=True)
-        (inst.home / "wikis" / name / "_meta" / "areas.txt").write_text(text, encoding="utf-8")
+        (inst.home / "wikis" / name / "_meta" / "tags.txt").write_text(text, encoding="utf-8")
     client = in_english(client)
-    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "areas")
+    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "tags")
     assert "from wiki home: garden" in card.text and "from wiki team: homelab" in card.text
     assert _infos(card) == [
-        "The language model currently reads the areas from mine.txt (set by hand). This field "
-        "writes areas.txt; the language model switches to it once you save it with “Use areas "
-        "from areas.txt” ticked.",
+        "The language model currently reads the tags from mine.txt (set by hand). This field "
+        "writes tags.txt; the language model switches to it once you save it with “Use tags "
+        "from tags.txt” ticked.",
         "“homelab” is described differently: your list: servers, network · wiki team: company "
         "servers, VPN"]
     enrich = form(english_page(client.get(f"{BASE}/settings/processing")), "/settings/enrich")
-    assert enrich.one("input[name=own_areas]").closest("label").text == "Use areas from areas.txt"
+    assert enrich.one("input[name=own_tags]").closest("label").text == "Use tags from tags.txt"
     # The home wiki's list invalid, then the own one: the core's message on it in English
-    # (processing.area_message), its reason as the core gives it.
-    (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
+    # (processing.tag_message), its reason as the core gives it.
+    (inst.home / "wikis" / "home" / "_meta" / "tags.txt").write_text("Not A Slug\n",
                                                                      encoding="utf-8")
-    _edit(inst, 'areas = "mine.txt"', 'areas = "areas.txt"')
+    _edit(inst, 'tags = "mine.txt"', 'tags = "tags.txt"')
     page = english_page(client.get(f"{BASE}/settings/processing"))
-    assert _states(page)["areas"] == "a wiki's list is invalid"
-    [error] = _warns(_card(page, "areas"))
-    assert error.startswith("The area list of the wiki “home” (_meta/areas.txt) is invalid: ")
+    assert _states(page)["tags"] == "a wiki's list is invalid"
+    [error] = _warns(_card(page, "tags"))
+    assert error.startswith("The tag list of the wiki “home” (_meta/tags.txt) is invalid: ")
     assert "'Not A Slug' is not a lowercase slug" in error
-    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8")
     page = english_page(client.get(f"{BASE}/settings/processing"))
-    assert _states(page)["areas"] == "list invalid"
-    [error] = _warns(_card(page, "areas"))
-    assert error.startswith("Your area list is invalid: ")
+    assert _states(page)["tags"] == "list invalid"
+    [error] = _warns(_card(page, "tags"))
+    assert error.startswith("Your tag list is invalid: ")
     assert "'Not A Slug' is not a lowercase slug" in error
 
 
 def test_sinks_renders_in_english(client, complete):
     # Every card of the Sinks page set up: the help, the rows, the forms and their help.
     inst = complete
-    team = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "gitlab"\n'
-            'web_url = "https://gitlab.com/g/team"\nmode = "pr_only"\nlanguage = "en"\n'
+    team = ('[wikis.team]\nweb_url = "https://gitlab.com/g/team"\n'
+            'repo_url = "https://gitlab.com/g/team.git"\nforge = "gitlab"\n'
+            '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
+            'wiki = "team"\nmode = "pr_only"\nlanguage = "en"\n'
             'tags = ["ai", "old"]\n')
-    local_wiki = '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n'
+    local_wiki = '[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n'
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write(team + local_wiki)
@@ -4587,7 +4847,7 @@ def test_sinks_renders_in_english(client, complete):
     shared = help_.one("summary", text="What both forms share").closest("details").text
     for text in ('Approval: by me (approval = "manual"): only chats you approve under '
                  "“Approvals” go in;",
-                 "Areas (tags): only chats the language model assigns to a ticked area go in",
+                 "Tags (tags): only chats the language model gives a ticked tag go in",
                  "With author (with_author) adds the name from Author to every chat",
                  "Tokens and keys are kept in the instance's secrets/ (a wiki's token in "
                  "secrets/wiki-<name>-token"):
@@ -4624,7 +4884,7 @@ def test_sinks_renders_in_english(client, complete):
         "Clones the repository from GitLab into the working copy (spine wiki init)")
     assert _infos(row)[0] == (
         "Next: “Create working copy” clones the repository; only then does “Update now” write "
-        "to this wiki. Until then, the areas it brings are missing too.")
+        "to this wiki. Until then, the tags it brings are missing too.")
     assert "No longer in the list: old" in row.text
     local = card.one("#sink-local")
     assert [chip.text for chip in local.all("[data-chip]")][:2] == ["local", "no working copy"]
@@ -4638,7 +4898,8 @@ def test_sinks_renders_in_english(client, complete):
     edit = row.one("summary", text="Edit").closest("details")
     wiki_form = form(edit, "/settings/wiki")
     labels = [label.text for label in wiki_form.all("label")]
-    for label in ("Name", "Forge", "Repository address (web_url)", "Branch", "Language of the wiki",
+    for label in ("Name", "Forge", "Repository address (web_url)", "Clone URL (repo_url)",
+                  "Branch", "Language of the wiki",
                   "Token", "Publish", "Maintain pages", "Approval", "with author"):
         assert any(text.startswith(label) for text in labels), label
     assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
@@ -4670,8 +4931,9 @@ def test_sinks_renders_in_english(client, complete):
                  "the year lists. The chat files stay in the language of their summary.",
                  "Several wikis: every additional wiki copies its chat files from the home wiki",
                  "Remove only takes the entry out of spine.toml;",
-                 "By hand in spine.toml: other keys of the [[sink]] (such as push_attempts or "
-                 "page_template); the form leaves them as they are.",
+                 "By hand in spine.toml: other keys of the sink's [sinks.<name>] (such as "
+                 "push_attempts or page_template) or of its connection; the form leaves them as "
+                 "they are.",
                  "Local: a wiki without a forge stays on this computer"):
         assert text in more, text
     # The banks.
@@ -4685,7 +4947,7 @@ def test_sinks_renders_in_english(client, complete):
     assert card.one("#hindsight-new summary").text == "Add bank"
     assert bank_form.one("input[name=name]")["placeholder"] == "personal"
     labels = [label.text for label in bank_form.all("label")]
-    for label in ("Name", "Address (base_url)", "Bank", "Content", "Key"):
+    for label in ("Name", "Server URL (url)", "Bank", "Content", "Key"):
         assert any(text.startswith(label) for text in labels), label
     assert [option.text for option in bank_form.one("select[name=content]").all("option")] == [
         "whole chats", "summaries"]
@@ -4702,9 +4964,9 @@ def test_sinks_renders_in_english(client, complete):
     assert _states(english_page(client.get(f"{BASE}/settings/sinks")))["wiki"].startswith(
         f"{HOME} (has working copy) · publishes directly to main · 1 more wiki · ")
     # No bank, two banks with a key unset, no wiki.
-    _edit(inst, 'api_key_file = "secrets/hindsight-own-key"\n',
-          'api_key_file = "secrets/hindsight-own-key"\n[[sink]]\nname = "two"\n'
-          'provider = "hindsight"\nbase_url = "http://h:1"\nbank = "two"\n')
+    _edit(inst, 'token_file = "secrets/hindsight-own-key"\n',
+          'token_file = "secrets/hindsight-own-key"\n[hindsight.two]\nurl = "http://h:1"\n'
+          '[sinks.two]\nprovider = "hindsight"\nhindsight = "two"\nbank = "two"\n')
     page = english_page(client.get(f"{BASE}/settings/sinks"))
     assert _states(page)["hindsight"] == "2 banks · key not set: two"
     inst.config_path.write_text(SOURCE, encoding="utf-8")
@@ -4715,39 +4977,40 @@ def test_sinks_renders_in_english(client, complete):
     assert "No banks." in _card(page, "hindsight").text
 
 
-def test_the_areas_of_a_sink_render_in_english(client, inst):
-    # The areas at a sink's row (settings.area_notes) and what their buttons say.
-    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\ntags = ["ai", "alt"]\n'
-    bank = ('[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-            'bank = "b"\ntags = ["alt"]\n')
+def test_the_tags_of_a_sink_render_in_english(client, inst):
+    # The tags at a sink's row (settings.tag_notes) and what their buttons say.
+    team = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\ntags = ["ai", "alt"]\n'
+    bank = ('[hindsight.bank]\nurl = "http://h:1"\n[sinks.bank]\n'
+            'provider = "hindsight"\nhindsight = "bank"\nbank = "b"\n'
+            'tags = ["alt"]\n')
     inst.config_path.write_text(SOURCE + HOME_WIKI + team + bank, encoding="utf-8")
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     (inst.home / "wikis" / "home").mkdir(parents=True)
     (inst.home / "wikis" / "team" / "_meta").mkdir(parents=True)
-    (inst.home / "wikis" / "team" / "_meta" / "areas.txt").write_text("ai\nkunden\n",
-                                                                      encoding="utf-8")
+    (inst.home / "wikis" / "team" / "_meta" / "tags.txt").write_text("ai\nkunden\n",
+                                                                     encoding="utf-8")
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/sinks"))
     row = page.one("#sink-team")
-    assert "The wiki has areas that your filter leaves out: kunden" in row.text
-    take_in = form(row, "/settings/sinks/team/areas/take-in").one("button")
+    assert "The wiki has tags that your filter leaves out: kunden" in row.text
+    take_in = form(row, "/settings/sinks/team/tags/take-in").one("button")
     assert take_in.text == "Add"
-    assert take_in["title"] == "Adds these areas to this sink's filter"
+    assert take_in["title"] == "Adds these tags to this sink's filter"
     assert "No longer in the list: alt" in row.text
-    remove = form(row, "/settings/sinks/team/areas/remove").one("button")
+    remove = form(row, "/settings/sinks/team/tags/remove").one("button")
     assert remove.text == "Remove"
-    assert remove["title"] == "Takes these areas out of this sink's filter"
+    assert remove["title"] == "Takes these tags out of this sink's filter"
     row = page.one("#sink-bank")
-    assert "The sink then takes all areas." in row.text
-    assert form(row, "/settings/sinks/bank/areas/remove").one("button").text == (
+    assert "The sink then takes all tags." in row.text
+    assert form(row, "/settings/sinks/bank/tags/remove").one("button").text == (
         "Remove (drops the filter)")
-    response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
+    response = client.post(f"{BASE}/settings/sinks/bank/tags/remove", data={"tags": ["alt"]},
                            headers=OWN)
-    assert response.headers["Location"] == "/settings/sinks?areas_removed=hindsight#hindsight"
-    page = english_page(client.get(f"{BASE}/settings/sinks?areas_removed=hindsight"))
-    assert _ok(_card(page, "hindsight")) == ["Areas removed."]
-    # A page shown before the change: its areas are stale.
-    response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
+    assert response.headers["Location"] == "/settings/sinks?tags_removed=hindsight#hindsight"
+    page = english_page(client.get(f"{BASE}/settings/sinks?tags_removed=hindsight"))
+    assert _ok(_card(page, "hindsight")) == ["Tags removed."]
+    # A page shown before the change: its tags are stale.
+    response = client.post(f"{BASE}/settings/sinks/bank/tags/remove", data={"tags": ["alt"]},
                            headers=OWN)
     assert _warns(_card(english_page(response, 422), "hindsight")) == [
         "The wikis and banks in spine.toml have changed in the meantime. Please reload the page "
@@ -4766,20 +5029,20 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
                    "author") == [
         "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no "
         "sink has “with author”)."]
-    rule = ("The name may only contain lowercase letters, digits and hyphens, must not start "
-            "with a hyphen, and can be at most 40 characters long.")
+    rule = ("The name may only contain lowercase letters, digits and underscores, must start "
+            "with a letter, and can be at most 40 characters long.")
     not_kept = ("The token you entered has not been saved; enter it again the next time you "
                 "save.")
     assert refused(_wiki(client, name="My Wiki", token=TOKEN), "wiki") == [
-        f"{rule} For example: “my-wiki”. {not_kept}"]
+        f"{rule} For example: “my_wiki”. {not_kept}"]
     assert refused(_bank(client, name="___"), "hindsight") == [rule]
     assert refused(_wiki(client, forge="gitea"), "wiki") == [
         "Unknown forge: the app sets up wikis with Forgejo or GitLab."]
     assert refused(_wiki(client, tags="ai"), "wiki") == [
-        "An area filter needs a valid area list: save the areas first (in the Areas section)."]
-    assert _areas(client, AREAS).status_code == 303
+        "A tag filter needs a valid tag list: save the tags first (in the Tags section)."]
+    assert _tags(client, TAGS).status_code == 303
     assert refused(_bank(client, tags="nope"), "hindsight") == [
-        "These areas are not in the area list: nope. Add them in the Areas section first."]
+        "These tags are not in the tag list: nope. Add them in the Tags section first."]
     assert _bank(client, approval="manual").status_code == 303
     assert refused(_bank(client, original_name="own", name="renamed"), "hindsight") == [
         "Approvals are tied to the name: a sink with “Approval: by me” cannot be renamed, since "
@@ -4787,7 +5050,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         "approve its chats again."]
     assert _wiki(client, name="team").status_code == 303
     assert refused(_bank(client, name="team"), "hindsight") == [
-        "The name “team” is already taken: every [[sink]] entry needs a name of its own."]
+        "The name “team” is already taken: every sink needs a name of its own."]
     # The home wiki stays while there is a language model; a wiki without a forge has no form.
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write(HOME_WIKI + LLM)
@@ -4796,8 +5059,8 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
         "at the next start."]
     assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [
-        "This wiki has no forge: the form sets up wikis with a forge (Forgejo or GitLab); a wiki "
-        "without a forge is changed by hand in spine.toml."]
+        "This wiki has no connection: the form sets up wikis with a forge (Forgejo or GitLab); "
+        "a wiki without a connection is changed by hand in spine.toml."]
     # spine.toml that cannot be written, with a key typed in.
     def broken(path, change):
         raise OSError(13, "Permission denied")
@@ -4848,7 +5111,7 @@ REDO_CANCEL = ("Abbrechen verliert nichts: Chat-Dateien, die schon neu geschrieb
 def _redo_instance(inst, chats: int = 3, deleted: int = 1, config: str = "") -> None:
     """The instance with [enrich], the home wiki and a Hindsight bank (or `config`), and
     `chats` chats in its SSOT, the first `deleted` of them on the delete list."""
-    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(config or SOURCE + LLM + HOME_WIKI + HINDSIGHT_BANK,
                                 encoding="utf-8")
     log = EventLog(inst.home / "spine.db")
@@ -4862,8 +5125,8 @@ def _redo_instance(inst, chats: int = 3, deleted: int = 1, config: str = "") -> 
         log.close()
 
 
-HINDSIGHT_BANK = ('[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-                  'bank = "b"\n')
+HINDSIGHT_BANK = ('[hindsight.bank]\nurl = "http://h:1"\n[sinks.bank]\n'
+                  'provider = "hindsight"\nhindsight = "bank"\nbank = "b"\n')
 
 
 def _redo(client, **form):
@@ -4937,7 +5200,7 @@ REDO_SYNC = ("Zum Schluss ein Abgleich: andere Wikis und Ziele mit Zusammenfassu
 
 @pytest.mark.parametrize("follower", [
     HINDSIGHT_BANK + 'content = "summary"\n',                          # a bank of summaries
-    '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n',   # another wiki
+    '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n',   # another wiki
 ], ids=["summary-bank", "wiki"])
 def test_redo_page_names_the_sync_only_with_a_sink_that_takes_summaries(client, inst, follower):
     # The home wiki alone, or with a bank of transcripts: nothing takes the new texts over.

@@ -1,6 +1,6 @@
 """Topics of the wiki: `_meta/topics.toml` (by hand), `_meta/mapping.toml` (written by spine),
 the deterministic assignment of the chats' raw topic labels to topics, and the topic model on top
-of it: promotion, dormant topics, merge suggestions, topics with the same path in several areas
+of it: promotion, dormant topics, merge suggestions, topics with the same path in several tags
 and the vocabulary for the enrichment (v2-wiki-team-app-design §5.5.1).
 
 Raw labels are never changed. topics.toml names topics and the labels (aliases) that mean them,
@@ -174,7 +174,7 @@ class ChatRecord:
 class Assignment:
     """Where a normalised label went. `how` names the rule: "listed" (an id or alias in
     topics.toml), "mapping" (pinned in mapping.toml), "id" (names a known topic), "path" (same
-    path without the area as exactly one known topic), "subtopic" (under its parent's topic) or
+    path without the tag as exactly one known topic), "subtopic" (under its parent's topic) or
     "new". render_mapping and render_review leave out the "listed" labels (topics.toml covers
     them); the other values serve tests and debugging. `first_seen` is the date (YYYY-MM-DD) of
     the first chat with the label."""
@@ -215,8 +215,8 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
     The chats are taken by (chat_date, chat_id), the labels of each in their order; a label
     already assigned is skipped. Each label goes by the first rule that fits: listed in
     topics.toml; pinned in `mapping` (its target made canonical); naming a known topic; the path
-    without the area equal to that of exactly one known topic; for a subtopic (three segments or
-    more) whose path without the area fits no known topic, under the topic of its parent label,
+    without the tag equal to that of exactly one known topic; for a subtopic (three segments or
+    more) whose path without the tag fits no known topic, under the topic of its parent label,
     the label without its last segment (its assignment so far, else found by the same rules,
     this one included, without an assignment of its own), made canonical; else a new topic, the
     label made canonical. Known topics are the ids of topics.toml and every target so far, each
@@ -235,7 +235,7 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
 
 
 class _Known:
-    """The known topics of one assign_labels run, also by their path without the area."""
+    """The known topics of one assign_labels run, also by their path without the tag."""
 
     def __init__(self, ids: Iterable[str]):
         self.ids: set[str] = set()
@@ -249,7 +249,7 @@ class _Known:
             self._put(known)
 
     def same_path(self, label: str) -> set[str]:
-        """The known topics whose path without the area is that of `label`."""
+        """The known topics whose path without the tag is that of `label`."""
         return self._by_rest.get(label.split("/", 1)[1], set())
 
     def _put(self, topic: str) -> None:
@@ -265,7 +265,7 @@ def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str], known: _
         return found
     parent, _, last = label.rpartition("/")
     # A subtopic (three segments or more) goes under its parent label's topic, but only if no
-    # known topic shares its path without the area: with several, nothing is guessed and the
+    # known topic shares its path without the tag: with several, nothing is guessed and the
     # label is a topic of its own.
     if "/" in parent and not known.same_path(label):
         if parent in assignments:
@@ -318,14 +318,14 @@ class Rules:
 
 @dataclass(frozen=True)
 class Topic:
-    """One topic of the wiki. `area` is the first segment of the id, `parent` the nearest topic
+    """One topic of the wiki. `tag` is the first segment of the id, `parent` the nearest topic
     above a subtopic (else None). `chats` are the ids of the chats of the topic and of all topics
     below it, by (chat_date, chat_id). `first`, `last` and `promoted_on` are dates YYYY-MM-DD,
     None without chats or promotion. `status` is "topic" (promoted), "dormant" (promoted, but no
     chat for longer than the rules allow) or "candidate". `listed` says that topics.toml names
     the id."""
     id: str
-    area: str
+    tag: str
     parent: str | None
     chats: tuple[str, ...]
     first: str | None
@@ -344,7 +344,7 @@ class Topic:
 @dataclass(frozen=True)
 class TopicModel:
     """The topics of a wiki by id, sorted; the assignment of every label (see assign_labels);
-    the topics with the same path in several areas as (rest of the path, ids, newest first date
+    the topics with the same path in several tags as (rest of the path, ids, newest first date
     among them), newest first; and the merge suggestions as (a, b, shared chats, ratio), highest ratio
     first."""
     topics: dict[str, Topic]
@@ -363,7 +363,7 @@ def build_model(chats: Sequence[ChatRecord], topics: TopicsFile, mapping: Mappin
     `dormant_days` days before `today` (YYYY-MM-DD) is dormant. A merge is suggested for two
     promoted or dormant topics, neither an ancestor of the other, with at least `merge_min_shared`
     common chats that make at least `merge_overlap` of the smaller one's. Topics with chats group
-    by their path without the area; a group of more than one is a same-path entry."""
+    by their path without the tag; a group of more than one is a same-path entry."""
     assignments = assign_labels(chats, topics, mapping)
     ids = set(topics.entries) | {assignment.topic for assignment in assignments.values()}
     ids |= {ancestor for topic_id in ids for ancestor in ancestors(topic_id)}
@@ -405,14 +405,14 @@ def _topic(topic_id: str, chats: Iterable[ChatRecord], listed: bool, rules: Rule
         status = "dormant"
     else:
         status = "topic"
-    return Topic(id=topic_id, area=topic_id.split("/", 1)[0], parent=_parent(topic_id),
+    return Topic(id=topic_id, tag=topic_id.split("/", 1)[0], parent=_parent(topic_id),
                  chats=tuple(chat.chat_id for chat in ordered),
                  first=days[0] if days else None, last=days[-1] if days else None,
                  status=status, promoted_on=promoted_on, listed=listed)
 
 
 def _same_path(topics: Iterable[Topic]) -> tuple[tuple[str, tuple[str, ...], str], ...]:
-    """The groups of topics with chats that share their path without the area, as (rest, ids,
+    """The groups of topics with chats that share their path without the tag, as (rest, ids,
     newest first date among them, i.e. when the group last gained a member); the newest group
     first, then by rest."""
     groups: dict[str, list[Topic]] = {}
@@ -472,7 +472,7 @@ def _topic_path(written: str, where: str) -> str:
     path."""
     label = normalize_label(written)
     if not TOPIC_PATH.fullmatch(label):
-        raise TopicsFileError(f"{where}: {written!r} is not a topic path area/topic[/subtopic]")
+        raise TopicsFileError(f"{where}: {written!r} is not a topic path tag/topic[/subtopic]")
     return label
 
 

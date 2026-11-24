@@ -13,7 +13,7 @@ describes the system as built; the reasons behind it are in the design specs in
                                                │                 │ enrichments
                                                │          enrich ─▶ ChatClient ─▶ LLM
                                                ▼
-                 sink runner (one per [[sink]]: cursor, gate, render) ─▶ Sink
+                 sink runner (one per sink: cursor, gate, render) ─────▶ Sink
                                                                           ├─ Hindsight bank
                                                                           ├─ news radar
                                                                           └─ wiki (git) ─▶ Forge
@@ -61,7 +61,7 @@ none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `si
 chat's branches and how a turn is labelled, for the sinks and the enrichment.
 
 **Enrichment** (`enrich/`): `runner.py`, `enricher.py` (one chat), `llm.py` (the client),
-`schema.py` (the answer's schema and check, `ENRICH_VERSION`), `areas.py` (area lists),
+`schema.py` (the answer's schema and check, `ENRICH_VERSION`), `tags.py` (tag lists),
 `vocabulary.py` (known topics), `thinking.py` (`spine check --enrich`), `prompts/`.
 
 **Sinks** (`sink/`): `__init__.py` (`SINK_BUILDERS`: a provider's name to its builder),
@@ -104,16 +104,20 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   [Branches](#branches--the-fork-doc-id)).
 - **Format** and **source**: a format is a normalizer (`[[knowledge]] format`); the source is
   what its events record. Both claude.ai formats record the source `claude-chat`.
-- **Sink**: one `[[sink]]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank** is a
-  Hindsight memory bank (for the radar, `bank` only names the cursor).
+- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank**
+  is a Hindsight memory bank (for the radar, `bank` only names the cursor).
+- **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
+  (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
+  connection's values into the fields of each sink that names it, so the rest of the core sees
+  sinks only; the knowledge-proxy reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and bank (a wiki: its repo).
   **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
-- **Enrichment**: the LLM's result for one chat: title, areas, topics, summary, decisions and
+- **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
   facts. It is **current** when made from the chat as it is now with the current
   `ENRICH_VERSION`. **Non-LLM mode**: no `[enrich]`.
-- **Area**: a broad domain from the **area list** (`areas.txt`, merged with the wikis' own
-  lists). A sink's `tags` filter names areas. **Topic**: a path below an area
+- **Tag**: a broad domain from the **tag list** (`tags.txt`, merged with the wikis' own
+  lists). A sink's `tags` filter names tags. **Topic**: a path below a tag
   (`ai/hermes`); a wiki writes one **topic page** per topic it has promoted.
 - **Approval**: a decision per sink and chat, for a sink with `approval = "manual"`.
 - **Home wiki**: the wiki every other wiki and summary bank copies from; see
@@ -178,18 +182,18 @@ turn gets a new id under the same parent.
 
 `spine enrich`, or `--enrich` on `ingest`, `import` and `run` (after the intake; for `run`
 before the sync). Without `[enrich]` it stops with rc 2 before anything else. The configuration,
-the area list and the prompts are checked before any request.
+the tag list and the prompts are checked before any request.
 
 1. The candidates: the given ids, else every chat, newest activity first; deleted chats drop
    out, `--since` and `--skip` narrow them, `--limit` caps the calls (the rest waits).
-2. A chat whose enrichment is current is skipped unless `--all`. The model, the area list, the
+2. A chat whose enrichment is current is skipped unless `--all`. The model, the tag list, the
    language and the prompts are not part of "current": after changing one, redo every summary
    with the app's **Redo every summary** ([app.md](app.md#processing)) or with
    `spine enrich --all`, `spine wiki rewrite --since <T>` (T: the time before the enrich run) and
    `spine sync` ([enrichment.md](enrichment.md#running-it)).
 3. The chat's newest branch, labelled as the sinks render it, goes to the LLM in one request with
-   a strict output schema built from the area list. The system prompt is the prompt file with
-   the area list, the language and the known topics (the vocabulary of the wikis) filled in. The
+   a strict output schema built from the tag list. The system prompt is the prompt file with
+   the tag list, the language and the known topics (the vocabulary of the wikis) filled in. The
    answer is checked by hand; an invalid one gets exactly one repair round, an answer cut off at
    `max_output_tokens` fails. A chat above `max_input_tokens` (estimated from its characters) is
    split at turn boundaries: one call per part, one call that merges them.
@@ -197,7 +201,7 @@ the area list and the prompts are checked before any request.
    and what it cost. A failed chat stores nothing and is tried again next time; the command ends
    with rc 2.
 
-The **effective area list** is `[enrich] areas` merged with the `_meta/areas.txt` of every wiki
+The **effective tag list** is `[enrich] tags` merged with the `_meta/tags.txt` of every wiki
 sink, in the order of `spine.toml`, read anew each time. A missing working copy, the home wiki's
 too, is a warning and adds nothing; a working copy without the file adds nothing. The own list,
 or the home wiki's file, that cannot be read or is invalid is an error; another wiki's is a
@@ -222,12 +226,12 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
 3. Per chat, read its events, then ask the **gate**. The first answer that applies wins:
    - *deleted*: on the delete list meanwhile; nothing is sent.
    - *deferred*: a precondition is not ready (below); the chat goes on the retry list.
-   - *excluded*: its areas miss the sink's `tags` filter.
+   - *excluded*: its tags miss the sink's `tags` filter.
    - *deferred* again, for a precondition checked past the filter (another wiki or a summary
      sink waiting for the home wiki's file of the chat).
    - *unapproved*: `approval = "manual"` and no approval matches the chat as it is now.
    - *deliver*: one item per branch (or the sink's own `render`, or one per chat with
-     `render_chat`) goes to `upsert`, carrying the chat's areas as tags. On failure the chat goes
+     `render_chat`) goes to `upsert`, carrying the chat's tags. On failure the chat goes
      on the retry list; on success it leaves it.
 
    The events are read before the checks on purpose: turns ingested meanwhile were not checked
@@ -242,9 +246,9 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
 
 A replay sets the cursor to 0 and syncs. **Replay and incremental sync reach the same state.**
 
-**Fan-out.** `spine sync` and `spine run` sync every `[[sink]]`: the home wiki first, then in the
-order of `spine.toml`, each on its own, so one sink's failure does not stop the others.
-`--sink NAME` syncs one. Without a `[[sink]]` they refuse. Two sinks on the same provider and bank
+**Fan-out.** `spine sync` and `spine run` sync every sink: the home wiki first, then in the order
+of `spine.toml`, each on its own, so one sink's failure does not stop the others. `--sink NAME`
+syncs one. Without a sink they refuse. Two sinks on the same provider and bank
 share one cursor and retry list: `sync` warns, and `load_config` refuses it when one of them has
 `approval = "manual"` or `content = "summary"`.
 
@@ -262,18 +266,18 @@ header, never in a URL or git's configuration files, and never prompts.
 
 ### Preconditions & the non-LLM mode
 
-A sink type names the parts of the enrichment (`areas`, `topics`, `summary`) it depends on:
+A sink type names the parts of the enrichment (`tags`, `topics`, `summary`) it depends on:
 `requires`, which it cannot work without, and `uses`, which it uses when they exist. Hindsight
-uses the areas (as tags); the wiki requires the summary and topics; a summary sink requires the
-summary; the radar names none. A `tags` filter adds `areas` to what a sink requires.
+uses the tags; the wiki requires the summary and topics; a summary sink requires the
+summary; the radar names none. A `tags` filter adds `tags` to what a sink requires.
 
 - Required but no `[enrich]`: a config error for that sink. `sync` prints and records it, skips
   the sink with rc 2, and runs the others.
 - Required or used, with `[enrich]`: a chat waits until its enrichment is current. A sink that
-  only uses a part waits too, so a new chat is not sent first without areas and right after with
+  only uses a part waits too, so a new chat is not sent first without tags and right after with
   them.
-- A filter needs the effective area list; when that cannot be read, every sink with a filter
-  fails with it. A filter that names an area in no list is only a warning (rc 2): the sink runs
+- A filter needs the effective tag list; when that cannot be read, every sink with a filter
+  fails with it. A filter that names a tag in no list is only a warning (rc 2): the sink runs
   and filters as written.
 - Otherwise a sink gets every chat at once.
 
@@ -346,7 +350,7 @@ line `spine-message: ` followed by the code and parameters as JSON. A parameter 
 error) stays as it is in either language.
 
 Coded are every config error, the refusals the app shows above a form (editing a summary,
-deleting, backup and restore, the database), the area lists' warnings and errors, the hints of
+deleting, backup and restore, the database), the tag lists' warnings and errors, the hints of
 the run panel and the questions of the previews of `spine delete` and `spine restore`. The rest
 stays plain English until the app needs it. The app takes the JSON lines out of the output it
 shows and shows a code's text from its catalogs, which must hold every code in both languages

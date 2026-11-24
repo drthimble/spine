@@ -57,11 +57,11 @@ def test_round_trip(tmp_path):
     a = _file(tmp_path / "wiki" / "chats" / "a.md", b"# A\n")
     s = _file(tmp_path / "wiki" / "SCHEMA.md", b"schema\n")
     t = _file(tmp_path / "cfg" / "spine.toml", b'db = "spine.db"\n')
-    r = _file(tmp_path / "cfg" / "areas.txt", b"Arbeit\n")
+    r = _file(tmp_path / "cfg" / "tags.txt", b"Arbeit\n")
     out = tmp_path / "spine-2026-11-19.zip"
     stamp = write_backup_zip(out, created=CREATED, db_file=db,
                              wiki=[("chats/a.md", a), ("SCHEMA.md", s)],
-                             config=[("spine.toml", t), ("areas.txt", r)])
+                             config=[("spine.toml", t), ("tags.txt", r)])
     assert stamp == Stamp(format=1, created=CREATED, parts=("db", "wiki", "config"),
                           files={"wiki": 2, "config": 2})
     with zipfile.ZipFile(out) as zf:
@@ -69,9 +69,9 @@ def test_round_trip(tmp_path):
     with open_backup(out) as z:
         assert z.stamp == stamp
         assert z.names("wiki") == ["SCHEMA.md", "chats/a.md"]
-        assert z.names("config") == ["areas.txt", "spine.toml"]
+        assert z.names("config") == ["spine.toml", "tags.txt"]
         assert z.names("db") == ["spine.db"]
-        assert z.read("config", "areas.txt") == r.read_bytes()
+        assert z.read("config", "tags.txt") == r.read_bytes()
         assert z.read("wiki", "chats/a.md") == a.read_bytes()
         dest = tmp_path / "restored.db"
         z.extract_db(dest)
@@ -84,7 +84,7 @@ def test_read_refuses_a_name_not_in_the_part(tmp_path):
     write_backup_zip(out, created=CREATED, db_file=None, wiki=[], config=[("spine.toml", t)])
     with open_backup(out) as z:
         with pytest.raises(BackupError) as exc:
-            z.read("config", "areas.txt")
+            z.read("config", "tags.txt")
         assert _code(exc) == "restore.no_entry"
         with pytest.raises(BackupError) as exc:
             z.read("wiki", "spine.toml")
@@ -108,11 +108,11 @@ def test_parts_follow_what_is_given(tmp_path):
 
 
 def test_write_refuses_a_config_without_spine_toml(tmp_path):
-    r = _file(tmp_path / "areas.txt", b"")
+    r = _file(tmp_path / "tags.txt", b"")
     out = tmp_path / "b.zip"
     with pytest.raises(ValueError):
         write_backup_zip(out, created=CREATED, db_file=None, wiki=[],
-                         config=[("areas.txt", r)])
+                         config=[("tags.txt", r)])
     assert not out.exists()
 
 
@@ -209,7 +209,7 @@ def test_open_backup_refuses_a_stamp_part_without_entries(tmp_path, missing):
 
 @pytest.mark.parametrize("parts", [("db", "config"), ("db",)])
 def test_open_backup_refuses_config_without_spine_toml(tmp_path, parts):
-    out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "config/areas.txt": b""},
+    out = _zip(tmp_path / "b.zip", {"spine.db": b"x", "config/tags.txt": b""},
                _stamp(parts=parts, wiki=0, config=1))
     with pytest.raises(BackupError) as exc:
         open_backup(out)

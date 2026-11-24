@@ -1,7 +1,7 @@
 # Deleting a chat
 
 A rare special case, not an everyday tool: `spine delete` removes **whole** chats — every
-branch of each — from the SSOT and from every configured `[[sink]]` that can delete. Find the
+branch of each — from the SSOT and from every configured sink that can delete. Find the
 chats' `document_id`s with `spine docs` first:
 
 ```bash
@@ -20,10 +20,10 @@ too`). Its last line is always `re-run with --yes to delete`.
 `spine docs` lists every chat, newest activity first. Its title is the chat's own title, or else
 the first 60 characters of its first message without the leading `<system-reminder>` blocks
 Claude Code puts in front of it. `--match TEXT` searches the title and the `document_id` (any
-case), `--source NAME` keeps one source. `spine delete` reads its sinks from the `[[sink]]`
-tables in `spine.toml` only. Without a `[[sink]]` it refuses to run,
+case), `--source NAME` keeps one source. `spine delete` reads its sinks from the `[sinks.<name>]`
+tables in `spine.toml` only. Without a sink it refuses to run,
 so a forgotten `--config` cannot go unnoticed; an instance that really has no sinks passes
-`--ssot-only` to delete from the SSOT alone (refused when a `[[sink]]` is defined).
+`--ssot-only` to delete from the SSOT alone (refused when a sink is defined).
 `--sink NAME` (repeatable) limits it to those sinks, for example to delete from the others while
 one cannot be reached, and afterwards names the other sinks that could delete but were not
 touched (`not touched: … — re-run without --sink to delete there too`). It knows them by their

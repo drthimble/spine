@@ -29,7 +29,7 @@ from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki,
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
                           refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
-from spine.enrich.areas import EffectiveAreas, area_list, stale_tags, stale_tags_warning
+from spine.enrich.tags import EffectiveTags, stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
@@ -630,11 +630,11 @@ def _cmd_import(args) -> int:
     return _run_recorded(args, load)
 
 
-def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
-    """Sync every selected sink. The effective area list matters to the sync only through a
-    tags filter: its warnings (a wiki whose areas are left out) are printed when a sink synced
-    here has one, unless the caller printed them already (`area_warnings_shown`: run, after its
-    enrichment). A filter naming areas in no list is a WARNING of that sink, which still runs;
+def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
+    """Sync every selected sink. The effective tag list matters to the sync only through a
+    tags filter: its warnings (a wiki whose tags are left out) are printed when a sink synced
+    here has one, unless the caller printed them already (`tag_warnings_shown`: run, after its
+    enrichment). A filter naming tags in no list is a WARNING of that sink, which still runs;
     both make the rc 2."""
     cfg = getattr(args, "_config", None)
     sinks = wiring.select_sinks(cfg, args.sink, "sync")
@@ -650,9 +650,9 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
                   stack.enter_context(closing(CursorStore(db))),
                   stack.enter_context(closing(EnrichStore(db))),
                   stack.enter_context(closing(ApprovalStore(db))))
-        # Read once for every sink. A wiki whose areas are left out (the home wiki without its
+        # Read once for every sink. A wiki whose tags are left out (the home wiki without its
         # working copy too) warns once, before the first sink, when a sink here has a filter.
-        areas = area_list(cfg)
+        effective = tag_list(cfg)
         multi = len(sinks) > 1
 
         def _progress(i, n, document_id, items):
@@ -660,19 +660,19 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
 
         filtered = any(s.tags for s in sinks)
         overall_rc = 0
-        if filtered and not area_warnings_shown:
-            overall_rc = _warn(args, [coded_text(warning) for warning in areas.warnings])
+        if filtered and not tag_warnings_shown:
+            overall_rc = _warn(args, [coded_text(warning) for warning in effective.warnings])
         seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
-            rc = _sync_one(args, cfg, sink_cfg, stores, areas, seen_targets, _progress)
+            rc = _sync_one(args, cfg, sink_cfg, stores, effective, seen_targets, _progress)
             overall_rc = max(overall_rc, rc)
         return overall_rc
 
 
 def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
-              areas: EffectiveAreas, seen_targets: dict[tuple, str], progress) -> int:
+              effective: EffectiveTags, seen_targets: dict[tuple, str], progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
     enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
     summary, or its error, under the run's "sinks". `seen_targets` maps (provider, namespace) to
@@ -682,14 +682,14 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
     try:
         resolved, runner = wiring.runner_for(
             cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, area_error=areas.error, progress=progress)
+            approval_store=approval_store, tag_error=effective.error, progress=progress)
         wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
     except wiring.SinkSetupError as exc:
         say(exc.text)
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": exc.text}
         return 2                         # report + keep going so one bad sink can't block others
     rc = 0
-    stale = stale_tags(resolved.config.tags, areas.areas)
+    stale = stale_tags(resolved.config.tags, effective.tags)
     if stale:                            # it runs: the filter works as written
         warning = stale_tags_warning(sink_cfg.name, stale)
         say(coded(f"  WARNING: {warning}", warning))   # under the sink's header, so not _warn
@@ -902,8 +902,8 @@ def _cmd_wiki_init(args) -> int:
                 forge, token = wiring.wiki_forge(sink_cfg)
             except ValueError as exc:
                 return _error(args, f"sink {name!r}: {exc}")
-            result = init_wiki(Path(sink_cfg.repo), forge, sink_cfg.branch, token,
-                               token_source=wiring.token_source(sink_cfg))
+            result = init_wiki(Path(sink_cfg.repo), sink_cfg.repo_url, forge, sink_cfg.branch,
+                               token, token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:
@@ -1007,8 +1007,8 @@ def _cmd_delete(args) -> int:
     one whose sink fails does not stop the others. A chat leaves the SSOT only once every
     configured sink that can delete has deleted it in this run: after a failed sink or a --sink
     run it stays on the delete list with its events, the run ends with rc 2 and the line
-    `re-run to finish: <ids>`, and a re-run finishes it. Without [[sink]], --ssot-only deletes
-    from the SSOT alone; it is refused with a [[sink]]. The run's "delete" details hold one entry
+    `re-run to finish: <ids>`, and a re-run finishes it. Without sinks, --ssot-only deletes
+    from the SSOT alone; it is refused with sinks. The run's "delete" details hold one entry
     per chat: its id, `purged`, the status per sink and the `pending` deleting sinks (failed or
     not touched). A pull request that published a deletion is named on the wiki's status line."""
     cfg = getattr(args, "_config", None)
@@ -1121,8 +1121,8 @@ def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
 
 def _with_manual_sink(args, cmd: str, action) -> int:
     """The frame of approve/reject: the one --sink NAME, which must have approval = "manual",
-    built into a SinkRunner over the stores of the SSOT file. The warnings of the area list
-    (_area_warnings; only for a sink with a tags filter) are printed as a WARNING first and
+    built into a SinkRunner over the stores of the SSOT file. The warnings of the tag list
+    (_tag_warnings; only for a sink with a tags filter) are printed as a WARNING first and
     make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
     on every path."""
     cfg = getattr(args, "_config", None)
@@ -1138,23 +1138,23 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         cursor = stack.enter_context(closing(CursorStore(db)))
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        areas = area_list(cfg)
-        warned = _warn(args, _area_warnings(sink_cfg, areas))
+        effective = tag_list(cfg)
+        warned = _warn(args, _tag_warnings(sink_cfg, effective))
         _, runner = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
                                       enrich_store=enrich_store, approval_store=approval_store,
-                                      area_error=areas.error)
+                                      tag_error=effective.error)
         return max(warned, action(args, runner, log, sink_cfg.name))
 
 
-def _area_warnings(sink_cfg: SinkConfig, areas: EffectiveAreas) -> list[str]:
-    """What an approval command warns about the effective area list (`areas`,
-    area_list) for the sink `sink_cfg`, as a list for _warn: the wikis left out of the
-    list, then the areas of its tags filter that stand in no list (stale_tags_warning).
+def _tag_warnings(sink_cfg: SinkConfig, effective: EffectiveTags) -> list[str]:
+    """What an approval command warns about the effective tag list (`effective`,
+    tag_list) for the sink `sink_cfg`, as a list for _warn: the wikis left out of the
+    list, then the tags its tags filter names that stand in no list (stale_tags_warning).
     The list matters to a sink only through its tags filter, as in sync: none without one."""
     if not sink_cfg.tags:
         return []
-    warnings = [coded_text(warning) for warning in areas.warnings]
-    stale = stale_tags(sink_cfg.tags, areas.areas)
+    warnings = [coded_text(warning) for warning in effective.warnings]
+    stale = stale_tags(sink_cfg.tags, effective.tags)
     if stale:
         warnings.append(stale_tags_warning(sink_cfg.name, stale))
     return warnings
@@ -1176,8 +1176,8 @@ def _cmd_approvals(args) -> int:
     --show the texts of approval_view.preview, a blank line between them. Both build the sink
     as sync does, so a sink sync could not run is refused with its error, as by approve and
     reject. The SSOT is opened as the approval commands open it (created when missing). For a
-    sink with a tags filter, a wiki left out of the effective area list and a filter naming
-    areas in no list (_area_warnings) are printed as a WARNING first and make the rc 2. An
+    sink with a tags filter, a wiki left out of the effective tag list and a filter naming
+    tags in no list (_tag_warnings) are printed as a WARNING first and make the rc 2. An
     error of the sink is printed as it is, any other after `approvals: `."""
     misused = [flag for flag, given in (("--all", args.all), ("--match", args.match is not None),
                                         ("--source", args.source is not None)) if given]
@@ -1186,7 +1186,7 @@ def _cmd_approvals(args) -> int:
     cfg = getattr(args, "_config", None)
     sinks = wiring.select_sinks(cfg, args.sink, "approvals")
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
-    warned = _warn(args, _area_warnings(sink_cfg, area_list(cfg)))
+    warned = _warn(args, _tag_warnings(sink_cfg, tag_list(cfg)))
     try:
         if args.show is not None:
             print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
@@ -1214,7 +1214,7 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
     now and put it on the sink's retry list, so the next sync delivers it. A chat that waits
     ("deferred") is marked with what it waits for (the verdict's `waiting`): `(not summarized
-    yet)`, delivered by the first sync after the enrichment is current — unless its areas then
+    yet)`, delivered by the first sync after the enrichment is current — unless its tags then
     miss the sink's tags filter — or, for a sink with a `home` (another wiki, a
     summary sink), `(not in the home wiki yet)`, delivered by the first sync after the home wiki
     has its file for the chat as it is now. No network. The run's "approve" names the sink and
@@ -1339,21 +1339,21 @@ def _cmd_run(args) -> int:
         enrich_rc = _run_enrichment(args, enricher, limit=args.limit, skip=args.skip or ())
     print("--- sync ---")     # visual break between the ingest and sync phases
     # Re-opens the db and selects and resolves its sinks itself; the enrichment printed the
-    # area list's warnings already.
-    sync_rc = _cmd_sync(args, area_warnings_shown=enricher is not None)
+    # tag list's warnings already.
+    sync_rc = _cmd_sync(args, tag_warnings_shown=enricher is not None)
     return max(sync_rc, enrich_rc, warned, rejected)
 
 
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
     """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
-    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own area
+    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own tag
     list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
     pack (`[enrich] language`, from Config.languages or shipped) that is none or broken, or a
-    home wiki whose area list or vocabulary cannot be read. The Enricher writes in the pack's
-    llm_language. The areas are the effective list (area_list); the vocabulary comes from the
-    working copy of every wiki [[sink]] (in the order of spine.toml), each as its last run left
+    home wiki whose tag list or vocabulary cannot be read. The Enricher writes in the pack's
+    llm_language. The tags are the effective list (tag_list); the vocabulary comes from the
+    working copy of every wiki sink (in the order of spine.toml), each as its last run left
     it, merged; without a wiki there is none. A
-    side wiki whose area list or vocabulary cannot be read is left out of it with a warning
+    side wiki whose tag list or vocabulary cannot be read is left out of it with a warning
     naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
     stop every instance, and the sync pulls the fix. Sends nothing, so it runs before anything is
     read in or sent to the LLM."""
@@ -1365,9 +1365,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         client = wiring.llm_client(enrich)
     except wiring.SinkSetupError as exc:
         return None, f"{cmd}: {exc.text}", []
-    areas = area_list(cfg)
-    if areas.error is not None:
-        return None, coded(f"{cmd}: {areas.error.text}", areas.error), []
+    effective = tag_list(cfg)
+    if effective.error is not None:
+        return None, coded(f"{cmd}: {effective.error.text}", effective.error), []
     try:
         prompt, merge_prompt = wiring.enrich_prompts(enrich)
     except wiring.SinkSetupError as exc:
@@ -1378,7 +1378,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         return None, f"{cmd}: {exc}", []
     home = home_wiki(cfg)
     vocabularies = []
-    warnings = [coded(f"{cmd}: {warning.text}", warning) for warning in areas.warnings]
+    warnings = [coded(f"{cmd}: {warning.text}", warning) for warning in effective.warnings]
     for wiki in (s for s in cfg.sinks.values() if s.provider == "wiki"):
         vocabulary, reason = _wiki_vocabulary(wiki)
         if reason is None:
@@ -1388,7 +1388,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         else:
             warnings.append(coded(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its "
                                   f"topics", reason))
-    return Enricher(client, areas.areas, language=pack.llm_language,
+    return Enricher(client, effective.tags, language=pack.llm_language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
                     merge_prompt=merge_prompt,
@@ -1691,17 +1691,17 @@ def _build_parser() -> argparse.ArgumentParser:
     pd.add_argument("--yes", action="store_true",
                     help="really delete (without it: only a preview, rc 2)")
     pd.add_argument("--sink", action="append", default=None, metavar="NAME",
-                    help="delete from just this [[sink]] (repeatable; default: every defined "
+                    help="delete from just this sink (repeatable; default: every defined "
                          "sink). The chats stay in the SSOT until every sink that can delete "
                          "has deleted them")
     pd.add_argument("--ssot-only", action="store_true",
-                    help="delete from the SSOT alone; only for an instance without [[sink]]")
+                    help="delete from the SSOT alone; only for an instance without sinks")
     add_common(pd)
     pd.set_defaults(func=_cmd_delete)
 
     def add_manual_sink(sp, func):
         sp.add_argument("--sink", required=True, metavar="NAME",
-                        help='the [[sink]] with approval = "manual"')
+                        help='the sink with approval = "manual"')
         add_common(sp)
         sp.set_defaults(func=func)
 
@@ -1728,7 +1728,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
                               "pages, relabel or rewrite its chat files, or edit a summary in "
-                              "the home wiki (needs a wiki [[sink]]; regen, relabel and "
+                              "the home wiki (needs a wiki sink; regen, relabel and "
                               "rewrite need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
                                  metavar="{init,regen,relabel,rewrite,edit}")
@@ -1737,7 +1737,7 @@ def _build_parser() -> argparse.ArgumentParser:
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         if sink:
             sp.add_argument("--sink", default=None, metavar="NAME",
-                            help=f"the wiki [[sink]] (default: {sink})")
+                            help=f"the wiki sink (default: {sink})")
         add_common(sp)
         sp.set_defaults(func=func)
         return sp
@@ -1785,9 +1785,9 @@ def _build_parser() -> argparse.ArgumentParser:
     pk.add_argument("--sources", action="store_true",
                     help="every [[knowledge]] entry: there, and how many files its format finds")
     pk.add_argument("--enrich", action="store_true",
-                    help="[enrich]: the area list, the prompts, the key and the LLM endpoint")
+                    help="[enrich]: the tag list, the prompts, the key and the LLM endpoint")
     pk.add_argument("--sink", action="append", default=None, metavar="NAME",
-                    help="this [[sink]]: its key or token, its repo, and its service or forge "
+                    help="this sink: its key or token, its repo, and its service or forge "
                          "(repeatable)")
     add_common(pk)
     pk.set_defaults(func=_cmd_check)

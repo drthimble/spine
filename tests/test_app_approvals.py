@@ -48,23 +48,28 @@ RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertrage
                      "ändert sich der Chat, wird er wieder gefragt")
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-AUTO = '\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "main"\n'
-TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "team"\napproval = "manual"\n')
-RADAR = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n'
-         'approval = "manual"\n')
+AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
+        '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
+TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+        'approval = "manual"\n')
+RADAR = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r:1"\n'
+         'bank = "r"\napproval = "manual"\n')
 # The sinks of summaries (`wiki`fixture): the home wiki, a manual wiki copying it, a manual bank
 # of summaries; [enrich] (a chat file is made from the enrichment).
-HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
-        'maintain_pages = false\n')
-WIKI = '\n[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
-SUMMARY = ('\n[[sink]]\nname = "summary"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-           'bank = "summary"\ncontent = "summary"\napproval = "manual"\n')
-ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n')
+WIKI = '\n[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
+SUMMARY = ('\n[hindsight.summary]\nurl = "http://h:1"\n[sinks.summary]\n'
+           'provider = "hindsight"\nhindsight = "summary"\nbank = "summary"\n'
+           'content = "summary"\napproval = "manual"\n')
+ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 EDIT_HINT = "Gilt für jedes Ziel, das diesen Chat bekommt"
-KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-         'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
+KEYED = ('\n[hindsight.keyed]\nurl = "http://h:1"\n'
+         'token_file = "no-such-key"\n[sinks.keyed]\n'
+         'provider = "hindsight"\nhindsight = "keyed"\nbank = "keyed"\n'
+         'approval = "manual"\n')
 
 
 @pytest.fixture
@@ -176,7 +181,7 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
     page = _page(client)
     assert _item(page).chips == ["3"]
     card = _card(page, "keyed")
-    message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
+    message = (f"sink 'keyed': the token file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
     assert notes(card) == [("warn", message)]
     assert card.all("input[type=checkbox]") == [] and "Ausgewählte freigeben" not in card.text
@@ -186,7 +191,7 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
 def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
     # A manual wiki without its working copy: the core's coded message (wiki.no_working_copy,
     # after `sink 'wiki': `) in the page's language; the card names the sink.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     (inst.home / "wikis" / "home").mkdir(parents=True)
     _config(inst, HOME, WIKI, ENRICH)
     repo = inst.home / "wikis" / "team"
@@ -208,7 +213,7 @@ def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
 def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
     # The home wiki of a summary sink has no working copy: the card says it is the home wiki
     # this sink copies from (sink.home.no_working_copy), in German and in English.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, SUMMARY, ENRICH)
     repo = inst.home / "wikis" / "home"
     german = (f"Das Home-Wiki „home“, von dem dieses Ziel kopiert, hat keine Arbeitskopie "
@@ -331,7 +336,7 @@ def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst)
 
 def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, inst):
     _config(inst, TEAM, KEYED)
-    message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
+    message = (f"sink 'keyed': the token file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
     for path in ("/", "/settings/sinks"):
         chip = _approvals_chip(_sink_row(_page(client, path), "keyed"))
@@ -354,7 +359,7 @@ def test_open_of_gives_the_count_or_why_not(inst):
     _config(inst, AUTO, TEAM, KEYED)
     view = read_approvals(inst.config_path, with_chats=False)
     assert view.open_of("team") == 2
-    assert view.open_of("keyed").startswith("sink 'keyed': the api_key file")
+    assert view.open_of("keyed").startswith("sink 'keyed': the token file")
     assert view.open_of("main") is None and view.open_of("gone") is None    # no manual sink
     (inst.home / "spine.db").write_bytes(b"no database " * 100)
     view = read_approvals(inst.config_path, with_chats=False)
@@ -560,7 +565,7 @@ def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
     team, keyed = view.sinks
     assert team.open == 2 and [c.document_id for c in team.chats] == [BASE_ID, LORA_ID]
     assert team.listed == 2 and team.error is None
-    assert keyed.open is None and keyed.error.startswith("sink 'keyed': the api_key file")
+    assert keyed.open is None and keyed.error.startswith("sink 'keyed': the token file")
     assert view.total == 2
     counted = read_approvals(inst.config_path, with_chats=False)
     assert [s.open for s in counted.sinks] == [2, None] and counted.sinks[0].chats == ()
@@ -600,7 +605,7 @@ def test_a_card_that_cannot_be_built_is_open(client, inst):
     _config(inst, TEAM, KEYED)
     keyed = _card(_page(client), "keyed")
     assert is_open(_fold(keyed))
-    assert _note(keyed, "the api_key file")[0] == "warn"
+    assert _note(keyed, "the token file")[0] == "warn"
 
 
 def test_a_filter_opens_every_card(client, inst):
@@ -711,18 +716,18 @@ def test_a_chat_of_a_sink_that_cannot_be_built_shows_why(client, inst):
     _config(inst, KEYED)
     page = _page(client, "/chats/chat", id=BASE_ID, sink="keyed")
     kind, text = _note(page, "Was das Ziel bekäme, lässt sich nicht zeigen")
-    assert kind == "warn" and "sink 'keyed': the api_key file" in text
+    assert kind == "warn" and "sink 'keyed': the token file" in text
     assert page.all("pre#preview") == [] and page.all("[formaction]") == []
     keyed = _target(page, "keyed")                      # its row says why as well
     assert keyed.one("[data-state]").text == "lässt sich nicht lesen"
-    assert _note(keyed, "the api_key file")[0] == "warn"
+    assert _note(keyed, "the token file")[0] == "warn"
 
 
 def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     # With [enrich] and no enrichment the chat waits: it is shown, but not offered to decide.
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(SOURCE + TEAM + '\n[enrich]\nbase_url = "http://x"\n'
-                                'model = "m"\nareas = "areas.txt"\n', encoding="utf-8")
+                                'model = "m"\ntags = "tags.txt"\n', encoding="utf-8")
     page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert "(not summarized yet)" in page.one("pre#preview").raw_text
     assert page.all("[formaction]") == []
@@ -955,7 +960,7 @@ def test_approvals_renders_in_english(client, inst):
             "again") in team.text
     assert ("Reject: Radar cannot delete, so a copy already sent is kept; if the chat changes, "
             "it comes up for approval again") in _card(page, "radar").text
-    assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the api_key file")
+    assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the token file")
     # The refusals, and the cards without a chat to list.
     for code, text in (("none", "No chat is selected."),
                        ("toomany", "At most 200 chats at a time."),
@@ -976,8 +981,8 @@ def test_approvals_renders_in_english(client, inst):
     [(kind, text)] = notes(page)
     assert kind == "info" and text.startswith(
         "No sink has “Approval: by me” A wiki or bank with “Approval: by me (approved chats "
-        "only)” (in the settings under Wiki or Hindsight), or a [[sink]] with approval = "
-        "\"manual\" in spine.toml, only gets the chats you approve here.")
+        "only)” (in the settings under Wiki or Hindsight), or a sink ([sinks.<name>]) with "
+        "approval = \"manual\" in spine.toml, only gets the chats you approve here.")
     _config(inst, TEAM)                                 # no chats at all, the decided included
     (inst.home / "spine.db").unlink()
     page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
@@ -1020,7 +1025,7 @@ def test_the_sink_chips_render_in_english(client, app, inst):
                      "team": ["gets summaries", "approved only · 2 approvals open"],
                      "keyed": ["gets whole chats", "approved only"],
                      "gone": ["gets whole chats", "approved only"],
-                     "tagged": ["gets whole chats", "Areas: ai, work + no area"]}
+                     "tagged": ["gets whole chats", "Tags: ai, work + no tag"]}
     overview = english_page(in_english(client).get(f"{BASE}/"))
     assert _sink_row(overview, "main").chips == ["Hindsight", "gets whole chats", "all chats"]
     assert _approvals_chip(_sink_row(overview, "team")).text == "approved only · 2 approvals open"
@@ -1041,7 +1046,7 @@ def wiki(inst):
         log.close()
     for repo in ("home", "team"):
         init_repo(inst.home / "wikis" / repo)
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, WIKI, SUMMARY, TEAM, RADAR, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0
     [path] = (inst.home / "wikis" / "home" / "chats").rglob("*.md")
@@ -1147,17 +1152,18 @@ def test_the_field_is_the_chats_whatever_the_sink(client, inst, wiki):
 
 @needs_git
 def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst, wiki):
-    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (area ai) away: it does
+    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (tag ai) away: it does
     # not list the chat, so its row has no buttons; the field stays (the chat's summary).
-    (inst.home / "areas.txt").write_text("ai\nmedical\n", encoding="utf-8")
-    medical = (SUMMARY.replace('name = "summary"', 'name = "medical"')
-               .replace('bank = "summary"', 'bank = "medical"') + 'tags = ["medical"]\n')
+    (inst.home / "tags.txt").write_text("ai\nmedical\n", encoding="utf-8")
+    # It shares the connection of "summary".
+    medical = ('\n[sinks.medical]\nprovider = "hindsight"\nhindsight = "summary"\n'
+               'bank = "medical"\ncontent = "summary"\napproval = "manual"\ntags = ["medical"]\n')
     _config(inst, HOME, WIKI, SUMMARY, TEAM, medical, ENRICH)
     page = _page(client, "/chats/chat", id=BASE_ID, sink="medical")
     row = _target(page, "medical")
     assert row.one("[data-state]").text == "steht nicht zur Freigabe an"
     assert row.all("[formaction]") == [] and _target(page, "wiki").all("[formaction]")
-    assert _note(page, "Bereichsfilter des Ziels")[0] == "info"
+    assert _note(page, "Tag-Filter des Ziels")[0] == "info"
     page.one("textarea[name=body]")
 
 

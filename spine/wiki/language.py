@@ -33,8 +33,8 @@ SHIPPED_LANGUAGES = Path(__file__).parent / "lang"
 PACK_FILES = ("pack.toml", "chat.md", "page.md", "readme.md", "index.md", "year.md")
 
 # The placeholders of the list templates, in the order of the shipped ones, and the required ones.
-README_PLACEHOLDERS = ("wiki", "latest", "chats", "pages", "recent", "areas")
-README_REQUIRED = ("areas",)
+README_PLACEHOLDERS = ("wiki", "latest", "chats", "pages", "recent", "tags")
+README_REQUIRED = ("tags",)
 INDEX_PLACEHOLDERS = ("latest", "chats", "topics", "pages", "tree", "vocabulary_chats",
                       "candidates", "fewer_count", "fewer")
 INDEX_REQUIRED = ("tree",)

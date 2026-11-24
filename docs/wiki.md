@@ -22,7 +22,7 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
   the end of a run
 - [Topics](#topics) and [topic pages](#topic-pages) · [Languages](#languages)
 - [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)
-- [Several wikis](#several-wikis): [the home wiki](#the-home-wiki), a shared wiki, the areas a
+- [Several wikis](#several-wikis): [the home wiki](#the-home-wiki), a shared wiki, the tags a
   wiki brings along
 - [Approval and `maintain_pages`](#approval-and-maintain_pages)
 - [A forge (Forgejo, GitLab)](#a-forge-forgejo-gitlab)
@@ -32,19 +32,17 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
 ## Setting it up
 
 The [local app](app.md) sets up a home wiki by itself once `spine.toml` has `[enrich]`: when no
-wiki sink has `home = true`, it adds this `[[sink]]`, and it makes the repo with
-`spine wiki init`:
+wiki sink has `home = true`, it adds this sink, and it makes the repo with `spine wiki init`:
 
 ```toml
-[[sink]]
-name           = "home"
+[sinks.home]
 provider       = "wiki"
 repo           = "wikis/home"    # relative paths are anchored to the config file's directory
 home           = true
 maintain_pages = false          # chat files only: no topic pages
 ```
 
-Without the app, write the `[[sink]]` yourself and run `spine wiki init` (or `git init` the
+Without the app, write the sink yourself and run `spine wiki init` (or `git init` the
 folder). Then:
 
 ```bash
@@ -108,29 +106,28 @@ sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
   domain), the repo gets its own, `user.name = spine` and `user.email = spine@localhost`.
-- **With a forge** it clones the repository `web_url` names (from `<web_url>.git`) and puts the
-  clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
+- **With a forge** it clones its connection's `repo_url` and puts the clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
   it before the first commit. The token reaches git only in its environment, never the remote
   URL, `.git/config` or a message: `wiki init: cloned https://git.example/you/wiki into
   /home/you/wiki`. A repository with commits but without `branch` is refused with its branches
   named and the ways out (set `branch` to one of them, create it in the forge, or use an empty
   repository). A clone the forge refuses, or a repository it does not show, says so and names
   where the token comes from, with git's last line behind it.
-- A `repo` that is set up already (the top of a git work tree; with a forge, a clone of that
-  repository) is left as it is: `wiki init: /home/you/wiki is already set up`. Anything else
-  there stays untouched and is an error (rc 2): `… exists but is not a git repository`, or
-  `… exists but is not a clone of you/wiki`.
+- A `repo` that is set up already (the top of a git work tree; with a forge, one whose `origin`
+  is exactly `repo_url`) is left as it is: `wiki init: /home/you/wiki is already set up`.
+  Anything else there stays untouched and is an error (rc 2): `… exists but is not a git
+  repository`, or `… exists but is not a clone of you/wiki (its origin must be repo_url)`.
 
-Cloning by hand works too, with your own git credentials and the forge's clone URL; on GitLab
-clone from the `.git` address, as GitLab's Clone button gives it: the bare address redirects, and
-spine's fetch and push follow no redirect.
+Cloning by hand works too, with your own git credentials: clone `repo_url`, exactly as the
+connection writes it. On GitLab give `repo_url` the `.git` address, as GitLab's Clone button
+gives it: the bare address redirects, and spine's fetch and push follow no redirect.
 
 A command that writes into a wiki whose `repo` does not exist says `wiki repo … does not exist
 (run spine wiki init)`, and so does `spine check` (see [sinks.md](sinks.md)), also on the line of
 a sink that copies from such a home wiki. For a wiki with a forge whose repo is not there yet,
 `spine check` asks the forge whether the token sees the repository and may push to it, and
-whether the repository is empty or has `branch`; once it is there, whether `origin` is that
-repository and the token may push to `branch` (or the branch is protected).
+whether the repository is empty or has `branch`; once it is there, whether `origin` is
+`repo_url` and the token may push to `branch` (or the branch is protected).
 
 ## The repo
 
@@ -142,11 +139,11 @@ repository and the token may push to `branch` (or the branch is protected).
 ├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
-│   ├── areas.txt           # by hand, optional: the areas this wiki brings along
+│   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
-├── pages/<area>/<topic>[/<subtopic>…].md   # one generated page per topic
+├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
 ├── notes/…                 # by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
@@ -165,7 +162,7 @@ already lies under that name, the chat takes 12 characters, then its whole id
 chat's file under all three names, in this order.
 
 Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
-`title`, `chat_date`, `content_fingerprint`, `areas`, `topics` (the enrichment's raw labels, the
+`title`, `chat_date`, `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the
 primary ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
 The body is the chat template filled in
 (see [Your own templates and prompts](#your-own-templates-and-prompts)); in another wiki than the
@@ -262,15 +259,28 @@ the next one.
 
 - **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
   `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and
-  `_meta/review.md`. Never `topics.toml`, `areas.txt` or `notes/`, even when you staged them
+  `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
-  agent) the wiki's conventions; `wiki-schema.toml` gives the knowledge-proxy's wiki check the
-  page types `chat` (`chats/*/*.md`) and `topic` (`pages/**/*.md`).
+  agent) the wiki's conventions; `wiki-schema.toml` tells the knowledge-proxy how to read and
+  check the wiki:
+  - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
+    `chat_id`, `source`, `chat_date`, `content_fingerprint`, `tags`, `topics`) and `topic`
+    (`pages/**/*.md`);
+  - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
+    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so the proxy's warning about
+    leftover markers is off for chat files;
+  - `anchors`, the rule by which the proxy builds heading anchors when it checks links:
+    `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
+    wiki too), the same rule spine builds its own links with;
+  - `managed_by = "spine"`: the proxy knows the wiki as one spine writes and refuses to write
+    into it;
+  - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
+    are checked as index pages (no front matter needed).
 - **Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to
   it could point at a file of your machine, say a token, whose content would reach the model, a
   message or a pushed file. A file spine reads or writes there that is a symbolic link, lies in a
@@ -282,7 +292,7 @@ the next one.
 
 ## Topics
 
-A topic is a path `area/topic[/subtopic…]` below an area of the area list, such as
+A topic is a path `tag/topic[/subtopic…]` below a tag of the tag list, such as
 `homelab/reverse-proxy`; the path is its id, and it may be of any depth. The enrichment names
 new topics with at most three segments and goes deeper only for a topic of the vocabulary (see
 [enrichment.md](enrichment.md)); a split makes deeper ones. Each label of a chat file goes to a
@@ -291,21 +301,21 @@ topic by the first rule that fits:
 1. it is an id or an alias in `topics.toml`;
 2. `mapping.toml` pins it (a label stays where it was placed once);
 3. it is a known topic;
-4. its path without the area is that of exactly one known topic (so `ai/hindsight` lands at an
+4. its path without the tag is that of exactly one known topic (so `ai/hindsight` lands at an
    existing `homelab/hindsight` instead of opening a second topic);
 5. a subtopic goes below the topic its parent label (the label without its last segment) went
    to, at any depth (`ai/hindsight/tags` becomes `homelab/hindsight/tags`);
 6. else it is a new candidate.
 
-Labels are compared normalised (lowercase, kebab-case). Where the path without the area fits
+Labels are compared normalised (lowercase, kebab-case). Where the path without the tag fits
 several topics, nothing is guessed: the label stays a candidate of its own, and the topics show
-up in `review.md` under "Same path in several areas". A subtopic's chats count for every topic
+up in `review.md` under "Same path in several tags". A subtopic's chats count for every topic
 above it too.
 
 A candidate is **promoted** to a topic at `promote_chats` chats spread over at least
 `promote_days` days, and a topic whose last chat lies more than `dormant_days` days back is
 **dormant** (it keeps its page and stays in the index). These and the other thresholds are keys
-of the wiki's `[[sink]]`; their defaults are in [`spine.toml.example`](../spine.toml.example).
+of the wiki's sink; their defaults are in [`spine.toml.example`](../spine.toml.example).
 
 ### `_meta/topics.toml`
 
@@ -345,10 +355,10 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
 - **`README.md`** is the entry page, what a forge shows first: a head line with the date of the
   newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
   "recently added" the topics with a page by their newest chat, newest first, each with that
-  chat's date, at most `recent_limit` of them (a key of the wiki's `[[sink]]`, default 10); then
-  per area one line with its topics of the top level that have a page, linked by their titles. A
+  chat's date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
+  per tag one line with its topics of the top level that have a page, linked by their titles. A
   topic without a page shows only in `INDEX.md`.
-- **`INDEX.md`** is the full index: the counts, per area the tree of its topics and dormant
+- **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
   topics with their chats and dates (a topic with a page linked by the page's title and
   description), then the candidates with at least `vocabulary_chats` chats and, folded, the
   others.
@@ -367,8 +377,8 @@ section shows at most `review_limit` lines, except "Unreadable chat files" and "
 which show all:
 
 - **Promoted**: topics that became topics, on the day they did;
-- **Mapped by path without area**: labels placed by rule 4;
-- **Same path in several areas**: merge them in `topics.toml` if they mean one thing;
+- **Mapped by path without tag**: labels placed by rule 4;
+- **Same path in several tags**: merge them in `topics.toml` if they mean one thing;
 - **Merge?**: two promoted topics, neither above the other, sharing at least
   `merge_min_shared` chats and at least `merge_overlap` of the smaller one's chats;
 - **New candidates (2+ chats)**: candidates by the day they reached `vocabulary_chats` chats
@@ -411,7 +421,7 @@ without content shows `—`. Every statement cites its chats: the LLM writes a m
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
 
-The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `area`,
+The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
 `parent`, `status` (`active` or `dormant`), `updated` (the date of the newest source),
 `synthesized: true`, `sources` (the number of chats), `sources_since_regen`, `regenerated` and
 `regen_reason`.
@@ -585,7 +595,7 @@ The chat template (`chat.md`) and the page template (`page.md`) come from a
 [language pack](#languages); the prompt that writes a page (`spine/wiki/prompts/page.md`) and the
 prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one, copy it,
 edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the wiki's
-`[[sink]]` (relative to the config file's directory); a template set so goes before the pack's.
+sink (relative to the config file's directory); a template set so goes before the pack's.
 A file that cannot be read or is invalid skips the wiki before anything is written (rc 2).
 
 - **The chat template** belongs to the home wiki; every other wiki copies its chat files and
@@ -638,7 +648,7 @@ read stays English in every language: `_meta/` (`review.md` too), `SCHEMA.md`,
   different languages.
 
 Both keys take a pack's id (`language = "en"`). An id no pack has is a config error that names
-the ones there are: `[[sink]] 'wiki': language 'fr' is no language pack; available: de, en`.
+the ones there are: `[sinks.wiki]: language 'fr' is no language pack; available: de, en`.
 
 **A pack** is a folder `<id>/` (its id: `a-z` first, then `a-z`, `0-9` and `-`) with six files:
 `pack.toml`, `chat.md`, `page.md`, `readme.md`, `index.md` and `year.md`. `pack.toml`, here that
@@ -662,12 +672,12 @@ are the chat and page templates (see
 [Your own templates and prompts](#your-own-templates-and-prompts)). The other three are filled in
 on every run; spine renders the lists and puts each in as a whole:
 
-- `readme.md`, for `README.md`: `$wiki` (the name of the wiki's `[[sink]]`), `$latest` (the date
+- `readme.md`, for `README.md`: `$wiki` (the name of the wiki's sink), `$latest` (the date
   of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
-  recently added topics) and `$areas` (required: per area a `## <area>` heading and its line of
+  recently added topics) and `$tags` (required: per tag a `## <tag>` heading and its line of
   topics). The links to `INDEX.md` and `chats/` are part of the template.
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
-  `$tree` (required: per area a `## <area>` heading and its tree of topics),
+  `$tree` (required: per tag a `## <tag>` heading and its tree of topics),
   `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
   each with its count), `$fewer_count` and `$fewer` (the number and the list of the others).
 - `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
@@ -710,7 +720,7 @@ When `spine enrich` (or `--enrich`) starts, it reads the working copy of every w
 wiki's thresholds: every topic of its `topics.toml` with its aliases, and every topic with at
 least its `vocabulary_chats` chats. The vocabularies of all wikis are merged into one, every topic
 once, with the aliases any wiki gives it, so your chats land on topics that colleagues brought
-into a shared wiki or fixed in its `topics.toml`. Topics whose area is in no area list are left
+into a shared wiki or fixed in its `topics.toml`. Topics whose tag is in no tag list are left
 out. The enrichment shows the model this list through `$topics` and marks a topic of a result
 `known` when its raw label is an id or an alias in it (see [enrichment.md](enrichment.md)).
 Without a wiki sink there is no vocabulary (`(none yet)`).
@@ -725,13 +735,13 @@ A home wiki whose repo is missing or not the top of a git work tree, or whose `t
 `mapping.toml` is invalid or cannot be read, stops `spine enrich` and `--enrich` with rc 2 before
 anything is read in or sent to the LLM (`enrich: sink 'home': …`). Another wiki that cannot be
 read for one of these reasons, say a colleague's typo in the shared wiki's `topics.toml`, only
-loses its vocabulary: `WARNING: enrich: sink 'team-ada': <reason>; enriching without its
+loses its vocabulary: `WARNING: enrich: sink 'team_ada': <reason>; enriching without its
 topics`. The enrichment goes on with the other wikis, reading in and the sync go on too, and the
 command ends with rc 2. With a forge, the sync pulls the fix.
 
 ## Several wikis
 
-Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wiki"`. Every wiki
+Spine writes as many wikis as you give it sink tables with `provider = "wiki"`. Every wiki
 takes the same keys and switches; what sets one apart is whether it is the home wiki.
 
 ### The home wiki
@@ -742,7 +752,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
 [sinks.md](sinks.md)), copies them from the home wiki's working copy.
 
 - **Which one.** With two or more wiki sinks exactly one has `home = true` (else a config error:
-  `wiki sinks 'home', 'team-ada': set home = true on exactly one (the home wiki, the home of the
+  `wiki sinks 'home', 'team_ada': set home = true on exactly one (the home wiki, the home of the
   summaries)`). A single wiki sink is the home wiki without it, and `home = false` on it is an
   error. The home wiki the app sets up is local, without a forge and without pages
   (`maintain_pages = false`); spine does not require that, so a single wiki on a forge with pages
@@ -750,21 +760,22 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   home wiki of its own).
 - **Own repo, own branch.** Every wiki needs a repo of its own, since the sync cursor and the
   retry list are keyed by the repo's path, and a forge branch of its own: the same `web_url` with
-  the same `branch` twice is a config error; the same forge repo on another branch is fine.
+  the same `branch` twice is a config error (so is one connection named by two wiki sinks); the
+  same forge repo on another branch is fine.
 - **Coverage.** What is not in the home wiki, no other wiki can get. So when the home wiki has a
   `tags` filter, every other wiki and every summary bank needs one within it, and
   `include_untagged` only if the home wiki has it too; else it is a config error
-  (`[[sink]] 'team-ada': areas medai not in the home wiki 'home' (tags ai, homelab)`). A home
-  wiki without a filter takes every area.
+  (`[sinks.team_ada]: tags medai not in the home wiki 'home' (tags ai, homelab)`). A home
+  wiki without a filter takes every tag.
 - **Copied chat files.** Another wiki renders no chat file: it copies the chat's file from the
   home wiki's working copy, your edits and its line ends included, under the chat's own name.
   The `topics` line of the copy is its own: the raw labels of the chat's enrichment (all of
-  them: a chat with several areas brings also its labels outside this wiki's `tags`, as in any
+  them: a chat with several tags brings also its labels outside this wiki's `tags`, as in any
   wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split
-  differently stays split as each did it. `spine wiki relabel --sink team-ada` gives the copies
+  differently stays split as each did it. `spine wiki relabel --sink team_ada` gives the copies
   the labels of their current enrichment (files of other authors have no enrichment here and are
   skipped). Before every run it checks the home wiki's repo; a missing one skips it
-  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
+  (`sink 'team_ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
   rc 2).
 - **Waiting for the home wiki.** A chat that passes another wiki's `tags` filter is delivered to
   it only once the home wiki has the chat's file for the chat as it is now (readable, with the
@@ -784,7 +795,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   get is someone else's and left alone; a file that cannot be read, on either side, is skipped.
 - **Order.** `spine sync` and `spine run` run the home wiki before every other sink, whatever
   the order in `spine.toml`; the rest keeps that order. So the other wikis find this run's chat
-  files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
+  files. `spine sync --sink team_ada` alone neither runs nor pulls the home wiki: it reads the
   home wiki's working copy as its last run left it.
 - **Commands.** `spine wiki edit` writes into the home wiki only; `spine wiki init` sets up the
   home wiki unless `--sink` names another; `spine wiki regen` and `relabel` take the one wiki
@@ -804,7 +815,7 @@ not seen the chat as it is now. It does not help when
   if the home wiki maintains pages);
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
   approve it there first. A chat the home wiki does not get, no other wiki gets either; it waits
-  in every other wiki whose areas it is in, and the warning comes back on every run that delivers
+  in every other wiki whose tags it is in, and the warning comes back on every run that delivers
   nothing there. Rejecting it at home does not end the wait: the chat then waits in the other
   wikis for good; nor does rejecting it for another wiki, because the wait comes before that
   wiki's approval;
@@ -812,45 +823,51 @@ not seen the chat as it is now. It does not help when
   [Pulling before every run](#pulling-before-every-run)).
 
 While a chat waits for the home wiki, `spine approvals` does not list it; `spine approvals --sink
-team-ada --show <id>` names the reason (`(not in the home wiki yet: <id>: no chat file in the
+team_ada --show <id>` names the reason (`(not in the home wiki yet: <id>: no chat file in the
 home wiki yet)`, or that the file cannot be read or is of an older state of the chat), and
 `spine approve` takes it all the same and marks it `(not in the home wiki yet)`; the first sync
 after the home wiki has the file delivers it.
 
 ### A shared wiki
 
-A wiki you share with colleagues lives on a forge; every member's instance gives it a `[[sink]]`
-of its own, with the same `web_url` and `branch`, and copies its chat files from that member's
-own home wiki. Yours, beside your home wiki and your wiki with pages on your forge:
+A wiki you share with colleagues lives on a forge; every member's instance gives it a connection
+and a sink of its own, with the same `web_url`, `repo_url` and `branch`, and copies its chat files
+from that member's own home wiki. Yours, beside your home wiki and your wiki with pages on your
+forge:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author and commits
 author_email = "ada@example.org"         # optional: the email of your commits
 
-[[sink]]
-name           = "home"
+[wikis.wiki]
+web_url    = "https://git.example/ada/wiki"
+repo_url   = "https://git.example/ada/wiki.git"
+forge      = "forgejo"
+token_file = "secrets/wiki-wiki-token"
+
+[wikis.team_ada]
+web_url    = "https://git.example/team/wiki"
+repo_url   = "https://git.example/team/wiki.git"
+forge      = "forgejo"
+token_file = ".team-token"
+branch     = "main"
+
+[sinks.home]
 provider       = "wiki"
 repo           = "wikis/home"
 home           = true                    # the home wiki: your own, on this computer
 maintain_pages = false
 
-[[sink]]
-name       = "wiki"                      # your pages, on your forge
+[sinks.wiki]                             # your pages, on your forge
 provider   = "wiki"
+wiki       = "wiki"
 repo       = "wikis/wiki"
-forge      = "forgejo"
-web_url    = "https://git.example/ada/wiki"
-token_file = "secrets/wiki-wiki-token"
 
-[[sink]]
-name           = "team-ada"             # with your name in it: it names the branch spine/team-ada
+[sinks.team_ada]                         # with your name in it: it names the branch spine/team_ada
 provider       = "wiki"
+wiki           = "team_ada"
 repo           = "~/team-wiki"          # your clone of the shared repo
-forge          = "forgejo"
-web_url        = "https://git.example/team/wiki"
-token_file     = ".team-token"
-branch         = "main"
-tags           = ["homelab", "ai"]      # only the chats of these areas
+tags           = ["homelab", "ai"]      # only the chats of these tags
 approval       = "manual"               # only the chats you approve for it
 with_author    = true                   # author: "Ada Example" in every chat file it writes
 maintain_pages = true                   # your instance writes the pages
@@ -874,7 +891,7 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   `author` line, or none. Turning `with_author` on, or changing the name, leaves the files there
   already as they are until their chat grows; another wiki's old copies then count as someone
   else's and follow no correction until then.
-- **A sink name of their own** (`team-bob`). The name names the branch `spine/<name>` that
+- **A sink name of their own** (`team_bob`). The name names the branch `spine/<name>` that
   `mode = "pr_only"` and the fallback push to with `--force`: two instances under the same name
   would overwrite each other's pull request. Spine cannot check this, since one instance does not
   see the other's configuration.
@@ -888,67 +905,67 @@ labels of your copy while your run rewrote that copy), the wiki is skipped, or i
 fails, run after run, until someone resolves the conflict by hand (see
 [Pulling before every run](#pulling-before-every-run)).
 
-### The areas a wiki brings along: `_meta/areas.txt`
+### The tags a wiki brings along: `_meta/tags.txt`
 
-A wiki may carry its own area list, `_meta/areas.txt` at the top of its repo, in the format of
-`areas.txt` (see [enrichment.md](enrichment.md)): one area per line as a lowercase slug,
+A wiki may carry its own tag list, `_meta/tags.txt` at the top of its repo, in the format of
+`tags.txt` (see [enrichment.md](enrichment.md)): one tag per line as a lowercase slug,
 optionally `: hint`; blank lines and `#` lines are skipped. It is optional and kept by hand, like
-`topics.toml`: whoever sets up a team wiki creates it with the team's areas and commits it.
+`topics.toml`: whoever sets up a team wiki creates it with the team's tags and commits it.
 Spine never writes it, never commits it and never resolves a merge conflict in it, and the app
 never writes it either, so nobody's private list ends up in a shared wiki.
 
-**The effective area list** is your own list (`[enrich] areas`) merged with the
-`_meta/areas.txt` of every wiki sink, the home wiki included, in the order of `spine.toml`,
+**The effective tag list** is your own list (`[enrich] tags`) merged with the
+`_meta/tags.txt` of every wiki sink, the home wiki included, in the order of `spine.toml`,
 built anew on every read and stored nowhere:
 
-- Your own list comes first, in its order, then each wiki's; an area stands once, where it first
+- Your own list comes first, in its order, then each wiki's; a tag stands once, where it first
   occurs.
-- An area's hints come from every list that gives it one, in the same order, each once, joined
+- A tag's hints come from every list that gives it one, in the same order, each once, joined
   with `; `: your `homelab: servers, network` and the team's `homelab: company servers, VPN`
   give the model `- homelab: servers, network; company servers, VPN`. Which wiki a hint came from
-  is not shown to the model; the app shows areas the lists describe differently (see
+  is not shown to the model; the app shows tags the lists describe differently (see
   [app.md](app.md)).
-- It is the area list everywhere one counts: `$areas` in the prompt, the check of the model's
-  answer, the vocabulary, the check of every `tags` filter, and the area boxes of the app's sink
+- It is the tag list everywhere one counts: `$tags` in the prompt, the check of the model's
+  answer, the vocabulary, the check of every `tags` filter, and the tag boxes of the app's sink
   forms.
 
-So whoever joins a team wiki files their chats under the team's areas from the next run on,
-without keeping them in their own `areas.txt`. Your own `areas.txt` is still required; a
-colleague whose only wiki is the team wiki writes the team's list into it. Areas mean the same in
+So whoever joins a team wiki files their chats under the team's tags from the next run on,
+without keeping them in their own `tags.txt`. Your own `tags.txt` is still required; a
+colleague whose only wiki is the team wiki writes the team's list into it. Tags mean the same in
 every list: there is no mapping of your `homelab` onto the team's `infra`. Each wiki is read
 from its working copy as its last run left it: a change the team makes counts once a run has
-pulled it. A new area applies to chats enriched from then on; chats enriched before keep their
-areas until `spine enrich --all` and `spine sync --replay --sink NAME`.
+pulled it. A new tag applies to chats enriched from then on; chats enriched before keep their
+tags until `spine enrich --all` and `spine sync --replay --sink NAME`.
 
-**A filter does not grow by itself.** A `tags` filter is your consent to what you share: an area
+**A filter does not grow by itself.** A `tags` filter is your consent to what you share: a tag
 the team adds reaches the team wiki from your instance only once you add it to that wiki's
-`tags`. Only the list of possible areas grows by itself.
+`tags`. Only the list of possible tags grows by itself.
 
 What goes wrong, and what it does:
 
-- **No `_meta/areas.txt`**, or one with no area: the wiki adds no areas, silently.
-- **A wiki without its working copy** (the home wiki too): it adds no areas, with
-  `WARNING: … sink 'team-ada': no working copy (run spine wiki init); its areas are left out`,
+- **No `_meta/tags.txt`**, or one with no tag: the wiki adds no tags, silently.
+- **A wiki without its working copy** (the home wiki too): it adds no tags, with
+  `WARNING: … sink 'team_ada': no working copy (run spine wiki init); its tags are left out`,
   rc 2.
-- **Your own list, or the home wiki's `_meta/areas.txt`, cannot be read or is invalid**: an
+- **Your own list, or the home wiki's `_meta/tags.txt`, cannot be read or is invalid**: an
   error. The enrichment stops before anything is read in or sent, and every sink with a `tags`
   filter reports it and is skipped (rc 2); the other sinks run.
-- **Another wiki's `_meta/areas.txt` cannot be read or is invalid** (a colleague's typo): only
-  that wiki's areas are left out, with a warning; the rest goes on and the command ends with
-  rc 2. A sync pulls the fix. Chats enriched meanwhile lack that wiki's areas until they are
+- **Another wiki's `_meta/tags.txt` cannot be read or is invalid** (a colleague's typo): only
+  that wiki's tags are left out, with a warning; the rest goes on and the command ends with
+  rc 2. A sync pulls the fix. Chats enriched meanwhile lack that wiki's tags until they are
   enriched again.
-- **A `_meta/areas.txt` that is a symbolic link**, or lies in one or outside the working copy, is
+- **A `_meta/tags.txt` that is a symbolic link**, or lies in one or outside the working copy, is
   never read and counts as a file that cannot be read (see
   [The end of a run](#the-end-of-a-run)).
 
 These warnings come from `spine enrich` and `--enrich`, and from `sync`, `approvals`, `approve`
 and `reject` only when a sink they run has a `tags` filter; `spine check` names the effective list
-on its `areas` line.
+on its `tags` line.
 
-**A filter naming an area in no list** (say the team removed `kunden` from its `_meta/areas.txt`
+**A filter naming a tag in no list** (say the team removed `kunden` from its `_meta/tags.txt`
 while your `tags` still names it) is a warning, not an error:
-`WARNING: sink 'team-ada': tags filter names area(s) in no area list: kunden`, rc 2. The sink runs
-and filters as written, so a team that changes its list stops no member's sink. Take the area
+`WARNING: sink 'team_ada': tags filter names tag(s) in no tag list: kunden`, rc 2. The sink runs
+and filters as written, so a team that changes its list stops no member's sink. Take the tag
 out of the filter to end the warning.
 
 ## Approval and `maintain_pages`
@@ -995,30 +1012,37 @@ is a **merge request**; this page says pull request for both.
      a Maintainer push the repo's first commit after a run committed it. `spine check` cannot
      see that protection beforehand, and it reports an instance admin who is no member of the
      project as unable to push (the run itself pushes all the same).
-2. Give the wiki's `[[sink]]` the forge:
+2. Give the wiki a connection and name it in its sink:
 
    ```toml
-   [[sink]]
-   name       = "wiki"
-   provider   = "wiki"
-   repo       = "~/wiki"
+   [wikis.wiki]
+   web_url    = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
+   repo_url   = "https://git.example/you/wiki.git"   # the URL git clones
    forge      = "forgejo"
-   web_url    = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end
    token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKEN"
    # branch   = "main"                            # the branch spine pulls, publishes and links
+
+   [sinks.wiki]
+   provider   = "wiki"
+   wiki       = "wiki"
+   repo       = "~/wiki"
    # mode     = "direct_write"                    # or "pr_only", see "Publishing"
    ```
 
 3. Let spine clone the repo into `repo`: `spine wiki init --sink wiki` (see
    [`spine wiki init`](#spine-wiki-init)).
 
-The keys:
+The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same table):
 
-- `forge` and `web_url` go together. `web_url` is the repository's address, without
-  credentials, `.git` or a `/` at the end; the pages link to it. Forgejo:
+- `forge`, `web_url` and `repo_url` are required. `web_url` is the repository's page, without
+  credentials, `.git` or a `/` at the end; the pages link to it, and the forge's API address
+  comes from it. Forgejo:
   `http(s)://host/owner/repo`; GitLab: `http(s)://host/group[/subgroup…]/project`, subgroups at
   any depth. A GitLab installed under a sub-path of its host cannot be told from a subgroup and is
   not supported.
+- `repo_url` is the URL git clones, kept as written; nothing derives it from `web_url`. It is
+  `http(s)://`, `ssh://`, `file://` or `user@host:path`, with no password and, in an `http(s)` URL,
+  no user (the token comes from `token_env` or `token_file`).
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
   credentials (a credential helper, an ssh remote) and the forge's API none. A token that cannot
@@ -1027,22 +1051,23 @@ The keys:
 - `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
   must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
   first commit; another branch or a detached HEAD skips the wiki.
+- `description` (optional) is read by the knowledge-proxy; spine leaves it alone.
+
+The sink names its connection with `wiki = "<name>"` and keeps what it does with it:
+
 - `mode` (default `direct_write`) says how spine publishes, `push_attempts` (default 3) bounds
-  the pushes of one publish; see [Publishing](#publishing-mode-and-the-fallback).
-- With a forge, the sink's `name` may hold letters, digits, `.`, `_` and `-` only: it names
-  spine's own branch `spine/<name>`.
-- `branch`, `mode`, `token_env`, `token_file` and `push_attempts` without a forge are a config
-  error, and so is `mode = "pr_only"` without a token.
-- The repo's remote `origin` must be the repository `web_url` names: spine compares its whole
-  path (owner and repo; on GitLab group, subgroups and project) in any case, with or without
-  `.git`, in every form git takes (`https://…`, `ssh://…`, `git@host:owner/repo.git`), and the
-  URLs origin pushes to as well; not the host, so a clone over an internal name of the same
-  forge is fine. Another repository skips the wiki before anything is fetched or pushed.
+  the pushes of one publish; see [Publishing](#publishing-mode-and-the-fallback). The sink's name
+  names spine's own branch `spine/<name>`.
+- `mode` and `push_attempts` without a connection are a config error, and so is
+  `mode = "pr_only"` without a token.
+- The repo's remote `origin` must be exactly `repo_url`, and so must every URL origin pushes to:
+  no other form of it counts (not without `.git`, not ssh for https, not another host name).
+  Another URL skips the wiki before anything is fetched or pushed.
 
 The token goes to git only in the environment of its commands, as an HTTP header (git's
 credential helper is off then), and to the forge's API as a header; never into a URL, a command
-line, `.git/config`, a message or the run log. git sends it to the host of `origin`, so use the
-forge's own clone URL there. A forge that refuses it (401, 403) gives git's or the API's message
+line, `.git/config`, a message or the run log. git sends it to the host of `origin`, so give
+`repo_url` the forge's own clone URL. A forge that refuses it (401, 403) gives git's or the API's message
 with `(check the token in token_env SPINE_WIKI_TOKEN)` (or the token file) at the end, and
 without a token `(no token configured: set token_env or token_file)`. git never asks for
 anything (no prompt, ssh in batch mode), and a forge that stops answering fails the command:
@@ -1120,11 +1145,11 @@ its commit stay, and the next run publishes what this one could not.
 - **A staged `topics.toml`** can block a merge that is no fast-forward: commit or unstage it.
 - **A forge URL that redirects** (http to https, a renamed repo) fails with git's `The requested
   URL returned error: 301` (or 302): spine never follows a redirect with the token. Use the URL
-  the forge redirects to, as the remote `origin` and as `web_url`.
+  the forge redirects to, as `repo_url` (and the remote `origin`) and as `web_url`.
 - **Your own git configuration** scoped to the URL (`http.<url>.extraHeader`,
   `http.<url>.followRedirects`) overrides spine's settings for that remote.
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
-  Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
+  Use an `https://` `web_url` and `repo_url`, so the token never goes to a proxy in clear.
 - **`CERTIFICATE_VERIFY_FAILED`** on every https call with the python.org Python on macOS: it
   ships without CA certificates. Run its `Install Certificates.command`, or point
   `SSL_CERT_FILE` at a CA bundle.
@@ -1167,7 +1192,7 @@ A wiki command that stops before it starts its work (a missing wiki, no `[enrich
 pull, an invalid topic) records only the run's `error`. In `sync` and `run` a wiki is one entry
 under `sinks.<name>`: the sync's counts, its failed chats and warnings, the `finish` dict as
 above (with a forge also `pushed`, `pull_request`, `fallback`, `updated`, `push_retries` or
-`publish_error`) or `finish_error`, and, with a filter naming an area in no list, `stale_tags`.
+`publish_error`) or `finish_error`, and, with a filter naming a tag in no list, `stale_tags`.
 A wiki that could not run at all (a missing repo, a failed pull) has only its `error` there.
 
 ## Reading the wiki through the knowledge-proxy
@@ -1178,9 +1203,8 @@ source, as the proxy's own documentation describes (its addresses need not take 
 spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
 `SCHEMA.md` (spine's bookkeeping) from search; spine is the wiki's only writer.
 `kp validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
-`SCHEMA.md`, `INDEX.md` (an index page the check does not know) and `notes/`. The
-proxy builds heading anchors by Forgejo's rule, so on a wiki on GitLab a link to a heading may
-resolve differently in the proxy than in GitLab.
+`SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds heading
+anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
 
 ## Not yet
 

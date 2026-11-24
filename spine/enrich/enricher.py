@@ -12,9 +12,9 @@ from string import Template
 
 from spine.branches import Branch, enumerate_branches, label_turn
 from spine.config import EnrichConfig
-from spine.enrich.areas import AreaList
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json
 from spine.enrich.schema import response_format, validate_result
+from spine.enrich.tags import TagList
 from spine.enrich.vocabulary import Vocabulary
 from spine.schema import Event
 from spine.template import load_template
@@ -27,13 +27,13 @@ DEFAULT_PROMPT = Path(__file__).parent / "prompts" / "enrich.md"
 DEFAULT_MERGE_PROMPT = Path(__file__).parent / "prompts" / "merge.md"
 # The string.Template placeholders a prompt may use, in the order the error on an unknown one
 # lists them.
-_PLACEHOLDERS = ("areas", "language", "topics")
+_PLACEHOLDERS = ("tags", "language", "topics")
 # The placeholders a prompt must use: the main prompt must show the known topics, or a
 # vocabulary would go unused; the merge prompt may (it merges topics the parts already chose).
-PROMPT_REQUIRED = frozenset({"areas", "topics"})
-MERGE_PROMPT_REQUIRED = frozenset({"areas"})
+PROMPT_REQUIRED = frozenset({"tags", "topics"})
+MERGE_PROMPT_REQUIRED = frozenset({"tags"})
 # Why a required placeholder is required, in the order a missing one is reported.
-_REQUIRED_WHY = {"areas": "the model must see the area list",
+_REQUIRED_WHY = {"tags": "the model must see the tag list",
                  "topics": "the model must see the known topics"}
 
 # Mechanics, not emphasis, so it stays in code (and under ENRICH_VERSION), like the repair
@@ -70,15 +70,15 @@ class EnrichError(Exception):
         self.output_tokens = output_tokens
 
 
-def load_prompt(path, *, required: frozenset[str] = frozenset({"areas"})) -> str:
-    """Read a prompt file (UTF-8) and check its string.Template placeholders: `$areas`,
-    `$language` and `$topics` (or `${areas}` ...) are allowed, those in `required` (a subset of
-    `areas` and `topics`; PROMPT_REQUIRED for the main prompt, MERGE_PROMPT_REQUIRED for the merge
+def load_prompt(path, *, required: frozenset[str] = frozenset({"tags"})) -> str:
+    """Read a prompt file (UTF-8) and check its string.Template placeholders: `$tags`,
+    `$language` and `$topics` (or `${tags}` ...) are allowed, those in `required` (a subset of
+    `tags` and `topics`; PROMPT_REQUIRED for the main prompt, MERGE_PROMPT_REQUIRED for the merge
     prompt) must be used; `$$` is a literal `$`; braces need no escaping. Returns the text as
     written, placeholders not yet filled in. Raises TemplateFileError (spine.template) on a `$`
     that starts no placeholder, an unknown placeholder or a missing required one (the first of
-    `$areas`, `$topics`); OSError and UnicodeDecodeError from reading the file propagate as-is."""
-    return load_template(path, allowed=_PLACEHOLDERS, hint="$language, $areas, $topics",
+    `$tags`, `$topics`); OSError and UnicodeDecodeError from reading the file propagate as-is."""
+    return load_template(path, allowed=_PLACEHOLDERS, hint="$language, $tags, $topics",
                          required=[name for name in _REQUIRED_WHY if name in required],
                          why=_REQUIRED_WHY)
 
@@ -122,22 +122,22 @@ class Enricher:
     conversation text of one call, estimated without a tokenizer at `chars_per_token` characters
     per token; a longer chat is split and merged. `prompt` and `merge_prompt` are prompt texts as
     load_prompt returns them; None means the shipped default. `vocabulary` (None: no known topics
-    yet) is narrowed to the area list; it fills `$topics` and sets `known` in every result."""
+    yet) is narrowed to the tag list; it fills `$topics` and sets `known` in every result."""
 
-    def __init__(self, client: ChatClient, areas: AreaList, *,
+    def __init__(self, client: ChatClient, tags: TagList, *,
                  language: str = DEFAULT_LLM_LANGUAGE,
                  max_input_tokens: int = EnrichConfig.max_input_tokens,
                  chars_per_token: float = EnrichConfig.chars_per_token,
                  prompt: str | None = None, merge_prompt: str | None = None,
                  vocabulary: Vocabulary | None = None):
         self._client = client
-        self._areas = areas
+        self._tags = tags
         if vocabulary is None:
             vocabulary = Vocabulary()
-        self._vocabulary = vocabulary.within(areas.names)
+        self._vocabulary = vocabulary.within(tags.names)
         self._budget_chars = int(max_input_tokens * chars_per_token)
-        self._format = response_format(areas)
-        values = {"language": language, "areas": areas.prompt_block,
+        self._format = response_format(tags)
+        values = {"language": language, "tags": tags.prompt_block,
                   "topics": self._vocabulary.prompt_block}
         if prompt is None:
             prompt = load_prompt(DEFAULT_PROMPT, required=PROMPT_REQUIRED)
@@ -192,7 +192,7 @@ class Enricher:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         try:
             return ask_json(self._client, messages, self._format,
-                            lambda data: validate_result(data, self._areas, self._vocabulary),
+                            lambda data: validate_result(data, self._tags, self._vocabulary),
                             tally, what="result", repaired=repaired)
         except LLMCallError as exc:
             raise EnrichError(str(exc), input_tokens=tally.input_tokens,

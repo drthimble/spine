@@ -62,7 +62,7 @@ _PROMOTE = "promote_chats = 1\npromote_days = 0\n"     # one chat promotes its t
 
 def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = ""):
     """An SSOT with BASE enriched on ai/topic-layer, a fresh wiki repo and a spine.toml with the
-    wiki [[sink]] (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
+    wiki sink (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
@@ -80,7 +80,7 @@ _FINISH_NEW = ("  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=
 
 @needs_git
 def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
-    """The CLI builds the wiki sink from its [[sink]] (a relative repo lies next to the config
+    """The CLI builds the wiki sink from its [sinks.wiki] (a relative repo lies next to the config
     file, whatever the working directory) and its LLM client from [enrich], with [enrich]
     language: the chat file and the page land in the repo with one commit, the progress line of
     the page call is printed, and the counts finish returns are printed after the summary line
@@ -325,7 +325,7 @@ def test_cli_wiki_regen_needs_topics_or_all(tmp_path, capsys):
 
 def test_cli_wiki_without_a_wiki_sink_is_rc2(tmp_path, monkeypatch, capsys):
     db = tmp_path / "k.db"
-    error = "wiki: no [[sink]] with provider 'wiki' in spine.toml"
+    error = "wiki: no sink with provider 'wiki' in spine.toml"
     for content in (f'db = "{db}"\n', f'db = "{db}"\n' + ONE_SINK):
         cfg = toml(tmp_path, content)
         for argv in (["regen", "--all"], ["relabel"]):
@@ -515,7 +515,7 @@ def test_cli_wiki_rewrite_refusals(tmp_path, monkeypatch, capsys):
                    name="no-wiki.toml")
     assert main(["wiki", "rewrite", "--config", str(no_wiki)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "wiki: no [[sink]] with provider 'wiki' in spine.toml"]
+        "wiki: no sink with provider 'wiki' in spine.toml"]
     assert {d: text(p) for d, p in chat_files(repo).items()} == files
     assert commits(repo) == before
 
@@ -884,6 +884,21 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
 _TOKEN = "s3cret-T0ken"
 _WEB_URL = "https://forge.invalid/o/wiki"
 _FORGE_KEYS = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+# The keys of a wiki connection besides repo_url (_wiki_on_forge).
+_CONNECTION_KEYS = ("forge", "web_url", "branch", "token_env", "token_file")
+
+
+def _wiki_on_forge(keys: str, repo_url, sink: str = WIKI, name: str = "wiki") -> str:
+    """The wiki sink `sink` (its table, `name` its name) with the lines of `keys`: those that
+    are connection keys (_CONNECTION_KEYS) go into its connection [wikis.<name>] with `repo_url`
+    (none without them: a local wiki), the others into the sink, whose table comes last."""
+    lines = keys.splitlines(keepends=True)
+    conn = "".join(line for line in lines if line.split(" =")[0] in _CONNECTION_KEYS)
+    rest = "".join(line for line in lines if line.split(" =")[0] not in _CONNECTION_KEYS)
+    if not conn:
+        return sink + rest
+    return (f'[wikis.{name}]\n{conn}repo_url = "{repo_url}"\n' + sink + f'wiki = "{name}"\n'
+            + rest)
 _PR = "https://forge.invalid/o/wiki/pulls/1"
 # A sync of BASE whose topic stays a candidate (no page, no LLM call): its commit and counts.
 _CANDIDATE = "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"
@@ -898,14 +913,15 @@ _FINISH_QUIET = _FINISH_CANDIDATE.replace("chats_new=1 chats_rewritten=0 chats_u
 
 
 class _ForgeWiki:
-    """A wiki [[sink]] with a forge, and nothing that reaches the network. The SSOT holds BASE,
+    """A wiki sink with a forge, and nothing that reaches the network. The SSOT holds BASE,
     enriched on ai/topic-layer, which stays a candidate (no page, no LLM call); the wiki repo
     (fresh, so its first pull points it at main) has the bare repo `origin` (empty at first,
     its default branch main) as its origin, and `web`, another clone of origin, stands in for
     the forge's web editor. FORGES["forgejo"] is patched to build `forge` (a FakeForge; `built`
     notes the web_url and token of each build), the token is in SPINE_TEST_TOKEN, and every
     other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys),
-    `sinks`, then the wiki [[sink]] with `forge_keys` and `wiki_keys`, then [enrich]."""
+    `sinks`, then the wiki sink on its connection of `forge_keys` (repo_url the origin) with
+    `wiki_keys`, then [enrich]."""
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
                  top=""):
@@ -917,7 +933,7 @@ class _ForgeWiki:
         self.repo = init_repo(tmp_path / "wiki")
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
-        git(self.repo, "remote", "add", "origin", str(self.origin))
+        git(self.repo, "remote", "add", "origin", self.origin.as_uri())
         self.web = init_repo(tmp_path / "web")
         git(self.web, "remote", "add", "origin", str(self.origin))
         self.forge, self.built = FakeForge(), []
@@ -932,8 +948,9 @@ class _ForgeWiki:
         real_build = wiring.build_sink
         monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
             real_build(resolved, prepared) if resolved.config.provider == "wiki" else self.other))
-        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + top + sinks + WIKI + forge_keys
-                                  + wiki_keys + enrich_block(tmp_path))
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + top + sinks
+                                  + _wiki_on_forge(forge_keys, self.origin.as_uri()) + wiki_keys
+                                  + enrich_block(tmp_path))
 
     def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
         """An edit in the forge's web editor: `files` (path -> text, or a function of the old
@@ -1312,7 +1329,7 @@ def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
 def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, monkeypatch,
                                                                        close_after, value):
     """The CLI chooses a wiki's checks (wiring._prepare_wiki) and `spine wiki`'s refusal by the
-    wiki's maintain_pages (load_config fills in DEFAULT_MAINTAIN_PAGES where its [[sink]] names
+    wiki's maintain_pages (load_config fills in DEFAULT_MAINTAIN_PAGES where its table names
     none), and the wiki built from what _prepare_wiki returns has a page setup exactly then."""
     from spine.config import SinkConfig
     from spine.sink import SINK_BUILDERS, ResolvedSink
@@ -1325,7 +1342,7 @@ def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, 
 
 
 def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_path):
-    """A wiki whose [[sink]] names a forge is built from the forge, token and token source that
+    """A wiki whose connection names a forge is built from the forge, token and token source that
     its preparation returns (wiring._prepare_wiki_forge); without them the builder fails loud (a
     programming error), never building the wiki without its forge."""
     from spine.config import SinkConfig
@@ -1334,6 +1351,23 @@ def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_p
                         web_url="https://forge.example/owner/wiki", token_env="WIKI_TOKEN")
     with pytest.raises(KeyError):
         SINK_BUILDERS["wiki"](ResolvedSink(config), {})
+
+
+@pytest.mark.parametrize("forge", ["forgejo", "gitlab"])
+def test_the_wiki_builder_hands_the_wiki_its_forge(tmp_path, forge):
+    """The built wiki knows its connection's forge (its wiki-schema.toml names the forge's
+    anchors); a local wiki knows none."""
+    from spine.config import SinkConfig
+    from spine.sink import SINK_BUILDERS, ResolvedSink
+    from spine.wiki.forge import FORGES
+    web_url = "https://forge.example/owner/wiki"
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), forge=forge,
+                        web_url=web_url, repo_url=web_url + ".git", token_env="WIKI_TOKEN")
+    prepared = {"forge": FORGES[forge](web_url, "t"), "token": "t",
+                "token_source": "token_env WIKI_TOKEN"}
+    assert SINK_BUILDERS["wiki"](ResolvedSink(config), prepared).forge == forge
+    local = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path))
+    assert SINK_BUILDERS["wiki"](ResolvedSink(local), {}).forge is None
 
 
 @needs_git
@@ -1353,19 +1387,18 @@ def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, ca
 # --- spine wiki init: clone a forge wiki's repository ------------------------------------------
 
 def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str,
-                project: str = "o/wiki"):
-    """A spine.toml without [enrich] with the wiki [[sink]] (repo `wiki`, not yet there) plus
-    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository `project`
-    an empty bare repo, which every forge's clone_url gives. Returns (db, cfg, the bare repo)."""
-    from spine.wiki.forge import FORGES
+                project: str = "o/wiki", repo_url: str | None = None):
+    """A spine.toml without [enrich] with the wiki sink (repo `wiki`, not yet there) plus
+    `wiki_keys` (its connection's among them go there, _wiki_on_forge), then `sinks`; the token
+    in SPINE_TEST_TOKEN; the forge's repository `project` an empty bare repo, the connection's
+    repo_url unless `repo_url` is given. Returns (db, cfg, the bare repo)."""
     from tests.wiki_helpers import git
     db = tmp_path / "w.db"
     bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
-    for forge in FORGES.values():
-        monkeypatch.setattr(forge, "clone_url", lambda self: str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + wiki_keys + "".join(sinks))
+    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys, repo_url or bare.as_uri())
+               + "".join(sinks))
     return db, cfg, bare
 
 
@@ -1392,8 +1425,7 @@ def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
 @needs_git
 def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch, capsys):
     """A GitLab wiki whose project lies in a subgroup (g/s/p): the second call finds the clone
-    set up, as origin's whole path g/s/p is compared; a clone of g2/s/p, alike in its last two
-    parts, is no clone of it."""
+    set up, as origin is repo_url; a clone of g2/s/p is no clone of it."""
     from tests.wiki_helpers import git
     web_url = "https://gitlab.example/g/s/p"
     keys = f'forge = "gitlab"\nweb_url = "{web_url}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
@@ -1405,7 +1437,8 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
     git(repo, "remote", "set-url", "origin", "https://gitlab.example/g2/s/p.git")
-    error = f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p"
+    error = (f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p (its origin "
+             f"must be repo_url)")
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"error": error}
@@ -1415,8 +1448,8 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
 def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypatch, capsys):
     """--sink names the wiki; its branch is the one the clone is put on."""
     from tests.wiki_helpers import git
-    team = (f'[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n' + _FORGE_KEYS
-            + 'branch = "wiki"\n')
+    team = _wiki_on_forge(_FORGE_KEYS + 'branch = "wiki"\n', (tmp_path / "o/wiki.git").as_uri(),
+                          sink='[sinks.team]\nprovider = "wiki"\nrepo = "team"\n', name="team")
     db, cfg, _ = _init_setup(tmp_path, monkeypatch, "home = true\n", team)
     capsys.readouterr()
     assert main(["wiki", "init", "--sink", "team", "--config", str(cfg)]) == 0
@@ -1483,22 +1516,20 @@ def test_wiki_init_names_a_missing_token_file(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("source", ["token_env", "token_file"])
 def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monkeypatch, capsys,
                                                                  source):
-    """A clone the forge refuses (403) names the token's source as the [[sink]] sets it, never
+    """A clone the forge refuses (403) names the token's source as the connection sets it, never
     the token: `sink '<name>': the forge refused access to …`, rc 2, recorded as the run's
     error; nothing is cloned."""
-    from spine.wiki.forge import ForgejoForge
     from tests.wiki_helpers import Server, answer_with
     keys = _FORGE_KEYS
     if source == "token_file":
         (tmp_path / "token").write_text(_TOKEN + "\n", encoding="utf-8")
         keys = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_file = "token"\n'
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys)
     named = {"token_env": "token_env SPINE_TEST_TOKEN",
              "token_file": f"token_file {tmp_path / 'token'}"}[source]
     server = Server(answer_with(403, "Forbidden"))
     try:
-        monkeypatch.setattr(ForgejoForge, "clone_url",
-                            lambda self: f"http://127.0.0.1:{server.port}/o/wiki")
+        db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys,
+                                 repo_url=f"http://127.0.0.1:{server.port}/o/wiki")
         capsys.readouterr()
         assert main(["wiki", "init", "--config", str(cfg)]) == 2
     finally:
@@ -1520,7 +1551,8 @@ def test_wiki_init_refuses_a_foreign_folder(tmp_path, monkeypatch, capsys):
     db, cfg, _ = _init_setup(tmp_path, monkeypatch)
     repo = tmp_path / "wiki"
     repo.mkdir()
-    error = f"sink 'wiki': wiki repo {repo} exists but is not a clone of o/wiki"
+    error = (f"sink 'wiki': wiki repo {repo} exists but is not a clone of o/wiki (its origin "
+             f"must be repo_url)")
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
@@ -1563,7 +1595,7 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
     repo = init_repo(tmp_path / "wiki")
     config = SinkConfig(name="wiki", provider="wiki", repo=str(repo),
                         **{"maintain_pages": True, **wiki_keys})
-    enrich = EnrichConfig(base_url="http://x", model="m", areas=str(tmp_path / "areas.txt"),
+    enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))
     return wiring._prepare_wiki(ResolvedSink(config), enrich, store, languages), llm
@@ -1616,7 +1648,7 @@ def test_prepare_wiki_falls_back_to_the_summary_pack(tmp_path, monkeypatch, clos
 
 @needs_git
 def test_an_own_page_template_wins_over_the_pack(tmp_path, monkeypatch, close_after):
-    # page_template and chat_template of the [[sink]] win; the pack still gives the language.
+    # page_template and chat_template of the sink win; the pack still gives the language.
     from spine.wiki.pagefile import template_headings
     (tmp_path / "mine.md").write_text("# $title\n\n$overview\n\n## Mine\n\n$state\n\n"
                                       "$sections\n\n$sources\n", encoding="utf-8")
@@ -1835,8 +1867,8 @@ def test_print_finish_shows_what_publish_returned(capsys):
 # --- several wikis (spec §5.5.5) ---------------------------------------------------------------
 
 _AUTHOR = "Ada Example"
-_OWN = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "own"\nhome = true\n'
-_TEAM = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\nwith_author = true\n'
+_OWN = '[sinks.own]\nprovider = "wiki"\nrepo = "own"\nhome = true\n'
+_TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "team"\nwith_author = true\n'
 _SUMMARY_1 = "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"
 _HOME_WAITS = ("1 conversation(s) wait for the home wiki (no chat file there for their current "
                "state): run `spine sync` with the home wiki first.")
@@ -1853,7 +1885,7 @@ def _synced(finish: str, n: int) -> str:
 
 
 def _wikis_toml(tmp_path, db, *sinks: str, name: str = "spine.toml"):
-    """A spine.toml with the SSOT `db`, author _AUTHOR, the [[sink]] tables `sinks` in this
+    """A spine.toml with the SSOT `db`, author _AUTHOR, the tables `sinks` in this
     order, and [enrich]."""
     return toml(tmp_path, f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + "".join(sinks)
                 + enrich_block(tmp_path), name=name)
@@ -1873,7 +1905,7 @@ def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys
 
 
 def _capture_builds(monkeypatch) -> dict:
-    """Wraps spine.wiring.build_sink (as it is now): every sink built is kept by its [[sink]] name,
+    """Wraps spine.wiring.build_sink (as it is now): every sink built is kept by its name,
     the last one built per name."""
     from spine import wiring
     built, real_build = {}, wiring.build_sink
@@ -1940,11 +1972,11 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsy
 
 @needs_git
 def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
-    """push_attempts of a wiki's [[sink]] reaches its Publisher; another wiki built after it in
+    """push_attempts of a wiki's sink reaches its Publisher; another wiki built after it in
     the same run, without a forge, gets no Publisher (neither the push_attempts before it nor
     its forge), and the home wiki gets no home."""
     from tests.wiki_helpers import init_repo
-    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n',
                    wiki_keys="home = true\npush_attempts = 5\n")
     init_repo(tmp_path / "team")
@@ -2152,9 +2184,9 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
     db, doc = _wiki_ssot(tmp_path)
     init_repo(tmp_path / "own")
     init_repo(tmp_path / "team")
-    bank = ('[[sink]]\nname = "{}"\nprovider = "hindsight"\nbase_url = "http://x"\n'
-            'bank = "shared"\n')
-    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, bank.format("first"), bank.format("second"))
+    bank = '[sinks.{}]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "shared"\n'
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, '[hindsight.mini]\nurl = "http://x"\n',
+                      bank.format("first"), bank.format("second"))
     real_build = wiring.build_sink
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         real_build(resolved, prepared) if resolved.config.provider == "wiki"
@@ -2167,10 +2199,10 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
 
 
 @needs_git
-def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkeypatch, capsys):
+def test_a_chat_outside_the_team_tags_is_excluded_not_deferred(tmp_path, monkeypatch, capsys):
     """The team wiki's tags filter comes before the wait for the home wiki: a chat outside its
-    areas is excluded (never on its retry list), also while the home wiki lacks it; a chat in
-    its areas waits for the home wiki and is copied once the home wiki has it."""
+    tags is excluded (never on its retry list), also while the home wiki lacks it; a chat in
+    its tags waits for the home wiki and is copied once the home wiki has it."""
     from spine.log import EventLog
     from spine.sink.cursor import CursorStore
     from tests.enrich_helpers import put_enrichment
@@ -2178,7 +2210,7 @@ def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkey
     log = EventLog(db)
     ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (lora,) = set(log.document_ids()) - {doc}
-    put_enrichment(db, log, lora, areas=("medical",), topics=("medical/lora",))
+    put_enrichment(db, log, lora, tags=("medical",), topics=("medical/lora",))
     log.close()
     _LLM(monkeypatch)
     capsys.readouterr()
@@ -2201,7 +2233,7 @@ def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypat
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     from tests.wiki_helpers import git, init_repo
-    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n', wiki_keys="home = true\n")
     team = init_repo(tmp_path / "team")
     w.web_commit({"notes/plan.md": "plan\n"})
@@ -2287,7 +2319,7 @@ def test_delete_publishes_only_from_the_wiki_with_a_forge(tmp_path, monkeypatch,
     with the forge gets a Publisher and publishes its deletion; the team wiki deletes and commits
     locally."""
     from tests.wiki_helpers import commits, init_repo
-    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n', wiki_keys="home = true\n")
     team = init_repo(tmp_path / "team")
     assert main(["sync", "--config", str(w.cfg)]) == 0
@@ -2321,7 +2353,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
         if make:
             own.mkdir()
         assert main(["sync", "--config", str(cfg)]) == 2
-        # No sink has a tags filter: the home wiki's areas left out are no warning of the sync.
+        # No sink has a tags filter: the home wiki's tags left out are no warning of the sync.
         assert capsys.readouterr().out.splitlines() == [
             "--- sink: own ---", f"sink 'own': {reason}",
             "--- sink: team ---", f"sink 'team': the home wiki 'own': {reason}"]
@@ -2334,8 +2366,9 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
 
 # --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
 
-_SUMMARY_SINK = ('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h"\n'
-                 'bank = "team"\ncontent = "summary"\n')
+_SUMMARY_SINK = ('[hindsight.team]\nurl = "http://h"\n'
+                 '[sinks.team]\nprovider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+                 'content = "summary"\n')
 
 
 def _summary_setup(tmp_path, team_keys: str = "", *sinks: str):
@@ -2366,7 +2399,7 @@ def test_sync_summary_sink_delivers_the_home_files_after_the_home_wiki(tmp_path,
     """One sync with a summary sink listed before the home wiki: the home wiki runs first, and
     the summary sink sends the chat file it wrote in this run, without its front matter, as one
     document per chat (`<chat id>#summary`), with the summary's context, the chat's last turn
-    and its areas."""
+    and its tags."""
     from spine.sink.render import summary_context
     from spine.wiki.chatfile import chat_file_body
     db, doc, repo, cfg = _summary_setup(tmp_path)
@@ -2422,7 +2455,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     reason = f"wiki repo {repo} does not exist (run spine wiki init)"
-    assert capsys.readouterr().out.splitlines() == [        # no filter: no area warning
+    assert capsys.readouterr().out.splitlines() == [        # no filter: no tag warning
         "--- sink: wiki ---", f"sink 'wiki': {reason}",
         "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
         "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]

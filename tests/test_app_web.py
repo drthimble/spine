@@ -19,8 +19,8 @@ from types import SimpleNamespace                               # noqa: E402
 
 from spine.check import _thinking_result                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
-from spine.enrich.areas import stale_tags_warning              # noqa: E402
 from spine.enrich.llm import AnswerCutOff                       # noqa: E402
+from spine.enrich.tags import stale_tags_warning                # noqa: E402
 from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
@@ -443,21 +443,22 @@ HELD_ENRICHMENT = "2 Chats zurückgehalten, noch ohne Zusammenfassung"
 def _spec_example(inst) -> None:
     """The run of the spec's example: an update with three sinks (the home wiki, another wiki, a
     bank) that summarized 5 chats, left 84 and held 2 back from each sink for their summary."""
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
         CONFIGURED +
-        '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+        '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        'home = true\nmaintain_pages = false\n'
+        '[sinks.my_test_wiki]\nprovider = "wiki"\nrepo = "wikis/my"\n'
         'maintain_pages = false\n'
-        '[[sink]]\nname = "my-test-wiki"\nprovider = "wiki"\nrepo = "wikis/my"\n'
-        'maintain_pages = false\n'
-        '[[sink]]\nname = "test-install"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "b"\n'
-        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+        '[hindsight.test_install]\nurl = "http://h:1"\n'
+        '[sinks.test_install]\nprovider = "hindsight"\n'
+        'hindsight = "test_install"\nbank = "b"\n'
+        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
         "[app]\nenrich_batch = 5\n", encoding="utf-8")
     held = {"n_conversations": 2, "n_deferred": 2, "n_waiting": {"enrichment": 2, "home wiki": 0}}
     _finished_run(inst, {"enrich": {"n_enriched": 5, "n_left": 84},
-                         "sinks": {name: held for name in ("home", "my-test-wiki",
-                                                           "test-install")}})
+                         "sinks": {name: held for name in ("home", "my_test_wiki",
+                                                           "test_install")}})
 
 
 def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
@@ -470,8 +471,8 @@ def test_the_last_run_reads_as_the_spec_example(client, inst, secret):
     assert ("5 Chats zusammengefasst · 84 noch nicht zusammengefasst, die nächsten 5 beim "
             "nächsten Klick") in card.text
     assert _lines(page, "home") == [f"Home-Wiki home: {HELD_ENRICHMENT}"]
-    assert _lines(page, "my-test-wiki") == [f"my-test-wiki (Wiki): {HELD_ENRICHMENT}"]
-    assert _lines(page, "test-install") == [f"test-install (Hindsight): {HELD_ENRICHMENT}"]
+    assert _lines(page, "my_test_wiki") == [f"my_test_wiki (Wiki): {HELD_ENRICHMENT}"]
+    assert _lines(page, "test_install") == [f"test_install (Hindsight): {HELD_ENRICHMENT}"]
     assert _marks(page, "home") == [("held", HELD_ENRICHMENT)]
     assert card.first("[title]") is None
 
@@ -589,7 +590,7 @@ def test_the_last_run_lists_its_warnings_in_the_page_language(client, inst, secr
     page = _page(log_in(client, secret))
     box = page.one('[data-reasons="warnings"]')
     assert box.one("summary").text == "1 Warnung"
-    assert box.one("li").text == ("Der Bereichsfilter des Ziels „team“ nennt Bereiche, die in "
+    assert box.one("li").text == ("Der Tag-Filter des Ziels „team“ nennt Tags, die in "
                                   "keiner Liste stehen: x")
 
 
@@ -657,8 +658,8 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
                                 '[[knowledge]]\npath = "knowledge/claude-chat-export"\n'
                                 'format = "claude-chat-export"\n'
                                 '[[knowledge]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
-                                '[[sink]]\nname = "own"\nprovider = "hindsight"\n'
-                                'base_url = "http://h:1"\nbank = "b"\n', encoding="utf-8")
+                                '[hindsight.own]\nurl = "http://h:1"\n[sinks.own]\n'
+                                'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
     page = _page(log_in(client, secret))
     sources = page.one("[data-card=sources]")
     row = {source["data-source"]: source for source in sources.all("[data-source]")}
@@ -694,10 +695,11 @@ def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, in
     # a source's and a sink's name to its row in the settings. A radar has no row there.
     inst.config_path.write_text(
         CONFIGURED + '[[knowledge]]\npath = "projects"\nformat = "claude-code"\n'
-        '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "b"\n'
-        '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+        '[hindsight.own]\nurl = "http://h:1"\n'
+        '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "b"\n'
+        '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
         'approval = "manual"\n'
-        '[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
+        '[sinks.radar]\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
         encoding="utf-8")
     page = _page(log_in(client, secret))
     chats = page.one("[data-card=chats]")
@@ -738,7 +740,7 @@ def test_open_approvals_read_as_freigaben_offen(client, inst, secret, monkeypatc
 
 
 def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
-    team = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+    team = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
     inst.config_path.write_text(CONFIGURED + team, encoding="utf-8")
     pages = inst.home / "wikis" / "team" / "_meta" / "pages"
     (pages / "ai").mkdir(parents=True)
@@ -767,9 +769,10 @@ def test_sink_chips_say_what_the_sink_does(client, inst, secret, monkeypatch):
     monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 3)
     inst.config_path.write_text(
         CONFIGURED +
-        '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
-        '[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "team"\napproval = "manual"\n', encoding="utf-8")
+        '[sinks.home]\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
+        '[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+        'approval = "manual"\n', encoding="utf-8")
     page = _page(log_in(client, secret))
     assert _target(page, "home") == ["Wiki", "Home-Wiki", "alle Chats"]
     assert _target(page, "team") == ["Hindsight", "erhält ganze Chats",
@@ -794,27 +797,34 @@ def _target(page: Node, name: str) -> list[str]:
 def test_the_targets_say_what_each_sink_does(client, inst, secret):
     inst.config_path.write_text(
         'author = "Ada Example"\n' + CONFIGURED +
-        '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
-        'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\nwith_author = true\n'
-        '[[sink]]\nname = "team-wiki"\nprovider = "wiki"\nrepo = "team"\nforge = "forgejo"\n'
-        'web_url = "https://forgejo.example/team/wiki"\nbranch = "dev"\nmode = "pr_only"\n'
-        'token_env = "TEAM_TOKEN"\ntags = ["ai", "homelab"]\ninclude_untagged = true\n'
-        '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
-        '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "own"\n'
-        '[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
-        'bank = "team"\ncontent = "summary"\ntags = ["ai"]\n'
-        '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
+        '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+        'repo_url = "https://forgejo.example/me/wiki.git"\n'
+        'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+        'repo = "wiki"\nhome = true\nwiki = "wiki"\nwith_author = true\n'
+        '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
+        'repo_url = "https://forgejo.example/team/wiki.git"\n'
+        'forge = "forgejo"\nbranch = "dev"\ntoken_env = "TEAM_TOKEN"\n'
+        '[sinks.team_wiki]\nprovider = "wiki"\nrepo = "team"\n'
+        'wiki = "team_wiki"\nmode = "pr_only"\ntags = ["ai", "homelab"]\n'
+        'include_untagged = true\n'
+        '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'
+        '[hindsight.own]\nurl = "http://h:1"\n'
+        '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "own"\n'
+        '[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
+        'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
+        'content = "summary"\ntags = ["ai"]\n'
+        '[sinks.r]\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
         encoding="utf-8")
     page = _page(log_in(client, secret))
-    # No filter: every area, no "Bereiche" chip.
+    # No filter: every tag, no "Tags" chip.
     assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
                                      "alle Chats", "nennt den Autor"]
-    # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
-    assert _target(page, "team-wiki") == ["Wiki", "veröffentlicht per Pull-Request",
-                                          "Bereiche: ai, homelab + ohne Bereich"]
+    # An auto sink with a filter takes the chats of its tags: its "Tags" chip says so.
+    assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht per Pull-Request",
+                                          "Tags: ai, homelab + ohne Tag"]
     assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
     assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats"]
-    assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Bereiche: ai"]
+    assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Tags: ai"]
     assert _target(page, "r") == ["Radar", "alle Chats"]
 
 
@@ -853,27 +863,30 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     # GitLab says merge request: in the targets, the settings' rows and form, and the run line.
     inst.config_path.write_text(
         CONFIGURED +
-        '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
-        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\nmode = "pr_only"\n'
-        'token_env = "WIKI_TOKEN"\n'
-        '[[sink]]\nname = "team-wiki"\nprovider = "wiki"\nrepo = "team"\nforge = "forgejo"\n'
-        'web_url = "https://forgejo.example/team/wiki"\nmode = "pr_only"\n'
-        'token_env = "TEAM_TOKEN"\n', encoding="utf-8")
+        '[wikis.wiki]\nweb_url = "https://gitlab.com/g/s/p"\n'
+        'repo_url = "https://gitlab.com/g/s/p.git"\nforge = "gitlab"\n'
+        'token_env = "WIKI_TOKEN"\n[sinks.wiki]\nprovider = "wiki"\n'
+        'repo = "wiki"\nhome = true\nwiki = "wiki"\nmode = "pr_only"\n'
+        '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
+        'repo_url = "https://forgejo.example/team/wiki.git"\n'
+        'forge = "forgejo"\ntoken_env = "TEAM_TOKEN"\n[sinks.team_wiki]\n'
+        'provider = "wiki"\nrepo = "team"\nwiki = "team_wiki"\n'
+        'mode = "pr_only"\n', encoding="utf-8")
     mr = "https://gitlab.com/g/s/p/-/merge_requests/7"
     pr = "https://forgejo.example/team/wiki/pulls/7"
     _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, "finish": {"pull_request": mr}},
-                                   "team-wiki": {"n_conversations": 1,
+                                   "team_wiki": {"n_conversations": 1,
                                                  "finish": {"pull_request": pr}}}})
     page = _page(log_in(client, secret))
     assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht per Merge-Request",
                                      "alle Chats"]
-    assert _target(page, "team-wiki") == ["Wiki", "veröffentlicht per Pull-Request", "alle Chats"]
+    assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht per Pull-Request", "alle Chats"]
     assert _lines(page, "wiki") == [
         "Home-Wiki wiki: 1 Chat übertragen · als Merge-Request veröffentlicht"]
     assert _link(page, "wiki") == (mr, "Merge-Request")
-    assert _lines(page, "team-wiki") == [
-        "team-wiki (Wiki): 1 Chat übertragen · als Pull-Request veröffentlicht"]
-    assert _link(page, "team-wiki") == (pr, "Pull-Request")
+    assert _lines(page, "team_wiki") == [
+        "team_wiki (Wiki): 1 Chat übertragen · als Pull-Request veröffentlicht"]
+    assert _link(page, "team_wiki") == (pr, "Pull-Request")
     card = _page(client, "/settings/sinks").one("[data-card=wiki]")
 
     def edit(name):         # the form that changes the sink `name`; "" the one that adds one
@@ -886,9 +899,9 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     assert "Pull-Request" not in card.one("[data-sink=wiki]").text
     assert mode("wiki") == [("direct_write", "direkt in den Zweig", False),
                             ("pr_only", "als Merge-Request", True)]
-    assert "veröffentlicht per Pull-Request" in card.one("[data-sink=team-wiki]").chips
-    assert "Merge-Request" not in card.one("[data-sink=team-wiki]").text
-    assert mode("team-wiki") == [("direct_write", "direkt in den Zweig", False),
+    assert "veröffentlicht per Pull-Request" in card.one("[data-sink=team_wiki]").chips
+    assert "Merge-Request" not in card.one("[data-sink=team_wiki]").text
+    assert mode("team_wiki") == [("direct_write", "direkt in den Zweig", False),
                                  ("pr_only", "als Pull-Request", True)]
     assert mode("") == [("direct_write", "direkt in den Zweig", True),         # new: Forgejo
                         ("pr_only", "als Pull-Request", False)]
@@ -976,8 +989,10 @@ def test_overview_renders_db_error(client, inst, secret):
 def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(client, inst,
                                                                            secret):
     inst.config_path.write_text(
-        CONFIGURED + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
-                     'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
+        CONFIGURED + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+                     'repo_url = "https://forgejo.example/me/wiki.git"\n'
+                     'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+                     'repo = "wiki"\nwiki = "wiki"\n',
         encoding="utf-8")
     note = ("Das Wiki „wiki“ hat noch keine Arbeitskopie. In den Einstellungen „Arbeitskopie "
             "anlegen“.")
@@ -998,12 +1013,12 @@ HOME_NO_COPY = "Das Home-Wiki „home“ hat keine Arbeitskopie." + HOME_REST
 
 
 def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
-    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(CONFIGURED + enrich, encoding="utf-8")
     assert ("info", HOME_NONE) in notes(_page(log_in(client, secret)))
     inst.config_path.write_text(
-        CONFIGURED + enrich + '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
+        CONFIGURED + enrich + '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
                               'home = true\nmaintain_pages = false\n', encoding="utf-8")
     page = _page(client)
     assert ("info", HOME_NO_COPY) in notes(page) and HOME_NONE not in page.text
@@ -1071,15 +1086,15 @@ def _value(job, prefix: str) -> str:
 
 def _write_config(inst, *, knowledge=True, sinks=True, enrich=False, extra="") -> None:
     """The instance's spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
-    [[sink]] and [enrich]; `extra` goes at the end."""
+    sink and [enrich]; `extra` goes at the end."""
     text = 'db = "spine.db"\n'
     if knowledge:
         text += '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
     if sinks:
-        text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
-                 'base_url = "http://h:1"\nbank = "b"\n')
+        text += ('[hindsight.h]\nurl = "http://h:1"\n[sinks.h]\n'
+                 'provider = "hindsight"\nhindsight = "h"\nbank = "b"\n')
     if enrich:
-        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
     inst.config_path.write_text(text + extra, encoding="utf-8")
 
 
@@ -1212,7 +1227,7 @@ def test_update_while_running_shows_busy(run_client, runner, inst):
 
 
 def test_update_with_broken_config_shows_config(run_client, runner, inst):
-    inst.config_path.write_text('[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n',
+    inst.config_path.write_text('[sinks.x]\nprovider = "hindsight"\naproval = "auto"\n',
                                 encoding="utf-8")
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=config"
@@ -1532,15 +1547,15 @@ def test_run_hints_name_each_known_message_once(german):
     assert run_hints(_job([TOKENS_MESSAGE, AnswerCutOff(None).message])) == [TOKENS_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
     assert run_hints(_job()) == []
-    # A wiki without its working copy leaves its areas out too: both codes, one hint.
-    no_copy = Message("areas.sink.no_copy", {"name": "home"})
+    # A wiki without its working copy leaves its tags out too: both codes, one hint.
+    no_copy = Message("tags.sink.no_copy", {"name": "home"})
     assert run_hints(_job([no_copy])) == [WIKI_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, no_copy, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
 
 
 @pytest.mark.parametrize("code, hint", [
     ("wiki.no_working_copy", "Die Arbeitskopie des Wikis fehlt noch"),
-    ("areas.sink.no_copy", "Die Arbeitskopie des Wikis fehlt noch"),
+    ("tags.sink.no_copy", "Die Arbeitskopie des Wikis fehlt noch"),
     ("enrich.answer_cut", "Das Sprachmodell hat Antworten abgeschnitten"),
     ("check.thinking.direct", "Das Modell antwortet direkt."),
     ("check.thinking.forced", "Das Modell denkt und lässt sich nicht abschalten")])
@@ -2070,8 +2085,8 @@ def test_the_spec_example_renders_in_english(client, inst, secret):
             in card.text)
     held = "2 chats held back, no summary yet"
     assert _lines(page, "home") == [f"Home wiki home: {held}"]
-    assert _lines(page, "my-test-wiki") == [f"my-test-wiki (Wiki): {held}"]
-    assert _lines(page, "test-install") == [f"test-install (Hindsight): {held}"]
+    assert _lines(page, "my_test_wiki") == [f"my_test_wiki (Wiki): {held}"]
+    assert _lines(page, "test_install") == [f"test_install (Hindsight): {held}"]
     help = page.one('[data-help="overview"]')
     assert help.one("summary").text == "What does this mean?"
     assert [p.text for p in help.all("p")][1:] == [
@@ -2084,11 +2099,13 @@ def test_the_spec_example_renders_in_english(client, inst, secret):
 
 
 def test_overview_notes_render_in_english(client, inst, secret):
-    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
-    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
-        CONFIGURED + enrich + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
-        'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+        CONFIGURED + enrich + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
+        'repo_url = "https://forgejo.example/me/wiki.git"\n'
+        'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
+        'repo = "wiki"\nwiki = "wiki"\n'
         "[app]\nenrich_batch = 0\n", encoding="utf-8")
     page = english_page(in_english(log_in(client, secret)).get(f"{BASE}/"))
     texts = [text for _, text in notes(page)]
@@ -2165,11 +2182,11 @@ def test_the_shared_blocks_render_in_english(app):
                               in_instance=False, files=1, files_more=False)
     missing = SimpleNamespace(**{**vars(present), "exists": False, "in_instance": True})
     form = SimpleNamespace(approval="manual", with_author=False, key_env="KEY",
-                           areas=SimpleNamespace(locked=True, listed=[], chosen=["x"],
-                                                 untagged=False))
+                           tag_boxes=SimpleNamespace(locked=True, listed=[], chosen=["x"],
+                                                     untagged=False))
     template = """{% from "_ui.html" import db_state_note, config_error_note, more, copy_button,
         remove_button, check_button, filter_form, listed_note %}
-    {% from "_forms.html" import secret_state, approval_field, author_field, area_fields,
+    {% from "_forms.html" import secret_state, approval_field, author_field, tag_fields,
         source_line %}
     <div id=a>{{ db_state_note(true, none) }}</div>
     <div id=b>{{ db_state_note(false, "x", "/db") }}</div>
@@ -2179,7 +2196,7 @@ def test_the_shared_blocks_render_in_english(app):
       {{- check_button("sources", false) }}</div>
     <div id=f>{{ filter_form("/f", "Match", "", "", false) }}{{ listed_note(30, 10) }}</div>
     <div id=g>{{ secret_state(form) }}</div><div id=h>{{ approval_field(form) }}</div>
-    <div id=i>{{ author_field(form, none) }}</div><div id=j>{{ area_fields(form) }}</div>
+    <div id=i>{{ author_field(form, none) }}</div><div id=j>{{ tag_fields(form) }}</div>
     <div id=k>{{ source_line(present, files=true) }}</div>
     <div id=l>{{ source_line(missing) }}</div>"""
     with in_request(app, "en"):
@@ -2201,7 +2218,7 @@ def test_the_shared_blocks_render_in_english(app):
     assert text["h"] == "Approval automatic (all chats) by me (approved chats only)"
     assert page.one("#i label").text == "with author"
     assert page.one("#i .hint").text == "needs an author (see the Author section)"
-    assert text["j"] == ("Areas x also chats without an area Locked until the Areas section has a "
+    assert text["j"] == ("Tags x also chats without a tag Locked until the Tags section has a "
                          "valid list; saving keeps the filter as it is.")
     assert text["k"] == "Claude Code 1 file p"
     assert text["l"] == "Claude Code file or folder missing – not read in"
