@@ -210,5 +210,7 @@ hängt davon ab, ob andere Nutzer denkende Modelle nutzen werden. K12 und K13 ge
   nur noch in `CODES` in `spine/messages.py`, also in Python und mit `{name!r}`. Wer eine Sprache anlegt, müsste
   sie dort heraussuchen. Die doppelte Pflege einer Kernmeldung ist dagegen harmlos: Ein abweichender Wortlaut
   zwischen App und CLI ist kein Fehler.
+- **K12 behalten (Nutzer, 2026-11-24):** `spine wiki relabel` bleibt neben dem neuen `spine wiki rewrite`.
+  Es ist der sichere Weg, nur die Themen-Zeile aufzufrischen, ohne den Text anzufassen.
 - **Stufe 2 und 3:** Jeder Punkt wird einzeln besprochen.
 - **Fazit des Nutzers:** Einen großen Wurf zur Vereinfachung gibt es nicht. Das ist ein gutes Zeichen.
