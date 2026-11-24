@@ -62,7 +62,7 @@ the file `--config` names; `--db` overrides the database.
 | `stats`, `docs` | counts and the last run; the list of chats |
 | `approvals`, `approve`, `reject` | decide which chats reach a sink with `approval = "manual"` |
 | `delete ID…` | delete whole chats from the SSOT and every sink ([deleting](docs/deleting.md)) |
-| `wiki init` / `regen` / `relabel` / `edit` | set up a wiki's repo, rebuild topic pages, relabel chat files, correct a summary |
+| `wiki init` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo, rebuild topic pages, relabel or rewrite chat files, correct a summary |
 | `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/app.md#data--instance)) |
 | `export FILE`, `import FILE` | the events and the delete list as JSONL, for repair and moving (not a backup) |
 

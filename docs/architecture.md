@@ -184,8 +184,10 @@ the area list and the prompts are checked before any request.
 1. The candidates: the given ids, else every chat, newest activity first; deleted chats drop
    out, `--since` and `--skip` narrow them, `--limit` caps the calls (the rest waits).
 2. A chat whose enrichment is current is skipped unless `--all`. The model, the area list, the
-   language and the prompts are not part of "current": after changing one, run
-   `spine enrich --all`, then `spine sync --replay --sink NAME`.
+   language and the prompts are not part of "current": after changing one, redo every summary
+   with the app's **Redo every summary** ([app.md](app.md#processing)) or with
+   `spine enrich --all`, `spine wiki rewrite --since <T>` (T: the time before the enrich run) and
+   `spine sync` ([enrichment.md](enrichment.md#running-it)).
 3. The chat's newest branch, labelled as the sinks render it, goes to the LLM in one request with
    a strict output schema built from the area list. The system prompt is the prompt file with
    the area list, the language and the known topics (the vocabulary of the wikis) filled in. The

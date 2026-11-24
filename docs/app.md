@@ -476,15 +476,16 @@ enrichment, every run then reports it as an error and leaves it out, until you r
 
 **Redo every summary**, a folded card below the others (with a language model only), is for the
 rare case that every chat should be summarized anew: a clearly better model, a changed prompt or
-template. Otherwise a summary is only written anew when its chat grows. **Continue to
+template. Otherwise a chat file is only written anew when its chat grows. **Continue to
 confirmation** opens a page that says what it costs and does, as the instance has it: the
 number of chats (the deleted ones left out), one call of the language model per chat (a very
 long chat one per part and one to merge them); the home wiki's chat files written anew from the
 new summaries, where ticked facts and their notes stay while topic, key and value stay the same;
 topic pages whose chats change rewritten by the language model (with a wiki that maintains
-pages); a sync at the end; and that the wording changes, while every previous version stays
-retrievable on the chat's page under **Earlier versions**. Without chats the page has no button.
-You choose the basis:
+pages); a sync at the end (with another wiki or a bank with summaries, which take the new texts
+over); and that the wording changes, while every previous version stays retrievable on the
+chat's page under **Earlier versions**. Without chats the page has no button. You choose the
+basis:
 
 - **With the previous summary as a basis** (preselected) keeps your corrections and wording:
   good after a change to the prompt or template;

@@ -29,13 +29,13 @@ the SSOT file, never in `events`. How a run goes, step by step, is in
    of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped
    `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one (another LLM, or other
    emphases in the summary), copy it next to `spine.toml`, edit it and set
-   `prompt = "enrich-prompt.md"` (or `merge_prompt`), then run `spine enrich --all` and
-   `spine sync --replay --sink NAME`. Placeholders: `$areas` (required in both), `$topics` (the
-   known topics; required in `prompt`, optional in `merge_prompt`) and `$language` (optional:
-   the `llm_language` of the pack, such as `German`); `$$` is a literal `$`, and braces need no
-   escaping, so JSON examples can stand as they are. Any other placeholder, a `$` that starts
-   none, or a missing required one is an error before the first LLM call. The result's fields
-   stay fixed; the prompt steers what goes into them.
+   `prompt = "enrich-prompt.md"` (or `merge_prompt`); it applies to the summaries written from
+   then on, and to all of them once you redo them ([Running it](#running-it)). Placeholders:
+   `$areas` (required in both), `$topics` (the known topics; required in `prompt`, optional in
+   `merge_prompt`) and `$language` (optional: the `llm_language` of the pack, such as `German`);
+   `$$` is a literal `$`, and braces need no escaping, so JSON examples can stand as they are.
+   Any other placeholder, a `$` that starts none, or a missing required one is an error before
+   the first LLM call. The result's fields stay fixed; the prompt steers what goes into them.
 
 ## Running it
 
@@ -62,10 +62,14 @@ model does not make an enrichment stale**, nor does a change to `language`, to t
 to a prompt file, nor a summary corrected by hand (it counts at the chat's next enrichment: see
 [The previous summary](#the-previous-summary)). A new `language` applies to new chats and chats
 that grow; the existing summaries stay as they are. To redo them all after any of these changes,
-run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
-`spine sync --replay --sink NAME` for each sink, since a new enrichment of an unchanged chat
-appends no events and an incremental sync does not pick it up (a wiki's chat files stay too: see
-[Chat files](wiki.md#chat-files)).
+use **Redo every summary** under Processing in the app ([app.md](app.md#processing)), or run its
+steps yourself: note the time T (ISO 8601 with a time zone, such as `2026-11-24T10:00:00+00:00`),
+then `spine enrich --all` (`--fresh`: without the previous summary), `spine wiki rewrite --since T`
+and `spine sync`. A new enrichment of an unchanged chat appends no events, so a sync alone does not
+pick it up: `wiki rewrite` writes the home wiki's chat files anew, with `--since T` only those of
+chats summarized anew, so a chat whose new summary failed keeps its file and a correction in it
+([`spine wiki rewrite`](wiki.md#spine-wiki-rewrite)); the sync then passes the new texts on to
+the other wikis and the banks with summaries.
 
 - `spine enrich` heads its lines with `--- enrich ---`, as `run --enrich` does. Each chat sent to
   the LLM prints a line `[i/n] <document_id> -> enriched …` (its parts, repair rounds, tokens and

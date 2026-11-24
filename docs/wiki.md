@@ -574,9 +574,10 @@ from where you can put it back.
 It prints `--- rewrite ---`, a line per chat file (`[1/40] <chat_id> -> rewritten`, `unchanged`,
 `skipped` or `FAILED: <reason>`), then `rewrite: rewritten=… unchanged=… skipped=… failed=…`,
 and finishes the run as `sync` does (pages, one commit, publish), with the same lines. A chat that
-failed (its file could not be read, its old text not committed) leaves its file as it is and the
-others go on; the run ends with rc 2. Writing the chat files costs no LLM call; what costs is the
-page step, which rebuilds the pages whose chats changed (see above).
+failed (e.g. its file could not be read, its old text not committed, the chat template is
+missing, the `topics.toml` is broken) leaves its file as it is and the others go on; the run ends
+with rc 2. Writing the chat files costs no LLM call; what costs is the page step, which rebuilds
+the pages whose chats changed (see above).
 
 ### Your own templates and prompts
 
@@ -690,8 +691,9 @@ The configuration part of a backup carries the files of the own packs `spine.tom
 
 - **The language of the summaries** applies to new chats and chats that grow. Existing summaries
   stay as they are: the language is not part of a current enrichment, and a chat file is
-  rewritten only when its chat changes. `spine enrich --all`, then giving the chat files their
-  current text (see [Chat files](#chat-files): your edits are lost), makes them anew.
+  rewritten only when its chat changes. Redoing every summary (`spine enrich --all`, then
+  [`spine wiki rewrite`](#spine-wiki-rewrite), or the app's **Redo every summary**) makes them
+  anew.
 - **A wiki's language**: `README.md`, `INDEX.md` and the year lists are written on every run and
   change with the next one, and so do the headings of every page, which come from the template.
   The text of a page changes when the page is next rebuilt (see
