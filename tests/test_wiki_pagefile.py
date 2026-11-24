@@ -11,7 +11,6 @@ from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
     SCHEMA_MD,
-    WIKI_SCHEMA,
     Dated,
     Link,
     PageContent,
@@ -28,6 +27,7 @@ from spine.wiki.pagefile import (
     load_page_template,
     page_path,
     page_template_findings,
+    render_wiki_schema,
     parse_page_data,
     path_of,
     ref_of,
@@ -479,11 +479,10 @@ def test_sources_carry_no_edit_links():
 
 
 def test_shipped_schema_files_parse():
-    schema = tomllib.loads(WIKI_SCHEMA.read_text(encoding="utf-8"))
+    schema = tomllib.loads(render_wiki_schema(None))
     assert schema["base"] == 1
-    # INDEX.md is an index page without front matter (SCHEMA.md); the knowledge-proxy's check
-    # knows README.md as an index page, not INDEX.md, so the check leaves it out.
-    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "INDEX.md", "notes/**"]
+    # INDEX.md is an index page like README.md for the knowledge-proxy's check: it is checked.
+    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
     assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
     assert schema["types"]["chat"]["frontmatter"]["required"] == [
         "type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
@@ -495,6 +494,22 @@ def test_shipped_schema_files_parse():
     assert text.startswith("# ")
     for word in ("notes/", "topics.toml", "pages/", "chats/", "[2026/"):
         assert word in text
+
+
+def test_schema_for_a_gitlab_wiki():
+    data = tomllib.loads(render_wiki_schema("gitlab"))
+    assert data["anchors"] == "gitlab" and data["managed_by"] == "spine"
+    assert data["types"]["chat"]["frontmatter"]["required"] == [
+        "type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
+    assert data["types"]["chat"]["skip_rules"] == ["PLACEHOLDER"]
+    assert "skip_rules" not in data["types"]["topic"]
+    assert "INDEX.md" not in data["ignore"]
+
+
+@pytest.mark.parametrize("forge", [None, "forgejo"])
+def test_local_and_forgejo_wikis_get_forgejo_anchors(forge):
+    data = tomllib.loads(render_wiki_schema(forge))
+    assert data["anchors"] == "forgejo" and data["managed_by"] == "spine"
 
 
 def test_is_date_wants_ascii_digits_of_a_real_day():

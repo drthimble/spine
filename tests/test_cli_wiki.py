@@ -1353,6 +1353,23 @@ def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_p
         SINK_BUILDERS["wiki"](ResolvedSink(config), {})
 
 
+@pytest.mark.parametrize("forge", ["forgejo", "gitlab"])
+def test_the_wiki_builder_hands_the_wiki_its_forge(tmp_path, forge):
+    """The built wiki knows its connection's forge (its wiki-schema.toml names the forge's
+    anchors); a local wiki knows none."""
+    from spine.config import SinkConfig
+    from spine.sink import SINK_BUILDERS, ResolvedSink
+    from spine.wiki.forge import FORGES
+    web_url = "https://forge.example/owner/wiki"
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), forge=forge,
+                        web_url=web_url, repo_url=web_url + ".git", token_env="WIKI_TOKEN")
+    prepared = {"forge": FORGES[forge](web_url, "t"), "token": "t",
+                "token_source": "token_env WIKI_TOKEN"}
+    assert SINK_BUILDERS["wiki"](ResolvedSink(config), prepared).forge == forge
+    local = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path))
+    assert SINK_BUILDERS["wiki"](ResolvedSink(local), {}).forge is None
+
+
 @needs_git
 @pytest.mark.parametrize("argv", [["sync"], ["wiki", "relabel"]])
 def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, capsys, argv):

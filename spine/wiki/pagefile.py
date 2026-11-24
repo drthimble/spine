@@ -28,9 +28,19 @@ from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_l
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
-# Both are copied into the wiki repo as they are.
+# Copied into the wiki repo as it is.
 SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
-WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+# Written into the wiki repo with its anchor rule filled in (render_wiki_schema).
+_WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+
+
+def render_wiki_schema(forge: str | None) -> str:
+    """The wiki's `wiki-schema.toml` for the knowledge-proxy: the shipped one with `anchors`
+    set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): "gitlab"
+    on GitLab, else "forgejo" (a local wiki too, as anchors.slug builds them)."""
+    anchors = "gitlab" if forge == "gitlab" else "forgejo"
+    return _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
+
 
 # A ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such names).
 REF = r"\d{4}/[a-z0-9][a-z0-9-]*"

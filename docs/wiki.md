@@ -266,8 +266,21 @@ the next one.
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
-  agent) the wiki's conventions; `wiki-schema.toml` gives the knowledge-proxy's wiki check the
-  page types `chat` (`chats/*/*.md`) and `topic` (`pages/**/*.md`).
+  agent) the wiki's conventions; `wiki-schema.toml` tells the knowledge-proxy how to read and
+  check the wiki:
+  - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
+    `chat_id`, `source`, `chat_date`, `content_fingerprint`, `tags`, `topics`) and `topic`
+    (`pages/**/*.md`);
+  - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
+    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so the proxy's warning about
+    leftover markers is off for chat files;
+  - `anchors`, the rule by which the proxy builds heading anchors when it checks links:
+    `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
+    wiki too), the same rule spine builds its own links with;
+  - `managed_by = "spine"`: the proxy knows the wiki as one spine writes and refuses to write
+    into it;
+  - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
+    are checked as index pages (no front matter needed).
 - **Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to
   it could point at a file of your machine, say a token, whose content would reach the model, a
   message or a pushed file. A file spine reads or writes there that is a symbolic link, lies in a
@@ -1189,9 +1202,8 @@ source, as the proxy's own documentation describes (its addresses need not take 
 spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
 `SCHEMA.md` (spine's bookkeeping) from search; spine is the wiki's only writer.
 `kp validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
-`SCHEMA.md`, `INDEX.md` (an index page the check does not know) and `notes/`. The
-proxy builds heading anchors by Forgejo's rule, so on a wiki on GitLab a link to a heading may
-resolve differently in the proxy than in GitLab.
+`SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds heading
+anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
 
 ## Not yet
 
