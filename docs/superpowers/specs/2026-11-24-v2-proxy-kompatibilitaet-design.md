@@ -316,8 +316,9 @@ Oberfläche, folgt er demselben Muster: eigene Oberfläche, Karte in der Pipelin
   Pfade in `include` sind je Betriebssystem die Instanz-Pfade der App. Was der Proxy dafür ändern muss
   (Befund 2026-11-24, nur aus dem Code, nichts auf Windows ausprobiert):
   1. git-Prozesse beim Abbruch eines Syncs beenden: heute `start_new_session` + `os.killpg`
-     (`sources/wiki/repo.py`), unter Windows über ein Job-Objekt oder eine eigene Prozessgruppe; Muster:
-     `spine_app/winjob.py` (kopieren, nicht importieren).
+     (`sources/wiki/repo.py`), unter Windows mit dem Bordmittel `taskkill /T /F /PID <pid>` (beendet
+     git samt `git-remote-http`). Kein Job-Objekt über ctypes: Das Komplexitäts-Review der Pipeline
+     hat genau das gerade gestrichen (`a59494a`, `spine_app/winjob.py` entfällt).
   2. Klone löschen: Dateien in `.git/objects` sind unter Windows schreibgeschützt; `shutil.rmtree(...,
      ignore_errors=True)` scheitert still, das folgende `rename` danach laut. Handler, der den
      Schreibschutz aufhebt.
