@@ -1,10 +1,13 @@
 # tests/test_normalizer_openwebui.py
 import copy
 import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from spine.ingest import ingest_path
+from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui import OpenWebUINormalizer, attachment_text
 from spine.schema import NormalizationError, compute_document_id
@@ -180,6 +183,22 @@ def test_attachment_of_textless_message_hangs_on_nearest_kept_ancestor():
     assert f"{E}:e-u1" not in by_key
     assert by_key[f"{E}:e-u1:file:file-sh"].parent_key is None   # the message was the root
     assert by_key[f"{E}:e-a1"].parent_key is None
+
+
+def test_repeated_file_id_in_one_message_gives_one_leaf(tmp_path):
+    """A file listed twice in one message is one leaf: the second would repeat its key and
+    reject the whole export."""
+    data = _chats("chat-export-attachments.json")
+    files = data[0]["chat"]["history"]["messages"]["e-u1"]["files"]
+    files.append(copy.deepcopy(files[0]))
+    evs = _parse_data(data)
+    assert [e.key for e in evs if e.meta.get("attachment")] == [f"{E}:e-u1:file:file-sh"]
+    # and ingest takes the export (its node-key check would reject a repeated key)
+    f = tmp_path / "chat-export-1.json"
+    f.write_text(json.dumps(data), encoding="utf-8")
+    with closing(EventLog(tmp_path / "t.db")) as log:
+        summary = ingest_path(f, source="openwebui", log=log)
+    assert (summary.n_rejected, summary.n_new) == (0, 3)
 
 
 def test_attachment_guard():

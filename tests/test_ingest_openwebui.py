@@ -366,3 +366,25 @@ def test_a_value_error_inside_the_fetch_is_no_rejection(tmp_path, monkeypatch, f
     folder.mkdir()
     with pytest.raises(ValueError, match="a bug"):
         _run(tmp_path, _entry(folder))
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_file_as_path_with_url_is_a_rejection(tmp_path, monkeypatch, fetches, strict):
+    """A `url` needs a folder to fetch into: a path that is a file sends no request and is one
+    rejection (with `strict`, StrictAbort); the file itself is still read."""
+    monkeypatch.setenv("OWUI_KEY", KEY)
+    file = copy_to(tmp_path, BASIC, "chat-export-1.json")
+    entry = _entry(file)
+    reason = f"`url` needs a folder; {file} is a file"
+    if strict:
+        with closing(EventLog(tmp_path / "t.db")) as log:
+            with pytest.raises(StrictAbort) as exc:
+                list(IngestRun([entry], log=log, strict=True, now=ING).ingest())
+            assert list(log.read()) == []
+        assert str(exc.value) == f"strict abort [home {file}]: {URL}: {reason}"
+    else:
+        [s], events = _run(tmp_path, entry)
+        assert s.rejected == [(URL, reason)]
+        assert (s.n_files, s.n_rejected, s.n_new) == (2, 1, 10)
+        assert len(events) == 10
+    assert fetches.calls == []

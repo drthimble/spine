@@ -316,14 +316,18 @@ class IngestRun:
         nothing. A key that cannot be read (read_secret's ValueError, which names where it is)
         or a failed fetch (FetchError) is one rejection of the place `url`, counted as one file;
         with `strict` it raises StrictAbort `<url>: <reason>` instead. Neither reason holds the
-        key; any other error of the fetch goes on as it is. An empty summary for an entry
-        without `fetch`, one whose path is no folder (nothing is fetched: ingest_path rejects
-        the path, as for any source) or a fetch that went through."""
+        key; any other error of the fetch goes on as it is. A path that is there but no folder
+        is such a rejection, too (`url` needs a folder to fetch into; the file itself is still
+        read). An empty summary for an entry without `fetch`, one whose path is not there
+        (nothing is fetched: ingest_path rejects the path once, as for any source) or a fetch
+        that went through."""
         summary = IngestSummary()
         settings = entry.fetch
-        if settings is None or not os.path.isdir(entry.path):
+        if settings is None or not os.path.exists(entry.path):
             return summary
         try:
+            if not os.path.isdir(entry.path):
+                raise FetchError(f"`url` needs a folder; {entry.path} is a file")
             try:
                 key = read_secret("api_key", settings.api_key_env, settings.api_key_file)
                 if key is None:

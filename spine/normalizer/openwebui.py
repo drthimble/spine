@@ -21,7 +21,8 @@ titles are frozen at first sight.
 
 Each `type: "file"` entry of a user message's `files` with text (`attachment_text`, which keeps
 out binary junk) becomes a user event of its own, a leaf under the message's event (or, without
-one, under the nearest kept ancestor). Nothing hangs on a leaf, so the main chain is the same
+one, under the nearest kept ancestor); a file id listed twice in one message is one leaf, its
+first entry's. Nothing hangs on a leaf, so the main chain is the same
 both ways and the fetch adds only the leaves. Images (`type: "image"`) stay out.
 
 `detect` only asks for JSON. Before the first event, `parse` checks the whole file and rejects it
@@ -346,13 +347,16 @@ class OpenWebUINormalizer:
             if m["role"] != "user":
                 continue
             entries = m.get("files")
+            leaves: set[str] = set()  # a file listed twice is one leaf, not a repeated key
             for entry in entries if isinstance(entries, list) else []:
                 if not (isinstance(entry, dict) and entry.get("type") == "file"):
                     continue          # images belong to the later images topic
                 atext = attachment_text(entry)
-                if atext is not None:
-                    file_id = entry.get("id")
-                    yield event(f"{chat_id}:{mid}:file:{file_id}", "user", atext, anchor,
+                file_id = entry.get("id")
+                leaf_key = f"{chat_id}:{mid}:file:{file_id}"
+                if atext is not None and leaf_key not in leaves:
+                    leaves.add(leaf_key)
+                    yield event(leaf_key, "user", atext, anchor,
                                 {"attachment": True, "file_id": file_id,
                                  "file_name": entry.get("name"),
                                  "content_type": entry.get("content_type")})
