@@ -129,7 +129,8 @@ und Übersicht rufen nur dieses Modul. Thalamus läuft losgelöst, nie im `Runne
     `running_url` bis `START_TIMEOUT`; gibt die URL zurück oder wirft `ThalamusError(tail)` mit den
     letzten 20 Zeilen aus `thalamus.log`)
   - `ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str` (läuft er, dessen URL; sonst `start`)
-  - `stop(exe: Path) -> None` (`app --quit`; Exit ≠ 0 → `ThalamusError(ausgabe)`)
+  - `stop(exe: Path) -> None` (läuft keiner (`running_url` None), nichts tun; sonst `app --quit`;
+    Exit ≠ 0 → `ThalamusError(ausgabe)`)
   - `class ThalamusError(Exception)`
 - Fake für Tests: `tests/app_fake_thalamus.py`, ein Python-Skript, das `app --include … --no-browser`
   (schreibt `running.json` mit URL neben sich und schläft, bis `quit` erscheint), `app --url` (liest
