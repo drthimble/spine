@@ -1045,7 +1045,7 @@ def test_cli_sync_pulls_then_pushes(tmp_path, monkeypatch, capsys):
 
     # `run` syncs the same way: it pulls the forge's next edit.
     (tmp_path / "inbox").mkdir()
-    cfg = toml(tmp_path, w.cfg.read_text(encoding="utf-8") + f'[[knowledge]]\npath = '
+    cfg = toml(tmp_path, w.cfg.read_text(encoding="utf-8") + f'[[sources]]\npath = '
                           f'"{tmp_path / "inbox"}"\nformat = "perplexity"\n', name="run.toml")
     w.web_commit({"notes/other.md": "other\n"})
     assert main(["run", "--config", str(cfg)]) == 0

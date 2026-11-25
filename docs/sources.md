@@ -9,7 +9,7 @@
 | **Hermes** | The official session export (`hermes sessions export --format jsonl`, see [the export job](#hermes-the-export-job)), named `session_export*.jsonl`: **one flat JSON session per line**. Spine reads the full history, compacted turns included, each turn once without its repeats; runtime messages (cron sessions, tool output, Hermes' own notices) are left out. A file with a line Spine cannot read as a session (a truncated export, a session without an id, a kept message without an id or `message_uid`) is rejected as a whole. | `hermes`: the folder of `session_export*.jsonl` |
 | **Hermes, old format** | Your own assistant's session export from before the official one: `session_export*.jsonl`, **one JSON session per line**. A file with a line Spine cannot read as a session (a truncated export, a session or kept message without an id) is rejected as a whole. Neither Hermes format recognizes the other's files: in a folder such a file is skipped and stays, named on its own it is rejected. Both import as source `hermes`, so a session that comes both ways lands in the same chat. Where the two readers read a turn differently (steer envelopes, Hermes' runtime notices, compaction repeats), the chat branches from that turn on. | `hermes-legacy`: the folder of `session_export*.jsonl` |
 
-Each row is either a one-off `spine ingest <path> --source <format>` or a `[[knowledge]]` entry
+Each row is either a one-off `spine ingest <path> --source <format>` or a `[[sources]]` entry
 in `spine.toml` with that `format`. A relative `path` in `spine.toml` lies below the config
 file's folder, and `~` is expanded (`~/.claude/projects`); a one-off path is relative to the
 current folder.

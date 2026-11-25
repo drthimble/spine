@@ -64,7 +64,7 @@ class ActionError(Exception):
 
 
 class NoSource(ActionError):
-    """The spine.toml has no [[knowledge]] source yet."""
+    """The spine.toml has no [[sources]] entry yet."""
 
 
 @dataclass(frozen=True)
@@ -602,13 +602,13 @@ def update_plan_for(config_path: Path, batch: int) -> Plan:
     with `batch` chats to enrich. One click enriches one such portion, never more: each
     enriched chat can bring approvals to decide, and the user paces them by clicking again. A
     spine.toml the core rejects or cannot read (load_checked's message), or one without a
-    [[knowledge]] source (NoSource), is an ActionError. A relative `config_path` is resolved
+    [[sources]] entry (NoSource), is an ActionError. A relative `config_path` is resolved
     against the current folder."""
     config, error = load_checked(Path(config_path).resolve())
     if config is None:
         raise ActionError(error)
-    if not config.knowledge:
-        raise NoSource("spine.toml has no [[knowledge]] source yet")
+    if not config.sources:
+        raise NoSource("spine.toml has no [[sources]] entry yet")
     return one_step(update_command(enrich=config.enrich is not None, sinks=bool(config.sinks),
                                    batch=batch))
 

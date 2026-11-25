@@ -122,8 +122,8 @@ def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
     for name in ("a.md", "b.md", "sub/c.md", "notes.txt"):
         (inbox / name).write_text("x", encoding="utf-8")
     monkeypatch.chdir(tmp_path)                 # relative to the current folder, as ingest
-    cfg = _config(tmp_path, '[[knowledge]]\npath = "inbox"\nformat = "perplexity"\n'
-                            '[[knowledge]]\npath = "inbox"\nformat = "claude-code"\n')
+    cfg = _config(tmp_path, '[[sources]]\npath = "inbox"\nformat = "perplexity"\n'
+                            '[[sources]]\npath = "inbox"\nformat = "claude-code"\n')
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     # perplexity: *.md, flat; claude-code: **/*.jsonl, recursive
     assert results == [CheckResult("ok", "source perplexity inbox", "2 files"),
@@ -131,7 +131,7 @@ def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
 
 
 def test_a_source_file_is_one_file(tmp_path):
-    cfg = _config(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n')
+    cfg = _config(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n')
     result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
     assert result == CheckResult("ok", f"source perplexity {BASE}", "1 file")
 
@@ -143,7 +143,7 @@ def test_an_unreadable_source_file_fails(tmp_path):
     source.write_text("x", encoding="utf-8")
     source.chmod(0)
     try:
-        cfg = _config(tmp_path, f'[[knowledge]]\npath = "{source}"\nformat = "perplexity"\n')
+        cfg = _config(tmp_path, f'[[sources]]\npath = "{source}"\nformat = "perplexity"\n')
         result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
     finally:
         source.chmod(0o600)
@@ -153,8 +153,8 @@ def test_an_unreadable_source_file_fails(tmp_path):
 
 def test_a_missing_source_fails(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    cfg = _config(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n'
-                            f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n')
+    cfg = _config(tmp_path, '[[sources]]\npath = "nope"\nformat = "perplexity"\n'
+                            f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n')
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     n = len(list(FIX.glob("*.md")))
     assert results == [CheckResult("fail", "source perplexity nope", "missing"),
@@ -164,7 +164,7 @@ def test_a_missing_source_fails(tmp_path, monkeypatch):
 def test_no_source_is_a_skip(tmp_path):
     result = _one(_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"sources"})))
-    assert result == CheckResult("skip", "sources", "no [[knowledge]] in spine.toml")
+    assert result == CheckResult("skip", "sources", "no [[sources]] in spine.toml")
 
 
 # -- enrich ------------------------------------------------------------------------------------
@@ -949,7 +949,7 @@ def test_a_summary_sink_whose_home_wiki_is_no_repo_fails(tmp_path, monkeypatch):
 def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     _llm(monkeypatch, "reachable")
-    cfg = _config(tmp_path, f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
+    cfg = _config(tmp_path, f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
                             + _HINDSIGHT + _hindsight("b", "other") + enrich_block(tmp_path))
     subjects = [r.subject for r in _checks(cfg, db=str(tmp_path / "d.db"))]
     assert subjects == ["db", f"source perplexity {FIX}", "tags", "[enrich]", "sink 'main'",
@@ -982,7 +982,7 @@ def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     _llm(monkeypatch, "reachable")
     from tests.wiki_helpers import init_repo
     repo = init_repo(tmp_path / "wiki")
-    text = (f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
+    text = (f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
             + f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
             + enrich_block(tmp_path))
     cfg = _config(tmp_path, text)

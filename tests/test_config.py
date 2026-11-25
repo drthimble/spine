@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, KnowledgeEntry,
+from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, SourceEntry,
                           SinkConfig, chosen_languages, config_from_text, home_wiki, load_config,
                           summary_language)
 from spine.enrich import Enricher, OpenAIChatClient
@@ -38,11 +38,11 @@ def test_load_full_config(tmp_path):
     p = _write(tmp_path, """
 db = "my.db"
 
-[[knowledge]]
+[[sources]]
 path = "/data/ppx"
 format = "perplexity"
 
-[[knowledge]]
+[[sources]]
 path = "/data/gpt"
 format = "chatgpt"
 
@@ -56,9 +56,9 @@ bank = "knowledge"
 """)
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
-    assert cfg.knowledge == [
-        KnowledgeEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx"),  # kept as-is
-        KnowledgeEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt"),
+    assert cfg.sources == [
+        SourceEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx"),  # kept as-is
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt"),
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
@@ -77,28 +77,28 @@ def test_absolute_and_tilde_db_not_reanchored(tmp_path):
     assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
-def test_a_knowledge_path_is_anchored_like_every_path_of_the_config(tmp_path):
+def test_a_source_path_is_anchored_like_every_path_of_the_config(tmp_path):
     """`path` stays as written; `resolved` is what ingest and check read: a relative path below
     the config's folder, ~ expanded, an absolute one as it is."""
     p = _write(tmp_path, """
-[[knowledge]]
+[[sources]]
 path = "rel/dir"
 format = "perplexity"
 
-[[knowledge]]
+[[sources]]
 path = "~/.claude/projects"
 format = "claude-code"
 
-[[knowledge]]
+[[sources]]
 path = "/data/gpt"
 format = "chatgpt"
 """)
-    assert load_config(p).knowledge == [
-        KnowledgeEntry(path="rel/dir", format="perplexity",
-                       resolved=str(p.resolve().parent / "rel" / "dir")),
-        KnowledgeEntry(path="~/.claude/projects", format="claude-code",
-                       resolved=str(Path("~/.claude/projects").expanduser())),
-        KnowledgeEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
+    assert load_config(p).sources == [
+        SourceEntry(path="rel/dir", format="perplexity",
+                    resolved=str(p.resolve().parent / "rel" / "dir")),
+        SourceEntry(path="~/.claude/projects", format="claude-code",
+                    resolved=str(Path("~/.claude/projects").expanduser())),
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
 
 
 # A ~ of a user that does not exist (or without a home folder) cannot be expanded: Path.expanduser
@@ -108,9 +108,9 @@ NO_USER = "~nosuchuser-spine-test/x"
 
 @pytest.mark.parametrize("text", [
     f'db = "{NO_USER}"\n',
-    f'[[knowledge]]\npath = "{NO_USER}"\nformat = "claude-code"\n',
+    f'[[sources]]\npath = "{NO_USER}"\nformat = "claude-code"\n',
     f'[archive]\npath = "{NO_USER}"\n',
-], ids=["db", "knowledge", "archive"])
+], ids=["db", "sources", "archive"])
 def test_a_tilde_that_cannot_be_expanded_is_a_config_error(tmp_path, text):
     with pytest.raises(ConfigError) as exc:
         load_config(_write(tmp_path, text))
@@ -157,16 +157,16 @@ def test_db_must_be_a_non_empty_string(tmp_path, value):
 
 
 @pytest.mark.parametrize("key, value, message", [
-    ("path", "5", "[[knowledge]] #2: `path` must be a non-empty string"),
-    ("path", '""', "[[knowledge]] #2: `path` must be a non-empty string"),
-    ("path", '" "', "[[knowledge]] #2: `path` must be a non-empty string"),
-    ("format", '["chatgpt"]', "[[knowledge]] #2: `format` must be a string"),
-    ("format", "1", "[[knowledge]] #2: `format` must be a string"),
+    ("path", "5", "[[sources]] #2: `path` must be a non-empty string"),
+    ("path", '""', "[[sources]] #2: `path` must be a non-empty string"),
+    ("path", '" "', "[[sources]] #2: `path` must be a non-empty string"),
+    ("format", '["chatgpt"]', "[[sources]] #2: `format` must be a string"),
+    ("format", "1", "[[sources]] #2: `format` must be a string"),
 ])
-def test_knowledge_path_and_format_types(tmp_path, key, value, message):
+def test_source_path_and_format_types(tmp_path, key, value, message):
     entry = {"path": '"/data/x"', "format": '"chatgpt"', key: value}
-    text = ('[[knowledge]]\npath = "/data/ok"\nformat = "chatgpt"\n\n'
-            f'[[knowledge]]\npath = {entry["path"]}\nformat = {entry["format"]}\n')
+    text = ('[[sources]]\npath = "/data/ok"\nformat = "chatgpt"\n\n'
+            f'[[sources]]\npath = {entry["path"]}\nformat = {entry["format"]}\n')
     with pytest.raises(ConfigError) as exc:
         load_config(_write(tmp_path, text))
     assert str(exc.value) == message
@@ -183,36 +183,36 @@ def test_include_untagged_without_tags_is_a_config_error(tmp_path):
 
 def test_db_optional_and_sink_optional(tmp_path):
     p = _write(tmp_path, """
-[[knowledge]]
+[[sources]]
 path = "/data/gpt"
 format = "chatgpt"
 """)
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "knowledge" / "spine.db")     # the default
     assert cfg.sinks == {}
-    assert len(cfg.knowledge) == 1
+    assert len(cfg.sources) == 1
 
 
-def test_knowledge_entry_requires_path_and_format(tmp_path):
+def test_source_entry_requires_path_and_format(tmp_path):
     p = _write(tmp_path, """
-[[knowledge]]
+[[sources]]
 path = "/data/gpt"
 """)
     with pytest.raises(ConfigError, match="path.*format|format"):
         load_config(p)
 
 
-@pytest.mark.parametrize("text", ['knowledge = 3\n', 'knowledge = "x"\n',
-                                  '[knowledge]\npath = "a"\nformat = "chatgpt"\n'])
-def test_knowledge_of_another_type_is_an_error(tmp_path, text):
+@pytest.mark.parametrize("text", ['sources = 3\n', 'sources = "x"\n',
+                                  '[sources]\npath = "a"\nformat = "chatgpt"\n'])
+def test_sources_of_another_type_is_an_error(tmp_path, text):
     # Hand-written: a value that is no array of tables is a ConfigError, not a crash.
-    with pytest.raises(ConfigError, match=r"knowledge must be an array of tables"):
+    with pytest.raises(ConfigError, match=r"sources must be an array of tables"):
         load_config(_write(tmp_path, text))
 
 
 def test_unknown_format_rejected_with_valid_list(tmp_path):
     p = _write(tmp_path, """
-[[knowledge]]
+[[sources]]
 path = "/x"
 format = "bogus"
 """)
@@ -630,15 +630,15 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
                               "valid: app, archive, author, author_email, db, enrich, hindsight, "
-                              "knowledge, sinks, wikis")
+                              "sinks, sources, wikis")
 
 
-def test_unknown_knowledge_key_is_an_error(tmp_path):
-    p = _write(tmp_path, '[[knowledge]]\npath = "/a"\nformat = "chatgpt"\n\n'
-                         '[[knowledge]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
+def test_unknown_source_key_is_an_error(tmp_path):
+    p = _write(tmp_path, '[[sources]]\npath = "/a"\nformat = "chatgpt"\n\n'
+                         '[[sources]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
-    assert str(exc.value) == "[[knowledge]] #2: unknown key(s): recursive; valid: format, path"
+    assert str(exc.value) == "[[sources]] #2: unknown key(s): recursive; valid: format, path"
 
 
 def _example():
@@ -647,7 +647,7 @@ def _example():
 
 def test_example_config_loads(tmp_path):
     cfg = load_config(_example())
-    assert list(cfg.sinks) == ["main"] and len(cfg.knowledge) == 5
+    assert list(cfg.sinks) == ["main"] and len(cfg.sources) == 5
     main = cfg.sinks["main"]
     assert (main.base_url, main.bank, main.api_key_file) == (
         "http://hindsight.example:8989", "knowledge",
@@ -1890,7 +1890,7 @@ def test_old_sink_array_is_an_unknown_top_level_key(tmp_path):
     # An array of tables `sink`, written inline.
     message = _config_error(tmp_path, 'sink = [{name = "main", provider = "wiki", repo = "w"}]\n')
     assert message == ("unknown top-level key(s): sink; valid: app, archive, author, "
-                       "author_email, db, enrich, hindsight, knowledge, sinks, wikis")
+                       "author_email, db, enrich, hindsight, sinks, sources, wikis")
 
 
 def test_radar_keeps_its_inline_connection(tmp_path):

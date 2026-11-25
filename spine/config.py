@@ -40,7 +40,7 @@ DEFAULT_MAINTAIN_PAGES = True
 
 
 @dataclass(frozen=True)
-class KnowledgeEntry:
+class SourceEntry:
     path: str                             # as written in spine.toml
     format: str
     # What ingest and check read: `path` anchored like every path of the config (~ expanded, a
@@ -129,7 +129,7 @@ class Config:
     # with_author sinks. author_email: the email of those commits (else git's own).
     author: str | None = None
     author_email: str | None = None
-    knowledge: list[KnowledgeEntry] = field(default_factory=list)
+    sources: list[SourceEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     # The connections [wikis.<name>] and [hindsight.<name>] by name, as checked (a relative
     # token_file anchored), whether a sink names them or not: the knowledge-proxy may read one no
@@ -206,11 +206,11 @@ def is_summary_sink(sink: SinkConfig) -> bool:
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({
-    "db", "author", "author_email", "knowledge", "sinks", "wikis", "hindsight", "enrich",
+    "db", "author", "author_email", "sources", "sinks", "wikis", "hindsight", "enrich",
     "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
-_KNOWLEDGE_KEYS = frozenset({"path", "format"})
+_SOURCE_KEYS = frozenset({"path", "format"})
 # The name of a sink or a connection, the key of its table: the rule the knowledge-proxy shares,
 # which takes a name unchanged as a source's name and its tools' prefix. The app checks it too.
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -751,7 +751,7 @@ def load_config(path) -> Config:
     file, one that cannot be read (`cannot read <path>: <why>`) or is no UTF-8 text (`<path> is
     not UTF-8 text`),
     malformed TOML, an unknown key in any table, a `db` that is no non-empty string, an
-    incomplete [[knowledge]] entry, one whose path is no non-empty string or whose format is no
+    incomplete [[sources]] entry, one whose path is no non-empty string or whose format is no
     string, an unknown format, a `sinks`, `wikis` or `hindsight` that is no table of tables or
     names a table outside NAME, a connection [wikis.<name>] without web_url, repo_url or a
     known forge, with a web_url its forge refuses, a branch that is no branch name or a
@@ -777,9 +777,9 @@ def load_config(path) -> Config:
     or the shipped ones: one that is none is config.unknown_language naming those that can be
     used, a broken one config.invalid_language with why. No CLI/IO side effects beyond reading
     the file and the chosen packs. Empty/absent sections are legal: db, the sinks, the
-    connections and [[knowledge]] are all optional here (the CLI decides what a given command
+    connections and [[sources]] are all optional here (the CLI decides what a given command
     actually requires). Every path is anchored to the config's folder (~ expanded, an absolute
-    one kept): `db` (DEFAULT_DB when absent), a [[knowledge]] entry's `resolved`, and the
+    one kept): `db` (DEFAULT_DB when absent), a [[sources]] entry's `resolved`, and the
     paths of the sinks, the connections, [enrich] and [archive]."""
     p = Path(path)
     if not p.is_file():
@@ -838,24 +838,24 @@ def config_from_text(text: str, path) -> Config:
             raise ConfigError("config.author_email_invalid")
         author_email = author_email.strip()
 
-    knowledge: list[KnowledgeEntry] = []
-    if not isinstance(data.get("knowledge", []), list):
-        raise ConfigError("config.knowledge_not_array")
-    for i, entry in enumerate(data.get("knowledge", []), start=1):
+    sources: list[SourceEntry] = []
+    if not isinstance(data.get("sources", []), list):
+        raise ConfigError("config.sources_not_array")
+    for i, entry in enumerate(data.get("sources", []), start=1):
         if not isinstance(entry, dict) or "path" not in entry or "format" not in entry:
-            raise ConfigError("config.knowledge_incomplete", number=i)
-        _reject_unknown_keys(entry, _KNOWLEDGE_KEYS, "config.unknown_keys",
-                             where=f"[[knowledge]] #{i}:")
+            raise ConfigError("config.sources_incomplete", number=i)
+        _reject_unknown_keys(entry, _SOURCE_KEYS, "config.unknown_keys",
+                             where=f"[[sources]] #{i}:")
         path, fmt = entry["path"], entry["format"]
         if not isinstance(path, str) or not path.strip():
-            raise ConfigError("config.knowledge_path", number=i)
+            raise ConfigError("config.sources_path", number=i)
         if not isinstance(fmt, str):
-            raise ConfigError("config.knowledge_format", number=i)
+            raise ConfigError("config.sources_format", number=i)
         if fmt not in NORMALIZERS:
             raise ConfigError("config.unknown_format", number=i, format=fmt,
                               valid=", ".join(sorted(NORMALIZERS)))
-        knowledge.append(KnowledgeEntry(path=path, format=fmt,
-                                        resolved=anchor_path(path, config_dir)))
+        sources.append(SourceEntry(path=path, format=fmt,
+                                   resolved=anchor_path(path, config_dir)))
 
     # Named tables, [<key>.<name>]: first the connections, then the sinks that name them (TOML
     # refuses a name twice in one key).
@@ -897,7 +897,7 @@ def config_from_text(text: str, path) -> Config:
     if not isinstance(data.get("app", {}), dict):
         raise ConfigError("config.app_not_table")
 
-    return Config(db=db, author=author, author_email=author_email, knowledge=knowledge,
+    return Config(db=db, author=author, author_email=author_email, sources=sources,
                   sinks=sinks, wikis=connections["wikis"], hindsight=connections["hindsight"],
                   enrich=enrich, archive=archive,
                   languages=anchor_path(LANGUAGES_DIR, config_dir))

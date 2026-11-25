@@ -104,15 +104,15 @@ spine ingest knowledge/claude-chat-export --source claude-chat-export
 spine ingest knowledge/claude-chat --source claude-chat
 ```
 
-Or add one `[[knowledge]]` entry per way you use to `spine.toml`, and `spine ingest` (or
+Or add one `[[sources]]` entry per way you use to `spine.toml`, and `spine ingest` (or
 `spine run`) reads them every time:
 
 ```toml
-[[knowledge]]
+[[sources]]
 path   = "knowledge/claude-chat-export"  # a folder, not a file: the files are removed once read
 format = "claude-chat-export"
 
-[[knowledge]]
+[[sources]]
 path   = "knowledge/claude-chat"
 format = "claude-chat"
 ```

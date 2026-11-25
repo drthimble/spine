@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine import wiring
-from spine.config import Config, KnowledgeEntry, SinkConfig
+from spine.config import Config, SinkConfig, SourceEntry
 from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
@@ -61,7 +61,7 @@ class CheckResult:
 def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
-    [[knowledge]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
+    [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
     [enrich]), every sink (in spine.toml's order); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
@@ -82,9 +82,9 @@ def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[Chec
     if wanted("db"):
         yield _check_db(db)
     if wanted("sources"):
-        if not cfg.knowledge:
-            yield CheckResult("skip", "sources", "no [[knowledge]] in spine.toml")
-        for entry in cfg.knowledge:
+        if not cfg.sources:
+            yield CheckResult("skip", "sources", "no [[sources]] in spine.toml")
+        for entry in cfg.sources:
             yield _check_source(entry)
     if wanted("enrich"):
         if cfg.enrich is not None:
@@ -118,8 +118,8 @@ def _check_db(db: str) -> CheckResult:
     return CheckResult("ok", "db", _count(n, "chat"))
 
 
-def _check_source(entry: KnowledgeEntry) -> CheckResult:
-    """A [[knowledge]] entry, named by its path as written, at its resolved path as `ingest`
+def _check_source(entry: SourceEntry) -> CheckResult:
+    """A [[sources]] entry, named by its path as written, at its resolved path as `ingest`
     reads it: a file (opened once, so one ingest cannot read fails), or a folder with the files
     its format's `files_glob` finds (as ingest finds them)."""
     subject = f"source {entry.format} {entry.path}"

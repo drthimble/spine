@@ -55,7 +55,7 @@ def forge_name(forge: str) -> str:
 
 
 def format_name(fmt: str) -> str:
-    """The name of the source format `fmt` (a [[knowledge]] format, a chat's source): its proper
+    """The name of the source format `fmt` (a [[sources]] format, a chat's source): its proper
     name in FORMAT_NAMES, else the request's text format.names.<fmt>; a format the core does not
     know as it is."""
     if fmt not in FORMAT_NAMES:

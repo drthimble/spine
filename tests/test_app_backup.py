@@ -35,7 +35,7 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "

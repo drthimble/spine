@@ -44,7 +44,7 @@ LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA
 BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
 
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
@@ -1229,7 +1229,7 @@ def test_chats_renders_in_english(client, inst):
         log.close()
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/chats"))
-    assert page.one("title").text == "Chats · Knowledge"
+    assert page.one("title").text == "Chats · Spine"
     assert page.one("h2").text == "Chats" and "Everything imported" in page.text
     assert page.one("[data-help]").text.startswith(
         "Every imported chat, including those without a summary yet.")
@@ -1276,7 +1276,7 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     response = client.post(f"{BASE}/chats/edit", headers=OWN, data={
         "id": EN_ID, "sink": "team", "fingerprint": "fp", "body": "My text.\n"})
     page = english_page(response, 422)
-    assert page.one("title").text == "Chat · Knowledge"
+    assert page.one("title").text == "Chat · Spine"
     assert page.one("h2").text == "Exporting chats" and page.one("[data-sub]").text == "Chat export"
     assert page.one(f'[data-chat="{EN_ID}"] [data-state]').text \
         == "No summary in the home wiki yet"
@@ -1334,7 +1334,7 @@ def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
                {"rc": 2, "lines": [f"document: {LORA_ID}", *ASKED]})
     client = in_english(client)
     page = english_page(_delete(client, [LORA_ID]))
-    assert page.one("title").text == "Delete? · Knowledge"
+    assert page.one("title").text == "Delete? · Spine"
     assert page.one("h2").text == "Delete this chat?"
     assert page.one("[data-card=preview] h3").text == "Preview"
     assert page.one("[data-card=targets] h3").text == "Sinks"

@@ -61,7 +61,7 @@ class Shutdown:
         self.calls += 1
 
 
-CONFIGURED = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+CONFIGURED = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 
 
 def strict_app(*args, **kwargs):
@@ -381,7 +381,7 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     home = tmp_path / "inst"            # the instance of the fixtures, ingested by the CLI
     cfg = home / "spine.toml"
     cfg.write_text(f'db = "spine.db"\n'
-                   f'[[knowledge]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n',
+                   f'[[sources]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n',
                    encoding="utf-8")
     assert main(["ingest", "--config", str(cfg)]) == 0
     with closing(EventLog(home / "spine.db")) as log:
@@ -653,11 +653,11 @@ def test_overview_says_when_a_sink_had_nothing_to_do(client, inst, secret):
 def test_overview_lists_sources_and_sinks(client, inst, secret):
     (inst.home / "chats").mkdir()
     (inst.home / "knowledge" / "claude-chat-export").mkdir(parents=True)
-    inst.config_path.write_text('[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
-                                '[[knowledge]]\npath = "gone"\nformat = "claude-code"\n'
-                                '[[knowledge]]\npath = "knowledge/claude-chat-export"\n'
+    inst.config_path.write_text('[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+                                '[[sources]]\npath = "gone"\nformat = "claude-code"\n'
+                                '[[sources]]\npath = "knowledge/claude-chat-export"\n'
                                 'format = "claude-chat-export"\n'
-                                '[[knowledge]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
+                                '[[sources]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
                                 '[hindsight.own]\nurl = "http://h:1"\n[sinks.own]\n'
                                 'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
     page = _page(log_in(client, secret))
@@ -683,7 +683,7 @@ MISSING = "Datei oder Ordner fehlt – wird nicht eingelesen"
 
 
 def test_a_missing_source_says_it_is_not_read_in(client, inst, secret):
-    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "gone"\n'
+    inst.config_path.write_text('db = "spine.db"\n[[sources]]\npath = "gone"\n'
                                 'format = "claude-code"\n', encoding="utf-8")
     [chip] = _page(log_in(client, secret)).one('[data-source="gone"]').all("[data-chip]")
     assert chip.text == "Datei oder Ordner fehlt – wird nicht eingelesen"
@@ -694,7 +694,7 @@ def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, in
     # The tile "Chats" leads to the chats (and to the open approvals while a sink takes them);
     # a source's and a sink's name to its row in the settings. A radar has no row there.
     inst.config_path.write_text(
-        CONFIGURED + '[[knowledge]]\npath = "projects"\nformat = "claude-code"\n'
+        CONFIGURED + '[[sources]]\npath = "projects"\nformat = "claude-code"\n'
         '[hindsight.own]\nurl = "http://h:1"\n'
         '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "b"\n'
         '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
@@ -1084,12 +1084,12 @@ def _value(job, prefix: str) -> str:
     return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
 
 
-def _write_config(inst, *, knowledge=True, sinks=True, enrich=False, extra="") -> None:
-    """The instance's spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
+def _write_config(inst, *, sources=True, sinks=True, enrich=False, extra="") -> None:
+    """The instance's spine.toml with db = "spine.db" and, as asked, a [[sources]] entry, a
     sink and [enrich]; `extra` goes at the end."""
     text = 'db = "spine.db"\n'
-    if knowledge:
-        text += '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+    if sources:
+        text += '[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
     if sinks:
         text += ('[hindsight.h]\nurl = "http://h:1"\n[sinks.h]\n'
                  'provider = "hindsight"\nhindsight = "h"\nbank = "b"\n')
@@ -1247,7 +1247,7 @@ def test_update_with_broken_config_shows_config(run_client, runner, inst):
 
 
 def test_update_without_a_source_shows_nosource(run_client, runner, inst):
-    _write_config(inst, knowledge=False)
+    _write_config(inst, sources=False)
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=nosource"
     page = _page(run_client, "/?error=nosource", follow_redirects=True)
@@ -1998,7 +1998,7 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
     folder = tmp_path / "inst"
     folder.mkdir()
     config = folder / "other.toml"
-    config.write_text('db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n',
+    config.write_text('db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n',
                       encoding="utf-8")
     inst = open_instance(str(config))
     secret = load_or_create_secret(inst)
@@ -2053,7 +2053,7 @@ def test_overview_renders_in_english(client, inst, secret):
                      "sinks": sinks})
     client = in_english(log_in(client, secret))
     page = english_page(client.get(f"{BASE}/?error=busy"))
-    assert page.one("title").text == "Overview · Knowledge"
+    assert page.one("title").text == "Overview · Spine"
     assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
     assert page.one("button", text="Update now")
     assert page.one(".cmd").text.startswith("in a terminal: spine run")
@@ -2160,7 +2160,7 @@ def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdow
     # Without a language cookie (a browser that has not chosen one, no Accept-Language) the
     # locked page is in English; with the cookie `en` the refusals and the goodbye.
     locked = english_page(client.get(f"{BASE}/"), 401)
-    assert locked.one("title").text == "Locked · Knowledge"
+    assert locked.one("title").text == "Locked · Spine"
     assert locked.one("h2").text == "Please open the app with its shortcut"
     wrong_key = english_page(client.get(f"{BASE}/start?key={secret}x"), 403)
     assert wrong_key.one("h2").text == "The app does not accept this request"
@@ -2169,7 +2169,7 @@ def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdow
     assert "It was sent to another host name, not to the app's address." in foreign_host.text
     client = in_english(log_in(client, secret))
     foreign = english_page(client.post(f"{BASE}/quit"), 403)
-    assert foreign.one("title").text == "Refused · Knowledge"
+    assert foreign.one("title").text == "Refused · Spine"
     assert "It did not come from a page of the app." in foreign.text
     with client.post(f"{BASE}/quit", headers=OWN) as response:
         bye = english_page(response)

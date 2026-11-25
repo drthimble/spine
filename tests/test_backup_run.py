@@ -650,7 +650,7 @@ def test_config_only_backup_into_a_fresh_instance(instance, capsys, tmp_path_fac
     database and no wiki, and the preview names the key he has to make."""
     toml = instance / "spine.toml"
     toml.write_text('author = "tcgoellnitz"\n' + toml.read_text(encoding="utf-8")
-                    + '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n',
+                    + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n',
                     encoding="utf-8")
     (instance / "chats").mkdir()
     out = _backup(capsys, instance, "config", name="colleague.zip")

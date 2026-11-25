@@ -264,7 +264,7 @@ def test_cli_db_flag_overrides_config(tmp_path, capsys):
 
 
 def test_cli_ingest_all_from_config(tmp_path, capsys):
-    # two knowledge entries: a perplexity dir and a chatgpt folder (conversations.json).
+    # two [[sources]] entries: a perplexity dir and a chatgpt folder (conversations.json).
     gpt_dir = tmp_path / "gpt"
     gpt_dir.mkdir()
     src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
@@ -273,11 +273,11 @@ def test_cli_ingest_all_from_config(tmp_path, capsys):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 
-[[knowledge]]
+[[sources]]
 path = "{copy_to(tmp_path, FIX)}"
 format = "perplexity"
 
-[[knowledge]]
+[[sources]]
 path = "{gpt_dir}"
 format = "chatgpt"
 """)
@@ -297,7 +297,7 @@ def test_cli_ingest_no_path_no_config_errors(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)                        # no ./spine.toml here
     rc = main(["ingest"])
     assert rc == 2
-    assert "knowledge" in capsys.readouterr().out.lower()
+    assert "[[sources]]" in capsys.readouterr().out.lower()
 
 
 def test_cli_sync_args_from_config(tmp_path, monkeypatch):
@@ -405,7 +405,7 @@ def test_cli_run_ingests_then_syncs(tmp_path, monkeypatch):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 
-[[knowledge]]
+[[sources]]
 path = "{gpt_dir}"
 format = "chatgpt"
 
@@ -426,11 +426,11 @@ def test_cli_ingest_all_continues_past_bad_entry(tmp_path, capsys):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 
-[[knowledge]]
+[[sources]]
 path = "{tmp_path / 'missing-dir'}"
 format = "chatgpt"
 
-[[knowledge]]
+[[sources]]
 path = "{copy_to(tmp_path, FIX)}"
 format = "perplexity"
 """)
@@ -533,7 +533,7 @@ def test_run_goes_on_after_a_rejected_file_and_ends_with_rc_2(tmp_path, monkeypa
     db = tmp_path / "run.db"
     fake = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
-    cfg = toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{folder}"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n\n[[sources]]\npath = "{folder}"\n'
                          f'format = "perplexity"\n' + ONE_SINK)
     assert main(["run", "--config", str(cfg)]) == 2
     assert fake.calls == 1                           # the sync ran
@@ -561,7 +561,7 @@ def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     cfg = toml(tmp_path, f"""
 db = "{db}"
-[[knowledge]]
+[[sources]]
 path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [hindsight.med]
@@ -637,7 +637,7 @@ bank = "all"
 def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp_path,
                                                                             monkeypatch):
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + enrich_block(tmp_path))
     posted = hindsight_posts(monkeypatch)
@@ -653,7 +653,7 @@ def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp
 
 def test_cli_hindsight_pushes_immediately_without_enrich(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK)
     posted = hindsight_posts(monkeypatch)
@@ -666,7 +666,7 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
     """Non-LLM mode delivers without tags, even where an enrichment is stored (say, from before
     [enrich] was removed from the config)."""
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK)
     assert main(["ingest", "--config", str(cfg)]) == 0
@@ -692,7 +692,7 @@ def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
     git(team, "add", "-A")
     git(team, "commit", "-q", "-m", "tags")
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
                          + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
@@ -953,7 +953,7 @@ def test_sync_and_run_refuse_a_config_without_a_sink(tmp_path, capsys, cmd, sink
     from spine.log import EventLog
 
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{copy_to(tmp_path, FIX)}"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n\n[[sources]]\npath = "{copy_to(tmp_path, FIX)}"\n'
                          f'format = "perplexity"\n')
     assert main([cmd, "--config", str(cfg), *sink]) == 2
     assert capsys.readouterr().out.splitlines() == [
@@ -974,7 +974,7 @@ def test_run_enrich_without_a_sink_refuses_before_the_llm(tmp_path, monkeypatch,
     monkeypatch.setattr(wiring, "build_llm_client",
                         lambda cfg: llms.append(cfg) or FakeChatClient([]))
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{copy_to(tmp_path, FIX)}"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{copy_to(tmp_path, FIX)}"\n'
                          f'format = "perplexity"\n' + enrich_block(tmp_path))
     message = "run: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
@@ -1004,7 +1004,7 @@ def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
     src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{gpt_dir}"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{gpt_dir}"\n'
                          f'format = "chatgpt"\n' + _TWO_SINKS)
     seen = []
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -1024,7 +1024,7 @@ def test_cli_sync_fanout_applies_per_sink_routing(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     cfg = toml(tmp_path, f"""
 db = "{db}"
-[[knowledge]]
+[[sources]]
 path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [hindsight.med]
@@ -1853,7 +1853,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
     db = tmp_path / "run.db"
     fake = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
-    cfg = toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{gpt_dir}"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n\n[[sources]]\npath = "{gpt_dir}"\n'
                          f'format = "chatgpt"\n' + ONE_SINK)
 
     assert main(["run", "--config", str(cfg)]) == 0
@@ -2209,8 +2209,8 @@ def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, cap
     in: an unknown --sink (and no sink at all:
     test_sync_and_run_refuse_a_config_without_a_sink)."""
     db = tmp_path / "k.db"
-    knowledge = f'db = "{db}"\n[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
-    one = toml(tmp_path, knowledge + ONE_SINK)
+    head = f'db = "{db}"\n[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
+    one = toml(tmp_path, head + ONE_SINK)
     capsys.readouterr()
     assert main(["run", "--sink", "nope", "--config", str(one)]) == 2
     assert capsys.readouterr().out.splitlines() == ["run: unknown --sink 'nope'; defined: main"]
@@ -2461,7 +2461,7 @@ def test_check_prints_a_line_per_check_and_ends_with_rc_2_on_a_failure(tmp_path,
     fake_bank(monkeypatch)
     monkeypatch.chdir(tmp_path)
     db = tmp_path / "knowledge" / "spine.db"
-    cfg = toml(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n' + ONE_SINK)
+    cfg = toml(tmp_path, '[[sources]]\npath = "nope"\nformat = "perplexity"\n' + ONE_SINK)
     assert main(["check", "--config", str(cfg), "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "ok    db: not created yet; the first run creates it",
@@ -2492,7 +2492,7 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     cfg = toml(tmp_path, enrich_block(tmp_path))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
     assert seen == ["ok    db: not created yet; the first run creates it\n"
-                    "skip  sources: no [[knowledge]] in spine.toml\n"
+                    "skip  sources: no [[sources]] in spine.toml\n"
                     "ok    tags: 4 tags (own 4)\n"]
     assert capsys.readouterr().out.splitlines() == [
         "ok    [enrich]: reachable; answers directly", "skip  sinks: no sink in spine.toml",
@@ -2674,7 +2674,7 @@ def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
     assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
                  "--db", str(db)]) == 0
     capsys.readouterr()
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n'
                          + ONE_SINK)
     assert main(["check", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out.splitlines()
@@ -2686,7 +2686,7 @@ def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
 def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import fake_bank
     fake_bank(monkeypatch)
-    cfg = toml(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n' + ONE_SINK
+    cfg = toml(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n' + ONE_SINK
                          + hindsight_sink("b", "other") + hindsight_sink("c", "third"))
     db = str(tmp_path / "d.db")
     assert main(["check", "--config", str(cfg), "--db", db, "--ssot", "--sources"]) == 0
@@ -2722,11 +2722,11 @@ db = "{tmp_path / 'db'}"
 {'[archive]' if archive else ''}
 {'path = "arc"' if archive else ''}
 
-[[knowledge]]
+[[sources]]
 path = "{upload}"
 format = "perplexity"
 
-[[knowledge]]
+[[sources]]
 path = "{cc}"
 format = "claude-code"
 """)
@@ -2777,7 +2777,7 @@ db = "{tmp_path / 'db'}"
 [archive]
 path = "arc"
 
-[[knowledge]]
+[[sources]]
 path = "{upload}"
 format = "perplexity"
 """)
@@ -2854,14 +2854,14 @@ def test_one_off_upload_is_archived_when_config_has_archive(tmp_path, capsys):
 
 # --- paths of spine.toml are anchored to its folder ---------------------------------------------
 
-def test_a_relative_knowledge_path_and_the_default_db_lie_below_the_config(tmp_path, monkeypatch,
-                                                                          capsys):
-    """Run from another folder: the [[knowledge]] path and the default db (no `db` key) are
+def test_a_relative_source_path_and_the_default_db_lie_below_the_config(tmp_path, monkeypatch,
+                                                                        capsys):
+    """Run from another folder: the [[sources]] path and the default db (no `db` key) are
     taken below spine.toml's folder, not the current one; check reads the same source."""
     inst = tmp_path / "instance"
     (inst / "in").mkdir(parents=True)
     shutil.copy(BASE, inst / "in")
-    cfg = toml(inst, '[[knowledge]]\npath = "in"\nformat = "perplexity"\n')
+    cfg = toml(inst, '[[sources]]\npath = "in"\nformat = "perplexity"\n')
     (tmp_path / "elsewhere").mkdir()
     monkeypatch.chdir(tmp_path / "elsewhere")
     capsys.readouterr()
@@ -2878,7 +2878,7 @@ def test_a_relative_db_flag_stays_relative_to_the_current_folder(tmp_path, monke
     inst = tmp_path / "instance"
     (inst / "in").mkdir(parents=True)
     shutil.copy(BASE, inst / "in")
-    cfg = toml(inst, '[[knowledge]]\npath = "in"\nformat = "perplexity"\n')
+    cfg = toml(inst, '[[sources]]\npath = "in"\nformat = "perplexity"\n')
     (tmp_path / "elsewhere").mkdir()
     monkeypatch.chdir(tmp_path / "elsewhere")
     assert main(["ingest", "--config", str(cfg), "--db", "my.db"]) == 0
@@ -2897,7 +2897,7 @@ def test_a_spine_toml_that_is_no_utf8_text_is_a_config_error(tmp_path, capsys, a
 
 @pytest.mark.parametrize("argv", [["check"], ["stats"]])
 def test_a_tilde_that_cannot_be_expanded_is_a_config_error(tmp_path, capsys, argv):
-    cfg = toml(tmp_path, '[[knowledge]]\npath = "~nosuchuser-spine-test/x"\n'
+    cfg = toml(tmp_path, '[[sources]]\npath = "~nosuchuser-spine-test/x"\n'
                          'format = "claude-code"\n')
     capsys.readouterr()
     assert main([*argv, "--config", str(cfg)]) == 2

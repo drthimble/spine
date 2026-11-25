@@ -42,7 +42,7 @@ from tests.wiki_helpers import copy_pack                        # noqa: E402
 
 REPO = Path(__file__).parent.parent
 STATIC = REPO / "spine_app" / "web" / "static"
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 
 
 @pytest.fixture
@@ -147,7 +147,7 @@ def _run(page: Node) -> Node:
 # --- the start logic --------------------------------------------------------------------------
 
 def test_unconfigured_instance_opens_settings(client, inst):
-    # A fresh instance (no [[knowledge]]) and one the core rejects both open the settings.
+    # A fresh instance (no [[sources]]) and one the core rejects both open the settings.
     response = client.get(f"{BASE}/")
     assert response.status_code == 303 and response.headers["Location"] == "/settings"
     page = _page(client)
@@ -193,7 +193,7 @@ def test_the_tab_bar_links_the_four_pages(client, inst):
         tabs = page.one("[role=navigation]")
         assert [link["href"] for link in tabs.all("a")] == [f"/settings/{p}" for p in PARTS]
         assert tabs.one("a[aria-current=page]").text.startswith(title)
-        assert page.one("title").raw_text == f"{title} · Einstellungen · Knowledge"
+        assert page.one("title").raw_text == f"{title} · Einstellungen · Spine"
         # the sidebar's item "Einstellungen" stays marked on every page
         assert page.one("nav a[aria-current=page]")["href"] == "/settings"
     # A page with a card that needs something says so in the tab bar (the source's folder holds
@@ -342,7 +342,7 @@ def test_the_add_source_form_offers_every_format(client, inst):
                                  "hermes-legacy"])
 def test_upload_formats_get_their_instance_folder(client, inst, fmt):
     assert _add(client, fmt).status_code == 303
-    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+    assert [(e.format, e.path) for e in load_config(inst.config_path).sources] == [
         (fmt, f"knowledge/{fmt}")]
     assert (inst.home / "knowledge" / fmt).is_dir()
 
@@ -371,7 +371,7 @@ def test_hand_written_path_is_shown(client, inst, tmp_path):
     # A path written by hand is no folder of the instance: the row says where it reads.
     folder = tmp_path / "v1"
     folder.mkdir()
-    inst.config_path.write_text(f'db = "spine.db"\n[[knowledge]]\nformat = "chatgpt"\n'
+    inst.config_path.write_text(f'db = "spine.db"\n[[sources]]\nformat = "chatgpt"\n'
                                 f'path = "{folder}"\n', encoding="utf-8")
     [row] = _source_rows(_page(client))
     assert "ChatGPT" in row.text and str(folder) in row.text
@@ -429,7 +429,7 @@ def test_path_for_an_upload_format_is_refused(client, inst):
 
 def test_claude_code_takes_another_folder(client, inst, tmp_path):
     assert _add(client, "claude-code", path=str(tmp_path)).status_code == 303
-    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+    assert [(e.format, e.path) for e in load_config(inst.config_path).sources] == [
         ("claude-code", str(tmp_path))]
 
 
@@ -441,7 +441,7 @@ def test_same_source_twice_is_refused(client, inst, tmp_path):
     assert _warns(_card(_parsed(response), "sources")) == ["ChatGPT ist schon eingetragen."]
     assert inst.config_path.read_bytes() == before
     # An entry written by hand counts as well.
-    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "knowledge/chatgpt"\n'
+    inst.config_path.write_text('db = "spine.db"\n[[sources]]\npath = "knowledge/chatgpt"\n'
                                 'format = "chatgpt"\n', encoding="utf-8")
     response = _add(client, "chatgpt")
     assert response.status_code == 422
@@ -449,7 +449,7 @@ def test_same_source_twice_is_refused(client, inst, tmp_path):
     # Claude Code may come twice, from two folders.
     for name in ("a", "b"):
         assert _add(client, "claude-code", path=str(tmp_path / name)).status_code == 303
-    assert len(load_config(inst.config_path).knowledge) == 3
+    assert len(load_config(inst.config_path).sources) == 3
 
 
 def test_the_same_folder_written_another_way_is_refused(client, inst, monkeypatch):
@@ -457,8 +457,8 @@ def test_the_same_folder_written_another_way_is_refused(client, inst, monkeypatc
     # relative to the instance's folder) is the same source.
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     projects = Path("~/.claude/projects").expanduser()
-    inst.config_path.write_text(f'[[knowledge]]\npath = "{projects}"\nformat = "claude-code"\n'
-                                '[[knowledge]]\npath = "cc"\nformat = "claude-code"\n',
+    inst.config_path.write_text(f'[[sources]]\npath = "{projects}"\nformat = "claude-code"\n'
+                                '[[sources]]\npath = "cc"\nformat = "claude-code"\n',
                                 encoding="utf-8")
     before = inst.config_path.read_bytes()
     for path in ("", "~/.claude/projects/", str(inst.home / "cc"), "./cc"):
@@ -526,7 +526,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     response = _add(client, "claude-code", "~/.claude/projects")
     assert response.status_code == 303
     projects = "~/.claude/projects"                     # saved as given: the core expands the ~
-    [chat, code] = load_config(inst.config_path).knowledge
+    [chat, code] = load_config(inst.config_path).sources
     assert [(e.format, e.path) for e in (chat, code)] == [
         ("claude-chat", "knowledge/claude-chat"), ("claude-code", projects)]
     assert code.resolved == str(tmp_path / "home" / ".claude" / "projects")
@@ -537,12 +537,12 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/sources?removed=sources#sources"
-    entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
+    entries = [(e.format, e.path) for e in load_config(inst.config_path).sources]
     assert entries == [("claude-code", projects)]
     assert (inst.home / "knowledge" / "claude-chat").is_dir()     # the folder stays
     client.post(f"{BASE}/settings/sources/0/remove", data={"path": projects}, headers=OWN)
-    assert load_config(inst.config_path).knowledge == []
-    assert "knowledge" not in inst.config_path.read_text(encoding="utf-8")
+    assert load_config(inst.config_path).sources == []
+    assert "sources" not in inst.config_path.read_text(encoding="utf-8")
     assert client.get(f"{BASE}/").headers["Location"] == "/settings"
 
 
@@ -550,7 +550,7 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert _add(client, "claude-code").status_code == 303
-    [entry] = load_config(inst.config_path).knowledge
+    [entry] = load_config(inst.config_path).sources
     assert entry.path == "~/.claude/projects"               # as suggested: the core expands it
     assert entry.resolved == str(tmp_path / "home" / ".claude" / "projects")
     page = _page(client).text
@@ -573,7 +573,7 @@ def test_an_empty_or_missing_claude_config_dir_keeps_the_default(client, inst, t
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
     assert "Spine liest ~/.claude/projects" in _page(client).text
     assert _add(client, "claude-code").status_code == 303
-    assert load_config(inst.config_path).knowledge[0].resolved == str(
+    assert load_config(inst.config_path).sources[0].resolved == str(
         tmp_path / "home" / ".claude" / "projects")
 
 
@@ -589,7 +589,7 @@ def test_claude_config_dir_moves_the_suggestion(client, inst, tmp_path, monkeypa
     assert "~/.claude" not in card.text
     assert _path_field(page)["placeholder"] == str(config_dir / "projects")
     assert _add(client, "claude-code").status_code == 303
-    assert load_config(inst.config_path).knowledge[0].path == str(config_dir / "projects")
+    assert load_config(inst.config_path).sources[0].path == str(config_dir / "projects")
     assert f'path = "{config_dir / "projects"}"' in inst.config_path.read_text(encoding="utf-8")
 
 
@@ -605,7 +605,7 @@ def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "spine.toml.new").exists()
     assert _add(client, "hermes-legacy", "  ").status_code == 303  # blank: its own folder
-    assert load_config(inst.config_path).knowledge[0].path == "knowledge/hermes-legacy"
+    assert load_config(inst.config_path).sources[0].path == "knowledge/hermes-legacy"
 
 
 def test_remove_of_a_changed_list_is_refused(client, inst):
@@ -778,7 +778,7 @@ def _hrefs(page: Node) -> list[str]:
 
 
 def test_export_source_suggests_its_own_folder(client, inst, export_folder):
-    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+    assert [(e.format, e.path) for e in load_config(inst.config_path).sources] == [
         ("claude-chat-export", EXPORT)]
     assert export_folder.is_dir()                   # created on saving, as claude-chat's
     card = _card(_page(client), "sources")
@@ -1065,7 +1065,7 @@ def _all_locked(page: Node) -> bool:
 
 
 def test_broken_toml_shows_message_and_locks_forms(client, inst):
-    inst.config_path.write_text("[[knowledge]\npath = 1\n", encoding="utf-8")
+    inst.config_path.write_text("[[sources]\npath = 1\n", encoding="utf-8")
     before = inst.config_path.read_bytes()
     page = _page(client)
     [warning] = _warns(page)
@@ -1104,7 +1104,7 @@ NO_USER = "~nosuchuser-spine-test/x"       # its ~ cannot be expanded (Path.expa
 def test_a_path_whose_tilde_cannot_be_expanded_counts_as_missing(client, inst):
     # The core refuses it (a config error), the pages show that and open; nothing fails.
     inst.config_path.write_text(
-        f'[[knowledge]]\npath = "{NO_USER}"\nformat = "claude-code"\n'
+        f'[[sources]]\npath = "{NO_USER}"\nformat = "claude-code"\n'
         f'[archive]\npath = "{NO_USER}"\n'
         f'[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\ntags = "{NO_USER}"\n'
         f'thinking_off = "{NO_USER}"\napi_key_file = "{NO_USER}"\n'
@@ -1201,18 +1201,18 @@ def test_a_claude_code_source_offers_no_upload(client, inst, tmp_path):
     assert list(projects.iterdir()) == []
 
 
-@pytest.mark.parametrize("hand_written", ['knowledge = "x"\n', "knowledge = 3\n",
-                                          '[knowledge]\npath = "a"\n'])
+@pytest.mark.parametrize("hand_written", ['sources = "x"\n', "sources = 3\n",
+                                          '[sources]\npath = "a"\n'])
 def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
     inst.config_path.write_text('db = "spine.db"\n' + hand_written, encoding="utf-8")
     before = inst.config_path.read_bytes()
     response = _add(client, "claude-chat")
     assert response.status_code == 422
-    assert "knowledge muss eine Liste von Tabellen ([[knowledge]]) sein" in _text(response)
+    assert "sources muss eine Liste von Tabellen ([[sources]]) sein" in _text(response)
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "knowledge").exists()        # nothing made for a refused save
     response = _add(in_english(client), "claude-chat")
-    assert ("knowledge must be an array of tables ([[knowledge]]); spine.toml has something "
+    assert ("sources must be an array of tables ([[sources]]); spine.toml has something "
             "else there") in english_page(response, 422).text
 
 
@@ -2886,7 +2886,7 @@ CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its na
 BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
-[[knowledge]]
+[[sources]]
 path = "chats"
 format = "claude-chat"
 [enrich]
@@ -2988,8 +2988,8 @@ def test_the_state_lines(client, complete):
     (projects / "s.jsonl").write_text("", encoding="utf-8")
     (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
     _edit(inst, 'format = "claude-chat"\n',
-          'format = "claude-chat"\n[[knowledge]]\npath = "projects"\nformat = "claude-code"\n'
-          '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n')
+          'format = "claude-chat"\n[[sources]]\npath = "projects"\nformat = "claude-code"\n'
+          '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[hindsight.team]\nurl = "http://h:1"\n'
@@ -4468,7 +4468,7 @@ def test_settings_frame_renders_in_english(client, inst):
     # The frame of every page: its title, head and tab bar, and what it says on top.
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/sources"))
-    assert page.one("title").raw_text == "Sources · Settings · Knowledge"
+    assert page.one("title").raw_text == "Sources · Settings · Spine"
     assert page.one("h2").text == "Settings" and page.one("h2").parent.text.startswith("Setup")
     tabs = page.one("[role=navigation]")
     assert tabs["aria-label"] == "Settings pages"
@@ -4480,7 +4480,7 @@ def test_settings_frame_renders_in_english(client, inst):
         "Once one is added, the overview shows the instance, and “Update now” imports the chats.")
     # Another page links to the Sources page (its own texts are not translated yet).
     page = parse(client.get(f"{BASE}/settings/sinks").get_data(as_text=True))
-    assert page.one("title").raw_text == "Sinks · Settings · Knowledge"
+    assert page.one("title").raw_text == "Sinks · Settings · Spine"
     assert ("A source is a way your chats come in (claude.ai, Claude Code, …); add one under "
             "Sources. Once one is added," in page.text)
     assert page.one('a[href="/settings/sources?open=sources#sources"]', text="Sources")

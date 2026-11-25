@@ -233,8 +233,8 @@ def test_restore_preview_names_missing_secrets_sources_and_author(tmp_path, monk
     monkeypatch.setenv("THERE", "set")
     here = tmp_path / "here"
     _write(here / "secrets" / "present", "k\n")
-    toml = ('author = "someone"\n[[knowledge]]\npath = "/no/such"\nformat = "claude-code"\n'
-            f'[[knowledge]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes-legacy"\n'
+    toml = ('author = "someone"\n[[sources]]\npath = "/no/such"\nformat = "claude-code"\n'
+            f'[[sources]]\npath = "{tmp_path.as_posix()}"\nformat = "hermes-legacy"\n'
             + ENRICH + 'tags = "tags.txt"\napi_key_env = "NOPE"\n'
             '[hindsight.h]\nurl = "http://h:1"\ntoken_file = "secrets/present"\n'
             '[sinks.h]\nprovider = "hindsight"\nhindsight = "h"\nbank = "b"\n'

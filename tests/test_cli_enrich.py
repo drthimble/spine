@@ -185,11 +185,11 @@ def test_enrich_with_a_missing_tag_list_is_rc2_without_traceback(tmp_path, monke
                                                                  capsys):
     """Review Focus 5: a missing, then an invalid tag list stops `spine enrich` and
     `run --enrich` with a message and rc 2 before anything is read in or sent."""
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT, tags=None)
     tags = tmp_path / "tags.txt"
     missing = f"the [enrich] tag list {str(tags)!r} cannot be read (No such file or directory)"
@@ -231,11 +231,11 @@ def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path
                                                                         capsys, key):
     """A prompt file that cannot be read or whose placeholders are wrong stops `spine enrich`
     and `--enrich` with a message and rc 2: no LLM call, nothing read in, nothing stored."""
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
     _enrich_keys(cfg, f'{key} = "my-prompt.md"\n')          # next to the config file
     prompt = tmp_path / "my-prompt.md"
@@ -267,11 +267,11 @@ def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path
 
 def test_custom_prompt_without_topics_is_rc2_before_any_call(tmp_path, monkeypatch, capsys):
     """$topics is required in `prompt`, not in `merge_prompt`."""
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
     _enrich_keys(cfg, 'prompt = "my-prompt.md"\n')
     prompt = tmp_path / "my-prompt.md"
@@ -524,11 +524,11 @@ def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_tags(
     """Review Focus 1: `run --enrich` ingests, enriches, then syncs, so the Hindsight sink, which
     waits for a current enrichment, gets the chat in the same run, with its tags. When the chat
     grows after its delivery, the next `run --enrich` delivers it grown and with its new tags."""
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
     posted = hindsight_posts(monkeypatch)
     _client(monkeypatch, [AI, HOMELAB])
@@ -545,7 +545,7 @@ def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_tags(
     assert list(r.details) == ["ingest", "enrich", "sinks"]       # one record, stage by stage
     assert (r.details["enrich"]["n_enriched"], r.details["sinks"]["main"]["n_deferred"]) == (1, 0)
 
-    shutil.copy(GROW, knowledge)                                  # the chat goes on
+    shutil.copy(GROW, folder)                                  # the chat goes on
     assert main(["run", "--enrich", "--config", str(cfg)]) == 0
     assert len(posted) == 2
     assert (posted[1]["document_id"], posted[1]["tags"]) == (doc, ["homelab"])
@@ -554,12 +554,12 @@ def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_tags(
 
 
 def test_run_with_enrich_and_a_tags_filter_routes_by_tag(tmp_path, monkeypatch):
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
-    shutil.copy(LORA, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
+    shutil.copy(LORA, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + """
 [hindsight.ai]
 url = "http://x"
@@ -592,12 +592,12 @@ tags = ["homelab"]
 
 
 def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, capsys):
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
-    shutil.copy(LORA, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
+    shutil.copy(LORA, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
     posted = hindsight_posts(monkeypatch)
     _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": RuntimeError("HTTP 500")}))
@@ -617,13 +617,13 @@ def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, 
 
 
 def _run_config(tmp_path):
-    """BASE and LORA in a [[knowledge]] folder, a Hindsight sink and [enrich]; returns (db, cfg)."""
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
-    shutil.copy(LORA, knowledge)
+    """BASE and LORA in a [[sources]] folder, a Hindsight sink and [enrich]; returns (db, cfg)."""
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
+    shutil.copy(LORA, folder)
     db = tmp_path / "t.db"
-    return db, _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    return db, _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                                  f'format = "perplexity"\n' + _HINDSIGHT)
 
 
@@ -704,7 +704,7 @@ def test_run_skip_with_limit_takes_the_next_chat(tmp_path, monkeypatch, capsys):
     log.close()
     empty = tmp_path / "empty"
     empty.mkdir()
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{empty}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{empty}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
     hindsight_posts(monkeypatch)
     client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
@@ -747,7 +747,7 @@ def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monke
     assert _n_events(db) == 0
 
     cfg = tmp_path / "run.toml"
-    cfg.write_text(f'db = "{db}"\n[[knowledge]]\npath = "{base}"\n'
+    cfg.write_text(f'db = "{db}"\n[[sources]]\npath = "{base}"\n'
                    f'format = "perplexity"\n' + _HINDSIGHT, encoding="utf-8")
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"run: {NON_LLM}"]
@@ -885,11 +885,11 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
         topics.write_text('[topics."ai/team-only"]\nalias = ["ai/x"]\n', encoding="utf-8")
         reason = (f"the wiki's topics are invalid: {topics}: [topics.'ai/team-only'] unknown "
                   f"key(s): alias; valid: aliases, see_also")
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + wikis)
 
     def warning(cmd: str) -> str:
@@ -1017,11 +1017,11 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
     (declared first here) reads fine; nothing is read in or sent to the LLM."""
     from tests.wiki_helpers import init_repo
     init_repo(tmp_path / "team")
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    head = f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\nformat = "perplexity"\n'
+    head = f'db = "{db}"\n[[sources]]\npath = "{folder}"\nformat = "perplexity"\n'
     side_first = _TEAM + WIKI + "home = true\n"
     client = _client(monkeypatch, [AI] * 9)
     topics = tmp_path / "wiki" / "_meta" / "topics.toml"
@@ -1071,14 +1071,14 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
     key) stops `spine enrich` and `--enrich` with the file and the reason, rc 2, before anything
     is read in or sent to the LLM."""
     from tests.wiki_helpers import init_repo
-    knowledge = tmp_path / "ppx"
-    knowledge.mkdir()
-    shutil.copy(BASE, knowledge)
+    folder = tmp_path / "ppx"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
     repo = init_repo(tmp_path / "wiki")
     (repo / "_meta").mkdir()
     topics = repo / "_meta" / "topics.toml"
-    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + WIKI)
     client = _client(monkeypatch, [AI] * 9)
     invalid = f"sink 'wiki': the wiki's topics are invalid: {topics}: "

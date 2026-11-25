@@ -34,7 +34,7 @@ def _config(tmp_path: Path, text: str) -> Path:
 def _ingested(tmp_path: Path) -> Path:
     """A spine.toml whose spine.db holds the claude_code fixture, ingested by the CLI."""
     cfg = _config(tmp_path, f'db = "spine.db"\n'
-                            f'[[knowledge]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n')
+                            f'[[sources]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n')
     assert main(["ingest", "--config", str(cfg)]) == 0
     return cfg
 
@@ -83,7 +83,7 @@ def test_without_db_the_cores_default_is_used(tmp_path):
 
 def test_corrupt_db_reports_error(tmp_path):
     cfg = _config(tmp_path, f'db = "spine.db"\n'
-                            f'[[knowledge]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n')
+                            f'[[sources]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n')
     (tmp_path / "spine.db").write_bytes(b"not a database")
     ov = read_overview(cfg, today=TODAY)
     assert ov.db_error and not ov.db_missing
@@ -408,9 +408,9 @@ def test_topics_skip_the_home_wiki_without_pages(tmp_path):
 
 def test_sources_and_sinks_are_listed(tmp_path):
     missing = tmp_path / "elsewhere"
-    cfg = _config(tmp_path, '[[knowledge]]\npath = "knowledge/claude-chat"\n'
+    cfg = _config(tmp_path, '[[sources]]\npath = "knowledge/claude-chat"\n'
                             'format = "claude-chat"\n'
-                            f'[[knowledge]]\npath = "{missing}"\nformat = "claude-code"\n'
+                            f'[[sources]]\npath = "{missing}"\nformat = "claude-code"\n'
                             '[hindsight.h]\nurl = "http://h:1"\n[sinks.h]\n'
                             'provider = "hindsight"\nhindsight = "h"\nbank = "b"\n'
                             '[sinks.r]\nprovider = "radar"\nbase_url = "http://r"\n'
@@ -437,8 +437,8 @@ def test_sources_and_sinks_are_listed(tmp_path):
 
 
 def test_a_hand_written_path_of_an_upload_format_is_no_instance_folder(tmp_path):
-    cfg = _config(tmp_path, '[[knowledge]]\npath = "chats"\nformat = "chatgpt"\n'
-                            '[[knowledge]]\npath = "knowledge/perplexity"\n'
+    cfg = _config(tmp_path, '[[sources]]\npath = "chats"\nformat = "chatgpt"\n'
+                            '[[sources]]\npath = "knowledge/perplexity"\n'
                             'format = "hermes-legacy"\n')
     hand, other = read_overview(cfg, today=TODAY).sources
     assert hand.in_instance is False
@@ -456,7 +456,7 @@ def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path)
 
 
 def test_enrich_says_whether_enrich_is_configured(tmp_path):
-    cfg = _config(tmp_path, '[[knowledge]]\npath = "c"\nformat = "claude-chat"\n')
+    cfg = _config(tmp_path, '[[sources]]\npath = "c"\nformat = "claude-chat"\n')
     assert read_overview(cfg, today=TODAY).enrich is False
     cfg.write_text('[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n',
                    encoding="utf-8")

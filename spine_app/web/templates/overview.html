@@ -140,7 +140,7 @@
   {% call card(t("overview.sources"), card="sources") %}
     {% for source in ov.sources %}
     {# As the settings show them (source_line), the name a link to its row there (its place
-       among the [[knowledge]] entries, as the settings count them). #}
+       among the [[sources]] entries, as the settings count them). #}
     <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source, href=url_for('sources.page', open='sources', _anchor='source-' ~ loop.index0)) }}</div></div>
     {% else %}
     <div class="row"><div class="d">{{ t("overview.none") }}</div></div>

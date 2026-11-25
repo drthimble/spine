@@ -47,7 +47,7 @@ REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wir
 RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
                      "ändert sich der Chat, wird er wieder gefragt")
 
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
@@ -932,7 +932,7 @@ def test_approvals_renders_in_english(client, inst):
     _decide(inst, BASE_ID, "approved")                  # for team only
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
-    assert page.one("title").text == "Approvals · Knowledge"
+    assert page.one("title").text == "Approvals · Spine"
     assert page.one("h2").text == "Approvals"
     assert "Sinks with “Approval: by me”" in page.text
     help_ = page.one("[data-help]")

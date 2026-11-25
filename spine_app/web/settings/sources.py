@@ -1,4 +1,4 @@
-"""The settings' page Sources (blueprint "sources"): the sources ([[knowledge]]: add, remove,
+"""The settings' page Sources (blueprint "sources"): the sources ([[sources]]: add, remove,
 upload files, read a manifest) and the raw-file archive ([archive], the Archive raw data card).
 
 Uploads land in the folder of their source only, one file or several at once (every name is
@@ -159,7 +159,7 @@ def add_source():
     def change(doc) -> None:
         if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
                and anchored(entry["path"], config_dir) == folder
-               for entry in tables(doc, "knowledge")):
+               for entry in tables(doc, "sources")):
             raise ConfigRejected(t("settings.sources.errors.taken", name=format_name(fmt)))
         if path in INSTANCE_FOLDERS:
             # Once the file could be read, before the core's check: a folder left by a refused
@@ -169,7 +169,7 @@ def add_source():
             except OSError as exc:
                 raise ConfigRejected(t("settings.sources.errors.no_folder", path=path,
                                        reason=os_reason(exc))) from None
-        append_table(doc, "knowledge", {"path": path, "format": fmt})
+        append_table(doc, "sources", {"path": path, "format": fmt})
 
     return _edit("sources", change, kept, at="source-new") or saved("sources")
 
@@ -179,13 +179,13 @@ def remove_source(index: int):
     expected = flask.request.form.get("path", "")
 
     def change(doc) -> None:
-        entries = doc.get("knowledge")
+        entries = doc.get("sources")
         if (not isinstance(entries, list) or not 0 <= index < len(entries)
                 or not isinstance(entries[index], dict)
                 or entries[index].get("path") != expected):
             raise _Stale
         if len(entries) == 1:
-            del doc["knowledge"]        # no `knowledge = []` left behind
+            del doc["sources"]        # no `sources = []` left behind
         else:
             del entries[index]
 

@@ -21,7 +21,7 @@ HAND_WRITTEN = """\
 # My own spine.toml: keep this comment.
 db = "spine.db"   # next to the file
 
-[[knowledge]]
+[[sources]]
 path = "chats"    # exported by hand
 format = "claude-chat"
 
@@ -166,33 +166,33 @@ def test_write_text_file_replaces_atomically(tmp_path):
 @pytest.mark.parametrize("before, after", [
     # A missing array of tables is started at the end; the comment stays.
     ('db = "x"  # mine\n',
-     'db = "x"  # mine\n\n[[knowledge]]\npath = "p"\nformat = "claude-chat"\n'),
-    # An empty one (`knowledge = []`) is replaced, not left as an inline array.
-    ('knowledge = []\ndb = "x"\n',
-     'db = "x"\n\n[[knowledge]]\npath = "p"\nformat = "claude-chat"\n'),
+     'db = "x"  # mine\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n'),
+    # An empty one (`sources = []`) is replaced, not left as an inline array.
+    ('sources = []\ndb = "x"\n',
+     'db = "x"\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n'),
     # Another entry is added after the last one, before a following table.
-    ('[[knowledge]]\npath = "a"  # first\nformat = "claude-code"\n\n[enrich]\nmodel = "m"\n',
-     '[[knowledge]]\npath = "a"  # first\nformat = "claude-code"\n\n'
-     '[[knowledge]]\npath = "p"\nformat = "claude-chat"\n[enrich]\nmodel = "m"\n'),
+    ('[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n[enrich]\nmodel = "m"\n',
+     '[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n'
+     '[[sources]]\npath = "p"\nformat = "claude-chat"\n[enrich]\nmodel = "m"\n'),
 ])
 def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
     doc = tomlkit.parse(before)
-    config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
+    config_edit.append_table(doc, "sources", {"path": "p", "format": "claude-chat"})
     assert tomlkit.dumps(doc) == after
 
 
-@pytest.mark.parametrize("before", ['knowledge = "x"\n', "knowledge = 3\n",
-                                    '[knowledge]\npath = "a"\n', 'knowledge = ["a"]\n'])
+@pytest.mark.parametrize("before", ['sources = "x"\n', "sources = 3\n",
+                                    '[sources]\npath = "a"\n', 'sources = ["a"]\n'])
 def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
     # A hand-written value of another type is no crash: the form shows why.
     doc = tomlkit.parse(before)
-    with pytest.raises(ConfigRejected, match=r"knowledge must be an array of tables") as exc:
-        config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
+    with pytest.raises(ConfigRejected, match=r"sources must be an array of tables") as exc:
+        config_edit.append_table(doc, "sources", {"path": "p", "format": "claude-chat"})
     assert tomlkit.dumps(doc) == before
     # The app's own text, by its key: the form shows it in the page's language.
     assert isinstance(exc.value.text, KeyedText)
     assert (exc.value.text.key, exc.value.text.params) == ("config_edit.not_tables",
-                                                           {"key": "knowledge"})
+                                                           {"key": "sources"})
 
 
 @pytest.mark.parametrize("before, after", [

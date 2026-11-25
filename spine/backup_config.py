@@ -46,7 +46,7 @@ class ConfigPreview:
     """What restoring the part `config` would do (config_restore_preview): the files it replaces
     and creates (names as in the part, spine.toml first; a file that holds the same is neither);
     what this computer still lacks for the restored config, the keys (`<table>: <key> <value>`)
-    and the sources ([[knowledge]] path as written); the author it enters, and the config
+    and the sources ([[sources]] path as written); the author it enters, and the config
     itself, anchored where it is going to stand."""
     replaced: tuple[str, ...]
     created: tuple[str, ...]
@@ -140,7 +140,7 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
     return ConfigPreview(
         replaced=tuple(replaced), created=tuple(created),
         missing_secrets=_missing_secrets(zip_cfg, folder),
-        missing_sources=tuple(entry.path for entry in zip_cfg.knowledge
+        missing_sources=tuple(entry.path for entry in zip_cfg.sources
                               if not os.path.exists(entry.resolved)),
         author=zip_cfg.author, config=zip_cfg)
 

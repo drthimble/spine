@@ -102,7 +102,7 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 - **Branch**: one root-to-leaf path of a chat; the **trunk** is the branch that keeps the plain
   `document_id`, every other one gets a **fork doc id** (see
   [Branches](#branches--the-fork-doc-id)).
-- **Format** and **source**: a format is a normalizer (`[[knowledge]] format`); the source is
+- **Format** and **source**: a format is a normalizer (`[[sources]] format`); the source is
   what its events record. Both claude.ai formats record the source `claude-chat`.
 - **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank**
   is a Hindsight memory bank (for the radar, `bank` only names the cursor).
@@ -154,7 +154,7 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 
 ## Ingest path
 
-`spine ingest` (and `spine run`) take each `[[knowledge]]` entry, a folder or a file, in order:
+`spine ingest` (and `spine run`) take each `[[sources]]` entry, a folder or a file, in order:
 
 1. Each file's text (a normalizer may read it itself, as the official claude.ai export reads the
    `conversations.json` in its zip) goes through the normalizer's `detect` and `parse`, which

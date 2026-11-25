@@ -18,33 +18,33 @@ db = "knowledge/spine.db"
 # author = "Your Name"
 # author_email = "you@example.org"
 
-# --- Sources: [[knowledge]] --------------------------------------------------------------------
+# --- Sources: [[sources]] ----------------------------------------------------------------------
 # The folders to import, each with its format. A folder is searched by the format's pattern:
 # perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
 # claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl,
 # hermes-legacy (the old Hermes export) session_export*.jsonl.
 # Every format but claude-code deletes a file once its chats are in the SSOT, so point those at a
 # folder of their own, not at a single file. Where each export comes from: docs/sources.md.
-[[knowledge]]
+[[sources]]
 path   = "knowledge/perplexity"
 format = "perplexity"
 
-[[knowledge]]
+[[sources]]
 path   = "knowledge/chatgpt"
 format = "chatgpt"
 
-[[knowledge]]
+[[sources]]
 path   = "knowledge/claude-code"          # or ~/.claude/projects: claude-code only reads
 format = "claude-code"
 
 # claude.ai chats: "claude-chat" reads the browser-console fetch (with text attachments),
 # "claude-chat-export" the official export (no attachments). Both import as source claude-chat,
 # so a chat that comes both ways is not doubled.
-[[knowledge]]
+[[sources]]
 path   = "knowledge/claude-chat"
 format = "claude-chat"
 
-[[knowledge]]
+[[sources]]
 path   = "knowledge/hermes"
 format = "hermes"
 
