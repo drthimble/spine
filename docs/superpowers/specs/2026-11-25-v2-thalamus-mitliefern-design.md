@@ -87,11 +87,15 @@ testet.
 
 ## Offen
 
-- **Ein Name für das Paket** aus Spine, Thalamus und später dem News-Radar. Bis einer passt, heißt das
-  Zip weiter `spine-app-<version>.zip`; umbenannt werden später nur Zip, Installer, Verknüpfung und
-  App-Bundle. Erwogen und (noch) nicht gewählt: Engram, Plexus, Sensorium, Neuraxis, Claustrum, Fornix,
-  Medulla, Homunculus, Mimir, Muninn, eigene Wortschöpfungen. Belegte Namen sind kein Ausschlussgrund
-  (Nutzer), nur eingetragener Markenschutz.
+- **Name des Pakets: Dr.Thimble** (Nutzer, 2026-11-25, in der Sitzung „Namensfindung“), voll „Dr. Thaddeus
+  C. Thimble's Marvellous Remembering Engine“. Anzeigename mit Punkt; Dateinamen ohne Punkt
+  (`DrThimble.app`, `DrThimble-<version>.zip`, Verknüpfung `DrThimble`), Bezeichner `drthimble`. Spine
+  und Thalamus behalten Namen und Icons. Icon „der Gentleman“: `icon/drthimble_logo.py` erzeugt
+  `icon/drthimble-logo.svg` (Minze) und `icon/drthimble-logo-violet.svg`. Das Umbenennen von Zip,
+  Installer, Verknüpfung und App-Bundle ist ein eigener Schritt; bis dahin heißt das Zip weiter
+  `spine-app-<version>.zip`.
+- **Später (Notiz des Nutzers):** Installer und Icon aus knowledge-pipeline in ein eigenes
+  DrThimble-Projekt auslagern.
 
 ## Nicht Teil davon
 
