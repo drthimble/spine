@@ -525,6 +525,20 @@ def test_bad_name_is_refused(client, inst, name):
 KEY = "sk-made-up-0123456789"           # an API key typed into a form, never shown again
 
 
+def test_a_fetching_source_with_an_empty_folder_needs_nothing(client, inst):
+    # Its folder is empty between runs (each run fetches, reads and removes the file): that is
+    # no gap in the setup, so neither the tab nor the row asks for files.
+    _add(client, "openwebui", name="home", url="https://chat.example.org", api_key=KEY)
+    tabs = _page(client, part="sinks").one("[role=navigation]")
+    assert tabs.one('a[href="/settings/sources"]').chips == []
+    [row] = _source_rows(_page(client))
+    assert [chip.text for chip in row.all("[data-chip]")] == ["API-Key gesetzt"]
+    # A missing folder is still one.
+    shutil.rmtree(inst.config_path.parent / "knowledge" / "home")
+    tabs = _page(client, part="sinks").one("[role=navigation]")
+    assert tabs.one('a[href="/settings/sources"]').chips == ["fehlt"]
+
+
 def test_openwebui_add_with_url_and_key(client, inst):
     response = _add(client, "openwebui", name="home", url="https://chat.example.org",
                     api_key=f" {KEY} ")
