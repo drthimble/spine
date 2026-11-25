@@ -56,8 +56,7 @@ und Übersicht rufen nur dieses Modul. Thalamus läuft losgelöst, nie im `Runne
 - Test: `tests/test_app_zip.py`
 
 **Interfaces:**
-- Produces: `build_wheel(out_dir: Path, project: Path = ROOT) -> Path` (baut mit `uv build --wheel
-  --out-dir …` in `project`); `_THALAMUS_WHEEL = re.compile(r"^thalamus-([^-]+)-py3-none-any\.whl$")`;
+- Produces: `build_wheel(out_dir: Path, project: Path = ROOT) -> Path` (baut mit `uv build --out-dir …` in `project`, erst sdist, dann Wheel); `_THALAMUS_WHEEL = re.compile(r"^thalamus-([^-]+)-py3-none-any\.whl$")`;
   `assemble(wheel: Path, thalamus_wheel: Path, dest_dir: Path) -> Path` (beide Wheels in den Ordner
   `spine-app-<v>/`; README bekommt `{version}` und `{thalamus_version}`); `main` mit
   `--thalamus PATH` (Pflicht; kein Verzeichnis oder dort kein `pyproject.toml` mit `name = "thalamus"`
@@ -68,9 +67,9 @@ und Übersicht rufen nur dieses Modul. Thalamus läuft losgelöst, nie im `Runne
   `test_thalamus_is_required` (`main(["--out-dir", …])` ohne `--thalamus` → rc 2, argparse-Meldung);
   `test_thalamus_path_must_be_a_thalamus_checkout` (Ordner ohne passendes `pyproject.toml` → rc 2,
   stderr nennt den Pfad); `test_main_builds_both_wheels` (Stub-uv aus `_WRITE_WHEELS` erweitern: zwei
-  Aufrufe, je mit `--wheel`, `$PWD` einmal ROOT und einmal der Thalamus-Ordner).
+  Aufrufe, `$PWD` einmal ROOT und einmal der Thalamus-Ordner).
 - [ ] **Step 2:** Run `uv run --extra app --with pytest pytest tests/test_app_zip.py -q` → FAIL
-- [ ] **Step 3:** Implementieren wie in den Interfaces; `uv build --wheel` auch für Spine (kein sdist mehr).
+- [ ] **Step 3:** Implementieren wie in den Interfaces; beide Projekte sdist-first (`uv build --out-dir`), damit kein veraltetes `build/lib` ins Wheel gerät.
 - [ ] **Step 4:** Run wie Step 2 → PASS; dann echter Bau: `git -C ~/PycharmProjects/knowledge-proxy worktree add <scratchpad>/thalamus v2/develop` und
   `python3 tools/build_app_zip.py --thalamus <scratchpad>/thalamus --out-dir <scratchpad>/dist` → ein Zip mit beiden Wheels (`unzip -l`).
   Den Worktree danach entfernen.

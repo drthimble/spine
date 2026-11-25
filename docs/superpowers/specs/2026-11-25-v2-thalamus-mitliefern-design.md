@@ -26,7 +26,7 @@ in Spine fehlt beides, Auslieferung und Karte.
 ## Entwurf
 
 **Zip (`tools/build_app_zip.py`).** Neues Pflicht-Argument `--thalamus PATH`, ein Checkout des
-Thalamus-Repos; daraus baut das Skript mit `uv build --wheel` das Wheel `thalamus-<v>-py3-none-any.whl`
+Thalamus-Repos; daraus baut das Skript mit `uv build` (erst sdist, dann Wheel) das Wheel `thalamus-<v>-py3-none-any.whl`
 und legt es neben das Spine-Wheel. Fehlt das Argument oder ist es kein Thalamus-Checkout, bricht der
 Bau ab (kein Zip ohne Thalamus). `README.txt` nennt beide Versionen.
 
