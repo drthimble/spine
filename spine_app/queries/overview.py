@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from spine.config import KnowledgeEntry, SinkConfig
+from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
 from spine.messages import recorded_text
 from spine.runlog import RunLog, RunRecord
@@ -21,7 +21,7 @@ from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_
 @dataclass(frozen=True)
 class SourceInfo:
     format: str
-    path: str            # as written in [[knowledge]]
+    path: str            # as written in [[sources]]
     # A relative path against the config file's folder: the app runs the CLI there (spec §5.3).
     resolved: Path
     exists: bool
@@ -171,7 +171,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     except ConfigUnusable as exc:
         return Overview(config_error=str(exc))
     cfg, db_path = ssot.config, ssot.path
-    sources = tuple(map(_source_info, cfg.knowledge))
+    sources = tuple(map(_source_info, cfg.sources))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
     topics_wiki = next((w for w in wikis if w.maintain_pages), None)
@@ -201,7 +201,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
         **common)
 
 
-def _source_info(entry: KnowledgeEntry) -> SourceInfo:
+def _source_info(entry: SourceEntry) -> SourceInfo:
     resolved = Path(entry.resolved)
     return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
                       exists=os.path.exists(resolved),

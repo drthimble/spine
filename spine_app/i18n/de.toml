@@ -33,7 +33,7 @@ time = "{day}. {month} {year}, {hhmm}"
 pull_request = "Pull-Request"
 merge_request = "Merge-Request"
 
-# Der Name eines Quellformats, das kein Eigenname ist, nach seinem [[knowledge]]-format
+# Der Name eines Quellformats, das kein Eigenname ist, nach seinem [[sources]]-format
 # (spine_app.queries.settings.FORMAT_NAMES).
 [format.names]
 claude-chat-export = "claude.ai – offizieller Export"
@@ -1068,11 +1068,11 @@ db_not_string = "`db` muss ein nicht leerer Text sein"
 author_not_string = "`author` muss ein nicht leerer Text sein"
 author_ident = "`author` darf keine Steuerzeichen (Zeilenumbrüche) oder spitzen Klammern enthalten: git würde sie aus dem Autor eines Commits streichen; eine E-Mail gehört in author_email"
 author_email_invalid = "`author_email` muss ein nicht leerer Text ohne Steuerzeichen (Zeilenumbrüche) oder spitze Klammern sein"
-knowledge_not_array = "knowledge muss eine Liste von Tabellen sein ([[knowledge]])"
-knowledge_incomplete = "[[knowledge]] #{number} braucht `path` und `format`"
-knowledge_path = "[[knowledge]] #{number}: `path` muss ein nicht leerer Text sein"
-knowledge_format = "[[knowledge]] #{number}: `format` muss ein Text sein"
-unknown_format = "[[knowledge]] #{number}: unbekanntes Format '{format}'; gültig: {valid}"
+sources_not_array = "sources muss eine Liste von Tabellen sein ([[sources]])"
+sources_incomplete = "[[sources]] #{number} braucht `path` und `format`"
+sources_path = "[[sources]] #{number}: `path` muss ein nicht leerer Text sein"
+sources_format = "[[sources]] #{number}: `format` muss ein Text sein"
+unknown_format = "[[sources]] #{number}: unbekanntes Format '{format}'; gültig: {valid}"
 summary_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit content = \"summary\" braucht eine eigene Bank"
 manual_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
 author_needed = "[sinks.{name}]: with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"

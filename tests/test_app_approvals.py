@@ -47,7 +47,7 @@ REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wir
 RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
                      "ändert sich der Chat, wird er wieder gefragt")
 
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'

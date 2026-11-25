@@ -54,7 +54,7 @@ the file `--config` names; `--db` overrides the database.
 
 | Command | What it does |
 |---|---|
-| `ingest [PATH --source FORMAT]` | read every `[[knowledge]]` folder, or one path, into the SSOT |
+| `ingest [PATH --source FORMAT]` | read every `[[sources]]` folder, or one path, into the SSOT |
 | `enrich [ID…]` | enrich the chats whose enrichment is missing or stale (needs `[enrich]`) |
 | `sync [--sink NAME] [--replay]` | pass the SSOT on to every sink, or one; `--replay` from the start |
 | `run [--enrich]` | `ingest`, optionally `enrich`, then `sync` |

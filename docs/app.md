@@ -387,7 +387,7 @@ that part as a run, and the page shows its result.
 
 ### Sources
 
-**Sources** are the `[[knowledge]]` entries of `spine.toml`, each a row with its name, whether
+**Sources** are the `[[sources]]` entries of `spine.toml`, each a row with its name, whether
 its folder is there and how many files are waiting. **Add source** offers:
 
 | Name | Format |
@@ -753,7 +753,7 @@ Some changes the forms cannot make well:
   the link pointed to stays unchanged.
 - Removing the last source can take a comment just before the next table with it.
 
-A value the forms cannot work with (`knowledge = "x"` instead of `[[knowledge]]`, say) is
+A value the forms cannot work with (`sources = "x"` instead of `[[sources]]`, say) is
 refused at the form: repair it by hand.
 
 ## Quitting, and starting again

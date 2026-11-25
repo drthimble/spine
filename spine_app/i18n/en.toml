@@ -34,7 +34,7 @@ time = "{day} {month} {year}, {hhmm}"
 pull_request = "pull request"
 merge_request = "merge request"
 
-# The name of a source format that is no proper name, by its [[knowledge]] format
+# The name of a source format that is no proper name, by its [[sources]] format
 # (spine_app.queries.settings.FORMAT_NAMES).
 [format.names]
 claude-chat-export = "claude.ai – official export"
@@ -1059,11 +1059,11 @@ db_not_string = "`db` must be a non-empty string"
 author_not_string = "`author` must be a non-empty string"
 author_ident = "`author` must hold no control characters (line breaks) or angle brackets: git would drop them from a commit's author; an email goes into author_email"
 author_email_invalid = "`author_email` must be a non-empty string without control characters (line breaks) or angle brackets"
-knowledge_not_array = "knowledge must be an array of tables ([[knowledge]])"
-knowledge_incomplete = "[[knowledge]] #{number} needs both `path` and `format`"
-knowledge_path = "[[knowledge]] #{number}: `path` must be a non-empty string"
-knowledge_format = "[[knowledge]] #{number}: `format` must be a string"
-unknown_format = "[[knowledge]] #{number} unknown format '{format}'; valid: {valid}"
+sources_not_array = "sources must be an array of tables ([[sources]])"
+sources_incomplete = "[[sources]] #{number} needs both `path` and `format`"
+sources_path = "[[sources]] #{number}: `path` must be a non-empty string"
+sources_format = "[[sources]] #{number}: `format` must be a string"
+unknown_format = "[[sources]] #{number} unknown format '{format}'; valid: {valid}"
 summary_bank_shared = "[sinks.{name}]: same provider and bank as '{other}'; a sink with content = \"summary\" needs a bank of its own"
 manual_bank_shared = "[sinks.{name}]: same provider and bank as '{other}'; a sink with approval = \"manual\" needs a bank of its own"
 author_needed = "[sinks.{name}]: with_author = true needs a top-level author = \"...\" in spine.toml"

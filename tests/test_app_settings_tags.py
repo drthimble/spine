@@ -18,7 +18,7 @@ from tests.app_helpers import (BASE, OWN, app, client, in_request, runner,  # no
                                secret, settings_page, settings_raw)
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
-SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
 HOME = ('[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
         'home = true\nmaintain_pages = false\n')
 TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'

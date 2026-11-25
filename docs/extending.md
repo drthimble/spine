@@ -75,7 +75,7 @@ NORMALIZERS = {
 }
 ```
 
-The `--source` choices of `spine ingest` and the formats `[[knowledge]]` accepts come from it.
+The `--source` choices of `spine ingest` and the formats `[[sources]]` accepts come from it.
 
 **5. Test** as `tests/test_normalizer_*.py` and `tests/test_ingest_idempotency.py` do: `detect`
 true and false; a golden `parse` (the `(role, content)` sequence); `document_id` stable across

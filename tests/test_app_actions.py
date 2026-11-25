@@ -648,12 +648,12 @@ PORTION = ("run", "--enrich", "--limit", "25")
 
 
 def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
-                   knowledge: bool = True) -> Path:
-    """Write a spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
+                   sources: bool = True) -> Path:
+    """Write a spine.toml with db = "spine.db" and, as asked, a [[sources]] entry, a
     sink and [enrich]."""
     text = 'db = "spine.db"\n'
-    if knowledge:
-        text += '[[knowledge]]\npath = "knowledge/claude-chat"\nformat = "claude-chat"\n'
+    if sources:
+        text += '[[sources]]\npath = "knowledge/claude-chat"\nformat = "claude-chat"\n'
     if sinks:
         text += ('[hindsight.h]\nurl = "http://h:1"\n[sinks.h]\n'
                  'provider = "hindsight"\nhindsight = "h"\nbank = "b"\n')
@@ -785,10 +785,10 @@ def test_update_plan_for_refuses_a_broken_config_and_no_source(make_runner, inst
     assert str(exc.value) == f"{instance} is not UTF-8 text"
     with pytest.raises(ActionError, match=r"^config file not found: "):
         _start_update(runner, instance.parent / "nope.toml", 25)
-    _update_config(instance, knowledge=False)
+    _update_config(instance, sources=False)
     with pytest.raises(NoSource) as exc:
         _start_update(runner, instance, 25)
-    assert str(exc.value) == "spine.toml has no [[knowledge]] source yet"
+    assert str(exc.value) == "spine.toml has no [[sources]] entry yet"
     assert runner.current() is None
 
 

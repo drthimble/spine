@@ -188,7 +188,7 @@ CODES: dict[str, str] = {
     # What is wrong with a spine.toml (spine.config.ConfigError, load_config): the CLI prints it
     # after `config error: `, the app at the settings. `where` is the table as spine.toml names
     # it, ending as the message goes on (`[sinks.x]:`, `[wikis.x]:`, `[enrich]`, `[enrich]:`,
-    # `[[knowledge]] #2:`), `key` a key of it, `keys` and `valid` lists of keys, `number` a
+    # `[[sources]] #2:`), `key` a key of it, `keys` and `valid` lists of keys, `number` a
     # table's position (from 1). A value that need not be a string (a forge, a branch, a
     # provider) comes as its repr. `why` and `problem` are the reasons as they are (os_reason,
     # TOML's, a forge's, spine.probe.url_problem's).
@@ -282,11 +282,11 @@ CODES: dict[str, str] = {
                             "goes into author_email"),
     "config.author_email_invalid": ("`author_email` must be a non-empty string without control "
                                     "characters (line breaks) or angle brackets"),
-    "config.knowledge_not_array": "knowledge must be an array of tables ([[knowledge]])",
-    "config.knowledge_incomplete": "[[knowledge]] #{number} needs both `path` and `format`",
-    "config.knowledge_path": "[[knowledge]] #{number}: `path` must be a non-empty string",
-    "config.knowledge_format": "[[knowledge]] #{number}: `format` must be a string",
-    "config.unknown_format": "[[knowledge]] #{number} unknown format {format!r}; valid: {valid}",
+    "config.sources_not_array": "sources must be an array of tables ([[sources]])",
+    "config.sources_incomplete": "[[sources]] #{number} needs both `path` and `format`",
+    "config.sources_path": "[[sources]] #{number}: `path` must be a non-empty string",
+    "config.sources_format": "[[sources]] #{number}: `format` must be a string",
+    "config.unknown_format": "[[sources]] #{number} unknown format {format!r}; valid: {valid}",
     "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
                                    'sink with content = "summary" needs a bank of its own'),
     "config.manual_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '

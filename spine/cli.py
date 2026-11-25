@@ -162,7 +162,7 @@ def _parse_ingested_at(value: str) -> str:
 
 def _ingest_targets(args) -> tuple[list[tuple[str, str]] | None, int | None]:
     """The entries `spine ingest` takes, as `(path, source)`: the explicit path with its
-    --source, else every [[knowledge]] entry (_knowledge_entries); or (None, rc 2) once the
+    --source, else every [[sources]] entry (_source_entries); or (None, rc 2) once the
     error of a misused flag is printed and recorded."""
     if args.path is not None:
         if args.source is None:
@@ -176,20 +176,20 @@ def _ingest_targets(args) -> tuple[list[tuple[str, str]] | None, int | None]:
     if misused:
         return None, _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
                                   f"explicit path — use: spine ingest <path> --source NAME "
-                                  f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
+                                  f"[--ingested-at WHEN]. Omit it to ingest every [[sources]] "
                                   f"entry from config.")
-    return _knowledge_entries(args)
+    return _source_entries(args)
 
 
-def _knowledge_entries(args) -> tuple[list[tuple[str, str]] | None, int | None]:
-    """Every [[knowledge]] entry of the config as `(path, source)`, what `spine run` always
+def _source_entries(args) -> tuple[list[tuple[str, str]] | None, int | None]:
+    """Every [[sources]] entry of the config as `(path, source)`, what `spine run` always
     ingests; or (None, rc 2) once the error is printed and recorded when there is none."""
     cfg = getattr(args, "_config", None)
-    if cfg is None or not cfg.knowledge:
-        return None, _error(args, "ingest: no path given and no [[knowledge]] entries in config "
+    if cfg is None or not cfg.sources:
+        return None, _error(args, "ingest: no path given and no [[sources]] entries in config "
                                   "(create spine.toml, pass --config, or give a path + "
                                   "--source)")
-    return [(e.resolved, e.format) for e in cfg.knowledge], None
+    return [(e.resolved, e.format) for e in cfg.sources], None
 
 
 def _ingest_entries(args, entries: list[tuple[str, str]]) -> tuple[int, int | None]:
@@ -1325,7 +1325,7 @@ def _cmd_run(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    entries, rc = _knowledge_entries(args)      # run always ingests every [[knowledge]] entry
+    entries, rc = _source_entries(args)      # run always ingests every [[sources]] entry
     if rc is not None:
         return rc
     rejected, rc = _ingest_entries(args, entries)
@@ -1655,7 +1655,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_common(py)
     py.set_defaults(func=_cmd_sync)
 
-    pr = command("run", help="ingest every [[knowledge]] entry, then sync")
+    pr = command("run", help="ingest every [[sources]] entry, then sync")
     wiring.add_sync_flags(pr)
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
@@ -1783,7 +1783,7 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="the database: opened read-only, its chats counted (a missing one is "
                          "not created)")
     pk.add_argument("--sources", action="store_true",
-                    help="every [[knowledge]] entry: there, and how many files its format finds")
+                    help="every [[sources]] entry: there, and how many files its format finds")
     pk.add_argument("--enrich", action="store_true",
                     help="[enrich]: the tag list, the prompts, the key and the LLM endpoint")
     pk.add_argument("--sink", action="append", default=None, metavar="NAME",

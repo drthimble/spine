@@ -253,7 +253,7 @@ commit, no push) and writes no run record.
 
 ```bash
 spine check                      # everything
-spine check --ssot --sources     # the database and the [[knowledge]] entries
+spine check --ssot --sources     # the database and the [[sources]] entries
 spine check --enrich             # the tag list and [enrich]
 spine check --sink main --sink team
 ```

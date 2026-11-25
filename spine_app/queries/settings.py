@@ -75,7 +75,7 @@ def hindsight_key_name(name: str) -> str:
 
 @dataclass(frozen=True)
 class SourceForm:
-    index: int              # its place among the [[knowledge]] entries, from 0
+    index: int              # its place among the [[sources]] entries, from 0
     path: str               # as written in spine.toml
     format: str
     resolved: Path | None   # a relative path against the config's folder, where the CLI runs;
@@ -230,9 +230,9 @@ def read_settings(instance: Instance) -> SettingsView:
     except ConfigError as exc:
         config_error = coded_text(exc.message)
     config_dir = config_path.parent
-    knowledge = data.get("knowledge")
+    entries = data.get("sources")
     sources = tuple(_source(i, entry, config_dir)
-                    for i, entry in enumerate(knowledge if isinstance(knowledge, list) else ()))
+                    for i, entry in enumerate(entries if isinstance(entries, list) else ()))
     enrich = data.get("enrich")
     enrich = enrich if isinstance(enrich, dict) else None
     sinks = _named(data, "sinks")
