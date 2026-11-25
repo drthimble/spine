@@ -134,19 +134,50 @@ def test_start_appends_to_the_log(fake, tmp_path):
     assert (logs / LOG_NAME).read_text(encoding="utf-8").startswith("an earlier run\n")
 
 
-def test_start_failure_returns_the_log_tail(fake, tmp_path):
-    _scenario(fake, fail_start=True)
-    logs = tmp_path / "logs"
+def _old_log(logs: Path) -> None:
+    """A thalamus.log in `logs` with 30 lines of earlier runs."""
     logs.mkdir()
     (logs / LOG_NAME).write_text("".join(f"old line {i}\n" for i in range(30)),
                                  encoding="utf-8")
+
+
+def test_start_failure_returns_what_this_start_wrote(fake, tmp_path):
+    # The log's lines of earlier runs are not this start's: they are not shown.
+    _scenario(fake, fail_start=True)
+    logs = tmp_path / "logs"
+    _old_log(logs)
     began = time.monotonic()
     with pytest.raises(ThalamusError) as exc:
         start(fake, tmp_path / "spine.toml", logs)
     assert time.monotonic() - began < 10         # it ended: no wait for START_TIMEOUT
-    lines = str(exc.value).splitlines()
-    assert lines[-1] == "fake thalamus: cannot start"
-    assert len(lines) == 20 and lines[0] == "old line 11"
+    assert str(exc.value) == "fake thalamus: cannot start"
+    assert (logs / LOG_NAME).read_text(encoding="utf-8").startswith("old line 0\n")
+
+
+class _Ended:
+    """A started process that has ended (exit 1) without a running app."""
+
+    def poll(self):
+        return 1
+
+    def wait(self):
+        return 1
+
+
+def test_start_failure_shows_at_most_its_last_20_lines(tmp_path, monkeypatch):
+    logs = tmp_path / "logs"
+    _old_log(logs)
+
+    def popen(argv, *, stdout, **kwargs):       # a start that writes 30 lines and ends
+        stdout.write("".join(f"new line {i}\n" for i in range(30)).encode())
+        stdout.flush()
+        return _Ended()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(thalamus, "running_url", lambda exe: None)
+    with pytest.raises(ThalamusError) as exc:
+        start(tmp_path / EXE_NAME, tmp_path / "spine.toml", logs)
+    assert str(exc.value).splitlines() == [f"new line {i}" for i in range(10, 30)]
 
 
 def test_start_gives_up_after_the_timeout(fake, tmp_path, monkeypatch):
@@ -174,7 +205,7 @@ def test_start_names_a_logs_folder_it_cannot_create(fake, tmp_path):
 
 # --- the start on Windows, with a stand-in for Popen ------------------------------------------
 
-DETACHED, GROUP, BREAKAWAY = 0x8, 0x200, 0x1000000
+DETACHED, GROUP, BREAKAWAY, NO_WINDOW = 0x8, 0x200, 0x1000000, 0x8000000
 URL = "http://127.0.0.1:47300/start"
 
 
@@ -191,39 +222,53 @@ class _Process:
 @pytest.fixture
 def windows(tmp_path, monkeypatch):
     """start() as on Windows (tmp_path is made before): `calls` lists the creationflags of each
-    Popen, a call with flags in `refuse` raises OSError, and Thalamus answers `app --url` at
-    once."""
-    win = SimpleNamespace(calls=[], refuse=set(), exe=tmp_path / "thalamus.exe",
+    Popen and `kwargs` its other keyword arguments, a call with flags in `refuse` raises
+    OSError, and Thalamus answers `app --url` at once."""
+    win = SimpleNamespace(calls=[], kwargs=[], refuse=set(), exe=tmp_path / "thalamus.exe",
                           config=tmp_path / "spine.toml", logs=tmp_path / "logs")
 
     def popen(argv, *, creationflags, **kwargs):
         win.calls.append(creationflags)
+        win.kwargs.append(kwargs)
         if creationflags in win.refuse:
             raise PermissionError(13, "Access is denied")
         return _Process()
 
     monkeypatch.setattr(sys, "platform", "win32")
     for name, value in (("DETACHED_PROCESS", DETACHED), ("CREATE_NEW_PROCESS_GROUP", GROUP),
-                        ("CREATE_BREAKAWAY_FROM_JOB", BREAKAWAY)):
+                        ("CREATE_BREAKAWAY_FROM_JOB", BREAKAWAY), ("CREATE_NO_WINDOW", NO_WINDOW)):
         monkeypatch.setattr(subprocess, name, value, raising=False)
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(thalamus, "running_url", lambda exe: URL)
     return win
 
 
+def _detached_output(windows, kwargs: dict) -> None:
+    """`kwargs` (of a Popen) start the child without input, its output and errors into the log."""
+    assert kwargs["stdin"] == subprocess.DEVNULL
+    assert kwargs["stdout"].name == str(windows.logs / LOG_NAME)
+    assert kwargs["stderr"] == subprocess.STDOUT
+
+
 def test_windows_start_breaks_away_from_the_job(windows):
+    # Without DETACHED_PROCESS: thalamus.exe is uv's console launcher, and its python child
+    # would get a console window of its own, whose closing ends Thalamus.
     assert start(windows.exe, windows.config, windows.logs) == URL
-    assert windows.calls == [DETACHED | GROUP | BREAKAWAY]
+    assert windows.calls == [NO_WINDOW | GROUP | BREAKAWAY]
+    [kwargs] = windows.kwargs
+    _detached_output(windows, kwargs)
 
 
 def test_windows_start_within_a_job_that_allows_no_breakaway(windows):
-    windows.refuse.add(DETACHED | GROUP | BREAKAWAY)
+    windows.refuse.add(NO_WINDOW | GROUP | BREAKAWAY)
     assert start(windows.exe, windows.config, windows.logs) == URL
-    assert windows.calls == [DETACHED | GROUP | BREAKAWAY, DETACHED | GROUP]
+    assert windows.calls == [NO_WINDOW | GROUP | BREAKAWAY, NO_WINDOW | GROUP]
+    for kwargs in windows.kwargs:
+        _detached_output(windows, kwargs)
 
 
 def test_windows_start_that_fails_both_ways(windows):
-    windows.refuse.update({DETACHED | GROUP | BREAKAWAY, DETACHED | GROUP})
+    windows.refuse.update({NO_WINDOW | GROUP | BREAKAWAY, NO_WINDOW | GROUP})
     with pytest.raises(ThalamusError, match="cannot start .*Access is denied"):
         start(windows.exe, windows.config, windows.logs)
     assert len(windows.calls) == 2
@@ -239,7 +284,7 @@ def test_ensure_running_does_not_start_twice(fake, tmp_path):
 
 def test_stop(fake, tmp_path):
     start(fake, tmp_path / "spine.toml", tmp_path / "logs")
-    stop(fake)
+    assert stop(fake) is True
     assert running_url(fake) is None
     assert not (fake.parent / "running.json").exists()
 
@@ -258,7 +303,7 @@ def test_stop_ends_the_process(fake, tmp_path):
 
 def test_stop_when_none_runs_does_nothing(fake):
     _scenario(fake, fail_quit=True)                 # --quit would fail: it is not called
-    stop(fake)
+    assert stop(fake) is False
     assert not (fake.parent / "quit").exists()
 
 

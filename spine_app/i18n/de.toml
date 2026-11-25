@@ -595,9 +595,11 @@ tags_removed = "Tags entfernt."
 checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
 unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
 key_kept = "Gespeichert. Die Quelle nimmt den Schlüssel aus {file}, der schon da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."
-# Der Thalamus-Schalter, an oder aus gespeichert, und Thalamus damit gestartet oder gestoppt.
+# Der Thalamus-Schalter, an oder aus gespeichert, und Thalamus damit gestartet oder gestoppt;
+# aus gespeichert, während keiner läuft oder antwortet: nichts gestoppt.
 started = "Gespeichert. Thalamus läuft."
 stopped = "Gespeichert. Thalamus ist gestoppt."
+not_running = "Gespeichert. Thalamus läuft nicht oder antwortet nicht."
 
 # Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]

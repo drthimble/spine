@@ -61,6 +61,7 @@ from spine_app.web.language import core_text, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
 from spine_app.web.state import app_state
+from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("data", __name__)
 
@@ -77,6 +78,12 @@ RESTORE_TITLE = text_key("settings.data.restore")
 NO_PART = text_key("settings.restore.no_part")
 # Thalamus is not installed (the overview's card says so too).
 THALAMUS_NOT_INSTALLED = text_key("thalamus.not_installed")
+# The card's heading over Thalamus' output when a start or stop failed (the switch is saved).
+THALAMUS_NOT_STARTED = text_key("settings.thalamus.not_started")
+THALAMUS_NOT_STOPPED = text_key("settings.thalamus.not_stopped")
+# The card's confirmation (settings.DONE) by what switch_thalamus did.
+THALAMUS_DONE = {"not_installed": "saved", "running": "started", "stopped": "stopped",
+                 "not_running": "not_running"}
 
 
 @bp.get("/settings/data")
@@ -116,15 +123,14 @@ def _no_wiki_part(cfg: Config | None) -> str | None:
 @bp.post("/settings/thalamus")
 def save_thalamus():
     """The Thalamus switch (`on`, sent only while ticked): on, [app] thalamus = true is written
-    and Thalamus started unless it runs (thalamus.ensure_running); off, the key goes (and [app]
-    with it when nothing else is left in it) and a running Thalamus is stopped. A start or stop
-    that fails leaves the switch saved (the next start of the app tries again) and shows
-    Thalamus' output at the card under its heading (422). Switching on without Thalamus
-    installed is refused at the card (the card greys the box then); switching off works
-    without it."""
+    and Thalamus started unless it runs; off, the key goes (and [app] with it when nothing else
+    is left in it) and a running Thalamus is stopped (switch_thalamus). The confirmation says
+    which, and that none was stopped when none runs or answers. A start or stop that fails
+    leaves the switch saved (the next start of the app tries again) and shows Thalamus' output
+    at the card under its heading (422). Switching on without Thalamus installed is refused at
+    the card (the card greys the box then); switching off works without it."""
     on = "on" in flask.request.form
-    exe = thalamus.find_thalamus()
-    if on and exe is None:
+    if on and thalamus.find_thalamus() is None:
         return render(422, "thalamus", t(THALAMUS_NOT_INSTALLED))
 
     def change(doc) -> None:
@@ -144,18 +150,10 @@ def save_thalamus():
     refused = _edit("thalamus", change, {})
     if refused is not None:
         return refused
-    if exe is None:
-        return saved("thalamus")
-    state = app_state()
-    try:
-        if on:
-            thalamus.ensure_running(exe, state.config_path, state.instance.logs_dir)
-        else:
-            thalamus.stop(exe)
-    except thalamus.ThalamusError as exc:
-        heading = t("settings.thalamus.not_started") if on else t("settings.thalamus.not_stopped")
-        return render(422, "thalamus", f"{heading}\n{exc}")
-    return saved("thalamus", "started" if on else "stopped")
+    switched = switch_thalamus(on, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+    if switched.error:
+        return render(422, "thalamus", switched.error)
+    return saved("thalamus", THALAMUS_DONE[switched.outcome])
 
 
 @bp.post("/settings/backup")

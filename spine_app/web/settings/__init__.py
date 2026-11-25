@@ -78,9 +78,11 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "unchecked": text_key("settings.done.unchecked"),
         # a new source took the key file already there: sources.KEY_KEPT, with `?item=`
         "key_kept": text_key("settings.done.key_kept"),
-        # the Thalamus switch saved, and Thalamus started or stopped with it (data.save_thalamus)
+        # the Thalamus switch saved, and Thalamus started or stopped with it, or switched off
+        # with none running or answering (data.save_thalamus)
         "started": text_key("settings.done.started"),
-        "stopped": text_key("settings.done.stopped")}
+        "stopped": text_key("settings.done.stopped"),
+        "not_running": text_key("settings.done.not_running")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (processing.save_enrich; why stands in the log) or not now, as the
 # runner is taken (those of the job: run_panel.job_error, every code of its JOB_ERRORS; the others

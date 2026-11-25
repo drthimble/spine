@@ -18,6 +18,7 @@ from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.web.language import t
 from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
+from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("overview", __name__)
 
@@ -40,6 +41,9 @@ COMMAND_LABELS = {
 # (overview.sink.held), never shown by its name.
 HELD_KEYS = {"enrichment": text_key("overview.sink.held_enrichment"),
              "home wiki": text_key("overview.sink.held_home")}
+# The card "Agent access": the heading over Thalamus' output when a start or stop failed.
+THALAMUS_NOT_STARTED = text_key("thalamus.not_started")
+THALAMUS_NOT_STOPPED = text_key("thalamus.not_stopped")
 
 
 @bp.get("/")
@@ -100,22 +104,13 @@ def stop_thalamus():
 def _thalamus_action(start: bool):
     """Start or stop Thalamus as the card asks, back to the card. Only while [app] thalamus is
     on, as the card exists only then (a page from before the switch went off does nothing).
-    One that fails renders the overview at once (422) with a heading in the request's language
-    over Thalamus' output in the card (a short reason when there is none). Without Thalamus
-    nothing happens: the card says it is not installed."""
-    state = app_state()
-    exe = (thalamus.find_thalamus() if read_app_settings(state.config_path).thalamus
-           else None)
-    if exe is not None:
-        try:
-            if start:
-                thalamus.ensure_running(exe, state.config_path, state.instance.logs_dir)
-            else:
-                thalamus.stop(exe)
-        except thalamus.ThalamusError as exc:
-            heading = t("thalamus.not_started") if start else t("thalamus.not_stopped")
-            output = str(exc) or t("thalamus.no_output", log=f"logs/{thalamus.LOG_NAME}")
-            return _overview(thalamus_error=f"{heading}\n{output}")
+    One that fails renders the overview at once (422) with the card's heading over Thalamus'
+    output in the card (switch_thalamus). Without Thalamus nothing happens: the card says it is
+    not installed."""
+    if read_app_settings(app_state().config_path).thalamus:
+        switched = switch_thalamus(start, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+        if switched.error:
+            return _overview(thalamus_error=switched.error)
     return _to_page(_anchor="thalamus")
 
 

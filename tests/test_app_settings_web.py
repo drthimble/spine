@@ -4887,9 +4887,42 @@ def test_thalamus_switch_off_removes_the_key_and_stops(client, inst, fake_thalam
     page = _followed(client, response)
     assert _states(page)["thalamus"] == "aus"
     assert _ok(_card(page, "thalamus")) == ["Gespeichert. Thalamus ist gestoppt."]
-    # Off once more, with none running: nothing to stop.
-    assert _switch(client, False).status_code == 303
+    # Off once more, with none running (or answering): nothing stopped, and it says so.
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?not_running=thalamus#thalamus"
     assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
+    assert _ok(_card(_followed(client, response), "thalamus")) == [
+        "Gespeichert. Thalamus läuft nicht oder antwortet nicht."]
+
+
+def test_thalamus_switch_confirmations_in_english(client, inst, fake_thalamus, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    client = in_english(client)
+    for on, said in ((True, "Saved. Thalamus is running."),
+                     (False, "Saved. Thalamus has stopped."),
+                     (False, "Saved. Thalamus is not running or does not answer.")):
+        response = _switch(client, on)
+        assert response.status_code == 303
+        page = english_page(client.get(f"{BASE}{response.headers['Location']}"))
+        assert _ok(_card(page, "thalamus")) == [said]
+
+
+def test_thalamus_start_without_output_names_the_log(client, inst, fake_thalamus, monkeypatch):
+    # A start that printed nothing (an empty log) names the log instead, as the overview does.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+
+    def fails(exe, config_path, logs_dir):
+        raise thalamus.ThalamusError("")
+
+    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    response = _switch(client, True)
+    assert response.status_code == 422
+    [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
+    assert warning.text == ("Gespeichert, aber Thalamus ist nicht gestartet: keine Ausgabe, "
+                            "siehe logs/thalamus.log")
 
 
 def test_thalamus_start_error_is_shown(client, inst, fake_thalamus, monkeypatch):

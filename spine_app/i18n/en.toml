@@ -589,9 +589,11 @@ tags_removed = "Tags removed."
 checking = "Saved. The language model is being checked now."
 unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
 key_kept = "Saved. The source takes the key from {file}, which was already there; if it belongs to another instance, enter the right one here."
-# The Thalamus switch, saved on or off, and Thalamus started or stopped with it.
+# The Thalamus switch, saved on or off, and Thalamus started or stopped with it; saved off
+# while none runs or answers: nothing stopped.
 started = "Saved. Thalamus is running."
 stopped = "Saved. Thalamus has stopped."
+not_running = "Saved. Thalamus is not running or does not answer."
 
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]

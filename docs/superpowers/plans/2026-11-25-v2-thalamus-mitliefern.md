@@ -23,9 +23,11 @@ und Übersicht rufen nur dieses Modul. Thalamus läuft losgelöst, nie im `Runne
 - Die Datei `thalamus` (Windows `thalamus.exe`) liegt im selben Ordner wie die eigene
   `spine-app`-Datei: `Path(sys.argv[0]).absolute().parent`, **ohne** `resolve()` (uv legt dort
   Verweise auf die Umgebungen ab). Sonst `shutil.which("thalamus")`, sonst nicht installiert.
-- Losgelöster Start: POSIX `start_new_session=True`; Windows `DETACHED_PROCESS |
-  CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`; stdin `DEVNULL`, stdout+stderr angehängt an
-  `<instanz>/logs/thalamus.log`.
+- Losgelöster Start: POSIX `start_new_session=True`; Windows `CREATE_NO_WINDOW |
+  CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB` (ohne Breakaway nochmal, wenn der Job es
+  verweigert), **kein** `DETACHED_PROCESS` (`thalamus.exe` ist uvs Konsolen-Starter; sein
+  python.exe bekäme sonst ein sichtbares eigenes Konsolenfenster, dessen Schließen Thalamus
+  beendet); stdin `DEVNULL`, stdout+stderr angehängt an `<instanz>/logs/thalamus.log`.
 - Beenden von Spine beendet Thalamus nie.
 - Kein Zip ohne Thalamus: `--thalamus PATH` ist Pflicht beim Zip-Bau.
 - Windows ist „gebaut, nicht erprobt“; die Doku sagt das.

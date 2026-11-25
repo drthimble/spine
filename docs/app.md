@@ -165,7 +165,7 @@ The main labels:
 |---|---|
 | Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
+| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
@@ -761,12 +761,15 @@ app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it
 every start of the app starts it too, and the card **Agent access** on
 [the overview](#the-overview) opens, starts and stops it. Unticked and saved, the key goes (and
 `[app]` with it when nothing else is left in it), and the app stops a running Thalamus
-(`thalamus app --quit`): **Saved. Thalamus has stopped.** A start or stop that fails keeps the
-switch as saved and shows Thalamus' output at the card (a start: the last lines of
-`logs/thalamus.log`). Quitting Spine never ends Thalamus: agents use it with the app closed as
-well. Without Thalamus (a development install) the card says **Thalamus is not installed;
-reinstall Spine with the installer from the zip.** and the box is greyed; one switched on before
-can still be switched off. On Windows this is built but not yet tried out, as Thalamus itself.
+(`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not running
+or does not answer.** when there was none to stop. A start or stop that fails keeps the switch as
+saved and shows Thalamus' output at the card (a start: the last lines it wrote to
+`logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).
+`logs/thalamus.log` collects Thalamus' console output of every start and is not rotated.
+Quitting Spine never ends Thalamus: agents use it with the app closed as well. Without Thalamus
+(a development install) the card says **Thalamus is not installed; reinstall Spine with the
+installer from the zip.** and the box is greyed; one switched on before can still be switched
+off. On Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs.

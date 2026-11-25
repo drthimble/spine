@@ -10,6 +10,7 @@ logs/thalamus.log of the instance): quitting Spine never ends Thalamus, agents u
 closed as well. No Flask here."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -64,7 +65,8 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
     """Start Thalamus detached with the spine.toml `config_path` included, its output appended to
     `logs_dir`/LOG_NAME, and wait until `app --url` answers: the start URL. One that cannot be
     started, ends without a running app or does not answer within START_TIMEOUT is a
-    ThalamusError with the last lines of the log (or why the log or the program failed)."""
+    ThalamusError with the last lines this start wrote to the log (or why the log or the program
+    failed)."""
     log_path = logs_dir / LOG_NAME
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
@@ -75,6 +77,7 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
     except OSError as exc:
         raise ThalamusError(f"cannot write {log_path}: {os_reason(exc)}") from exc
     with log:
+        offset = log.seek(0, os.SEEK_END)        # where this start's output begins
         try:
             proc = _spawn_detached(
                 [str(exe), "app", "--include", str(config_path), "--no-browser"], log)
@@ -92,7 +95,7 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
         if url is not None:
             return url
         if ended or time.monotonic() >= deadline:
-            raise ThalamusError(_tail(log_path))
+            raise ThalamusError(_tail(log_path, offset))
         time.sleep(_POLL)
 
 
@@ -102,12 +105,12 @@ def ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str:
     return url if url is not None else start(exe, config_path, logs_dir)
 
 
-def stop(exe: Path) -> None:
-    """Stop the running Thalamus (`app --quit`) and wait until it has stopped; nothing when none
-    runs. A quit that fails is a ThalamusError with Thalamus' output (its exit code when it
-    printed nothing)."""
+def stop(exe: Path) -> bool:
+    """Stop the running Thalamus (`app --quit`) and wait until it has stopped: True; nothing when
+    none runs or answers (running_url): False. A quit that fails is a ThalamusError with
+    Thalamus' output (its exit code when it printed nothing)."""
     if running_url(exe) is None:
-        return
+        return False
     try:
         done = subprocess.run([str(exe), "app", "--quit"], stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, encoding="utf-8",
@@ -118,12 +121,16 @@ def stop(exe: Path) -> None:
         raise ThalamusError(f"cannot start {exe}: {os_reason(exc)}") from exc
     if done.returncode != 0:
         raise ThalamusError((done.stdout + done.stderr).strip() or f"exit {done.returncode}")
+    return True
 
 
-def _tail(log_path: Path) -> str:
-    """The last _TAIL_LINES lines of the log; empty when it cannot be read."""
+def _tail(log_path: Path, offset: int) -> str:
+    """The last _TAIL_LINES lines of the log from byte `offset` on (what one start wrote, not the
+    earlier runs'); empty when it cannot be read."""
     try:
-        text = log_path.read_text(encoding="utf-8", errors="replace")
+        with log_path.open("rb") as log:
+            log.seek(offset)
+            text = log.read().decode("utf-8", errors="replace")
     except OSError:
         return ""
     return "\n".join(text.splitlines()[-_TAIL_LINES:])
@@ -131,14 +138,16 @@ def _tail(log_path: Path) -> str:
 
 def _spawn_detached(argv: list[str], log: BinaryIO) -> subprocess.Popen:
     """Start `argv` as a child that outlives the app, its output into `log`: a session of its own
-    (POSIX), or a process group of its own without the app's console (Windows). On Windows it
-    also breaks away from the app's job (uv's launcher runs the app in one, which may end its
-    members with it); a job that allows no breakaway refuses that start, and the child starts
-    once more within the job."""
+    (POSIX), or a process group of its own with a console that has no window (Windows; as the
+    app's CLI children, actions.py). Not DETACHED_PROCESS: thalamus.exe is uv's console launcher,
+    and its python child would get a console window of its own, whose closing ends Thalamus. On
+    Windows it also breaks away from the app's job (uv's launcher runs the app in one, which may
+    end its members with it); a job that allows no breakaway refuses that start, and the child
+    starts once more within the job."""
     kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": subprocess.STDOUT}
     if sys.platform != "win32":
         return subprocess.Popen(argv, start_new_session=True, **kwargs)
-    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
         return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB,
                                 **kwargs)
