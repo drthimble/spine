@@ -1,8 +1,13 @@
 Spine {version}: the local app
 
 This folder installs Spine on your computer: the wheel
-spine-{version}-py3-none-any.whl and the scripts that install it. Extract the
-zip first; the scripts need the wheel next to them.
+spine-{version}-py3-none-any.whl, the wheel of Thalamus {thalamus_version}
+(thalamus-{thalamus_version}-py3-none-any.whl) and the scripts that install
+both. Extract the zip first; the scripts need the wheels next to them.
+
+Thalamus gives Claude Desktop and Claude Code access to your wikis and banks.
+It is installed with Spine but runs only when you switch it on in Spine's
+settings; Spine's overview then has a card that opens it.
 
 Once, before you start, install git:
   macOS:    xcode-select --install

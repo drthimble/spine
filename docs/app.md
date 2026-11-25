@@ -20,9 +20,10 @@ the optional extra `app`. For what the core does, see [the README](../README.md)
 
 ### From the zip
 
-Colleagues install the app from `spine-app-<version>.zip`. It holds one folder with the wheel,
-`install.sh` (macOS), `install.cmd` with `install.ps1` (Windows) and a short `README.txt`.
-Extract the whole zip first.
+Colleagues install the app from `spine-app-<version>.zip`. It holds one folder with Spine's
+wheel, the wheel of Thalamus (which gives Claude Desktop and Claude Code access to the wikis and
+banks), `install.sh` (macOS), `install.cmd` with `install.ps1` (Windows) and a short
+`README.txt`. Extract the whole zip first.
 
 Install git once (the wikis are git repositories); the scripts check for it but do not install
 it:
@@ -64,15 +65,19 @@ terminal; what a start reports is in [the log](#the-log).
 ### Building the zip
 
 ```bash
-python3 tools/build_app_zip.py              # dist/spine-app-<version>.zip
-python3 tools/build_app_zip.py --out-dir DIR
+python3 tools/build_app_zip.py --thalamus ../thalamus               # dist/spine-app-<version>.zip
+python3 tools/build_app_zip.py --thalamus ../thalamus --out-dir DIR
 ```
 
-The script needs uv on `PATH`. It builds the wheel, puts it into the zip with the scripts of
-`tools/installer/` and `README.txt`, sets the line endings of the scripts itself, and prints the
-zip's path; without uv, or when the build fails, it stops with rc 2. The version is `version` in
-`pyproject.toml`: raise it before every zip you hand out, so that a zip and the installed Spine
-name one build.
+`--thalamus` is required: a checkout of Thalamus (a folder whose `pyproject.toml` names the
+project `thalamus`), checked out at the state that is to ship. There is no zip without Thalamus.
+
+The script needs uv on `PATH`. It builds both wheels (`uv build`, in this repository and in
+the Thalamus checkout), puts them into the zip with the scripts of `tools/installer/` and
+`README.txt` (which names both versions), sets the line endings of the scripts itself, and
+prints the zip's path; when `--thalamus` is no Thalamus checkout, without uv, or when a build
+fails, it stops with rc 2. The version is `version` in `pyproject.toml`: raise it before every
+zip you hand out, so that a zip and the installed Spine name one build.
 
 ### For development
 
