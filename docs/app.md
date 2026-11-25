@@ -40,27 +40,32 @@ Then, in the extracted folder:
   *More info*, then *Run anyway*; if a company policy refuses scripts, ask your IT.
 
 The script checks for git, fetches [uv](https://docs.astral.sh/uv/) when it is missing, quits a
-running Spine (`spine-app --quit`), installs the wheel into an environment of its own with a
-Python 3.14 that uv fetches and manages itself (it never uses a Python the machine has
-installed), makes the
+running Spine (`spine-app --quit`) and a running Thalamus (`thalamus app --quit`), installs each
+wheel into an environment of its own with a Python 3.14 that uv fetches and manages itself (it
+never uses a Python the machine has installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
-`install.sh` makes none) and starts the app. From then on, start Spine with that shortcut. The
-commands `spine` and `spine-app` land in uv's folder for tools; when that folder is not on your
-`PATH`, the script says how to add it.
+`install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
+Thalamus gets no shortcut and does not start: it runs only when it is switched on in Spine's
+settings. A Thalamus that does not quit does not stop the script; it says so and goes on. The
+commands `spine`, `spine-app` and `thalamus` land in uv's folder for tools; when that folder is
+not on your `PATH`, the script says how to add it.
 
 - **Update:** extract the new zip and run its script the same way. It quits the app (a run that
-  is going on ends with it), installs the new wheel over the old one and starts the app again.
-  The instance folder is not touched. If it keeps failing, `uv tool uninstall spine` and run the
-  script again; its message says the same.
+  is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts
+  the app again. The instance folders are not touched. If it keeps failing,
+  `uv tool uninstall spine` (or `uv tool uninstall thalamus`, when the failing wheel is
+  Thalamus's) and run the script again.
 - **Uninstall:** `sh install.sh --uninstall` (macOS) or `install.cmd -Uninstall` in a Command
-  Prompt (Windows), in the extracted folder. It removes the environment and the shortcut. uv,
-  its Python and the instance folder with your data stay; delete the folder yourself when you no
-  longer need it.
+  Prompt (Windows), in the extracted folder. It quits Spine and Thalamus and removes both
+  environments and the shortcut. uv, its Python and the instance folders with your data (Spine's
+  and Thalamus's, next to each other: `spine` and `thalamus`) stay; delete them yourself when
+  you no longer need them.
 - **Network:** the scripts need astral.sh (for uv), GitHub (uv's Python, on the first install)
   and PyPI (the packages); uv uses the proxy in `HTTPS_PROXY`. An offline zip does not exist yet.
 
 On Windows `spine-app` is a GUI program: it opens no console window and prints nothing in a
-terminal; what a start reports is in [the log](#the-log).
+terminal; what a start reports is in [the log](#the-log). Installing, updating and removing
+Thalamus on Windows is built but not tried yet, like Thalamus itself on Windows.
 
 ### Building the zip
 

@@ -90,10 +90,13 @@ def test_ps1_never_redirects_native_stderr():
 
 def test_ps1_quits_the_gui_program_with_start_process():
     # spine-app.exe is a GUI program: & would neither wait for it nor set $LASTEXITCODE.
+    # thalamus.exe is a console program, quit the same way with its window hidden.
     quit_lines = [line for line in _code_lines() if "'--quit'" in line]
-    assert quit_lines, "no --quit call"
+    assert len(quit_lines) == 2, quit_lines
     for line in quit_lines:
         assert "Start-Process" in line and "-Wait" in line and "-PassThru" in line, line
+    [thalamus] = [line for line in quit_lines if "'app','--quit'" in line]
+    assert "-WindowStyle Hidden" in thalamus, thalamus
 
 
 def test_ps1_enables_tls12_in_the_process_that_fetches_uv():
@@ -113,15 +116,19 @@ def test_ps1_installs_with_a_python_of_uvs_own_matching_the_project():
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"]["requires-python"]
     code = "\n".join(_code_lines())
-    [pinned] = re.findall(r"'--python', '([^']*)'", code)
-    assert re.fullmatch(r"3\.\d+", pinned), pinned
-    assert requires == ">=" + pinned
-    # Set around the install only, and restored, so that the app started after it does not
+    # Spine and Thalamus get the same one.
+    spine, thalamus = re.findall(r"'--python', '([^']*)'", code)
+    assert re.fullmatch(r"3\.\d+", spine), spine
+    assert requires == ">=" + spine
+    assert thalamus == spine
+    # Set around the installs only, and restored, so that the app started after them does not
     # inherit it.
     set_at = code.index("$env:UV_PYTHON_PREFERENCE = 'only-managed'")
-    install_at = code.index("'--python'")
+    installs_at = [m.start() for m in re.finditer("'--python'", code)]
     restore_at = code.index("$env:UV_PYTHON_PREFERENCE = $savedPreference")
-    assert set_at < install_at < restore_at < code.index("Start-Process -FilePath $app ")
+    assert set_at < installs_at[0] < installs_at[1] < restore_at
+    assert restore_at < code.index("Start-Process -FilePath $app ")
+    assert code.count("$env:UV_PYTHON_PREFERENCE = 'only-managed'") == 1
 
 
 def test_ps1_quit_messages_tell_rc_2_from_a_spine_app_that_did_not_run():
@@ -140,8 +147,11 @@ def test_ps1_failed_install_points_to_beenden_and_uninstall():
     # keeps a file of the environment in use, which uv cannot replace; a failed install may leave
     # the environment half removed. The message says the failure first, then what to do.
     code = "\n".join(_code_lines())
-    [install] = [line for line in _code_lines() if "@('tool', 'install'" in line]
-    assert install.rstrip().endswith(" $installHint"), install
+    installs = [line for line in _code_lines() if "@('tool', 'install'" in line]
+    assert len(installs) == 2, installs
+    for install in installs:
+        assert install.rstrip().endswith(" $installHint"), install
+    assert "$thalamusWheel.FullName)" in installs[1], installs
     hint = re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
     assert "quit Spine first with Beenden -> Lauf abbrechen und beenden" in hint
     assert ('remove the installation with `"$uv`" tool uninstall spine and run this script '
@@ -149,6 +159,11 @@ def test_ps1_failed_install_points_to_beenden_and_uninstall():
     # The same for the uninstall, which a file in use stops as well.
     [uninstall] = [line for line in _code_lines() if "@('tool', 'uninstall', 'spine')" in line]
     assert "'If Windows reported a file in use, a run of Spine may still be going on" in uninstall
+    [thalamus] = [line for line in _code_lines()
+                  if "@('tool', 'uninstall', 'thalamus')" in line]
+    assert "'If Windows reported a file in use, Thalamus may still be running" in thalamus
+    assert code.index("Stop-Thalamus $bin\n        $tools = ") < code.index(
+        "@('tool', 'uninstall', 'thalamus')")
     helper = code[code.index("function Invoke-Native"):code.index("function Find-Wheel")]
     assert "[string]$Hint" in helper
     told, hinted = helper.index('WriteLine("install.ps1: $reason")'), helper.index("Die $Hint")

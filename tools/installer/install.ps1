@@ -1,5 +1,6 @@
 # Installs, updates or uninstalls Spine on Windows from the unpacked zip: the wheel next to this
-# script goes into its own environment with uv, and a Start menu entry Spine starts the app.
+# script goes into its own environment with uv, and a Start menu entry Spine starts the app. The
+# wheel of Thalamus next to it goes into an environment of its own as well, without an entry.
 # Start it with a double-click on install.cmd (next to this file), which runs
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-Uninstall | -Help]
 #
@@ -22,12 +23,13 @@ function Show-Usage {
 usage: install.cmd [-Uninstall | -Help]
    or: powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-Uninstall | -Help]
 
-Without an argument, installs Spine from the wheel next to this script, or updates it: quits a
-running Spine, installs the wheel with uv (fetching uv first if it is missing), makes the Start
-menu entry Spine and starts the app once.
+Without an argument, installs Spine and Thalamus from the wheels next to this script, or
+updates them: quits a running Spine and Thalamus, installs both wheels with uv (fetching uv
+first if it is missing), makes the Start menu entry Spine and starts Spine once. Thalamus runs
+only when it is switched on in Spine's settings.
 
-  -Uninstall  quits Spine and removes it and its Start menu entry; the instance folder with
-              your data and uv itself stay
+  -Uninstall  quits Spine and Thalamus and removes both and Spine's Start menu entry; the
+              instance folders with your data and uv itself stay
   -Help       shows this text
 '@
 }
@@ -47,13 +49,14 @@ function Exit-BadArguments([string]$Message) {
     exit 2
 }
 
-# The instance folder of spine_app.instance.default_home: %LOCALAPPDATA%\spine.
-function Get-InstanceDir {
+# The instance folder of spine_app.instance.default_home: %LOCALAPPDATA%\spine; Thalamus puts
+# its own in the same place, %LOCALAPPDATA%\thalamus.
+function Get-InstanceDir([string]$Name = 'spine') {
     $local = $env:LOCALAPPDATA
     if (-not $local) {
         $local = Join-Path $env:USERPROFILE 'AppData\Local'
     }
-    Join-Path $local 'spine'
+    Join-Path $local $Name
 }
 
 # The Start menu entry. 'Programs' is the user's Start menu programs folder; it follows a folder
@@ -112,22 +115,31 @@ function Invoke-Native([string]$Failure, [string]$FilePath, [string[]]$ArgumentL
     $output
 }
 
-# The one spine wheel next to this script, as a FileInfo: exactly one must lie there, so that an
-# update never installs a stale one by accident. -LiteralPath, because a folder name may hold
-# [ or ], which -Path would read as a wildcard.
-function Find-Wheel {
+# The one wheel of the project $Project next to this script, as a FileInfo: exactly one must lie
+# there, so that an update never installs a stale one by accident. -LiteralPath, because a
+# folder name may hold [ or ], which -Path would read as a wildcard.
+function Find-OneWheel([string]$Project) {
     $here = $PSScriptRoot
+    $pattern = $Project + '-*-py3-none-any.whl'
     # -Filter also matches 8.3 short names; -like checks the long name.
-    $wheels = @(Get-ChildItem -LiteralPath $here -Filter 'spine-*-py3-none-any.whl' -File |
-        Where-Object { $_.Name -like 'spine-*-py3-none-any.whl' })
+    $wheels = @(Get-ChildItem -LiteralPath $here -Filter $pattern -File |
+        Where-Object { $_.Name -like $pattern })
     if ($wheels.Count -ne 1) {
-        Die "found $($wheels.Count) wheels (spine-*-py3-none-any.whl) in $here, expected exactly one"
+        Die "found $($wheels.Count) wheels ($pattern) in $here, expected exactly one"
     }
     $wheels[0]
 }
 
+function Find-Wheel {
+    Find-OneWheel 'spine'
+}
+
+function Find-ThalamusWheel {
+    Find-OneWheel 'thalamus'
+}
+
 function Get-WheelVersion($Wheel) {
-    $Wheel.Name -replace '^spine-', '' -replace '-py3-none-any\.whl$', ''
+    $Wheel.Name -replace '^(spine|thalamus)-', '' -replace '-py3-none-any\.whl$', ''
 }
 
 function Assert-Git {
@@ -232,6 +244,27 @@ function Stop-RunningApp([string]$App, [string]$Bin, [string]$Uv) {
     }
 }
 
+# Stops a running Thalamus before its files are swapped (Windows would refuse to replace them
+# while it runs). thalamus.exe is a console program: Start-Process waits for it and hands back
+# the exit code, with its window hidden instead of a console flashing up. Unlike Spine, a
+# Thalamus that does not stop holds nothing up: should it still hold its files, the install
+# below fails with uv's message and the hint.
+function Stop-Thalamus([string]$Bin) {
+    $thalamus = Join-Path $Bin 'thalamus.exe'
+    if (-not (Test-Path -LiteralPath $thalamus -PathType Leaf)) {
+        return
+    }
+    try {
+        $process = Start-Process -FilePath $thalamus -ArgumentList 'app','--quit' -WorkingDirectory $Bin -Wait -PassThru -WindowStyle Hidden
+    } catch {
+        Say "could not run thalamus app --quit ($($_.Exception.Message)); going on"
+        return
+    }
+    if ($process.ExitCode -ne 0) {
+        Say "Thalamus did not stop (thalamus app --quit: rc $($process.ExitCode)); going on"
+    }
+}
+
 # The Spine icon of the installed package (spine_app\web\static\spine.ico, also the app's
 # favicon) in the environment uv made for the tool: <uv tool dir>\spine\Lib\site-packages. It
 # goes away with the uninstall and changes with an update. $null, with a note, where it is not
@@ -285,12 +318,15 @@ function Install-Spine {
     # Every check that can abort comes before anything changes.
     $wheel = Find-Wheel
     $version = Get-WheelVersion $wheel
+    $thalamusWheel = Find-ThalamusWheel
+    $thalamusVersion = Get-WheelVersion $thalamusWheel
     Assert-Git
     $lnk = Get-ShortcutPath
     $uv = Get-OrInstallUv
     $bin = Get-ToolBin $uv
     $app = Join-Path $bin 'spine-app.exe'
     Stop-RunningApp $app $bin $uv
+    Stop-Thalamus $bin
 
     Say "installing Spine $version with uv"
     # A command of a run that outlived the app keeps files of the environment in use, which uv
@@ -302,14 +338,18 @@ function Install-Spine {
     # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
     # whatever Python it finds first, which the wheel's requires-python may refuse. The variable
-    # is set for this one call and restored, so that the app started below does not inherit it.
+    # is set for these calls and restored, so that the app started below does not inherit it.
     # Everyone gets the one minor version the suite is tested on (uv takes its newest patch):
     # requires-python is only a floor, and a range would let uv pick the newest Python on a
-    # fresh machine, for which a dependency may have no wheel yet.
+    # fresh machine, for which a dependency may have no wheel yet. Thalamus goes into an
+    # environment of its own, with the same Python; no Start menu entry and no start: it runs only
+    # when it is switched on in Spine's settings.
     $savedPreference = $env:UV_PYTHON_PREFERENCE
     $env:UV_PYTHON_PREFERENCE = 'only-managed'
     try {
         Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', ($wheel.FullName + '[app]')) $installHint
+        Say "installing Thalamus $thalamusVersion with uv"
+        Invoke-Native "uv could not install $($thalamusWheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', $thalamusWheel.FullName) $installHint
     } finally {
         $env:UV_PYTHON_PREFERENCE = $savedPreference
     }
@@ -318,11 +358,11 @@ function Install-Spine {
     Say 'starting Spine'
     Start-Process -FilePath $app -WorkingDirectory $bin
 
-    Say "Spine $version is installed: the commands spine and spine-app are in $bin"
+    Say "Spine $version and Thalamus $thalamusVersion are installed: the commands spine, spine-app and thalamus are in $bin"
     Say "shortcut: $lnk (start Spine from the Start menu)"
     Say "your data stay in the instance folder $(Get-InstanceDir)"
     if (-not (Test-OnPath $bin)) {
-        Say "$bin is not on your PATH: to use spine and spine-app in a terminal, run `"$uv`" tool update-shell in a Command Prompt and open a new one"
+        Say "$bin is not on your PATH: to use spine, spine-app and thalamus in a terminal, run `"$uv`" tool update-shell in a Command Prompt and open a new one"
     }
 }
 
@@ -333,17 +373,22 @@ function Uninstall-Spine {
     if ($uv) {
         $bin = Get-ToolBin $uv
         Stop-RunningApp (Join-Path $bin 'spine-app.exe') $bin $uv
+        Stop-Thalamus $bin
         $tools = Invoke-Native 'uv tool list failed' $uv @('tool', 'list')
         if (@($tools) -match '^spine ') {
             Invoke-Native 'uv could not uninstall spine' $uv @('tool', 'uninstall', 'spine') 'If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again.'
             Say 'removed Spine'
+        }
+        if (@($tools) -match '^thalamus ') {
+            Invoke-Native 'uv could not uninstall thalamus' $uv @('tool', 'uninstall', 'thalamus') 'If Windows reported a file in use, Thalamus may still be running: quit it on its page (or sign out of Windows and in again) and run this script again.'
+            Say 'removed Thalamus'
         }
     }
     if (Test-Path -LiteralPath $lnk) {
         Remove-Item -LiteralPath $lnk -Force
         Say "removed the shortcut $lnk"
     }
-    Say "the instance folder $(Get-InstanceDir) stays; delete it yourself if you no longer need your data"
+    Say "the instance folders $(Get-InstanceDir) and $(Get-InstanceDir 'thalamus') stay; delete them yourself if you no longer need your data"
 }
 
 if ($args.Count -gt 0) {

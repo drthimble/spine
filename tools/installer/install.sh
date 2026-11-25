@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs, updates or uninstalls Spine on macOS (and, without a shortcut, on Linux) from the
 # unpacked zip: the wheel next to this script goes into its own environment with uv, and a small
-# ~/Applications/Spine.app starts the app. Run it in the Terminal: sh install.sh
+# ~/Applications/Spine.app starts the app. The wheel of Thalamus next to it goes into an
+# environment of its own as well, without a shortcut. Run it in the Terminal: sh install.sh
 set -eu
 
 me="install.sh"
@@ -12,12 +13,13 @@ usage() {
     cat <<EOF
 usage: sh install.sh [--uninstall | --help]
 
-Without an argument, installs Spine from the wheel next to this script, or updates it: quits a
-running Spine, installs the wheel with uv (fetching uv first if it is missing), makes the
-shortcut ~/Applications/Spine.app (macOS) and starts the app once.
+Without an argument, installs Spine and Thalamus from the wheels next to this script, or
+updates them: quits a running Spine and Thalamus, installs both wheels with uv (fetching uv
+first if it is missing), makes the shortcut ~/Applications/Spine.app (macOS) and starts Spine
+once. Thalamus runs only when it is switched on in Spine's settings.
 
-  --uninstall  quits Spine and removes it and its shortcut; the instance folder with your data
-               and uv itself stay
+  --uninstall  quits Spine and Thalamus and removes both and Spine's shortcut; the instance
+               folders with your data and uv itself stay
   --help       shows this text
 EOF
 }
@@ -35,30 +37,46 @@ is_darwin() {
     [ "$(uname -s)" = Darwin ]
 }
 
+# The instance folder of the program $1 (spine or thalamus): both put it in the same place.
 instance_dir() {
     if is_darwin; then
-        printf '%s\n' "$HOME/Library/Application Support/spine"
+        printf '%s\n' "$HOME/Library/Application Support/$1"
     else
-        printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/spine"
+        printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/$1"
     fi
 }
 
-# Sets wheel (absolute path) and version: exactly one spine wheel must lie next to this script,
-# so that an update never installs a stale one by accident.
+# Sets found (absolute path) and found_version to the one wheel of the project $1 next to this
+# script (find_wheel sets here): exactly one must lie there, so that an update never installs a
+# stale one by accident.
+find_one_wheel() {
+    count=0
+    for candidate in "$here/$1"-*-py3-none-any.whl; do
+        [ -e "$candidate" ] || continue
+        count=$((count + 1))
+        found=$candidate
+    done
+    [ "$count" -eq 1 ] ||
+        die "found $count wheels ($1-*-py3-none-any.whl) in $here, expected exactly one"
+    found_version=${found##*/}
+    found_version=${found_version#"$1"-}
+    found_version=${found_version%-py3-none-any.whl}
+}
+
+# Sets here, wheel and version: Spine's wheel.
 find_wheel() {
     # CDPATH= keeps cd from searching CDPATH for a relative folder (and printing where it went).
     here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-    count=0
-    for candidate in "$here"/spine-*-py3-none-any.whl; do
-        [ -e "$candidate" ] || continue
-        count=$((count + 1))
-        wheel=$candidate
-    done
-    [ "$count" -eq 1 ] ||
-        die "found $count wheels (spine-*-py3-none-any.whl) in $here, expected exactly one"
-    version=${wheel##*/}
-    version=${version#spine-}
-    version=${version%-py3-none-any.whl}
+    find_one_wheel spine
+    wheel=$found
+    version=$found_version
+}
+
+# Sets thalamus_wheel and thalamus_version: the wheel of Thalamus, after find_wheel.
+find_thalamus_wheel() {
+    find_one_wheel thalamus
+    thalamus_wheel=$found
+    thalamus_version=$found_version
 }
 
 # On macOS /usr/bin/git is a placeholder until the Command Line Tools are installed: running it
@@ -127,6 +145,17 @@ quit_app() {
     esac
 }
 
+# Stops a running Thalamus before its files are swapped. Unlike Spine, a Thalamus that does not
+# stop holds nothing up (its own message says why): it runs on its own, for the agents, and the
+# install replaces its files all the same.
+quit_thalamus() {
+    [ -x "$bin/thalamus" ] || return 0
+    thalamus_rc=0
+    "$bin/thalamus" app --quit || thalamus_rc=$?
+    [ "$thalamus_rc" -eq 0 ] ||
+        say "Thalamus did not stop (thalamus app --quit: rc $thalamus_rc); going on"
+}
+
 # The bundle's program names $bin in double quotes: a folder that holds a quote, $, ` or \
 # would break it. The bundle's icon, spine.icns, lies next to this script (find_wheel sets here).
 # Both are checked before anything changes.
@@ -149,6 +178,14 @@ install_app() {
     # fresh machine, for which a dependency may have no wheel yet.
     UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '3.14' "${wheel}[app]" ||
         die "uv could not install $wheel"
+}
+
+# Thalamus goes into an environment of its own, with the same Python as Spine (see install_app).
+# No shortcut and no start: it runs only when it is switched on in Spine's settings.
+install_thalamus() {
+    say "installing Thalamus $thalamus_version with uv"
+    UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '3.14' "$thalamus_wheel" ||
+        die "uv could not install $thalamus_wheel"
 }
 
 # The program of the bundle starts spine-app in the background and ends at once. Were the server
@@ -221,6 +258,7 @@ start_app() {
 
 run_install() {
     find_wheel
+    find_thalamus_wheel
     need_git
     need_uv
     bin=$("$uv" tool dir --bin) || die "uv tool dir --bin failed"
@@ -228,21 +266,23 @@ run_install() {
         check_bundle
     fi
     quit_app
+    quit_thalamus
     install_app
+    install_thalamus
     if is_darwin; then
         make_bundle
     fi
     start_app
-    say "Spine $version is installed: the commands spine and spine-app are in $bin"
+    say "Spine $version and Thalamus $thalamus_version are installed: the commands spine, spine-app and thalamus are in $bin"
     if is_darwin; then
         say "shortcut: $app_bundle (start Spine from there, Launchpad or Spotlight)"
     else
         say "no shortcut on this system: start it with spine-app"
     fi
-    say "your data stay in the instance folder $(instance_dir)"
+    say "your data stay in the instance folder $(instance_dir spine)"
     case ":$PATH:" in
         *":$bin:"*) ;;
-        *) say "$bin is not on your PATH: to use spine and spine-app in the Terminal, run \"$uv\" tool update-shell and open a new Terminal window" ;;
+        *) say "$bin is not on your PATH: to use spine, spine-app and thalamus in the Terminal, run \"$uv\" tool update-shell and open a new Terminal window" ;;
     esac
 }
 
@@ -252,17 +292,22 @@ run_uninstall() {
     if [ -n "$uv" ]; then
         bin=$("$uv" tool dir --bin) || die "uv tool dir --bin failed"
         quit_app
+        quit_thalamus
         tools=$("$uv" tool list) || die "uv tool list failed"
         if printf '%s\n' "$tools" | grep -q '^spine '; then
             "$uv" tool uninstall spine || die "uv could not uninstall spine"
             say "removed Spine"
+        fi
+        if printf '%s\n' "$tools" | grep -q '^thalamus '; then
+            "$uv" tool uninstall thalamus || die "uv could not uninstall thalamus"
+            say "removed Thalamus"
         fi
     fi
     if [ -e "$app_bundle" ]; then
         rm -rf "$app_bundle"
         say "removed the shortcut $app_bundle"
     fi
-    say "the instance folder $(instance_dir) stays; delete it yourself if you no longer need your data"
+    say "the instance folders $(instance_dir spine) and $(instance_dir thalamus) stay; delete them yourself if you no longer need your data"
 }
 
 case $# in

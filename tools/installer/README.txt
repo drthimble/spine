@@ -27,11 +27,14 @@ Windows: double-click install.cmd. Then start Spine from the Start menu.
 If Windows says it protected your PC, click More info, then Run anyway.
 If a company policy refuses to run the script, ask your IT.
 
-Update: extract the new zip and run the same script again; your data stay.
+Update: extract the new zip and run the same script again. It updates Spine
+and Thalamus; your data stay.
 
 Uninstall, in this folder: on macOS run sh install.sh --uninstall in the
-Terminal, on Windows install.cmd -Uninstall in a Command Prompt. uv and its
-Python stay. Your data stay in the instance folder; delete it yourself if you
-no longer need them:
-  macOS:    ~/Library/Application Support/spine
-  Windows:  %LOCALAPPDATA%\spine
+Terminal, on Windows install.cmd -Uninstall in a Command Prompt. It removes
+Spine and Thalamus. uv and its Python stay. Your data stay in the instance
+folders of Spine and Thalamus; delete them yourself if you no longer need them:
+  macOS:    ~/Library/Application Support/spine and .../thalamus
+  Windows:  %LOCALAPPDATA%\spine and %LOCALAPPDATA%\thalamus
+
+On Windows, installing Thalamus is built but not tried yet.
