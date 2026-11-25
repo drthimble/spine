@@ -13,6 +13,8 @@ The core (`spine/`) stays standard-library only and knows nothing of the app. Th
 - `web` is only routes and templates on top of those layers. A later MCP server or JSON endpoint
   is a second layer on the same ones;
 - `launcher` starts the app: the port, a running instance, the browser, quitting.
+- `thalamus` finds Thalamus next to the app and starts, asks and stops its app, by the calls of
+  its CLI (`thalamus app …`).
 
 Only `web` imports Flask at module level, and only `config_edit` imports tomlkit (and with it
 what imports `config_edit`: `home_wiki`, `thinking`, `web`); `launcher` imports Flask, waitress

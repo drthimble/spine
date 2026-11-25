@@ -73,6 +73,7 @@ section_unusable = "Der Abschnitt [{section}] der spine.toml lässt sich nicht v
 port = "[app] port muss eine ganze Zahl von 1024 bis 65535 sein"
 enrich_batch = "[app] enrich_batch muss eine positive ganze Zahl bis {max} sein"
 summary_versions = "[app] summary_versions muss eine ganze Zahl von 1 bis {max} sein"
+thalamus = "[app] thalamus muss true oder false sein"
 
 # Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
 # (spine_app/config_edit.py).

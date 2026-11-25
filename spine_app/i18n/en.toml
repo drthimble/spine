@@ -74,6 +74,7 @@ section_unusable = "The [{section}] table of spine.toml cannot be used"
 port = "[app] port must be an integer from 1024 to 65535"
 enrich_batch = "[app] enrich_batch must be a positive integer up to {max}"
 summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
+thalamus = "[app] thalamus must be true or false"
 
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
