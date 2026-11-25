@@ -1,21 +1,23 @@
 {# The settings' page Sources (web.settings.sources): its help, the cards Sources and Raw
    data. #}
 {% from "_ui.html" import more, check_button, copy_button, remove_button %}
-{% from "_forms.html" import form_note, marked, source_line with context %}
+{% from "_forms.html" import form_note, marked, secret_state, source_line, text_field with context %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 
 <div class="help plain" data-help>
   <p>{{ t("settings.sources.help") }}</p>
 </div>
 
-{# The sources by their names (format_name), each once. A source in its folder of the instance
-   (source.in_instance) shows no folder: its files are there only until the next run has read them;
-   when that folder is missing, its "missing" chip names it. Each source's row is the place of its
-   forms (source-<index>: upload, manifest, remove) and their messages.
+{# The sources by their titles (source_label), one per source. A source in its folder of the
+   instance (source.in_instance) shows no folder: its files are there only until the next run has
+   read them; when that folder is missing, its "missing" chip names it. Each source's row is the
+   place of its forms (source-<index>: upload, manifest, URL and key, remove) and their messages.
    The add-source form (source-new) takes a path only under "Other folder…", which shows (CSS, no
-   JavaScript) while Claude Code is chosen; its field has no value (a value would be sent with any
-   format), except the one a refused save sent. #}
-{% set source_names = view.sources|map(attribute="format")|map("format_name")|map("default", "?", true)|unique|list %}
+   JavaScript) while Claude Code is chosen, and a URL and key only in the fields that show while
+   OpenWebUI is chosen; those fields have no value (a value would be sent with any format), except
+   what a refused save sent (never a key). The name field is blank as well: a value could not
+   follow the chosen format, and a blank name is the format's. #}
+{% set source_names = view.sources|map("source_label")|map("default", "?", true)|list %}
 {% call settings_card("sources", t("settings.sources.sources"), source_names|join(", ") if source_names else t("settings.sources.no_sources")) %}
   <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
   {{ section_note("sources") }}
@@ -49,6 +51,21 @@
         {{ copy_button("console-script-" ~ source.index, small=false) }}
       </details>
       {% endif %}
+      {% if source.index in fetch_forms %}
+      {# A source that fetches its exports: where from (or that it takes uploads only), its key's
+         state, and the form that changes both; the key is never filled in. #}
+      {% set fetch = fetch_forms[source.index] %}
+      <div class="d">{% if source.url %}{{ t("settings.sources.fetches_from", url=source.url) }}{% else %}{{ t("settings.sources.upload_only") }}{% endif %}<span class="chip" data-chip>{{ t("settings.sources.api_key") }} {{ secret_state(source) }}</span></div>
+      <form class="inline" method="post" action="{{ url_for('sources.save_fetch', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        {{ text_field(fetch, t("settings.sources.url"), "url", placeholder=t("settings.sources.url_placeholder"), cls="grow") }}
+        <label class="field">{{ t("settings.sources.api_key") }}
+          <input type="password" name="api_key" autocomplete="new-password"{{ marked(fetch, "api_key") }}>
+        </label>
+        <button class="btn plain" type="submit">{{ t("settings.save") }}</button>
+        <span class="hint wide">{{ t("settings.sources.fetch_hint") }}</span>
+      </fieldset></form>
+      {% endif %}
       {% if source.upload_dir and source.pattern %}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('sources.upload_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
         <input type="hidden" name="path" value="{{ source.path }}">
@@ -74,21 +91,34 @@
         <optgroup label="{{ t('settings.sources.older_formats') }}">{% for format in older_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor %}</optgroup>
       </select>
     </label>
+    <label class="field">{{ t("settings.sources.name") }}
+      <input type="text" name="name" placeholder="{{ t('settings.sources.name_placeholder') }}"{% if form.name %} value="{{ form.name }}"{% endif %}{{ marked(form, "name") }}>
+    </label>
     <details class="other-folder"{% if form.path %} open{% endif %}><summary>{{ t("settings.sources.other_folder") }}</summary>
       <label class="field grow">{{ t("settings.sources.claude_code_folder") }}
-        <input type="text" name="path" placeholder="{{ suggested['claude-code'] }}"{% if form.path %} value="{{ form.path }}"{% endif %}{{ marked(form, "path") }}>
+        <input type="text" name="path" placeholder="{{ claude_code.projects }}"{% if form.path %} value="{{ form.path }}"{% endif %}{{ marked(form, "path") }}>
       </label>
     </details>
+    <div class="fetch-fields">
+      <label class="field grow">{{ t("settings.sources.url") }}
+        <input type="text" name="url" placeholder="{{ t('settings.sources.url_placeholder') }}"{% if form.url %} value="{{ form.url }}"{% endif %}{{ marked(form, "url") }}>
+      </label>
+      <label class="field">{{ t("settings.sources.api_key") }}
+        <input type="password" name="api_key" autocomplete="new-password"{{ marked(form, "api_key") }}>
+      </label>
+    </div>
     <button class="btn primary" type="submit">{{ t("settings.sources.add_source") }}</button>
   </fieldset></form>
   </div>
   <div class="help" data-help>
     <p>{{ t("settings.sources.sources_help") }}</p>
+    <p>{{ t("settings.sources.name_help") }}</p>
     {% call more() %}
     <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
     <p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>
-    <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=suggested["claude-code"]) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=suggested["claude-code"]) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
+    <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=claude_code.projects) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=claude_code.projects) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
     <p>{{ t("settings.sources.more_hermes_html", name="hermes"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_openwebui_html", name="openwebui"|format_name) }}</p>
     <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name, hermes_legacy="hermes-legacy"|format_name) }}</p>
     {% endcall %}
   </div>

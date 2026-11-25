@@ -1,5 +1,12 @@
-"""The settings' page Sources (blueprint "sources"): the sources ([[sources]]: add, remove,
-upload files, read a manifest) and the raw-file archive ([archive], the Archive raw data card).
+"""The settings' page Sources (blueprint "sources"): the sources ([[sources]]: add with a name,
+remove, upload files, read a manifest, set the URL and API key of one that fetches its exports)
+and the raw-file archive ([archive], the Archive raw data card).
+
+A source's name ([[sources]] `name`, the format's while it has none) is unique over all sources:
+a new source gets its folder of the instance (instance_folder) by it, and a source that fetches
+its exports (a format whose normalizer has `fetch`, today OpenWebUI) its key file
+(source_key_name). The key is written by write_secret, never into spine.toml, never shown again:
+a refusal says only that it was not saved.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
@@ -24,17 +31,19 @@ from typing import IO
 import flask
 from werkzeug.utils import secure_filename
 
+from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
-from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, tables
+from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder,
-                                        read_settings)
+                                        named_file_is_set, non_empty_file, read_settings,
+                                        source_key_name)
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
-from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values, render, saved,
-                                    upload_limit)
+from spine_app.web.settings import (NO_FILE, Refusal, _edit, _secret_not_kept, _Stale,
+                                    form_values, render, saved, upload_limit)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sources", __name__)
@@ -44,17 +53,27 @@ bp = flask.Blueprint("sources", __name__)
 def page():
     return render(part="sources")
 
-# The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
-# (instance_folder, created on saving) and gets its files by upload only, so the form takes no
-# path for it; Claude Code is read where it keeps its transcripts, below its config folder:
-# CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude, or in the folder "Other folder…"
-# names.
-INSTANCE_FOLDERS = tuple(instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE)
+# The path of a new source: every format but READ_IN_PLACE reads the folder of the instance of
+# its name (instance_folder, created on saving) and gets its files by upload (or its fetch) only,
+# so the form takes no path for it; Claude Code is read where it keeps its transcripts, below its
+# config folder: CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude, or in the folder
+# "Other folder…" names.
 CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
 NO_FORMAT = text_key("settings.sources.errors.no_format")
 NO_OTHER_FOLDER = text_key("settings.sources.errors.no_other_folder")
 NO_HOME_FOLDER = text_key("settings.sources.errors.no_home_folder")      # with {path}
 STALE = text_key("settings.sources.errors.stale")
+BAD_NAME = text_key("settings.sources.errors.bad_name")                  # with {name}
+NAME_TAKEN = text_key("settings.sources.errors.taken")                   # with {name}
+# The URL and API key of a source that fetches its exports (FETCH_FORMATS): a URL needs a key
+# set, a key typed in needs a URL, and another format takes neither (with {formats}).
+NO_FETCH = text_key("settings.sources.errors.no_fetch")
+NEEDS_KEY = text_key("settings.sources.errors.needs_key")
+KEY_NEEDS_URL = text_key("settings.sources.errors.key_needs_url")
+# The formats whose normalizer fetches its exports, and the [[sources]] keys of that fetch (as
+# spine.config takes them), which go together once the URL is emptied.
+FETCH_FORMATS = tuple(fmt for fmt in FORMAT_NAMES if hasattr(NORMALIZERS[fmt], "fetch"))
+FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
@@ -99,13 +118,18 @@ class ExportLinks:
 
 def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> dict:
     """What settings.html needs of this part: the formats, the form that adds a source (its
-    values, a refused one's inputs: form_values), the paths of a new source, the console script,
-    the upload limit, and `export` (None without a manifest just read)."""
-    new_source = form_values(refusal, "sources", "source-new", dict(format="", path=""))
+    values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
+    exports (by index, as new_source), Claude Code's folders, the console script, the upload
+    limit, and `export` (None without a manifest just read)."""
+    new_source = form_values(refusal, "sources", "source-new",
+                             dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
+    fetch_forms = {source.index: form_values(refusal, "sources", f"source-{source.index}",
+                                             dict(url=source.url))
+                   for source in view.sources if source.format in FETCH_FORMATS}
     return dict(main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
-                new_source=new_source,
-                suggested=suggested_paths(), claude_code=claude_code_files(),
+                new_source=new_source, fetch_forms=fetch_forms,
+                claude_code=claude_code_files(),
                 export_format=EXPORT_FORMAT, export_index=export.index if export else None,
                 export_links=export.links if export else [],
                 export_dropped=export.dropped if export else 0,
@@ -125,12 +149,6 @@ def claude_code_files() -> dict[str, str]:
             "settings": os.path.join(config_dir, "settings.json")}
 
 
-def suggested_paths() -> dict[str, str]:
-    """The path a new source of each format gets when no other folder is given."""
-    return {**{fmt: instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE},
-            "claude-code": claude_code_files()["projects"]}
-
-
 def _console_script() -> str:
     """The console script as the app ships it (CONSOLE_SCRIPT in its static folder)."""
     return Path(flask.current_app.static_folder, CONSOLE_SCRIPT).read_text(encoding="utf-8")
@@ -139,29 +157,50 @@ def _console_script() -> str:
 @bp.post("/settings/sources/add")
 def add_source():
     # A path is given only under "Other folder…", which is Claude Code's alone: any other
-    # format reads its folder of the instance. The same format with the same folder twice (an
-    # entry written by hand as well, the path written another way: anchored as the core does)
-    # is refused: it would read the same files twice.
-    fmt = flask.request.form.get("format", "").strip()
-    given = flask.request.form.get("path", "")
-    kept = dict(format=fmt, path=given)
+    # format reads the folder of the instance of its name. A blank name is the format's (the
+    # name of an entry without one); a name another source has (an entry written by hand too,
+    # by its format) is refused here, and the core refuses it too (config.source_name_taken),
+    # should one come in meanwhile. The URL and key go with a format that fetches its exports
+    # only (their fields are hidden by CSS for any other, but still send what they hold).
+    form = flask.request.form
+    fmt = form.get("format", "").strip()
+    given = form.get("path", "")
+    name = form.get("name", "").strip() or fmt
+    url = form.get("url", "").strip()
+    api_key = form.get("api_key", "").strip()       # never logged, never shown again
+    # The inputs for a refusal: never the key, nor a URL that may hold a password.
+    kept = dict(format=fmt, path=given, name=form.get("name", ""),
+                url="" if "@" in url else url)
+
+    def refused(message: str, field: str = "") -> tuple[str, int]:
+        return render(422, "sources", _secret_not_kept(message, api_key, "key"),
+                      at="source-new", field=field, **kept)
+
     if fmt not in FORMAT_NAMES:
-        return render(422, "sources", t(NO_FORMAT), at="source-new", field="format", **kept)
+        return refused(t(NO_FORMAT), "format")
     if given.strip() and fmt not in READ_IN_PLACE:
-        return render(422, "sources", t(NO_OTHER_FOLDER), at="source-new", field="path", **kept)
-    path = given.strip() or suggested_paths()[fmt]       # as given: the core expands a ~
-    config_dir = app_state().config_path.parent
-    folder = anchored(path, config_dir)
-    if folder is None:
-        return render(422, "sources", t(NO_HOME_FOLDER, path=path), at="source-new",
-                      field="path", **kept)
+        return refused(t(NO_OTHER_FOLDER), "path")
+    if not SOURCE_NAME.fullmatch(name):
+        return refused(t(BAD_NAME, name=name), "name")
+    instance = app_state().instance
+    if any(source.name == name for source in read_settings(instance).sources):
+        return refused(t(NAME_TAKEN, name=name), "name")
+    problem = _fetch_problem(fmt, url, api_key,
+                             non_empty_file(instance.secrets_dir / source_key_name(name)))
+    if problem is not None:
+        return refused(*problem)
+    path = given.strip() or (claude_code_files()["projects"] if fmt in READ_IN_PLACE
+                             else instance_folder(name))     # as given: the core expands a ~
+    config_dir = instance.config_path.parent
+    if anchored(path, config_dir) is None:
+        return refused(t(NO_HOME_FOLDER, path=path), "path")
+    entry = {"path": path, "format": fmt, "name": name}
+    if url:
+        entry.update(url=url, api_key_file=f"secrets/{source_key_name(name)}")
 
     def change(doc) -> None:
-        if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
-               and anchored(entry["path"], config_dir) == folder
-               for entry in tables(doc, "sources")):
-            raise ConfigRejected(t("settings.sources.errors.taken", name=format_name(fmt)))
-        if path in INSTANCE_FOLDERS:
+        append_table(doc, "sources", entry)     # refuses a `sources` of another type first
+        if fmt not in READ_IN_PLACE:
             # Once the file could be read, before the core's check: a folder left by a refused
             # save is empty and harmless.
             try:
@@ -169,9 +208,94 @@ def add_source():
             except OSError as exc:
                 raise ConfigRejected(t("settings.sources.errors.no_folder", path=path,
                                        reason=os_reason(exc))) from None
-        append_table(doc, "sources", {"path": path, "format": fmt})
 
-    return _edit("sources", change, kept, at="source-new") or saved("sources")
+    response = _edit("sources", change, kept, typed=api_key, what="key", at="source-new")
+    if response is not None:
+        return response
+    return _write_key(instance, name, api_key, refused) or saved("sources")
+
+
+@bp.post("/settings/sources/<int:index>/fetch")
+def save_fetch(index: int):
+    # The URL and key of a source that fetches its exports. An empty key keeps the one set; an
+    # empty URL makes it an upload-only source: its fetch keys go (the key file stays, as a
+    # sink's removal leaves its secret). Until spine.toml is written a refusal shows the page of
+    # the read made here.
+    form = flask.request.form
+    url = form.get("url", "").strip()
+    api_key = form.get("api_key", "").strip()       # never logged, never shown again
+    kept = dict(url="" if "@" in url else url)
+    instance = app_state().instance
+    config_dir = instance.config_path.parent
+    view = read_settings(instance)
+    at = f"source-{index}"
+
+    def refused(message: str, field: str = "", read=view) -> tuple[str, int]:
+        return render(422, "sources", _secret_not_kept(message, api_key, "key"), at=at,
+                      field=field, view=read, **kept)
+
+    source = _named_source(view.sources, index)
+    if source is None:
+        return refused(t(STALE))
+    problem = _fetch_problem(source.format, url, api_key, source.key_set)
+    if problem is not None:
+        return refused(*problem)
+    key_name = source_key_name(source.name)
+
+    def change(doc) -> None:
+        entries = doc.get("sources")
+        if (not isinstance(entries, list) or not 0 <= index < len(entries)
+                or not isinstance(entries[index], dict)
+                or entries[index].get("path") != source.path):
+            raise _Stale
+        entry = entries[index]
+        if not url:
+            for key in FETCH_KEYS:
+                entry.pop(key, None)
+            return
+        entry["url"] = url
+        # A key typed in replaces one from the environment; else the key stays as it is, but
+        # the form's file placed by hand is named while no other key is set (as a sink's).
+        if api_key:
+            entry.pop("api_key_env", None)
+            entry["api_key_file"] = f"secrets/{key_name}"
+        elif ("api_key_env" not in entry
+              and not named_file_is_set(entry.get("api_key_file"), config_dir)
+              and non_empty_file(instance.secrets_dir / key_name)):
+            entry["api_key_file"] = f"secrets/{key_name}"
+
+    response = _edit("sources", change, kept, typed=api_key, what="key", stale=STALE, at=at)
+    if response is not None:
+        return response
+    return (_write_key(instance, source.name, api_key,
+                       lambda message: refused(message, read=None)) or saved("sources"))
+
+
+def _fetch_problem(fmt: str, url: str, api_key: str, key_set: bool) -> tuple[str, str] | None:
+    """Why the source of format `fmt` cannot take `url` and the key typed in (`api_key`), with the
+    field it is about, or None: a format that does not fetch takes neither, a key needs a URL,
+    and a URL a key, typed in or already set (`key_set`)."""
+    if (url or api_key) and fmt not in FETCH_FORMATS:
+        return (t(NO_FETCH, formats=", ".join(map(format_name, FETCH_FORMATS))),
+                "url" if url else "api_key")
+    if api_key and not url:
+        return t(KEY_NEEDS_URL), "url"
+    if url and not api_key and not key_set:
+        return t(NEEDS_KEY), "api_key"
+    return None
+
+
+def _write_key(instance, name: str, api_key: str, refused):
+    """Write the key typed in (`api_key`, none: nothing to do) into the key file of the source
+    `name` (source_key_name), once spine.toml names it: None once written, else `refused` with
+    why it could not be (spine.toml stays saved, the form says the key is not)."""
+    if not api_key:
+        return None
+    try:
+        write_secret(instance, source_key_name(name), api_key)
+    except OSError as exc:
+        return refused(t("settings.secret.key_not_saved", reason=os_reason(exc)))
+    return None
 
 
 @bp.post("/settings/sources/<int:index>/remove")

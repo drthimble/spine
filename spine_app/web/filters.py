@@ -1,7 +1,8 @@
 """The template filters of every page, in the request's language: dates and times whose names and
 patterns come from the catalog (format.*), never from the system's locale, the names of a
-source's format, a sink's provider and a forge, and what a forge calls a pull request. A page
-shows these names, never the keys of spine.toml. create_app registers them (FILTERS)."""
+source's format, a source's title, a sink's provider and a forge, and what a forge calls a pull
+request. A page shows these names, never the keys of spine.toml. create_app registers them
+(FILTERS)."""
 from __future__ import annotations
 
 import functools
@@ -63,6 +64,16 @@ def format_name(fmt: str) -> str:
     return FORMAT_NAMES[fmt] or t(f"format.names.{fmt}")
 
 
+def source_label(source) -> str:
+    """The title of a source (a SourceForm, a SourceInfo: its `name` and `format`): the format's
+    name (format_name) while its name is the format's, the name it has without one; else its
+    name with the format's behind it, "home · OpenWebUI". "" for an entry without a format."""
+    shown = format_name(source.format)
+    if not source.name or source.name == source.format:
+        return shown
+    return f"{source.name} · {shown}"
+
+
 def provider_name(provider: str) -> str:
     """The name of the sink provider `provider`: PROVIDER_NAMES, else as it is."""
     return PROVIDER_NAMES.get(provider, provider)
@@ -89,5 +100,5 @@ def _per_request(func: Callable[..., str]) -> Callable[..., str]:
 
 
 # Those whose text depends on the request's language go through _per_request.
-FILTERS = (*map(_per_request, (long_date, local_time, format_name, pr_term)), provider_name,
-           forge_name)
+FILTERS = (*map(_per_request, (long_date, local_time, format_name, source_label, pr_term)),
+           provider_name, forge_name)
