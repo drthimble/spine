@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from spine.errtext import os_reason
 
@@ -28,7 +29,8 @@ _TAIL_LINES = 20         # lines of thalamus.log a failed start shows
 
 
 class ThalamusError(Exception):
-    """A start or stop of Thalamus failed; the text is Thalamus' own output."""
+    """A start or stop of Thalamus failed; the text is Thalamus' output or a short English
+    reason."""
 
 
 def find_thalamus(argv0: str | None = None) -> Path | None:
@@ -47,30 +49,37 @@ def find_thalamus(argv0: str | None = None) -> Path | None:
 
 def running_url(exe: Path) -> str | None:
     """The start URL of the running Thalamus (`app --url`); None when none runs, or when the call
-    fails or does not answer within STATUS_TIMEOUT."""
+    fails, prints no URL or does not answer within STATUS_TIMEOUT."""
     try:
         done = subprocess.run([str(exe), "app", "--url"], stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=STATUS_TIMEOUT, **_no_window())
     except (subprocess.TimeoutExpired, OSError):
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    url = done.stdout.strip()
+    return url if done.returncode == 0 and url else None
 
 
 def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
     """Start Thalamus detached with the spine.toml `config_path` included, its output appended to
     `logs_dir`/LOG_NAME, and wait until `app --url` answers: the start URL. One that cannot be
     started, ends without a running app or does not answer within START_TIMEOUT is a
-    ThalamusError with the last lines of the log."""
+    ThalamusError with the last lines of the log (or why the log or the program failed)."""
     log_path = logs_dir / LOG_NAME
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
-        with log_path.open("ab") as log:
-            proc = subprocess.Popen(
-                [str(exe), "app", "--include", str(config_path), "--no-browser"],
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **_detached())
     except OSError as exc:
-        raise ThalamusError(f"cannot start {exe}: {os_reason(exc)}") from exc
+        raise ThalamusError(f"cannot create {logs_dir}: {os_reason(exc)}") from exc
+    try:
+        log = log_path.open("ab")
+    except OSError as exc:
+        raise ThalamusError(f"cannot write {log_path}: {os_reason(exc)}") from exc
+    with log:
+        try:
+            proc = _spawn_detached(
+                [str(exe), "app", "--include", str(config_path), "--no-browser"], log)
+        except OSError as exc:
+            raise ThalamusError(f"cannot start {exe}: {os_reason(exc)}") from exc
     # A thread waits for it: it holds the process while it runs (collected running, it would be
     # warned about) and collects its exit status at once (no zombie while the app runs). A
     # daemon: the app quits without waiting for it.
@@ -95,7 +104,8 @@ def ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str:
 
 def stop(exe: Path) -> None:
     """Stop the running Thalamus (`app --quit`) and wait until it has stopped; nothing when none
-    runs. A quit that fails is a ThalamusError with Thalamus' output."""
+    runs. A quit that fails is a ThalamusError with Thalamus' output (its exit code when it
+    printed nothing)."""
     if running_url(exe) is None:
         return
     try:
@@ -107,7 +117,7 @@ def stop(exe: Path) -> None:
     except OSError as exc:
         raise ThalamusError(f"cannot start {exe}: {os_reason(exc)}") from exc
     if done.returncode != 0:
-        raise ThalamusError((done.stdout + done.stderr).strip())
+        raise ThalamusError((done.stdout + done.stderr).strip() or f"exit {done.returncode}")
 
 
 def _tail(log_path: Path) -> str:
@@ -119,13 +129,21 @@ def _tail(log_path: Path) -> str:
     return "\n".join(text.splitlines()[-_TAIL_LINES:])
 
 
-def _detached() -> dict:
-    """Popen's arguments for a child that outlives the app: a session of its own (POSIX), or a
-    process group of its own without the app's console (Windows)."""
-    if sys.platform == "win32":
-        return {"creationflags": subprocess.DETACHED_PROCESS
-                | subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
+def _spawn_detached(argv: list[str], log: BinaryIO) -> subprocess.Popen:
+    """Start `argv` as a child that outlives the app, its output into `log`: a session of its own
+    (POSIX), or a process group of its own without the app's console (Windows). On Windows it
+    also breaks away from the app's job (uv's launcher runs the app in one, which may end its
+    members with it); a job that allows no breakaway refuses that start, and the child starts
+    once more within the job."""
+    kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": subprocess.STDOUT}
+    if sys.platform != "win32":
+        return subprocess.Popen(argv, start_new_session=True, **kwargs)
+    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB,
+                                **kwargs)
+    except OSError:
+        return subprocess.Popen(argv, creationflags=flags, **kwargs)
 
 
 def _no_window() -> dict:

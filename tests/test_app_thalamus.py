@@ -5,9 +5,11 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +22,7 @@ EXE_NAME = "thalamus.exe" if sys.platform == "win32" else "thalamus"
 
 
 def _alive(pid: int) -> bool:
+    """Whether `pid` runs (POSIX only: on Windows os.kill(pid, 0) ends the process)."""
     try:
         os.kill(pid, 0)
     except OSError:
@@ -49,9 +52,9 @@ def fake(tmp_path):
         pid = json.loads(running.read_text(encoding="utf-8"))["pid"]
         (folder / "quit").touch()
         deadline = time.monotonic() + 5
-        while _alive(pid) and time.monotonic() < deadline:
+        while running.exists() and time.monotonic() < deadline:     # it removes it as it ends
             time.sleep(0.05)
-        if _alive(pid):
+        if running.exists():
             os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
 
 
@@ -122,6 +125,13 @@ def test_status_of_none_running(fake):
     assert running_url(fake) is None
 
 
+def test_status_of_an_empty_answer(fake):
+    _scenario(fake, empty_url=True)
+    assert running_url(fake) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="killing the fake's thalamus.cmd leaves its python holding the pipes")
 def test_status_times_out(fake):
     _scenario(fake, hang_url=True)
     began = time.monotonic()
@@ -174,8 +184,74 @@ def test_start_gives_up_after_the_timeout(fake, tmp_path, monkeypatch):
 
 
 def test_start_of_a_missing_program(tmp_path):
-    with pytest.raises(ThalamusError):
+    with pytest.raises(ThalamusError, match="cannot start"):
         start(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path / "logs")
+
+
+def test_start_names_a_logs_folder_it_cannot_create(fake, tmp_path):
+    logs = tmp_path / "logs"
+    logs.write_text("a file in the way", encoding="utf-8")
+    with pytest.raises(ThalamusError) as exc:
+        start(fake, tmp_path / "spine.toml", logs)
+    assert str(exc.value).startswith(f"cannot create {logs}: ")
+    assert not (fake.parent / "running.json").exists()
+
+
+# --- the start on Windows, with a stand-in for Popen ------------------------------------------
+
+DETACHED, GROUP, BREAKAWAY = 0x8, 0x200, 0x1000000
+URL = "http://127.0.0.1:47300/start"
+
+
+class _Process:
+    """A started process as start() uses it (poll, and wait in its reaper thread)."""
+
+    def poll(self):
+        return None
+
+    def wait(self):
+        return 0
+
+
+@pytest.fixture
+def windows(tmp_path, monkeypatch):
+    """start() as on Windows (tmp_path is made before): `calls` lists the creationflags of each
+    Popen, a call with flags in `refuse` raises OSError, and Thalamus answers `app --url` at
+    once."""
+    win = SimpleNamespace(calls=[], refuse=set(), exe=tmp_path / "thalamus.exe",
+                          config=tmp_path / "spine.toml", logs=tmp_path / "logs")
+
+    def popen(argv, *, creationflags, **kwargs):
+        win.calls.append(creationflags)
+        if creationflags in win.refuse:
+            raise PermissionError(13, "Access is denied")
+        return _Process()
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    for name, value in (("DETACHED_PROCESS", DETACHED), ("CREATE_NEW_PROCESS_GROUP", GROUP),
+                        ("CREATE_BREAKAWAY_FROM_JOB", BREAKAWAY)):
+        monkeypatch.setattr(subprocess, name, value, raising=False)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(thalamus, "running_url", lambda exe: URL)
+    return win
+
+
+def test_windows_start_breaks_away_from_the_job(windows):
+    assert start(windows.exe, windows.config, windows.logs) == URL
+    assert windows.calls == [DETACHED | GROUP | BREAKAWAY]
+
+
+def test_windows_start_within_a_job_that_allows_no_breakaway(windows):
+    windows.refuse.add(DETACHED | GROUP | BREAKAWAY)
+    assert start(windows.exe, windows.config, windows.logs) == URL
+    assert windows.calls == [DETACHED | GROUP | BREAKAWAY, DETACHED | GROUP]
+
+
+def test_windows_start_that_fails_both_ways(windows):
+    windows.refuse.update({DETACHED | GROUP | BREAKAWAY, DETACHED | GROUP})
+    with pytest.raises(ThalamusError, match="cannot start .*Access is denied"):
+        start(windows.exe, windows.config, windows.logs)
+    assert len(windows.calls) == 2
 
 
 def test_ensure_running_does_not_start_twice(fake, tmp_path):
@@ -188,9 +264,17 @@ def test_ensure_running_does_not_start_twice(fake, tmp_path):
 
 def test_stop(fake, tmp_path):
     start(fake, tmp_path / "spine.toml", tmp_path / "logs")
-    pid = _state(fake)["pid"]
     stop(fake)
     assert running_url(fake) is None
+    assert not (fake.parent / "running.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="_alive needs os.kill(pid, 0), which ends the process on Windows")
+def test_stop_ends_the_process(fake, tmp_path):
+    start(fake, tmp_path / "spine.toml", tmp_path / "logs")
+    pid = _state(fake)["pid"]
+    stop(fake)
     deadline = time.monotonic() + 5
     while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -208,3 +292,11 @@ def test_stop_failure_carries_the_output(fake, tmp_path):
     _scenario(fake, fail_quit=True)
     with pytest.raises(ThalamusError, match="fake thalamus: cannot quit"):
         stop(fake)
+
+
+def test_stop_failure_without_output_names_the_exit_code(fake, tmp_path):
+    start(fake, tmp_path / "spine.toml", tmp_path / "logs")
+    _scenario(fake, silent_fail_quit=True)
+    with pytest.raises(ThalamusError) as exc:
+        stop(fake)
+    assert str(exc.value) == "exit 3"

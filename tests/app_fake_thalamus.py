@@ -11,7 +11,9 @@ keeps its state next to itself, in that folder:
 The scenario file fake_thalamus.json (read on each call) may hold
 - "fail_start": true: the start prints "fake thalamus: cannot start" to stderr, exit 2;
 - "hang_url": true: `app --url` sleeps LIFETIME seconds;
-- "fail_quit": true: `app --quit` prints "fake thalamus: cannot quit" to stderr, exit 2.
+- "empty_url": true: `app --url` prints nothing, exit 0;
+- "fail_quit": true: `app --quit` prints "fake thalamus: cannot quit" to stderr, exit 2;
+- "silent_fail_quit": true: `app --quit` prints nothing, exit 3.
 """
 import json
 import os
@@ -32,6 +34,8 @@ def main(argv: list[str]) -> int:
     if argv == ["app", "--url"]:
         if scenario.get("hang_url"):
             time.sleep(LIFETIME)
+        if scenario.get("empty_url"):
+            return 0
         if not running.exists():
             return 1
         print(json.loads(running.read_text(encoding="utf-8"))["url"])
@@ -40,6 +44,8 @@ def main(argv: list[str]) -> int:
         if scenario.get("fail_quit"):
             print("fake thalamus: cannot quit", file=sys.stderr)
             return 2
+        if scenario.get("silent_fail_quit"):
+            return 3
         quit_file.touch()
         deadline = time.monotonic() + 10
         while running.exists() and time.monotonic() < deadline:
