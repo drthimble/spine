@@ -1,13 +1,16 @@
 """The overview (GET /) with "Update now" (POST /update), which runs as a job in the
-page's run panel. An instance the core rejects, or one without a source, is not set up yet: the
-overview sends the browser to the settings page."""
+page's run panel, and, while [app] thalamus is on, the card "Agent access", which opens, starts
+(POST /thalamus/start) and stops (POST /thalamus/stop) Thalamus. An instance the core rejects, or
+one without a source, is not set up yet: the overview sends the browser to the settings page."""
 from __future__ import annotations
 
 import shlex
 from datetime import datetime
+from pathlib import Path
 
 import flask
 
+from spine_app import thalamus
 from spine_app.actions import ActionError, Job, NoSource, update_command, update_plan_for
 from spine_app.app_table import read_app_settings
 from spine_app.i18n import text_key
@@ -60,7 +63,51 @@ def page():
         settings_error=settings_error, command=command, locked=locked_reason is not None,
         locked_reason=locked_reason, batch=batch,
         command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
-        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error))
+        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error),
+        thalamus=_thalamus_card(state.config_path),
+        thalamus_error=flask.request.args.get("thalamus_error", ""))
+
+
+def _thalamus_card(config_path: Path) -> dict | None:
+    """The card "Agent access": None while [app] thalamus is off (nothing asked of Thalamus then);
+    else whether Thalamus is installed and the start URL of the running one (None when it does
+    not run or does not answer in time: the card cannot tell the two apart), asked once."""
+    if not read_app_settings(config_path).thalamus:
+        return None
+    exe = thalamus.find_thalamus()
+    return {"installed": exe is not None,
+            "url": thalamus.running_url(exe) if exe is not None else None}
+
+
+@bp.post("/thalamus/start")
+def start_thalamus():
+    """Start Thalamus unless it runs (thalamus.ensure_running), back to the card."""
+    return _thalamus_action(start=True)
+
+
+@bp.post("/thalamus/stop")
+def stop_thalamus():
+    """Stop the running Thalamus (thalamus.stop), back to the card."""
+    return _thalamus_action(start=False)
+
+
+def _thalamus_action(start: bool) -> flask.Response:
+    """Start or stop Thalamus as the card asks, whatever [app] thalamus says (the switch in the
+    settings decides what the app does when it starts, not this). One that fails goes to the card
+    as `thalamus_error`: a heading in the request's language over Thalamus' output. Without
+    Thalamus nothing happens: the card says it is not installed."""
+    exe = thalamus.find_thalamus()
+    if exe is not None:
+        state = app_state()
+        try:
+            if start:
+                thalamus.ensure_running(exe, state.config_path, state.instance.logs_dir)
+            else:
+                thalamus.stop(exe)
+        except thalamus.ThalamusError as exc:
+            heading = t("thalamus.not_started") if start else t("thalamus.not_stopped")
+            return _to_page(_anchor="thalamus", thalamus_error=f"{heading}\n{exc}")
+    return _to_page(_anchor="thalamus")
 
 
 @bp.post("/update")

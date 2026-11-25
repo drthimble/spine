@@ -173,6 +173,7 @@ The main labels:
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
+| Overview card Agent access: Open Thalamus ↗ · Start · Stop | Karte Agenten-Zugang: Thalamus öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## The overview
@@ -222,6 +223,16 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
+- **Agent access**, only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
+  [Data & instance](#data--instance)): "Claude Desktop and Claude Code read your wikis and banks
+  through Thalamus." Each load of the overview asks Thalamus once whether it runs (`thalamus app
+  --url`, waiting at most 3 seconds). **Thalamus is running.** comes with **Open Thalamus ↗**,
+  which opens Thalamus' page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is
+  not running or does not answer.** comes with **Start**, which starts it as the switch does and
+  waits until it answers. The buttons do not change the switch: it decides whether Thalamus
+  starts with Spine. A start or stop that fails shows Thalamus' output in the card. Without
+  Thalamus (a development install) the card says it is not installed. Quitting Spine never ends
+  Thalamus. On Windows this is built but not yet tried out, as Thalamus itself.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
 [Sinks](#sinks)) and when the home wiki is missing.
@@ -746,9 +757,10 @@ Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked a
 app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it runs already
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
-every start of the app starts it too. Unticked and saved, the key goes (and `[app]` with it when
-nothing else is left in it), and the app stops a running Thalamus (`thalamus app --quit`):
-**Saved. Thalamus has stopped.** A start or stop that fails keeps the switch as saved and shows
+every start of the app starts it too, and the card **Agent access** on
+[the overview](#the-overview) opens, starts and stops it. Unticked and saved, the key goes (and
+`[app]` with it when nothing else is left in it), and the app stops a running Thalamus
+(`thalamus app --quit`): **Saved. Thalamus has stopped.** A start or stop that fails keeps the switch as saved and shows
 Thalamus' output at the card (a start: the last lines of `logs/thalamus.log`). Quitting Spine
 never ends Thalamus: agents use it with the app closed as well. Without Thalamus (a development
 install) the card says **Thalamus is not installed; reinstall Spine with the installer from the

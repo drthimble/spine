@@ -80,6 +80,17 @@ thalamus = "[app] thalamus must be true or false"
 # settings and the overview speak of it.
 [thalamus]
 not_installed = "Thalamus is not installed; reinstall Spine with the installer from the zip."
+# The overview's card “Agent access” (overview.html): whether Thalamus runs (one that does not
+# answer in a short time counts as not running), what it does, its link and buttons, and the
+# heading over Thalamus' output when a start or stop from there failed.
+running = "Thalamus is running."
+not_running = "Thalamus is not running or does not answer."
+reads = "Claude Desktop and Claude Code read your wikis and banks through Thalamus."
+open = "Open Thalamus ↗"
+start = "Start"
+stop = "Stop"
+not_started = "Thalamus did not start:"
+not_stopped = "Thalamus did not stop:"
 
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
@@ -247,6 +258,7 @@ reasons = "Reasons"
 sources = "Sources"
 sinks = "Sinks"
 none = "None added"
+thalamus = "Agent access"
 
 [overview.approvals_open]
 one = "{count} approval open"
