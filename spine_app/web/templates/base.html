@@ -13,6 +13,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} · Spine</title>
+{# The logo as the tab's icon; the .ico (made from it by icon/build_app_icons.py) for browsers
+   without SVG favicons. #}
+<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="any">
+<link rel="icon" href="{{ url_for('static', filename='spine-logo.svg') }}" type="image/svg+xml">
 {% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
 {% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
@@ -25,7 +29,7 @@
 <div class="window{% if folded %} folded{% endif %}">
   <aside class="side">
     <div class="brand">
-      <div class="logo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5L8 2.8l5.5 2.7L8 8.2z"/><path d="M2.5 8.3L8 11l5.5-2.7"/><path d="M2.5 11L8 13.7l5.5-2.7"/></svg></div>
+      <img class="logo" src="{{ url_for('static', filename='spine-logo.svg') }}" alt="">
       <div class="label"><b>Spine</b><small>{{ t("base.local") }}</small></div>
       {% set fold_label = t("base.unfold") if folded else t("base.fold") %}
       <form class="side-fold" method="post" action="{{ url_for('sidebar.fold') }}">

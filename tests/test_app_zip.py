@@ -3,6 +3,7 @@
 a stub uv (a sh script that writes a fake wheel), so no test runs the real build."""
 import importlib.util
 import os
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -16,7 +17,7 @@ build_app_zip = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_app_zip)
 
 WHEEL = "spine-0.1.0-py3-none-any.whl"
-FILES = {WHEEL, "install.sh", "install.ps1", "install.cmd", "README.txt"}
+FILES = {WHEEL, "install.sh", "install.ps1", "install.cmd", "README.txt", "spine.icns"}
 posix_only = pytest.mark.skipif(os.name == "nt", reason="the stub uv is a sh script")
 
 
@@ -41,6 +42,10 @@ def test_zip_holds_the_wheel_and_the_scripts(tmp_path):
         assert sorted(names[1:]) == sorted(f"spine-app-0.1.0/{f}" for f in FILES)
         assert z.read(f"spine-app-0.1.0/{WHEEL}") == (tmp_path / WHEEL).read_bytes()
         assert z.getinfo("spine-app-0.1.0/install.ps1").compress_type == zipfile.ZIP_DEFLATED
+        # The bundle's icon, byte for byte.
+        icns = z.read("spine-app-0.1.0/spine.icns")
+        assert icns == (build_app_zip.INSTALLER / "spine.icns").read_bytes()
+        assert icns.startswith(b"icns")
 
 
 def test_an_existing_zip_is_replaced(tmp_path):
@@ -83,6 +88,7 @@ def test_line_endings_do_not_depend_on_the_checkout(tmp_path, monkeypatch):
     for name in ("install.sh", "install.ps1", "install.cmd", "README.txt"):
         text = (build_app_zip.INSTALLER / name).read_bytes().replace(b"\r\n", b"\n")
         (installer / name).write_bytes(text.replace(b"\n", b"\r\n"))
+    shutil.copy(build_app_zip.INSTALLER / "spine.icns", installer)
     monkeypatch.setattr(build_app_zip, "INSTALLER", installer)
     with _assemble(tmp_path) as z:
         assert b"\r" not in z.read("spine-app-0.1.0/install.sh")

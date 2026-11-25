@@ -232,13 +232,34 @@ function Stop-RunningApp([string]$App, [string]$Bin, [string]$Uv) {
     }
 }
 
+# The Spine icon of the installed package (spine_app\web\static\spine.ico, also the app's
+# favicon) in the environment uv made for the tool: <uv tool dir>\spine\Lib\site-packages. It
+# goes away with the uninstall and changes with an update. $null, with a note, where it is not
+# found: the shortcut then shows the icon of spine-app.exe, it starts Spine all the same.
+function Get-AppIcon([string]$Uv) {
+    $tools = "$(Invoke-Native 'uv tool dir failed' $Uv @('tool', 'dir'))".Trim()
+    if (-not $tools) {
+        Say 'uv tool dir printed no folder; the shortcut shows the icon of spine-app.exe'
+        return $null
+    }
+    $icon = Join-Path $tools 'spine\Lib\site-packages\spine_app\web\static\spine.ico'
+    if (Test-Path -LiteralPath $icon -PathType Leaf) {
+        return $icon
+    }
+    Say "the Spine icon is not at $icon; the shortcut shows the icon of spine-app.exe"
+    $null
+}
+
 # Makes or replaces the Start menu entry; WScript.Shell is the stock way to write a .lnk.
-function New-Shortcut([string]$Path, [string]$App, [string]$Bin) {
+function New-Shortcut([string]$Path, [string]$App, [string]$Bin, [string]$Icon) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($Path)
     $shortcut.TargetPath = $App
     $shortcut.WorkingDirectory = $Bin
     $shortcut.Description = 'Spine: the local app (opens in the browser)'
+    if ($Icon) {
+        $shortcut.IconLocation = "$Icon,0"
+    }
     $shortcut.Save()
 }
 
@@ -292,7 +313,7 @@ function Install-Spine {
     } finally {
         $env:UV_PYTHON_PREFERENCE = $savedPreference
     }
-    New-Shortcut $lnk $app $bin
+    New-Shortcut $lnk $app $bin (Get-AppIcon $uv)
 
     Say 'starting Spine'
     Start-Process -FilePath $app -WorkingDirectory $bin

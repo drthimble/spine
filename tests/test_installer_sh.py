@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "installer" / "install.sh"
+ICNS = ROOT / "tools" / "installer" / "spine.icns"
 WHEEL = "spine-0.1.0-py3-none-any.whl"
 REQUIRES_PYTHON = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"]["requires-python"]
@@ -90,6 +91,7 @@ def kit(tmp_path) -> Kit:
     for folder in (home, zipdir, stubs, templates):
         folder.mkdir()
     shutil.copy(SCRIPT, zipdir / "install.sh")
+    shutil.copy(ICNS, zipdir / "spine.icns")
     (zipdir / WHEEL).write_bytes(b"")
 
     _write_stub(templates / "spine-app", """\
@@ -178,6 +180,9 @@ def test_install_makes_an_app_bundle(kit):
     assert key("CFBundleShortVersionString") == "0.1.0"
     assert key("CFBundleVersion") == "0.1.0"
     assert key("LSUIElement") == "true"
+    assert key("CFBundleIconFile") == "spine"
+    icon = kit.bundle / "Contents" / "Resources" / "spine.icns"
+    assert icon.read_bytes() == ICNS.read_bytes()
     architectures = subprocess.run(["/usr/bin/plutil", "-extract", "LSArchitecturePriority",
                                     "json", "-o", "-", str(plist)], capture_output=True,
                                    text=True, check=True).stdout.strip()
@@ -211,6 +216,16 @@ def test_first_start_runs_the_program_when_open_fails(kit):
 
 
 @darwin_only
+@darwin_only
+def test_a_missing_icon_stops_before_anything_changes(kit):
+    (kit.zipdir / "spine.icns").unlink()
+    out = kit.run()
+    assert out.returncode == 1
+    assert "spine.icns is missing" in out.stderr
+    assert kit.calls() == ["uv tool dir --bin"]
+    assert not kit.bundle.exists()
+
+
 def test_a_bin_folder_the_shortcut_cannot_name_stops_before_anything_changes(kit):
     assert kit.run().returncode == 0
     kit.wait_for_start()

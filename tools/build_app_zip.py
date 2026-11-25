@@ -1,6 +1,7 @@
 """Builds dist/spine-app-<version>.zip, the zip that colleagues install Spine from: one folder
-spine-app-<version>/ with the wheel, install.sh (macOS), install.ps1 plus install.cmd (Windows)
-and README.txt. The version is the one in pyproject.toml.
+spine-app-<version>/ with the wheel, install.sh (macOS) with spine.icns (the icon of its app
+bundle), install.ps1 plus install.cmd (Windows) and README.txt. The version is the one in
+pyproject.toml.
 
     python3 tools/build_app_zip.py [--out-dir DIR]
 
@@ -33,6 +34,8 @@ _SCRIPTS = [
     ("install.cmd", b"\r\n", 0o644),
     ("README.txt", b"\n", 0o644),
 ]
+# Binary files, copied as they are.
+_BINARIES = ["spine.icns"]
 
 
 def build_wheel(out_dir: Path) -> Path:
@@ -65,10 +68,10 @@ def _with_line_ending(data: bytes, ending: bytes) -> bytes:
 def assemble(wheel: Path, dest_dir: Path) -> Path:
     """Writes dest_dir/spine-app-<version>.zip, with <version> from the wheel's name, and returns
     its path. The zip holds the folder spine-app-<version>/ with the wheel, the three install
-    scripts and README.txt (its `{version}` replaced by the version), all from INSTALLER. An
-    existing zip of that name is replaced; an interrupted run leaves it as it was. Raises
-    ValueError, before anything is written, when the name is not that of a pure-Python spine
-    wheel (spine-<version>-py3-none-any.whl)."""
+    scripts, README.txt (its `{version}` replaced by the version) and spine.icns, all from
+    INSTALLER. An existing zip of that name is replaced; an interrupted run leaves it as it was.
+    Raises ValueError, before anything is written, when the name is not that of a pure-Python
+    spine wheel (spine-<version>-py3-none-any.whl)."""
     match = _WHEEL_NAME.match(wheel.name)
     if match is None:
         raise ValueError(f"not a spine wheel: {wheel.name} "
@@ -90,6 +93,8 @@ def assemble(wheel: Path, dest_dir: Path) -> Path:
                     data = data.replace(b"{version}", version.encode("ascii"))
                 z.writestr(_zip_info(folder + name, 0o100000 | mode),
                            _with_line_ending(data, ending))
+            for name in _BINARIES:
+                z.writestr(_zip_info(folder + name, 0o100644), (INSTALLER / name).read_bytes())
         os.replace(partial, target)
     finally:
         partial.unlink(missing_ok=True)

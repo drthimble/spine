@@ -61,7 +61,8 @@ def test_app_script_and_extra_declared():
     # them.
     assert "waitress>=3.0,<4" in data["project"]["optional-dependencies"]["app"]
     patterns = data["tool"]["setuptools"]["package-data"]["spine_app.web"]
-    assert {"templates/*.html", "static/*.css", "static/*.js"} <= set(patterns)
+    assert {"templates/*.html", "static/*.css", "static/*.js", "static/*.svg",
+            "static/*.ico"} <= set(patterns)
 
 
 def test_every_language_pack_file_is_package_data():
@@ -101,8 +102,8 @@ def test_wheel_ships_the_app_files(tmp_path):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
     assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
-            "spine_app/web/static/app.js",
-            "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
+            "spine_app/web/static/app.js", "spine_app/web/static/spine-logo.svg",
+            "spine_app/web/static/spine.ico", "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
             "spine_app/web/templates/overview.html", "spine/enrich/thinking_off.json",
             "spine/wiki/lang/de/pack.toml", "spine/wiki/lang/en/year.md"} <= names
 

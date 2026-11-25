@@ -128,11 +128,14 @@ quit_app() {
 }
 
 # The bundle's program names $bin in double quotes: a folder that holds a quote, $, ` or \
-# would break it. Checked before anything changes.
-check_bin_for_bundle() {
+# would break it. The bundle's icon, spine.icns, lies next to this script (find_wheel sets here).
+# Both are checked before anything changes.
+check_bundle() {
     case "$bin" in
         *[\"\$\`\\]*) die "cannot make the shortcut: the folder $bin holds a quote, \$, \` or \\" ;;
     esac
+    [ -f "$here/spine.icns" ] ||
+        die "cannot make the shortcut: spine.icns is missing in $here (extract the whole zip)"
 }
 
 install_app() {
@@ -153,10 +156,12 @@ install_app() {
 # bundle, and a closed tab could not be opened again. LSUIElement keeps a short-lived Dock icon
 # away. A program that is a script names no architecture: without LSArchitecturePriority, a Mac
 # with Apple Silicon and no Rosetta may ask to install Rosetta first. The bundle is made here, so
-# it carries no quarantine flag.
+# it carries no quarantine flag. Its icon is Contents/Resources/spine.icns (CFBundleIconFile).
 make_bundle() {
     rm -rf "$app_bundle"
-    mkdir -p "$app_bundle/Contents/MacOS"
+    mkdir -p "$app_bundle/Contents/MacOS" "$app_bundle/Contents/Resources"
+    cp "$here/spine.icns" "$app_bundle/Contents/Resources/spine.icns" ||
+        die "could not copy spine.icns into $app_bundle"
     cat >"$app_bundle/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -170,6 +175,8 @@ make_bundle() {
     <string>Spine</string>
     <key>CFBundleDisplayName</key>
     <string>Spine</string>
+    <key>CFBundleIconFile</key>
+    <string>spine</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -218,7 +225,7 @@ run_install() {
     need_uv
     bin=$("$uv" tool dir --bin) || die "uv tool dir --bin failed"
     if is_darwin; then
-        check_bin_for_bundle
+        check_bundle
     fi
     quit_app
     install_app

@@ -32,9 +32,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .window{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 .side{background:var(--side);border-right:1px solid var(--line);padding:18px 12px 14px;display:flex;flex-direction:column}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
-.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,var(--win),#e8e8ed);
-  box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14),0 1px 2px rgba(0,0,0,.06);display:grid;place-items:center}
-.logo svg{width:17px;height:17px;stroke:var(--text);fill:none;stroke-width:1.5;stroke-linejoin:round}
+.logo{width:30px;height:30px;flex:none;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.18)}
 .brand b{font-size:14px;font-weight:600;display:block}
 .brand small{display:block;color:var(--faint);font-size:11px}
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
