@@ -2053,7 +2053,7 @@ def test_overview_renders_in_english(client, inst, secret):
                      "sinks": sinks})
     client = in_english(log_in(client, secret))
     page = english_page(client.get(f"{BASE}/?error=busy"))
-    assert page.one("title").text == "Overview · Knowledge"
+    assert page.one("title").text == "Overview · Spine"
     assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
     assert page.one("button", text="Update now")
     assert page.one(".cmd").text.startswith("in a terminal: spine run")
@@ -2160,7 +2160,7 @@ def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdow
     # Without a language cookie (a browser that has not chosen one, no Accept-Language) the
     # locked page is in English; with the cookie `en` the refusals and the goodbye.
     locked = english_page(client.get(f"{BASE}/"), 401)
-    assert locked.one("title").text == "Locked · Knowledge"
+    assert locked.one("title").text == "Locked · Spine"
     assert locked.one("h2").text == "Please open the app with its shortcut"
     wrong_key = english_page(client.get(f"{BASE}/start?key={secret}x"), 403)
     assert wrong_key.one("h2").text == "The app does not accept this request"
@@ -2169,7 +2169,7 @@ def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdow
     assert "It was sent to another host name, not to the app's address." in foreign_host.text
     client = in_english(log_in(client, secret))
     foreign = english_page(client.post(f"{BASE}/quit"), 403)
-    assert foreign.one("title").text == "Refused · Knowledge"
+    assert foreign.one("title").text == "Refused · Spine"
     assert "It did not come from a page of the app." in foreign.text
     with client.post(f"{BASE}/quit", headers=OWN) as response:
         bye = english_page(response)

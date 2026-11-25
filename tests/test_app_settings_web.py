@@ -193,7 +193,7 @@ def test_the_tab_bar_links_the_four_pages(client, inst):
         tabs = page.one("[role=navigation]")
         assert [link["href"] for link in tabs.all("a")] == [f"/settings/{p}" for p in PARTS]
         assert tabs.one("a[aria-current=page]").text.startswith(title)
-        assert page.one("title").raw_text == f"{title} · Einstellungen · Knowledge"
+        assert page.one("title").raw_text == f"{title} · Einstellungen · Spine"
         # the sidebar's item "Einstellungen" stays marked on every page
         assert page.one("nav a[aria-current=page]")["href"] == "/settings"
     # A page with a card that needs something says so in the tab bar (the source's folder holds
@@ -4468,7 +4468,7 @@ def test_settings_frame_renders_in_english(client, inst):
     # The frame of every page: its title, head and tab bar, and what it says on top.
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/sources"))
-    assert page.one("title").raw_text == "Sources · Settings · Knowledge"
+    assert page.one("title").raw_text == "Sources · Settings · Spine"
     assert page.one("h2").text == "Settings" and page.one("h2").parent.text.startswith("Setup")
     tabs = page.one("[role=navigation]")
     assert tabs["aria-label"] == "Settings pages"
@@ -4480,7 +4480,7 @@ def test_settings_frame_renders_in_english(client, inst):
         "Once one is added, the overview shows the instance, and “Update now” imports the chats.")
     # Another page links to the Sources page (its own texts are not translated yet).
     page = parse(client.get(f"{BASE}/settings/sinks").get_data(as_text=True))
-    assert page.one("title").raw_text == "Sinks · Settings · Knowledge"
+    assert page.one("title").raw_text == "Sinks · Settings · Spine"
     assert ("A source is a way your chats come in (claude.ai, Claude Code, …); add one under "
             "Sources. Once one is added," in page.text)
     assert page.one('a[href="/settings/sources?open=sources#sources"]', text="Sources")

@@ -932,7 +932,7 @@ def test_approvals_renders_in_english(client, inst):
     _decide(inst, BASE_ID, "approved")                  # for team only
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
-    assert page.one("title").text == "Approvals · Knowledge"
+    assert page.one("title").text == "Approvals · Spine"
     assert page.one("h2").text == "Approvals"
     assert "Sinks with “Approval: by me”" in page.text
     help_ = page.one("[data-help]")
