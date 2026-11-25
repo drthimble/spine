@@ -339,3 +339,30 @@ def test_spine_reports_a_failed_fetch(tmp_path, capsys):
     assert f"    REJECTED {server.url}: cannot fetch {server.url}: HTTP 403 Forbidden; " in out
     assert "API_KEYS_ALLOWED_ENDPOINTS" in out
     assert KEY not in out and KEY not in log.read_text(encoding="utf-8")
+
+
+def test_missing_folder_is_not_fetched(tmp_path, monkeypatch):
+    """A source whose folder is not there sends no request: ingest_path rejects the folder
+    once, as for any source."""
+    monkeypatch.setenv("OWUI_KEY", KEY)
+    server = ScriptedServer({"/api/v1/chats/all": scripted_reply(200, "[]")})
+    folder = tmp_path / "missing"
+    try:
+        entry = IngestEntry(str(folder), "openwebui", "home",
+                            FetchSettings(server.url, "OWUI_KEY", None, None))
+        [s], _ = _run(tmp_path, entry)
+    finally:
+        server.close()
+    assert server.requests == []
+    assert (s.n_files, s.n_rejected) == (1, 1)
+    assert s.rejected[0][0] == str(folder)
+
+
+def test_a_value_error_inside_the_fetch_is_no_rejection(tmp_path, monkeypatch, fetches):
+    """Only the key's ValueError is a rejection: one from the fetch is a bug and stays loud."""
+    monkeypatch.setenv("OWUI_KEY", KEY)
+    fetches.do = ValueError("a bug")
+    folder = tmp_path / "home"
+    folder.mkdir()
+    with pytest.raises(ValueError, match="a bug"):
+        _run(tmp_path, _entry(folder))
