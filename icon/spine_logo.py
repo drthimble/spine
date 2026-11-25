@@ -1,4 +1,10 @@
-"""Spine logo, Vanilla-WoW style: a 64x64 painted action-bar icon."""
+"""Spine logo, Vanilla-WoW style: a 64x64 painted action-bar icon.
+
+    python3 icon/spine_logo.py icon/spine-logo.svg
+    python3 icon/spine_logo.py icon/spine-logo-violet.svg violet
+
+The optional second argument picks the glow: mint (default) or violet (405 nm).
+"""
 import sys
 
 SCALES = [0.8, 0.88, 0.96, 1.04, 1.12]
@@ -13,7 +19,15 @@ VERT = (
 )
 
 
-def build() -> str:
+# Haze behind the spine, discs between the vertebrae, two background stops.
+PALETTES = {
+    "mint": ("#9dffd9", "#c8ffe4", "#5fa88f", "#2c5a52"),
+    "violet": ("#a45cf0", "#e4ccff", "#6a5a9e", "#2c2552"),  # 405 nm
+}
+
+
+def build(palette: str = "mint") -> str:
+    haze, disc, bg0, bg1 = PALETTES[palette]
     y, verts, discs = 9.5, [], []
     for i, s in enumerate(SCALES):
         verts.append(f'<g transform="translate(32 {y:.2f}) scale({s})">{VERT}</g>')
@@ -33,14 +47,14 @@ def build() -> str:
     )
     discs.append(disc_sac)
     d = "".join(discs)
-    return TEMPLATE.format(discs=d, spine="".join(verts) + sacrum)
+    return TEMPLATE.format(discs=d, spine="".join(verts) + sacrum, haze=haze, disc=disc, bg0=bg0, bg1=bg1)
 
 
 TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-labelledby="t">
 <title id="t">Spine</title>
 <defs>
 <radialGradient id="bg" cx="0.42" cy="0.38" r="0.75">
-<stop offset="0" stop-color="#5fa88f"/><stop offset="0.35" stop-color="#2c5a52"/>
+<stop offset="0" stop-color="{bg0}"/><stop offset="0.35" stop-color="{bg1}"/>
 <stop offset="0.75" stop-color="#132227"/><stop offset="1" stop-color="#07090b"/>
 </radialGradient>
 <radialGradient id="smoke" cx="0.7" cy="0.75" r="0.5">
@@ -79,9 +93,9 @@ TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width=
 <rect x="2" y="2" width="60" height="60" fill="url(#bg)"/>
 <rect x="2" y="2" width="60" height="60" fill="url(#smoke)"/>
 <g transform="rotate(28 32 32) translate(0 -1.5) scale(1) ">
-<g fill="#9dffd9" opacity="0.4" filter="url(#haze)"><rect x="24" y="4" width="16" height="56" rx="8"/></g>
+<g fill="{haze}" opacity="0.4" filter="url(#haze)"><rect x="24" y="4" width="16" height="56" rx="8"/></g>
 <g filter="url(#wobble)">{spine}</g>
-<g fill="#c8ffe4" opacity="0.85" filter="url(#glow)">{discs}</g>
+<g fill="{disc}" opacity="0.85" filter="url(#glow)">{discs}</g>
 </g>
 <rect x="2" y="2" width="60" height="60" fill="url(#vig)"/>
 <rect x="2" y="2" width="60" height="60" filter="url(#grain)" opacity="0.22" style="mix-blend-mode:overlay"/>
@@ -94,4 +108,4 @@ TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width=
 
 if __name__ == "__main__":
     with open(sys.argv[1], "w") as f:
-        f.write(build())
+        f.write(build(sys.argv[2] if len(sys.argv) > 2 else "mint"))
