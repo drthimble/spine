@@ -45,7 +45,7 @@ class Normalizer(Protocol):
   `ts_fields`, `source_file`, `json_lines` (what to do with a bad line is the format's choice:
   claude-code skips it, hermes and hermes-legacy reject the file).
 
-Two members are optional, so not in the Protocol (ingest asks with `getattr`):
+Four members are optional, so not in the Protocol (ingest asks with `getattr` or `hasattr`):
 
 - `read(path) -> str`: the text `detect` and `parse` get, for a file that is not the text itself
   (the official claude.ai export reads the `conversations.json` inside its zip). Without it ingest
@@ -55,6 +55,25 @@ Two members are optional, so not in the Protocol (ingest asks with `getattr`):
   format but claude-code sets it; a source whose files are the user's only copy (Claude Code's
   transcripts) must not. With `[archive]` such a file is archived first
   ([sources.md](sources.md#keeping-the-raw-files)).
+- `fetch(url, api_key, timeout, folder) -> Path | None`: for a format that can fetch its
+  exports from a server (OpenWebUI, `spine/normalizer/openwebui_api.py`). Its `[[sources]]`
+  entry then takes `url`, `api_key_env` or `api_key_file`, and `timeout` (a config error on any
+  other format). In the app, a source of such a format gets a form for its URL and key
+  (`FETCH_FORMATS`); the add-source form shows these fields by a CSS rule in `app.css` that
+  names `openwebui`, which a new format extends. Before ingest reads such an entry's folder,
+  `IngestRun` calls it with the base URL, the key (read by `read_secret`) and the timeout in
+  seconds; it writes one file on the format's `files_glob` into `folder` and returns its path,
+  or None when there was nothing to fetch. It must raise `openwebui_api.FetchError`, whose text
+  never holds the key, for every failure: that is one rejection of the URL, and the folder is
+  still read. Any other exception stops the run, as a bug. A one-off `spine ingest <path>` never
+  fetches.
+- `covers(old, new) -> bool`: for a format whose every file holds the whole account, so that
+  the archive keeps only the newest download per source name, `Archive.keep_latest`, instead of
+  each upload. It gets the texts of the newest archived download and of the file just read and
+  says whether the new one still holds everything of the old one; False makes the old one a
+  dated backup. It must return False, not raise, for a text it cannot read. The archive names
+  the files `chat-export.json.xz` whatever the format (OpenWebUI's name, the only user so far).
+  It only matters with `consume = True`.
 
 **2. Get `document_id` right; it matters most.** It anchors the chat: **stable across re-exports
 of the same chat** and **distinct across chats**. Use `schema.compute_document_id(source,

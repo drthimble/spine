@@ -863,6 +863,13 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         "radar": (None, str(tmp_path / "secrets" / "radar.key"))}
     assert (e.prompt, e.merge_prompt, e.chars_per_token) == (
         str(tmp_path / "enrich-prompt.md"), str(tmp_path / "merge-prompt.md"), 3.0)
+    # The OpenWebUI source: a name of its own, and its fetch with the file of its key.
+    assert [s.name for s in cfg.sources] == [
+        "perplexity", "chatgpt", "claude-code", "claude-chat", "hermes", "home"]
+    owui = cfg.sources[-1]
+    assert (owui.format, owui.url, owui.api_key_env, owui.api_key_file, owui.timeout) == (
+        "openwebui", "https://openwebui.example.org", None,
+        str(tmp_path / "secrets" / "source-home-api-key"), 300.0)
 
 
 def test_approval_must_be_a_string_value(tmp_path):

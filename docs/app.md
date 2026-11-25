@@ -218,8 +218,9 @@ settings, which say what is missing.
 
 ## Update now
 
-The button at the top of the overview reads the sources, summarizes the chats and passes them
-on to the sinks, by running the CLI in the folder of `spine.toml`:
+The button at the top of the overview reads the sources (an OpenWebUI source with a URL fetches
+its chats first), summarizes the chats and passes them on to the sinks, by running the CLI in
+the folder of `spine.toml`:
 
 - with a language model (`[enrich]`) and a sink: one `spine run --enrich --limit N`, N being
   **Chats per update** (`[app] enrich_batch`, default 25). It summarizes the newest chats first
@@ -379,16 +380,19 @@ into a file of its own under `secrets/` (on macOS and Linux readable by you only
 (`…_file = "secrets/<name>"`); it is written only after `spine.toml` took the change, so a
 refused form changes no key, and you type it in again. An empty field keeps the key that is
 set. To keep a key out of the browser, create the file yourself, the key on one line
-(`secrets/llm-api-key` for the language model; the names of the sinks' files are under
-[Sinks](#sinks)), and save with the field empty. A card shows a key only as "set" or "not set".
+(`secrets/llm-api-key` for the language model, `secrets/source-<name>-api-key` for an
+OpenWebUI source; the names of the sinks' files are under [Sinks](#sinks)), and save with the
+field empty. A card shows a key only as "set" or "not set".
 
 **Check** (at **Sources**, at **Language model**, at each wiki and bank) runs `spine check` for
 that part as a run, and the page shows its result.
 
 ### Sources
 
-**Sources** are the `[[sources]]` entries of `spine.toml`, each a row with its name, whether
-its folder is there and how many files are waiting. **Add source** offers:
+**Sources** are the `[[sources]]` entries of `spine.toml`, each a row with its title, whether
+its folder is there and how many files are waiting. The title is the format's name; a source
+with a name of its own shows the name before it (`home · OpenWebUI`), here and on the overview.
+**Add source** offers:
 
 | Name | Format |
 |---|---|
@@ -396,14 +400,29 @@ its folder is there and how many files are waiting. **Add source** offers:
 | claude.ai – console (with attachments) | `claude-chat` |
 | Claude Code | `claude-code` |
 | Hermes | `hermes` |
+| OpenWebUI | `openwebui` |
 | **Older formats:** ChatGPT, Perplexity, Hermes – old format | `chatgpt`, `perplexity`, `hermes-legacy` |
 
 [sources.md](sources.md) says what each format reads.
 
-- Every format but Claude Code reads its own folder of the instance, `knowledge/<format>`,
-  and gets its files through **Add files** (several at once, up to 512 MB in all). Each name must
-  match the format's pattern, which the page names; a name that is taken gets `-1`, `-2`, …. A
-  run reads the files and deletes them, so the folder empties again.
+- **Name**: left empty, a source is named after its format, as an entry without `name` is
+  ([sources.md](sources.md)). No two sources share a name, so a second source of a format,
+  a second Claude Code folder too, needs a name of its own (`home`, `work`): a lowercase letter,
+  then up to 39 lowercase letters, digits, `_` or `-`.
+- Every format but Claude Code reads its own folder of the instance, `knowledge/<name>` (for a
+  source without a name of its own, `knowledge/<format>`), and gets its files through
+  **Add files** (several at once, up to 512 MB in all). Each name must match the format's
+  pattern, which the page names; a name that is taken gets `-1`, `-2`, …. A run reads the files
+  and deletes them, so the folder empties again.
+- **OpenWebUI** also takes **Instance URL** and **API key**, the fields that show while it is
+  chosen. With both, every **Update now** fetches all chats of the key's owner, with their text
+  attachments, before it reads the folder; without a URL it is a source of uploaded exports
+  only, and **Add files** works either way. The key goes into `secrets/source-<name>-api-key`,
+  which `spine.toml` names. At the source, the row says where it fetches from (or that it takes
+  uploads only) and whether its key is set, and a form changes both: an empty key field keeps the
+  key that is set, a key typed in replaces one from an environment variable, and an empty URL
+  makes it a source of uploads only again (its key file stays). What the instance must allow:
+  [OpenWebUI](sources.md#openwebui-upload-or-fetch).
 - **claude.ai – official export** also has **Upload manifest**: see
   [Fetching the claude.ai export](#fetching-the-claudeai-export).
 - **claude.ai – console** has **Script to copy**: the script for the browser console, with
@@ -415,8 +434,7 @@ its folder is there and how many files are waiting. **Add source** offers:
   transcripts after `cleanupPeriodDays` (30 by default), and Spine reads them only on **Update
   now**: update more often than that, or raise the value in Claude Code's `settings.json`.
 
-Each format can be added once, Claude Code once per folder. **Remove** takes the entry out of
-`spine.toml`; its files stay.
+**Remove** takes the entry out of `spine.toml`; its files stay, and so does its key file.
 
 **Archive raw data**, the box **Archive every imported file**, switches the raw-file archive
 ([sources.md](sources.md#keeping-the-raw-files)). It is for further development, so that chats

@@ -103,7 +103,9 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   `document_id`, every other one gets a **fork doc id** (see
   [Branches](#branches--the-fork-doc-id)).
 - **Format** and **source**: a format is a normalizer (`[[sources]] format`); the source is
-  what its events record. Both claude.ai formats record the source `claude-chat`.
+  what its events record. Both claude.ai formats record the source `claude-chat`. The
+  **source name** is the name of a `[[sources]]` entry (its `name`, else its format), which its
+  events carry as `source_name` in their meta; sinks compare the source, never the name.
 - **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank**
   is a Hindsight memory bank (for the radar, `bank` only names the cursor).
 - **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
@@ -156,6 +158,9 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 
 `spine ingest` (and `spine run`) take each `[[sources]]` entry, a folder or a file, in order:
 
+0. An entry with a `url` (OpenWebUI) first fetches its exports into its folder, as a file of
+   its own that the steps below read like an upload; a failed fetch is one rejection, and the
+   folder is still read ([sources.md](sources.md#openwebui-upload-or-fetch)).
 1. Each file's text (a normalizer may read it itself, as the official claude.ai export reads the
    `conversations.json` in its zip) goes through the normalizer's `detect` and `parse`, which
    yields raw events, parents first, each with a file-local `key` and `parent_key`.

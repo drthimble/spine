@@ -22,10 +22,15 @@ db = "knowledge/spine.db"
 # The folders to import, each with its format. A folder is searched by the format's pattern:
 # perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
 # claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl,
-# hermes-legacy (the old Hermes export) session_export*.jsonl.
+# hermes-legacy (the old Hermes export) session_export*.jsonl, openwebui chat-export-*.json.
 # Every format but claude-code deletes a file once its chats are in the SSOT, so point those at a
 # folder of their own, not at a single file. Where each export comes from: docs/sources.md.
+# Every source has a name: its `name`, else its format. A name is a lowercase letter, then up to
+# 39 lowercase letters, digits, `_` or `-`, and unique over all sources, so two sources of one
+# format need a `name` each. It marks the source's lines in the output and is carried by its
+# events as `source_name`; the source an event records (what sinks compare) stays the format's.
 [[sources]]
+name   = "perplexity"                     # optional: the format's name is the default
 path   = "knowledge/perplexity"
 format = "perplexity"
 
@@ -47,6 +52,19 @@ format = "claude-chat"
 [[sources]]
 path   = "knowledge/hermes"
 format = "hermes"
+
+# OpenWebUI: uploads of its browser export (no attachment texts), and with `url` and a key a
+# fetch of all your chats, with their text attachments, on every ingest and run. Without `url`
+# the source takes uploads only. The instance's settings, the key file and two instances:
+# docs/sources.md.
+# [[sources]]
+# name         = "home"
+# path         = "knowledge/home"
+# format       = "openwebui"
+# url          = "https://openwebui.example.org"  # the base URL: http(s), no user or password
+# api_key_file = "secrets/source-home-api-key"    # needed with url; never the key itself here
+#   api_key_env = "OPENWEBUI_KEY"                 # or the variable that holds it
+# timeout      = 300                              # seconds per request of the fetch (default 300)
 
 # --- Names -------------------------------------------------------------------------------------
 # Everything with a name is a table with the name as its key: a connection says where a wiki
@@ -113,9 +131,10 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 provider  = "hindsight"
 hindsight = "server"
 bank      = "knowledge"
-# Sources (not formats) sent with async=true: Hindsight answers at once and extracts in the
-# background. For big chats such as claude-code sessions, which would otherwise run past
-# `timeout`. Names: chatgpt, claude-chat, claude-code, hermes, perplexity.
+# Event sources (not formats, not source names) sent with async=true: Hindsight answers at once
+# and extracts in the background. For big chats such as claude-code sessions, which would
+# otherwise run past `timeout`. They are: chatgpt, claude-chat, claude-code, hermes, openwebui,
+# perplexity.
 async_sources = ["claude-code"]
 timeout = 120                            # seconds per request (default 120)
 # tags = ["medai"]                        # see "Keys every sink takes" above
