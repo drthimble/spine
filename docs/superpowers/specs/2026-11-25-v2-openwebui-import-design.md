@@ -338,8 +338,8 @@ Gilt für `openwebui`, und zwar für Upload und Abruf gleich. Eine `openwebui`-D
 mit `Archive.keep` (`<sha12>-name.xz`) abgelegt, sondern so:
 
 ```
-<archiv>/openwebui/<name>/chat-export.json.xz                   ← neuester Download, bytegenau
-<archiv>/openwebui/<name>/chat-export.<YYYYMMDDTHHMMSS>.json.xz ← Sicherung, nie gelöscht
+<archiv>/openwebui/<name>/chat-export.json.xz                       ← neuester Download, bytegenau
+<archiv>/openwebui/<name>/chat-export.json.<YYYYMMDDTHHMMSS>[-n].xz ← Sicherung, nie gelöscht
 ```
 
 Regel für jede eingelesene Datei, in Dateireihenfolge:

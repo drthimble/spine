@@ -1,6 +1,9 @@
 # tests/test_ingest_openwebui.py
+import json
+import lzma
 from pathlib import Path
 
+from spine.archive import Archive
 from spine.branches import enumerate_branches
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -70,3 +73,72 @@ def test_unknown_details_file_is_rejected_and_stays(tmp_path):
     assert "mystery" in summary.rejected[0][1]
     assert (d / "chat-export-unknown-details.json").exists()
     log.close()
+
+
+# --- the archive: newest download plus a backup on loss ---------------------------------------
+
+def _without(fixture, drop):
+    """The fixture's chats with `drop(chats)` applied, as JSON text."""
+    chats = json.loads((FIX / fixture).read_text(encoding="utf-8"))
+    drop(chats)
+    return json.dumps(chats)
+
+
+def _upload(tmp_path, n, text):
+    d = tmp_path / f"in{n}"
+    d.mkdir()
+    (d / "chat-export-1.json").write_text(text, encoding="utf-8")
+    return d
+
+
+def test_ingest_keeps_the_newest_download_under_the_source_name(tmp_path):
+    d = tmp_path / "in"
+    d.mkdir()
+    copy_to(d, FIX / "chat-export-basic.json")
+    log = EventLog(tmp_path / "t.db")
+    s = ingest_path(d, source="openwebui", name="home", log=log, now=ING,
+                    archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert (s.n_archived, s.n_removed, s.unarchived) == (1, 1, [])
+    assert [p.name for p in (tmp_path / "arc" / "openwebui").iterdir()] == ["home"]
+    main = tmp_path / "arc" / "openwebui" / "home" / "chat-export.json.xz"
+    assert [p.name for p in main.parent.iterdir()] == [main.name]
+    assert lzma.decompress(main.read_bytes()) == (FIX / "chat-export-basic.json").read_bytes()
+
+
+def test_an_upload_that_drops_a_chat_leaves_one_backup(tmp_path):
+    log, arc = EventLog(tmp_path / "t.db"), Archive(tmp_path / "arc")
+    basic = (FIX / "chat-export-basic.json").read_text(encoding="utf-8")
+    ingest_path(_upload(tmp_path, 1, basic), source="openwebui", name="home", log=log,
+                now=ING, archive=arc)
+    fewer = _without("chat-export-basic.json", lambda chats: chats.pop())
+    s = ingest_path(_upload(tmp_path, 2, fewer), source="openwebui", name="home", log=log,
+                    now=ING, archive=arc)
+    log.close()
+    assert (s.n_archived, s.n_rejected) == (1, 0)
+    folder = tmp_path / "arc" / "openwebui" / "home"
+    backups = [p for p in folder.iterdir() if p.name != "chat-export.json.xz"]
+    assert len(backups) == 1
+    assert lzma.decompress(backups[0].read_bytes()).decode("utf-8") == basic
+    assert lzma.decompress((folder / "chat-export.json.xz").read_bytes()).decode() == fewer
+
+
+def test_an_upload_lacking_an_attachment_text_leaves_one_backup(tmp_path):
+    def drop_text(chats):
+        [f] = [f for f in chats[0]["chat"]["history"]["messages"]["e-u1"]["files"]
+               if f["id"] == "file-sh"]
+        del f["file"]["data"]["content"]
+
+    log, arc = EventLog(tmp_path / "t.db"), Archive(tmp_path / "arc")
+    full = (FIX / "chat-export-attachments.json").read_text(encoding="utf-8")
+    ingest_path(_upload(tmp_path, 1, full), source="openwebui", name="home", log=log, now=ING,
+                archive=arc)
+    lacking = _without("chat-export-attachments.json", drop_text)
+    s = ingest_path(_upload(tmp_path, 2, lacking), source="openwebui", name="home", log=log,
+                    now=ING, archive=arc)
+    log.close()
+    assert (s.n_archived, s.n_rejected) == (1, 0)
+    folder = tmp_path / "arc" / "openwebui" / "home"
+    backups = [p for p in folder.iterdir() if p.name != "chat-export.json.xz"]
+    assert len(backups) == 1
+    assert lzma.decompress(backups[0].read_bytes()).decode("utf-8") == full

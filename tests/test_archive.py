@@ -658,3 +658,122 @@ def test_progress_names_written_files(tmp_path):
     _append(root / _PROJ / "s1/subagents/a.jsonl", b"x")
     arc.mirror("claude-code", root, lambda i, n, rel: calls.append((i, n, rel)))
     assert calls == [(3, 4, f"{_PROJ}/s1/subagents/a.jsonl")]
+
+
+# --- keep_latest: a format's newest download, with a backup on loss (openwebui) ----------------
+
+_OLD = b'[{"id": "c1", "messages": ["hi"]}]'
+_NEW = b'[{"id": "c1", "messages": ["hi", "there"]}]'
+_MAIN = "chat-export.json.xz"
+_BACKUP = re.compile(r"chat-export\.json\.\d{8}T\d{6}(-\d+)?\.xz")
+
+
+def _covered(answer):
+    """A stub `covers` that answers `answer` and records each `(old, new)` it was asked."""
+    calls = []
+    def covers(old, new):
+        calls.append((old, new))
+        return answer
+    covers.calls = calls
+    return covers
+
+
+def _latest_folder(tmp_path):
+    return tmp_path / "arc" / "openwebui" / "home"
+
+
+def _backups(folder):
+    return sorted(p for p in folder.iterdir() if _BACKUP.fullmatch(p.name))
+
+
+def test_keep_latest_first_file_becomes_main(tmp_path):
+    src = _file(tmp_path, "in/chat-export-1.json", _OLD)
+    covers = _covered(True)
+    Archive(tmp_path / "arc").keep_latest("openwebui", "home", src, covers)
+    folder = _latest_folder(tmp_path)
+    assert [p.name for p in folder.iterdir()] == [_MAIN]
+    assert _unpacked(folder / _MAIN) == _OLD
+    assert covers.calls == []                             # nothing to compare with yet
+    assert src.exists()                                   # the source is never removed
+
+
+def test_keep_latest_covered_replaces_main_without_backup(tmp_path):
+    arc = Archive(tmp_path / "arc")
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/a.json", _OLD), _covered(True))
+    covers = _covered(True)
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/b.json", _NEW), covers)
+    folder = _latest_folder(tmp_path)
+    assert [p.name for p in folder.iterdir()] == [_MAIN]
+    assert _unpacked(folder / _MAIN) == _NEW
+    assert covers.calls == [(_OLD.decode(), _NEW.decode())]     # old main first, then the file
+
+
+def test_keep_latest_not_covered_moves_main_to_backup(tmp_path):
+    arc = Archive(tmp_path / "arc")
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/a.json", _OLD), _covered(True))
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/b.json", _NEW), _covered(False))
+    folder = _latest_folder(tmp_path)
+    [backup] = _backups(folder)
+    assert _unpacked(backup) == _OLD
+    assert _unpacked(folder / _MAIN) == _NEW
+    assert len(list(folder.iterdir())) == 2
+
+
+def test_keep_latest_unreadable_main_counts_as_not_covered(tmp_path):
+    folder = _latest_folder(tmp_path)
+    _file(folder, _MAIN, b"no xz at all")
+    covers = _covered(True)
+    Archive(tmp_path / "arc").keep_latest("openwebui", "home",
+                                          _file(tmp_path, "in/a.json", _NEW), covers)
+    [backup] = _backups(folder)
+    assert backup.read_bytes() == b"no xz at all"         # the broken file is kept, as it was
+    assert _unpacked(folder / _MAIN) == _NEW
+    assert covers.calls == []
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores modes")
+def test_keep_latest_failure_leaves_source_and_no_temp(tmp_path):
+    arc = Archive(tmp_path / "arc")
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/a.json", _OLD), _covered(True))
+    folder = _latest_folder(tmp_path)
+    src = _file(tmp_path, "in/b.json", _NEW)
+    folder.chmod(0o555)
+    try:
+        with pytest.raises(OSError):
+            arc.keep_latest("openwebui", "home", src, _covered(True))
+        names = [p.name for p in folder.iterdir()]
+    finally:
+        folder.chmod(0o755)
+    assert names == [_MAIN]                               # no `.tmp`, no backup
+    assert _unpacked(folder / _MAIN) == _OLD
+    assert src.read_bytes() == _NEW
+
+
+def test_keep_latest_never_deletes(tmp_path):
+    arc = Archive(tmp_path / "arc")
+    contents = [b'["one"]', b'["two"]', b'["three"]']
+    for i, data in enumerate(contents):
+        arc.keep_latest("openwebui", "home", _file(tmp_path, f"in/{i}.json", data),
+                        _covered(False))
+    folder = _latest_folder(tmp_path)
+    backups = _backups(folder)
+    assert len(backups) == 2 and len(list(folder.iterdir())) == 3
+    assert sorted(_unpacked(b) for b in backups) == sorted(contents[:2])
+    assert _unpacked(folder / _MAIN) == contents[2]
+
+
+def test_keep_latest_with_the_openwebui_covers(tmp_path):
+    from spine.normalizer.openwebui import OpenWebUINormalizer
+    fix = Path(__file__).parent / "fixtures" / "openwebui"
+    covers = OpenWebUINormalizer().covers
+    arc = Archive(tmp_path / "arc")
+    basic = (fix / "chat-export-basic.json").read_bytes()
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/a.json", basic), covers)
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/b.json", basic), covers)
+    folder = _latest_folder(tmp_path)
+    assert _backups(folder) == []                         # the same download covers itself
+    other = (fix / "chat-export-attachments.json").read_bytes()
+    arc.keep_latest("openwebui", "home", _file(tmp_path, "in/c.json", other), covers)
+    [backup] = _backups(folder)                           # basic's chats are gone in `other`
+    assert _unpacked(backup) == basic
+    assert _unpacked(folder / _MAIN) == other
