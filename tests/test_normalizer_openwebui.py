@@ -132,6 +132,14 @@ def test_tags_missing_give_empty_list():
     assert evs and all(e.meta["tags"] == [] for e in evs)
 
 
+def test_tags_not_a_list_give_empty_list():
+    data = _chats("chat-export-basic.json")
+    data[0]["meta"]["tags"] = "shell"
+    data[1]["meta"]["tags"] = {"old": True}
+    evs = _parse_data(data)
+    assert all(e.meta["tags"] == [] for e in evs if e.meta["chat_id"] in (A, B))
+
+
 def test_known_details_blocks_removed():
     by_key = _by_key(_parse("chat-export-details.json"))
     for m in ("f-a1", "f-a2", "f-a3"):
@@ -279,8 +287,9 @@ def test_rejects_parent_outside_the_chat():
 
 
 def test_rejects_parent_cycle():
+    # the cycle is in the second chat: the first chat's events must not come out before it
     def change(d):
-        _msgs(d)["a-u1"]["parentId"] = "a-a4"
+        _msgs(d, 1)["b-u1"]["parentId"] = "b-a1"
     _rejects(_basic_with(change), "nodes that no root reaches")
 
 
@@ -362,3 +371,26 @@ def test_covers_false_when_unreadable():
     assert not cover("{not json", old)
     assert not cover(old, "{not json")
     assert not cover("42", old)
+
+
+def test_covers_false_not_raising_for_a_non_hashable_file_id():
+    data = _chats("chat-export-attachments.json")
+    _msgs(data)["e-u1"]["files"][0]["id"] = ["file-sh"]
+    odd = _dump(data)
+    cover = OpenWebUINormalizer().covers
+    assert cover(odd, odd)
+    assert not cover(odd, _text("chat-export-attachments.json"))
+
+
+def test_covers_protects_text_that_lives_only_in_output():
+    old = _text("chat-export-output-only.json")       # d-a1's text is only in `output`
+    cover = OpenWebUINormalizer().covers
+    data = _chats("chat-export-output-only.json")
+    parts = _msgs(data)["d-a1"]["output"][1]["content"]
+    parts[2]["text"] = "Part three.\n"                 # was "Part two.\n"
+    assert not cover(old, _dump(data))
+    data = _chats("chat-export-output-only.json")
+    parts = _msgs(data)["d-a1"]["output"][1]["content"]
+    parts[2]["text"] = "Part two.\nAnd more."           # grown
+    parts.append({"type": "output_text", "text": "Part four."})
+    assert cover(old, _dump(data))

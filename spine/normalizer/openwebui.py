@@ -90,20 +90,32 @@ def _label(value) -> str:
     return value if isinstance(value, str) else repr(value)
 
 
-def _output_text(m: dict) -> str:
-    """The text of an answer's `output`: the `output_text` parts of its `message` entries, each
-    stripped, empty ones left out, joined with a blank line. Anything else is skipped."""
+def _output_parts(m: dict) -> list[str]:
+    """The raw `text` of the `output_text` parts of the message's `output` entries of type
+    `message`, in order. Anything else is skipped."""
     out = m.get("output")
     parts = []
     for o in out if isinstance(out, list) else []:
         if not (isinstance(o, dict) and o.get("type") == "message"
                 and isinstance(o.get("content"), list)):
             continue
-        for p in o["content"]:
-            if isinstance(p, dict) and p.get("type") == "output_text" \
-                    and isinstance(p.get("text"), str) and p["text"].strip():
-                parts.append(p["text"].strip())
-    return "\n\n".join(parts)
+        parts.extend(p["text"] for p in o["content"]
+                     if isinstance(p, dict) and p.get("type") == "output_text"
+                     and isinstance(p.get("text"), str))
+    return parts
+
+
+def _output_text(m: dict) -> str:
+    """The text of an answer's `output` (`_output_parts`), each part stripped, empty ones left
+    out, joined with a blank line."""
+    return "\n\n".join(t.strip() for t in _output_parts(m) if t.strip())
+
+
+def _raw_text(m: dict) -> str:
+    """The raw text `covers` compares: `content` when it is not blank, else the raw `output`
+    parts joined with a blank line, the same fields the normalizer reads its text from (so an
+    answer whose text lives only in `output` is protected too)."""
+    return m["content"] if m["content"].strip() else "\n\n".join(_output_parts(m))
 
 
 def _content(m: dict) -> str:
@@ -233,18 +245,19 @@ def _walk(chat: dict) -> list[dict]:
 
 
 def _raw_index(chats: list) -> tuple[dict, dict]:
-    """`({(chat id, message id): raw content}, {(chat id, message id, file id): raw
-    file.data.content})` of accepted chats, for `covers`."""
+    """`({(chat id, message id): raw text (`_raw_text`)}, {(chat id, message id, file id):
+    raw file.data.content})` of accepted chats, for `covers`; a file id that is not a string
+    counts by its repr (`_label`), so an odd one cannot break the lookup."""
     contents: dict[tuple, str] = {}
     files: dict[tuple, str] = {}
     for c in chats:
         for mid, m in _messages(c).items():
-            contents[(c["id"], mid)] = m["content"]
+            contents[(c["id"], mid)] = _raw_text(m)
             entries = m.get("files")
             for entry in entries if isinstance(entries, list) else []:
                 text = _file_content(entry)
                 if text is not None:
-                    files[(c["id"], mid, entry.get("id"))] = text
+                    files[(c["id"], mid, _label(entry.get("id")))] = text
     return contents, files
 
 
@@ -274,10 +287,11 @@ class OpenWebUINormalizer:
 
     def covers(self, old: str, new: str) -> bool:
         """True when the export `new` still holds everything of `old`: every message of `old`
-        (by chat and message id) is in `new` with a `content` that begins with the old one (an
-        answer still written in `old` has grown), and every attachment text of `old` (by chat,
-        message and file id) is in `new` unchanged. The raw fields count, not the normalized
-        text; titles, tags and other fields do not count. False when either text is no export
+        (by chat and message id) is in `new` with a raw text (`_raw_text`: `content`, else the
+        `output` text) that begins with the old one (an answer still written in `old` has
+        grown), and every attachment text of `old` (by chat, message and file id) is in `new`
+        unchanged. The raw fields count, not the normalized text; titles, tags and other fields
+        do not count. False when either text is no export
         `parse` would accept, so an unreadable old file is kept as a backup."""
         try:
             old_contents, old_files = _raw_index(_chats(old))
@@ -302,8 +316,9 @@ class OpenWebUINormalizer:
             mid = m["id"]
             ts, ts_source = ts_fields(epoch_iso(m.get("timestamp")))
             base = {"chat_id": chat_id, "message_id": mid, "parent_id": m.get("parentId"),
-                    "title": title, "tags": tags or [], "archived": chat.get("archived"),
-                    "pinned": chat.get("pinned"), "folder_id": chat.get("folder_id")}
+                    "title": title, "tags": tags if isinstance(tags, list) else [],
+                    "archived": chat.get("archived"), "pinned": chat.get("pinned"),
+                    "folder_id": chat.get("folder_id")}
             if m["role"] == "assistant":
                 base["model"] = m.get("model")
             base["source_file"] = file_name
