@@ -4,7 +4,7 @@ from __future__ import annotations
 import lzma
 import os
 import stat
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, ClassVar, Iterable, Iterator, Sequence
@@ -13,7 +13,9 @@ from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
+from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FetchError
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
+from spine.secret import read_secret
 
 
 @dataclass
@@ -147,10 +149,13 @@ def _reject(summary: IngestSummary, file: Path, exc: Exception, strict: bool) ->
         raise NormalizationError(f"{file}: {reason}") from exc
 
 
-def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
-                now: str | None = None, archive: Archive | None = None) -> IngestSummary:
+def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
+                strict: bool = False, now: str | None = None,
+                archive: Archive | None = None) -> IngestSummary:
     """Ingest `path` — one file, or every file of a directory that matches the source's
-    `files_glob` — into `log` as `source`. A file that cannot be read or parsed (any exception
+    `files_glob` — into `log` as `source` (the format), each event with the source name `name`
+    (default: `source`) as `meta["source_name"]` (not part of its id: a known event keeps the
+    meta of its first import). A file that cannot be read or parsed (any exception
     from reading it, `detect`, `parse` or `build_events`) is rejected: `(str(file), reason)` goes
     into `rejected`, nothing of it is appended, and the other files go on; `strict` raises
     NormalizationError `<file>: <reason>` at the first rejection instead. The reason is a
@@ -166,7 +171,10 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
     stays, and so does every file when the append raises. A file that cannot be removed is no
     rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such a file is
     first kept in it (`Archive.keep`, under `source`) and counts in `n_archived`, also when the
-    same content lay there already; when that fails (OSError, lzma.LZMAError) the file is not
+    same content lay there already; a format whose normalizer has `covers` (each download holds
+    the whole account) is kept as the newest download of the source name instead
+    (`Archive.keep_latest`, under `source`/`name`), with a backup of the one before when the new
+    one lost something of it. When that fails (OSError, lzma.LZMAError) the file is not
     removed — its events are in, so it is no rejection either: `(str(file), reason)` goes into
     `unarchived`, and the other files go on (the next run finds it again, a duplicate, and
     archives it then). A format that does not consume its files is not archived here: the caller
@@ -176,6 +184,7 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
     database <db>: <error>` (rc 2); a broken constraint (IntegrityError) is a bug: rc 1 and a
     traceback."""
     path = Path(path)
+    name = source if name is None else name
     normalizer = NORMALIZERS[source]
     consume = getattr(normalizer, "consume", False)
     summary = IngestSummary()
@@ -202,7 +211,8 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
                 raise NormalizationError(f"not a recognized {source} export")
             ingested_at = now or _now_iso()
             # per-file atomicity: build + validate ALL events before appending any.
-            events = build_events(normalizer.parse(file, text), ingested_at)
+            events = build_events((replace(raw, meta={**raw.meta, "source_name": name})
+                                   for raw in normalizer.parse(file, text)), ingested_at)
             if not events:
                 raise NormalizationError("no events parsed")
         except Exception as exc:                 # a broken file must not stop the others
@@ -217,7 +227,10 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
         if consume:
             if archive is not None:
                 try:
-                    archive.keep(source, file)
+                    if hasattr(normalizer, "covers"):    # each download holds it all
+                        archive.keep_latest(source, name, file, normalizer.covers)
+                    else:
+                        archive.keep(source, file)
                 except (OSError, lzma.LZMAError) as exc:    # never remove what is not kept
                     summary.unarchived.append((str(file), _rejection_reason(exc)))
                     continue
@@ -231,25 +244,47 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
     return summary
 
 
+@dataclass(frozen=True)
+class FetchSettings:
+    """Where a source that fetches its exports reads them from: the base `url`, where its API
+    key is (`api_key_env` or `api_key_file`, never the key itself) and the socket `timeout` in
+    seconds (None: the default)."""
+    url: str
+    api_key_env: str | None
+    api_key_file: str | None
+    timeout: float | None
+
+
+@dataclass(frozen=True)
+class IngestEntry:
+    """One thing an IngestRun ingests: `path` (as ingest reads it) in `format` (a key of
+    NORMALIZERS, ingest_path's `source`), under the source name `name` that its lines print and
+    its events carry; `fetch` when the source fetches its exports first."""
+    path: str
+    format: str
+    name: str
+    fetch: FetchSettings | None = None
+
+
 class StrictAbort(Exception):
     """`strict` stopped an IngestRun at the first rejection: the message names the entry
-    (`strict abort [<source> <path>]: <file>: <reason>`); `error` is ingest_path's
+    (`strict abort [<name> <path>]: <file>: <reason>`); `error` is ingest_path's
     NormalizationError."""
 
-    def __init__(self, path: str, source: str, error: NormalizationError) -> None:
-        super().__init__(f"strict abort [{source} {path}]: {error}")
+    def __init__(self, entry: IngestEntry, error: NormalizationError) -> None:
+        super().__init__(f"strict abort [{entry.name} {entry.path}]: {error}")
         self.error = error
 
 
 class IngestRun:
-    """One ingest of several entries (`(path, source)` pairs, in order) into `log`, as `spine
-    ingest` and `spine run` do it: `ingest` takes the entries one by one (ingest_path, with
-    `strict`, `now` and `archive`), then `mirror` mirrors into the archive the entries it does
-    not take file by file. `total` adds up what both did. The caller prints: both yield each
-    entry's result as soon as it is done, and a caller that stops iterating stops the run
-    there."""
+    """One ingest of several entries (IngestEntry, in order) into `log`, as `spine ingest` and
+    `spine run` do it: `ingest` takes the entries one by one (an entry's fetch first, then
+    ingest_path, with `strict`, `now` and `archive`), then `mirror` mirrors into the archive the
+    entries it does not take file by file. `total` adds up what both did. The caller prints:
+    both yield each entry's result as soon as it is done, and a caller that stops iterating
+    stops the run there."""
 
-    def __init__(self, entries: Sequence[tuple[str, str]], *, log: EventLog,
+    def __init__(self, entries: Sequence[IngestEntry], *, log: EventLog,
                  strict: bool = False, now: str | None = None,
                  archive: Archive | None = None) -> None:
         self.entries = list(entries)
@@ -259,36 +294,73 @@ class IngestRun:
         self.archive = archive
         self.total = IngestSummary()
 
-    def ingest(self) -> Iterator[tuple[str, str, IngestSummary]]:
-        """Ingest each entry (ingest_path) and yield `(path, source, its summary)`, added to
-        `total` already. With `strict`, the first rejection raises StrictAbort from here;
-        `total` then holds the entries before it."""
-        for path, source in self.entries:
+    def ingest(self) -> Iterator[tuple[IngestEntry, IngestSummary]]:
+        """Ingest each entry (its fetch, then ingest_path) and yield `(entry, its summary)`,
+        added to `total` already. With `strict`, the first rejection, a failed fetch among them,
+        raises StrictAbort from here; `total` then holds the entries before it."""
+        for entry in self.entries:
+            summary = self._fetch(entry)
             try:
-                summary = ingest_path(path, source=source, log=self.log, strict=self.strict,
-                                      now=self.now, archive=self.archive)
+                summary.add(ingest_path(entry.path, source=entry.format, name=entry.name,
+                                        log=self.log, strict=self.strict, now=self.now,
+                                        archive=self.archive))
             except NormalizationError as exc:
-                raise StrictAbort(path, source, exc) from exc
+                raise StrictAbort(entry, exc) from exc
             self.total.add(summary)
-            yield path, source, summary
+            yield entry, summary
 
-    def mirrored(self) -> list[tuple[str, str]]:
+    def _fetch(self, entry: IngestEntry) -> IngestSummary:
+        """Fetch the exports of an entry with `fetch` into its folder (its normalizer's `fetch`,
+        with the key read_secret reads, within its timeout or DEFAULT_TIMEOUT), before its
+        folder is read: a source may hold uploads beside the fetch, so a failed fetch stops
+        nothing. A key that cannot be read (read_secret's ValueError, which names where it is)
+        or a failed fetch (FetchError) is one rejection of the place `url`, counted as one file;
+        with `strict` it raises StrictAbort `<url>: <reason>` instead. Neither reason holds the
+        key; any other error of the fetch goes on as it is. A path that is there but no folder
+        is such a rejection, too (`url` needs a folder to fetch into; the file itself is still
+        read). An empty summary for an entry without `fetch`, one whose path is not there
+        (nothing is fetched: ingest_path rejects the path once, as for any source) or a fetch
+        that went through."""
+        summary = IngestSummary()
+        settings = entry.fetch
+        if settings is None or not os.path.exists(entry.path):
+            return summary
+        try:
+            if not os.path.isdir(entry.path):
+                raise FetchError(f"`url` needs a folder; {entry.path} is a file")
+            try:
+                key = read_secret("api_key", settings.api_key_env, settings.api_key_file)
+                if key is None:
+                    raise ValueError("no api_key_env or api_key_file")
+            except ValueError as exc:
+                raise FetchError(str(exc)) from exc
+            NORMALIZERS[entry.format].fetch(settings.url, key,
+                                            settings.timeout or DEFAULT_TIMEOUT,
+                                            Path(entry.path))
+        except FetchError as exc:
+            if self.strict:
+                raise StrictAbort(entry, NormalizationError(f"{settings.url}: {exc}")) from exc
+            summary.n_files = summary.n_rejected = 1
+            summary.rejected.append((settings.url, str(exc)))
+        return summary
+
+    def mirrored(self) -> list[IngestEntry]:
         """The entries `mirror` mirrors: with an archive, those whose format does not consume
         its files (a format that does keeps each upload in ingest_path) and whose path is a
         folder (Claude Code; a single file given as a path is not mirrored), in order."""
         if self.archive is None:
             return []
-        return [(path, source) for path, source in self.entries
-                if not getattr(NORMALIZERS[source], "consume", False) and os.path.isdir(path)]
+        return [entry for entry in self.entries
+                if not getattr(NORMALIZERS[entry.format], "consume", False)
+                and os.path.isdir(entry.path)]
 
     def mirror(self, progress: Callable[[int, int, str], None] | None = None
-               ) -> Iterator[tuple[str, str, MirrorResult]]:
+               ) -> Iterator[tuple[IngestEntry, MirrorResult]]:
         """Mirror each entry of `mirrored` in place (Archive.mirror, which calls `progress(i, n,
-        anchor path)` per file written) and yield `(path, source, its result)`; its n_archived
-        and failed files are added to `total` (its n_files are not: they are no files
-        ingested)."""
-        for path, source in self.mirrored():
-            result = self.archive.mirror(source, Path(path), progress)
+        anchor path)` per file written) and yield `(entry, its result)`; its n_archived and
+        failed files are added to `total` (its n_files are not: they are no files ingested)."""
+        for entry in self.mirrored():
+            result = self.archive.mirror(entry.format, Path(entry.path), progress)
             self.total.n_archived += result.n_archived
             self.total.unarchived.extend(result.failed)
-            yield path, source, result
+            yield entry, result

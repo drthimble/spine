@@ -57,8 +57,9 @@ bank = "knowledge"
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
     assert cfg.sources == [
-        SourceEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx"),  # kept as-is
-        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt"),
+        SourceEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx",
+                    name="perplexity"),  # kept as-is
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt", name="chatgpt"),
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
@@ -95,10 +96,11 @@ format = "chatgpt"
 """)
     assert load_config(p).sources == [
         SourceEntry(path="rel/dir", format="perplexity",
-                    resolved=str(p.resolve().parent / "rel" / "dir")),
+                    resolved=str(p.resolve().parent / "rel" / "dir"), name="perplexity"),
         SourceEntry(path="~/.claude/projects", format="claude-code",
-                    resolved=str(Path("~/.claude/projects").expanduser())),
-        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
+                    resolved=str(Path("~/.claude/projects").expanduser()),
+                    name="claude-code"),
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt", name="chatgpt")]
 
 
 # A ~ of a user that does not exist (or without a home folder) cannot be expanded: Path.expanduser
@@ -210,6 +212,140 @@ def test_sources_of_another_type_is_an_error(tmp_path, text):
         load_config(_write(tmp_path, text))
 
 
+def _source(fmt: str, path: str, name: str | None = None) -> str:
+    """A [[sources]] entry of `fmt` at `path`, with `name = <name>` (TOML text) when given."""
+    return (f'[[sources]]\npath = "{path}"\nformat = "{fmt}"\n'
+            + (f"name = {name}\n" if name is not None else ""))
+
+
+def test_source_name_defaults_to_format(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/ow")))
+    assert cfg.sources[0].name == "openwebui"
+
+
+def test_source_name_given(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/home", '"home"')
+                             + _source("openwebui", "/data/work", '"work"')))
+    assert [(s.name, s.format) for s in cfg.sources] == [("home", "openwebui"),
+                                                       ("work", "openwebui")]
+
+
+@pytest.mark.parametrize("name", ['"Home"', '"1x"', f'"{"a" * 41}"', '"a b"', '""', "5"])
+def test_source_name_rule(tmp_path, name):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/ok")
+                           + _source("openwebui", "/data/ow", name)))
+    assert exc.value.message.code == "config.source_name"
+    assert exc.value.message.params["number"] == "2"
+
+
+@pytest.mark.parametrize("name", ["claude-chat-export", "home_2", "a" * 40, "x"])
+def test_source_name_rule_accepts(tmp_path, name):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/ow", f'"{name}"')))
+    assert cfg.sources[0].name == name
+
+
+def test_source_name_taken(tmp_path):
+    """Two sources of one format without a name (the common hand-edit) get both the format as
+    their name: one clear error naming both entries, not a silent merge."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/gpt")
+                           + _source("openwebui", "/data/home")
+                           + _source("openwebui", "/data/work")))
+    assert exc.value.message.code == "config.source_name_taken"
+    assert str(exc.value) == ("[[sources]] #3: name 'openwebui' is taken by [[sources]] #2; "
+                              "give each source of one format its own `name`")
+    # The same name given twice, across formats.
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/gpt", '"home"')
+                           + _source("openwebui", "/data/home", '"home"')))
+    assert exc.value.message.code == "config.source_name_taken"
+    assert exc.value.message.params == {"number": "2", "name": "home", "other": "1"}
+    # A name given for one equal to the other's format (its default name).
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/home")
+                           + _source("chatgpt", "/data/gpt", '"openwebui"')))
+    assert exc.value.message.code == "config.source_name_taken"
+
+
+def test_every_format_is_a_source_name():
+    """A source without `name` is named after its format: every format must be a valid name."""
+    from spine.config import SOURCE_NAME
+    from spine.normalizer import NORMALIZERS
+    assert [fmt for fmt in NORMALIZERS if not SOURCE_NAME.fullmatch(fmt)] == []
+
+
+def test_source_fetch_keys_parsed(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/home")
+                             + 'url = "https://ai.example"\n'
+                             'api_key_file = "secrets/home-key"\ntimeout = 60\n'
+                             + _source("openwebui", "/data/work", '"work"')
+                             + 'url = "http://ai.local:8080/owui"\napi_key_env = "OWUI_KEY"\n'
+                             + _source("openwebui", "/data/up", '"up"')))
+    home, work, up = cfg.sources
+    assert (home.url, home.api_key_env, home.api_key_file, home.timeout) == (
+        "https://ai.example", None, str(tmp_path / "secrets" / "home-key"), 60.0)
+    assert (work.url, work.api_key_env, work.api_key_file, work.timeout) == (
+        "http://ai.local:8080/owui", "OWUI_KEY", None, None)
+    assert (up.url, up.api_key_env, up.api_key_file, up.timeout) == (None, None, None, None)
+
+
+@pytest.mark.parametrize("key", ['url = "https://x"', 'api_key_env = "K"',
+                                 'api_key_file = "k"', "timeout = 5"])
+def test_source_fetch_keys_need_a_format_that_fetches(tmp_path, key):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + _source("chatgpt", "/data/gpt") + key + "\n"))
+    assert exc.value.message.code == "config.source_no_fetch"
+    assert str(exc.value) == ("[[sources]] #2: format 'chatgpt' fetches nothing; `url`, "
+                              "api_key_env, api_key_file and timeout are for openwebui")
+
+
+@pytest.mark.parametrize("keys, named", [('api_key_env = "K"', "api_key_env"),
+                                         ('api_key_file = "k"', "api_key_file"),
+                                         ("timeout = 5", "timeout")])
+def test_source_fetch_key_needs_url(tmp_path, keys, named):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow") + keys + "\n"))
+    assert exc.value.message.code == "config.source_fetch_needs_url"
+    assert str(exc.value) == f"[[sources]] #1: {named} needs `url`"
+
+
+def test_source_url_needs_key(tmp_path):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + 'url = "https://x"\ntimeout = 5\n'))
+    assert exc.value.message.code == "config.source_url_needs_key"
+    assert str(exc.value) == "[[sources]] #1: `url` needs api_key_env or api_key_file"
+
+
+@pytest.mark.parametrize("value, problem", [('"ftp://x"', "needs http:// or https://"),
+                                            ('"https://me:pw@x"',
+                                             "must not hold a user or password")])
+def test_source_url_checked_like_base_url(tmp_path, value, problem):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + f'url = {value}\napi_key_env = "K"\n'))
+    assert exc.value.message.code == "config.base_url"
+    assert str(exc.value) == (f"[[sources]] #1: url {problem} (an address "
+                              f"http(s)://host[:port][/path])")
+    assert "pw" not in str(exc.value)
+
+
+@pytest.mark.parametrize("keys, code", [
+    ('url = ""\napi_key_env = "K"', "config.not_a_string"),
+    ('url = "https://x"\napi_key_env = ""', "config.not_a_string"),
+    ('url = "https://x"\napi_key_env = "K"\napi_key_file = "k"', "config.two_secret_sources"),
+    ('url = "https://x"\napi_key_env = "K"\ntimeout = 0', "config.not_positive_seconds"),
+    ('url = "https://x"\napi_key_env = "K"\ntimeout = true', "config.not_positive_seconds"),
+])
+def test_source_fetch_values_checked(tmp_path, keys, code):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow") + keys + "\n"))
+    assert exc.value.message.code == code
+    assert str(exc.value).startswith("[[sources]] #1: ")
+
+
 def test_unknown_format_rejected_with_valid_list(tmp_path):
     p = _write(tmp_path, """
 [[sources]]
@@ -255,7 +391,8 @@ async_sources = ["claude_code"]
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("[sinks.main]: async_sources unknown source 'claude_code'; "
-                              "valid: chatgpt, claude-chat, claude-code, hermes, perplexity")
+                              "valid: chatgpt, claude-chat, claude-code, hermes, openwebui, "
+                              "perplexity")
 
 
 def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
@@ -267,7 +404,7 @@ def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
     assert str(exc.value) == (
         "[sinks.main]: async_sources unknown source 'claude-chat-export' (a format; its "
         "chats have the source 'claude-chat'); valid: chatgpt, claude-chat, claude-code, "
-        "hermes, perplexity")
+        "hermes, openwebui, perplexity")
     cfg = load_config(_write(tmp_path, text.format('"claude-chat", "hermes"')))
     assert cfg.sinks["main"].async_sources == ("claude-chat", "hermes")
 
@@ -638,7 +775,8 @@ def test_unknown_source_key_is_an_error(tmp_path):
                          '[[sources]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
-    assert str(exc.value) == "[[sources]] #2: unknown key(s): recursive; valid: format, path"
+    assert str(exc.value) == ("[[sources]] #2: unknown key(s): recursive; valid: api_key_env, "
+                              "api_key_file, format, name, path, timeout, url")
 
 
 def _example():
@@ -725,6 +863,13 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         "radar": (None, str(tmp_path / "secrets" / "radar.key"))}
     assert (e.prompt, e.merge_prompt, e.chars_per_token) == (
         str(tmp_path / "enrich-prompt.md"), str(tmp_path / "merge-prompt.md"), 3.0)
+    # The OpenWebUI source: a name of its own, and its fetch with the file of its key.
+    assert [s.name for s in cfg.sources] == [
+        "perplexity", "chatgpt", "claude-code", "claude-chat", "hermes", "home"]
+    owui = cfg.sources[-1]
+    assert (owui.format, owui.url, owui.api_key_env, owui.api_key_file, owui.timeout) == (
+        "openwebui", "https://openwebui.example.org", None,
+        str(tmp_path / "secrets" / "source-home-api-key"), 300.0)
 
 
 def test_approval_must_be_a_string_value(tmp_path):

@@ -15,10 +15,14 @@ T = TypeVar("T")
 
 
 class Normalizer(Protocol):
-    """What ingest needs of a source's format. Two members are optional, so not part of the
-    protocol (ingest asks with getattr): `read(path) -> str`, the text `detect` and `parse` get,
-    for a file that is not the text itself (a zip; else ingest reads the file as UTF-8), and
-    `consume: bool`, true when ingest removes each file once its events are in the log."""
+    """What ingest needs of a source's format. Four members are optional, so not part of the
+    protocol (ingest asks with getattr or hasattr): `read(path) -> str`, the text `detect` and
+    `parse` get, for a file that is not the text itself (a zip; else ingest reads the file as
+    UTF-8); `consume: bool`, true when ingest removes each file once its events are in the log;
+    `fetch(url, api_key, timeout, folder)`, which fetches the exports of a source with a `url`
+    into its folder before it is read (spine.ingest.IngestRun); and `covers(old, new) -> bool`,
+    for a format whose every file holds the whole account, which the archive asks whether a new
+    download still holds everything of the old one (spine.archive.Archive.keep_latest)."""
     source: str
     files_glob: str  # glob used to discover this source's files inside a directory
     def detect(self, path: Path | None, text: str) -> bool: ...

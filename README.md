@@ -1,7 +1,7 @@
 # Knowledge Pipeline
 
-**Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes)
-into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
+**Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
+OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
 a news radar (a separate project) that proposes questions from your own turns, and git
 [wikis](docs/wiki.md): your home wiki, one on a Forgejo or GitLab forge, one shared with colleagues.
@@ -54,7 +54,7 @@ the file `--config` names; `--db` overrides the database.
 
 | Command | What it does |
 |---|---|
-| `ingest [PATH --source FORMAT]` | read every `[[sources]]` folder, or one path, into the SSOT |
+| `ingest [PATH --source FORMAT [--name NAME]]` | read every `[[sources]]` folder (an OpenWebUI source fetches its chats first), or one path, into the SSOT |
 | `enrich [ID…]` | enrich the chats whose enrichment is missing or stale (needs `[enrich]`) |
 | `sync [--sink NAME] [--replay]` | pass the SSOT on to every sink, or one; `--replay` from the start |
 | `run [--enrich]` | `ingest`, optionally `enrich`, then `sync` |

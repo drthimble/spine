@@ -118,6 +118,8 @@ format = "claude-chat"
 ```
 
 The two formats look for different file names, so both entries could also share one folder.
+Neither needs a `name`: each is named after its format, and only a second entry of the same
+format needs one ([sources.md](sources.md)).
 
 Both formats **delete each file once its chats are in the SSOT**, as every format but Claude Code
 does ([sources.md](sources.md)); a rejected file stays. A one-off `spine ingest <file>` deletes

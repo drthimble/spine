@@ -20,6 +20,7 @@ from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_
 
 @dataclass(frozen=True)
 class SourceInfo:
+    name: str            # its source name ([[sources]] `name`, else its format)
     format: str
     path: str            # as written in [[sources]]
     # A relative path against the config file's folder: the app runs the CLI there (spec §5.3).
@@ -203,9 +204,9 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
 
 def _source_info(entry: SourceEntry) -> SourceInfo:
     resolved = Path(entry.resolved)
-    return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
+    return SourceInfo(name=entry.name, format=entry.format, path=entry.path, resolved=resolved,
                       exists=os.path.exists(resolved),
-                      in_instance=in_instance_folder(entry.format, entry.path))
+                      in_instance=in_instance_folder(entry.name, entry.format, entry.path))
 
 
 def _sink_info(sink: SinkConfig) -> SinkInfo:

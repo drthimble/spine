@@ -445,6 +445,20 @@ def test_a_hand_written_path_of_an_upload_format_is_no_instance_folder(tmp_path)
     assert other.in_instance is False       # the folder of another format
 
 
+def test_a_source_has_its_name_and_the_folder_of_its_name(tmp_path):
+    # The name is the entry's `name`, else its format; the folder of the instance is the name's.
+    cfg = _config(tmp_path, '[[sources]]\npath = "knowledge/home"\nformat = "openwebui"\n'
+                            'name = "home"\n'
+                            '[[sources]]\npath = "knowledge/openwebui"\nformat = "openwebui"\n'
+                            '[[sources]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
+                            'name = "old"\n')
+    home, default, old = read_overview(cfg, today=TODAY).sources
+    assert [(s.name, s.format) for s in (home, default, old)] == [
+        ("home", "openwebui"), ("openwebui", "openwebui"), ("old", "chatgpt")]
+    assert (home.in_instance, default.in_instance) == (True, True)
+    assert old.in_instance is False         # the folder of its format, not of its name
+
+
 def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path):
     # The core refuses a url with credentials and its message does not repeat the URL.
     cfg = _config(tmp_path, '[hindsight.h]\nurl = "http://user:pass@host:1"\n[sinks.h]\n'

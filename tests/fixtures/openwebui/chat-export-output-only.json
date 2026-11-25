@@ -1,0 +1,185 @@
+[
+ {
+  "id": "dddddddd-0000-4000-8000-000000000004",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Plan summary",
+  "updated_at": 1793800090,
+  "created_at": 1793799990,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "d-a2",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Plan summary",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "d-a2",
+    "messages": {
+     "d-u1": {
+      "id": "d-u1",
+      "parentId": null,
+      "childrenIds": [
+       "d-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Summarise the plan",
+      "timestamp": 1793800000,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "d-a1": {
+      "id": "d-a1",
+      "parentId": "d-u1",
+      "childrenIds": [
+       "d-u2"
+      ],
+      "role": "assistant",
+      "content": "",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793800001,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": [],
+      "output": [
+       {
+        "type": "reasoning",
+        "id": "rs_1",
+        "status": "completed",
+        "start_tag": "<think>",
+        "end_tag": "</think>",
+        "attributes": {},
+        "content": [
+         {
+          "type": "output_text",
+          "text": "Thinking about ls."
+         }
+        ],
+        "summary": null,
+        "started_at": 1.0,
+        "ended_at": 2.0,
+        "duration": 1
+       },
+       {
+        "type": "message",
+        "id": "msg_1",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+         {
+          "type": "output_text",
+          "text": "  Part one.  "
+         },
+         {
+          "type": "output_text",
+          "text": ""
+         },
+         {
+          "type": "output_text",
+          "text": "Part two.\n"
+         }
+        ]
+       }
+      ]
+     },
+     "d-u2": {
+      "id": "d-u2",
+      "parentId": "d-a1",
+      "childrenIds": [
+       "d-a2"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "",
+      "timestamp": 1793800050,
+      "models": [
+       "synthetic-model"
+      ],
+      "files": [
+       {
+        "type": "image",
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      ]
+     },
+     "d-a2": {
+      "id": "d-a2",
+      "parentId": "d-u2",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793800051,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": [],
+      "output": [
+       {
+        "type": "message",
+        "id": "msg_1",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+         {
+          "type": "output_text",
+          "text": "A small square."
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "d-u1",
+     "parentId": null,
+     "childrenIds": [
+      "d-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "Summarise the plan",
+     "timestamp": 1793800000,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1793799990000
+  }
+ }
+]

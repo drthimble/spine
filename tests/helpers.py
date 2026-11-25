@@ -2,6 +2,7 @@
 """Shared helpers for the tests of several modules."""
 from __future__ import annotations
 
+import http.server
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import socket
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import warnings
@@ -233,3 +235,49 @@ def _folder_with_mode(parent: Path, files: tuple[Path, ...], name: str,
         yield folder
     finally:
         folder.chmod(0o755)
+
+
+def scripted_reply(status: int, body: bytes | str | object = "",
+                   ctype: str | None = "application/json", delay: float = 0.0):
+    """A ScriptedServer answer: after `delay` seconds, HTTP `status` with `body` (bytes, text,
+    or a value sent as JSON) as `ctype` (no Content-Type when None)."""
+    if not isinstance(body, bytes):
+        body = (body if isinstance(body, str) else json.dumps(body)).encode("utf-8")
+
+    def answer(handler) -> None:
+        time.sleep(delay)
+        handler.send_response(status)
+        if ctype is not None:
+            handler.send_header("Content-Type", ctype)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+    return answer
+
+
+class ScriptedServer:
+    """A local HTTP server on 127.0.0.1 (`url`) answering a GET of each path of `routes` with
+    its scripted_reply (404 for any other path), recording every request as (path, its
+    Authorization header) in `requests`. `close` stops it."""
+
+    def __init__(self, routes: dict) -> None:
+        self.routes = routes
+        self.requests: list[tuple[str, str | None]] = []
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                server.requests.append((self.path, self.headers.get("Authorization")))
+                server.routes.get(self.path, scripted_reply(404, {"detail": "Not Found"}))(self)
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01},
+                         daemon=True).start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()

@@ -7,12 +7,31 @@
 | **Claude Code** | The session logs in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. Claude Code **deletes them after about 30 days**: import promptly; Spine then keeps them. | `claude-code`: one project folder or the whole `~/.claude/projects` |
 | **claude.ai** | Two ways, freely switchable, both recording the source `claude-chat`, so a chat that comes both ways is not doubled: the **official export** (`conversations-*.zip`, no attachments; in the app a guided flow) and the **console script** (`claude-export-<date>.json`, with text attachments). Step by step: [claude-chat-import.md](claude-chat-import.md). | `claude-chat-export`: the folder of `conversations-*.zip`; `claude-chat`: the folder of `claude-export*.json` |
 | **Hermes** | The official session export (`hermes sessions export --format jsonl`, see [the export job](#hermes-the-export-job)), named `session_export*.jsonl`: **one flat JSON session per line**. Spine reads the full history, compacted turns included, each turn once without its repeats; runtime messages (cron sessions, tool output, Hermes' own notices) are left out. A file with a line Spine cannot read as a session (a truncated export, a session without an id, a kept message without an id or `message_uid`) is rejected as a whole. | `hermes`: the folder of `session_export*.jsonl` |
+| **OpenWebUI** | Two ways, freely mixed in one source, both recording the source `openwebui`, so a chat that comes both ways is not doubled: the **browser export** (Settings → Chats → Export Chats, a `chat-export-<number>.json`, no attachment texts) and the **fetch**: with the instance's `url` and an API key, each `ingest` and `run` of the config's sources fetches all your chats, with the text of their attached files. Step by step: [OpenWebUI](#openwebui-upload-or-fetch). | `openwebui`: the folder of `chat-export-*.json` |
 | **Hermes, old format** | Your own assistant's session export from before the official one: `session_export*.jsonl`, **one JSON session per line**. A file with a line Spine cannot read as a session (a truncated export, a session or kept message without an id) is rejected as a whole. Neither Hermes format recognizes the other's files: in a folder such a file is skipped and stays, named on its own it is rejected. Both import as source `hermes`, so a session that comes both ways lands in the same chat. Where the two readers read a turn differently (steer envelopes, Hermes' runtime notices, compaction repeats), the chat branches from that turn on. | `hermes-legacy`: the folder of `session_export*.jsonl` |
 
 Each row is either a one-off `spine ingest <path> --source <format>` or a `[[sources]]` entry
 in `spine.toml` with that `format`. A relative `path` in `spine.toml` lies below the config
 file's folder, and `~` is expanded (`~/.claude/projects`); a one-off path is relative to the
 current folder.
+
+**Every source has a name**: its `name`, else its format (`format = "hermes"` is named
+`hermes`). A name is a lowercase letter, then up to 39 lowercase letters, digits, `_` or `-`,
+and no two sources share one: the second source of a format needs a `name` of its own, or the
+config is rejected with that hint. The name marks the entry's line in the output of `ingest` and
+`run` (`[home] <path>: …`, with the path as resolved), in `--strict`'s stop and in `spine check`, and every event
+carries it as `source_name` in its meta. The meta is not part of an event's id: an event that
+comes again, from another source too, keeps the meta of its first import. The name does not
+change the source an event records (the normalizer's, `openwebui` say), which is what sinks
+compare (`async_sources`). A one-off `spine ingest <path> --source <format>` takes the name
+from `--name NAME` (default: the format).
+
+```toml
+[[sources]]
+name   = "home"              # optional; default: the format
+path   = "knowledge/home"
+format = "openwebui"
+```
 
 **Every format but Claude Code deletes each file once its chats are in the SSOT** (also when all
 were in already), so nothing piles up and the next run does not read it again. Point such an
@@ -39,6 +58,132 @@ The file reaches Spine named `session_export*.jsonl` (e.g. `session_export_2026-
 - **Redact.** For `jsonl`, `--redact` is opt-in: turn it on. It works on the message content and knows no list of values of your own; redact those (e.g. the values of an `.env`) in a step of your own before the file leaves the host. Keep the redaction stable: when a turn Spine already has comes back with a different text, Spine keeps both versions, as two branches of the chat from that turn on.
 - **Unattended runs: check the exit code.** Move the cursor on only after a successful export (exit code 0, file written). Otherwise a failed run silently skips the sessions of its window. Don't deliver an export without chats, or remove it: one with only cron sessions is rejected ("no events parsed"), one with no sessions at all is skipped, and either stays in the folder until you remove it by hand.
 
+## OpenWebUI: upload or fetch
+
+An `openwebui` source gets its chats two ways, which one source can mix:
+
+- **Upload**: OpenWebUI's browser export (Settings → Chats → Export Chats), a file
+  `chat-export-<epoch ms>.json`, into the source's folder (in the app: **Add files**).
+- **Fetch**: with `url` and an API key, every `spine ingest` without a path and every
+  `spine run` (in the app: **Update now**) first fetches the chats from the instance into the
+  source's folder, then reads the folder, uploads too. There is no command of its own, and no
+  incremental fetch: each fetch gets every chat of the key's owner, archived ones too, and what
+  Spine has already adds nothing, as an event's id is a hash of its content. A one-off
+  `spine ingest <path> --source openwebui` fetches nothing.
+
+```toml
+[[sources]]
+name         = "home"
+format       = "openwebui"
+path         = "knowledge/home"
+url          = "https://openwebui.example.org"   # the instance's base URL
+api_key_file = "secrets/source-home-api-key"     # or api_key_env = "…"
+# timeout    = 300                               # socket timeout in seconds (default 300)
+```
+
+`url` is an http(s) address without a user or password, like a sink's `base_url`, and it needs
+`api_key_file` or `api_key_env` (one of them, never the key itself). Without `url` the source
+takes uploads only. A key or `timeout` without `url`, and any of these keys on another format,
+are config errors.
+
+### Setting up the instance
+
+The instance must let API keys read chats and files. Its settings (environment variables):
+
+```
+ENABLE_API_KEYS=true
+ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS=true
+API_KEYS_ALLOWED_ENDPOINTS=/api/v1/chats,/api/v1/files
+```
+
+The restriction keeps every API key to these endpoints. A user who is not an admin also needs
+the permission **API Keys** in their group (`USER_PERMISSIONS_FEATURES_API_KEYS`). Then create a
+key in your account settings in OpenWebUI and, with the key on the clipboard (macOS), write it
+into the key file, in the folder of `spine.toml`:
+
+```bash
+umask 077 && mkdir -p secrets && pbpaste > secrets/source-home-api-key
+```
+
+The key never goes into `spine.toml`, the output or a log. The app's **API key** field writes the
+same file ([Sources](app.md#sources)).
+
+### What a fetch does
+
+1. `GET <url>/api/v1/chats/all` with the key as a bearer token, which is never sent on to a
+   redirect. Then, for each file a message refers to, `GET <url>/api/v1/files/{id}` for the text
+   OpenWebUI extracted from it. `timeout` is each request's socket timeout: the longest wait
+   for one step (connecting, each read), not a limit on the whole request.
+2. It writes the chats as `chat-export-api.json` into the source's folder, whole or not at all.
+   The run reads it like an upload and deletes it once its chats are in. The name is always the
+   same: a fetch the normalizer rejects stays there to be looked at, and the next fetch replaces
+   it, so scheduled runs never pile up copies. Uploads keep their own names.
+
+An account without chats gets no file and no error. A source whose folder is missing fetches
+nothing; the run rejects the folder as for any source. A `url` on a path that is a file, not a
+folder, fetches nothing either and is one rejected file (`` `url` needs a folder; <path> is a
+file``; `--strict` stops there); the file itself is read. A fetch that fails (no connection, a
+timeout, an HTTP status other than 200, an answer that is no chat data such as a proxy's login
+page, a file request that fails other than with 404, a key that cannot be read) writes nothing,
+and an earlier `chat-export-api.json` stays. It counts as one rejected file,
+`REJECTED <url>: <reason>` (`cannot fetch <url>: HTTP 403 Forbidden; check …`, say), and the run
+ends with rc 2; on 401 and 403 the reason names the three settings above. The uploads in the
+folder are still read. `--strict` stops at the failed fetch. No reason ever holds the key.
+
+### What a chat becomes
+
+- **The whole tree.** A regenerated answer, or several models asked at once, become branches of
+  the chat.
+- **The visible text only.** Thinking, tool calls and their results, error texts and the RAG
+  sources of an answer are left out. Older OpenWebUI versions wrote thinking and tool calls into
+  an answer as `<details>` blocks of `type="reasoning"`, `"tool_calls"` or
+  `"code_interpreter"`: these are removed with their content. Any other `<details type>` in an
+  answer rejects the file, as the normalizer does not know it yet. An answer whose text
+  OpenWebUI kept only in its `output` is read from there.
+- **No half answers.** An answer still being written (a fetch may catch one) gives no event; the
+  next fetch brings it whole. A message without text (a broken-off answer, a message that is only
+  an image) gives none either. Their replies hang on the nearest turn above them that is kept.
+- **Titles.** OpenWebUI's placeholder `New Chat` counts as no title, since a chat keeps the title
+  of its first import.
+- A file whose chats or messages are not shaped as the normalizer expects is rejected with what
+  does not fit and how often.
+
+**Attachments come by the fetch only.** The browser export, like `/api/v1/chats/all`, holds only
+a reference to an uploaded file; the fetch adds the text OpenWebUI extracted from it. Each such
+text becomes a user event of its own, marked `attachment` in its meta (with `file_id`,
+`file_name` and `content_type`), a leaf under its message: nothing hangs on it, so the chat is
+the same both ways and the fetch only adds the leaves. A deleted file (404) or one without text
+gives none, and neither does a text with a NUL or any other control character (Unicode
+category Cc: U+0000–U+001F and U+007F–U+009F) other than a tab, a line break (`\n`, `\r`) or a
+form feed: binary junk OpenWebUI "extracted", from a macOS alias say, whose bytes read as Latin-1
+hold C1 controls. A file listed twice in one message gives one leaf. **Images are never
+imported.**
+
+### Two instances
+
+Each instance is a source of its own, with a name, its own folder and its own key file:
+
+```toml
+[[sources]]
+name         = "home"
+format       = "openwebui"
+path         = "knowledge/home"
+url          = "https://openwebui.example.org"
+api_key_file = "secrets/source-home-api-key"
+
+[[sources]]
+name         = "work"
+format       = "openwebui"
+path         = "knowledge/work"
+url          = "https://ai.example.com"
+api_key_file = "secrets/source-work-api-key"
+```
+
+A chat is identified by its OpenWebUI id alone, not by the source name. Ids are UUIDs, so two
+instances never collide, and an instance restored from a backup under a new name or URL
+continues its chats instead of doubling them. Each event's `source_name` says which instance it
+first came from.
+
 ## Keeping the raw files
 
 The raw-file archive is for further development, not for everyday use. Spine deletes an upload
@@ -58,12 +203,35 @@ path = "knowledge/archive"   # relative to the folder of spine.toml, like db
 level = 6                    # xz preset 0-9 (default 6)
 ```
 
-- **Uploads** (every format but Claude Code): each file is packed to
+- **Uploads** (every format but Claude Code and OpenWebUI): each file is packed to
   `<archive>/<format>/<sha12>-<name>.xz` (`<sha12>`: the first 12 hex characters of its SHA-256)
   right before it is removed, also when all its chats were in already; the same content is kept
   once, whatever its name. A rejected file stays where it is and is not archived. When packing
   fails, the upload is not removed either: `NOT ARCHIVED <file>: <reason>`, rc 2, and the next run
   archives it again.
+- **OpenWebUI** (uploads and fetches alike): each file holds the whole account, so the archive
+  keeps only the newest download per source name, and a dated backup of the one before whenever
+  the new one lost something of it:
+
+  ```
+  <archive>/openwebui/<name>/chat-export.json.xz                        the newest download
+  <archive>/openwebui/<name>/chat-export.json.<YYYYMMDDTHHMMSS>[-n].xz  a backup, never deleted
+  ```
+
+  Each file read, in name order (OpenWebUI's export names, `chat-export-<digits>.json`, sort
+  before the fetch's `chat-export-api.json`): with no newest download yet, it becomes the
+  newest. When it **covers** the newest, it replaces it, and
+  no backup is made. Otherwise the newest is first renamed to a backup (named by the time it was
+  archived, UTC; `-2`, `-3`, … when that name is taken), and the file becomes the newest. A file
+  covers the newest download when every message of the newest (by chat and message id) is in it
+  with a text that begins with the old one (an answer that was still being written has grown),
+  and every attachment text of the newest is in it unchanged; titles, tags and other fields do
+  not count. So a deleted chat, a deleted or edited message, a reinstalled instance, or a browser
+  export after a fetch that brought attachment texts each leave a backup, and an unchanged
+  account adds nothing. A newest download that cannot be unpacked or read becomes a backup as it
+  is. Together, the newest download and the backups hold every state of the account that Spine
+  ever read, and a backup is added only when something was lost. When archiving fails, the file
+  is not removed (`NOT ARCHIVED`, rc 2), as for the other uploads.
 - **Claude Code** (read in place): after the entries, the section `--- archive ---` mirrors the
   **whole** folder of each entry — subagent files, tool results and images too, not only what the
   normalizer reads — to `<archive>/claude-code/<project folder>/….xz`, with a line
@@ -95,12 +263,18 @@ read while it is off are not archived. The archive is plain folders and `.xz` fi
 back with `xz -dk <file>.xz` (any unpacker does). To read an upload in again, rename the unpacked
 `<sha12>-<name>` back to `<name>` and put it into its format's folder for the next run: a run
 reads only the names its format's pattern matches (`conversations.json`, `conversations-*.zip`,
-`claude-export*.json`, `session_export*.jsonl`, `*.md`), and passes over any other file without
-a word. Or give the file itself to a one-off `spine ingest <file> --source <format>`, which reads
-it whatever its name. A mirrored Claude Code main file `<name>.xz` unpacks to its own name; a
-dated version `<name>.<YYYYMMDDTHHMMSS>.xz` unpacks to `<name>.<YYYYMMDDTHHMMSS>`: rename it back
-to `<name>` (the `.jsonl`) before it is read in again, or give it to a one-off
-`spine ingest <file> --source claude-code`.
+`claude-export*.json`, `session_export*.jsonl`, `chat-export-*.json`, `*.md`), and passes over
+any other file without a word. Or give the file itself to a one-off
+`spine ingest <file> --source <format>`, which reads it whatever its name. An OpenWebUI download
+unpacks to `chat-export.json` (a backup to `chat-export.json.<YYYYMMDDTHHMMSS>`), which the
+folder's pattern does not match: read it in with
+`spine ingest <file> --source openwebui --name home`, the name of its source, so that its events
+carry that name and, with the archive on, the file is archived under it again. Like any
+download, it then becomes the newest one there: a backup read in usually turns the current
+newest into a backup, and nothing is lost. A mirrored Claude Code main file `<name>.xz` unpacks
+to its own name; a dated version `<name>.<YYYYMMDDTHHMMSS>.xz` unpacks to
+`<name>.<YYYYMMDDTHHMMSS>`: rename it back to `<name>` (the `.jsonl`) before it is read in again,
+or give it to a one-off `spine ingest <file> --source claude-code`.
 
 ## What a Claude Code session becomes
 

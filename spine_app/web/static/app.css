@@ -205,6 +205,11 @@ input[type=file]{font-size:12px;max-width:100%}
 .other-folder{display:none}
 form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-folder input:not(:placeholder-shown)) .other-folder{display:block;flex:1;min-width:180px}
 .other-folder>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+/* The add-source form's URL and API key (no JavaScript): OpenWebUI's alone, as "Other folder…"
+   Claude Code's, so they show while OpenWebUI is chosen; and while the URL holds text, so a URL
+   left from OpenWebUI, which any other format refuses, can be seen and cleared. */
+.fetch-fields{display:none}
+form:has(option[value="openwebui"]:checked) .fetch-fields,form:has(.fetch-fields input[name=url]:not(:placeholder-shown)) .fetch-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;flex:1;min-width:180px}
 /* The console source's "Script to copy": the script in a field, "Copy" below it. */
 .script{margin-top:6px}
 .script>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}

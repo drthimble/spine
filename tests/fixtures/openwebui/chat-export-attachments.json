@@ -1,0 +1,282 @@
+[
+ {
+  "id": "eeeeeeee-0000-4000-8000-000000000005",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Funny script",
+  "updated_at": 1793900100,
+  "created_at": 1793900000,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "e-a1",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Funny script",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "e-a1",
+    "messages": {
+     "e-u1": {
+      "id": "e-u1",
+      "parentId": null,
+      "childrenIds": [
+       "e-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "What does this script do?",
+      "timestamp": 1793900010,
+      "models": [
+       "synthetic-model"
+      ],
+      "files": [
+       {
+        "type": "file",
+        "file": {
+         "id": "file-sh",
+         "user_id": "00000000-0000-4000-8000-0000000000aa",
+         "hash": null,
+         "filename": "start.sh",
+         "data": {
+          "status": "completed",
+          "content": "#!/bin/sh\n# start the services\nset -e\necho starting\n"
+         },
+         "meta": {
+          "name": "start.sh",
+          "content_type": "application/x-sh",
+          "size": 42,
+          "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "data": {}
+         },
+         "created_at": 1793900000,
+         "updated_at": 1793900000,
+         "status": true,
+         "path": "/app/backend/data/uploads/file-sh_start.sh"
+        },
+        "id": "file-sh",
+        "url": "file-sh",
+        "name": "start.sh",
+        "status": "uploaded",
+        "size": 42,
+        "error": "",
+        "itemId": "item-file-sh",
+        "content_type": "application/x-sh"
+       },
+       {
+        "type": "file",
+        "file": {
+         "id": "file-pending",
+         "user_id": "00000000-0000-4000-8000-0000000000aa",
+         "hash": null,
+         "filename": "notes.txt",
+         "data": {
+          "status": "completed"
+         },
+         "meta": {
+          "name": "notes.txt",
+          "content_type": "text/plain",
+          "size": 42,
+          "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "data": {}
+         },
+         "created_at": 1793900000,
+         "updated_at": 1793900000,
+         "status": true,
+         "path": "/app/backend/data/uploads/file-pending_notes.txt"
+        },
+        "id": "file-pending",
+        "url": "file-pending",
+        "name": "notes.txt",
+        "status": "uploaded",
+        "size": 42,
+        "error": "",
+        "itemId": "item-file-pending",
+        "content_type": "text/plain"
+       },
+       {
+        "type": "file",
+        "file": {
+         "id": "file-alias",
+         "user_id": "00000000-0000-4000-8000-0000000000aa",
+         "hash": null,
+         "filename": "start.sh alias",
+         "data": {
+          "status": "completed",
+          "content": "bookmark\u0001\u0002\u0003book\u0010mark"
+         },
+         "meta": {
+          "name": "start.sh alias",
+          "content_type": "application/octet-stream",
+          "size": 42,
+          "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "data": {}
+         },
+         "created_at": 1793900000,
+         "updated_at": 1793900000,
+         "status": true,
+         "path": "/app/backend/data/uploads/file-alias_start.sh alias"
+        },
+        "id": "file-alias",
+        "url": "file-alias",
+        "name": "start.sh alias",
+        "status": "uploaded",
+        "size": 42,
+        "error": "",
+        "itemId": "item-file-alias",
+        "content_type": "application/octet-stream"
+       }
+      ]
+     },
+     "e-a1": {
+      "id": "e-a1",
+      "parentId": "e-u1",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "It starts the services.",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793900011,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "e-u1",
+     "parentId": null,
+     "childrenIds": [
+      "e-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "What does this script do?",
+     "timestamp": 1793900010,
+     "models": [
+      "synthetic-model"
+     ],
+     "files": [
+      {
+       "type": "file",
+       "file": {
+        "id": "file-sh",
+        "user_id": "00000000-0000-4000-8000-0000000000aa",
+        "hash": null,
+        "filename": "start.sh",
+        "data": {
+         "status": "completed",
+         "content": "#!/bin/sh\n# start the services\nset -e\necho starting\n"
+        },
+        "meta": {
+         "name": "start.sh",
+         "content_type": "application/x-sh",
+         "size": 42,
+         "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "data": {}
+        },
+        "created_at": 1793900000,
+        "updated_at": 1793900000,
+        "status": true,
+        "path": "/app/backend/data/uploads/file-sh_start.sh"
+       },
+       "id": "file-sh",
+       "url": "file-sh",
+       "name": "start.sh",
+       "status": "uploaded",
+       "size": 42,
+       "error": "",
+       "itemId": "item-file-sh",
+       "content_type": "application/x-sh"
+      },
+      {
+       "type": "file",
+       "file": {
+        "id": "file-pending",
+        "user_id": "00000000-0000-4000-8000-0000000000aa",
+        "hash": null,
+        "filename": "notes.txt",
+        "data": {
+         "status": "completed"
+        },
+        "meta": {
+         "name": "notes.txt",
+         "content_type": "text/plain",
+         "size": 42,
+         "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "data": {}
+        },
+        "created_at": 1793900000,
+        "updated_at": 1793900000,
+        "status": true,
+        "path": "/app/backend/data/uploads/file-pending_notes.txt"
+       },
+       "id": "file-pending",
+       "url": "file-pending",
+       "name": "notes.txt",
+       "status": "uploaded",
+       "size": 42,
+       "error": "",
+       "itemId": "item-file-pending",
+       "content_type": "text/plain"
+      },
+      {
+       "type": "file",
+       "file": {
+        "id": "file-alias",
+        "user_id": "00000000-0000-4000-8000-0000000000aa",
+        "hash": null,
+        "filename": "start.sh alias",
+        "data": {
+         "status": "completed",
+         "content": "bookmark\u0001\u0002\u0003book\u0010mark"
+        },
+        "meta": {
+         "name": "start.sh alias",
+         "content_type": "application/octet-stream",
+         "size": 42,
+         "file_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "data": {}
+        },
+        "created_at": 1793900000,
+        "updated_at": 1793900000,
+        "status": true,
+        "path": "/app/backend/data/uploads/file-alias_start.sh alias"
+       },
+       "id": "file-alias",
+       "url": "file-alias",
+       "name": "start.sh alias",
+       "status": "uploaded",
+       "size": 42,
+       "error": "",
+       "itemId": "item-file-alias",
+       "content_type": "application/octet-stream"
+      }
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1793900000000
+  }
+ }
+]

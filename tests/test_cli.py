@@ -25,6 +25,7 @@ from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_p
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
+FIX_OPENWEBUI = Path(__file__).parent / "fixtures" / "openwebui"
 
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)
 def test_cli_ingest_then_stats(tmp_path, capsys, source):
@@ -2758,6 +2759,65 @@ def test_ingest_with_archive_mirrors_claude_code_and_prints_section(tmp_path, ca
     section = out.index("--- archive ---")
     assert out[section + 1] == f"  [claude-code] {cc}: n_files={n} n_archived=0"
     assert not any(re.match(r"^\[\d+/\d+\] ", line) for line in out)
+
+
+def test_ingest_lines_show_the_name(tmp_path, capsys):
+    """The entry lines, the archive section's and a strict abort name each source by its name,
+    not its format."""
+    upload = tmp_path / "pplx"
+    upload.mkdir()
+    copy_to(upload, BASE)
+    cc = copy_to(tmp_path, FIX_CLAUDE_CODE, "proj")
+    cfg = toml(tmp_path, f"""
+db = "{tmp_path / 'db'}"
+[archive]
+path = "arc"
+
+[[sources]]
+path = "{upload}"
+format = "perplexity"
+name = "home"
+
+[[sources]]
+path = "{cc}"
+format = "claude-code"
+name = "work"
+""")
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    n = sum(1 for f in cc.rglob("*") if f.is_file())
+    assert out[0].startswith(f"  [home] {upload}: n_files=1 ")
+    assert out[1].startswith(f"  [work] {cc}: n_files=")
+    assert f"  [work] {cc}: n_files={n} n_archived={n}" in out
+    (tmp_path / "bad").mkdir()
+    folder, latin1 = dir_with_a_latin1_file(tmp_path / "bad", BASE)
+    assert main(["ingest", str(folder), "--source", "perplexity", "--name", "home", "--db",
+                 str(tmp_path / "db"), "--strict"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"strict abort [home {folder}]: {latin1}: {LATIN1_REASON}"]
+
+
+def test_ingest_name_flag(tmp_path, capsys):
+    """`--name` names the source of an explicit path (the format without it); without a path it
+    is a misused flag, and a name outside SOURCE_NAME is refused."""
+    from spine.log import EventLog
+    db = tmp_path / "db"
+    export = FIX_OPENWEBUI / "chat-export-basic.json"
+    assert main(["ingest", str(copy_to(tmp_path, export)), "--source", "openwebui", "--name",
+                 "home", "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("  [home] ")
+    with closing(EventLog(db)) as log:
+        names = {ev.meta["source_name"] for ev in log.read()}
+    assert names == {"home"}
+
+    assert main(["ingest", "--name", "home", "--db", str(db)]) == 2
+    assert "ingest: --name only applies to a single explicit path" in capsys.readouterr().out
+
+    assert main(["ingest", str(copy_to(tmp_path, export)), "--source", "openwebui", "--name",
+                 "Bad", "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "ingest: --name 'Bad': a lowercase letter, then up to 39 lowercase letters, digits, "
+        "_ or -"]
 
 
 def test_ingest_without_archive_prints_no_archive_section(tmp_path, capsys):

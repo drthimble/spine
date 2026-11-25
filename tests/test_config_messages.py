@@ -66,7 +66,8 @@ CASES = {
                              "[archive]: unknown key(s): levle; valid: level, path"),
     "unknown_keys sources": ('[[sources]]\npath = "x"\nformat = "hermes-legacy"\nbogus = 1\n',
                              "config.unknown_keys",
-                             "[[sources]] #1: unknown key(s): bogus; valid: format, path"),
+                             "[[sources]] #1: unknown key(s): bogus; valid: api_key_env, "
+                             "api_key_file, format, name, path, timeout, url"),
     "keys_not_taken": (_sink("news", RADAR + 'with_author = true\n'), "config.keys_not_taken",
                        f"[sinks.news]: not taken by provider 'radar': with_author; valid: "
                        f"{RADAR_KEYS}"),
@@ -79,6 +80,10 @@ CASES = {
     "base_url hindsight": ('[hindsight.h]\nurl = "ftp://x"\n', "config.base_url",
                            "[hindsight.h]: url needs http:// or https:// (an address "
                            "http(s)://host[:port][/path])"),
+    "base_url source": ('[[sources]]\npath = "x"\nformat = "openwebui"\nurl = "ftp://x"\n'
+                        'api_key_env = "K"\n', "config.base_url",
+                        "[[sources]] #1: url needs http:// or https:// (an address "
+                        "http(s)://host[:port][/path])"),
     "base_url enrich": ('[enrich]\nbase_url = "x"\nmodel = "m"\ntags = "a.txt"\n',
                         "config.base_url", "[enrich] base_url needs http:// or https:// (an "
                                            "address http(s)://host[:port][/path])"),
@@ -105,8 +110,9 @@ CASES = {
                      "[sinks.h]: approval must be \"auto\" or \"manual\""),
     "not_a_choice mode": (_wiki("w", "w", 'mode = "push"\n', FORGE), "config.not_a_choice",
                           "[sinks.w]: mode must be \"direct_write\" or \"pr_only\""),
-    "not_source_names": (_hs("h", 'async_sources = "x"\n'), "config.not_source_names",
-                         "[sinks.h]: async_sources must be a list of source names"),
+    "not_event_sources": (_hs("h", 'async_sources = "x"\n'), "config.not_event_sources",
+                          "[sinks.h]: async_sources must be a list of event sources (e.g. "
+                          "claude-code)"),
     "not_tag_names": (_hs("h", 'tags = "ai"\n'), "config.not_tag_names",
                       "[sinks.h]: tags must be a list of tag names"),
     "two_secret_sources": (_sink("r", RADAR + 'api_key_env = "K"\napi_key_file = "k"\n'),
@@ -268,6 +274,25 @@ CASES = {
                        "[[sources]] #1: `format` must be a string"),
     "unknown_format": ('[[sources]]\npath = "x"\nformat = "it\'s"\n', "config.unknown_format",
                        f"[[sources]] #1 unknown format \"it's\"; valid: {FORMATS}"),
+    "source_name": ('[[sources]]\npath = "x"\nformat = "openwebui"\nname = "Home"\n',
+                    "config.source_name",
+                    "[[sources]] #1: name 'Home': a lowercase letter, then up to 39 lowercase "
+                    "letters, digits, _ or -"),
+    "source_name_taken": ('[[sources]]\npath = "x"\nformat = "openwebui"\n'
+                          '[[sources]]\npath = "y"\nformat = "openwebui"\n',
+                          "config.source_name_taken",
+                          "[[sources]] #2: name 'openwebui' is taken by [[sources]] #1; give "
+                          "each source of one format its own `name`"),
+    "source_no_fetch": ('[[sources]]\npath = "x"\nformat = "chatgpt"\ntimeout = 5\n',
+                        "config.source_no_fetch",
+                        "[[sources]] #1: format 'chatgpt' fetches nothing; `url`, api_key_env, "
+                        "api_key_file and timeout are for openwebui"),
+    "source_fetch_needs_url": ('[[sources]]\npath = "x"\nformat = "openwebui"\n'
+                               'api_key_file = "k"\n', "config.source_fetch_needs_url",
+                               "[[sources]] #1: api_key_file needs `url`"),
+    "source_url_needs_key": ('[[sources]]\npath = "x"\nformat = "openwebui"\n'
+                             'url = "https://x"\n', "config.source_url_needs_key",
+                             "[[sources]] #1: `url` needs api_key_env or api_key_file"),
     "summary_bank_shared": (_wiki("w", "w") + _hs("s", 'content = "summary"\n') + _hs("c"),
                             "config.summary_bank_shared",
                             "[sinks.c]: same provider and bank as 's'; a sink with content = "

@@ -89,9 +89,17 @@ def _followed(client, response) -> Node:
     return parse(client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True))
 
 
-def _add(client, fmt, path=""):
-    return client.post(f"{BASE}/settings/sources/add", data={"format": fmt, "path": path},
-                       headers=OWN)
+def _add(client, fmt, path="", **more):
+    """Post the add-source form as a browser does: every field, empty unless given (`more`:
+    name, url, api_key)."""
+    data = {"format": fmt, "path": path, "name": "", "url": "", "api_key": "", **more}
+    return client.post(f"{BASE}/settings/sources/add", data=data, headers=OWN)
+
+
+def _save_fetch(client, index, path, url="", api_key=""):
+    """Post the URL and key form of the source `index` (its folder `path`, as the page shows it)."""
+    return client.post(f"{BASE}/settings/sources/{index}/fetch",
+                       data={"path": path, "url": url, "api_key": api_key}, headers=OWN)
 
 
 def _upload(client, index, name, content=b"[]", path="knowledge/claude-chat"):
@@ -333,8 +341,8 @@ def test_the_add_source_form_offers_every_format(client, inst):
     assert [(value, text) for value, text, _ in options(select)] == [
         ("claude-chat-export", "claude.ai – offizieller Export"),
         ("claude-chat", "claude.ai – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
-        ("hermes", "Hermes"), ("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
-        ("hermes-legacy", "Hermes – altes Format")]
+        ("hermes", "Hermes"), ("openwebui", "OpenWebUI"), ("chatgpt", "ChatGPT"),
+        ("perplexity", "Perplexity"), ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 
@@ -433,39 +441,335 @@ def test_claude_code_takes_another_folder(client, inst, tmp_path):
         ("claude-code", str(tmp_path))]
 
 
-def test_same_source_twice_is_refused(client, inst, tmp_path):
+def _name_field(page: Node) -> Node:
+    """The add-source form's name field."""
+    return _add_form(page).one("input[name=name]")
+
+
+def _raw_sources(inst) -> list[dict]:
+    """The [[sources]] entries of the instance's spine.toml, as written."""
+    return tomllib.loads(inst.config_path.read_text(encoding="utf-8")).get("sources", [])
+
+
+def test_add_form_name_field_blank_means_the_format(client, inst):
+    # The form has no JavaScript: a value could not follow the chosen format, so the field is
+    # blank and a blank name is the chosen format's (the name a source has without one), while
+    # no source has it.
+    field = _name_field(_page(client))
+    assert field.closest("label").text.startswith("Name")
+    assert fields(_add_form(_page(client)))["name"] == ""
+    assert field["placeholder"] == "leer: wie das Format"
+    assert _add(client, "chatgpt").status_code == 303
+    assert _raw_sources(inst) == [{"path": "knowledge/chatgpt", "format": "chatgpt",
+                                   "name": "chatgpt"}]          # always written
+
+
+def test_add_source_writes_the_name_and_its_folder(client, inst):
+    assert _add(client, "openwebui", name="home").status_code == 303
+    assert _add(client, "chatgpt", name=" old ").status_code == 303   # trimmed
+    assert _raw_sources(inst) == [
+        {"path": "knowledge/home", "format": "openwebui", "name": "home"},
+        {"path": "knowledge/old", "format": "chatgpt", "name": "old"}]
+    assert [(e.name, e.format, e.path) for e in load_config(inst.config_path).sources] == [
+        ("home", "openwebui", "knowledge/home"), ("old", "chatgpt", "knowledge/old")]
+    assert (inst.home / "knowledge" / "home").is_dir()
+    assert (inst.home / "knowledge" / "old").is_dir()
+    assert not (inst.home / "knowledge" / "openwebui").exists()
+
+
+def test_name_taken_is_refused(client, inst, tmp_path):
+    taken = ["Den Namen chatgpt hat schon eine Quelle; gib dieser Quelle einen eigenen Namen."]
     assert _add(client, "chatgpt").status_code == 303
     before = inst.config_path.read_bytes()
     response = _add(client, "chatgpt")
     assert response.status_code == 422
-    assert _warns(_card(_parsed(response), "sources")) == ["ChatGPT ist schon eingetragen."]
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == taken
+    assert _name_field(page)["aria-invalid"] == "true"
     assert inst.config_path.read_bytes() == before
-    # An entry written by hand counts as well.
+    # A name taken by a source of another format, written as `name` ...
+    assert _add(client, "openwebui", name="home").status_code == 303
+    response = _add(client, "chatgpt", name="home")
+    assert _warns(_card(_parsed(response), "sources")) == [taken[0].replace("chatgpt", "home")]
+    # ... and an entry written by hand without one: its name is its format.
     inst.config_path.write_text('db = "spine.db"\n[[sources]]\npath = "knowledge/chatgpt"\n'
                                 'format = "chatgpt"\n', encoding="utf-8")
     response = _add(client, "chatgpt")
     assert response.status_code == 422
-    assert _warns(_card(_parsed(response), "sources")) == ["ChatGPT ist schon eingetragen."]
-    # Claude Code may come twice, from two folders.
-    for name in ("a", "b"):
-        assert _add(client, "claude-code", path=str(tmp_path / name)).status_code == 303
-    assert len(load_config(inst.config_path).sources) == 3
+    assert _warns(_card(_parsed(response), "sources")) == taken
+    # Claude Code from a second folder takes a name of its own.
+    assert _add(client, "claude-code", path=str(tmp_path / "a")).status_code == 303
+    response = _add(client, "claude-code", path=str(tmp_path / "b"))
+    assert response.status_code == 422
+    assert _warns(_card(_parsed(response), "sources")) == [
+        taken[0].replace("chatgpt", "claude-code")]
+    assert _add(client, "claude-code", path=str(tmp_path / "b"), name="work").status_code == 303
+    assert [(e.name, e.path) for e in load_config(inst.config_path).sources][1:] == [
+        ("claude-code", str(tmp_path / "a")), ("work", str(tmp_path / "b"))]
 
 
-def test_the_same_folder_written_another_way_is_refused(client, inst, monkeypatch):
-    # The form saves ~/.claude/projects as typed; an entry of the same folder written out (or
-    # relative to the instance's folder) is the same source.
-    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    projects = Path("~/.claude/projects").expanduser()
-    inst.config_path.write_text(f'[[sources]]\npath = "{projects}"\nformat = "claude-code"\n'
-                                '[[sources]]\npath = "cc"\nformat = "claude-code"\n',
-                                encoding="utf-8")
+@pytest.mark.parametrize("name", ["Home", "1x", "a b", "a.b", "-a", "x" * 41, "ä"])
+def test_bad_name_is_refused(client, inst, name):
     before = inst.config_path.read_bytes()
-    for path in ("", "~/.claude/projects/", str(inst.home / "cc"), "./cc"):
-        response = _add(client, "claude-code", path=path)
-        assert response.status_code == 422, path
-        assert _warns(_card(_parsed(response), "sources")) == ["Claude Code ist schon eingetragen."]
+    response = _add(client, "openwebui", name=name)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == [
+        f"Name „{name}“: ein Kleinbuchstabe, dann bis zu 39 Kleinbuchstaben, Ziffern, _ oder -."]
+    assert _name_field(page)["aria-invalid"] == "true"
+    assert fields(_add_form(page))["name"] == name               # kept to correct
     assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+
+
+KEY = "sk-made-up-0123456789"           # an API key typed into a form, never shown again
+
+
+def test_openwebui_add_with_url_and_key(client, inst):
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org",
+                    api_key=f" {KEY} ")
+    assert response.status_code == 303
+    key_file = inst.secrets_dir / "source-home-api-key"
+    assert key_file.read_text(encoding="utf-8") == f"{KEY}\n"
+    assert key_file.stat().st_mode & 0o777 == 0o600
+    assert _raw_sources(inst) == [{"path": "knowledge/home", "format": "openwebui",
+                                   "name": "home", "url": "https://chat.example.org",
+                                   "api_key_file": "secrets/source-home-api-key"}]
+    [entry] = load_config(inst.config_path).sources
+    assert (entry.url, entry.api_key_file) == ("https://chat.example.org", str(key_file))
+    assert KEY not in inst.config_path.read_text(encoding="utf-8")
+    assert KEY not in response.get_data(as_text=True)
+    assert KEY not in _raw(client)
+    [row] = _source_rows(_page(client))
+    assert "Holt bei jedem Lauf alle Chats von https://chat.example.org" in row.text
+    assert "API-Key gesetzt" in [chip.text for chip in row.all("[data-chip]")]
+    # Its form holds the URL to change, never the key.
+    sent = fields(form(row, "/settings/sources/0/fetch"))
+    assert sent == {"path": "knowledge/home", "url": "https://chat.example.org", "api_key": ""}
+
+
+def test_the_name_archive_is_reserved(client, inst):
+    # Its folder knowledge/archive is the raw-file archive's (sources.ARCHIVE_FOLDER).
+    before = inst.config_path.read_bytes()
+    response = _add(client, "openwebui", name="archive")
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == [
+        "Den Namen archive hat das Archiv von „Rohdaten archivieren“: Sein Ordner ist "
+        "knowledge/archive. Gib dieser Quelle einen anderen Namen."]
+    assert _name_field(page)["aria-invalid"] == "true"
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+
+
+def test_a_key_that_cannot_be_written_is_said_at_the_new_sources_row(client, inst,
+                                                                      monkeypatch):
+    # spine.toml took the new source; its key could not be written: the refusal stands at the
+    # new source's row (whose form takes the key), not at the form that adds one.
+    from spine_app.web.settings import sources
+
+    def no_secret(instance, name, value):
+        raise OSError(28, "No space left on device")
+
+    assert _add(client, "chatgpt").status_code == 303
+    monkeypatch.setattr(sources, "write_secret", no_secret)
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org",
+                    api_key=KEY)
+    assert response.status_code == 422
+    page = _parsed(response)
+    rows = _source_rows(page)
+    assert _warns(rows[1]) == [
+        "Der Schlüssel lässt sich nicht speichern: No space left on device. Der eingegebene "
+        "Schlüssel ist nicht gespeichert; gib ihn beim nächsten Speichern noch einmal ein."]
+    assert _warns(_add_form(page)) == []
+    assert fields(_add_form(page))["name"] == ""          # the add form is a new one again
+    assert KEY not in response.get_data(as_text=True)
+    assert [e.name for e in load_config(inst.config_path).sources] == ["chatgpt", "home"]
+
+
+def test_a_key_file_already_there_is_named_on_adding(client, inst):
+    # A key file under the new source's name (left by a removed source, say) counts as its key:
+    # the confirmation names it, so it is never sent to a new host unnoticed.
+    inst.secrets_dir.mkdir(exist_ok=True)
+    (inst.secrets_dir / "source-home-api-key").write_text("made-up\n", encoding="utf-8")
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org")
+    assert response.status_code == 303
+    assert _ok(_card(_followed(client, response), "sources")) == [
+        "Gespeichert. Die Quelle nimmt den Schlüssel aus secrets/source-home-api-key, der schon "
+        "da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."]
+    # A key typed in, or no URL: the plain confirmation.
+    for name, more in (("work", dict(url="https://chat.example.org", api_key=KEY)),
+                       ("old", {})):
+        response = _add(client, "openwebui", name=name, **more)
+        assert _ok(_card(_followed(client, response), "sources")) == ["Gespeichert."]
+    # An address that names no such source says only that it saved.
+    page = _page(client, "?key_kept=sources&item=nope")
+    assert _ok(_card(page, "sources")) == ["Gespeichert."]
+
+
+def test_openwebui_fields_show_for_openwebui_only(client, inst):
+    # CSS, no JavaScript (app.css): shown while OpenWebUI is chosen, or while the URL holds text.
+    page = _page(client)
+    url = _add_form(page).one("input[name=url]")
+    key = _add_form(page).one("input[name=api_key]")
+    box = url.closest(".fetch-fields")
+    assert key.closest(".fetch-fields") is box and key["type"] == "password"
+    assert url["placeholder"]                            # :placeholder-shown needs one
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert ".fetch-fields{display:none}" in css
+    assert 'form:has(option[value="openwebui"]:checked) .fetch-fields' in css
+
+
+def test_openwebui_url_without_key_refused(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org")
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == [
+        "Mit einer URL braucht die Quelle ihren API-Key."]
+    assert _add_form(page).one("input[name=api_key]")["aria-invalid"] == "true"
+    assert fields(_add_form(page))["url"] == "https://chat.example.org"       # kept
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+    # A key file placed by hand where the form would write it counts as set.
+    inst.secrets_dir.mkdir(exist_ok=True)
+    (inst.secrets_dir / "source-home-api-key").write_text("made-up\n", encoding="utf-8")
+    assert _add(client, "openwebui", name="home",
+                url="https://chat.example.org").status_code == 303
+    assert _raw_sources(inst)[0]["api_key_file"] == "secrets/source-home-api-key"
+
+
+def test_key_without_url_refused(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "openwebui", name="home", api_key=KEY)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == [
+        "Ein API-Key gehört zu einer URL: Ohne URL holt die Quelle nichts ab. Der eingegebene "
+        "Schlüssel ist nicht gespeichert; gib ihn beim nächsten Speichern noch einmal ein."]
+    assert _add_form(page).one("input[name=url]")["aria-invalid"] == "true"
+    assert KEY not in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "source-home-api-key").exists()
+    # A format without a fetch takes neither (a field hidden by CSS still sends its text).
+    for given in (dict(url="https://chat.example.org"), dict(api_key=KEY)):
+        response = _add(client, "chatgpt", **given)
+        assert response.status_code == 422
+        [warning] = _warns(_card(_parsed(response), "sources"))
+        assert warning.startswith("URL und API-Key gibt es nur bei OpenWebUI.")
+        assert KEY not in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_openwebui_without_url_is_an_upload_source(client, inst):
+    assert _add(client, "openwebui").status_code == 303
+    assert _raw_sources(inst) == [{"path": "knowledge/openwebui", "format": "openwebui",
+                                   "name": "openwebui"}]
+    [row] = _source_rows(_page(client))
+    assert "Ohne URL: nur hochgeladene Exporte" in row.text
+    upload = form(row, "/settings/sources/0/upload")
+    assert "chat-export-*.json" in upload.text
+    response = _upload(client, 0, "chat-export-1795507957387.json", b"[]",
+                       path="knowledge/openwebui")
+    assert response.status_code == 303
+    assert (inst.home / "knowledge" / "openwebui" / "chat-export-1795507957387.json").is_file()
+    # A source with a URL takes uploads too.
+    assert _save_fetch(client, 0, "knowledge/openwebui", "https://chat.example.org",
+                       KEY).status_code == 303
+    assert _upload(client, 0, "chat-export-2.json", b"[]",
+                   path="knowledge/openwebui").status_code == 303
+
+
+def test_save_fetch_changes_url_keeps_key_when_empty(client, inst):
+    assert _add(client, "openwebui", name="home", url="https://old.example.org",
+                api_key=KEY).status_code == 303
+    key_file = inst.secrets_dir / "source-home-api-key"
+    response = _save_fetch(client, 0, "knowledge/home", " https://new.example.org ")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/sources?saved=sources#sources"
+    [entry] = _raw_sources(inst)
+    assert entry["url"] == "https://new.example.org"
+    assert entry["api_key_file"] == "secrets/source-home-api-key"
+    assert key_file.read_text(encoding="utf-8") == f"{KEY}\n"              # kept
+    # A key typed in replaces the file, and a key from the environment written by hand.
+    inst.config_path.write_text(inst.config_path.read_text(encoding="utf-8").replace(
+        'api_key_file = "secrets/source-home-api-key"', 'api_key_env = "OWUI_KEY"'),
+        encoding="utf-8")
+    assert "gesetzt (Umgebungsvariable OWUI_KEY)" in _source_rows(_page(client))[0].text
+    response = _save_fetch(client, 0, "knowledge/home", "https://new.example.org", "sk-other")
+    assert response.status_code == 303
+    assert key_file.read_text(encoding="utf-8") == "sk-other\n"
+    [entry] = _raw_sources(inst)
+    assert "api_key_env" not in entry
+    assert entry["api_key_file"] == "secrets/source-home-api-key"
+    # A URL needs a key: none set, the save is refused.
+    key_file.unlink()
+    before = inst.config_path.read_bytes()
+    response = _save_fetch(client, 0, "knowledge/home", "https://third.example.org")
+    assert response.status_code == 422
+    row = _source_rows(_parsed(response))[0]
+    assert _warns(row) == ["Mit einer URL braucht die Quelle ihren API-Key."]
+    assert form(row, "/settings/sources/0/fetch").one(
+        "input[name=api_key]")["aria-invalid"] == "true"
+    assert inst.config_path.read_bytes() == before
+    # A list changed meanwhile.
+    response = _save_fetch(client, 0, "knowledge/other", "https://new.example.org", KEY)
+    assert response.status_code == 422
+    assert "inzwischen geändert" in _text(response)
+    assert KEY not in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_save_fetch_removes_url_and_key_file_entry(client, inst):
+    assert _add(client, "openwebui", name="home", url="https://chat.example.org",
+                api_key=KEY).status_code == 303
+    inst.config_path.write_text(inst.config_path.read_text(encoding="utf-8")
+                                + "timeout = 60\n", encoding="utf-8")
+    assert load_config(inst.config_path).sources[0].timeout == 60
+    # A key without a URL is refused: it would fetch nothing.
+    before = inst.config_path.read_bytes()
+    response = _save_fetch(client, 0, "knowledge/home", "", KEY)
+    assert response.status_code == 422
+    assert _warns(_source_rows(_parsed(response))[0])[0].startswith(
+        "Ein API-Key gehört zu einer URL")
+    assert inst.config_path.read_bytes() == before
+    # An empty URL: an upload source again; the key file stays where it is.
+    assert _save_fetch(client, 0, "knowledge/home").status_code == 303
+    assert _raw_sources(inst) == [{"path": "knowledge/home", "format": "openwebui",
+                                   "name": "home"}]
+    assert (inst.secrets_dir / "source-home-api-key").read_text(encoding="utf-8") == f"{KEY}\n"
+    # Removing the source leaves the key file too, as a sink's removal leaves its secret.
+    client.post(f"{BASE}/settings/sources/0/remove", data={"path": "knowledge/home"},
+                headers=OWN)
+    assert load_config(inst.config_path).sources == []
+    assert (inst.secrets_dir / "source-home-api-key").is_file()
+
+
+def test_save_fetch_of_a_source_without_a_fetch_is_refused(client, inst):
+    assert _add(client, "chatgpt").status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _save_fetch(client, 0, "knowledge/chatgpt", "https://chat.example.org", KEY)
+    assert response.status_code == 422
+    assert _warns(_source_rows(_parsed(response))[0])[0].startswith(
+        "URL und API-Key gibt es nur bei OpenWebUI.")
+    assert inst.config_path.read_bytes() == before
+    assert _source_rows(_page(client))[0].first('form[action^="/settings/sources/0/fetch"]') is None
+
+
+def test_two_openwebui_sources_two_rows(client, inst):
+    for name in ("home", "firma"):
+        assert _add(client, "openwebui", name=name).status_code == 303
+    assert _add(client, "chatgpt").status_code == 303            # the default name
+    page = _page(client)
+    assert _states(page)["sources"] == "home · OpenWebUI, firma · OpenWebUI, ChatGPT"
+    rows = _source_rows(page)
+    titles = ["home · OpenWebUI", "firma · OpenWebUI", "ChatGPT"]
+    assert [row.one(".t").text.startswith(title) for row, title in zip(rows, titles)] == [
+        True, True, True]
+    assert "openwebui" not in _card(page, "sources").one("[data-state]").text
+    # Each row's forms post to its own place.
+    assert [row["data-source"] for row in rows] == ["knowledge/home", "knowledge/firma",
+                                                    "knowledge/chatgpt"]
 
 
 def test_unknown_format_is_refused(client, inst):
@@ -713,6 +1017,17 @@ def _upload_many(client, index, files, path):
                        data={"path": path,
                              "file": [(io.BytesIO(content), name) for name, content in files]},
                        content_type="multipart/form-data", headers=OWN)
+
+
+def test_upload_of_the_fetchs_file_name_is_refused(client, inst):
+    # The fetch writes chat-export-api.json and replaces one that is there.
+    assert _add(client, "openwebui").status_code == 303
+    response = _upload(client, 0, "chat-export-api.json", path="knowledge/openwebui")
+    assert response.status_code == 422
+    assert _warns(_source_rows(_parsed(response))[0]) == [
+        "Den Namen chat-export-api.json bekommt die Datei, die jeder Lauf von der Instanz holt: "
+        "Sie würde diese überschreiben. Benenne sie um, etwa in chat-export-1.json."]
+    assert list((inst.home / "knowledge" / "openwebui").iterdir()) == []
 
 
 def test_upload_takes_several_files(client, export_folder):
@@ -2989,7 +3304,7 @@ def test_the_state_lines(client, complete):
     (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
     _edit(inst, 'format = "claude-chat"\n',
           'format = "claude-chat"\n[[sources]]\npath = "projects"\nformat = "claude-code"\n'
-          '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
+          '[[sources]]\npath = "chats"\nformat = "claude-chat"\nname = "chats"\n')
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[hindsight.team]\nurl = "http://h:1"\n'
@@ -3001,7 +3316,9 @@ def test_the_state_lines(client, complete):
     page = _page(client)
     assert read_settings(inst).config_error is None
     states = _states(page)
-    assert states["sources"] == f"{CHAT}, Claude Code"        # each format once, by its name
+    # Each source by its name: a default name (the format's) as the format, another one with
+    # the format behind it.
+    assert states["sources"] == f"{CHAT}, Claude Code, chats · {CHAT}"
     assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · veröffentlicht direkt in main · 1 weiteres"
     assert states["hindsight"] == "2 Banken"
     (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8")
@@ -4555,7 +4872,7 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     assert _add(client, "claude-chat").status_code == 303
     response = _add(client, "claude-chat")
     assert _warns(_card(english_page(response, 422), "sources")) == [
-        "claude.ai – console (with attachments) has already been added."]
+        "Another source already has the name claude-chat; give this source a name of its own."]
     # The two sources' rows: the export's manifest and the console script.
     assert client.post(f"{BASE}/settings/archive", data={"keep": "on"},
                        headers=OWN).status_code == 303

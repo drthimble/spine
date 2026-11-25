@@ -11,14 +11,18 @@ Layout, one folder per format under the archive root:
     <root>/<format>/<sha12>-<file name>.xz      an upload, kept by `Archive.keep`
     <root>/<format>/<anchor path>.xz             a file of a folder read in place, `Archive.mirror`
     <root>/<format>/<anchor path>.<YYYYMMDDTHHMMSS>.xz   an older, different version of it
+    <root>/<format>/<source name>/chat-export.json.xz   the newest download, `Archive.keep_latest`
+    <root>/<format>/<source name>/chat-export.json.<YYYYMMDDTHHMMSS>.xz   one it did not cover
 
 `<sha12>` is the first 12 hex characters of the SHA-256 of the file's content, so the same content
 lies there once whatever its name, and two uploads with the same name but different content both
 stay. A folder read in place (Claude Code: Spine reads it, Claude Code keeps writing it) is
 mirrored file by file under its anchor path (see `anchor`), so the same session has the same
 archive path under every configured entry; versions keep what a rewrite would otherwise lose (see
-`Archive.mirror`). Every archive file ends in `.xz`, also already packed inputs (zip, images): one
-uniform format matters more than the few percent saved.
+`Archive.mirror`). A format whose every download holds the whole account (OpenWebUI) keeps only
+the newest per source name, and a dated backup of the one before when the new download lost
+something of it (see `Archive.keep_latest`). Every archive file ends in `.xz`, also already
+packed inputs (zip, images): one uniform format matters more than the few percent saved.
 
 Spine never deletes a file in the archive. Writing is atomic (a temporary file in the target
 folder, fsync, rename), so a crash or a full disk leaves either the whole archive file or none.
@@ -91,6 +95,38 @@ class Archive:
         folder.mkdir(parents=True, exist_ok=True)
         if not any(folder.glob(f"{sha12}-*.xz")):
             _write_xz(file, folder / f"{sha12}-{file.name}.xz", self.level, None)
+
+    def keep_latest(self, fmt: str, name: str, file: Path,
+                    covers: Callable[[str, str], bool]) -> None:
+        """Pack `file` as the newest download `<root>/<fmt>/<name>/chat-export.json.xz` (`name`
+        the source name, so two instances of one format never share a main file). When there is
+        no main file yet, `file` becomes it. Else the main file is unpacked and read whole
+        (UTF-8), and `file` too: when `covers(old main text, file text)` says the new download
+        still holds everything of the old one, `file` replaces the main file and no backup is
+        made; otherwise the main file is first renamed to a dated backup
+        `chat-export.json.<YYYYMMDDTHHMMSS>.xz` (its own modification time, UTC; `-2`, `-3` ...
+        before `.xz` when that name is taken), then `file` becomes the main file. A main file
+        that cannot be unpacked or read (OSError, lzma.LZMAError, EOFError, UnicodeDecodeError)
+        counts as not covered, so it is kept as a backup as it is, like a broken version in
+        `mirror`.
+
+        Nothing is ever deleted, and the source is never removed. Raises OSError or
+        lzma.LZMAError on failure (also when `file` cannot be read), with no temporary file left
+        behind; a backup renamed before a failed write stays, so the main file may then be
+        missing until the next download, never lost."""
+        folder = self.root / fmt / name
+        folder.mkdir(parents=True, exist_ok=True)
+        main = folder / "chat-export.json.xz"
+        if main.exists():
+            try:
+                with lzma.open(main, "rb") as packed:
+                    old = packed.read().decode("utf-8")
+            except (*_FILE_ERRORS, UnicodeDecodeError):
+                old = None                       # unreadable: kept as a backup, as it is
+            new = file.read_text("utf-8")
+            if old is None or not covers(old, new):
+                os.replace(main, _dated_name(main, "chat-export.json"))
+        _write_xz(file, main, self.level, None)  # also fsyncs the rename's folder
 
     def mirror(self, fmt: str, root: Path,
                progress: Callable[[int, int, str], None] | None = None) -> MirrorResult:

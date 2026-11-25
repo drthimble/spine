@@ -38,8 +38,9 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "chatgpt": "ChatGPT",
                                        "perplexity": "Perplexity",
                                        "hermes": "Hermes",
-                                       "hermes-legacy": None}
-MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
+                                       "hermes-legacy": None,
+                                       "openwebui": "OpenWebUI"}
+MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes", "openwebui")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
 # The tag file the form "Tags" writes, in the instance's folder (spec §5.8).
 TAGS_FILE = "tags.txt"
@@ -50,17 +51,24 @@ COUNT_LIMIT = 10000
 WALK_LIMIT = 10000
 
 
-def instance_folder(fmt: str) -> str:
-    """The folder of the instance a format other than READ_IN_PLACE reads (created on saving):
-    its files come by upload only and are gone once a run has read them."""
-    return f"knowledge/{fmt}"
+def instance_folder(name: str) -> str:
+    """The folder of the instance a source named `name` (its source name: [[sources]] `name`,
+    else its format) of a format other than READ_IN_PLACE reads (created on saving): its files
+    come by upload (or its fetch) only and are gone once a run has read them."""
+    return f"knowledge/{name}"
 
 
-def in_instance_folder(fmt: str, path: str) -> bool:
-    """Whether a source of format `fmt` at `path` (as written in spine.toml) reads its folder of
-    the instance (instance_folder), not one of a READ_IN_PLACE format: the pages show no folder
-    for it, since its files are there only until the next run has read them."""
-    return fmt not in READ_IN_PLACE and path == instance_folder(fmt)
+def in_instance_folder(name: str, fmt: str, path: str) -> bool:
+    """Whether the source named `name` of format `fmt` at `path` (as written in spine.toml) reads
+    its folder of the instance (instance_folder), not one of a READ_IN_PLACE format: the pages
+    show no folder for it, since its files are there only until the next run has read them."""
+    return fmt not in READ_IN_PLACE and path == instance_folder(name)
+
+
+def source_key_name(name: str) -> str:
+    """The secret file of the API key of the source named `name` (a source that fetches its
+    exports: [[sources]] api_key_file)."""
+    return f"source-{name}-api-key"
 
 
 def wiki_token_name(name: str) -> str:
@@ -78,6 +86,7 @@ class SourceForm:
     index: int              # its place among the [[sources]] entries, from 0
     path: str               # as written in spine.toml
     format: str
+    name: str               # its source name: `name` as written, else its format
     resolved: Path | None   # a relative path against the config's folder, where the CLI runs;
                             # None when its ~ cannot be expanded (anchored)
     exists: bool
@@ -88,6 +97,12 @@ class SourceForm:
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
     in_instance: bool       # in_instance_folder: the page shows no folder for it
+    # A source that fetches its exports: its `url` ("" without one, an upload-only source, and
+    # when it holds an "@"), and whether its API key is set (_secret: by the form's file
+    # source_key_name, a file or variable written by hand), `key_env` the variable.
+    url: str = ""
+    key_set: bool = False
+    key_env: str | None = None
 
 
 @dataclass(frozen=True)
@@ -231,7 +246,7 @@ def read_settings(instance: Instance) -> SettingsView:
         config_error = coded_text(exc.message)
     config_dir = config_path.parent
     entries = data.get("sources")
-    sources = tuple(_source(i, entry, config_dir)
+    sources = tuple(_source(i, entry, instance)
                     for i, entry in enumerate(entries if isinstance(entries, list) else ()))
     enrich = data.get("enrich")
     enrich = enrich if isinstance(enrich, dict) else None
@@ -370,10 +385,11 @@ def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[
     return is_set, env
 
 
-def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
+def _source(index: int, entry: object, instance: Instance) -> SourceForm:
     entry = entry if isinstance(entry, dict) else {}
     path, fmt = _str(entry, "path"), _str(entry, "format")
-    resolved = anchored(path, config_dir)
+    name = _str(entry, "name") or fmt
+    resolved = anchored(path, instance.config_path.parent)
     normalizer = NORMALIZERS.get(fmt)
     is_dir = _is_dir(resolved)
     files, more = None, False
@@ -381,12 +397,14 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
         files, more = _count_files(resolved, normalizer.files_glob)
     elif resolved is not None and os.path.isfile(resolved):
         files = 1
-    return SourceForm(index=index, path=path, format=fmt, resolved=resolved,
+    key_set, key_env = _secret(entry, "api_key", source_key_name(name), instance)
+    return SourceForm(index=index, path=path, format=fmt, name=name, resolved=resolved,
                       exists=resolved is not None and os.path.exists(resolved), files=files,
                       files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "",
-                      in_instance=in_instance_folder(fmt, path))
+                      in_instance=in_instance_folder(name, fmt, path),
+                      url=_url(entry, "url"), key_set=key_set, key_env=key_env)
 
 
 def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:

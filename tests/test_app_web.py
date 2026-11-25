@@ -658,12 +658,18 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
                                 '[[sources]]\npath = "knowledge/claude-chat-export"\n'
                                 'format = "claude-chat-export"\n'
                                 '[[sources]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
+                                '[[sources]]\npath = "knowledge/home"\nformat = "openwebui"\n'
+                                'name = "home"\n'
                                 '[hindsight.own]\nurl = "http://h:1"\n[sinks.own]\n'
                                 'provider = "hindsight"\nhindsight = "own"\nbank = "b"\n', encoding="utf-8")
+    (inst.home / "knowledge" / "home").mkdir()
     page = _page(log_in(client, secret))
     sources = page.one("[data-card=sources]")
     row = {source["data-source"]: source for source in sources.all("[data-source]")}
-    assert list(row) == ["chats", "gone", "knowledge/claude-chat-export", "knowledge/chatgpt"]
+    assert list(row) == ["chats", "gone", "knowledge/claude-chat-export", "knowledge/chatgpt",
+                         "knowledge/home"]
+    # A name of its own stands before the format's; the default name is the format's alone.
+    assert row["knowledge/home"].text == "home · OpenWebUI"
     # By name, not by format; a hand-written path and Claude Code's folder are shown, the
     # instance's folders not (nor on hover).
     assert row["chats"].text == "claude.ai – Konsole (mit Anhängen) chats"
@@ -2178,8 +2184,8 @@ def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdow
 
 
 def test_the_shared_blocks_render_in_english(app):
-    present = SimpleNamespace(format="claude-code", path="p", resolved="p", exists=True,
-                              in_instance=False, files=1, files_more=False)
+    present = SimpleNamespace(name="claude-code", format="claude-code", path="p", resolved="p",
+                              exists=True, in_instance=False, files=1, files_more=False)
     missing = SimpleNamespace(**{**vars(present), "exists": False, "in_instance": True})
     form = SimpleNamespace(approval="manual", with_author=False, key_env="KEY",
                            tag_boxes=SimpleNamespace(locked=True, listed=[], chosen=["x"],
