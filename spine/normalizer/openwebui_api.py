@@ -28,7 +28,8 @@ from spine.request import bearer_request
 # The file the fetch writes into the source's folder: on the normalizer's files_glob, and always
 # the same name, so a rejected fetch stays there to be looked at until the next one replaces it.
 FETCH_FILE = "chat-export-api.json"
-# Seconds each request may take when the source sets no timeout.
+# The socket timeout in seconds when the source sets none: the longest wait for one blocking
+# step of a request (connecting, a read), not a limit on the whole request.
 DEFAULT_TIMEOUT = 300.0
 # What /chats/all answers with: NDJSON, or JSON from older versions.
 _CHAT_TYPES = frozenset({"application/json", "application/x-ndjson"})
@@ -45,7 +46,9 @@ class FetchError(Exception):
 
 def fetch(url: str, api_key: str, timeout: float, folder: Path) -> Path | None:
     """Fetch the chats of the OpenWebUI instance at the base URL `url` with `api_key` (a bearer
-    token that does not follow a redirect), each request within `timeout` seconds, set the text
+    token that does not follow a redirect), with `timeout` as each request's socket timeout (the
+    longest wait for one blocking step, connecting or a read, not a limit on the whole fetch),
+    set the text
     of every referenced file into them, and write them as a JSON array (UTF-8, atomically:
     spine.fsio.replace_atomically) to `folder / FETCH_FILE`, replacing an earlier one; returns
     that path. None, and nothing written, when the instance has no chats for the key (a new
@@ -90,7 +93,8 @@ def fetch(url: str, api_key: str, timeout: float, folder: Path) -> Path | None:
 
 def _get(target: str, api_key: str, timeout: float, where: str, noun: str,
          types: frozenset[str], read: Callable, *, missing_ok: bool = False):
-    """GET `target` (`api_key` as its bearer token, within `timeout`) and return `read(response,
+    """GET `target` (`api_key` as its bearer token, `timeout` its socket timeout) and return
+    `read(response,
     failure)`, where `failure(why)` makes the FetchError `<where>not <noun> data (<type>):
     <why>`. Every FetchError starts with `where`: an answer whose content type is outside
     `types` is `not <noun> data (<type>)`, a status other than 200 `HTTP <code> <reason>` (for

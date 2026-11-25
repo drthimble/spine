@@ -247,7 +247,7 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
 @dataclass(frozen=True)
 class FetchSettings:
     """Where a source that fetches its exports reads them from: the base `url`, where its API
-    key is (`api_key_env` or `api_key_file`, never the key itself) and the request `timeout` in
+    key is (`api_key_env` or `api_key_file`, never the key itself) and the socket `timeout` in
     seconds (None: the default)."""
     url: str
     api_key_env: str | None

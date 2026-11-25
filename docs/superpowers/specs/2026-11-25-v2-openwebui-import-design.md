@@ -256,8 +256,10 @@ nicht):
   nie etwas. Die Hauptkette ist damit auf beiden Wegen gleich, der Abruf fügt nur Blätter hinzu.
   - Schlüssel: `<chat id>:<message id>:file:<file id>`.
   - `meta`: `attachment: true`, `file_id`, `file_name`, `content_type`.
-- **Schutz vor Datenmüll:** Text mit einem NUL-Byte oder mit Steuerzeichen außer `\t`, `\n`,
-  `\r` und `\f` gilt als nicht textuell und gibt kein Blatt. Das fängt den Alias-Fall.
+- **Schutz vor Datenmüll:** Text mit einem NUL-Byte oder mit einem anderen Steuerzeichen
+  (Unicode-Kategorie Cc: U+0000–U+001F und U+007F–U+009F, also auch C1) außer `\t`, `\n`,
+  `\r` und `\f` gilt als nicht textuell und gibt kein Blatt. Das fängt den Alias-Fall: Seine
+  als Latin-1 gelesenen Bytes enthalten C1-Steuerzeichen (U+0081, U+008F, U+0090).
   *(Entscheidung des Entwurfs)*
 - **Bilder** (`type: "image"`, `data:`-URL) bleiben draußen und gehören zum späteren
   Bilder-Thema. Andere `type`-Werte in `files` werden ignoriert.

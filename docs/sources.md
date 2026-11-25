@@ -17,9 +17,9 @@ current folder.
 
 **Every source has a name**: its `name`, else its format (`format = "hermes"` is named
 `hermes`). A name is a lowercase letter, then up to 39 lowercase letters, digits, `_` or `-`,
-and no two sources share one: two entries of the same format need a `name` each, or the config
-is rejected with that hint. The name marks the entry's line in the output of `ingest` and `run`
-(`[home] knowledge/home: …`), in `--strict`'s stop and in `spine check`, and every event
+and no two sources share one: the second source of a format needs a `name` of its own, or the
+config is rejected with that hint. The name marks the entry's line in the output of `ingest` and
+`run` (`[home] <path>: …`, with the path as resolved), in `--strict`'s stop and in `spine check`, and every event
 carries it as `source_name` in its meta. The meta is not part of an event's id: an event that
 comes again, from another source too, keeps the meta of its first import. The name does not
 change the source an event records (the normalizer's, `openwebui` say), which is what sinks
@@ -78,7 +78,7 @@ format       = "openwebui"
 path         = "knowledge/home"
 url          = "https://openwebui.example.org"   # the instance's base URL
 api_key_file = "secrets/source-home-api-key"     # or api_key_env = "…"
-# timeout    = 300                               # seconds per request (default 300)
+# timeout    = 300                               # socket timeout in seconds (default 300)
 ```
 
 `url` is an http(s) address without a user or password, like a sink's `base_url`, and it needs
@@ -112,14 +112,17 @@ same file ([Sources](app.md#sources)).
 
 1. `GET <url>/api/v1/chats/all` with the key as a bearer token, which is never sent on to a
    redirect. Then, for each file a message refers to, `GET <url>/api/v1/files/{id}` for the text
-   OpenWebUI extracted from it. Each request may take `timeout` seconds.
+   OpenWebUI extracted from it. `timeout` is each request's socket timeout: the longest wait
+   for one step (connecting, each read), not a limit on the whole request.
 2. It writes the chats as `chat-export-api.json` into the source's folder, whole or not at all.
    The run reads it like an upload and deletes it once its chats are in. The name is always the
    same: a fetch the normalizer rejects stays there to be looked at, and the next fetch replaces
    it, so scheduled runs never pile up copies. Uploads keep their own names.
 
 An account without chats gets no file and no error. A source whose folder is missing fetches
-nothing; the run rejects the folder as for any source. A fetch that fails (no connection, a
+nothing; the run rejects the folder as for any source. A `url` on a path that is a file, not a
+folder, fetches nothing either and is one rejected file (`` `url` needs a folder; <path> is a
+file``; `--strict` stops there); the file itself is read. A fetch that fails (no connection, a
 timeout, an HTTP status other than 200, an answer that is no chat data such as a proxy's login
 page, a file request that fails other than with 404, a key that cannot be read) writes nothing,
 and an earlier `chat-export-api.json` stays. It counts as one rejected file,
@@ -150,8 +153,10 @@ a reference to an uploaded file; the fetch adds the text OpenWebUI extracted fro
 text becomes a user event of its own, marked `attachment` in its meta (with `file_id`,
 `file_name` and `content_type`), a leaf under its message: nothing hangs on it, so the chat is
 the same both ways and the fetch only adds the leaves. A deleted file (404) or one without text
-gives none, and neither does a text with a control character other than a tab, a line break or a
-form feed (binary junk OpenWebUI "extracted", from a macOS alias say). **Images are never
+gives none, and neither does a text with a NUL or any other control character (Unicode
+category Cc: U+0000–U+001F and U+007F–U+009F) other than a tab, a line break (`\n`, `\r`) or a
+form feed: binary junk OpenWebUI "extracted", from a macOS alias say, whose bytes read as Latin-1
+hold C1 controls. A file listed twice in one message gives one leaf. **Images are never
 imported.**
 
 ### Two instances

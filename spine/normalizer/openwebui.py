@@ -51,8 +51,9 @@ _KNOWN_DETAILS = re.compile(
     r'<details type="(reasoning|tool_calls|code_interpreter)"[^>]*>.*?</details>', re.S)
 # any other details block left in an answer after the known ones are removed: rejected
 _UNKNOWN_DETAILS = re.compile(r'<details type="([^"]*)"')
-# C0 control characters other than \t \n \f \r: text with one is binary junk, not a text file
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
+# control characters (Unicode Cc: C0, DEL, C1) other than \t \n \f \r: text with one is
+# binary junk, not a text file
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
 # ends every rejection of a shape the normalizer does not read
 _UNKNOWN_SHAPE = (": the openwebui normalizer does not know this shape (has the format"
                   " changed?); check that the file is an OpenWebUI chat export, else the"
@@ -72,9 +73,10 @@ def _file_content(entry) -> str | None:
 
 def attachment_text(entry: dict) -> str | None:
     """The text of `entry["file"]["data"]["content"]` (`entry` one element of a message's
-    `files`), None when it is missing, empty or blank, or not textual: a NUL byte or a C0 control
-    character other than \\t, \\n, \\r and \\f marks binary junk OpenWebUI "extracted" anyway (a
-    macOS alias file)."""
+    `files`), None when it is missing, empty or blank, or not textual: a NUL or any other control
+    character (Unicode category Cc: U+0000-U+001F, U+007F-U+009F) but \\t, \\n, \\r and \\f
+    marks binary junk OpenWebUI "extracted" anyway (a macOS alias file, its bytes read as Latin-1,
+    holds C1 controls)."""
     text = _file_content(entry)
     if text is None or not text.strip() or _CONTROL.search(text):
         return None

@@ -208,6 +208,13 @@ def test_attachment_guard():
     assert attachment_text(entry("plain\ttext\r\n\fmore")) == "plain\ttext\r\n\fmore"
     assert attachment_text(entry(SHELL)) == SHELL
     assert attachment_text(entry("nul\x00byte")) is None
+    # C1 controls too: a macOS alias "extracted" as Latin-1 has no NUL, only \t and \f below
+    # U+0020, but U+0081, U+008F, U+0090
+    assert attachment_text(entry("book\tmark\x0c88|a\x8fn[\x90A`Users\x81")) is None
+    for c in ("\x7f", "\x80", "\x9f"):
+        assert attachment_text(entry(f"bad{c}char")) is None
+    for good in ("Grüße aus Köln", "emoji \U0001F600 ok", "page\fbreak", "\xa0nbsp"):
+        assert attachment_text(entry(good)) == good
     for c in ("\x01", "\x08", "\x0b", "\x0e", "\x1b", "\x1f"):
         assert attachment_text(entry(f"bad{c}char")) is None
     assert attachment_text(entry("")) is None
