@@ -334,6 +334,9 @@ function Install-Spine {
     # otherwise (the Task Manager, a crash) may run on. A failed install may also leave the
     # environment half removed.
     $installHint = "If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again; to update during a run, quit Spine first with Beenden -> Lauf abbrechen und beenden. If it keeps failing, remove the installation with `"$uv`" tool uninstall spine and run this script again; your data stay."
+    # The same for Thalamus: a Thalamus that did not quit (Stop-Thalamus goes on) keeps its files
+    # in use.
+    $thalamusHint = "If Windows reported a file in use, Thalamus may still be running: quit it on its page (or sign out of Windows and in again) and run this script again. If it keeps failing, remove its installation with `"$uv`" tool uninstall thalamus and run this script again; your data stay."
     # The extra is appended outside a string: in PowerShell "$wheel[app]" would index $wheel.
     # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
@@ -349,7 +352,7 @@ function Install-Spine {
     try {
         Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', ($wheel.FullName + '[app]')) $installHint
         Say "installing Thalamus $thalamusVersion with uv"
-        Invoke-Native "uv could not install $($thalamusWheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', $thalamusWheel.FullName) $installHint
+        Invoke-Native "uv could not install $($thalamusWheel.FullName)" $uv @('tool', 'install', '--force', '--python', '3.14', $thalamusWheel.FullName) $thalamusHint
     } finally {
         $env:UV_PYTHON_PREFERENCE = $savedPreference
     }

@@ -149,9 +149,16 @@ def test_ps1_failed_install_points_to_beenden_and_uninstall():
     code = "\n".join(_code_lines())
     installs = [line for line in _code_lines() if "@('tool', 'install'" in line]
     assert len(installs) == 2, installs
-    for install in installs:
-        assert install.rstrip().endswith(" $installHint"), install
-    assert "$thalamusWheel.FullName)" in installs[1], installs
+    [spine] = [line for line in installs if line.rstrip().endswith(" $installHint")]
+    [thalamus] = [line for line in installs if line.rstrip().endswith(" $thalamusHint")]
+    assert "$wheel.FullName + '[app]'" in spine, spine
+    assert "$thalamusWheel.FullName)" in thalamus, thalamus
+    # Thalamus's hint names Thalamus, not Spine.
+    thalamus_hint = re.search(r'^\s*\$thalamusHint = "(.*)"$', code, re.MULTILINE).group(1)
+    assert "Thalamus may still be running" in thalamus_hint
+    assert ('remove its installation with `"$uv`" tool uninstall thalamus and run this script '
+            'again') in thalamus_hint
+    assert "spine" not in thalamus_hint.lower()
     hint = re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
     assert "quit Spine first with Beenden -> Lauf abbrechen und beenden" in hint
     assert ('remove the installation with `"$uv`" tool uninstall spine and run this script '
