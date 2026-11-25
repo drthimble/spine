@@ -1,0 +1,88 @@
+[
+ {
+  "id": "99999999-0000-4000-8000-000000000007",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Unknown block",
+  "updated_at": 1794100100,
+  "created_at": 1794100000,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "g-a1",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Unknown block",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "g-a1",
+    "messages": {
+     "g-u1": {
+      "id": "g-u1",
+      "parentId": null,
+      "childrenIds": [
+       "g-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Hi",
+      "timestamp": 1794100010,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "g-a1": {
+      "id": "g-a1",
+      "parentId": "g-u1",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "<details type=\"mystery\" done=\"true\">\n<summary>?</summary>\n</details>\nAnswer",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1794100011,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "g-u1",
+     "parentId": null,
+     "childrenIds": [
+      "g-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "Hi",
+     "timestamp": 1794100010,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1794100000000
+  }
+ }
+]

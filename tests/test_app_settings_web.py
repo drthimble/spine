@@ -333,8 +333,8 @@ def test_the_add_source_form_offers_every_format(client, inst):
     assert [(value, text) for value, text, _ in options(select)] == [
         ("claude-chat-export", "claude.ai – offizieller Export"),
         ("claude-chat", "claude.ai – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
-        ("hermes", "Hermes"), ("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"),
-        ("hermes-legacy", "Hermes – altes Format")]
+        ("hermes", "Hermes"), ("openwebui", "OpenWebUI"), ("chatgpt", "ChatGPT"),
+        ("perplexity", "Perplexity"), ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 

@@ -255,7 +255,8 @@ async_sources = ["claude_code"]
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("[sinks.main]: async_sources unknown source 'claude_code'; "
-                              "valid: chatgpt, claude-chat, claude-code, hermes, perplexity")
+                              "valid: chatgpt, claude-chat, claude-code, hermes, openwebui, "
+                              "perplexity")
 
 
 def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
@@ -267,7 +268,7 @@ def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
     assert str(exc.value) == (
         "[sinks.main]: async_sources unknown source 'claude-chat-export' (a format; its "
         "chats have the source 'claude-chat'); valid: chatgpt, claude-chat, claude-code, "
-        "hermes, perplexity")
+        "hermes, openwebui, perplexity")
     cfg = load_config(_write(tmp_path, text.format('"claude-chat", "hermes"')))
     assert cfg.sinks["main"].async_sources == ("claude-chat", "hermes")
 

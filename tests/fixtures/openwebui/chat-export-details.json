@@ -1,0 +1,162 @@
+[
+ {
+  "id": "ffffffff-0000-4000-8000-000000000006",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Old format",
+  "updated_at": 1794000100,
+  "created_at": 1794000000,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "f-a3",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Old format",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "f-a3",
+    "messages": {
+     "f-u1": {
+      "id": "f-u1",
+      "parentId": null,
+      "childrenIds": [
+       "f-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Look: <details type=\"reasoning\">\n<summary>mine</summary>\nkept\n</details>",
+      "timestamp": 1794000010,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "f-a1": {
+      "id": "f-a1",
+      "parentId": "f-u1",
+      "childrenIds": [
+       "f-u2"
+      ],
+      "role": "assistant",
+      "content": "<details type=\"reasoning\" done=\"true\" duration=\"3\">\n<summary>Thought for 3 seconds</summary>\n> x\n</details>\nAnswer",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1794000011,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     },
+     "f-u2": {
+      "id": "f-u2",
+      "parentId": "f-a1",
+      "childrenIds": [
+       "f-a2"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Run it",
+      "timestamp": 1794000020,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "f-a2": {
+      "id": "f-a2",
+      "parentId": "f-u2",
+      "childrenIds": [
+       "f-u3"
+      ],
+      "role": "assistant",
+      "content": "<details type=\"tool_calls\" done=\"true\" id=\"call_1\" name=\"terminal\" arguments=\"&quot;{}&quot;\" result=\"&quot;ok&quot;\" files=\"\">\n<summary>Tool Executed</summary>\n> x\n</details>\nAnswer",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1794000021,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     },
+     "f-u3": {
+      "id": "f-u3",
+      "parentId": "f-a2",
+      "childrenIds": [
+       "f-a3"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Compute it",
+      "timestamp": 1794000030,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "f-a3": {
+      "id": "f-a3",
+      "parentId": "f-u3",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "<details type=\"code_interpreter\" done=\"true\" output=\"1\">\n<summary>Analyzed</summary>\n```python\nprint(1)\n```\n</details>\nAnswer",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1794000031,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "f-u1",
+     "parentId": null,
+     "childrenIds": [
+      "f-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "Look: <details type=\"reasoning\">\n<summary>mine</summary>\nkept\n</details>",
+     "timestamp": 1794000010,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1794000000000
+  }
+ }
+]

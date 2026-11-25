@@ -358,7 +358,7 @@ def test_old_formats_remove_their_files_after_ingest(tmp_path, fmt):
 def test_which_formats_consume_their_files():
     consuming = {name for name, n in NORMALIZERS.items() if getattr(n, "consume", False)}
     assert consuming == {"chatgpt", "perplexity", "hermes", "hermes-legacy", "claude-chat",
-                         "claude-chat-export"}
+                         "claude-chat-export", "openwebui"}
     assert not getattr(NORMALIZERS["claude-code"], "consume", False)
 
 

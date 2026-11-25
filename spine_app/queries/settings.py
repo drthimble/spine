@@ -38,8 +38,9 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "chatgpt": "ChatGPT",
                                        "perplexity": "Perplexity",
                                        "hermes": "Hermes",
-                                       "hermes-legacy": None}
-MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes")
+                                       "hermes-legacy": None,
+                                       "openwebui": "OpenWebUI"}
+MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes", "openwebui")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
 # The tag file the form "Tags" writes, in the instance's folder (spec §5.8).
 TAGS_FILE = "tags.txt"
