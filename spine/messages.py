@@ -209,7 +209,8 @@ CODES: dict[str, str] = {
     "config.not_positive_seconds": "{where} {key} must be a positive number (seconds)",
     "config.not_a_boolean": "{where} {key} must be a boolean",
     "config.not_a_choice": '{where} {key} must be "{first}" or "{second}"',
-    "config.not_source_names": "{where} {key} must be a list of source names",
+    # async_sources: the source of a chat's events (the normalizer's), not a source name.
+    "config.not_event_sources": "{where} {key} must be a list of event sources (e.g. claude-code)",
     "config.not_tag_names": "{where} {key} must be a list of tag names",
     "config.two_secret_sources": "{where} {env} or {file}, not both",
     "config.merge_overlap": "{where} merge_overlap must be a number above 0 and at most 1",
@@ -289,6 +290,13 @@ CODES: dict[str, str] = {
     "config.unknown_format": "[[sources]] #{number} unknown format {format!r}; valid: {valid}",
     "config.source_name": ("[[sources]] #{number}: name {name!r}: a lowercase letter, then up "
                            "to 39 lowercase letters, digits, _ or -"),
+    # The fetch keys of a [[sources]] entry (spine.config._parse_fetch); `formats` are those
+    # whose normalizer can fetch.
+    "config.source_no_fetch": ("[[sources]] #{number}: format {format!r} fetches nothing; `url`, "
+                               "api_key_env, api_key_file and timeout are for {formats}"),
+    "config.source_fetch_needs_url": "[[sources]] #{number}: {key} needs `url`",
+    "config.source_url_needs_key": ("[[sources]] #{number}: `url` needs api_key_env or "
+                                    "api_key_file"),
     "config.source_name_taken": ("[[sources]] #{number}: name {name!r} is taken by [[sources]] "
                                  "#{other}; give each source of one format its own `name`"),
     "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '

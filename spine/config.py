@@ -49,8 +49,9 @@ class SourceEntry:
     # The source name: its `name`, else its format; unique over all sources (SOURCE_NAME). Not
     # the source of its events (the normalizer's), which sinks and routing compare.
     name: str
-    # Where a source that fetches its exports reads them from, and where its key is (never the
-    # key itself); spine.ingest.FetchSettings. Not read from spine.toml yet: always None.
+    # Where a source that fetches its exports reads them from (the instance's base URL; None: an
+    # upload-only source), where its key is (never the key itself; a file anchored like `path`)
+    # and the fetch's timeout in seconds (None: the fetch's default); spine.ingest.FetchSettings.
     url: str | None = None
     api_key_env: str | None = None
     api_key_file: str | None = None
@@ -219,7 +220,10 @@ _TOP_LEVEL_KEYS = frozenset({
     "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
-_SOURCE_KEYS = frozenset({"path", "format", "name"})
+# The [[sources]] keys of a source that fetches its exports (a format whose normalizer has
+# `fetch`), in the order config.source_fetch_needs_url looks for one given without `url`.
+_FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
+_SOURCE_KEYS = frozenset({"path", "format", "name", *_FETCH_KEYS})
 # A source name ([[sources]] `name`): NAME plus "-", since the default name is the format and the
 # formats have hyphens (claude-chat-export).
 SOURCE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
@@ -426,6 +430,32 @@ def _secret_source(table: dict, kind: str, where: str, config_dir: Path) -> dict
     return values
 
 
+def _parse_fetch(entry: dict, fmt: str, number: int, config_dir: Path) -> dict:
+    """The fetch settings of the [[sources]] entry #`number` of format `fmt`, as SourceEntry
+    keywords (none without `url`: an upload-only source): `url`, checked like a base_url, the
+    api_key's source (_secret_source: api_key_env or api_key_file, which `url` needs) and a
+    positive `timeout`. A fetch key on a format whose normalizer has no `fetch`
+    (config.source_no_fetch), and a key or timeout without `url`, are ConfigErrors."""
+    given = [key for key in _FETCH_KEYS if key in entry]
+    if not given:
+        return {}
+    where = f"[[sources]] #{number}:"
+    if not hasattr(NORMALIZERS[fmt], "fetch"):
+        raise ConfigError("config.source_no_fetch", number=number, format=fmt,
+                          formats=", ".join(sorted(f for f, normalizer in NORMALIZERS.items()
+                                                   if hasattr(normalizer, "fetch"))))
+    url = _str(entry, "url", where)
+    if url is not None:
+        _check_base_url(url, where, "url")
+    secret = _secret_source(entry, "api_key", where, config_dir)
+    timeout = _number(entry, "timeout", where, seconds=True)
+    if url is None:
+        raise ConfigError("config.source_fetch_needs_url", number=number, key=given[0])
+    if not secret:
+        raise ConfigError("config.source_url_needs_key", number=number)
+    return {"url": url, **secret, "timeout": timeout}
+
+
 def _parse_wiki_rules(where: str, s: dict) -> dict:
     """The wiki thresholds the sink table `s` gives, checked, in Rules order."""
     rules = {}
@@ -600,7 +630,7 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     elif provider == "radar":
         _check_base_url(base_url, where)
         api_key_source = _secret_source(s, "api_key", where, config_dir)
-    async_sources = _names(s, "async_sources", where, "config.not_source_names")
+    async_sources = _names(s, "async_sources", where, "config.not_event_sources")
     # The runner compares the source of a chat's events, which is not always the format name
     # (claude-chat-export files give source claude-chat).
     sources = sorted({normalizer.source for normalizer in NORMALIZERS.values()})
@@ -764,7 +794,10 @@ def load_config(path) -> Config:
     not UTF-8 text`),
     malformed TOML, an unknown key in any table, a `db` that is no non-empty string, an
     incomplete [[sources]] entry, one whose path is no non-empty string or whose format is no
-    string, an unknown format, a `sinks`, `wikis` or `hindsight` that is no table of tables or
+    string, an unknown format, a source name outside SOURCE_NAME or taken twice, fetch keys
+    (_parse_fetch) on a format that fetches nothing or with a url that is no http(s) address
+    without a user or password, an api_key or timeout without url, a url without
+    api_key_env or api_key_file, a `sinks`, `wikis` or `hindsight` that is no table of tables or
     names a table outside NAME, a connection [wikis.<name>] without web_url, repo_url or a
     known forge, with a web_url its forge refuses, a branch that is no branch name or a
     description that is no text, a connection [hindsight.<name>] whose url is no http(s)
@@ -875,7 +908,8 @@ def config_from_text(text: str, path) -> Config:
                               other=numbers[name])
         numbers[name] = i
         sources.append(SourceEntry(path=path, format=fmt,
-                                   resolved=anchor_path(path, config_dir), name=name))
+                                   resolved=anchor_path(path, config_dir), name=name,
+                                   **_parse_fetch(entry, fmt, i, config_dir)))
 
     # Named tables, [<key>.<name>]: first the connections, then the sinks that name them (TOML
     # refuses a name twice in one key).

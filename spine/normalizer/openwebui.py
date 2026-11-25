@@ -37,6 +37,7 @@ import re
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer import openwebui_api
 from spine.normalizer.base import epoch_iso, nearest_anchor, source_file, ts_fields, walk_tree
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
@@ -265,6 +266,8 @@ class OpenWebUINormalizer:
     source = SOURCE
     files_glob = "chat-export-*.json"  # the browser export's name, and the fetch's
     consume = True  # ingest removes a file once its events are in the log
+    # IngestRun fetches a source with a `url` before it reads its folder (openwebui_api.fetch)
+    fetch = staticmethod(openwebui_api.fetch)
 
     def detect(self, path: Path | None, text: str) -> bool:
         """True for any JSON text. Whether its shape fits is `parse`'s question, which rejects

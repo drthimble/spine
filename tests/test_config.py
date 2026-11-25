@@ -268,6 +268,84 @@ def test_source_name_taken(tmp_path):
     assert exc.value.message.code == "config.source_name_taken"
 
 
+def test_every_format_is_a_source_name():
+    """A source without `name` is named after its format: every format must be a valid name."""
+    from spine.config import SOURCE_NAME
+    from spine.normalizer import NORMALIZERS
+    assert [fmt for fmt in NORMALIZERS if not SOURCE_NAME.fullmatch(fmt)] == []
+
+
+def test_source_fetch_keys_parsed(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/home")
+                             + 'url = "https://ai.example"\n'
+                             'api_key_file = "secrets/home-key"\ntimeout = 60\n'
+                             + _source("openwebui", "/data/work", '"work"')
+                             + 'url = "http://ai.local:8080/owui"\napi_key_env = "OWUI_KEY"\n'
+                             + _source("openwebui", "/data/up", '"up"')))
+    home, work, up = cfg.sources
+    assert (home.url, home.api_key_env, home.api_key_file, home.timeout) == (
+        "https://ai.example", None, str(tmp_path / "secrets" / "home-key"), 60.0)
+    assert (work.url, work.api_key_env, work.api_key_file, work.timeout) == (
+        "http://ai.local:8080/owui", "OWUI_KEY", None, None)
+    assert (up.url, up.api_key_env, up.api_key_file, up.timeout) == (None, None, None, None)
+
+
+@pytest.mark.parametrize("key", ['url = "https://x"', 'api_key_env = "K"',
+                                 'api_key_file = "k"', "timeout = 5"])
+def test_source_fetch_keys_need_a_format_that_fetches(tmp_path, key):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + _source("chatgpt", "/data/gpt") + key + "\n"))
+    assert exc.value.message.code == "config.source_no_fetch"
+    assert str(exc.value) == ("[[sources]] #2: format 'chatgpt' fetches nothing; `url`, "
+                              "api_key_env, api_key_file and timeout are for openwebui")
+
+
+@pytest.mark.parametrize("keys, named", [('api_key_env = "K"', "api_key_env"),
+                                         ('api_key_file = "k"', "api_key_file"),
+                                         ("timeout = 5", "timeout")])
+def test_source_fetch_key_needs_url(tmp_path, keys, named):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow") + keys + "\n"))
+    assert exc.value.message.code == "config.source_fetch_needs_url"
+    assert str(exc.value) == f"[[sources]] #1: {named} needs `url`"
+
+
+def test_source_url_needs_key(tmp_path):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + 'url = "https://x"\ntimeout = 5\n'))
+    assert exc.value.message.code == "config.source_url_needs_key"
+    assert str(exc.value) == "[[sources]] #1: `url` needs api_key_env or api_key_file"
+
+
+@pytest.mark.parametrize("value, problem", [('"ftp://x"', "needs http:// or https://"),
+                                            ('"https://me:pw@x"',
+                                             "must not hold a user or password")])
+def test_source_url_checked_like_base_url(tmp_path, value, problem):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow")
+                           + f'url = {value}\napi_key_env = "K"\n'))
+    assert exc.value.message.code == "config.base_url"
+    assert str(exc.value) == (f"[[sources]] #1: url {problem} (an address "
+                              f"http(s)://host[:port][/path])")
+    assert "pw" not in str(exc.value)
+
+
+@pytest.mark.parametrize("keys, code", [
+    ('url = ""\napi_key_env = "K"', "config.not_a_string"),
+    ('url = "https://x"\napi_key_env = ""', "config.not_a_string"),
+    ('url = "https://x"\napi_key_env = "K"\napi_key_file = "k"', "config.two_secret_sources"),
+    ('url = "https://x"\napi_key_env = "K"\ntimeout = 0', "config.not_positive_seconds"),
+    ('url = "https://x"\napi_key_env = "K"\ntimeout = true', "config.not_positive_seconds"),
+])
+def test_source_fetch_values_checked(tmp_path, keys, code):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/ow") + keys + "\n"))
+    assert exc.value.message.code == code
+    assert str(exc.value).startswith("[[sources]] #1: ")
+
+
 def test_unknown_format_rejected_with_valid_list(tmp_path):
     p = _write(tmp_path, """
 [[sources]]
@@ -697,7 +775,8 @@ def test_unknown_source_key_is_an_error(tmp_path):
                          '[[sources]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
-    assert str(exc.value) == "[[sources]] #2: unknown key(s): recursive; valid: format, name, path"
+    assert str(exc.value) == ("[[sources]] #2: unknown key(s): recursive; valid: api_key_env, "
+                              "api_key_file, format, name, path, timeout, url")
 
 
 def _example():

@@ -13,7 +13,9 @@ from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
+from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FetchError
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
+from spine.secret import read_secret
 
 
 @dataclass
@@ -276,11 +278,11 @@ class StrictAbort(Exception):
 
 class IngestRun:
     """One ingest of several entries (IngestEntry, in order) into `log`, as `spine ingest` and
-    `spine run` do it: `ingest` takes the entries one by one (ingest_path, with `strict`, `now`
-    and `archive`), then `mirror` mirrors into the archive the entries it does not take file by
-    file. `total` adds up what both did. The caller prints: both yield each
-    entry's result as soon as it is done, and a caller that stops iterating stops the run
-    there."""
+    `spine run` do it: `ingest` takes the entries one by one (an entry's fetch first, then
+    ingest_path, with `strict`, `now` and `archive`), then `mirror` mirrors into the archive the
+    entries it does not take file by file. `total` adds up what both did. The caller prints:
+    both yield each entry's result as soon as it is done, and a caller that stops iterating
+    stops the run there."""
 
     def __init__(self, entries: Sequence[IngestEntry], *, log: EventLog,
                  strict: bool = False, now: str | None = None,
@@ -293,18 +295,45 @@ class IngestRun:
         self.total = IngestSummary()
 
     def ingest(self) -> Iterator[tuple[IngestEntry, IngestSummary]]:
-        """Ingest each entry (ingest_path) and yield `(entry, its summary)`, added to `total`
-        already. With `strict`, the first rejection raises StrictAbort from here; `total` then
-        holds the entries before it."""
+        """Ingest each entry (its fetch, then ingest_path) and yield `(entry, its summary)`,
+        added to `total` already. With `strict`, the first rejection, a failed fetch among them,
+        raises StrictAbort from here; `total` then holds the entries before it."""
         for entry in self.entries:
+            summary = self._fetch(entry)
             try:
-                summary = ingest_path(entry.path, source=entry.format, name=entry.name,
-                                      log=self.log, strict=self.strict, now=self.now,
-                                      archive=self.archive)
+                summary.add(ingest_path(entry.path, source=entry.format, name=entry.name,
+                                        log=self.log, strict=self.strict, now=self.now,
+                                        archive=self.archive))
             except NormalizationError as exc:
                 raise StrictAbort(entry, exc) from exc
             self.total.add(summary)
             yield entry, summary
+
+    def _fetch(self, entry: IngestEntry) -> IngestSummary:
+        """Fetch the exports of an entry with `fetch` into its folder (its normalizer's `fetch`,
+        with the key read_secret reads, within its timeout or DEFAULT_TIMEOUT), before its
+        folder is read: a source may hold uploads beside the fetch, so a failed fetch stops
+        nothing. A key that cannot be read (read_secret's ValueError, which names where it is)
+        or a failed fetch (FetchError) is one rejection of the place `url`, counted as one file;
+        with `strict` it raises StrictAbort `<url>: <reason>` instead. Neither reason holds the
+        key. An empty summary for an entry without `fetch` or a fetch that went through."""
+        summary = IngestSummary()
+        settings = entry.fetch
+        if settings is None:
+            return summary
+        try:
+            key = read_secret("api_key", settings.api_key_env, settings.api_key_file)
+            if key is None:
+                raise ValueError("no api_key_env or api_key_file")
+            NORMALIZERS[entry.format].fetch(settings.url, key,
+                                            settings.timeout or DEFAULT_TIMEOUT,
+                                            Path(entry.path))
+        except (FetchError, ValueError) as exc:
+            if self.strict:
+                raise StrictAbort(entry, NormalizationError(f"{settings.url}: {exc}")) from exc
+            summary.n_files = summary.n_rejected = 1
+            summary.rejected.append((settings.url, str(exc)))
+        return summary
 
     def mirrored(self) -> list[IngestEntry]:
         """The entries `mirror` mirrors: with an archive, those whose format does not consume

@@ -35,7 +35,7 @@ from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.fsio import nothing_at
-from spine.ingest import IngestEntry, IngestRun, IngestSummary, StrictAbort
+from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
 from spine.messages import Message, coded, coded_text, emit, record_messages, say
 from spine.normalizer import NORMALIZERS
@@ -191,14 +191,17 @@ def _ingest_targets(args) -> tuple[list[IngestEntry] | None, int | None]:
 
 def _source_entries(args) -> tuple[list[IngestEntry] | None, int | None]:
     """Every [[sources]] entry of the config as an IngestEntry (its resolved path, format and
-    name), what `spine run` always ingests; or (None, rc 2) once the error is printed and
-    recorded when there is none."""
+    name, and with a `url` its fetch settings), what `spine run` always ingests; or (None, rc 2)
+    once the error is printed and recorded when there is none."""
     cfg = getattr(args, "_config", None)
     if cfg is None or not cfg.sources:
         return None, _error(args, "ingest: no path given and no [[sources]] entries in config "
                                   "(create spine.toml, pass --config, or give a path + "
                                   "--source)")
-    return [IngestEntry(e.resolved, e.format, e.name) for e in cfg.sources], None
+    return [IngestEntry(e.resolved, e.format, e.name,
+                        None if e.url is None
+                        else FetchSettings(e.url, e.api_key_env, e.api_key_file, e.timeout))
+            for e in cfg.sources], None
 
 
 def _ingest_entries(args, entries: list[IngestEntry]) -> tuple[int, int | None]:
