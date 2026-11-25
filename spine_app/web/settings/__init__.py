@@ -2,10 +2,11 @@
 section, on four pages (PARTS), each a module with its blueprint of the same name, its page
 (GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
 `processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
-the wikis, the Hindsight banks and their tags) and `data` (backup and restore, and where the
-instance keeps its files). A secondary tab bar links the four. This module has GET /settings,
-which goes to the page that needs something (needs_attention) or the first one, the checks
-("Check", which go back to the page of their section) and what the forms share.
+the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switch that
+starts Thalamus with the app, and where the instance keeps its files). A secondary tab bar links
+the four. This module has GET /settings, which goes to the page that needs something
+(needs_attention) or the first one, the checks ("Check", which go back to the page of their
+section) and what the forms share.
 
 A form changes its section through config_edit.edit_config (_edit), so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders the
@@ -53,7 +54,7 @@ bp = flask.Blueprint("settings", __name__)
 PARTS = {"sources": (text_key("settings.parts.sources"), ("sources", "archive")),
          "processing": (text_key("settings.parts.processing"), ("tags", "enrich")),
          "sinks": (text_key("settings.parts.sinks"), ("author", "wiki", "hindsight")),
-         "data": (text_key("settings.parts.data"), ("backup",))}
+         "data": (text_key("settings.parts.data"), ("backup", "thalamus"))}
 # The page of each card.
 PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
 
@@ -68,7 +69,7 @@ ENRICH_CHECK_TITLE = text_key("settings.check_enrich")
 # The confirmation of a saved form (the key of its text): the redirect names the message by its
 # parameter and the section by its value; the page shows it for a known section only (no text of
 # the address goes into the page). [app]'s batch size is a field of the language model's form.
-SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight")
+SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "thalamus")
 DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings.done.uploaded"),
         "removed": text_key("settings.done.removed"),
         # at a sink's card: its tags, not the sink
@@ -76,7 +77,10 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "checking": text_key("settings.done.checking"),
         "unchecked": text_key("settings.done.unchecked"),
         # a new source took the key file already there: sources.KEY_KEPT, with `?item=`
-        "key_kept": text_key("settings.done.key_kept")}
+        "key_kept": text_key("settings.done.key_kept"),
+        # the Thalamus switch saved, and Thalamus started or stopped with it (data.save_thalamus)
+        "started": text_key("settings.done.started"),
+        "stopped": text_key("settings.done.stopped")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (processing.save_enrich; why stands in the log) or not now, as the
 # runner is taken (those of the job: run_panel.job_error, every code of its JOB_ERRORS; the others

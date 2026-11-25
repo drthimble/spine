@@ -75,6 +75,11 @@ enrich_batch = "[app] enrich_batch muss eine positive ganze Zahl bis {max} sein"
 summary_versions = "[app] summary_versions muss eine ganze Zahl von 1 bis {max} sein"
 thalamus = "[app] thalamus muss true oder false sein"
 
+# Thalamus, der Zugang der Agenten zu den Wikis und Banken (spine_app/thalamus.py), wo die
+# Einstellungen und die Übersicht von ihm sprechen.
+[thalamus]
+not_installed = "Thalamus ist nicht installiert; installiere Spine mit dem Installer aus dem Zip neu."
+
 # Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
 # (spine_app/config_edit.py).
 [config_edit]
@@ -576,6 +581,9 @@ tags_removed = "Tags entfernt."
 checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
 unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
 key_kept = "Gespeichert. Die Quelle nimmt den Schlüssel aus {file}, der schon da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."
+# Der Thalamus-Schalter, an oder aus gespeichert, und Thalamus damit gestartet oder gestoppt.
+started = "Gespeichert. Thalamus läuft."
+stopped = "Gespeichert. Thalamus ist gestoppt."
 
 # Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]
@@ -930,6 +938,19 @@ config_hint = "Nur mit Konfiguration enthält die Sicherung keine Chats und läs
 no_backup = "Die Sicherung lässt sich nicht anlegen: {reason}"
 not_removed = "Die hochgeladene Sicherung lässt sich nicht entfernen: {reason}"
 no_upload = "Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen und die Vorschau prüfen."
+
+# Die Karte Thalamus (_settings_data.html, data.save_thalamus): ihre Zustandszeile, der Schalter
+# und seine Hilfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp
+# scheiterte.
+[settings.thalamus]
+title = "Thalamus"
+on = "an"
+off = "aus"
+not_installed = "nicht installiert"
+switch = "Thalamus mit Spine starten"
+help = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht öffnet ihn."
+not_started = "Gespeichert, aber Thalamus ist nicht gestartet:"
+not_stopped = "Gespeichert, aber Thalamus ist nicht gestoppt:"
 
 # Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.
 [settings.restore]

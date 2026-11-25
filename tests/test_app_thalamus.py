@@ -1,10 +1,9 @@
 """spine_app.thalamus: finding Thalamus next to the app or on PATH, and the calls of its app's
 contract (`thalamus app --include … --no-browser`, `--url`, `--quit`), here against
-tests/app_fake_thalamus.py. Every fake a test starts is stopped at the test's end."""
+tests/app_fake_thalamus.py (app_helpers.fake_thalamus). Every fake a test starts is stopped at the
+test's end."""
 import json
 import os
-import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -16,8 +15,8 @@ import pytest
 from spine_app import thalamus
 from spine_app.thalamus import (LOG_NAME, ThalamusError, ensure_running, find_thalamus,
                                 running_url, start, stop)
+from tests.app_helpers import fake_thalamus, thalamus_scenario  # noqa: F401
 
-FAKE = Path(__file__).resolve().parent / "app_fake_thalamus.py"
 EXE_NAME = "thalamus.exe" if sys.platform == "win32" else "thalamus"
 
 
@@ -31,35 +30,11 @@ def _alive(pid: int) -> bool:
 
 
 @pytest.fixture
-def fake(tmp_path):
-    """The launcher of a fake Thalamus in a folder of its own (the fake keeps its state there);
-    a fake still running at the end is asked to quit, then killed."""
-    folder = tmp_path / "fake"
-    folder.mkdir()
-    script = folder / FAKE.name
-    shutil.copy(FAKE, script)
-    if sys.platform == "win32":
-        exe = folder / "thalamus.cmd"
-        exe.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
-    else:
-        exe = folder / "thalamus"
-        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n',
-                       encoding="utf-8")
-        exe.chmod(0o755)
-    yield exe
-    running = folder / "running.json"
-    if running.exists():
-        pid = json.loads(running.read_text(encoding="utf-8"))["pid"]
-        (folder / "quit").touch()
-        deadline = time.monotonic() + 5
-        while running.exists() and time.monotonic() < deadline:     # it removes it as it ends
-            time.sleep(0.05)
-        if running.exists():
-            os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
+def fake(fake_thalamus):
+    return fake_thalamus
 
 
-def _scenario(exe: Path, **scenario) -> None:
-    (exe.parent / "fake_thalamus.json").write_text(json.dumps(scenario), encoding="utf-8")
+_scenario = thalamus_scenario
 
 
 def _state(exe: Path) -> dict:

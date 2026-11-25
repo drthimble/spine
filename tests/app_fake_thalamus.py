@@ -1,6 +1,6 @@
-"""A stand-in for Thalamus' `thalamus app` in the tests of spine_app.thalamus. A test copies it into
-a folder of its own next to a launcher `thalamus` that runs it (tests/test_app_thalamus.py); it
-keeps its state next to itself, in that folder:
+"""A stand-in for Thalamus' `thalamus app` in the app's tests. A test copies it into a folder of
+its own next to a launcher `thalamus` that runs it (tests/app_helpers.py, fake_thalamus); it keeps
+its state next to itself, in that folder:
 
 - `app --include PATH --no-browser`: writes running.json ({"url", "pid", "argv"}), adds a line
   to starts.log, prints "started", then sleeps until a file `quit` appears (at most LIFETIME

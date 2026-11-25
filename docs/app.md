@@ -120,9 +120,13 @@ that folder.
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
 `enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
 `summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,
-default 10; the home wiki's git history holds the older ones); see `spine.toml.example`. If
+default 10; the home wiki's git history holds the older ones), and `thalamus`, whether the app
+starts Thalamus with itself (default off; the switch on the settings' page
+[Data & instance](#data--instance) sets it); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
-Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser.
+Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
+`thalamus` on, it also starts Thalamus unless it already runs, without waiting for it; a
+Thalamus that does not start, or is not installed, stops nothing and goes into `logs/app.log`.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
@@ -367,7 +371,7 @@ deleting does in the core is in [deleting.md](deleting.md).
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/data` | **Backup**, **Instance** |
+| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (marked
 **incomplete** in the tab bar), else **Sources**. Each card but **Instance** folds to its title and one
@@ -737,6 +741,20 @@ Download, upload with the preview of a restore, the preview of a deletion and sa
 are short actions: the page waits for each. One is refused while a run goes on or another is in
 progress, and no run starts meanwhile; the page says so.
 
+**Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
+Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
+app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it runs already
+(`thalamus app --include <spine.toml> --no-browser`, its output appended to
+`logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
+every start of the app starts it too. Unticked and saved, the key goes (and `[app]` with it when
+nothing else is left in it), and the app stops a running Thalamus (`thalamus app --quit`):
+**Saved. Thalamus has stopped.** A start or stop that fails keeps the switch as saved and shows
+Thalamus' output at the card (a start: the last lines of `logs/thalamus.log`). Quitting Spine
+never ends Thalamus: agents use it with the app closed as well. Without Thalamus (a development
+install) the card says **Thalamus is not installed; reinstall Spine with the installer from the
+zip.** and the box is greyed; one switched on before can still be switched off. On Windows this
+is built but not yet tried out, as Thalamus itself.
+
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs.
 
@@ -821,8 +839,8 @@ request** and changes nothing. To renew the secret, quit the app and delete
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 address, a port it had to change, its stop, why a start failed, a `spine.toml` it started
-despite, and its errors. It never holds the secret, and requests are not logged. Each run's
-output is in its own file under `logs/` ([Update now](#update-now)).
+despite, a Thalamus it could not start, and its errors. It never holds the secret, and requests
+are not logged. Each run's output is in its own file under `logs/` ([Update now](#update-now)).
 
 ## What the app leaves to the CLI
 

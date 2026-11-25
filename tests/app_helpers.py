@@ -1,5 +1,6 @@
 """What the app's tests (tests/test_app_*.py) share: the address the test client calls, the fake
-CLI, a bounded wait and the fixtures of a logged-in client.
+CLI, a bounded wait, the fixtures of a logged-in client and that of a fake Thalamus
+(fake_thalamus).
 
 The settings are four pages; settings_page reads the ones a test is about as one (a card is found
 wherever it stands).
@@ -14,6 +15,10 @@ fixtures, so modules that test the app's parts without it import this module as 
 """
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -21,6 +26,7 @@ from pathlib import Path
 import pytest
 
 FAKE = Path(__file__).resolve().parent / "app_fake_spine.py"   # in place of `python -m spine`
+FAKE_THALAMUS = Path(__file__).resolve().parent / "app_fake_thalamus.py"  # of `thalamus app`
 TIMEOUT = 20.0
 PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
@@ -135,3 +141,37 @@ def app(inst, secret, runner):
 def client(app, secret):
     """A test client that went through the start URL, in German (log_in)."""
     return log_in(app.test_client(), secret)
+
+
+@pytest.fixture
+def fake_thalamus(tmp_path):
+    """The launcher of a fake Thalamus (tests/app_fake_thalamus.py) in a folder of its own (the
+    fake keeps its state there); a fake still running at the end is asked to quit, then
+    killed."""
+    folder = tmp_path / "fake_thalamus"
+    folder.mkdir()
+    script = folder / FAKE_THALAMUS.name
+    shutil.copy(FAKE_THALAMUS, script)
+    if sys.platform == "win32":
+        exe = folder / "thalamus.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+    else:
+        exe = folder / "thalamus"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n',
+                       encoding="utf-8")
+        exe.chmod(0o755)
+    yield exe
+    running = folder / "running.json"
+    if running.exists():
+        pid = json.loads(running.read_text(encoding="utf-8"))["pid"]
+        (folder / "quit").touch()
+        deadline = time.monotonic() + 5
+        while running.exists() and time.monotonic() < deadline:     # it removes it as it ends
+            time.sleep(0.05)
+        if running.exists():
+            os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
+
+
+def thalamus_scenario(exe: Path, **scenario) -> None:
+    """The scenario of the fake Thalamus `exe` (fake_thalamus) from its next call on."""
+    (exe.parent / "fake_thalamus.json").write_text(json.dumps(scenario), encoding="utf-8")

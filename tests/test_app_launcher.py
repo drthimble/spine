@@ -25,10 +25,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from spine_app import launcher
+from spine_app import launcher, thalamus
 from spine_app.instance import (MINIMAL_CONFIG, InstanceLock, load_or_create_secret,
                                 open_instance, try_lock)
-from tests.app_helpers import wait_until
+from spine_app.thalamus import ThalamusError, running_url
+from tests.app_helpers import fake_thalamus, wait_until  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -862,6 +863,102 @@ def test_serve_removes_the_copies_of_the_ssot_an_earlier_app_left(tmp_path):
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
+
+
+def _thalamus_on(tmp_path):
+    """An instance whose [app] switches Thalamus on, and its secret."""
+    inst = open_instance(None, home=tmp_path / "inst")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("[app]\nthalamus = true\n")
+    return inst, load_or_create_secret(inst)
+
+
+def test_serve_starts_thalamus_when_switched_on(tmp_path, monkeypatch):
+    # Switched on, the start of the app starts Thalamus in a thread of its own: the app answers
+    # while Thalamus is still starting.
+    _needs_the_extra()
+    inst, secret = _thalamus_on(tmp_path)
+    exe = tmp_path / "bin" / "thalamus"
+    calls, release, ready = queue.Queue(), threading.Event(), queue.Queue()
+
+    def ensure(*args):
+        release.wait(10)
+        calls.put(args)
+        return "http://127.0.0.1:47300/start"
+
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
+    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    _check_running(inst, port, secret)
+    assert calls.empty()                                    # still starting
+    release.set()
+    assert calls.get(timeout=5) == (exe, inst.config_path, inst.logs_dir)
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+
+
+def test_serve_leaves_thalamus_alone_when_switched_off(tmp_path, monkeypatch):
+    _needs_the_extra()
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    monkeypatch.setattr(thalamus, "find_thalamus",
+                        lambda argv0=None: pytest.fail("looked for Thalamus"))
+    ready = queue.Queue()
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+
+
+@pytest.mark.parametrize("exe, error, logged", [
+    (Path("thalamus"), ThalamusError("fake thalamus: cannot start"),
+     "cannot start Thalamus: fake thalamus: cannot start"),
+    (None, None, ("Thalamus is switched on but not installed; "
+                  "reinstall Spine with the installer from the zip"))],
+    ids=["start_fails", "not_installed"])
+def test_serve_starts_when_thalamus_fails(tmp_path, monkeypatch, caplog, exe, error, logged):
+    # A start that fails, or no Thalamus at all, stops nothing: it goes into the log.
+    _needs_the_extra()
+    inst, secret = _thalamus_on(tmp_path)
+
+    def ensure(*args):
+        raise error
+
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
+    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    ready = queue.Queue()
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    _check_running(inst, port, secret)
+    wait_until(lambda: any(r.levelno == logging.WARNING for r in caplog.records), timeout=5)
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [logged]
+
+
+def test_quitting_spine_leaves_thalamus_running(tmp_path, monkeypatch, fake_thalamus):
+    # Agents use Thalamus with the app closed as well: `spine-app --quit` ends the app only.
+    _needs_the_extra()
+    monkeypatch.setattr(webbrowser, "open", _no_browser)
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: fake_thalamus)
+    config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\nthalamus = true\n")
+    inst = open_instance(str(config))
+    thread, outcome = _in_thread(launcher.main, ["--config", str(config), "--no-browser"])
+    _wait_for_port(inst)
+    wait_until(lambda: running_url(fake_thalamus) is not None)
+    url = running_url(fake_thalamus)
+    assert launcher.main(["--config", str(config), "--quit"]) == 0
+    thread.join(timeout=5)
+    assert not thread.is_alive() and outcome == [0]
+    assert running_url(fake_thalamus) == url
+
 
 def test_serve_starts_when_setting_up_the_home_wiki_raises(tmp_path, monkeypatch, caplog):
     # An error the set-up did not foresee goes into the log with its traceback; the app starts.
