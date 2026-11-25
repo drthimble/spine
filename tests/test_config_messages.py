@@ -66,7 +66,7 @@ CASES = {
                              "[archive]: unknown key(s): levle; valid: level, path"),
     "unknown_keys sources": ('[[sources]]\npath = "x"\nformat = "hermes-legacy"\nbogus = 1\n',
                              "config.unknown_keys",
-                             "[[sources]] #1: unknown key(s): bogus; valid: format, path"),
+                             "[[sources]] #1: unknown key(s): bogus; valid: format, name, path"),
     "keys_not_taken": (_sink("news", RADAR + 'with_author = true\n'), "config.keys_not_taken",
                        f"[sinks.news]: not taken by provider 'radar': with_author; valid: "
                        f"{RADAR_KEYS}"),
@@ -268,6 +268,15 @@ CASES = {
                        "[[sources]] #1: `format` must be a string"),
     "unknown_format": ('[[sources]]\npath = "x"\nformat = "it\'s"\n', "config.unknown_format",
                        f"[[sources]] #1 unknown format \"it's\"; valid: {FORMATS}"),
+    "source_name": ('[[sources]]\npath = "x"\nformat = "openwebui"\nname = "Home"\n',
+                    "config.source_name",
+                    "[[sources]] #1: name 'Home': a lowercase letter, then up to 39 lowercase "
+                    "letters, digits, _ or -"),
+    "source_name_taken": ('[[sources]]\npath = "x"\nformat = "openwebui"\n'
+                          '[[sources]]\npath = "y"\nformat = "openwebui"\n',
+                          "config.source_name_taken",
+                          "[[sources]] #2: name 'openwebui' is taken by [[sources]] #1; give "
+                          "each source of one format its own `name`"),
     "summary_bank_shared": (_wiki("w", "w") + _hs("s", 'content = "summary"\n') + _hs("c"),
                             "config.summary_bank_shared",
                             "[sinks.c]: same provider and bank as 's'; a sink with content = "

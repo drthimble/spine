@@ -2,6 +2,7 @@
 import json
 import lzma
 import shutil
+from contextlib import closing
 from dataclasses import fields
 from pathlib import Path
 from typing import get_type_hints
@@ -54,6 +55,25 @@ def test_ingest_directory_processes_all_md(tmp_path):
 
 
 ING = "2026-06-06T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("name, expected", [("home", "home"), (None, "chatgpt")])
+def test_source_name_in_meta(tmp_path, name, expected):
+    """Every appended event carries its source name in meta (the format without one); the
+    event's source and id stay the normalizer's: meta is not part of the id."""
+    kwargs = {} if name is None else {"name": name}
+    ids = []
+    for db in ("named", "plain"):
+        with closing(EventLog(tmp_path / db)) as log:
+            export = copy_to(tmp_path, FIX_CHATGPT / "linear.json", f"{db}.json")
+            assert ingest_path(export, source="chatgpt", log=log, now=ING,
+                               **(kwargs if db == "named" else {})).n_new == 4
+            events = list(log.read())
+        ids.append([ev.id for ev in events])
+        if db == "named":
+            assert [ev.meta["source_name"] for ev in events] == [expected] * 4
+            assert {ev.source for ev in events} == {"chatgpt"}
+    assert ids[0] == ids[1]
 
 
 def test_ingest_dir_finds_conversations_json_only(tmp_path):

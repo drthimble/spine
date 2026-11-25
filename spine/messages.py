@@ -287,6 +287,10 @@ CODES: dict[str, str] = {
     "config.sources_path": "[[sources]] #{number}: `path` must be a non-empty string",
     "config.sources_format": "[[sources]] #{number}: `format` must be a string",
     "config.unknown_format": "[[sources]] #{number} unknown format {format!r}; valid: {valid}",
+    "config.source_name": ("[[sources]] #{number}: name {name!r}: a lowercase letter, then up "
+                           "to 39 lowercase letters, digits, _ or -"),
+    "config.source_name_taken": ("[[sources]] #{number}: name {name!r} is taken by [[sources]] "
+                                 "#{other}; give each source of one format its own `name`"),
     "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
                                    'sink with content = "summary" needs a bank of its own'),
     "config.manual_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '

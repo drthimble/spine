@@ -46,6 +46,15 @@ class SourceEntry:
     # What ingest and check read: `path` anchored like every path of the config (~ expanded, a
     # relative one below the config's folder).
     resolved: str
+    # The source name: its `name`, else its format; unique over all sources (SOURCE_NAME). Not
+    # the source of its events (the normalizer's), which sinks and routing compare.
+    name: str
+    # Where a source that fetches its exports reads them from, and where its key is (never the
+    # key itself); spine.ingest.FetchSettings. Not read from spine.toml yet: always None.
+    url: str | None = None
+    api_key_env: str | None = None
+    api_key_file: str | None = None
+    timeout: float | None = None
 
 
 @dataclass(frozen=True)
@@ -210,7 +219,10 @@ _TOP_LEVEL_KEYS = frozenset({
     "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
-_SOURCE_KEYS = frozenset({"path", "format"})
+_SOURCE_KEYS = frozenset({"path", "format", "name"})
+# A source name ([[sources]] `name`): NAME plus "-", since the default name is the format and the
+# formats have hyphens (claude-chat-export).
+SOURCE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 # The name of a sink or a connection, the key of its table: the rule the knowledge-proxy shares,
 # which takes a name unchanged as a source's name and its tools' prefix. The app checks it too.
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -839,6 +851,7 @@ def config_from_text(text: str, path) -> Config:
         author_email = author_email.strip()
 
     sources: list[SourceEntry] = []
+    numbers: dict[str, int] = {}                 # source name -> the number of its entry
     if not isinstance(data.get("sources", []), list):
         raise ConfigError("config.sources_not_array")
     for i, entry in enumerate(data.get("sources", []), start=1):
@@ -854,8 +867,15 @@ def config_from_text(text: str, path) -> Config:
         if fmt not in NORMALIZERS:
             raise ConfigError("config.unknown_format", number=i, format=fmt,
                               valid=", ".join(sorted(NORMALIZERS)))
+        name = entry.get("name", fmt)
+        if not isinstance(name, str) or not SOURCE_NAME.fullmatch(name):
+            raise ConfigError("config.source_name", number=i, name=name)
+        if name in numbers:
+            raise ConfigError("config.source_name_taken", number=i, name=name,
+                              other=numbers[name])
+        numbers[name] = i
         sources.append(SourceEntry(path=path, format=fmt,
-                                   resolved=anchor_path(path, config_dir)))
+                                   resolved=anchor_path(path, config_dir), name=name))
 
     # Named tables, [<key>.<name>]: first the connections, then the sinks that name them (TOML
     # refuses a name twice in one key).

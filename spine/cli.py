@@ -25,7 +25,8 @@ from spine.backup_run import (RestorePlan, make_backup, record_restore, restore_
                               restore_preview_all, skipped_line)
 from spine.backup_zip import BackupError, open_backup, parse_parts
 from spine.check import iter_checks
-from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
+from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, home_wiki,
+                          load_config)
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
                           refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
@@ -34,7 +35,7 @@ from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.fsio import nothing_at
-from spine.ingest import IngestRun, IngestSummary, StrictAbort
+from spine.ingest import IngestEntry, IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
 from spine.messages import Message, coded, coded_text, emit, record_messages, say
 from spine.normalizer import NORMALIZERS
@@ -160,39 +161,47 @@ def _parse_ingested_at(value: str) -> str:
     return dt.isoformat()
 
 
-def _ingest_targets(args) -> tuple[list[tuple[str, str]] | None, int | None]:
-    """The entries `spine ingest` takes, as `(path, source)`: the explicit path with its
-    --source, else every [[sources]] entry (_source_entries); or (None, rc 2) once the
-    error of a misused flag is printed and recorded."""
+def _ingest_targets(args) -> tuple[list[IngestEntry] | None, int | None]:
+    """The entries `spine ingest` takes: the explicit path with its --source (the format) and
+    --name (the source name; default: the format, refused unless it is a SOURCE_NAME), else
+    every [[sources]] entry (_source_entries); or (None, rc 2) once the error of a misused flag
+    is printed and recorded."""
     if args.path is not None:
         if args.source is None:
             return None, _error(args, "ingest: --source is required when a path is given")
-        return [(args.path, args.source)], None
+        name = args.source if args.name is None else args.name
+        if not SOURCE_NAME.fullmatch(name):
+            return None, _error(args, f"ingest: --name {name!r}: a lowercase letter, then up to "
+                                      f"39 lowercase letters, digits, _ or -")
+        return [IngestEntry(args.path, args.source, name)], None
     misused = []
     if args.source is not None:
         misused.append("--source")
+    if args.name is not None:
+        misused.append("--name")
     if args.ingested_at is not None:
         misused.append("--ingested-at")
     if misused:
         return None, _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
-                                  f"explicit path — use: spine ingest <path> --source NAME "
-                                  f"[--ingested-at WHEN]. Omit it to ingest every [[sources]] "
-                                  f"entry from config.")
+                                  f"explicit path — use: spine ingest <path> --source FORMAT "
+                                  f"[--name NAME] [--ingested-at WHEN]. Omit it to ingest every "
+                                  f"[[sources]] entry from config.")
     return _source_entries(args)
 
 
-def _source_entries(args) -> tuple[list[tuple[str, str]] | None, int | None]:
-    """Every [[sources]] entry of the config as `(path, source)`, what `spine run` always
-    ingests; or (None, rc 2) once the error is printed and recorded when there is none."""
+def _source_entries(args) -> tuple[list[IngestEntry] | None, int | None]:
+    """Every [[sources]] entry of the config as an IngestEntry (its resolved path, format and
+    name), what `spine run` always ingests; or (None, rc 2) once the error is printed and
+    recorded when there is none."""
     cfg = getattr(args, "_config", None)
     if cfg is None or not cfg.sources:
         return None, _error(args, "ingest: no path given and no [[sources]] entries in config "
                                   "(create spine.toml, pass --config, or give a path + "
                                   "--source)")
-    return [(e.resolved, e.format) for e in cfg.sources], None
+    return [IngestEntry(e.resolved, e.format, e.name) for e in cfg.sources], None
 
 
-def _ingest_entries(args, entries: list[tuple[str, str]]) -> tuple[int, int | None]:
+def _ingest_entries(args, entries: list[IngestEntry]) -> tuple[int, int | None]:
     """Ingest `entries` (spine.ingest.IngestRun) into the database. Prints a line per entry, a
     `REJECTED <file>: <reason>` line per rejected file, a `NOT REMOVED <file>: <reason>` line per
     file that is in but could not be removed (no rejection: the rc stays), a `NOT ARCHIVED
@@ -238,8 +247,8 @@ def _print_ingest(args, run: IngestRun) -> int | None:
     rc 2 when --strict stops at a rejection or the error log cannot be written, once the error
     is printed and the entries ingested so far are recorded; else None."""
     try:
-        for path, source, s in run.ingest():
-            print(f"  [{source}] {path}: {s.counts_line()}")
+        for entry, s in run.ingest():
+            print(f"  [{entry.name}] {entry.path}: {s.counts_line()}")
             for fpath, reason in s.rejected:
                 print(f"    REJECTED {fpath}: {reason}")
             for fpath, reason in s.unremoved:
@@ -270,8 +279,8 @@ def _print_mirror(run: IngestRun) -> None:
     def progress(i: int, n: int, anchor_path: str) -> None:
         print(f"[{i}/{n}] {anchor_path} -> archived")
 
-    for path, source, r in run.mirror(progress):
-        print(f"  [{source}] {path}: n_files={r.n_files} n_archived={r.n_archived}")
+    for entry, r in run.mirror(progress):
+        print(f"  [{entry.name}] {entry.path}: n_files={r.n_files} n_archived={r.n_archived}")
         for fpath, reason in r.failed:
             print(f"    NOT ARCHIVED {fpath}: {reason}")
 
@@ -1606,7 +1615,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pi = command("ingest", help="normalize + append source files")
     pi.add_argument("path", nargs="?", default=None)
-    pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
+    pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS),
+                    help="the format of the path given")
+    pi.add_argument("--name", default=None,
+                    help="the source name of the path given, carried by its events as "
+                         "source_name (default: the format)")
     pi.add_argument("--strict", action="store_true")
     pi.add_argument("--error-log", default=None)
     pi.add_argument("--ingested-at", default=None, metavar="WHEN",

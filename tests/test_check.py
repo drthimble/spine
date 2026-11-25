@@ -130,6 +130,13 @@ def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
                        CheckResult("ok", "source claude-code inbox", "0 files")]
 
 
+def test_a_source_is_named_by_its_name(tmp_path):
+    cfg = _config(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                            'name = "notes"\n')
+    result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
+    assert result == CheckResult("ok", f"source notes {BASE}", "1 file")
+
+
 def test_a_source_file_is_one_file(tmp_path):
     cfg = _config(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n')
     result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
@@ -154,11 +161,12 @@ def test_an_unreadable_source_file_fails(tmp_path):
 def test_a_missing_source_fails(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     cfg = _config(tmp_path, '[[sources]]\npath = "nope"\nformat = "perplexity"\n'
-                            f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n')
+                            f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
+                            'name = "fixtures"\n')
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     n = len(list(FIX.glob("*.md")))
     assert results == [CheckResult("fail", "source perplexity nope", "missing"),
-                       CheckResult("ok", f"source perplexity {FIX}", f"{n} files")]
+                       CheckResult("ok", f"source fixtures {FIX}", f"{n} files")]
 
 
 def test_no_source_is_a_skip(tmp_path):

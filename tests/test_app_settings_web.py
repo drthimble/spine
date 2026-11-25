@@ -446,10 +446,16 @@ def test_same_source_twice_is_refused(client, inst, tmp_path):
     response = _add(client, "chatgpt")
     assert response.status_code == 422
     assert _warns(_card(_parsed(response), "sources")) == ["ChatGPT ist schon eingetragen."]
-    # Claude Code may come twice, from two folders.
-    for name in ("a", "b"):
-        assert _add(client, "claude-code", path=str(tmp_path / name)).status_code == 303
-    assert len(load_config(inst.config_path).sources) == 3
+    # Claude Code from a second folder needs a name of its own, which this form does not ask
+    # for: the core's check refuses the second entry, which would take the format's name too.
+    assert _add(client, "claude-code", path=str(tmp_path / "a")).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _add(client, "claude-code", path=str(tmp_path / "b"))
+    assert response.status_code == 422
+    assert _warns(_card(_parsed(response), "sources")) == [
+        "[[sources]] #3: Name 'claude-code' hat schon [[sources]] #2; gib jeder Quelle eines "
+        "Formats einen eigenen `name`"]
+    assert inst.config_path.read_bytes() == before
 
 
 def test_the_same_folder_written_another_way_is_refused(client, inst, monkeypatch):
@@ -2989,7 +2995,7 @@ def test_the_state_lines(client, complete):
     (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
     _edit(inst, 'format = "claude-chat"\n',
           'format = "claude-chat"\n[[sources]]\npath = "projects"\nformat = "claude-code"\n'
-          '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
+          '[[sources]]\npath = "chats"\nformat = "claude-chat"\nname = "chats"\n')
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[hindsight.team]\nurl = "http://h:1"\n'

@@ -57,8 +57,9 @@ bank = "knowledge"
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
     assert cfg.sources == [
-        SourceEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx"),  # kept as-is
-        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt"),
+        SourceEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx",
+                    name="perplexity"),  # kept as-is
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt", name="chatgpt"),
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
@@ -95,10 +96,11 @@ format = "chatgpt"
 """)
     assert load_config(p).sources == [
         SourceEntry(path="rel/dir", format="perplexity",
-                    resolved=str(p.resolve().parent / "rel" / "dir")),
+                    resolved=str(p.resolve().parent / "rel" / "dir"), name="perplexity"),
         SourceEntry(path="~/.claude/projects", format="claude-code",
-                    resolved=str(Path("~/.claude/projects").expanduser())),
-        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
+                    resolved=str(Path("~/.claude/projects").expanduser()),
+                    name="claude-code"),
+        SourceEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt", name="chatgpt")]
 
 
 # A ~ of a user that does not exist (or without a home folder) cannot be expanded: Path.expanduser
@@ -208,6 +210,62 @@ def test_sources_of_another_type_is_an_error(tmp_path, text):
     # Hand-written: a value that is no array of tables is a ConfigError, not a crash.
     with pytest.raises(ConfigError, match=r"sources must be an array of tables"):
         load_config(_write(tmp_path, text))
+
+
+def _source(fmt: str, path: str, name: str | None = None) -> str:
+    """A [[sources]] entry of `fmt` at `path`, with `name = <name>` (TOML text) when given."""
+    return (f'[[sources]]\npath = "{path}"\nformat = "{fmt}"\n'
+            + (f"name = {name}\n" if name is not None else ""))
+
+
+def test_source_name_defaults_to_format(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/ow")))
+    assert cfg.sources[0].name == "openwebui"
+
+
+def test_source_name_given(tmp_path):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/home", '"home"')
+                             + _source("openwebui", "/data/work", '"work"')))
+    assert [(s.name, s.format) for s in cfg.sources] == [("home", "openwebui"),
+                                                       ("work", "openwebui")]
+
+
+@pytest.mark.parametrize("name", ['"Home"', '"1x"', f'"{"a" * 41}"', '"a b"', '""', "5"])
+def test_source_name_rule(tmp_path, name):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/ok")
+                           + _source("openwebui", "/data/ow", name)))
+    assert exc.value.message.code == "config.source_name"
+    assert exc.value.message.params["number"] == "2"
+
+
+@pytest.mark.parametrize("name", ["claude-chat-export", "home_2", "a" * 40, "x"])
+def test_source_name_rule_accepts(tmp_path, name):
+    cfg = load_config(_write(tmp_path, _source("openwebui", "/data/ow", f'"{name}"')))
+    assert cfg.sources[0].name == name
+
+
+def test_source_name_taken(tmp_path):
+    """Two sources of one format without a name (the common hand-edit) get both the format as
+    their name: one clear error naming both entries, not a silent merge."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/gpt")
+                           + _source("openwebui", "/data/home")
+                           + _source("openwebui", "/data/work")))
+    assert exc.value.message.code == "config.source_name_taken"
+    assert str(exc.value) == ("[[sources]] #3: name 'openwebui' is taken by [[sources]] #2; "
+                              "give each source of one format its own `name`")
+    # The same name given twice, across formats.
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("chatgpt", "/data/gpt", '"home"')
+                           + _source("openwebui", "/data/home", '"home"')))
+    assert exc.value.message.code == "config.source_name_taken"
+    assert exc.value.message.params == {"number": "2", "name": "home", "other": "1"}
+    # A name given for one equal to the other's format (its default name).
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _source("openwebui", "/data/home")
+                           + _source("chatgpt", "/data/gpt", '"openwebui"')))
+    assert exc.value.message.code == "config.source_name_taken"
 
 
 def test_unknown_format_rejected_with_valid_list(tmp_path):
@@ -639,7 +697,7 @@ def test_unknown_source_key_is_an_error(tmp_path):
                          '[[sources]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
-    assert str(exc.value) == "[[sources]] #2: unknown key(s): recursive; valid: format, path"
+    assert str(exc.value) == "[[sources]] #2: unknown key(s): recursive; valid: format, name, path"
 
 
 def _example():
