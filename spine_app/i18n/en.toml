@@ -568,6 +568,7 @@ removed = "Removed."
 tags_removed = "Tags removed."
 checking = "Saved. The language model is being checked now."
 unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
+key_kept = "Saved. The source takes the key from {file}, which was already there; if it belongs to another instance, enter the right one here."
 
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]
@@ -649,6 +650,7 @@ no_home_folder = "The folder {path} cannot be found: the ~ at its start cannot b
 stale = "The sources in spine.toml have changed in the meantime. Please reload the page and try again."
 taken = "Another source already has the name {name}; give this source a name of its own."
 bad_name = "Name “{name}”: a lowercase letter, then up to 39 lowercase letters, digits, _ or -."
+archive_name = "The name {name} belongs to the archive of “Archive raw data”: its folder is {path}. Give this source another name."
 no_fetch = "Only {formats} takes a URL and an API key."
 needs_key = "With a URL, the source needs its API key."
 key_needs_url = "An API key goes with a URL: without one, the source fetches nothing."
@@ -658,6 +660,7 @@ stored_before = "Already saved: {names}."
 read_in_place = "This source is read where its program keeps it; the app copies no files into it."
 no_upload_folder = "This source has no folder a file could go into."
 pattern = "The file does not fit this source: its name must match {pattern}."
+fetch_file = "{name} is the name of the file each run fetches from the instance: it would overwrite this one. Rename it, for example to chat-export-1.json."
 no_manifest = "This is not a claude.ai export manifest."
 no_chat_files = "The manifest names no chat files (conversations)."
 manifest_too_large = "The manifest file is too large."

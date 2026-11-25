@@ -5,8 +5,11 @@ and the raw-file archive ([archive], the Archive raw data card).
 A source's name ([[sources]] `name`, the format's while it has none) is unique over all sources:
 a new source gets its folder of the instance (instance_folder) by it, and a source that fetches
 its exports (a format whose normalizer has `fetch`, today OpenWebUI) its key file
-(source_key_name). The key is written by write_secret, never into spine.toml, never shown again:
-a refusal says only that it was not saved.
+(source_key_name). The name whose folder is ARCHIVE_FOLDER is the archive's, never a source's.
+The key is written by write_secret, never into spine.toml, never shown again: a refusal says only
+that it was not saved. A new source that takes a key file already there under its name (left by
+a removed source, say) is told so on saving (KEY_KEPT, kept_key_file), so that key is never sent
+to a new host unnoticed.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
@@ -34,6 +37,7 @@ from werkzeug.utils import secure_filename
 from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
+from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder,
@@ -65,6 +69,7 @@ NO_HOME_FOLDER = text_key("settings.sources.errors.no_home_folder")      # with 
 STALE = text_key("settings.sources.errors.stale")
 BAD_NAME = text_key("settings.sources.errors.bad_name")                  # with {name}
 NAME_TAKEN = text_key("settings.sources.errors.taken")                   # with {name}
+ARCHIVE_NAME = text_key("settings.sources.errors.archive_name")         # with {name}, {path}
 # The URL and API key of a source that fetches its exports (FETCH_FORMATS): a URL needs a key
 # set, a key typed in needs a URL, and another format takes neither (with {formats}).
 NO_FETCH = text_key("settings.sources.errors.no_fetch")
@@ -74,6 +79,9 @@ KEY_NEEDS_URL = text_key("settings.sources.errors.key_needs_url")
 # spine.config takes them), which go together once the URL is emptied.
 FETCH_FORMATS = tuple(fmt for fmt in FORMAT_NAMES if hasattr(NORMALIZERS[fmt], "fetch"))
 FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
+# The confirmation of a new source that takes the key file already there under its name (with
+# {file}): settings.DONE's `key_kept`, its source named by `?item=`.
+KEY_KEPT = text_key("settings.done.key_kept")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
@@ -183,10 +191,12 @@ def add_source():
     if not SOURCE_NAME.fullmatch(name):
         return refused(t(BAD_NAME, name=name), "name")
     instance = app_state().instance
+    if instance_folder(name) == ARCHIVE_FOLDER:
+        return refused(t(ARCHIVE_NAME, name=name, path=ARCHIVE_FOLDER), "name")
     if any(source.name == name for source in read_settings(instance).sources):
         return refused(t(NAME_TAKEN, name=name), "name")
-    problem = _fetch_problem(fmt, url, api_key,
-                             non_empty_file(instance.secrets_dir / source_key_name(name)))
+    key_there = non_empty_file(instance.secrets_dir / source_key_name(name))
+    problem = _fetch_problem(fmt, url, api_key, key_there)
     if problem is not None:
         return refused(*problem)
     path = given.strip() or (claude_code_files()["projects"] if fmt in READ_IN_PLACE
@@ -197,9 +207,12 @@ def add_source():
     entry = {"path": path, "format": fmt, "name": name}
     if url:
         entry.update(url=url, api_key_file=f"secrets/{source_key_name(name)}")
+    index = -1                                  # of the new entry, once appended
 
     def change(doc) -> None:
+        nonlocal index
         append_table(doc, "sources", entry)     # refuses a `sources` of another type first
+        index = len(doc["sources"]) - 1
         if fmt not in READ_IN_PLACE:
             # Once the file could be read, before the core's check: a folder left by a refused
             # save is empty and harmless.
@@ -212,7 +225,24 @@ def add_source():
     response = _edit("sources", change, kept, typed=api_key, what="key", at="source-new")
     if response is not None:
         return response
-    return _write_key(instance, name, api_key, refused) or saved("sources")
+    # spine.toml has the source now: a key that cannot be written is said at its row, whose
+    # form takes the key.
+    not_written = _write_key(instance, name, api_key, lambda message: render(
+        422, "sources", _secret_not_kept(message, api_key, "key"), at=f"source-{index}"))
+    if not_written is not None:
+        return not_written
+    if url and not api_key and key_there:
+        return saved("sources", "key_kept", item=name)
+    return saved("sources")
+
+
+def kept_key_file(view, name: str) -> str | None:
+    """The key file (`secrets/<source_key_name>`) KEY_KEPT names for the source `name` of `view`
+    (the address's `?item=`), or None when no source of a format that fetches has that name: no
+    text of the address goes into the page."""
+    if not any(source.name == name and source.format in FETCH_FORMATS for source in view.sources):
+        return None
+    return f"secrets/{source_key_name(name)}"
 
 
 @bp.post("/settings/sources/<int:index>/fetch")
@@ -407,7 +437,8 @@ def _named_source(sources: tuple[SourceForm, ...], index: int) -> SourceForm | N
 
 def _upload_problem(source: SourceForm, uploads: list) -> str | None:
     """Why `uploads` cannot go into the folder of `source`, or None: a source read in place, one
-    without a folder, no file chosen, or a name that misses the source's pattern."""
+    without a folder, no file chosen, a name that misses the source's pattern, or, at a source
+    of a format that fetches, the name of the fetched file (FETCH_FILE: a fetch replaces it)."""
     if source.format in READ_IN_PLACE:
         return t("settings.sources.errors.read_in_place")
     if not source.upload_dir or not source.pattern:
@@ -415,8 +446,11 @@ def _upload_problem(source: SourceForm, uploads: list) -> str | None:
     if not uploads or any(not upload.filename for upload in uploads):
         return t(NO_FILE)
     pattern = source.pattern.rsplit("/", 1)[-1]
-    if not all(fnmatchcase(secure_filename(upload.filename), pattern) for upload in uploads):
+    names = [secure_filename(upload.filename) for upload in uploads]
+    if not all(fnmatchcase(name, pattern) for name in names):
         return t("settings.sources.errors.pattern", pattern=source.pattern)
+    if source.format in FETCH_FORMATS and FETCH_FILE in names:
+        return t("settings.sources.errors.fetch_file", name=FETCH_FILE)
     return None
 
 

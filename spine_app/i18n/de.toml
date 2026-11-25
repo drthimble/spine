@@ -574,6 +574,7 @@ removed = "Entfernt."
 tags_removed = "Tags entfernt."
 checking = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
 unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen."
+key_kept = "Gespeichert. Die Quelle nimmt den Schlüssel aus {file}, der schon da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."
 
 # Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]
@@ -655,6 +656,7 @@ no_home_folder = "Der Ordner {path} lässt sich nicht finden: das ~ am Anfang l�
 stale = "Die Quellen in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
 taken = "Den Namen {name} hat schon eine Quelle; gib dieser Quelle einen eigenen Namen."
 bad_name = "Name „{name}“: ein Kleinbuchstabe, dann bis zu 39 Kleinbuchstaben, Ziffern, _ oder -."
+archive_name = "Den Namen {name} hat das Archiv von „Rohdaten archivieren“: Sein Ordner ist {path}. Gib dieser Quelle einen anderen Namen."
 no_fetch = "URL und API-Key gibt es nur bei {formats}."
 needs_key = "Mit einer URL braucht die Quelle ihren API-Key."
 key_needs_url = "Ein API-Key gehört zu einer URL: Ohne URL holt die Quelle nichts ab."
@@ -664,6 +666,7 @@ stored_before = "Schon gespeichert: {names}."
 read_in_place = "Diese Quelle wird dort gelesen, wo ihr Programm sie ablegt; die App kopiert keine Dateien hinein."
 no_upload_folder = "Diese Quelle hat keinen Ordner, in den eine Datei kommen könnte."
 pattern = "Die Datei passt nicht zu dieser Quelle: Ihr Name muss dem Muster {pattern} folgen."
+fetch_file = "Den Namen {name} bekommt die Datei, die jeder Lauf von der Instanz holt: Sie würde diese überschreiben. Benenne sie um, etwa in chat-export-1.json."
 no_manifest = "Das ist keine Manifest-Datei des claude.ai-Exports."
 no_chat_files = "Das Manifest nennt keine Chat-Dateien (conversations)."
 manifest_too_large = "Die Manifest-Datei ist zu groß."

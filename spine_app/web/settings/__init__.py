@@ -74,7 +74,9 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         # at a sink's card: its tags, not the sink
         "tags_removed": text_key("settings.done.tags_removed"),
         "checking": text_key("settings.done.checking"),
-        "unchecked": text_key("settings.done.unchecked")}
+        "unchecked": text_key("settings.done.unchecked"),
+        # a new source took the key file already there: sources.KEY_KEPT, with `?item=`
+        "key_kept": text_key("settings.done.key_kept")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (processing.save_enrich; why stands in the log) or not now, as the
 # runner is taken (those of the job: run_panel.job_error, every code of its JOB_ERRORS; the others
@@ -157,7 +159,8 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
         marked = field if at is None or place == at else ""
         refusal = Refusal(section, message or "", place, marked, inputs)
     errors = {section: message} if section else {}
-    done = {} if section else {card: t(key) for card, key in _confirmations(args).items()}
+    done = {} if section else {card: _done_text(key, args, view)
+                               for card, key in _confirmations(args).items()}
     error = None if section else _error_text(args.get("error", ""))
     # The message of the save stands at its card (the first one confirmed), else at the top.
     saved_card = next(iter(done), None)
@@ -294,6 +297,16 @@ def _error_text(code: str) -> str | None:
     """The text of the ?error= code `code`: a job's (every code of run_panel.JOB_ERRORS: the
     overview and the approvals send theirs here too) or one of ERRORS; None for any other code."""
     return job_error(code) or (t(ERRORS[code]) if code in ERRORS else None)
+
+
+def _done_text(key: str, args, view: SettingsView) -> str:
+    """The confirmation of the key `key` (of DONE): that of a new source which took the key file
+    already there names that file (sources.kept_key_file of `?item=`), or is a plain "saved"
+    when the address names no such source."""
+    if key != DONE["key_kept"]:
+        return t(key)
+    file = sources.kept_key_file(view, args.get("item", ""))
+    return t(key, file=file) if file else t(DONE["saved"])
 
 
 def _confirmations(args) -> dict[str, str]:

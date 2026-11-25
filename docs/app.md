@@ -408,7 +408,8 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 - **Name**: left empty, a source is named after its format, as an entry without `name` is
   ([sources.md](sources.md)). No two sources share a name, so a second source of a format,
   a second Claude Code folder too, needs a name of its own (`home`, `work`): a lowercase letter,
-  then up to 39 lowercase letters, digits, `_` or `-`.
+  then up to 39 lowercase letters, digits, `_` or `-`. The name `archive` is not taken: its
+  folder `knowledge/archive` is that of **Archive raw data**.
 - Every format but Claude Code reads its own folder of the instance, `knowledge/<name>` (for a
   source without a name of its own, `knowledge/<format>`), and gets its files through
   **Add files** (several at once, up to 512 MB in all). Each name must match the format's
@@ -417,8 +418,10 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 - **OpenWebUI** also takes **Instance URL** and **API key**, the fields that show while it is
   chosen. With both, every **Update now** fetches all chats of the key's owner, with their text
   attachments, before it reads the folder; without a URL it is a source of uploaded exports
-  only, and **Add files** works either way. The key goes into `secrets/source-<name>-api-key`,
-  which `spine.toml` names. At the source, the row says where it fetches from (or that it takes
+  only, and **Add files** works either way (but never a file named `chat-export-api.json`: the
+  fetch writes that name and replaces it). The key goes into `secrets/source-<name>-api-key`,
+  which `spine.toml` names; with the key field left empty, a key file already there under that
+  name counts as the key, and the confirmation names it. At the source, the row says where it fetches from (or that it takes
   uploads only) and whether its key is set, and a form changes both: an empty key field keeps the
   key that is set, a key typed in replaces one from an environment variable, and an empty URL
   makes it a source of uploads only again (its key file stays). What the instance must allow:

@@ -451,7 +451,7 @@ def _raw_sources(inst) -> list[dict]:
     return tomllib.loads(inst.config_path.read_text(encoding="utf-8")).get("sources", [])
 
 
-def test_add_form_has_a_name_field_prefilled_with_the_format(client, inst):
+def test_add_form_name_field_blank_means_the_format(client, inst):
     # The form has no JavaScript: a value could not follow the chosen format, so the field is
     # blank and a blank name is the chosen format's (the name a source has without one), while
     # no source has it.
@@ -546,6 +546,65 @@ def test_openwebui_add_with_url_and_key(client, inst):
     # Its form holds the URL to change, never the key.
     sent = fields(form(row, "/settings/sources/0/fetch"))
     assert sent == {"path": "knowledge/home", "url": "https://chat.example.org", "api_key": ""}
+
+
+def test_the_name_archive_is_reserved(client, inst):
+    # Its folder knowledge/archive is the raw-file archive's (sources.ARCHIVE_FOLDER).
+    before = inst.config_path.read_bytes()
+    response = _add(client, "openwebui", name="archive")
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _warns(_card(page, "sources")) == [
+        "Den Namen archive hat das Archiv von „Rohdaten archivieren“: Sein Ordner ist "
+        "knowledge/archive. Gib dieser Quelle einen anderen Namen."]
+    assert _name_field(page)["aria-invalid"] == "true"
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+
+
+def test_a_key_that_cannot_be_written_is_said_at_the_new_sources_row(client, inst,
+                                                                      monkeypatch):
+    # spine.toml took the new source; its key could not be written: the refusal stands at the
+    # new source's row (whose form takes the key), not at the form that adds one.
+    from spine_app.web.settings import sources
+
+    def no_secret(instance, name, value):
+        raise OSError(28, "No space left on device")
+
+    assert _add(client, "chatgpt").status_code == 303
+    monkeypatch.setattr(sources, "write_secret", no_secret)
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org",
+                    api_key=KEY)
+    assert response.status_code == 422
+    page = _parsed(response)
+    rows = _source_rows(page)
+    assert _warns(rows[1]) == [
+        "Der Schlüssel lässt sich nicht speichern: No space left on device. Der eingegebene "
+        "Schlüssel ist nicht gespeichert; gib ihn beim nächsten Speichern noch einmal ein."]
+    assert _warns(_add_form(page)) == []
+    assert fields(_add_form(page))["name"] == ""          # the add form is a new one again
+    assert KEY not in response.get_data(as_text=True)
+    assert [e.name for e in load_config(inst.config_path).sources] == ["chatgpt", "home"]
+
+
+def test_a_key_file_already_there_is_named_on_adding(client, inst):
+    # A key file under the new source's name (left by a removed source, say) counts as its key:
+    # the confirmation names it, so it is never sent to a new host unnoticed.
+    inst.secrets_dir.mkdir(exist_ok=True)
+    (inst.secrets_dir / "source-home-api-key").write_text("made-up\n", encoding="utf-8")
+    response = _add(client, "openwebui", name="home", url="https://chat.example.org")
+    assert response.status_code == 303
+    assert _ok(_card(_followed(client, response), "sources")) == [
+        "Gespeichert. Die Quelle nimmt den Schlüssel aus secrets/source-home-api-key, der schon "
+        "da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."]
+    # A key typed in, or no URL: the plain confirmation.
+    for name, more in (("work", dict(url="https://chat.example.org", api_key=KEY)),
+                       ("old", {})):
+        response = _add(client, "openwebui", name=name, **more)
+        assert _ok(_card(_followed(client, response), "sources")) == ["Gespeichert."]
+    # An address that names no such source says only that it saved.
+    page = _page(client, "?key_kept=sources&item=nope")
+    assert _ok(_card(page, "sources")) == ["Gespeichert."]
 
 
 def test_openwebui_fields_show_for_openwebui_only(client, inst):
@@ -958,6 +1017,17 @@ def _upload_many(client, index, files, path):
                        data={"path": path,
                              "file": [(io.BytesIO(content), name) for name, content in files]},
                        content_type="multipart/form-data", headers=OWN)
+
+
+def test_upload_of_the_fetchs_file_name_is_refused(client, inst):
+    # The fetch writes chat-export-api.json and replaces one that is there.
+    assert _add(client, "openwebui").status_code == 303
+    response = _upload(client, 0, "chat-export-api.json", path="knowledge/openwebui")
+    assert response.status_code == 422
+    assert _warns(_source_rows(_parsed(response))[0]) == [
+        "Den Namen chat-export-api.json bekommt die Datei, die jeder Lauf von der Instanz holt: "
+        "Sie würde diese überschreiben. Benenne sie um, etwa in chat-export-1.json."]
+    assert list((inst.home / "knowledge" / "openwebui").iterdir()) == []
 
 
 def test_upload_takes_several_files(client, export_folder):
