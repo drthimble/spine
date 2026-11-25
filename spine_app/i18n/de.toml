@@ -81,7 +81,8 @@ thalamus = "[app] thalamus muss true oder false sein"
 not_installed = "Thalamus ist nicht installiert; installiere Spine mit dem Installer aus dem Zip neu."
 # Die Karte „Agenten-Zugang“ der Übersicht (overview.html): ob Thalamus läuft (ohne Antwort in
 # kurzer Zeit gilt er als nicht laufend), was er tut, ihr Link und ihre Knöpfe, und die
-# Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp von dort scheiterte.
+# Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp von dort scheiterte (ohne
+# Ausgabe ein kurzer Grund).
 running = "Thalamus läuft."
 not_running = "Thalamus läuft nicht oder antwortet nicht."
 reads = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
@@ -90,6 +91,7 @@ start = "Starten"
 stop = "Stoppen"
 not_started = "Thalamus ist nicht gestartet:"
 not_stopped = "Thalamus ist nicht gestoppt:"
+no_output = "keine Ausgabe, siehe {log}"
 
 # Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
 # (spine_app/config_edit.py).

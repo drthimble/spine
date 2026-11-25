@@ -1164,31 +1164,73 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
 
 
 def test_start_error_shows_in_the_card(client, inst, secret, thalamus_calls, fake_thalamus):
+    # The overview at once (422), the error in the card: never through the address.
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
     log_in(client, secret)
     thalamus_scenario(fake_thalamus, fail_start=True)
     response = client.post(f"{BASE}/thalamus/start", headers=OWN)
-    assert response.status_code == 303
-    card = _thalamus_card(_page(client, response.headers["Location"]))
+    assert response.status_code == 422
+    card = _thalamus_card(parse(response.get_data(as_text=True)))
     [warning] = card.all("[data-note=warn]")
     assert warning["role"] == "alert"
     assert warning.text.startswith("Thalamus ist nicht gestartet:")
     assert warning.text.endswith("fake thalamus: cannot start")
     assert len(warning.all("br")) >= 1                      # the heading on a line of its own
     assert _card_buttons(card) == [("Starten", "/thalamus/start#thalamus")]
+    # Loaded again, the error is gone; the address carries none.
+    assert _thalamus_card(_page(client)).all("[data-note=warn]") == []
+    assert _thalamus_card(_page(client, "/?thalamus_error=x")).all("[data-note=warn]") == []
     # A stop that fails says so the same way, in the language of the page that sent it.
     thalamus_scenario(fake_thalamus)
     thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_scenario(fake_thalamus, fail_quit=True)
     response = in_english(client).post(f"{BASE}/thalamus/stop", headers=OWN)
-    [warning] = _thalamus_card(english_page(client.get(
-        f"{BASE}{response.headers['Location']}"))).all("[data-note=warn]")
+    [warning] = _thalamus_card(english_page(response, 422)).all("[data-note=warn]")
     assert warning.text == "Thalamus did not stop: fake thalamus: cannot quit"
-    # Its text is the page's to escape, never markup.
-    page = client.get(f"{BASE}/", query_string={"thalamus_error": "<b>x</b>"}).get_data(
-        as_text=True)
-    assert "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
+
+
+@pytest.mark.parametrize("output, shown", [
+    ("<b>x</b>", "Thalamus ist nicht gestartet: <b>x</b>"),
+    ("", "Thalamus ist nicht gestartet: keine Ausgabe, siehe logs/thalamus.log")],
+    ids=["escaped", "empty"])
+def test_start_output_is_text_and_never_empty(client, inst, secret, thalamus_calls,
+                                              fake_thalamus, monkeypatch, output, shown):
+    # Thalamus' output is the page's to escape, never markup; a start that printed nothing (an
+    # empty log) names the log instead.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+
+    def fails(exe, config_path, logs_dir):
+        raise thalamus.ThalamusError(output)
+
+    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    response = log_in(client, secret).post(f"{BASE}/thalamus/start", headers=OWN)
+    assert response.status_code == 422
+    raw = response.get_data(as_text=True)
+    assert "<b>x</b>" not in raw
+    [warning] = _thalamus_card(parse(raw)).all("[data-note=warn]")
+    assert warning.text == shown
+
+
+def test_start_and_stop_do_nothing_while_switched_off(client, inst, secret, thalamus_calls,
+                                                      fake_thalamus):
+    # A page from before the switch went off: back to the overview, Thalamus left as it is.
+    thalamus_calls.exe = fake_thalamus
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    url = thalamus.running_url(fake_thalamus)
+    log_in(client, secret)
+    for route in ("stop", "start"):
+        response = client.post(f"{BASE}/thalamus/{route}", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/#thalamus"
+    assert thalamus.running_url(fake_thalamus) == url
+    thalamus.stop(fake_thalamus)
+    assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
+    assert thalamus.running_url(fake_thalamus) is None
+    assert len((fake_thalamus.parent / "starts.log").read_text(
+        encoding="utf-8").splitlines()) == 1
+    assert thalamus_calls.finds == 0
 
 
 def test_every_response_forbids_framing(client, secret):
