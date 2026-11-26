@@ -49,8 +49,8 @@ def test_ingest_rejects_non_perplexity_without_writing(tmp_path):
 def test_ingest_directory_processes_all_md(tmp_path):
     log = EventLog(tmp_path / "db")
     s = ingest_copy(FIX, source="perplexity", log=log, now=NOW)
-    assert s.n_files == 4
-    assert s.n_new == 10 and s.n_rejected == 0
+    assert s.n_files == 5
+    assert s.n_new == 14 and s.n_rejected == 0
     log.close()
 
 

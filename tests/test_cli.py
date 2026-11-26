@@ -286,8 +286,8 @@ format = "chatgpt"
     assert rc == 0
     out = capsys.readouterr().out
     assert "[perplexity]" in out and "[chatgpt]" in out   # both entries' per-entry lines
-    # TOTAL line aggregates across entries: 4 perplexity .md + 1 chatgpt conversations.json
-    assert "TOTAL n_files=5" in out
+    # TOTAL line aggregates across entries: 5 perplexity .md + 1 chatgpt conversations.json
+    assert "TOTAL n_files=6" in out
     # both sources landed in the same db:
     main(["stats", "--config", str(cfg)])
     stats_out = capsys.readouterr().out

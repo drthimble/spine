@@ -16,6 +16,7 @@ _CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:[ \t]+(.+?)\s*$", re.MULTILIN
 _CITE_MARK_RE = re.compile(r"\[\^([0-9]+)_([0-9]+)\]")
 _HIDDEN_SPAN_RE = re.compile(r'<span style="display:none">.*?</span>', re.DOTALL)
 _DIV_RE = re.compile(r'<div align="center">.*?</div>', re.DOTALL)
+_ROUND_END_RE = re.compile(r'<div align="center">⁂</div>')
 _LOGO_LINE_RE = re.compile(r"^.*r2cdn\.perplexity\.ai.*$", re.MULTILINE)
 
 
@@ -59,18 +60,27 @@ def _round_heading(round_text: str) -> tuple[int, str]:
 
 
 def _split_rounds(text: str) -> list[str]:
+    """Split an export into rounds at its '---' lines.
+
+    A part starts a new round when the part before it closes with the ⁂ divider (the export ends
+    every round with it; only footnote definitions follow it) or when the part starts with an H1
+    (the next question: some exports end a round without the divider). Any other part is a
+    section of the answer before it ('---' + '## Security', or plain text) and is re-attached,
+    heading included, so a round can start with an H2/H3 only right after the divider (a
+    topic-titled answer whose question the export left out).
+    """
     # strip the logo line(s) first so the first round starts at its heading
     text = _LOGO_LINE_RE.sub("", text)
-    parts = re.split(r"(?m)^---+\s*$", text)
     rounds: list[str] = []
-    for part in parts:
+    closed = False  # the part before ended its round with the ⁂ divider
+    for part in re.split(r"(?m)^---+\s*$", text):
         if not part.strip():
             continue
-        if _round_heading(part)[0] == 0 and rounds:
-            # stray '---' inside an answer: re-attach to previous round
+        if rounds and not closed and _round_heading(part)[0] != 1:
             rounds[-1] = rounds[-1] + "\n---\n" + part
         else:
             rounds.append(part)
+        closed = bool(_ROUND_END_RE.search(part))
     return rounds
 
 
@@ -123,11 +133,12 @@ class PerplexityNormalizer:
 
     @staticmethod
     def _round_body(round_text: str) -> str:
-        # everything after the first heading line
+        # everything after the round's heading line; a round that does not start with a heading
+        # is all body (a heading further down is one of its sections)
         lines = round_text.splitlines()
         for i, line in enumerate(lines):
-            if _HEADING_RE.match(line):
-                return "\n".join(lines[i + 1:])
+            if line.strip():
+                return "\n".join(lines[i + 1:]) if _HEADING_RE.match(line) else round_text
         return round_text
 
     def _parse_round(self, round_text: str, base_meta: dict) -> list[dict]:
