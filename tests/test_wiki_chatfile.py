@@ -667,8 +667,14 @@ def test_a_scope_with_an_unbalanced_paren_keeps_only_the_note():
      None),
     ("- [x] k: `v` port; confirmed; observed) stimmt", "- [ ] k: `v` port; confirmed; observed)",
      None),
+    # a new line that goes on after its group, or whose group has no space before it, is no
+    # fact even where an old ticked line's group would match its head
+    ("- [x] k: `v` (port; confirmed; observed) stimmt", "- [ ] k: `v` x", None),
+    ("- [x] k: `v (port; confirmed; observed) stimmt", "- [ ] k: `v`(port; confirmed; observed)",
+     None),
 ], ids=["group_without_end", "group_with_parens_without_end", "group_never_closes", "no_group",
-        "no_space_before_group", "group_never_opens"])
+        "no_space_before_group", "group_never_opens", "text_after_group",
+        "no_space_before_group_head_matches"])
 def test_ticks_of_lines_changed_by_hand(old, new, kept):
     """Lines edited by hand: a ticked fact keeps tick and note where its group can still be
     told apart, and nothing is ticked where it cannot."""
