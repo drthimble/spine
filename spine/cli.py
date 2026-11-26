@@ -25,8 +25,8 @@ from spine.backup_run import (RestorePlan, make_backup, record_restore, restore_
                               restore_preview_all, skipped_line)
 from spine.backup_zip import BackupError, open_backup, parse_parts
 from spine.check import iter_checks
-from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, home_wiki,
-                          load_config)
+from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, bank_of,
+                          home_wiki, load_config)
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
                           refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
@@ -674,7 +674,7 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         overall_rc = 0
         if filtered and not tag_warnings_shown:
             overall_rc = _warn(args, [coded_text(warning) for warning in effective.warnings])
-        seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
+        seen_targets: dict[tuple, tuple[str, str]] = {}  # bank_of -> (first sink, its namespace)
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
@@ -684,11 +684,12 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
 
 
 def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
-              effective: EffectiveTags, seen_targets: dict[tuple, str], progress) -> int:
+              effective: EffectiveTags, seen_targets: dict[tuple, tuple[str, str]],
+              progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
     enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
-    summary, or its error, under the run's "sinks". `seen_targets` maps (provider, namespace) to
-    the first sink of this run that claimed it. Returns 2 when the sink failed in any way or
+    summary, or its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to the
+    first sink of this run on it and that sink's cursor namespace. Returns 2 when the sink failed in any way or
     warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
     try:
@@ -707,18 +708,22 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
         say(coded(f"  WARNING: {warning}", warning))   # under the sink's header, so not _warn
         args._run_details.setdefault("warnings", []).append(warning)
         rc = 2
-    # The cursor is keyed by (provider, the sink's namespace: a Hindsight sink's
-    # <connection>/<bank>, a radar's bank, a wiki's repo), not by the sink's name — so two sinks
-    # with the same provider and namespace share one cursor/retry set, and the second would
-    # process nothing.
-    provider = resolved.config.provider
-    target = (provider, runner.sink.namespace)
-    if target in seen_targets:
-        print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
-              f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this "
-              f"run likely projects nothing for it (give it a distinct bank)")
+    # A second sink on one bank (bank_of): on the same cursor (provider and namespace: a Hindsight
+    # sink's <connection>/<bank>, a radar's bank, a wiki's repo; not the sink's name) it would
+    # process nothing; on a cursor of its own (another connection to the server) it delivers
+    # every chat into the bank a second time.
+    provider, namespace = resolved.config.provider, runner.sink.namespace
+    bank = bank_of(resolved.config)
+    if bank not in seen_targets:
+        seen_targets[bank] = (sink_cfg.name, namespace)
+    elif seen_targets[bank][1] == namespace:
+        print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/{namespace} as "
+              f"{seen_targets[bank][0]!r}; they share one cursor, so this run likely projects "
+              f"nothing for it (give it a distinct bank)")
     else:
-        seen_targets[target] = sink_cfg.name
+        print(f"  WARNING: sink {sink_cfg.name!r} writes into the same bank as "
+              f"{seen_targets[bank][0]!r} ({' · '.join(bank[1:])}); both sinks deliver every "
+              f"chat to the same bank (give it a distinct bank)")
     summary = runner.replay() if args.replay else runner.sync()
     details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
     if stale:

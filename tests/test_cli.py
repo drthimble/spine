@@ -1182,6 +1182,20 @@ def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsy
     assert {call["url"] for call in posted} == {"http://a:1/v1/default/banks/shared/memories"}
 
 
+def test_cli_sync_warns_on_two_connections_to_one_server_and_bank(tmp_path, monkeypatch,
+                                                                    capsys):
+    # A cursor each, but one bank: both sinks deliver every chat into it.
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, _two_auto_sinks(db, "http://a:1/"))
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert ("  WARNING: sink 'second' writes into the same bank as 'first' (http://a:1 · "
+            "shared); both sinks deliver every chat to the same bank (give it a distinct bank)"
+            ) in capsys.readouterr().out.splitlines()
+    sent = [call["url"] for call in posted]
+    assert sent == ["http://a:1/v1/default/banks/shared/memories"] * 2
+
+
 def test_cli_sync_gives_the_same_bank_name_on_two_servers_a_cursor_each(tmp_path, monkeypatch,
                                                                          capsys):
     from spine.sink.cursor import CursorStore

@@ -226,15 +226,16 @@ def cursor_namespace(sink: SinkConfig) -> str:
     return sink.bank
 
 
-def _bank_of(sink: SinkConfig) -> tuple[str, ...] | None:
-    """The bank `sink` writes into, for the checks across sinks in load_config: a Hindsight
-    sink's server address (its connection's url, without a trailing slash: two connections to
-    one server share its banks) and bank, a radar's bank, which only names its cursor; None for
-    a wiki. Two sinks that share a cursor (cursor_namespace) always share this bank."""
+def bank_of(sink: SinkConfig) -> tuple[str, ...]:
+    """The bank `sink` writes into, (provider, ...where), for the checks across sinks (load_config
+    and sync's warning): a Hindsight sink's server address (its connection's url, without a
+    trailing slash: two connections to one server share its banks) and bank, a radar's bank,
+    which only names its cursor, a wiki's repo resolved. Two sinks that share a cursor
+    (cursor_namespace) always share this bank."""
     if sink.provider == "hindsight":
         return (sink.provider, sink.base_url.rstrip("/"), sink.bank)
     if sink.provider == "wiki":
-        return None
+        return (sink.provider, str(Path(sink.repo).resolve()))
     return (sink.provider, sink.bank)
 
 
@@ -935,18 +936,18 @@ def config_from_text(text: str, path) -> Config:
              for name, s in _named_tables(data, "sinks").items()}
     _check_wikis(sinks)
     # The sync cursor and the retry list are keyed by provider and cursor_namespace, not by sink
-    # name, so two sinks on one bank (_bank_of) may share them. Another sink on the bank of a
+    # name, so two sinks on one bank (bank_of) may share them. Another sink on the bank of a
     # manual one would consume its approvals (an approval only puts the chat on that retry list)
     # — and, with approval = "auto", deliver every chat into the shared bank. A second sink on
     # the bank of a summary sink would find nothing left to do, and the summary sink's sync would
     # get chats its own cursor never saw. Where both reasons apply, the summary one is named. Two
-    # auto chat sinks sharing a cursor only get a warning at sync time.
+    # auto chat sinks on one bank only get a warning at sync time. A wiki has no bank;
+    # _check_wikis gives each one a repo of its own.
     first_on: dict[tuple[str, ...], SinkConfig] = {}
     for sink in sinks.values():
-        bank = _bank_of(sink)
-        if bank is None:
-            continue                                 # a wiki: it has no bank
-        earlier = first_on.setdefault(bank, sink)
+        if sink.provider == "wiki":
+            continue
+        earlier = first_on.setdefault(bank_of(sink), sink)
         if earlier is sink:
             continue
         for key, value, code in (("content", "summary", "config.summary_bank_shared"),
