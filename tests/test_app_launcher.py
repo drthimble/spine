@@ -715,6 +715,66 @@ def test_quit_stops_a_running_app(tmp_path, capsys):
         app.stderr.close()
 
 
+# --- spine-app --url --------------------------------------------------------------------------
+
+def test_url_prints_the_start_url_of_the_running_app(tmp_path, monkeypatch, capsys, stub):
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    try_lock(inst).release()                # a running app has created its app.lock
+    stub.answer = {"app": "spine-app", "instance": inst.instance_id}
+    stub.secret = secret
+    _write_app_json(inst, stub.port)
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    monkeypatch.setattr(webbrowser, "open", _no_browser)
+    assert launcher.main(["--url", "--config", str(config)]) == 0
+    assert capsys.readouterr() == (launcher.start_url(stub.port, secret) + "\n", "")
+    assert len(stub.nonces) == 1                     # the proof of the secret was asked for
+    assert not (inst.logs_dir / "app.log").exists()  # the URL carries the key: nothing logs it
+
+
+@pytest.mark.parametrize("with_config", [False, True], ids=["default folder", "--config"])
+def test_url_without_an_instance_creates_nothing(tmp_path, monkeypatch, capsys, with_config):
+    home = tmp_path / "user" / "spine"
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: home)
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    argv = ["--url"]
+    if with_config:
+        config = _config(tmp_path)
+        argv += ["--config", str(config)]
+    assert launcher.main(argv) == 1
+    assert capsys.readouterr() == ("", "spine-app is not running\n")
+    assert not home.exists() and not (tmp_path / "user").exists()
+    if with_config:
+        assert sorted(p.name for p in config.parent.iterdir()) == ["spine.toml"]
+
+
+def test_url_when_the_app_has_ended(tmp_path, capsys):
+    # A former app left its secret, its app.lock and an app.json behind; nothing answers there.
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    load_or_create_secret(inst)
+    try_lock(inst).release()
+    _write_app_json(inst, _free_port())
+    assert launcher.main(["--url", "--config", str(config)]) == 1
+    assert capsys.readouterr() == ("", "spine-app is not running\n")
+
+
+def test_url_of_a_config_that_is_no_file(tmp_path, capsys):
+    assert launcher.main(["--url", "--config", str(tmp_path / "missing.toml")]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.startswith("spine-app: ")
+
+
+@pytest.mark.parametrize("other", ["--quit", "--no-browser"])
+def test_url_excludes_quit_and_no_browser(tmp_path, monkeypatch, capsys, other):
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    with pytest.raises(SystemExit) as exited:
+        launcher.main(["--url", other, "--config", str(_config(tmp_path))])
+    assert exited.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
 def _forbid_signals(monkeypatch):
     """Fail a test whose code signals a process (the app runs in this process here: a signal
     would hit the tests); os.kill(pid, 0), which only asks whether a pid lives, still works."""
