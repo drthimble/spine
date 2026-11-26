@@ -451,7 +451,7 @@ def test_restore_round_trip_all_parts(instance, capsys):
         (run,) = [r for r in runlog.last(10) if r.command == "restore"]
     assert run.details == {"restore": {"from": str(out), "parts": ["db", "wiki", "config"],
                                        "chats": 2, "events": len(events), "deleted_again": 0,
-                                       "wiki_files": 2, "config_files": 2}}
+                                       "wiki_files": 2, "config_files": 1}}
 
 
 def test_restore_only_db_leaves_wiki_and_config(instance, capsys):
@@ -689,8 +689,9 @@ def test_restore_without_the_db_part_records_in_the_database_there(instance, cap
     assert rc == 0
     with closing(RunLog(instance / "spine.db", readonly=True)) as runlog:
         (run,) = [r for r in runlog.last(10) if r.command == "restore"]
+    # Over the state it was made of: nothing to add or change.
     assert run.details == {"restore": {"from": str(out), "parts": ["wiki", "config"],
-                                       "wiki_files": 2, "config_files": 2}}
+                                       "wiki_files": 0, "config_files": 0}}
     fresh = tmp_path_factory.mktemp("fresh")         # no database: none is made for the record
     monkeypatch.chdir(fresh)
     rc, _ = _restore(capsys, str(out), "--only", "config", "--yes")
@@ -882,6 +883,30 @@ def test_the_preview_leaves_out_what_the_restored_database_lists_as_deleted(inst
     assert not (repo / "chats" / "2026" / "gone.md").exists()
 
 
+@pytest.mark.parametrize("files", [None, "x", {"wiki": "x"}])
+def test_a_restore_counts_what_it_restored_not_the_stamps_files(instance, capsys, files):
+    # The stamp's file counts are for humans and not checked: one without usable counts
+    # restores and records like any other.
+    out = _backup(capsys, instance)
+    _change_everything(instance)
+    with zipfile.ZipFile(out) as zf:
+        entries = [(info, zf.read(info)) for info in zf.infolist()]
+    stamp = json.loads(entries[0][1])
+    if files is None:
+        del stamp["files"]
+    else:
+        stamp["files"] = files
+    with zipfile.ZipFile(out, "w") as zf:
+        for info, data in entries:
+            zf.writestr(info, json.dumps(stamp) if info.filename == "backup.json" else data)
+    rc, lines = _restore(capsys, str(out), "--only", "wiki,config", "--yes")
+    assert rc == 0, lines
+    (run,) = _restore_runs(instance / "spine.db")
+    # SCHEMA.md changed back and notes/n.md added; tags.txt replaced (spine.toml held the same)
+    assert run.details == {"restore": {"from": str(out), "parts": ["wiki", "config"],
+                                       "wiki_files": 2, "config_files": 1}}
+
+
 def _restore_runs(db: Path) -> list:
     with closing(RunLog(db, readonly=True)) as runlog:
         return [run for run in runlog.last(10) if run.command == "restore"]
@@ -901,7 +926,7 @@ def test_a_partial_restore_records_the_parts_done(instance, capsys, monkeypatch)
     (run,) = _restore_runs(instance / "spine.db")
     assert run.rc == 2
     assert run.details["restore"]["parts"] == ["db", "config"]      # in the order of PARTS
-    assert run.details["restore"]["config_files"] == 2 and run.details["restore"]["chats"] == 2
+    assert run.details["restore"]["config_files"] == 1 and run.details["restore"]["chats"] == 2
     assert "wiki_files" not in run.details["restore"]
     assert run.details["error"] == lines[0]
 

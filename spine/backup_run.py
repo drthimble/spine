@@ -277,8 +277,8 @@ def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, starte
                    error: str | None = None) -> None:
     """Record the restore of `src` (restore_all, which returned `plan`) in the run log of the
     SSOT file `db`: command "restore", started at `started_at`, with the parts and per part
-    what it brought (the database's chats, events and chats deleted again; the files of the
-    parts wiki and config). A restore that stopped after some parts records only the parts
+    what it brought (the database's chats, events and chats deleted again; the files the parts
+    wiki and config added or changed, counted by their previews, never by the stamp). A restore that stopped after some parts records only the parts
     `done` (in the order of PARTS), its `rc` and why it stopped (`error`, the run's "error").
     Only into a database that is there (the one restored, or without the part db the one at
     `db`): without one there is no record, no database is made for it. Raises sqlite3.Error;
@@ -291,9 +291,9 @@ def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, starte
         details.update(chats=plan.db.backup.chats, events=plan.db.backup.events,
                        deleted_again=len(plan.db.redelete))
     if plan.wiki is not None and "wiki" in parts:
-        details["wiki_files"] = plan.stamp.files["wiki"] - len(plan.wiki.skipped_deleted)
+        details["wiki_files"] = plan.wiki.added + plan.wiki.changed
     if plan.config is not None and "config" in parts:
-        details["config_files"] = plan.stamp.files["config"]
+        details["config_files"] = len(plan.config.replaced) + len(plan.config.created)
     record = {"restore": details} if error is None else {"restore": details, "error": error}
     with closing(RunLog(db)) as runlog:
         runlog.finish(runlog.start("restore", started_at),
