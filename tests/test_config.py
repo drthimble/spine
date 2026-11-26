@@ -13,6 +13,7 @@ from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, Sour
                           SinkConfig, chosen_languages, config_from_text, home_wiki, load_config,
                           summary_language)
 from spine.enrich import Enricher, OpenAIChatClient
+from spine.wiki.forge import clone_url
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE, find_pack
 from spine.wiki.synth import PageWriter, Splitter
 from tests.wiki_helpers import copy_pack
@@ -822,7 +823,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         "wiki", str(Path.home() / "wiki"), None, None)
     # Its connection's keys and the switches (token_file is the alternative to token_env, so
     # the example leaves it commented).
-    assert (wiki.forge, wiki.web_url, wiki.repo_url, wiki.token_env, wiki.token_file,
+    assert (wiki.forge, wiki.web_url, wiki.clone_url, wiki.token_env, wiki.token_file,
             wiki.branch, wiki.mode, wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "https://git.example/you/wiki.git",
         "SPINE_WIKI_TOKEN", None, "main", "direct_write", "manual", True, 3)
@@ -1069,11 +1070,10 @@ def test_manual_wiki_is_allowed(tmp_path):
 # --- the wiki's forge: its connection [wikis.<name>] says where it pulls from and publishes to ---
 
 # The wiki's remote fields of SinkConfig, and its switches.
-_FORGE_KEYS = ("forge", "web_url", "repo_url", "branch", "mode", "token_env", "token_file",
+_FORGE_KEYS = ("forge", "web_url", "clone_url", "branch", "mode", "token_env", "token_file",
                "maintain_pages", "home", "push_attempts")
 # The keys of a wiki connection on Forgejo.
-_FORGE = ('web_url = "https://git.example/Karl/wiki"\n'
-          'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
+_FORGE = 'web_url = "https://git.example/Karl/wiki"\nforge = "forgejo"\n'
 
 
 def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
@@ -1089,7 +1089,7 @@ def test_wiki_forge_keys_parse(tmp_path):
     sink = load_config(_write(tmp_path, _wiki(
         'mode = "pr_only"\nmaintain_pages = false\n',
         conn=_FORGE + 'branch = "trunk"\ntoken_env = "SPINE_WIKI_TOKEN"\n'))).sinks["wiki"]
-    assert (sink.forge, sink.web_url, sink.repo_url, sink.branch, sink.mode, sink.token_env,
+    assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.mode, sink.token_env,
             sink.token_file, sink.maintain_pages) == (
         "forgejo", "https://git.example/Karl/wiki", "https://git.example/Karl/wiki.git",
         "trunk", "pr_only", "SPINE_WIKI_TOKEN", None, False)
@@ -1107,10 +1107,6 @@ def test_wiki_forge_keys_parse(tmp_path):
     sink = load_config(_write(tmp_path, _wiki("", conn=_FORGE))).sinks["wiki"]
     assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
         "main", 3, "direct_write", True)
-    # repo_url is kept as given: any URL git clones, no form of web_url.
-    sink = load_config(_write(tmp_path, _wiki("", conn=_FORGE.replace(
-        "https://git.example/Karl/wiki.git", "git@git.example:Karl/wiki.git")))).sinks["wiki"]
-    assert sink.repo_url == "git@git.example:Karl/wiki.git"
     # Without a connection: None, but a wiki's maintain_pages is its default.
     sink = load_config(_write(tmp_path, _wiki(""))).sinks["wiki"]
     assert {key: getattr(sink, key) for key in _FORGE_KEYS} == {
@@ -1135,9 +1131,9 @@ def test_config_gitlab_web_url(tmp_path):
     """forge = "gitlab" takes a project in subgroups; each forge's web_url error names its own
     address form and never repeats the URL (it might hold credentials)."""
     sink = load_config(_write(tmp_path, _wiki("", conn=(
-        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n'
-        'repo_url = "https://gitlab.com/g/s/p.git"\n')))).sinks["wiki"]
-    assert (sink.forge, sink.web_url) == ("gitlab", "https://gitlab.com/g/s/p")
+        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n')))).sinks["wiki"]
+    assert (sink.forge, sink.web_url, sink.clone_url) == (
+        "gitlab", "https://gitlab.com/g/s/p", "https://gitlab.com/g/s/p.git")
     gitlab = ("[wikis.wiki]: web_url must be the project's address "
               "http(s)://host/group[/subgroup…]/project "
               "(no credentials, no '.git', no '/' at the end)")
@@ -1150,7 +1146,7 @@ def test_config_gitlab_web_url(tmp_path):
             ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
             ('forge = "github"\nweb_url = "https://h/g/p"\n',
              "[wikis.wiki]: unknown forge 'github'; valid: forgejo, gitlab")):
-        error = _config_error(tmp_path, _wiki("", conn=keys + 'repo_url = "ssh://h/r"\n'))
+        error = _config_error(tmp_path, _wiki("", conn=keys))
         assert error == message, keys
         assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
 
@@ -1161,23 +1157,18 @@ def test_wiki_forge_key_errors(tmp_path):
 
     web = ("web_url must be the repository's address http(s)://host/owner/repo "
            "(no credentials, no '.git', no '/' at the end)")
-    repo_url = 'repo_url = "https://g.example/o/r.git"\n'
     # The connection's own keys: checked where they stand, in [wikis.wiki].
     for conn, message in [
-            ('forge = "github"\nweb_url = "https://g.example/o/r"\n' + repo_url,
+            ('forge = "github"\nweb_url = "https://g.example/o/r"\n',
              "unknown forge 'github'; valid: forgejo, gitlab"),
-            ('forge = 3\nweb_url = "https://g.example/o/r"\n' + repo_url,
+            ('forge = 3\nweb_url = "https://g.example/o/r"\n',
              "unknown forge 3; valid: forgejo, gitlab"),
-            ('forge = "forgejo"\n' + repo_url, "web_url must be a non-empty string"),
-            ('forge = "forgejo"\nweb_url = 3\n' + repo_url, "web_url must be a non-empty string"),
-            ('forge = "forgejo"\nweb_url = "https://g.example/o/r"\n',
-             "repo_url must be a non-empty string"),
-            ('forge = "forgejo"\nweb_url = "https://g.example/o/r"\nrepo_url = " "\n',
-             "repo_url must be a non-empty string"),
-            ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n' + repo_url, web),
-            ('forge = "forgejo"\nweb_url = "https://g.example/o/r.git"\n' + repo_url, web),
-            ('forge = "forgejo"\nweb_url = "https://g.example/o"\n' + repo_url, web),
-            ('forge = "forgejo"\nweb_url = "ssh://g.example/o/r"\n' + repo_url, web),
+            ('forge = "forgejo"\n', "web_url must be a non-empty string"),
+            ('forge = "forgejo"\nweb_url = 3\n', "web_url must be a non-empty string"),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o/r.git"\n', web),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o"\n', web),
+            ('forge = "forgejo"\nweb_url = "ssh://g.example/o/r"\n', web),
             (_FORGE + 'token_env = "T"\ntoken_file = "t"\n', "token_env or token_file, not both"),
             (_FORGE + 'token_env = ""\n', "token_env must be a non-empty string"),
             (_FORGE + 'token_file = 3\n', "token_file must be a non-empty string"),
@@ -1213,31 +1204,18 @@ def test_wiki_forge_key_errors(tmp_path):
                            ).sinks["wiki"].branch == good
 
 
-def test_repo_url_is_a_clone_url_without_credentials(tmp_path):
-    """repo_url is what git clones: http(s)://, ssh://, file:// or the scp form user@host:path.
-    An http(s) URL holds no user and no password (the token comes from token_env or token_file),
-    no URL a password; the message never repeats the value."""
-    for good in ("https://git.example/Karl/wiki.git", "http://git.example:3000/Karl/wiki.git",
-                 "ssh://git@git.example/Karl/wiki.git", "ssh://git.example:2222/Karl/wiki.git",
-                 "git@git.example:Karl/wiki.git", "file:///srv/git/wiki.git"):
-        conn = _FORGE.replace("https://git.example/Karl/wiki.git", good)
-        assert load_config(_write(tmp_path, _wiki("", conn=conn))).sinks["wiki"].repo_url == (
-            good)
-    form = ("[wikis.wiki]: repo_url must be a clone URL: http(s)://, ssh://, file:// or "
-            "user@host:path")
-    credentials = ("[wikis.wiki]: repo_url must not hold a password, nor a user in an http(s) "
-                   "URL (the token comes from token_env or token_file)")
-    for bad, message in (("/srv/git/wiki.git", form), ("wiki.git", form),
-                         ("ftp://git.example/Karl/wiki.git", form),
-                         ("git.example:Karl/wiki.git", form), ("https://", form),
-                         ("https://Karl@git.example/Karl/wiki.git", credentials),
-                         ("https://Karl:s3cret@git.example/Karl/wiki.git", credentials),
-                         ("http://:s3cret@git.example/Karl/wiki.git", credentials),
-                         ("ssh://git:s3cret@git.example/Karl/wiki.git", credentials)):
-        conn = _FORGE.replace("https://git.example/Karl/wiki.git", bad)
-        error = _config_error(tmp_path, _wiki("", conn=conn))
-        assert error == message, bad
-        assert "s3cret" not in error and "Karl" not in error, bad
+def test_repo_url_is_an_unknown_key(tmp_path):
+    """A wiki connection has one address, web_url: git clones web_url + ".git" (clone_url), so
+    repo_url is a key like any other the connection does not know."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _wiki("", conn=_FORGE + 'repo_url = "https://g/o/r.git"\n')))
+    assert exc.value.message.code == "config.connection_keys"
+    assert str(exc.value).startswith("[wikis.wiki]: unknown key(s): repo_url; valid: ")
+
+
+def test_the_clone_url_is_web_url_with_git():
+    assert clone_url("https://git.example.org/me/wiki") == "https://git.example.org/me/wiki.git"
+    assert clone_url("https://gitlab.com/team/sub/docs") == "https://gitlab.com/team/sub/docs.git"
 
 
 def test_forge_keys_belong_to_a_wiki(tmp_path):
@@ -1849,7 +1827,6 @@ def test_wiki_sink_takes_its_connection(tmp_path):
     cfg = load_config(_write(tmp_path, '''
 [wikis.team]
 web_url = "https://git.example/t/wiki"
-repo_url = "https://git.example/t/wiki.git"
 forge = "forgejo"
 token_file = "secrets/t"
 [sinks.team]
@@ -1859,15 +1836,9 @@ repo = "wikis/team"
 '''))
     s = cfg.sinks["team"]
     assert (s.web_url, s.forge, s.branch) == ("https://git.example/t/wiki", "forgejo", "main")
-    assert s.repo_url == "https://git.example/t/wiki.git"
+    assert s.clone_url == "https://git.example/t/wiki.git"
     assert s.token_file == str(tmp_path / "secrets/t")
     assert (s.mode, s.push_attempts, s.repo) == ("direct_write", 3, str(tmp_path / "wikis/team"))
-
-
-def test_wiki_connection_needs_repo_url(tmp_path):
-    text = ('[wikis.team]\nweb_url = "https://git.example/t/wiki"\nforge = "forgejo"\n'
-            '[sinks.team]\nprovider = "wiki"\nwiki = "team"\nrepo = "w"\n')
-    assert _config_error(tmp_path, text) == "[wikis.team]: repo_url must be a non-empty string"
 
 
 @pytest.mark.parametrize("missing, message", [
@@ -1876,7 +1847,6 @@ def test_wiki_connection_needs_repo_url(tmp_path):
 ])
 def test_wiki_connection_needs_web_url_and_forge(tmp_path, missing, message):
     keys = {"web_url": 'web_url = "https://git.example/t/wiki"\n',
-            "repo_url": 'repo_url = "https://git.example/t/wiki.git"\n',
             "forge": 'forge = "forgejo"\n'}
     del keys[missing]
     assert _config_error(tmp_path, "[wikis.team]\n" + "".join(keys.values())) == message
@@ -1919,7 +1889,7 @@ def test_names_follow_one_rule(tmp_path, name):
     rule = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
     tables = {
         "sink": f'[sinks."{name}"]\nprovider = "wiki"\nrepo = "w"\n',
-        "wiki": (f'[wikis."{name}"]\nweb_url = "https://h/o/r"\nrepo_url = "https://h/o/r.git"\n'
+        "wiki": (f'[wikis."{name}"]\nweb_url = "https://h/o/r"\n'
                  'forge = "forgejo"\n'),
         "hindsight": f'[hindsight."{name}"]\nurl = "http://h"\n',
     }
@@ -1967,8 +1937,8 @@ def test_a_wiki_sink_takes_its_remote_only_from_its_connection(tmp_path, keys):
 
 
 @pytest.mark.parametrize("table, keys, valid", [
-    ('[wikis.w]\nweb_url = "https://h/o/r"\nrepo_url = "https://h/o/r.git"\nforge = "forgejo"\n',
-     'mode = "pr_only"\n', "branch, description, forge, repo_url, token_env, token_file, web_url"),
+    ('[wikis.w]\nweb_url = "https://h/o/r"\nforge = "forgejo"\n',
+     'mode = "pr_only"\n', "branch, description, forge, token_env, token_file, web_url"),
     ('[hindsight.h]\nurl = "http://h"\n', 'bank = "b"\n', "token_env, token_file, url"),
 ])
 def test_an_unknown_key_in_a_connection_names_the_table(tmp_path, table, keys, valid):
@@ -1984,7 +1954,6 @@ def test_unused_connection_is_fine(tmp_path):
     cfg = load_config(_write(tmp_path, '''
 [wikis.facts]
 web_url = "https://git.example/t/facts"
-repo_url = "git@git.example:t/facts.git"
 forge = "gitlab"
 branch = "trunk"
 description = "Facts, curated by hand"
@@ -1995,7 +1964,6 @@ token_file = "secrets/hs"
 '''))
     assert cfg.sinks == {}
     assert cfg.wikis == {"facts": {"web_url": "https://git.example/t/facts",
-                                   "repo_url": "git@git.example:t/facts.git",
                                    "forge": "gitlab", "branch": "trunk",
                                    "token_env": "FACTS_TOKEN",
                                    "description": "Facts, curated by hand"}}
@@ -2004,13 +1972,13 @@ token_file = "secrets/hs"
 
 
 @pytest.mark.parametrize("text, message", [
-    ('[wikis.w]\nweb_url = "https://h/o/r"\nrepo_url = "https://h/o/r.git"\nforge = "forgejo"\n'
+    ('[wikis.w]\nweb_url = "https://h/o/r"\nforge = "forgejo"\n'
      'description = 3\n', "[wikis.w]: description must be a non-empty string"),
-    ('[wikis.w]\nweb_url = "https://h/o"\nrepo_url = "https://h/o.git"\nforge = "forgejo"\n',
+    ('[wikis.w]\nweb_url = "https://h/o"\nforge = "forgejo"\n',
      "[wikis.w]: web_url must be the repository's address http(s)://host/owner/repo"),
-    ('[wikis.w]\nweb_url = "https://h/o/r"\nrepo_url = "https://h/o/r.git"\nforge = "forgejo"\n'
+    ('[wikis.w]\nweb_url = "https://h/o/r"\nforge = "forgejo"\n'
      'branch = "a..b"\n', "[wikis.w]: branch 'a..b' is not a branch name"),
-    ('[wikis.w]\nweb_url = "https://h/o/r"\nrepo_url = "https://h/o/r.git"\nforge = "forgejo"\n'
+    ('[wikis.w]\nweb_url = "https://h/o/r"\nforge = "forgejo"\n'
      'token_env = "T"\ntoken_file = "t"\n', "[wikis.w]: token_env or token_file, not both"),
     ('[hindsight.h]\n', "[hindsight.h]: url must be a non-empty string"),
     ('[hindsight.h]\nurl = "http://u:s3cret@h"\n',

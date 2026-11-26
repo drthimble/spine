@@ -494,7 +494,6 @@ def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
 
 
 _FORGE_WIKI = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-               'repo_url = "https://forgejo.example/me/wiki.git"\n'
                'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                'repo = "wiki"\nwiki = "wiki"\n')
 _HOME_WIKI = ('[sinks.home]\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
@@ -504,7 +503,6 @@ _HOME_WIKI = ('[sinks.home]\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
 def _forge_wiki(name: str) -> str:
     """A further wiki `name` with a forge, its repo the folder `name`."""
     return (f'[wikis.{name}]\nweb_url = "https://forgejo.example/{name}/wiki"\n'
-            f'repo_url = "https://forgejo.example/{name}/wiki.git"\n'
             f'forge = "forgejo"\n[sinks.{name}]\nprovider = "wiki"\n'
             f'repo = "{name}"\nwiki = "{name}"\n')
 
@@ -550,11 +548,9 @@ def test_sinks_say_what_they_do(tmp_path):
     # every chat or the approved ones, the tags it takes, what a bank gets, and the author.
     cfg = _config(tmp_path, 'author = "Ada Example"\n'
                             '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-                            'repo_url = "https://forgejo.example/me/wiki.git"\n'
                             'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                             'repo = "wiki"\nhome = true\nwiki = "wiki"\nwith_author = true\n'
                             '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
-                            'repo_url = "https://forgejo.example/team/wiki.git"\n'
                             'forge = "forgejo"\nbranch = "dev"\ntoken_env = "TEAM_TOKEN"\n'
                             '[sinks.team_wiki]\nprovider = "wiki"\nrepo = "team"\n'
                             'wiki = "team_wiki"\nmode = "pr_only"\napproval = "manual"\n'
@@ -589,11 +585,10 @@ def test_sinks_and_runs_know_their_forge(tmp_path):
         name: asdict(SyncSummary(n_conversations=1)) for name in ("wiki", "team", "gone")}})
     cfg.write_text('db = "spine.db"\n'
                    '[wikis.wiki]\nweb_url = "https://gitlab.com/g/s/p"\n'
-                   'repo_url = "https://gitlab.com/g/s/p.git"\nforge = "gitlab"\n'
+                   'forge = "gitlab"\n'
                    '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
                    'wiki = "wiki"\n'
                    '[wikis.team]\nweb_url = "https://forgejo.example/team/wiki"\n'
-                   'repo_url = "https://forgejo.example/team/wiki.git"\n'
                    'forge = "forgejo"\n[sinks.team]\nprovider = "wiki"\n'
                    'repo = "team"\nwiki = "team"\n'
                    '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'

@@ -96,7 +96,7 @@ def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
     def add_wiki(doc):
         config_edit.set_named(doc, "wikis", "wiki", {
             "forge": "forgejo", "web_url": "https://git.example/K/wiki",
-            "repo_url": "https://git.example/K/wiki.git", "token_file": "secrets/wiki.token"})
+            "token_file": "secrets/wiki.token"})
         config_edit.set_named(doc, "sinks", "wiki", {"provider": "wiki", "wiki": "wiki",
                                                      "repo": "wikis/wiki"})
 

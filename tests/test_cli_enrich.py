@@ -1167,7 +1167,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
 
     # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
     forge = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-             'repo_url = "https://forgejo.example/me/wiki.git"\nforge = "forgejo"\n'
+             'forge = "forgejo"\n'
              + WIKI + 'wiki = "wiki"\n')
     cfg = _config(tmp_path, f'db = "{db}"\n' + forge)
     error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "

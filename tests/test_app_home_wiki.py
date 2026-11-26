@@ -35,7 +35,6 @@ FORGE_WIKI = """
 [wikis.team]
 forge = "forgejo"
 web_url = "https://forge.example/team/wiki"
-repo_url = "https://forge.example/team/wiki.git"
 
 [sinks.team]
 provider = "wiki"

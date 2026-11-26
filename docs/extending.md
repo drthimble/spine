@@ -335,7 +335,8 @@ class Forge(Protocol):
   forge's form, else a `ValueError` whose message names that form and never repeats the value (it
   may hold credentials). `load_config` reports that message as the sink's config error.
 - `full_name` is the repository's whole path, as messages name the repository. What git clones
-  is the connection's `repo_url`, not the forge's to derive.
+  is `web_url` + `.git` for every forge (`spine.wiki.forge.clone_url`, the rule Thalamus shares):
+  a forge whose https clone address has another form does not fit.
 - `slug` is a function of `spine/wiki/anchors.py` (`slug` for Forgejo, `gitlab_slug` for GitLab);
   add one there for a forge that builds anchors otherwise.
 - The links go into the pages and `review.md` as they are: quote the branch and the path.

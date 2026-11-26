@@ -53,16 +53,16 @@ class _Forged(Wiki):
 
     def use(self, client=None, **kw) -> None:
         """The sink built anew: the Publisher's keywords among `kw` build its Publisher on
-        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `repo_url`
+        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `clone_url`
         the origin, `token` TOKEN and `token_source` SOURCE unless given; the rest go to the
         WikiSink."""
         keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts",
-                "repo_url")
+                "clone_url")
         publishing = {key: value for key, value in kw.items() if key in keys}
         rest = {key: value for key, value in kw.items() if key not in keys}
         forge = publishing.pop("forge", self.forge)
         publisher = None if forge is None else Publisher(
-            self.repo, forge, **{"name": "wiki", "repo_url": str(self.origin), "token": TOKEN,
+            self.repo, forge, **{"name": "wiki", "clone_url": str(self.origin), "token": TOKEN,
                                  "token_source": SOURCE, **publishing})
         super().use(client, publisher=publisher, **rest)
 
@@ -209,17 +209,17 @@ def test_pull_without_forge_is_local(wiki):
     assert wiki.forge.calls == []
 
 
-def test_a_publisher_needs_the_sinks_name_and_repo_url(tmp_path):
-    # The name goes into the branch of its pull requests (spine/<name>), repo_url is what origin
+def test_a_publisher_needs_the_sinks_name_and_clone_url(tmp_path):
+    # The name goes into the branch of its pull requests (spine/<name>), clone_url is what origin
     # must be: never a default.
     with pytest.raises(TypeError, match="name"):
-        Publisher(tmp_path, FakeForge(), repo_url="r")
-    with pytest.raises(TypeError, match="repo_url"):
+        Publisher(tmp_path, FakeForge(), clone_url="r")
+    with pytest.raises(TypeError, match="clone_url"):
         Publisher(tmp_path, FakeForge(), name="wiki")
 
 
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
-    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki", repo_url="r")
+    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki", clone_url="r")
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
                        pages=None, publisher=publisher)
     with pytest.raises(WikiRepoError) as exc:
@@ -276,16 +276,16 @@ def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     assert wiki.sink.pull() == "no remote branch"
 
 
-def test_origin_must_be_repo_url(wiki, monkeypatch):
-    """With origin another URL than repo_url, the token would go there and publishing would
+def test_origin_must_be_the_clone_url(wiki, monkeypatch):
+    """With origin another URL than the clone URL, the token would go there and publishing would
     split (the branch pushed there, the pull request opened through web_url): pull and publish
     refuse before git fetches anything, without the credentials of origin's URL. Another URL of
-    the same repository is refused too: only repo_url counts."""
+    the same repository is refused too: only the clone URL counts."""
     git(wiki.repo, "remote", "set-url", "origin",
         "https://spine:pa55word@forge.invalid/other/wiki.git")
     calls = _git_calls(monkeypatch, wiki.repo)
-    error = (f"wiki repo {wiki.root}: origin is not the repo_url of its wiki connection; clone "
-             f"repo_url (spine wiki init)")
+    error = (f"wiki repo {wiki.root}: origin is not {wiki.origin}, the clone URL of its wiki "
+             f"connection; clone it (spine wiki init)")
     for attempt in (wiki.sink.pull, lambda: wiki.sink.publish(UPDATE, "body")):
         git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "news")
         with pytest.raises(WikiRepoError) as exc:
@@ -295,7 +295,7 @@ def test_origin_must_be_repo_url(wiki, monkeypatch):
     assert wiki.forge.calls == []
     assert "pa55word" not in error
     git(wiki.repo, "remote", "set-url", "origin", f"file://{wiki.origin}")
-    with pytest.raises(WikiRepoError, match="origin is not the repo_url"):
+    with pytest.raises(WikiRepoError, match="the clone URL of its wiki connection"):
         wiki.sink.pull()
     git(wiki.repo, "remote", "set-url", "origin", str(wiki.origin))
     assert wiki.sink.pull() == "no remote branch"
@@ -1143,7 +1143,7 @@ def test_a_refused_token_names_its_source(wiki):
     forge = Server(unauthorized)
     url = f"http://127.0.0.1:{forge.port}/o/wiki.git"
     git(wiki.repo, "remote", "set-url", "origin", url)
-    wiki.use(repo_url=url)
+    wiki.use(clone_url=url)
     try:
         with pytest.raises(WikiRepoError) as exc:
             wiki.sink.pull()

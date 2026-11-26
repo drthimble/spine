@@ -8,7 +8,7 @@ is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a 
 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
 its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
-`hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `repo_url`, `forge`, `branch` and token)
+`hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `forge`, `branch` and token)
 for a wiki's `wiki = "<name>"`. The knowledge-proxy reads the same tables, so one `spine.toml`
 tells both where things are. Several sinks may name one connection (two banks on one server), and
 a connection no sink names is fine. The radar keeps its address in its sink.
@@ -288,7 +288,7 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 - **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
   there, and the home wiki's repo for a sink that copies from it), then a Hindsight bank's
   document listing (`warn` while the bank does not exist yet) or a wiki's forge: whether
-  `origin` is exactly its connection's `repo_url` and whether the token may push to `branch`, or the
+  `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to `branch`, or the
   branch is protected so changes go as pull requests. Without a token git pushes with your own
   credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
   `local repo`; the radar is `skip`.

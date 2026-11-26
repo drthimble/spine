@@ -22,7 +22,7 @@ ENRICH = '[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.t
 HOME = '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
 # What puts the home wiki on a forge: its `wiki`, and the connection it names.
 ON_FORGE = ('wiki = "home"\n[wikis.home]\nweb_url = "https://git.example/Karl/wiki"\n'
-            'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
+            'forge = "forgejo"\n')
 CHAT_A = "---\nchat_id: A\ntitle: a\n---\nbody of A\n"
 NOTHING: frozenset[Path] = frozenset()
 
@@ -119,7 +119,7 @@ def test_wiki_files_refuses_a_token_file_inside_the_wiki(repo, tmp_path):
     from spine.backup_config import forbidden_paths
     cfg = _cfg(tmp_path, 'home = true\n[sinks.w]\nprovider = "wiki"\nrepo = "w"\nwiki = "w"\n'
                          '[wikis.w]\nweb_url = "https://git.example/Karl/wiki"\n'
-                         'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n'
+                         'forge = "forgejo"\n'
                          'token_file = "wikis/home/tok"\n')
     _write(repo / "tok", "token\n")
     with pytest.raises(BackupError) as exc:

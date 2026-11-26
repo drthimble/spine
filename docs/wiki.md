@@ -106,7 +106,7 @@ sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
   domain), the repo gets its own, `user.name = spine` and `user.email = spine@localhost`.
-- **With a forge** it clones its connection's `repo_url` and puts the clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
+- **With a forge** it clones its connection's `web_url` + `.git` and puts the clone on `branch`: the forge's branch is checked out, an empty repository's clone is pointed at
   it before the first commit. The token reaches git only in its environment, never the remote
   URL, `.git/config` or a message: `wiki init: cloned https://git.example/you/wiki into
   /home/you/wiki`. A repository with commits but without `branch` is refused with its branches
@@ -114,20 +114,22 @@ sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made
   repository). A clone the forge refuses, or a repository it does not show, says so and names
   where the token comes from, with git's last line behind it.
 - A `repo` that is set up already (the top of a git work tree; with a forge, one whose `origin`
-  is exactly `repo_url`) is left as it is: `wiki init: /home/you/wiki is already set up`.
+  is exactly `web_url` + `.git`) is left as it is: `wiki init: /home/you/wiki is already set up`.
   Anything else there stays untouched and is an error (rc 2): `… exists but is not a git
-  repository`, or `… exists but is not a clone of you/wiki (its origin must be repo_url)`.
+  repository`, or `… exists but is not a clone of you/wiki (its origin must be
+  https://git.example/you/wiki.git)`.
 
-Cloning by hand works too, with your own git credentials: clone `repo_url`, exactly as the
-connection writes it. On GitLab give `repo_url` the `.git` address, as GitLab's Clone button
-gives it: the bare address redirects, and spine's fetch and push follow no redirect.
+Cloning by hand works too, with your own git credentials: `git clone
+https://git.example/you/wiki.git`, the connection's `web_url` + `.git`, exactly. That is the https
+address Forgejo's and GitLab's Clone buttons give; the bare address redirects on GitLab, and
+spine's fetch and push follow no redirect.
 
 A command that writes into a wiki whose `repo` does not exist says `wiki repo … does not exist
 (run spine wiki init)`, and so does `spine check` (see [sinks.md](sinks.md)), also on the line of
 a sink that copies from such a home wiki. For a wiki with a forge whose repo is not there yet,
 `spine check` asks the forge whether the token sees the repository and may push to it, and
 whether the repository is empty or has `branch`; once it is there, whether `origin` is
-`repo_url` and the token may push to `branch` (or the branch is protected).
+`web_url` + `.git` and the token may push to `branch` (or the branch is protected).
 
 ## The repo
 
@@ -831,7 +833,7 @@ after the home wiki has the file delivers it.
 ### A shared wiki
 
 A wiki you share with colleagues lives on a forge; every member's instance gives it a connection
-and a sink of its own, with the same `web_url`, `repo_url` and `branch`, and copies its chat files
+and a sink of its own, with the same `web_url` and `branch`, and copies its chat files
 from that member's own home wiki. Yours, beside your home wiki and your wiki with pages on your
 forge:
 
@@ -841,13 +843,11 @@ author_email = "ada@example.org"         # optional: the email of your commits
 
 [wikis.wiki]
 web_url    = "https://git.example/ada/wiki"
-repo_url   = "https://git.example/ada/wiki.git"
 forge      = "forgejo"
 token_file = "secrets/wiki-wiki-token"
 
 [wikis.team_ada]
 web_url    = "https://git.example/team/wiki"
-repo_url   = "https://git.example/team/wiki.git"
 forge      = "forgejo"
 token_file = ".team-token"
 branch     = "main"
@@ -1017,7 +1017,6 @@ is a **merge request**; this page says pull request for both.
    ```toml
    [wikis.wiki]
    web_url    = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
-   repo_url   = "https://git.example/you/wiki.git"   # the URL git clones
    forge      = "forgejo"
    token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKEN"
    # branch   = "main"                            # the branch spine pulls, publishes and links
@@ -1034,18 +1033,16 @@ is a **merge request**; this page says pull request for both.
 
 The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same table):
 
-- `forge`, `web_url` and `repo_url` are required. `web_url` is the repository's page, without
-  credentials, `.git` or a `/` at the end; the pages link to it, and the forge's API address
-  comes from it. Forgejo:
+- `forge` and `web_url` are required. `web_url` is the repository's page, without
+  credentials, `.git` or a `/` at the end, and the connection's one address: git clones, fetches
+  and pushes `web_url` + `.git` (over https, or http), the pages link to it, and the forge's API
+  address comes from it. Forgejo:
   `http(s)://host/owner/repo`; GitLab: `http(s)://host/group[/subgroup…]/project`, subgroups at
   any depth. A GitLab installed under a sub-path of its host cannot be told from a subgroup and is
   not supported.
-- `repo_url` is the URL git clones, kept as written; nothing derives it from `web_url`. It is
-  `http(s)://`, `ssh://`, `file://` or `user@host:path`, with no password and, in an `http(s)` URL,
-  no user (the token comes from `token_env` or `token_file`).
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
-  credentials (a credential helper, an ssh remote) and the forge's API none. A token that cannot
+  credentials (a credential helper) and the forge's API none. A token that cannot
   be read skips the wiki with a message naming its source, never the token (rc 2); the other
   sinks still run.
 - `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
@@ -1060,19 +1057,18 @@ The sink names its connection with `wiki = "<name>"` and keeps what it does with
   names spine's own branch `spine/<name>`.
 - `mode` and `push_attempts` without a connection are a config error, and so is
   `mode = "pr_only"` without a token.
-- The repo's remote `origin` must be exactly `repo_url`, and so must every URL origin pushes to:
-  no other form of it counts (not without `.git`, not ssh for https, not another host name).
+- The repo's remote `origin` must be exactly `web_url` + `.git`, and so must every URL origin
+  pushes to: no other form of it counts (not without `.git`, not ssh, not another host name).
   Another URL skips the wiki before anything is fetched or pushed.
 
 The token goes to git only in the environment of its commands, as an HTTP header (git's
 credential helper is off then), and to the forge's API as a header; never into a URL, a command
-line, `.git/config`, a message or the run log. git sends it to the host of `origin`, so give
-`repo_url` the forge's own clone URL. A forge that refuses it (401, 403) gives git's or the API's message
+line, `.git/config`, a message or the run log. git sends it to the host of `origin`, which is
+`web_url`'s. A forge that refuses it (401, 403) gives git's or the API's message
 with `(check the token in token_env SPINE_WIKI_TOKEN)` (or the token file) at the end, and
 without a token `(no token configured: set token_env or token_file)`. git never asks for
-anything (no prompt, ssh in batch mode), and a forge that stops answering fails the command:
-over http(s) after a minute below 1000 bytes a second, over ssh after 15 seconds without a
-connection or a minute without an answer.
+anything (no prompt), and a forge that stops answering fails the command after a minute below
+1000 bytes a second.
 
 ### Pulling before every run
 
@@ -1145,11 +1141,11 @@ its commit stay, and the next run publishes what this one could not.
 - **A staged `topics.toml`** can block a merge that is no fast-forward: commit or unstage it.
 - **A forge URL that redirects** (http to https, a renamed repo) fails with git's `The requested
   URL returned error: 301` (or 302): spine never follows a redirect with the token. Use the URL
-  the forge redirects to, as `repo_url` (and the remote `origin`) and as `web_url`.
+  the forge redirects to as `web_url` (and its `.git` form as the remote `origin`).
 - **Your own git configuration** scoped to the URL (`http.<url>.extraHeader`,
   `http.<url>.followRedirects`) overrides spine's settings for that remote.
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
-  Use an `https://` `web_url` and `repo_url`, so the token never goes to a proxy in clear.
+  Use an `https://` `web_url`, so the token never goes to a proxy in clear.
 - **`CERTIFICATE_VERIFY_FAILED`** on every https call with the python.org Python on macOS: it
   ships without CA certificates. Run its `Install Certificates.command`, or point
   `SSL_CERT_FILE` at a CA bundle.

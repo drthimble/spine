@@ -914,7 +914,7 @@ def _cmd_wiki_init(args) -> int:
                 forge, token = wiring.wiki_forge(sink_cfg)
             except ValueError as exc:
                 return _error(args, f"sink {name!r}: {exc}")
-            result = init_wiki(Path(sink_cfg.repo), sink_cfg.repo_url, forge, sink_cfg.branch,
+            result = init_wiki(Path(sink_cfg.repo), sink_cfg.clone_url, forge, sink_cfg.branch,
                                token, token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
