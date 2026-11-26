@@ -1599,12 +1599,14 @@ def _no_key_anywhere(inst, *texts):
 
 def test_tags_round_trip_and_invalid_tag_is_refused(client, inst):
     page = _page(client)
-    # Help with the format and the example of tags.txt.example; no list filled in.
+    # Help with the format and the example of tags.txt.example, the example also as the empty
+    # field's placeholder; no list filled in.
     example = (Path(__file__).parent.parent / "tags.txt.example").read_text(encoding="utf-8")
     tags = [line for line in example.splitlines() if line and not line.startswith("#")]
     assert len(tags) >= 3 and _help(_card(page, "tags")).one("pre").raw_text == "\n".join(tags)
     field = _tags_field(page)
     assert field.raw_text == "" and field["aria-label"] == TAGS_LABEL    # an accessible name
+    assert field["placeholder"] == "\n".join(tags)    # the empty field shows the example
     response = _tags(client, "homelab: Server\r\nai\r\n")
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/processing?saved=tags#tags"

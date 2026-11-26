@@ -15,6 +15,12 @@
    there is no effective list. #}
 {% if view.tag_count is not none %}{% set tags_state = view.tag_count %}{% elif view.own_tags_valid %}{% set tags_state = t("settings.processing.tags_wiki_invalid") %}{% elif view.tags_text.strip() %}{% set tags_state = t("settings.processing.tags_invalid") %}{% else %}{% set tags_state = t("settings.processing.tags_none") %}{% endif %}
 {% call settings_card("tags", t("settings.processing.tags"), tags_state) %}
+  {# The tags of tags.txt.example (repo root, not shipped with the app); a test keeps them equal.
+     The empty field shows them as its placeholder, the help as its example. #}
+  {% set tags_example %}homelab: self-hosted servers, network, containers, Kubernetes, reverse proxy, backups
+ai: LLMs, agents, prompting, memory systems
+gaming: video games, game mechanics, quests, professions
+diy: home improvement, crafts, materials, tools, household repairs{% endset %}
   {{ section_note("tags") }}
   {% if view.tags_elsewhere %}
   {% call note("info", inset=true) %}<p>{{ t("settings.processing.tags_elsewhere_html", elsewhere=view.tags_elsewhere, file=tags_file) }}</p>{% endcall %}
@@ -22,7 +28,7 @@
   {% set form = tags_form %}
   <form class="row form" method="post" action="{{ url_for('processing.save_tags', _anchor='tags') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field wide">{{ t("settings.processing.tags_label_html", file=tags_file) }}
-      <textarea name="tags" rows="10" aria-label="{{ t('settings.processing.tags_aria', file=tags_file) }}"{{ marked(form, "tags") }}>{{ form.tags }}</textarea>
+      <textarea name="tags" rows="10" placeholder="{{ tags_example }}" aria-label="{{ t('settings.processing.tags_aria', file=tags_file) }}"{{ marked(form, "tags") }}>{{ form.tags }}</textarea>
     </label>
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
@@ -42,12 +48,7 @@
   {% endfor %}
   <div class="help" data-help>
     <p>{{ t("settings.processing.tags_help_html") }}</p>
-    {# The tags of tags.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
-    <pre class="example">homelab: servers, network, self-hosting, containers, reverse proxy
-ai: LLMs, machine learning, models, agents, prompting
-garden: plants, soil, vegetables, plant care
-medai: medicine, health, medical AI
-baking: bread, sourdough, cakes, recipes</pre>
+    <pre class="example">{{ tags_example }}</pre>
     {% call more() %}
     <p>{{ t("settings.processing.tags_more_html") }}</p>
     {% endcall %}

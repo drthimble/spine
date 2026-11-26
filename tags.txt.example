@@ -5,8 +5,7 @@
 # facets (testing, design) and projects are topics under a tag, not tags of their own.
 # A wiki may bring tags of its own in its _meta/tags.txt (same format); the enrichment uses
 # this list merged with those (docs/wiki.md).
-homelab: servers, network, self-hosting, containers, reverse proxy
-ai: LLMs, machine learning, models, agents, prompting
-garden: plants, soil, vegetables, plant care
-medai: medicine, health, medical AI
-baking: bread, sourdough, cakes, recipes
+homelab: self-hosted servers, network, containers, Kubernetes, reverse proxy, backups
+ai: LLMs, agents, prompting, memory systems
+gaming: video games, game mechanics, quests, professions
+diy: home improvement, crafts, materials, tools, household repairs
