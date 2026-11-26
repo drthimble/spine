@@ -417,7 +417,8 @@ def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path
         ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
     branches = enumerate_branches(log.events_for_document(base_doc))
     log.close()
-    docs = [HindsightSink("http://x", "team", author="Ada Example").render(b) for b in branches]
+    sink = HindsightSink("http://x", "team", namespace="c/team", author="Ada Example")
+    docs = [sink.render(b) for b in branches]
     assert len(docs) == 2 and not any(doc.content.endswith("\n") for doc in docs)
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0

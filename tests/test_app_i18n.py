@@ -285,7 +285,7 @@ SAME_BANK = messages.Message("config.manual_bank_shared", {"name": "c", "other":
 
 
 def test_core_text_shows_a_coded_message_in_the_page_language(app):
-    german = ("[sinks.c]: derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
+    german = ("[sinks.c]: dieselbe Bank wie 'm'; ein Ziel mit approval = "
               "\"manual\" braucht eine eigene Bank")
     with in_request(app, "de"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == german
@@ -297,7 +297,7 @@ def test_core_text_shows_a_coded_message_in_the_page_language(app):
             assert language.core_text(held) == german, place
     with in_request(app, "en"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == (
-            "[sinks.c]: same provider and bank as 'm'; a sink with approval = \"manual\" "
+            "[sinks.c]: same bank as 'm'; a sink with approval = \"manual\" "
             "needs a bank of its own")
 
 

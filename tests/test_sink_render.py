@@ -76,14 +76,14 @@ def test_summary_context_names_the_author_and_the_title():
 
 
 def test_hindsight_render_without_author_is_render_branch(tmp_path):
-    sink = HindsightSink("http://h", "knowledge")
+    sink = HindsightSink("http://h", "knowledge", namespace="c/knowledge")
     for branch in _fork_branches(tmp_path):
         assert sink.render(branch, tags=("IT",)) == render_branch(branch, ("IT",))
         assert sink.render(branch) == render_branch(branch)
 
 
 def test_hindsight_render_with_author_changes_only_the_context(tmp_path):
-    sink = HindsightSink("http://h", "team", author="Ada Example")
+    sink = HindsightSink("http://h", "team", namespace="c/team", author="Ada Example")
     for branch in _fork_branches(tmp_path):
         plain = render_branch(branch, ("IT",))
         doc = sink.render(branch, tags=("IT",))

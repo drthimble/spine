@@ -14,7 +14,7 @@ from pathlib import Path
 
 from spine.approvals import ApprovalStore
 from spine.backup_zip import BackupError
-from spine.config import Config
+from spine.config import Config, cursor_namespace
 from spine.delete import V1Database, refuse_v1_database
 from spine.enrich.store import EnrichStore
 from spine.export import write_output
@@ -253,19 +253,18 @@ def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestoreP
 
 def _unknown_sinks(con: sqlite3.Connection, cfg: Config | None) -> tuple[str, ...]:
     """The sinks the backup `con` knows and `cfg` does not: the sink names of its approvals
-    and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them: the bank,
-    a wiki's resolved repo path; a sink whose bank the config leaves open matches every bank
-    of its provider). Empty without a config."""
+    and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them,
+    spine.config.cursor_namespace: a Hindsight sink's `<connection>/<bank>`, a radar's bank, a
+    wiki's resolved repo path). Empty without a config."""
     if cfg is None:
         return ()
     names = set(cfg.sinks)
-    keys = {(s.provider, str(Path(s.repo).resolve()) if s.provider == "wiki" else s.bank)
-            for s in cfg.sinks.values()}
+    keys = {(s.provider, cursor_namespace(s)) for s in cfg.sinks.values()}
     unknown = {sink for (sink,) in _all(con, "approvals", "SELECT DISTINCT sink FROM approvals")
                if sink not in names}
     for provider, namespace in _all(con, "sink_cursors",
                                     "SELECT provider, namespace FROM sink_cursors"):
-        if (provider, namespace) not in keys and (provider, None) not in keys:
+        if (provider, namespace) not in keys:
             unknown.add(f"{provider}/{namespace}" if namespace else provider)
     return tuple(sorted(unknown))
 

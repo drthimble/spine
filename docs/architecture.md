@@ -112,7 +112,8 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
   connection's values into the fields of each sink that names it, so the rest of the core sees
   sinks only; Thalamus reads the same tables.
-- **Cursor**: how far a sink has read the log, kept per provider and bank (a wiki: its repo).
+- **Cursor**: how far a sink has read the log, kept per provider and namespace: a Hindsight
+  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo.
   **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
 - **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
@@ -224,8 +225,8 @@ The sink runner drives one sink. The provider implements `upsert(doc)` and may a
 `delivered` and `outdated` (a correction pass), `finish` (once per run), `pull` (before a command
 writes into it) and `delete` (deleting and rejecting only). One sync:
 
-1. Read the cursor of the sink's provider and namespace (its bank, a wiki's repo) and note the
-   log's head **first**.
+1. Read the cursor of the sink's provider and namespace (`<connection>/<bank>`, a radar's bank,
+   a wiki's repo) and note the log's head **first**.
 2. Collect the chats touched by events after the cursor, plus the sink's retry list; drop the
    chats on the delete list. Chats of the sink's `async_sources` come last.
 3. Per chat, read its events, then ask the **gate**. The first answer that applies wins:

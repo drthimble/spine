@@ -129,8 +129,10 @@ runner sets for a sink's `async_sources`; a provider without an async mode accep
 and leaves `async_sources` out of its keys (step 2), as the radar does.
 
 `namespace` is the sub-target the sync cursor is kept by, beside the provider name:
-`HindsightSink` gives its bank, `WikiSink` its repo's resolved path. It lets one provider sync to
-two targets without their cursors colliding; `""` for a provider without sub-targets.
+`HindsightSink` gives `<connection>/<bank>` (`spine.config.cursor_namespace`), `WikiSink` its
+repo's resolved path. It lets one provider sync to two targets without their cursors colliding;
+`""` for a provider without sub-targets. `spine.config.cursor_namespace` gives the same key from
+a `SinkConfig`, for what reads the cursors without building the sink (the restore preview).
 
 **Optional hooks.** The runner and the CLI look for them with `getattr`; the docstring of `Sink`
 in `spine/sink/base.py` is their contract.

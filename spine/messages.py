@@ -305,10 +305,10 @@ CODES: dict[str, str] = {
                                     "api_key_file"),
     "config.source_name_taken": ("[[sources]] #{number}: name {name!r} is taken by [[sources]] "
                                  "#{other}; give each source of one format its own `name`"),
-    "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
-                                   'sink with content = "summary" needs a bank of its own'),
-    "config.manual_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
-                                  'sink with approval = "manual" needs a bank of its own'),
+    "config.summary_bank_shared": ('[sinks.{name}]: same bank as {other!r}; a sink with '
+                                   'content = "summary" needs a bank of its own'),
+    "config.manual_bank_shared": ('[sinks.{name}]: same bank as {other!r}; a sink with '
+                                  'approval = "manual" needs a bank of its own'),
     "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
     "config.app_not_table": "[app] must be a table",

@@ -336,7 +336,7 @@ def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
     assert response.status_code == 303
     response = _bank(client, name="mine", bank="team", approval="manual")
     assert response.status_code == 422
-    assert ("[sinks.mine]: same provider and bank as 'team'; a sink with approval = "
+    assert ("[sinks.mine]: same bank as 'team'; a sink with approval = "
             "\"manual\" needs a bank of its own") in " ".join(_warns(english_page(response, 422)))
 
 

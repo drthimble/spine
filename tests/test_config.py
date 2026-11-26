@@ -64,7 +64,7 @@ bank = "knowledge"
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
-                                            api_key_env="HS_KEY")}
+                                            connection="main", api_key_env="HS_KEY")}
 
 
 def test_relative_db_anchored_to_config_dir(tmp_path):
@@ -833,8 +833,8 @@ def test_author_is_stored_stripped(tmp_path):
     assert load_config(_write(tmp_path, 'author = " Ada "\n')).author == "Ada"
 
 
-# --- a manual sink needs a bank of its own: the cursor and the retry list are keyed by
-# (provider, bank), so a second sink on it would consume the manual sink's approvals ---
+# --- a manual sink needs a bank of its own: a second sink on it would deliver every chat into
+# it, and on its connection consume the manual sink's approvals (they share the retry list) ---
 
 def _two(tmp_path, first, second):
     return _write(tmp_path, _HINDSIGHT.replace('"k"', '"team"') + f"{first}\n" + _TEAM
@@ -846,7 +846,7 @@ def test_manual_sink_sharing_provider_and_bank_is_an_error(tmp_path):
                           ('approval = "manual"', 'approval = "manual"')):
         with pytest.raises(ConfigError) as exc:
             load_config(_two(tmp_path, first, second))
-        assert str(exc.value) == ("[sinks.team]: same provider and bank as 'main'; a sink with "
+        assert str(exc.value) == ("[sinks.team]: same bank as 'main'; a sink with "
                                   'approval = "manual" needs a bank of its own')
 
 
@@ -1476,7 +1476,7 @@ def test_summary_sink_needs_a_bank_of_its_own(tmp_path):
                           (_SUMMARY, _SUMMARY), (manual, _SUMMARY), (_SUMMARY, manual),
                           (manual + _SUMMARY, manual)):
         text = WIKI_SINK + main + first + _TEAM + second
-        with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: same provider and bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
+        with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: same bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
             load_config(_write(tmp_path, text))
     # Its own bank, or another provider on the same bank, loads.
     radar = '[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "team"\n'
@@ -1838,14 +1838,46 @@ approval = "manual"
 
 
 def test_two_hindsight_sinks_on_one_server_and_bank_still_count_as_sharing(tmp_path):
-    """The bank checks go by (provider, bank), whichever connection names the server."""
+    """The bank checks go by the server and the bank, whichever connection names the server."""
     text = ('[hindsight.mini]\nurl = "http://h:8888"\n'
             '[sinks.a]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "k"\n'
             '[sinks.b]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "k"\n'
             'approval = "manual"\n')
     assert _config_error(tmp_path, text) == (
-        '[sinks.b]: same provider and bank as \'a\'; a sink with approval = "manual" needs a '
+        '[sinks.b]: same bank as \'a\'; a sink with approval = "manual" needs a '
         'bank of its own')
+
+
+_TWO_SERVERS = ('[hindsight.home]\nurl = "http://a:1"\n[hindsight.work]\nurl = "{work}"\n'
+                '[sinks.mine]\nprovider = "hindsight"\nhindsight = "home"\nbank = "memory"\n'
+                '[sinks.team]\nprovider = "hindsight"\nhindsight = "work"\nbank = "memory"\n')
+
+
+def test_the_same_bank_name_on_another_server_is_a_bank_of_its_own(tmp_path):
+    for second in ('approval = "manual"\n', 'content = "summary"\n'):
+        text = WIKI_SINK + _TWO_SERVERS.format(work="http://b:2") + second
+        sinks = load_config(_write(tmp_path, text)).sinks
+        assert list(sinks) == ["wiki", "mine", "team"], second
+        assert (sinks["mine"].connection, sinks["team"].connection) == ("home", "work")
+
+
+def test_two_connections_to_one_server_share_its_banks(tmp_path):
+    # The server is compared by its address, without a trailing slash.
+    for work in ("http://a:1", "http://a:1/"):
+        text = _TWO_SERVERS.format(work=work) + 'approval = "manual"\n'
+        assert _config_error(tmp_path, text) == (
+            '[sinks.team]: same bank as \'mine\'; a sink with approval = "manual" needs a bank '
+            'of its own')
+
+
+def test_the_cursor_namespace_names_a_hindsight_sinks_connection(tmp_path):
+    from spine.config import cursor_namespace
+    text = (WIKI_SINK + _TWO_SERVERS.format(work="http://b:2")
+            + '[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\nbank = "news"\n')
+    sinks = load_config(_write(tmp_path, text)).sinks
+    assert {name: cursor_namespace(sink) for name, sink in sinks.items()} == {
+        "wiki": str((tmp_path / "w").resolve()), "mine": "home/memory",
+        "team": "work/memory", "radar": "news"}
 
 
 @pytest.mark.parametrize("name", ["Team", "team-wiki", "t.w", "_t", "1t", "a" * 41])

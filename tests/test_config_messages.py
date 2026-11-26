@@ -287,11 +287,11 @@ CASES = {
                              "[[sources]] #1: `url` needs api_key_env or api_key_file"),
     "summary_bank_shared": (_wiki("w", "w") + _hs("s", 'content = "summary"\n') + _hs("c"),
                             "config.summary_bank_shared",
-                            "[sinks.c]: same provider and bank as 's'; a sink with content = "
+                            "[sinks.c]: same bank as 's'; a sink with content = "
                             "\"summary\" needs a bank of its own"),
     "manual_bank_shared": (_hs("m", 'approval = "manual"\n') + _hs("c"),
                            "config.manual_bank_shared",
-                           "[sinks.c]: same provider and bank as 'm'; a sink with approval = "
+                           "[sinks.c]: same bank as 'm'; a sink with approval = "
                            "\"manual\" needs a bank of its own"),
     "author_needed": (_hs("h", "with_author = true\n"), "config.author_needed",
                       "[sinks.h]: with_author = true needs a top-level author = \"...\" in "

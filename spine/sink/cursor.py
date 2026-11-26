@@ -28,8 +28,8 @@ class CursorStore:
     events table is append-only); never store derived sink state in events. The cursor advances
     on every run; a pending chat is tracked by id and looked at again on every run until it
     leaves the list, so a single bad document can't wedge the read window and re-send healthy
-    ones. `namespace` is the provider's sub-target (e.g. a Hindsight bank); '' for sinks without
-    one."""
+    ones. `namespace` is the provider's sub-target (e.g. a Hindsight `<connection>/<bank>`,
+    spine.config.cursor_namespace); '' for sinks without one."""
 
     def __init__(self, db_path: str | Path):
         self._con = connect(db_path, _DDL)

@@ -816,8 +816,8 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
-    _runner(db, log, hindsight.HindsightSink("http://h", "knowledge"), close_after,
-            tags_of=close_after(EnrichStore(db)).tags).sync()
+    sink = hindsight.HindsightSink("http://h", "knowledge", namespace="c/knowledge")
+    _runner(db, log, sink, close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert [call["body"] for call in posted] == [{"async": False, "items": [
@@ -838,8 +838,8 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, clo
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
-    _runner(db, log, hindsight.HindsightSink("http://h", "team", author="Ada Example"),
-            close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
+    sink = hindsight.HindsightSink("http://h", "team", namespace="c/team", author="Ada Example")
+    _runner(db, log, sink, close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert doc.context                                  # the chat's title

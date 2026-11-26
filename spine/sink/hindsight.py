@@ -40,7 +40,9 @@ class HindsightSink:
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
     (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
     replaces on document_id (verified, see docs/architecture.md). delete => the given documents
-    and each of their chats' summary documents, in both modes (see delete)."""
+    and each of their chats' summary documents, in both modes (see delete). The API takes the
+    bare `bank`; `namespace` keys the sync cursor (spine.config.cursor_namespace:
+    `<connection>/<bank>`, so the same bank name on two servers keeps two cursors)."""
 
     # Uses the conversation's tags when they exist: with [enrich] configured it waits
     # for a current enrichment, so a new chat is not sent first without tags and again right
@@ -48,11 +50,12 @@ class HindsightSink:
     uses = frozenset({"tags"})
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
-                 timeout: float = 120.0, author: str | None = None) -> None:
+                 timeout: float = 120.0, author: str | None = None, *, namespace: str) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
         self._documents_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/documents"
         self._operations_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/operations"
-        self.namespace = bank
+        self._bank = bank
+        self.namespace = namespace
         self._api_key = api_key
         self._timeout = timeout
         self._author = author
@@ -172,7 +175,7 @@ class HindsightSink:
         query = urllib.parse.urlencode({"limit": 1, "offset": 0})
         status, body = probe_get(f"{self._documents_url}?{query}", self._api_key)
         if status == 404 and _NO_BANK.fullmatch(_detail(body)):
-            return Notice(f"bank {self.namespace} does not exist yet "
+            return Notice(f"bank {self._bank} does not exist yet "
                           f"(the first delivery creates it)")
         if status in (401, 403):
             raise ProbeError(f"Hindsight refused the key (HTTP {status})")

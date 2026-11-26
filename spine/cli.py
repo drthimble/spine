@@ -707,9 +707,10 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
         say(coded(f"  WARNING: {warning}", warning))   # under the sink's header, so not _warn
         args._run_details.setdefault("warnings", []).append(warning)
         rc = 2
-    # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by the
-    # sink's name — so two sinks with the same provider and namespace share one cursor/retry
-    # set, and the second would process nothing.
+    # The cursor is keyed by (provider, the sink's namespace: a Hindsight sink's
+    # <connection>/<bank>, a radar's bank, a wiki's repo), not by the sink's name — so two sinks
+    # with the same provider and namespace share one cursor/retry set, and the second would
+    # process nothing.
     provider = resolved.config.provider
     target = (provider, runner.sink.namespace)
     if target in seen_targets:

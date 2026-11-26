@@ -109,8 +109,10 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # Where the SSOT goes. Each has a `provider` (hindsight, radar, wiki) and takes only that
 # provider's keys. `spine sync` and `spine run` sync every sink, the home wiki first, then in this
 # order; `--sink NAME` syncs one. Without any sink they refuse.
-# A sink's sync cursor is keyed by provider and bank (a wiki: its repo), not by its name: give
-# every sink a bank of its own. Sinks: docs/sinks.md; the wiki: docs/wiki.md.
+# A sink's sync cursor is keyed by its target, not by its name: a Hindsight sink's connection and
+# bank (<connection>/<bank>), a radar's bank, a wiki's repo. Give every sink a bank of its own;
+# renaming a connection sends its sinks every chat again. Sinks: docs/sinks.md; the wiki:
+# docs/wiki.md.
 #
 # Keys every sink takes:
 #   tags             = [...]  only chats with one of these tags (needs [enrich]); a filter

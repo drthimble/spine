@@ -684,8 +684,8 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
         approvals.set(Approval("main", base, "approved", fp, ING))
         approvals.set(Approval("old-wiki", base, "approved", fp, ING))
     with closing(CursorStore(one)) as cursor:
-        cursor.set("hindsight", "knowledge", 3)
-        cursor.set("hindsight", "otherbank", 3)
+        cursor.set("hindsight", "main/knowledge", 3)
+        cursor.set("hindsight", "other/knowledge", 3)     # the same bank on another server
         cursor.set("wiki", str((tmp_path / "wiki").resolve()), 3)
         cursor.set("radar", "", 3)
     src = _backup_of(one, tmp_path / "b" / "copy.db")
@@ -699,7 +699,7 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
         f"come back only if their source files are still there; one that does not may still be "
         f"in the sinks and can then no longer be deleted (neither from the app nor with spine "
         f"delete): delete a sensitive one before restoring",
-        "unknown sinks: hindsight/otherbank, old-wiki, radar — is this a backup of another "
+        "unknown sinks: hindsight/other/knowledge, old-wiki, radar — is this a backup of another "
         "instance?",
         "re-run with --yes to restore"]
 

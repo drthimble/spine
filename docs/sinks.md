@@ -48,10 +48,14 @@ holds it (relative to the config file's folder), `token_env` (`api_key_env`) an 
 variable, not both. A key that cannot be read is that sink's error when it is built; the message
 names the source, never the key.
 
-Each sink keeps its own sync cursor and retry list, keyed by its provider and its bank (a wiki:
-its repo), not by its name. So give every sink a bank of its own: two sinks on one bank share a
-cursor, and `sync` warns; when one of them has `approval = "manual"` or `content = "summary"` it
-is a config error.
+Each sink keeps its own sync cursor and retry list, keyed by its provider and its target, not by
+its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
+name on another server keeps a cursor of its own), a radar's bank, a wiki's repo. So give every
+sink a bank of its own: two sinks on one connection and bank share a cursor, and `sync` warns.
+When one of two sinks on the same bank (for Hindsight: the same server address, whichever
+connection names it) has `approval = "manual"` or `content = "summary"`, it is a config error.
+Renaming a connection starts its sinks' cursors over: their next sync sends every chat again,
+and Hindsight replaces each by its `document_id`.
 
 ## Routing by tag
 

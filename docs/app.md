@@ -776,6 +776,9 @@ Some changes the forms cannot make well:
   add a new one and approve its chats again.
 - Renaming a wiki that publishes as a pull request leaves the branch of its old name on the
   forge: merge or delete it there.
+- Renaming a Hindsight bank whose connection has its name renames the connection too, and a
+  bank's sync cursor is kept by its connection and bank: its next sync sends every chat again,
+  and Hindsight replaces each by its `document_id`.
 - A `spine.toml` that is a symbolic link becomes a regular file when a form saves it; the file
   the link pointed to stays unchanged.
 - Removing the last source can take a comment just before the next table with it.

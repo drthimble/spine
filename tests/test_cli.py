@@ -760,7 +760,7 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     db = tmp_path / "t.db"
     log, store = EventLog(db), EnrichStore(db)
     enrich = _enrich_cfg(tags)
-    hindsight, radar = HindsightSink("http://x", "k"), RadarSink("http://x", "r")
+    hindsight, radar = HindsightSink("http://x", "k", namespace="c/k"), RadarSink("http://x", "r")
 
     class _RequiresTags:                                   # a sink type that cannot do without
         namespace = ""
@@ -1155,35 +1155,49 @@ def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
     assert counts["bank-a"].calls == counts["bank-b"].calls == 1   # replay rebuilt both
 
 
-def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
-    # Two distinctly-named sinks pointing at the same (provider, bank) share one cursor — the
-    # second would project nothing. Config-level dup-NAME rejection can't catch this, so sync warns.
-    from spine import cli
-    from spine import wiring
-    from tests.fakes import FakeSink
+def _two_auto_sinks(db, second_url: str | None) -> str:
+    """Two auto Hindsight sinks on the bank "shared": `second` on a server of its own at
+    `second_url`, or (None) on the connection of `first`."""
+    second = "mini"
+    text = (f'db = "{db}"\n[hindsight.mini]\nurl = "http://a:1"\n'
+            '[sinks.first]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "shared"\n')
+    if second_url is not None:
+        second = "work"
+        text += f'[hindsight.work]\nurl = "{second_url}"\n'
+    return text + (f'[sinks.second]\nprovider = "hindsight"\nhindsight = "{second}"\n'
+                   'bank = "shared"\n')
 
+
+def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
+    # Two distinctly-named sinks on one connection and bank share one cursor: the second
+    # projects nothing. Its name differs, so sync warns.
     db = _ingest_one(tmp_path)
-    cfg = toml(tmp_path, f"""
-db = "{db}"
-[hindsight.first]
-url = "http://x"
-[sinks.first]
-provider = "hindsight"
-hindsight = "first"
-bank = "shared"
-[hindsight.second]
-url = "http://x"
-[sinks.second]
-provider = "hindsight"
-hindsight = "second"
-bank = "shared"
-""")
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
-        FakeSink(namespace=resolved.config.bank)))
-    rc = cli.main(["sync", "--config", str(cfg)])
-    assert rc == 0
+    cfg = toml(tmp_path, _two_auto_sinks(db, None))
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    assert "WARNING" in out and "second" in out and "first" in out   # names the collision
+    assert ("  WARNING: sink 'second' targets the same hindsight/mini/shared as 'first'; they "
+            "share one cursor, so this run likely projects nothing for it (give it a distinct "
+            "bank)") in out.splitlines()
+    assert {call["url"] for call in posted} == {"http://a:1/v1/default/banks/shared/memories"}
+
+
+def test_cli_sync_gives_the_same_bank_name_on_two_servers_a_cursor_each(tmp_path, monkeypatch,
+                                                                         capsys):
+    from spine.sink.cursor import CursorStore
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, _two_auto_sinks(db, "http://b:2"))
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert "WARNING" not in capsys.readouterr().out
+    sent = {}
+    for call in posted:
+        sent.setdefault(call["url"], []).append(call["body"]["items"][0]["document_id"])
+    first, second = (sent.get(f"{url}/v1/default/banks/shared/memories")
+                     for url in ("http://a:1", "http://b:2"))
+    assert first and first == second                   # both servers got every chat
+    with closing(CursorStore(db)) as cursor:
+        assert cursor.get("hindsight", "mini/shared") == cursor.get("hindsight", "work/shared") > 0
 
 
 def test_ingest_source_without_path_is_rejected(tmp_path, capsys):
