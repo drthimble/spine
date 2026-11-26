@@ -567,12 +567,12 @@ file or cannot be read. Without a language model there are no summaries and no c
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
    **Language of the wiki**, the token, how it publishes, **Maintain pages**, approval, tags
    and author, and save. Forge, address, branch and token go into the connection
-   `[wikis.<name>]`, the rest into
-   the sink `[sinks.<name>]`, which names the connection with `wiki = "<name>"`. The card's help
-   says which token each forge needs, and what GitLab needs for the first push.
+   `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
+   `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
+   for the first push.
 3. **Create working copy** clones `web_url` + `.git` into `wikis/<name>` of the instance
-   (`spine wiki init`); the working copy's `origin` must be exactly that URL. Only then does **Update
-   now** write into that wiki.
+   (`spine wiki init`); the working copy's `origin` must be exactly that URL. Only then does
+   **Update now** write into that wiki.
 
 **Publish**: **directly to the branch** pushes every change to it (as a pull request when the
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every

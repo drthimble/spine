@@ -288,8 +288,8 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 - **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
   there, and the home wiki's repo for a sink that copies from it), then a Hindsight bank's
   document listing (`warn` while the bank does not exist yet) or a wiki's forge: whether
-  `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to `branch`, or the
-  branch is protected so changes go as pull requests. Without a token git pushes with your own
+  `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
+  `branch`, or the branch is protected so changes go as pull requests. Without a token git pushes with your own
   credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
   `local repo`; the radar is `skip`.
 - **A wiki with a forge whose repo is not cloned yet** fails, since a run fails without it, but

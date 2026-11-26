@@ -2409,7 +2409,7 @@ def test_app_is_read_through_one_helper(client, inst, monkeypatch, module, url, 
 TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
-REPO_URL = WEB + ".git"
+CLONE_URL = WEB + ".git"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
              "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es "
              "mitbringt.")
@@ -2647,9 +2647,9 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    # and the language of the new wiki (no language model: no language of the summaries), and
-    # the author's name and e-mail (their hint)
-    assert len(page.all("[aria-describedby]")) == 6
+    # and the address and language of the new wiki (no language model: no language of the
+    # summaries), and the author's name and e-mail (their hint)
+    assert len(page.all("[aria-describedby]")) == 7
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit "
@@ -2902,7 +2902,7 @@ def test_new_wiki_writes_connection_and_sink(client, inst):
                                      "approval": "auto"}
     assert "sink" not in data
     sink = load_config(inst.config_path).sinks["team"]
-    assert (sink.web_url, sink.clone_url, sink.forge) == (WEB, REPO_URL, "forgejo")
+    assert (sink.web_url, sink.clone_url, sink.forge) == (WEB, CLONE_URL, "forgejo")
     form = fields(_form_of(_card(_page(client), "wiki"), "team"))
     assert form["web_url"] == WEB and "repo_url" not in form
 
@@ -4618,9 +4618,9 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     ids = [node["id"] for node in page.all("[id]")]
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
-    assert len(targets) == 11           # 3 wiki forms with their language, 2 bank forms, the
-                                        # summaries' language at the home wiki, the author's
-                                        # name and e-mail
+    # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
+    # the home wiki, the author's name and e-mail
+    assert len(targets) == 14
     for target in targets:
         assert all(part in ids for part in target.split()), target
 

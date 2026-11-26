@@ -481,8 +481,9 @@ _CONNECTION_KEYS = ("branch", "token_env", "token_file")
 
 def _forge_wiki(repo, keys: str = "") -> str:
     """The wiki sink 'wiki' on `repo` with its connection [wikis.wiki] on Forgejo's WEB_URL
-    (cloning WEB_URL.git, unless the test says otherwise: clone_from): the lines of `keys` that are connection keys (_CONNECTION_KEYS) go there, the
-    others to the sink, whose table comes last."""
+    (cloning WEB_URL.git, unless the test says otherwise: clone_from): the lines of `keys` that
+    are connection keys (_CONNECTION_KEYS) go there, the others to the sink, whose table comes
+    last."""
     lines = keys.splitlines(keepends=True)
     conn = "".join(line for line in lines if line.split(" =")[0] in _CONNECTION_KEYS)
     sink = "".join(line for line in lines if line.split(" =")[0] not in _CONNECTION_KEYS)
