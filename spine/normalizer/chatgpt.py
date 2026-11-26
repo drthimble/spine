@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Iterator
 
@@ -12,10 +13,59 @@ from spine.schema import NormalizationError, RawEvent, compute_document_id
 _VISIBLE_RECIPIENTS = (None, "all")
 
 
+# Web-search answers carry markers in private-use characters: U+E200 type U+E202 data U+E201
+# (type e.g. `cite`, `entity`, `i`; an `i` marker has several data fields, also split by
+# U+E202), U+E203 ... U+E204 around a highlight, U+E206 alone after a paragraph.
+_MARKER = re.compile("([ \t]*)\ue200([^\ue201\ue202]*)(?:\ue202([^\ue201]*))?\ue201")
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
+_SOURCE_GROUPS = ("grouped_webpages", "grouped_webpages_model_predicted_fallback")
+
+
+def _marker(m: re.Match) -> str:
+    """An entity marker becomes the entity's name (its data is a JSON list: type, name, ...);
+    any other marker, or an entity whose data is not readable, goes with the blanks before it."""
+    if m[2] == "entity":
+        try:
+            data = json.loads(m[3] or "")
+        except ValueError:
+            data = None
+        if isinstance(data, list) and len(data) > 1 and isinstance(data[1], str):
+            return m[1] + data[1]
+    return ""
+
+
+def _sources(msg: dict) -> list[tuple[str, str]]:
+    """(title, url) of the web-search sources in metadata.content_references: the items of the
+    grouped_webpages groups (also model-predicted ones) and the sources of sources_footnote,
+    each URL once, in order of first appearance. A source without a title shows its URL."""
+    found: dict[str, str] = {}
+    for ref in (msg.get("metadata") or {}).get("content_references") or []:
+        if not isinstance(ref, dict):
+            continue
+        if ref.get("type") in _SOURCE_GROUPS:
+            entries = ref.get("items")
+        elif ref.get("type") == "sources_footnote":
+            entries = ref.get("sources")
+        else:
+            continue
+        for entry in entries or []:
+            url = entry.get("url") if isinstance(entry, dict) else None
+            if isinstance(url, str) and url and url not in found:
+                title = entry.get("title")
+                found[url] = title if isinstance(title, str) and title else url
+    return [(title, url) for url, title in found.items()]
+
+
 def _text(msg: dict) -> str:
-    """Join the str elements of content.parts; skip non-str parts (e.g. image pointers)."""
+    """Join the str elements of content.parts; skip non-str parts (e.g. image pointers). Strip
+    the web-search markers and append the sources as a list of links."""
     parts = (msg.get("content") or {}).get("parts") or []
-    return "\n".join(p for p in parts if isinstance(p, str)).strip()
+    text = "\n".join(p for p in parts if isinstance(p, str))
+    text = _PRIVATE_USE.sub("", _MARKER.sub(_marker, text)).strip()
+    sources = _sources(msg)
+    if text and sources:
+        text += "\n\nSources:\n" + "\n".join(f"- [{t}]({u})" for t, u in sources)
+    return text
 
 
 def _keep(node: dict) -> bool:

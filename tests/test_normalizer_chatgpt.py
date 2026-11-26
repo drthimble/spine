@@ -1,5 +1,6 @@
 # tests/test_normalizer_chatgpt.py
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -195,3 +196,65 @@ def test_self_parent_rejects_the_file():
     convs[0]["mapping"]["a2"]["parent"] = "a2"
     with pytest.raises(NormalizationError, match="^nodes that no root reaches: 1 "):
         list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+
+
+# Web search: ChatGPT marks citations, entities and highlights with private-use characters
+# (U+E200 type U+E202 data U+E201; U+E203 ... U+E204; U+E206 alone) and keeps the sources in
+# metadata.content_references. websearch.json has invented text in the measured export shape.
+
+def _websearch(node_id):
+    return next(e for e in _parse("websearch.json") if e.meta["node_id"] == node_id).content
+
+
+def test_cite_marker_removed():
+    assert _websearch("a1") == "Fakt."
+
+
+def test_entity_marker_becomes_name():
+    assert _websearch("a2") == "Acme GmbH baut Ambosse."
+
+
+def test_unreadable_entity_marker_dropped():
+    assert _websearch("a6") == "Vor Rest."
+
+
+def test_highlight_unwrapped_and_e206_dropped():
+    assert _websearch("a3") == "wichtig"
+
+
+def test_sources_appended_from_content_references():
+    """grouped_webpages items and sources_footnote sources, each URL once, in order of first
+    appearance; supporting_websites, images and the other reference types are not listed."""
+    assert _websearch("a4") == (
+        "Ambosse sind schwer. Sie halten lange.\n\n"
+        "**Gewicht**:\n\n"
+        "Ein Amboss wiegt viel.\n\n"
+        "- Modell A (Hersteller):\n"
+        "- Preis (Liste).  \nEnde."
+        "\n\nSources:\n- [Titel A](https://a.example)\n- [Titel B](https://b.example)")
+
+
+def test_markers_without_references_no_sources_block():
+    assert "Sources:" not in _websearch("a1")     # no content_references
+    assert "Sources:" not in _websearch("a3")     # only a hidden reference
+
+
+def test_references_without_markers_still_list_sources():
+    """A model-predicted fallback group with title and url counts like grouped_webpages."""
+    assert _websearch("a5") == (
+        "Ohne Marker.\n\nSources:\n- [Titel C](https://c.example)\n- [Titel D](https://d.example)")
+
+
+def test_no_private_use_chars_left():
+    evs = _parse("websearch.json")
+    assert len(evs) == 12
+    assert not [e.key for e in evs if re.search("[\ue000-\uf8ff]", e.content)]
+
+
+def test_source_without_title_shows_its_url():
+    convs = json.loads(_text("websearch.json"))
+    a5 = convs[0]["mapping"]["a5"]["message"]
+    a5["metadata"]["content_references"][1]["items"][0]["title"] = ""
+    evs = ChatGPTNormalizer().parse(None, json.dumps(convs))
+    content = next(e for e in evs if e.meta["node_id"] == "a5").content
+    assert content.endswith("- [https://d.example](https://d.example)")
