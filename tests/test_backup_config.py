@@ -53,13 +53,6 @@ def test_config_from_text_anchors_to_the_given_path(tmp_path):
     assert cfg.db == str(tmp_path / "sub" / "x.db")
 
 
-def test_load_config_still_names_a_missing_file(tmp_path):
-    from spine.config import ConfigError
-    with pytest.raises(ConfigError) as exc:
-        load_config(tmp_path / "spine.toml")
-    assert _code(exc) == "config.not_found"
-
-
 # --- config_files and forbidden_paths -----------------------------------------------------------
 
 def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:

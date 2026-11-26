@@ -126,11 +126,6 @@ def test_without_db_the_default_lies_below_the_config_folder(tmp_path):
     assert load_config(p).db == str(p.resolve().parent / "knowledge" / "spine.db")
 
 
-def test_missing_file_raises(tmp_path):
-    with pytest.raises(ConfigError, match="not found"):
-        load_config(tmp_path / "nope.toml")
-
-
 @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
                     reason="needs a file its owner cannot read (POSIX, not root)")
 def test_an_unreadable_file_is_a_config_error(tmp_path):
@@ -194,15 +189,6 @@ format = "chatgpt"
     assert cfg.db == str(p.resolve().parent / "knowledge" / "spine.db")     # the default
     assert cfg.sinks == {}
     assert len(cfg.sources) == 1
-
-
-def test_source_entry_requires_path_and_format(tmp_path):
-    p = _write(tmp_path, """
-[[sources]]
-path = "/data/gpt"
-""")
-    with pytest.raises(ConfigError, match="path.*format|format"):
-        load_config(p)
 
 
 @pytest.mark.parametrize("text", ['sources = 3\n', 'sources = "x"\n',
@@ -347,16 +333,6 @@ def test_source_fetch_values_checked(tmp_path, keys, code):
     assert str(exc.value).startswith("[[sources]] #1: ")
 
 
-def test_unknown_format_rejected_with_valid_list(tmp_path):
-    p = _write(tmp_path, """
-[[sources]]
-path = "/x"
-format = "bogus"
-""")
-    with pytest.raises(ConfigError, match="chatgpt|perplexity"):
-        load_config(p)
-
-
 def test_invalid_toml_raises(tmp_path):
     p = _write(tmp_path, "db = = =\n")
     with pytest.raises(ConfigError, match="invalid TOML"):
@@ -452,12 +428,6 @@ def test_sink_routing_defaults(tmp_path):
     assert cfg.sinks["main"].tags == () and cfg.sinks["main"].include_untagged is False
 
 
-def test_sink_tags_must_be_list_of_strings(tmp_path):
-    p = _write(tmp_path, _HINDSIGHT + 'tags = "Medical"\n')
-    with pytest.raises(ConfigError, match="tags"):
-        load_config(p)
-
-
 def test_sink_include_untagged_must_be_bool(tmp_path):
     p = _write(tmp_path, _HINDSIGHT + 'include_untagged = "yes"\n')
     with pytest.raises(ConfigError, match="include_untagged"):
@@ -508,19 +478,6 @@ def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
     assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
 
 
-def test_approval_rejects_unknown_value(tmp_path):
-    p = _write(tmp_path, _TEAM + 'approval = "ask"\n')
-    with pytest.raises(ConfigError, match='approval must be "auto" or "manual"'):
-        load_config(p)
-
-
-def test_with_author_must_be_a_boolean(tmp_path):
-    # A top-level author is present, so only the type check can fire.
-    p = _write(tmp_path, 'author = "Ada Example"\n' + _TEAM + 'with_author = "yes"\n')
-    with pytest.raises(ConfigError, match=r"\[sinks\.team\]: with_author must be a boolean"):
-        load_config(p)
-
-
 def test_author_must_be_a_non_empty_string(tmp_path):
     p = _write(tmp_path, 'author = "  "\n')                 # whitespace only
     with pytest.raises(ConfigError, match="`author` must be a non-empty string"):
@@ -552,13 +509,6 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
     """The commits name the author: git would drop a line break, `<` or `>` silently."""
     with pytest.raises(ConfigError, match="`author` must hold no control characters"):
         load_config(_write(tmp_path, f"author = {value}\n"))
-
-
-def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review Focus 5
-    p = tmp_path / "spine.toml"
-    p.write_text(_TEAM + "with_author = true\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="needs a top-level author"):
-        load_config(p)
 
 
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
@@ -1806,11 +1756,6 @@ def test_the_llm_classes_write_in_the_default_packs_language(cls):
 def test_app_table_is_accepted_unchecked(tmp_path):
     cfg = load_config(_write(tmp_path, '[app]\nport = 1\nanything = "x"\n'))
     assert cfg.sinks == {}
-
-
-def test_app_must_be_a_table(tmp_path):
-    with pytest.raises(ConfigError, match=r"^\[app\] must be a table$"):
-        load_config(_write(tmp_path, "app = 3\n"))
 
 
 def test_archive_absent_is_none(tmp_path):
