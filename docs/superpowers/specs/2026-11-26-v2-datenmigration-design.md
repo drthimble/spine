@@ -17,8 +17,8 @@ Teilprojekt, keine Nebenaufgabe.
 - Eine V2-SSOT mit der ganzen Historie. Jeder Chat steht darin genau einmal.
 - Wo Rohdaten da sind, kommt ein Chat aus den Rohdaten und durch die V2-Einleser. Der V1-Export füllt
   nur Chats, für die es keine Rohdaten gibt.
-- Die Daten stimmen. Perplexity hat keine Zeitstempel und bekommt wie in V1 den 2025-01-01, nicht
-  das Importdatum.
+- Die Daten stimmen. Perplexity hat keine Zeitstempel und bekommt den **2026-01-01** (Nutzer,
+  2026-11-26), nicht das Importdatum, damit die Chats nicht aktuell wirken. V1 hatte 2025-01-01.
 - Ein **Migrationsbericht** pro Quelle zeigt, welche Chats nur in V1 stehen, welche nur in den
   Rohdaten und welche in beiden. Bei denen in beiden zeigt er, ob die Zahl der Nachrichten und die
   Zeiträume übereinstimmen. Er beantwortet die Frage „habe ich wirklich alles?“, besonders für
@@ -142,9 +142,12 @@ mit einem Unterordner je Projekt. Das wird beim Eintreffen der Daten geprüft.
 
 ### Perplexity
 
-Einlesen mit `spine ingest <ordner> --source perplexity --ingested-at 2025-01-01`. Damit sind `ts`
-und `ingested_at` wie in V1. Der Bericht vergleicht die `document_id`s mit V1. Weichen sie ab (die
-erste Frage wurde anders gelesen), entscheidet der Nutzer anhand des Berichts.
+Einlesen mit `spine ingest <ordner> --source perplexity --ingested-at 2026-01-01`. Damit sind `ts`
+und `ingested_at` der 2026-01-01. Perplexity-Chats, die nur aus dem V1-Dump kommen, tragen dort
+2025-01-01; das Zusammenführ-Skript setzt bei ihnen `ts` und `ingested_at` ebenfalls auf 2026-01-01.
+Das ist erlaubt, denn beides gehört nicht zur ID, und `spine import` prüft nur die ID. Der Bericht
+vergleicht die `document_id`s mit V1. Weichen sie ab (die erste Frage wurde anders gelesen),
+entscheidet der Nutzer anhand des Berichts.
 
 ### Claude Chat
 
@@ -155,12 +158,9 @@ nicht zum Dateimuster und bleibt außen vor.
 
 ### Hermes
 
-Gibt es einen **vollständigen** offiziellen Export (`hermes sessions export` ohne `--newer-than`),
-dann ist er Schicht 1. Die Legacy-Dateien zählen nur noch für Sessions, die dort fehlen. Ob die alten
-Sessions in Hermes noch vorhanden sind, ist eine Frage an den Nutzer. Beide Fälle laufen durch
-dieselbe Rangfolge.
-
-Ohne vollständigen Export bleiben nur die Teil-Exporte mit `--newer-than` (11-09 bis 11-23). Dort
+Einen vollständigen offiziellen Export gibt es nicht: Die alten Sessions lassen sich aus Hermes
+nicht mehr ziehen (Nutzer, 2026-11-26). Schicht 1 sind darum nur die Teil-Exporte mit
+`--newer-than` (11-09 bis 11-23), Schicht 2 die alten Legacy-Exporte, Schicht 3 der V1-Dump. Dort
 kann eine Session unvollständig sein und trotzdem eine vollständige Legacy-Session schlagen. Für
 diesen Fall gilt: Hat eine Session aus Schicht 1 weniger Nachrichten oder einen späteren Anfang als
 dieselbe Session aus Schicht 2, warnt der Bericht. Der Nutzer entscheidet dann über die
@@ -226,7 +226,7 @@ Hermes 11-09 bis 11-23), nimmt der Bauende selbst dazu, als Kopie.
 - den Claude-Code-rsync-Ordner
 - ChatGPT `conversations.json`
 - Perplexity `.md`-Dateien
-- Hermes: alle alten Exporte und, wenn möglich, einen vollständigen offiziellen Export
+- Hermes: alle alten Exporte (Legacy-Format)
 - Claude Chat: den Export von heute
 
 ## Dem Bauenden überlassen
