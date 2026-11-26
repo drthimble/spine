@@ -618,7 +618,10 @@ another sink names it too; its key or token file, its working copy and its appro
 new name moves the sink, and its connection along when that has the sink's old name and no other
 sink names it; the working copy and the token or key file it names stay (a token or key typed
 in then goes into the file of the new name). A sink with **Approval: by me** cannot be renamed,
-since its approvals are kept under its name. A radar sink has no form and does not show on this
+since its approvals are kept under its name. A bank's sync cursor is kept by its connection and
+bank, so a bank whose connection moves along starts from the first chat: its next run sends every
+chat again, and Hindsight extracts each one again, which costs time and language model tokens
+(the form's name field says so). A radar sink has no form and does not show on this
 page: it is written into `spine.toml` by hand.
 
 ### Data & instance
@@ -777,8 +780,9 @@ Some changes the forms cannot make well:
 - Renaming a wiki that publishes as a pull request leaves the branch of its old name on the
   forge: merge or delete it there.
 - Renaming a Hindsight bank whose connection has its name renames the connection too, and a
-  bank's sync cursor is kept by its connection and bank: its next sync sends every chat again,
-  and Hindsight replaces each by its `document_id`.
+  bank's sync cursor is kept by its connection and bank: its next run sends every chat again,
+  and Hindsight extracts each one again (time and language model tokens). To keep the cursor,
+  rename only the sink in `spine.toml` by hand and leave its `hindsight = "<old name>"`.
 - A `spine.toml` that is a symbolic link becomes a regular file when a form saves it; the file
   the link pointed to stays unchanged.
 - Removing the last source can take a comment just before the next table with it.

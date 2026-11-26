@@ -886,6 +886,7 @@ other = "{count} more wikis"
 [settings.sinks.hindsight]
 none = "none"
 name_placeholder = "personal"
+rename_hint = "A new name renames the connection of the same name too, and Spine keeps how far the bank is by it: the next run sends every chat again, and Hindsight extracts each one again (time and language model tokens)."
 url = "Server URL (url)"
 bank = "Bank"
 content = "Content"

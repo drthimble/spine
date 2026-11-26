@@ -1870,6 +1870,26 @@ def test_two_connections_to_one_server_share_its_banks(tmp_path):
             'of its own')
 
 
+@pytest.mark.parametrize("one, other, same", [
+    ("http://a:1", "http://a:1/", True),
+    ("HTTP://Mini.Local:8888", "http://mini.local:8888", True),
+    ("http://a", "http://a:80/", True),
+    ("https://a/", "https://a:443", True),
+    ("https://a/hs", "https://a:443/hs/", True),
+    ("http://a", "http://a:443", False),            # a default port only of its own scheme
+    ("http://a", "https://a", False),
+    ("http://a/hs", "http://a/HS", False),          # the path keeps its case
+    ("http://mini", "http://192.168.1.5", False),   # a name is not resolved
+])
+def test_bank_of_compares_spellings_of_one_server_address(one, other, same):
+    from spine.config import bank_of
+
+    def sink(url):
+        return SinkConfig(name="s", provider="hindsight", base_url=url, bank="b", connection="c")
+
+    assert (bank_of(sink(one)) == bank_of(sink(other))) is same
+
+
 def test_the_cursor_namespace_names_a_hindsight_sinks_connection(tmp_path):
     from spine.config import cursor_namespace
     text = (WIKI_SINK + _TWO_SERVERS.format(work="http://b:2")

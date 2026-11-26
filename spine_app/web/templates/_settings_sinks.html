@@ -165,10 +165,17 @@
 {% endcall %}
 
 {# The fields of a bank's form (`form`: sinks._bank_form): the server's URL and the key are those
-   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. #}
+   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. A bank that
+   exists says what a new name costs: its connection moves along, and the cursor with it. #}
 {% macro bank_fields(form, has_wiki) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
+    {% if form.original_name %}
+    {% set rename_help = "bank-rename-help-" ~ form.original_name %}
+    {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help " ~ rename_help) }}
+    <span class="hint wide" id="{{ rename_help }}">{{ t("settings.sinks.hindsight.rename_hint") }}</span>
+    {% else %}
     {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help") }}
+    {% endif %}
     {{ text_field(form, t("settings.sinks.hindsight.url"), "url", "http://127.0.0.1:8888", "grow") }}
     {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
     <label class="field">{{ t("settings.sinks.hindsight.content") }}

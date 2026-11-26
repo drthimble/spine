@@ -1159,7 +1159,7 @@ def _two_auto_sinks(db, second_url: str | None) -> str:
     """Two auto Hindsight sinks on the bank "shared": `second` on a server of its own at
     `second_url`, or (None) on the connection of `first`."""
     second = "mini"
-    text = (f'db = "{db}"\n[hindsight.mini]\nurl = "http://a:1"\n'
+    text = (f'db = "{db}"\n[hindsight.mini]\nurl = "http://a"\n'
             '[sinks.first]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "shared"\n')
     if second_url is not None:
         second = "work"
@@ -1179,21 +1179,29 @@ def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsy
     assert ("  WARNING: sink 'second' targets the same hindsight/mini/shared as 'first'; they "
             "share one cursor, so this run likely projects nothing for it (give it a distinct "
             "bank)") in out.splitlines()
-    assert {call["url"] for call in posted} == {"http://a:1/v1/default/banks/shared/memories"}
+    assert {call["url"] for call in posted} == {"http://a/v1/default/banks/shared/memories"}
 
 
 def test_cli_sync_warns_on_two_connections_to_one_server_and_bank(tmp_path, monkeypatch,
                                                                     capsys):
-    # A cursor each, but one bank: both sinks deliver every chat into it.
+    # A cursor each, but one bank: a chat both sinks take goes into it twice.
     db = _ingest_one(tmp_path)
-    cfg = toml(tmp_path, _two_auto_sinks(db, "http://a:1/"))
+    cfg = toml(tmp_path, _two_auto_sinks(db, "HTTP://A:80/") + _THIRD_ON_WORK)
     posted = capture_posts(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert ("  WARNING: sink 'second' writes into the same bank as 'first' (http://a:1 · "
-            "shared); both sinks deliver every chat to the same bank (give it a distinct bank)"
-            ) in capsys.readouterr().out.splitlines()
-    sent = [call["url"] for call in posted]
-    assert sent == ["http://a:1/v1/default/banks/shared/memories"] * 2
+    warnings = [line for line in capsys.readouterr().out.splitlines() if "WARNING" in line]
+    assert warnings == [
+        "  WARNING: sink 'second' writes into the same bank as 'first' (http://a · shared); "
+        "chats both sinks take are delivered there twice (give it a distinct bank)",
+        # the third shares the cursor of the second, not of the first
+        "  WARNING: sink 'third' targets the same hindsight/work/shared as 'second'; they share "
+        "one cursor, so this run likely projects nothing for it (give it a distinct bank)"]
+    assert [call["url"] for call in posted] == [
+        "http://a/v1/default/banks/shared/memories",
+        "HTTP://A:80/v1/default/banks/shared/memories"]
+
+
+_THIRD_ON_WORK = '[sinks.third]\nprovider = "hindsight"\nhindsight = "work"\nbank = "shared"\n'
 
 
 def test_cli_sync_gives_the_same_bank_name_on_two_servers_a_cursor_each(tmp_path, monkeypatch,
@@ -1208,7 +1216,7 @@ def test_cli_sync_gives_the_same_bank_name_on_two_servers_a_cursor_each(tmp_path
     for call in posted:
         sent.setdefault(call["url"], []).append(call["body"]["items"][0]["document_id"])
     first, second = (sent.get(f"{url}/v1/default/banks/shared/memories")
-                     for url in ("http://a:1", "http://b:2"))
+                     for url in ("http://a", "http://b:2"))
     assert first and first == second                   # both servers got every chat
     with closing(CursorStore(db)) as cursor:
         assert cursor.get("hindsight", "mini/shared") == cursor.get("hindsight", "work/shared") > 0

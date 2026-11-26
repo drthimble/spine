@@ -469,9 +469,19 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert banks.one("#bank-name-help").text.startswith(
         "Name: der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank "
         "in Hindsight.")
-    named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
+    named = banks.all('[aria-describedby~="bank-name-help"]')      # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
+    # Renaming a bank that exists resets its cursor: the hint says what that costs, at "Ändern"
+    # only, right after its name field.
+    rename = banks.one("#bank-rename-help-own")
+    assert rename.text == (
+        "Ein neuer Name benennt auch die gleichnamige Verbindung um, und nach ihr merkt sich "
+        "Spine, wie weit die Bank ist: Der nächste Lauf schickt jeden Chat noch einmal, und "
+        "Hindsight wertet jeden neu aus (Zeit und Tokens des Sprachmodells).")
+    assert rename.closest("form") is _form_of(banks, "own")
+    assert named[0]["aria-describedby"] == "bank-name-help bank-rename-help-own"
+    assert named[1]["aria-describedby"] == "bank-name-help"
     # and the address and language of the new wiki (no language model: no language of the
     # summaries), and the author's name and e-mail (their hint)
     assert len(page.all("[aria-describedby]")) == 7

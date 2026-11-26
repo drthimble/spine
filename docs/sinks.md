@@ -52,11 +52,12 @@ Each sink keeps its own sync cursor and retry list, keyed by its provider and it
 its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
 name on another server keeps a cursor of its own), a radar's bank, a wiki's repo. So give every
 sink a bank of its own. Two sinks on the same bank (for Hindsight: the same server address,
-whichever connection names it) make `sync` warn: on one connection they share a cursor and the
-second gets nothing, through two connections both deliver every chat to the bank. When one of
-them has `approval = "manual"` or `content = "summary"`, it is a config error.
-Renaming a connection starts its sinks' cursors over: their next sync sends every chat again,
-and Hindsight replaces each by its `document_id`.
+whichever connection names it and however it is spelled: scheme and host in any case, with or
+without the default port and a trailing slash) make `sync` warn: on one connection they share a
+cursor and the second gets nothing, through two connections a chat both take goes into the bank
+twice. When one of them has `approval = "manual"` or `content = "summary"`, it is a config
+error. Renaming a connection starts its sinks' cursors over: their next sync sends every chat
+again, and Hindsight extracts each one again (time and language model tokens).
 
 ## Routing by tag
 

@@ -254,9 +254,12 @@ A replay sets the cursor to 0 and syncs. **Replay and incremental sync reach the
 
 **Fan-out.** `spine sync` and `spine run` sync every sink: the home wiki first, then in the order
 of `spine.toml`, each on its own, so one sink's failure does not stop the others. `--sink NAME`
-syncs one. Without a sink they refuse. Two sinks on the same provider and bank
-share one cursor and retry list: `sync` warns, and `load_config` refuses it when one of them has
-`approval = "manual"` or `content = "summary"`.
+syncs one. Without a sink they refuse. Two sinks share one cursor and retry list only on the
+same provider and namespace (for Hindsight: the same connection and bank); two connections to one
+Hindsight server keep a cursor each, and both deliver into the bank. `sync` warns in both cases
+(it compares the server address spelled one way: `bank_of` in `spine/config.py`), and
+`load_config` refuses either when one of the two has `approval = "manual"` or
+`content = "summary"`.
 
 **The wiki** (`sink/wiki.py` over `wiki/`; see [the wiki](wiki.md)) writes one chat file per
 chat into a git repo. The home wiki renders it from the chat's enrichment; every other wiki

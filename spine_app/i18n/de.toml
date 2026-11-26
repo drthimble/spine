@@ -895,6 +895,7 @@ other = "{count} weitere"
 [settings.sinks.hindsight]
 none = "keine"
 name_placeholder = "eigene"
+rename_hint = "Ein neuer Name benennt auch die gleichnamige Verbindung um, und nach ihr merkt sich Spine, wie weit die Bank ist: Der nächste Lauf schickt jeden Chat noch einmal, und Hindsight wertet jeden neu aus (Zeit und Tokens des Sprachmodells)."
 url = "Server-URL (url)"
 bank = "Bank"
 content = "Inhalt"

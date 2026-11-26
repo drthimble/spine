@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import tomllib
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -228,15 +229,31 @@ def cursor_namespace(sink: SinkConfig) -> str:
 
 def bank_of(sink: SinkConfig) -> tuple[str, ...]:
     """The bank `sink` writes into, (provider, ...where), for the checks across sinks (load_config
-    and sync's warning): a Hindsight sink's server address (its connection's url, without a
-    trailing slash: two connections to one server share its banks) and bank, a radar's bank,
-    which only names its cursor, a wiki's repo resolved. Two sinks that share a cursor
-    (cursor_namespace) always share this bank."""
+    and sync's warning): a Hindsight sink's server address (_server_address of its connection's
+    url: two connections to one server share its banks) and bank, a radar's bank, which only
+    names its cursor, a wiki's repo resolved. Two sinks that share a cursor (cursor_namespace)
+    always share this bank."""
     if sink.provider == "hindsight":
-        return (sink.provider, sink.base_url.rstrip("/"), sink.bank)
+        return (sink.provider, _server_address(sink.base_url), sink.bank)
     if sink.provider == "wiki":
         return (sink.provider, str(Path(sink.repo).resolve()))
     return (sink.provider, sink.bank)
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _server_address(url: str) -> str:
+    """`url` (a checked address http(s)://host[:port][/path]) spelled one way: scheme and host
+    lowercase, without its scheme's default port and a trailing slash; the path keeps its case.
+    A host name and its IP address stay two addresses."""
+    parts = urllib.parse.urlsplit(url)
+    scheme, host, port = parts.scheme.lower(), parts.hostname or "", parts.port
+    if ":" in host:
+        host = f"[{host}]"                           # an IPv6 address
+    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+        host += f":{port}"
+    return f"{scheme}://{host}{parts.path.rstrip('/')}"
 
 
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
