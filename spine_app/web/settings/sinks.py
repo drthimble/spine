@@ -120,7 +120,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
         summary_form=summary_form,
         home_language=dict(view.languages).get(home_language, home_language),
         home_pages_follow=home_pages and not home_language,
-        forges=FORGE_CHOICES, new_forge=NEW_FORGE,
+        forges=FORGE_CHOICES,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(
             author=view.author, author_email=view.author_email)),
