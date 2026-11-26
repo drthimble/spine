@@ -1,0 +1,208 @@
+"""spine_app.web.settings.data: the page Daten & Instanz, here its Thalamus card (backup and
+restore: test_app_backup.py). Helpers: tests/app_settings_helpers.py."""
+import json
+from pathlib import Path
+
+import pytest
+
+flask = pytest.importorskip("flask")
+pytest.importorskip("tomlkit")
+
+from spine_app import thalamus                                  # noqa: E402
+from spine_app.app_table import read_app_settings               # noqa: E402
+from spine_app.thalamus import LOG_NAME, running_url            # noqa: E402
+from tests.app_helpers import (BASE, OWN, app, client, fake_thalamus, in_english,  # noqa: E402,F401
+                               runner, secret, thalamus_scenario)
+from tests.app_html import Node, disabled, english_page, form, is_open  # noqa: E402
+from tests.app_settings_helpers import (NOT_INSTALLED, SOURCE, _card, _fold,  # noqa: E402,F401
+                                        _followed, _help, _infos, inst, _no_thalamus, _ok, _opened,
+                                        _page, _parsed, _refusal, _states)
+
+
+# --- Thalamus ---------------------------------------------------------------------------------
+
+THALAMUS_TEXT = ("Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist "
+                 "der Schalter an, startet er mit Spine; die Karte auf der Übersicht und "
+                 "„Thalamus ↗“ in der Seitenleiste öffnen ihn.")
+
+
+def _thalamus_at(monkeypatch, exe: Path) -> None:
+    """Thalamus is installed as `exe` (a fake_thalamus)."""
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
+
+
+def _switch(client, on: bool):
+    """The Thalamus card's form as a browser sends it: `on` only while the box is ticked."""
+    return client.post(f"{BASE}/settings/thalamus", data={"on": "on"} if on else {},
+                       headers=OWN)
+
+
+def _thalamus_box(card: Node) -> Node:
+    box = form(card, "/settings/thalamus").one("input[type=checkbox][name=on]")
+    assert box.closest("label").text == "Thalamus mit Spine starten"
+    return box
+
+
+def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    page = _page(client, part="data")
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "aus" and "thalamus" not in _opened(page)
+    assert _help(card).text == THALAMUS_TEXT
+    assert not _thalamus_box(card).has("checked") and not disabled(_thalamus_box(card))
+    assert NOT_INSTALLED not in card.text
+    response = _switch(client, True)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?started=thalamus#thalamus"
+    assert read_app_settings(inst.config_path).thalamus is True
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + "\n[app]\nthalamus = true\n"
+    url = running_url(fake_thalamus)
+    assert url is not None
+    starts = (fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in starts] == [
+        ["app", "--include", str(inst.config_path), "--no-browser"]]
+    assert "started" in (inst.logs_dir / LOG_NAME).read_text(encoding="utf-8")
+    page = _followed(client, response)
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "an" and "thalamus" in _opened(page)
+    assert _ok(card) == ["Gespeichert. Thalamus läuft."]
+    assert _thalamus_box(card).has("checked")
+    # Saved once more while it runs: the include goes to the running one, no second start.
+    assert _switch(client, True).status_code == 303
+    assert running_url(fake_thalamus) == url
+    assert len((fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()) == 1
+    handovers = (fake_thalamus.parent / "handovers.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in handovers] == [
+        ["app", "--include", str(inst.config_path), "--no-browser"]]
+
+
+@pytest.mark.parametrize("app_before, app_after", [
+    ("[app]\nthalamus = true\n", ""),
+    ("[app]\nport = 47200\nthalamus = true\n", "[app]\nport = 47200\n")],
+    ids=["app_goes", "app_stays"])
+def test_thalamus_switch_off_removes_the_key_and_stops(client, inst, fake_thalamus, monkeypatch,
+                                                      app_before, app_after):
+    # Off, the key goes, and [app] with it when nothing else is left in it.
+    inst.config_path.write_text(SOURCE + app_before, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    page = _page(client, part="data")
+    assert _states(page)["thalamus"] == "an"
+    assert _thalamus_box(_card(page, "thalamus")).has("checked")
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?stopped=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
+    assert running_url(fake_thalamus) is None
+    page = _followed(client, response)
+    assert _states(page)["thalamus"] == "aus"
+    assert _ok(_card(page, "thalamus")) == ["Gespeichert. Thalamus ist gestoppt."]
+    # Off once more, with none running (or answering): nothing stopped, and it says so.
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?not_running=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
+    assert _ok(_card(_followed(client, response), "thalamus")) == [
+        "Gespeichert. Thalamus läuft nicht oder antwortet nicht."]
+
+
+def test_thalamus_switch_confirmations_in_english(client, inst, fake_thalamus, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    client = in_english(client)
+    for on, said in ((True, "Saved. Thalamus is running."),
+                     (False, "Saved. Thalamus has stopped."),
+                     (False, "Saved. Thalamus is not running or does not answer.")):
+        response = _switch(client, on)
+        assert response.status_code == 303
+        page = english_page(client.get(f"{BASE}{response.headers['Location']}"))
+        assert _ok(_card(page, "thalamus")) == [said]
+
+
+def test_thalamus_start_without_output_names_the_log(client, inst, fake_thalamus, monkeypatch):
+    # A start that printed nothing (an empty log) names the log instead, as the overview does.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+
+    def fails(exe, config_path, logs_dir):
+        raise thalamus.ThalamusError("")
+
+    monkeypatch.setattr(thalamus, "start", fails)
+    response = _switch(client, True)
+    assert response.status_code == 422
+    [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
+    assert warning.text == ("Gespeichert, aber Thalamus ist nicht gestartet: keine Ausgabe, "
+                            "siehe logs/thalamus.log")
+
+
+def test_thalamus_start_error_is_shown(client, inst, fake_thalamus, monkeypatch):
+    # The switch is saved (the next start of Spine tries again); the card shows Thalamus' output
+    # under its heading, line by line.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    thalamus_scenario(fake_thalamus, fail_start=True)
+    response = _switch(client, True)
+    assert response.status_code == 422
+    assert read_app_settings(inst.config_path).thalamus is True
+    card = _card(_parsed(response), "thalamus")
+    assert is_open(_fold(card))
+    [warning] = card.all("[data-note=warn]")
+    assert warning.text.startswith("Gespeichert, aber Thalamus ist nicht gestartet:")
+    assert warning.text.endswith("fake thalamus: cannot start")
+    assert len(warning.all("br")) >= 1                      # the heading on a line of its own
+    assert _thalamus_box(card).has("checked")
+    # A stop that fails says so the same way; the key is gone all the same.
+    thalamus_scenario(fake_thalamus)
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_scenario(fake_thalamus, fail_quit=True)
+    response = _switch(client, False)
+    assert response.status_code == 422
+    assert read_app_settings(inst.config_path).thalamus is False
+    [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
+    assert warning.text.startswith("Gespeichert, aber Thalamus ist nicht gestoppt:")
+    assert warning.text.endswith("fake thalamus: cannot quit")
+
+
+def test_switch_disabled_when_not_installed(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client, part="data")
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "nicht installiert"
+    assert _infos(card) == [NOT_INSTALLED]
+    assert disabled(_thalamus_box(card))
+    # Sent all the same (a page from before Thalamus went): refused, nothing saved.
+    response = _switch(client, True)
+    assert response.status_code == 422
+    assert _refusal(_card(_parsed(response), "thalamus")) == NOT_INSTALLED
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+    # Switched on before it went: it can still be switched off.
+    inst.config_path.write_text(SOURCE + "[app]\nthalamus = true\n", encoding="utf-8")
+    card = _card(_page(client, part="data"), "thalamus")
+    assert _thalamus_box(card).has("checked") and not disabled(_thalamus_box(card))
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?saved=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_not_installed_shown_once_on_refusal(client, inst):
+    # The refusal says it: the info note under it goes, so the card does not say it twice.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = _switch(client, True)
+    assert response.status_code == 422
+    card = _card(_parsed(response), "thalamus")
+    assert _refusal(card) == NOT_INSTALLED
+    assert _infos(card) == []
+    assert card.text.count(NOT_INSTALLED) == 1
+
+
+def test_thalamus_card_in_english(client, inst):
+    client = in_english(client)
+    card = _card(english_page(client.get(f"{BASE}/settings/data")), "thalamus")
+    assert card.one("[data-state]").text == "not installed"
+    assert _infos(card) == ["Thalamus is not installed; reinstall Spine with Dr.Thimble."]
+    assert _help(card).text == (
+        "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the "
+        "switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the "
+        "sidebar open it.")
