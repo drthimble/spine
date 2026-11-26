@@ -24,12 +24,10 @@ See [the app](docs/app.md).
 
 ## Install
 
-**For colleagues: the zip.** `python3 tools/build_app_zip.py` (needs `uv`) builds
-`dist/spine-app-<version>.zip`: the wheel, `install.sh` for macOS, `install.cmd` with
-`install.ps1` for Windows, and a README for the person who installs it. Unzipped, `sh install.sh`
-(macOS) or a double-click on `install.cmd` (Windows) installs or updates the app with `uv` and
-adds a shortcut; `--uninstall` (`-Uninstall` on Windows) removes it. The data stay in the
-instance folder (macOS `~/Library/Application Support/spine`, Windows `%LOCALAPPDATA%\spine`).
+**For colleagues: Dr.Thimble.** Colleagues install Spine with
+[Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble), the package that installs Spine
+and Thalamus together. The data stay in the instance folder (macOS
+`~/Library/Application Support/spine`, Windows `%LOCALAPPDATA%\spine`).
 
 **For development: `uv`** from the repository root. `uv run spine …` runs the CLI,
 `uv run --extra app spine-app` the app, and

@@ -1127,8 +1127,8 @@ def test_thalamus_card_not_installed(client, inst, secret, thalamus_calls):
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     card = _thalamus_card(_page(log_in(client, secret)))
     assert thalamus_calls.finds == 1 and thalamus_calls.url_calls == 0
-    assert notes(card) == [("info", "Thalamus ist nicht installiert; installiere Spine mit dem "
-                                    "Installer aus dem Zip neu.")]
+    assert notes(card) == [("info", "Thalamus ist nicht installiert; installiere Spine mit "
+                                    "Dr.Thimble neu.")]
     assert card.first("a") is None and card.all("button") == []
     # A start or stop sent all the same (a page from before Thalamus went) changes nothing.
     for route in ("start", "stop"):

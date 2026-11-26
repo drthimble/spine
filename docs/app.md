@@ -18,73 +18,16 @@ the optional extra `app`. For what the core does, see [the README](../README.md)
 
 ## Installing
 
-### From the zip
-
-Colleagues install the app from `spine-app-<version>.zip`. It holds one folder with Spine's
-wheel, the wheel of Thalamus (which gives Claude Desktop and Claude Code access to the wikis and
-banks), `install.sh` (macOS), `install.cmd` with `install.ps1` (Windows) and a short
-`README.txt`. Extract the whole zip first.
-
-Install git once (the wikis are git repositories); the scripts check for it but do not install
-it:
-
-```bash
-xcode-select --install                      # macOS
-winget install Git.Git                      # Windows
-```
-
-Then, in the extracted folder:
-
-- **macOS:** in the Terminal, `sh install.sh`.
-- **Windows:** double-click `install.cmd`. If SmartScreen says it protected your PC, click
-  *More info*, then *Run anyway*; if a company policy refuses scripts, ask your IT.
-
-The script checks for git, fetches [uv](https://docs.astral.sh/uv/) when it is missing, quits a
-running Spine (`spine-app --quit`) and a running Thalamus (`thalamus app --quit`), installs each
-wheel into an environment of its own with a Python 3.14 that uv fetches and manages itself (it
-never uses a Python the machine has installed), makes the
-shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
-`install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
-Thalamus gets no shortcut and does not start: it runs when it is switched on in Spine's
-settings, or by hand with `thalamus app --include <spine.toml>` (the path of `spine.toml` is on
-the card **Instance** of the settings' page [Data & instance](#data--instance)); after that (or
-once the switch has been on), `thalamus app` is enough. A Thalamus that does not quit does not
-stop the script; it says so and goes on. The commands `spine`, `spine-app` and `thalamus` land
-in uv's folder for tools; when that folder is not on your `PATH`, the script says how to add it.
-
-- **Update:** extract the new zip and run its script the same way. It quits the app (a run that
-  is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts
-  the app again. The instance folders are not touched. If it keeps failing,
-  `uv tool uninstall spine` (or `uv tool uninstall thalamus`, when the failing wheel is
-  Thalamus's) and run the script again.
-- **Uninstall:** `sh install.sh --uninstall` (macOS) or `install.cmd -Uninstall` in a Command
-  Prompt (Windows), in the extracted folder. It quits Spine and Thalamus and removes both
-  environments and the shortcut. uv, its Python and the instance folders with your data (Spine's
-  and Thalamus's, next to each other: `spine` and `thalamus`) stay; delete them yourself when
-  you no longer need them.
-- **Network:** the scripts need astral.sh (for uv), GitHub (uv's Python, on the first install)
-  and PyPI (the packages); uv uses the proxy in `HTTPS_PROXY`. An offline zip does not exist yet.
+Colleagues install Spine with [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble), the
+package that installs Spine and Thalamus (which gives Claude Desktop and Claude Code access to
+the wikis and banks) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
+that shortcut starts Spine. Its README says how to install, update and uninstall. What the
+package expects of Spine (the commands `spine` and `spine-app`, `spine-app --quit`, the extra
+`app`) is in its section "The contract with Spine and Thalamus": a change to any of it here
+needs a change there.
 
 On Windows `spine-app` is a GUI program: it opens no console window and prints nothing in a
-terminal; what a start reports is in [the log](#the-log). Installing, updating and removing
-Thalamus on Windows is built but not tried yet, like Thalamus itself on Windows.
-
-### Building the zip
-
-```bash
-python3 tools/build_app_zip.py --thalamus ../knowledge-proxy        # dist/spine-app-<version>.zip
-python3 tools/build_app_zip.py --thalamus ../knowledge-proxy --out-dir DIR
-```
-
-`--thalamus` is required: a checkout of Thalamus (a folder whose `pyproject.toml` names the
-project `thalamus`), checked out at the state that is to ship. There is no zip without Thalamus.
-
-The script needs uv on `PATH`. It builds both wheels (`uv build`, in this repository and in
-the Thalamus checkout), puts them into the zip with the scripts of `tools/installer/` and
-`README.txt` (which names both versions), sets the line endings of the scripts itself, and
-prints the zip's path; when `--thalamus` is no Thalamus checkout, without uv, or when a build
-fails, it stops with rc 2. The version is `version` in `pyproject.toml`: raise it before every
-zip you hand out, so that a zip and the installed Spine name one build.
+terminal; what a start reports is in [the log](#the-log).
 
 ### For development
 
@@ -777,9 +720,9 @@ switch as saved and shows Thalamus' output at the card (a start: the last lines 
 `logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).
 `logs/thalamus.log` collects Thalamus' console output of every start and is not rotated.
 Quitting Spine never ends Thalamus: agents use it with the app closed as well. Without Thalamus
-(a development install) the card says **Thalamus is not installed; reinstall Spine with the
-installer from the zip.** and the box is greyed; one switched on before can still be switched
-off. On Windows this is built but not yet tried out, as Thalamus itself.
+(a development install) the card says **Thalamus is not installed; reinstall Spine with
+Dr.Thimble.** and the box is greyed; one switched on before can still be switched off. On
+Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs.
@@ -836,8 +779,8 @@ refused at the form: repair it by hand.
 **Quit** in the sidebar or `spine-app --quit` quits the app. During a run **Quit** asks first:
 **Cancel the run and quit**, or **Let it run**; during a restore, which cannot be cancelled,
 **Quit once it is done**. Closing the tab quits nothing: the app runs on, and starting
-`spine-app` (the shortcut) again opens it. Where it runs in a terminal, Ctrl-C quits it as well
-(on Windows only `python -m spine_app` runs in one).
+`spine-app` (the shortcut Dr.Thimble) again opens it. Where it runs in a terminal, Ctrl-C quits
+it as well (on Windows only `python -m spine_app` runs in one).
 
 `spine-app --quit` asks the running app over HTTP to quit, as **Quit** → **Cancel the run and
 quit** does, on every system. Ending the app in the Task Manager, or a crash, ends it at once; a
@@ -847,8 +790,8 @@ A second start of the same instance starts no second server: it opens the browse
 running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
 within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
-report rc 2 although the app quits a little later. The installer uses it before an update or
-uninstall.
+report rc 2 although the app quits a little later. Dr.Thimble's installer uses it before an
+update or uninstall.
 
 ## Protection
 

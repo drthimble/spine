@@ -80,7 +80,7 @@ thalamus = "[app] thalamus must be true or false"
 # Thalamus, the agents' access to the wikis and banks (spine_app/thalamus.py), where the
 # settings and the overview speak of it.
 [thalamus]
-not_installed = "Thalamus is not installed; reinstall Spine with the installer from the zip."
+not_installed = "Thalamus is not installed; reinstall Spine with Dr.Thimble."
 # The overview's card “Agent access” (overview.html): whether Thalamus runs (one that does not
 # answer in a short time counts as not running), what it does, its link and buttons, and the
 # heading over Thalamus' output when a start or stop from there failed (a short reason when
