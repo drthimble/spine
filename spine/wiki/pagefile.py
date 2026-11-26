@@ -261,7 +261,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
     front = {"type": "topic", "topic_id": data.topic, "title": content.title,
-             "description": content.description, "tag": data.topic.split("/")[0],
+             "description": content.description, "tags": [data.topic.split("/")[0]],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
              "synthesized": True, "sources": len(data.sources),

@@ -423,10 +423,10 @@ without content shows `—`. Every statement cites its chats: the LLM writes a m
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
 
-The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
-`parent`, `status` (`active` or `dormant`), `updated` (the date of the newest source),
-`synthesized: true`, `sources` (the number of chats), `sources_since_regen`, `regenerated` and
-`regen_reason`.
+The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tags`
+(a list with the page's tag, as in a chat file), `parent`, `status` (`active` or `dormant`),
+`updated` (the date of the newest source), `synthesized: true`, `sources` (the number of chats),
+`sources_since_regen`, `regenerated` and `regen_reason`.
 
 The heading anchors of the contents line follow the wiki's forge: GitLab keeps every `-` ("Fragen
 & Antworten" → `#fragen--antworten`), as gitlab.com does; Forgejo, and a wiki without a forge,

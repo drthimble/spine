@@ -54,10 +54,11 @@ run, so links, subpages, the contents line and the sources are always current. H
 generated page are lost on the next run: correct the summaries in the chat files, or the topics
 in `_meta/topics.toml`, instead.
 
-The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
-`parent` (the topic above, or `null`), `status` (`active` or `dormant`), `updated` (the date of
-the newest source), `synthesized: true`, `sources` (the number of chats), `sources_since_regen`,
-`regenerated` and `regen_reason` (when and why the page was last built from scratch).
+The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tags`
+(a list with the page's tag), `parent` (the topic above, or `null`), `status` (`active` or
+`dormant`), `updated` (the date of the newest source), `synthesized: true`, `sources` (the number
+of chats), `sources_since_regen`, `regenerated` and `regen_reason` (when and why the page was last
+built from scratch).
 
 Your own pages belong in `notes/`. A page under `pages/` without `synthesized: true` is left
 alone as well, but spine then writes no page for that topic.
