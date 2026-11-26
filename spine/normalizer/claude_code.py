@@ -159,6 +159,52 @@ def _chat_title(records: list[dict]) -> str | None:
     return title
 
 
+def _is_boundary(d: dict) -> bool:
+    """A compaction boundary: `parentUuid` null, the record before it in `logicalParentUuid`."""
+    return d.get("type") == "system" and d.get("subtype") == "compact_boundary"
+
+
+def _reaches(start, target: str, parent_of) -> bool:
+    """Whether the chain from `start` up through `parent_of` passes `target` (cycle-safe)."""
+    seen: set[str] = set()
+    while isinstance(start, str) and start not in seen:
+        if start == target:
+            return True
+        seen.add(start)
+        start = parent_of(start)
+    return False
+
+
+def _is_reattached_file(d: dict, by_uuid: dict[str, dict]) -> bool:
+    """A file Claude Code attaches again after a compaction: the nearest ancestor that is no
+    attachment is the boundary, the summary, or the stdout of `/compact`. Those are the files it
+    had read (tool output, dropped as tool_result before the compaction), not the operator's."""
+    seen: set[str] = set()
+    rec = d
+    while rec.get("type") == "attachment":
+        p = rec.get("parentUuid")
+        if not isinstance(p, str) or p in seen or p not in by_uuid:
+            return False
+        seen.add(p)
+        rec = by_uuid[p]
+    if _is_boundary(rec) or rec.get("isCompactSummary"):
+        return True
+    return (rec.get("type") == "user" and _text_from_content(
+        (rec.get("message") or {}).get("content")).startswith("<local-command-stdout"))
+
+
+def _top(u: str, parent_of, present) -> str:
+    """The root of `u`'s chain: its topmost ancestor in `present` (the file's uuids), cycle-safe.
+    A parent missing from the file ends the chain, as it does for attaching (nearest_anchor)."""
+    seen = {u}
+    p = parent_of(u)
+    while isinstance(p, str) and p in present and p not in seen:
+        seen.add(p)
+        u = p
+        p = parent_of(u)
+    return u
+
+
 def _base_meta(d: dict, source_file: str, title: str | None) -> dict:
     return {
         "sessionId": d.get("sessionId"),
@@ -211,27 +257,55 @@ class ClaudeCodeNormalizer:
                            if isinstance(r.get("sessionId"), str)), None)
         if not session_id:
             raise NormalizationError("claude-code session missing sessionId")
-        document_id = compute_document_id(SOURCE, session_id)
         title = _chat_title(records)
 
-        child_anchor: dict[str, str] = {}  # uuid -> key that descendants attach to
-
-        def parent_of(u: str):
+        def raw_parent(u: str):
             rec = by_uuid.get(u)
             return rec.get("parentUuid") if rec else None
 
-        # File order, not a tree walk: a record's parent may come later in the file (or be
-        # missing); then it attaches further up, or becomes a root.
+        # A compaction boundary goes on from the record before it (`logicalParentUuid`), unless
+        # that record's chain leads back to the boundary: a fork after a compaction copies the
+        # preserved messages behind the summary, and the boundary then stays a root.
+        logical: dict[str, str] = {}
+        for u, d in by_uuid.items():
+            lp = d.get("logicalParentUuid")
+            if (_is_boundary(d) and d.get("parentUuid") is None and isinstance(lp, str)
+                    and not _reaches(lp, u, raw_parent)):
+                logical[u] = lp
+
+        def parent_of(u: str):
+            return logical.get(u) or raw_parent(u)
+
+        # (record, its events) for each record that yields any, in file order.
+        emitting = []
         for d in records:
-            u = d.get("uuid")
-            if not isinstance(u, str):
+            if not isinstance(d.get("uuid"), str):
+                continue
+            if d.get("type") == "attachment" and _is_reattached_file(d, by_uuid):
                 continue
             emitted = self._emit(d)  # list of (sub_key, role, content, extra_meta)
-            if not emitted:
-                continue
+            if emitted:
+                emitting.append((d, emitted))
+        if not emitting:
+            return
+
+        # One conversation, one chat: Claude Code copies a conversation it continues in a new file
+        # (a fork, a resume, a move to another project) with the same uuids, parents and content,
+        # often under a new sessionId. The chat is therefore named by the root of its first event,
+        # not by the session: the copy's events coincide with the original's, and what is new
+        # extends the chat or forks it. A file only grows at its end, so the root stays.
+        document_id = compute_document_id(
+            SOURCE, _top(emitting[0][0]["uuid"], parent_of, by_uuid))
+
+        child_anchor: dict[str, str] = {}  # uuid -> key that descendants attach to
+
+        # File order, not a tree walk: a record's parent may come later in the file (or be
+        # missing); then it attaches further up, or becomes a root.
+        for d, emitted in emitting:
+            u = d["uuid"]
             ts, ts_source = ts_fields(d.get("timestamp"))
             base = _base_meta(d, file_name, title)
-            prev_key = nearest_anchor(d.get("parentUuid"), parent_of, child_anchor)
+            prev_key = nearest_anchor(parent_of(u), parent_of, child_anchor)
             first_key = None
             for sub_key, role, content, extra in emitted:
                 key = f"{session_id}:{u}{sub_key}"

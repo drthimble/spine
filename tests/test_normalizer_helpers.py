@@ -1,4 +1,6 @@
 # tests/test_normalizer_helpers.py
+import json
+
 import pytest
 
 from pathlib import Path
@@ -86,6 +88,17 @@ def test_json_lines_numbers_non_blank_lines_and_marks_non_objects():
     text = '{"a": 1}\n\n  [1]\n{bad\n null \n{"b": 2}\n'
     assert list(json_lines(text)) == [(1, {"a": 1}), (3, None), (4, None), (5, None),
                                       (6, {"b": 2})]
+
+
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\x85"])
+def test_json_lines_splits_only_at_newline(sep):
+    # JSON allows these characters raw inside a string (control characters it escapes);
+    # str.splitlines() broke a line at them and lost whole Claude Code records that quoted
+    # such a character (2026-11-26).
+    line = json.dumps({"t": f"a{sep}b"}, ensure_ascii=False)
+    assert sep in line
+    assert list(json_lines(line + "\r\n" + '{"n": 2}\n')) == [(1, {"t": f"a{sep}b"}),
+                                                            (2, {"n": 2})]
 
 
 def test_source_file_is_the_name_or_empty():

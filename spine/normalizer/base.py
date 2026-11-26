@@ -32,8 +32,11 @@ class Normalizer(Protocol):
 def json_lines(text: str) -> Iterator[tuple[int, dict | None]]:
     """`(line number, the line's JSON object)` per non-blank line, counted from 1; the object is
     None when the line is no JSON object (invalid JSON, or another JSON value). What to do with
-    such a line is the format's choice."""
-    for number, line in enumerate(text.splitlines(), start=1):
+    such a line is the format's choice.
+
+    Lines end at "\\n" alone (a "\\r" before it goes with the strip): JSON allows U+2028, U+2029
+    and U+0085 raw inside a string, and `str.splitlines()` would break a record apart there."""
+    for number, line in enumerate(text.split("\n"), start=1):
         line = line.strip()
         if not line:
             continue
