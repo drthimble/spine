@@ -1123,6 +1123,52 @@ def test_thalamus_card_not_running(client, inst, secret, thalamus_calls, fake_th
     assert [text for text, _ in _card_buttons(card)] == ["Start"]
 
 
+@pytest.mark.parametrize("running", [False, True], ids=["not_yet", "answering"])
+def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_calls,
+                                               fake_thalamus, monkeypatch, running):
+    # The app opens its overview while its own start of Thalamus runs: the card says so, offers
+    # no "Start" and fetches itself from the overview every second; one that answers already is
+    # running.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir) if running else None
+    monkeypatch.setattr(thalamus, "starting", lambda: True)
+    card = _thalamus_card(_page(log_in(client, secret)))
+    if running:
+        assert card.one(".t").text == "Thalamus läuft."
+        assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+        assert card.get("hx-get") is None
+        return
+    assert card.one(".t").text == "Thalamus wird gerade gestartet …"
+    assert card.one(".d").text == THALAMUS_READS
+    assert card.first("a") is None and card.all("button") == []
+    assert (card["hx-get"], card["hx-trigger"], card["hx-select"], card["hx-swap"]) == (
+        "/", "every 1s", "#thalamus", "outerHTML")
+    card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
+    assert card.one(".t").text == "Thalamus is starting …"
+    # Once the start has ended, the card fetched anew shows the state, without polling.
+    monkeypatch.setattr(thalamus, "starting", lambda: False)
+    card = _thalamus_card(english_page(client.get(f"{BASE}/")))
+    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert card.get("hx-get") is None
+
+
+def test_thalamus_route_waits_for_the_apps_start(client, inst, secret, thalamus_calls,
+                                                 fake_thalamus, monkeypatch):
+    # The sidebar's item asks Thalamus only once the app's own start of it has ended.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    order = []
+    monkeypatch.setattr(thalamus, "wait_for_start",
+                        lambda timeout=thalamus.START_TIMEOUT: order.append("waited"))
+    real_url = thalamus.running_url
+    monkeypatch.setattr(thalamus, "running_url",
+                        lambda exe: order.append("asked") or real_url(exe))
+    response = log_in(client, secret).get(f"{BASE}/thalamus")
+    assert response.status_code == 303
+    assert order == ["waited", "asked"]
+
+
 def test_thalamus_card_not_installed(client, inst, secret, thalamus_calls):
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     card = _thalamus_card(_page(log_in(client, secret)))

@@ -3,9 +3,11 @@ contract (`thalamus app --include … --no-browser`, `--url`, `--quit`), here ag
 tests/app_fake_thalamus.py (app_helpers.fake_thalamus). Every fake a test starts is stopped at the
 test's end."""
 import json
+import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -367,3 +369,35 @@ def test_stop_failure_without_output_names_the_exit_code(fake, tmp_path):
     with pytest.raises(ThalamusError) as exc:
         stop(fake)
     assert str(exc.value) == "exit 3"
+
+
+@pytest.mark.parametrize("outcome", ["started", "failed", "crashed"])
+def test_start_in_background_is_starting_until_it_ended(monkeypatch, tmp_path, caplog, outcome):
+    # Until ensure_running has ended, also by an error, starting() is True and wait_for_start
+    # waits; afterwards it says so in the log when the start failed.
+    release, began = threading.Event(), threading.Event()
+
+    def ensure(*args):
+        began.set()
+        release.wait(10)
+        if outcome == "failed":
+            raise ThalamusError("fake thalamus: cannot start")
+        if outcome == "crashed":
+            raise RuntimeError("boom")
+        return "http://127.0.0.1:47300/start"
+
+    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    assert not thalamus.starting()
+    thalamus.start_in_background(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path)
+    assert thalamus.starting()                  # at once, before the thread ran
+    assert began.wait(5)
+    began_waiting = time.monotonic()
+    thalamus.wait_for_start(0.3)
+    assert time.monotonic() - began_waiting >= 0.25 and thalamus.starting()
+    release.set()
+    thalamus.wait_for_start(5)
+    assert not thalamus.starting()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warnings == {"started": [],
+                        "failed": ["cannot start Thalamus: fake thalamus: cannot start"],
+                        "crashed": ["cannot start Thalamus"]}[outcome]

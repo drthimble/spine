@@ -5,6 +5,8 @@
 # The frame of every page (base.html): the sidebar.
 [base]
 local = "local"
+# The title of the release number under the name; the build number is in the card Instance only.
+version_hint = "Release {release} of Spine. The build number is under Settings › Data & instance."
 quit = "Quit"
 language = "Language"
 fold = "Collapse sidebar"
@@ -82,10 +84,11 @@ thalamus = "[app] thalamus must be true or false"
 [thalamus]
 not_installed = "Thalamus is not installed; reinstall Spine with Dr.Thimble."
 # The overview's card “Agent access” (overview.html): whether Thalamus runs (one that does not
-# answer in a short time counts as not running), what it does, its link and buttons, and the
-# heading over Thalamus' output when a start or stop from there failed (a short reason when
-# there is none).
+# answer in a short time counts as not running) or the app is starting it, what it does, its link
+# and buttons, and the heading over Thalamus' output when a start or stop from there failed (a
+# short reason when there is none).
 running = "Thalamus is running."
+starting = "Thalamus is starting …"
 not_running = "Thalamus is not running or does not answer."
 reads = "Claude Desktop and Claude Code read your wikis and banks through Thalamus."
 open = "Open Thalamus ↗"

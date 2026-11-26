@@ -224,6 +224,24 @@ def test_instance_card_without_metadata_shows_a_dash(client, monkeypatch):
     assert [d.text for d in _version_row(client).all(".d")] == [VERSION_TEXT, "–"]
 
 
+@pytest.mark.parametrize("version, shown", [("2.0.0rc1+26k26p07", "2.0.0rc1"),
+                                             ("2.0.0rc1", "2.0.0rc1"), (None, None)],
+                         ids=["package", "source", "no_metadata"])
+def test_sidebar_names_the_release_only(client, monkeypatch, version, shown):
+    # Under "Spine" and "lokal": the release, never the build (that is the card's alone); its
+    # title says where the build is. Without metadata no number at all.
+    _installed(monkeypatch, version)
+    label = parse(_page(client)).one(".brand .label")
+    smalls = label.all("small")
+    if shown is None:
+        assert [small.text for small in smalls] == ["lokal"]
+        return
+    assert [small.text for small in smalls] == ["lokal", shown]
+    assert smalls[1]["title"] == (f"Release {shown} von Spine. Die Build-Nummer steht unter "
+                                  "Einstellungen › Daten & Instanz.")
+    assert "26k26p07" not in label.text
+
+
 # --- downloading --------------------------------------------------------------------------------
 
 def test_download_is_a_zip_of_the_ticked_parts_with_the_ssot(client, inst, home, tmp_path):
