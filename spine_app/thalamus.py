@@ -10,6 +10,7 @@ logs/thalamus.log of the instance): quitting Spine never ends Thalamus, agents u
 closed as well. No Flask here."""
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ QUIT_TIMEOUT = 30.0      # seconds `app --quit` may take
 LOG_NAME = "thalamus.log"
 _POLL = 0.25             # seconds between two `app --url` while starting
 _TAIL_LINES = 20         # lines of thalamus.log a failed start shows
+
+logger = logging.getLogger(__name__)   # not `log`: the log file of a start is `log`
 
 
 class ThalamusError(Exception):
@@ -143,7 +146,7 @@ def _spawn_detached(argv: list[str], log: BinaryIO) -> subprocess.Popen:
     and its python child would get a console window of its own, whose closing ends Thalamus. On
     Windows it also breaks away from the app's job (uv's launcher runs the app in one, which may
     end its members with it); a job that allows no breakaway refuses that start, and the child
-    starts once more within the job."""
+    starts once more within the job, which the app's log warns about."""
     kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": subprocess.STDOUT}
     if sys.platform != "win32":
         return subprocess.Popen(argv, start_new_session=True, **kwargs)
@@ -151,7 +154,9 @@ def _spawn_detached(argv: list[str], log: BinaryIO) -> subprocess.Popen:
     try:
         return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB,
                                 **kwargs)
-    except OSError:
+    except OSError as exc:
+        logger.warning("Thalamus starts within Spine's job (no breakaway: %s); it may end "
+                       "with Spine", os_reason(exc))
         return subprocess.Popen(argv, creationflags=flags, **kwargs)
 
 

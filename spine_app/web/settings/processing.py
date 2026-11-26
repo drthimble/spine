@@ -42,7 +42,8 @@ from spine.errtext import os_reason
 from spine.messages import Message, coded
 from spine_app.actions import ActionError, Busy, redo_plan
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
-from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
+from spine_app.config_edit import (ConfigRejected, app_table, keep_only, write_secret,
+                                   write_text_file)
 from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
@@ -191,16 +192,12 @@ def _batch(given: str) -> int | None:
 def _set_batch(doc, batch: int) -> None:
     """[app] enrich_batch = `batch` in the document of spine.toml, unless it says so already
     (absent: DEFAULT_ENRICH_BATCH, so the default adds no [app])."""
-    app = doc.get("app")
+    app = app_table(doc, create=batch != DEFAULT_ENRICH_BATCH)
     if app is None:
-        if batch != DEFAULT_ENRICH_BATCH:
-            doc["app"] = {"enrich_batch": batch}
-    elif not isinstance(app, dict):
-        raise ConfigRejected.coded("config.app_not_table")
-    else:
-        written = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
-        if type(written) is not int or written != batch:     # 25.0 and true are no batch size
-            app["enrich_batch"] = batch
+        return
+    written = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
+    if type(written) is not int or written != batch:     # 25.0 and true are no batch size
+        app["enrich_batch"] = batch
 
 
 class _EnrichChange:

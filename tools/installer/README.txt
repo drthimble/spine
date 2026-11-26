@@ -6,8 +6,9 @@ spine-{version}-py3-none-any.whl, the wheel of Thalamus {thalamus_version}
 both. Extract the zip first; the scripts need the wheels next to them.
 
 Thalamus gives Claude Desktop and Claude Code access to your wikis and banks.
-It is installed with Spine but runs only when you switch it on in Spine's
-settings; Spine's overview then has a card that opens it.
+It is installed with Spine and runs when you switch it on in Spine's
+settings (Spine's overview then has a card that opens it), or when you start
+it by hand with thalamus app in a terminal.
 
 Once, before you start, install git:
   macOS:    xcode-select --install

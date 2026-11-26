@@ -25,10 +25,11 @@ INSTALLER = ROOT / "tools" / "installer"
 
 _WHEEL_NAME = re.compile(r"^spine-([^-]+)-py3-none-any\.whl$")
 _THALAMUS_WHEEL = re.compile(r"^thalamus-([^-]+)-py3-none-any\.whl$")
-# The [project] table of a pyproject.toml (up to the next table) and its name = "thalamus". A
-# pattern, not tomllib: the script runs under Python 3.9 as well.
+# The [project] table of a pyproject.toml (up to the next table) and its name = "thalamus" (or
+# 'thalamus', TOML's literal string). A pattern, not tomllib: the script runs under Python 3.9 as
+# well.
 _PROJECT_TABLE = re.compile(r"^\[project\][ \t]*$(.*?)(?=^\[|\Z)", re.MULTILINE | re.DOTALL)
-_THALAMUS_NAME = re.compile(r'^name[ \t]*=[ \t]*"thalamus"[ \t]*(#.*)?$', re.MULTILINE)
+_THALAMUS_NAME = re.compile(r'^name[ \t]*=[ \t]*(["\'])thalamus\1[ \t]*(#.*)?$', re.MULTILINE)
 
 # (name in the zip, line ending, mode). The line endings are set here, whatever git checked out:
 # cmd.exe misreads a batch file with bare LF (a label or a line may be cut), and sh fails on a

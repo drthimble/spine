@@ -26,7 +26,7 @@ usage: install.cmd [-Uninstall | -Help]
 Without an argument, installs Spine and Thalamus from the wheels next to this script, or
 updates them: quits a running Spine and Thalamus, installs both wheels with uv (fetching uv
 first if it is missing), makes the Start menu entry Spine and starts Spine once. Thalamus runs
-only when it is switched on in Spine's settings.
+when it is switched on in Spine's settings, or when you start it by hand with thalamus app.
 
   -Uninstall  quits Spine and Thalamus and removes both and Spine's Start menu entry; the
               instance folders with your data and uv itself stay
@@ -336,7 +336,7 @@ function Install-Spine {
     $installHint = "If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again; to update during a run, quit Spine first with Beenden -> Lauf abbrechen und beenden. If it keeps failing, remove the installation with `"$uv`" tool uninstall spine and run this script again; your data stay."
     # The same for Thalamus: a Thalamus that did not quit (Stop-Thalamus goes on) keeps its files
     # in use.
-    $thalamusHint = "If Windows reported a file in use, Thalamus may still be running: quit it on its page (or sign out of Windows and in again) and run this script again. If it keeps failing, remove its installation with `"$uv`" tool uninstall thalamus and run this script again; your data stay."
+    $thalamusHint = "If Windows reported a file in use, Thalamus may still be running: quit it on its page or with Stop (Stoppen) on the overview of Spine (or sign out of Windows and in again) and run this script again. If it keeps failing, remove its installation with `"$uv`" tool uninstall thalamus and run this script again; your data stay."
     # The extra is appended outside a string: in PowerShell "$wheel[app]" would index $wheel.
     # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
@@ -383,7 +383,7 @@ function Uninstall-Spine {
             Say 'removed Spine'
         }
         if (@($tools) -match '^thalamus ') {
-            Invoke-Native 'uv could not uninstall thalamus' $uv @('tool', 'uninstall', 'thalamus') 'If Windows reported a file in use, Thalamus may still be running: quit it on its page (or sign out of Windows and in again) and run this script again.'
+            Invoke-Native 'uv could not uninstall thalamus' $uv @('tool', 'uninstall', 'thalamus') 'If Windows reported a file in use, Thalamus may still be running: quit it on its page or with Stop (Stoppen) on the overview of Spine (or sign out of Windows and in again) and run this script again.'
             Say 'removed Thalamus'
         }
     }

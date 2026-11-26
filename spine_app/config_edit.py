@@ -95,6 +95,21 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
             new.unlink(missing_ok=True)     # gone after os.replace; left by a rejection or error
 
 
+def app_table(doc: tomlkit.TOMLDocument, *, create: bool = False):
+    """The [app] table of `doc`, itself (changing it changes `doc`); None without one, unless
+    `create` starts an empty one at the end of the document. An `app` that is no table (`app =
+    3`, by hand) is a ConfigRejected (config.app_not_table), `doc` unchanged."""
+    app = doc.get("app")
+    if app is None:
+        if not create:
+            return None
+        doc["app"] = tomlkit.table()
+        return doc["app"]
+    if not isinstance(app, dict):
+        raise ConfigRejected.coded("config.app_not_table")
+    return app
+
+
 def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
     """The array of tables `key` of `doc` (`[[key]]`: the sources), itself (changing it changes
     `doc`); [] without `key`. A `key` that holds anything else (`key = "x"`, a `[key]` table, by

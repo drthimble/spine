@@ -3,7 +3,7 @@ overview's card "Agent access" (overview.py) both go through switch_thalamus, ea
 headings over a failure, which each page renders its own way (422)."""
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from spine_app import thalamus
 from spine_app.i18n import text_key
@@ -19,7 +19,7 @@ class Switched(NamedTuple):
     started or already), "stopped" (a running one stopped), "not_running" (a stop found none
     that answers: nothing stopped) or "failed"; `error` the failure's heading on a line of its
     own over Thalamus' output, in the request's language ("" unless "failed")."""
-    outcome: str
+    outcome: Literal["not_installed", "running", "stopped", "not_running", "failed"]
     error: str = ""
 
 

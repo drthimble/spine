@@ -158,8 +158,14 @@ def test_ps1_failed_install_points_to_beenden_and_uninstall():
     assert "Thalamus may still be running" in thalamus_hint
     assert ('remove its installation with `"$uv`" tool uninstall thalamus and run this script '
             'again') in thalamus_hint
-    assert "spine" not in thalamus_hint.lower()
-    hint = re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
+    assert "uninstall spine" not in thalamus_hint and "run of Spine" not in thalamus_hint
+    # Both ways to quit it: on its own page, or with Stop on Spine's overview. The uninstall says
+    # the same.
+    quit_it = "quit it on its page or with Stop (Stoppen) on the overview of Spine"
+    assert quit_it in thalamus_hint
+    [uninstall] = [line for line in _code_lines() if "@('tool', 'uninstall', 'thalamus')" in line]
+    assert quit_it in uninstall, uninstall
+    hint =re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
     assert "quit Spine first with Beenden -> Lauf abbrechen und beenden" in hint
     assert ('remove the installation with `"$uv`" tool uninstall spine and run this script '
             'again') in hint

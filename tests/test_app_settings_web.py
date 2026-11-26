@@ -25,7 +25,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine.wiki.language import SHIPPED_LANGUAGES               # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
-from spine_app import thalamus                                  # noqa: E402
+from spine_app import config_edit, thalamus                     # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
@@ -33,6 +33,7 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E40
                                         OLDER_FORMATS, read_settings)
 from spine_app.thalamus import LOG_NAME, running_url            # noqa: E402
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
+from spine_app.web.settings import data as data_part, processing  # noqa: E402
 from spine_app.web.settings.sinks import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
                                client, fake_thalamus, in_english, in_request, runner, secret,
@@ -2366,6 +2367,7 @@ def test_same_model_keeps_the_way(client, inst, runner):
      "[enrich] muss eine Tabelle sein"),
     ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}, "app = 3\n",
      "[app] muss eine Tabelle sein"),
+    ("/settings/thalamus", {}, "app = 3\n", "[app] muss eine Tabelle sein"),
     ("/settings/hindsight", {"name": "own", "url": "http://h:1", "bank": "b"}, "sinks = 3\n",
      "sinks muss je Name eine Tabelle enthalten ([sinks.NAME])"),
     ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki",
@@ -2384,6 +2386,26 @@ def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_writte
     assert response.status_code == 422
     assert message in _text(response)
     assert inst.config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("module, url, data", [
+    (processing, "/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}),
+    (data_part, "/settings/thalamus", {})], ids=["enrich_batch", "thalamus"])
+def test_app_is_read_through_one_helper(client, inst, monkeypatch, module, url, data):
+    # Both forms that write [app] read (or start) it through config_edit.app_table.
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
+    inst.config_path.write_text("app = 3\n" + SOURCE, encoding="utf-8")
+    calls = []
+
+    def spy(doc, **kwargs):
+        calls.append(kwargs)
+        return config_edit.app_table(doc, **kwargs)
+
+    monkeypatch.setattr(module, "app_table", spy)
+    response = client.post(f"{BASE}{url}", data=data, headers=OWN)
+    assert response.status_code == 422
+    assert "[app] muss eine Tabelle sein" in _text(response)
+    assert len(calls) == 1
 
 
 # --- Wiki (Forgejo) and Hindsight -------------------------------------------------------------
@@ -4973,6 +4995,17 @@ def test_switch_disabled_when_not_installed(client, inst):
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/data?saved=thalamus#thalamus"
     assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_not_installed_shown_once_on_refusal(client, inst):
+    # The refusal says it: the info note under it goes, so the card does not say it twice.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = _switch(client, True)
+    assert response.status_code == 422
+    card = _card(_parsed(response), "thalamus")
+    assert _refusal(card) == NOT_INSTALLED
+    assert _infos(card) == []
+    assert card.text.count(NOT_INSTALLED) == 1
 
 
 def test_thalamus_card_in_english(client, inst):

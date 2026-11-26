@@ -54,7 +54,7 @@ from spine.wiki.git import WikiRepoError
 from spine_app import thalamus
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.app_table import read_app_settings
-from spine_app.config_edit import ConfigRejected
+from spine_app.config_edit import app_table
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import core_text, run_refusal, t
@@ -134,14 +134,9 @@ def save_thalamus():
         return render(422, "thalamus", t(THALAMUS_NOT_INSTALLED))
 
     def change(doc) -> None:
-        app = doc.get("app")
-        if app is not None and not isinstance(app, dict):
-            raise ConfigRejected.coded("config.app_not_table")
+        app = app_table(doc, create=on)
         if on:
-            if app is None:
-                doc["app"] = {"thalamus": True}
-            else:
-                app["thalamus"] = True
+            app["thalamus"] = True
         elif app is not None:
             app.pop("thalamus", None)
             if not app:
