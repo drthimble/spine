@@ -2920,7 +2920,7 @@ def test_new_bank_writes_connection_and_sink(client, inst):
 
 
 def test_a_new_sink_never_takes_over_a_connection_of_that_name(client, inst):
-    # A connection written by hand (for the knowledge-proxy, say) is no sink's: a new sink of its
+    # A connection written by hand (for Thalamus, say) is no sink's: a new sink of its
     # name would overwrite it, so the form refuses.
     inst.config_path.write_text(SOURCE + '[hindsight.own]\nurl = "http://mini:1"\n',
                                 encoding="utf-8")

@@ -1,4 +1,4 @@
-# wiki-schema.toml – written by spine on every wiki run, for the knowledge-proxy's wiki check
+# wiki-schema.toml – written by spine on every wiki run, for Thalamus' wiki check
 base = 1
 anchors = "{anchors}"
 managed_by = "spine"

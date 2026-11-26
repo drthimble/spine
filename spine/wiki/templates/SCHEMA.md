@@ -10,7 +10,7 @@ run; edits to them are lost.
 README.md                       entry: newest topics, the top topics per tag
 INDEX.md                        index: the topic pages per tag as a tree, the topic candidates
 SCHEMA.md                       this file
-wiki-schema.toml                page types for the knowledge-proxy's wiki check
+wiki-schema.toml                page types for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
 chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
                                 whole id when another chat holds the name)

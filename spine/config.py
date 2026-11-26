@@ -142,7 +142,7 @@ class Config:
     sources: list[SourceEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     # The connections [wikis.<name>] and [hindsight.<name>] by name, as checked (a relative
-    # token_file anchored), whether a sink names them or not: the knowledge-proxy may read one no
+    # token_file anchored), whether a sink names them or not: Thalamus may read one no
     # sink uses. Each sink holds the values of the one it names.
     wikis: dict[str, dict] = field(default_factory=dict)
     hindsight: dict[str, dict] = field(default_factory=dict)
@@ -227,16 +227,16 @@ _SOURCE_KEYS = frozenset({"path", "format", "name", *_FETCH_KEYS})
 # A source name ([[sources]] `name`): NAME plus "-", since the default name is the format and the
 # formats have hyphens (claude-chat-export).
 SOURCE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
-# The name of a sink or a connection, the key of its table: the rule the knowledge-proxy shares,
+# The name of a sink or a connection, the key of its table: the rule Thalamus shares,
 # which takes a name unchanged as a source's name and its tools' prefix. The app checks it too.
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # The top-level keys of named tables ([<key>.<name>]), with what config.bad_name calls a name of
 # each: the connections first, then the sinks that name them.
 _NAMED_TABLES = {"wikis": "wiki", "hindsight": "hindsight", "sinks": "sink"}
-# The connections: where a wiki or a Hindsight server is, in the form the knowledge-proxy reads
+# The connections: where a wiki or a Hindsight server is, in the form Thalamus reads
 # too. A wiki sink names its [wikis.<name>] with `wiki`, a Hindsight sink its [hindsight.<name>]
 # with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key).
-# description is the proxy's; Spine checks it is text and leaves it alone.
+# description is Thalamus'; Spine checks it is text and leaves it alone.
 WIKI_CONNECTION_KEYS = frozenset({"web_url", "forge", "branch", "token_env", "token_file",
                                   "description"})
 HINDSIGHT_CONNECTION_KEYS = frozenset({"url", "token_env", "token_file"})
@@ -801,7 +801,7 @@ def load_config(path) -> Config:
     mistyped [enrich] table, an [archive] that is no table, lacks its path or has a level
     outside 0-9, or an [app] that is no table (the tag list, the wiki repo and its files are
     not read here, nor the archive folder, nor any secret, nor the keys of [app], which belong
-    to the local app). A connection no sink names is fine (the knowledge-proxy may read it).
+    to the local app). A connection no sink names is fine (Thalamus may read it).
     Then the language packs it chooses (chosen_languages: [enrich] language, then each wiki's,
     also the one a wiki gets without `language`) are read from the own ones (Config.languages)
     or the shipped ones: one that is none is config.unknown_language naming those that can be

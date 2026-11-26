@@ -519,7 +519,7 @@ common:
 - **with author** (`with_author`): the sink sends the name of the card **Author** with every
   chat. It needs an author.
 - A sink's **name** is its name in Spine (lowercase letters, digits and `_`, starting with a
-  letter, at most 40; the rule the knowledge-proxy shares), not the repository's or the bank's.
+  letter, at most 40; the rule Thalamus shares), not the repository's or the bank's.
   A name the rule refuses gets a valid one proposed (`Team Bank` → `team_bank`).
 - **Sink and connection**: a form writes the sink as `[sinks.<name>]` and where it connects to
   as a connection of the same name, a wiki's remote in `[wikis.<name>]` (named by the sink's

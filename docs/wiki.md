@@ -27,7 +27,7 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
 - [Approval and `maintain_pages`](#approval-and-maintain_pages)
 - [A forge (Forgejo, GitLab)](#a-forge-forgejo-gitlab)
 - [Deleting a chat](#deleting-a-chat) · [The run log](#the-run-log) ·
-  [The knowledge-proxy](#reading-the-wiki-through-the-knowledge-proxy)
+  [Reading the wiki through Thalamus](#reading-the-wiki-through-thalamus)
 
 ## Setting it up
 
@@ -138,7 +138,7 @@ whether the repository is empty or has `branch`; once it is there, whether `orig
 ├── README.md               # the entry page, generated
 ├── INDEX.md                # the full index, generated
 ├── SCHEMA.md               # the wiki's conventions, generated
-├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
+├── wiki-schema.toml        # page types for Thalamus' wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
@@ -268,18 +268,18 @@ the next one.
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
-  agent) the wiki's conventions; `wiki-schema.toml` tells the knowledge-proxy how to read and
+  agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
   - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
     `chat_id`, `source`, `chat_date`, `content_fingerprint`, `tags`, `topics`) and `topic`
     (`pages/**/*.md`);
   - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
-    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so the proxy's warning about
+    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
     leftover markers is off for chat files;
-  - `anchors`, the rule by which the proxy builds heading anchors when it checks links:
+  - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
-  - `managed_by = "spine"`: the proxy knows the wiki as one spine writes and refuses to write
+  - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
     into it;
   - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
     are checked as index pages (no front matter needed).
@@ -1034,7 +1034,7 @@ is a **merge request**; this page says pull request for both.
 3. Let spine clone the repo into `repo`: `spine wiki init --sink wiki` (see
    [`spine wiki init`](#spine-wiki-init)).
 
-The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same table):
+The keys of the connection `[wikis.<name>]` (Thalamus reads the same table):
 
 - `forge` and `web_url` are required. `web_url` is the repository's page, without
   credentials, `.git` or a `/` at the end, and the connection's one address: git clones, fetches
@@ -1051,7 +1051,7 @@ The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same 
 - `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
   must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
   first commit; another branch or a detached HEAD skips the wiki.
-- `description` (optional) is read by the knowledge-proxy; spine leaves it alone.
+- `description` (optional) is read by Thalamus; spine leaves it alone.
 
 The sink names its connection with `wiki = "<name>"` and keeps what it does with it:
 
@@ -1194,14 +1194,15 @@ above (with a forge also `pushed`, `pull_request`, `fallback`, `updated`, `push_
 `publish_error`) or `finish_error`, and, with a filter naming a tag in no list, `stale_tags`.
 A wiki that could not run at all (a missing repo, a failed pull) has only its `error` there.
 
-## Reading the wiki through the knowledge-proxy
+## Reading the wiki through Thalamus
 
-Agents read the wiki through the knowledge-proxy; spine itself never does. Give the wiki a forge
-(or push the repo to one yourself) and add it to the proxy's configuration as a read-only wiki
-source, as the proxy's own documentation describes (its addresses need not take the form of
-spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
-`SCHEMA.md` (spine's bookkeeping) from search; spine is the wiki's only writer.
-`kp validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
+Agents read the wiki through Thalamus; spine itself never does. Give the wiki a forge
+(or push the repo to one yourself). Thalamus reads the same connection `[wikis.<name>]` as spine:
+it includes `spine.toml` (each wiki there becomes a read-only source) or names the connection
+from a source of its own (`wiki = "<name>"`), as Thalamus' own documentation describes; a private
+repo needs the connection's token. Leave `_meta/**` and `SCHEMA.md` (spine's bookkeeping) out of
+search; spine is the wiki's only writer.
+`thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
 `SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds heading
 anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
 

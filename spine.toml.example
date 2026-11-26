@@ -70,11 +70,11 @@ format = "hermes"
 # Everything with a name is a table with the name as its key: a connection says where a wiki
 # ([wikis.<name>]) or a Hindsight server ([hindsight.<name>]) is, a sink ([sinks.<name>]) what
 # Spine does with it. A name is a lowercase letter, then up to 39 lowercase letters, digits or
-# `_` (the knowledge-proxy takes it as it is, as a source's name and its tools' prefix).
+# `_` (Thalamus takes it as it is, as a source's name and its tools' prefix).
 
 # --- Connections: [hindsight.<name>], [wikis.<name>] -------------------------------------------
-# Where a server or a wiki is, in the form the knowledge-proxy reads too. A sink names its
-# connection; several sinks may name one, and a connection no sink names is fine (the proxy may
+# Where a server or a wiki is, in the form Thalamus reads too. A sink names its
+# connection; several sinks may name one, and a connection no sink names is fine (Thalamus may
 # read it). A token is read from token_file or token_env.
 
 # A Hindsight server. Spine talks to its REST API at `url`.
@@ -94,7 +94,7 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # branch      = "main"                    # default main; two wikis on one repo need two branches
 # token_env   = "SPINE_WIKI_TOKEN"        # the variable that holds the token; or
 #   token_file = ".forgejo-token"
-# description = "My notes, written from my chats"   # read by the knowledge-proxy only
+# description = "My notes, written from my chats"   # read by Thalamus only
 
 # A wiki shared with colleagues. Each colleague gives the same forge repo a connection and a sink
 # of their own: their own token and `author`, and maintain_pages = false (one instance writes the

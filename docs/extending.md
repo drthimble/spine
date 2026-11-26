@@ -207,7 +207,7 @@ SINK_BUILDERS = {
   `_parse_sink`. A secret never stands in `spine.toml`: take `api_key_env` and `api_key_file`.
 - `load_config` requires what `_SINK_NEEDS` lists for a provider (the radar: `base_url` and
   `bank`). A provider without banks still takes `bank`, as its `namespace` (the radar:
-  `bank = "radar"`). A provider whose address the knowledge-proxy should read too gets a
+  `bank = "radar"`). A provider whose address Thalamus should read too gets a
   connection table of its own, as Hindsight has (`CONNECTIONS`, `_parse_hindsight_connection`).
 - A default that the CLI or the app needs too is a module constant that `load_config` fills in
   (`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in

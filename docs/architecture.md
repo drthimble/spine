@@ -111,7 +111,7 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 - **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
   (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
   connection's values into the fields of each sink that names it, so the rest of the core sees
-  sinks only; the knowledge-proxy reads the same tables.
+  sinks only; Thalamus reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and bank (a wiki: its repo).
   **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).

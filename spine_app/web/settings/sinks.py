@@ -74,7 +74,7 @@ def page():
 # The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
 # it. An existing wiki keeps its own forge (also when sent without the field).
 NEW_FORGE = "forgejo"
-# A sink's name in the forms is the core's rule (spine.config.NAME), the one the knowledge-proxy
+# A sink's name in the forms is the core's rule (spine.config.NAME), the one Thalamus
 # shares; a refusal says the rule and proposes a name that keeps it (bad_name).
 NAME_RULE = text_key("settings.sinks.errors.name_rule")
 # The German letters ä, ö, ü, ß of a refused name, spelled out in the name proposed instead:

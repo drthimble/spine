@@ -6,7 +6,7 @@ LLM.
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
 chat file without `chats/` and `.md`. Rendering turns every run of markers into links named by
 the chat's date. Heading anchors are built as the wiki's forge builds them: as GitLab on
-GitLab, else as Forgejo and the knowledge-proxy (spine/wiki/anchors.py)."""
+GitLab, else as Forgejo and Thalamus (spine/wiki/anchors.py)."""
 from __future__ import annotations
 
 import json
@@ -35,7 +35,7 @@ _WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
 
 
 def render_wiki_schema(forge: str | None) -> str:
-    """The wiki's `wiki-schema.toml` for the knowledge-proxy: the shipped one with `anchors`
+    """The wiki's `wiki-schema.toml` for Thalamus: the shipped one with `anchors`
     set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): "gitlab"
     on GitLab, else "forgejo" (a local wiki too, as anchors.slug builds them)."""
     anchors = "gitlab" if forge == "gitlab" else "forgejo"
@@ -59,7 +59,7 @@ _REQUIRED = ("overview", "state", "sections", "sources")
 # Topic.status -> the page's status.
 _STATUS = {"topic": "active"}
 
-# Markdown as the knowledge-proxy reads it: an ATX heading (a closing run of `#` needs a blank
+# Markdown as Thalamus reads it: an ATX heading (a closing run of `#` needs a blank
 # before it), a line that opens or closes a code block, a code span, a link's destination.
 _HEADING = re.compile(r"(#{1,6})\s+(.+?)(?:\s+#+)?\s*")
 FENCE = re.compile(r"\s{0,3}(```|~~~)")

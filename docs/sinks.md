@@ -9,7 +9,7 @@ is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
 its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
 `hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `forge`, `branch` and token)
-for a wiki's `wiki = "<name>"`. The knowledge-proxy reads the same tables, so one `spine.toml`
+for a wiki's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
 tells both where things are. Several sinks may name one connection (two banks on one server), and
 a connection no sink names is fine. The radar keeps its address in its sink.
 

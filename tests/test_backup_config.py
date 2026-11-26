@@ -160,7 +160,7 @@ WIKI_CONNECTION = ('web_url = "https://git.example/Karl/wiki"\n'
 
 def test_forbidden_paths_are_the_keys_the_database_and_the_archive(tmp_path):
     """Every key file: [enrich]'s, a radar's, and each connection's, also one no sink names
-    (the knowledge-proxy may read it)."""
+    (Thalamus may read it)."""
     path = _write(tmp_path / "spine.toml",
                   'db = "d/spine.db"\n[archive]\npath = "raw"\n' + ENRICH
                   + 'tags = "a.txt"\napi_key_file = "k1"\n'

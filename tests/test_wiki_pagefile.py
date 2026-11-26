@@ -481,7 +481,7 @@ def test_sources_carry_no_edit_links():
 def test_shipped_schema_files_parse():
     schema = tomllib.loads(render_wiki_schema(None))
     assert schema["base"] == 1
-    # INDEX.md is an index page like README.md for the knowledge-proxy's check: it is checked.
+    # INDEX.md is an index page like README.md for Thalamus' check: it is checked.
     assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
     assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
     assert schema["types"]["chat"]["frontmatter"]["required"] == [

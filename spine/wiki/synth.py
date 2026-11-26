@@ -54,7 +54,7 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROL_IN_PROSE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # Half of a UTF-16 pair (from a `\ud83d` escape in the JSON): no UTF-8 file can hold it.
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
-# The proxy reads a line of 300 characters or more as no heading; one line of front matter or a
+# Thalamus reads a line of 300 characters or more as no heading; one line of front matter or a
 # heading stays well below that.
 MAX_LINE = 200
 
