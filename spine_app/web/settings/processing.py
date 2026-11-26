@@ -48,13 +48,12 @@ from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.redo import RedoView, read_redo
-from spine_app.queries.settings import (ENRICH_KEY_NAME, TAGS_FILE, named_file_is_set,
-                                        non_empty_file, read_settings, thinking_ways)
+from spine_app.queries.settings import ENRICH_KEY_NAME, TAGS_FILE, read_settings, thinking_ways
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
 from spine_app.web.run_panel import job_error, page_run, start_job
 from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept,
-                                    form_values, render, saved)
+                                    form_values, name_secret, render, saved)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("processing", __name__)
@@ -242,15 +241,7 @@ class _EnrichChange:
                 self.new_model = True
                 _strip_ways(enrich, self._instance.config_path.parent)
             enrich.update(values)       # other keys (by hand) stay as they are
-        key_file = f"secrets/{ENRICH_KEY_NAME}"
-        if self._typed:
-            enrich.pop("api_key_env", None)
-            enrich["api_key_file"] = key_file
-        elif ("api_key_env" not in enrich
-              and not named_file_is_set(enrich.get("api_key_file"),
-                                        self._instance.config_path.parent)
-              and non_empty_file(self._instance.secrets_dir / ENRICH_KEY_NAME)):
-            enrich["api_key_file"] = key_file       # a key file placed by hand
+        name_secret(enrich, "api_key", ENRICH_KEY_NAME, bool(self._typed), self._instance)
 
 
 def _tags_missing(config_dir: Path) -> str | None:

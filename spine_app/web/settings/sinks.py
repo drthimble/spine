@@ -54,14 +54,13 @@ from spine_app.actions import one_step
 from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, rename_named,
                                    set_named, write_secret)
 from spine_app.i18n import text_key
-from spine_app.instance import Instance
-from spine_app.queries.settings import (hindsight_key_name, named_file_is_set, non_empty_file,
-                                        read_settings, tag_names,
+from spine_app.queries.settings import (hindsight_key_name, read_settings, tag_names,
                                         wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
-                                    _wikis, form_values, language_choices, render, saved)
+                                    _wikis, form_values, language_choices, name_secret, render,
+                                    saved)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sinks", __name__)
@@ -300,7 +299,7 @@ def save_wiki():
         wiki.write(table, connection, new=new)
         wiki.routing.apply(table, names)
         secret["name"] = wiki_token_name(connection_name)
-        _name_secret(instance, connection, secret["name"], bool(token))
+        name_secret(connection, "token", secret["name"], bool(token), instance)
 
     response = _edit("wiki", change, kept, typed=token, what="token", at=at)
     if response is not None:
@@ -374,7 +373,7 @@ def save_hindsight():
         table.update({"bank": bank, "content": content})
         routing.apply(table, names)
         secret["name"] = hindsight_key_name(connection_name)
-        _name_secret(instance, connection, secret["name"], bool(api_key))
+        name_secret(connection, "token", secret["name"], bool(api_key), instance)
 
     response = _edit("hindsight", change, kept, typed=api_key, what="key", at=at)
     if response is not None:
@@ -718,18 +717,3 @@ def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
         table["include_untagged"] = True
     else:
         table.pop("include_untagged", None)
-
-
-def _name_secret(instance: Instance, connection, form_file: str, typed: bool) -> None:
-    """Point the token of the `connection` (a wiki's, a Hindsight server's) at
-    secrets/`form_file`: when one was typed in (it replaces a `token_env`), or when none is set
-    and that file was placed there by hand. Else the connection's token stays as it is (a
-    renamed sink's keeps naming the file of its old name)."""
-    path = f"secrets/{form_file}"
-    if typed:
-        connection.pop("token_env", None)
-        connection["token_file"] = path
-    elif ("token_env" not in connection
-          and not named_file_is_set(connection.get("token_file"), instance.config_path.parent)
-          and non_empty_file(instance.secrets_dir / form_file)):
-        connection["token_file"] = path

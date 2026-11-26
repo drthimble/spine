@@ -40,14 +40,13 @@ from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
-                                        SourceForm, anchored, instance_folder,
-                                        named_file_is_set, non_empty_file, read_settings,
-                                        source_key_name)
+                                        SourceForm, anchored, instance_folder, non_empty_file,
+                                        read_settings, source_key_name)
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _secret_not_kept, _Stale,
-                                    form_values, render, saved, upload_limit)
+                                    form_values, name_secret, render, saved, upload_limit)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sources", __name__)
@@ -256,7 +255,6 @@ def save_fetch(index: int):
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     kept = dict(url="" if "@" in url else url)
     instance = app_state().instance
-    config_dir = instance.config_path.parent
     view = read_settings(instance)
     at = f"source-{index}"
 
@@ -286,13 +284,7 @@ def save_fetch(index: int):
         entry["url"] = url
         # A key typed in replaces one from the environment; else the key stays as it is, but
         # the form's file placed by hand is named while no other key is set (as a sink's).
-        if api_key:
-            entry.pop("api_key_env", None)
-            entry["api_key_file"] = f"secrets/{key_name}"
-        elif ("api_key_env" not in entry
-              and not named_file_is_set(entry.get("api_key_file"), config_dir)
-              and non_empty_file(instance.secrets_dir / key_name)):
-            entry["api_key_file"] = f"secrets/{key_name}"
+        name_secret(entry, "api_key", key_name, bool(api_key), instance)
 
     response = _edit("sources", change, kept, typed=api_key, what="key", stale=STALE, at=at)
     if response is not None:

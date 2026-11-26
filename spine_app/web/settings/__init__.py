@@ -42,7 +42,9 @@ from spine.errtext import os_reason
 from spine_app.actions import Plan, one_step
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.i18n import text_key
-from spine_app.queries.settings import SettingsView, read_settings
+from spine_app.instance import Instance
+from spine_app.queries.settings import (SettingsView, named_file_is_set, non_empty_file,
+                                        read_settings)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import core_text, t
 from spine_app.web.run_panel import job_error, page_run, run_context, start_job
@@ -422,6 +424,21 @@ def _secret_not_kept(message: str, given: str, what: str) -> str:
         return message
     end = "" if message.endswith((".", "!", "?")) else "."
     return f"{message}{end} {t(_NOT_KEPT[what])}"
+
+
+def name_secret(table, key: str, form_file: str, typed: bool, instance: Instance) -> None:
+    """Point the secret `key` (api_key, token) of `table` (a source's, the language model's, a
+    wiki's or Hindsight server's connection) at secrets/`form_file`: when one was typed in (it
+    replaces a `<key>_env`), or when none is set and that file was placed there by hand. Else
+    the secret stays as it is (a renamed sink's keeps naming the file of its old name)."""
+    path = f"secrets/{form_file}"
+    if typed:
+        table.pop(f"{key}_env", None)
+        table[f"{key}_file"] = path
+    elif (f"{key}_env" not in table
+          and not named_file_is_set(table.get(f"{key}_file"), instance.config_path.parent)
+          and non_empty_file(instance.secrets_dir / form_file)):
+        table[f"{key}_file"] = path
 
 
 def _wikis(view: SettingsView) -> tuple:
