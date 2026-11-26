@@ -701,6 +701,8 @@ def test_rename_of_a_manual_sink_is_refused(client, inst):
     # Approvals are kept per sink name: a renamed manual sink would see every chat open again.
     inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
     assert _bank(client, name="team", bank="team", approval="manual").status_code == 303
+    # So its form has no hint about what a new name costs.
+    assert _card(_page(client), "hindsight").all("#bank-rename-help-team") == []
     before = inst.config_path.read_bytes()
     response = _bank(client, original_name="team", name="team2", bank="team", approval="manual")
     assert response.status_code == 422
