@@ -908,7 +908,7 @@ unlisted_tags = "These tags are not in the tag list: {tags}. Add them in the Tag
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and
 # Instance cards.
 [settings.data]
-help = "Here you back up and restore the database, the home wiki and the configuration, and see where the instance keeps its files."
+help = "Here you back up and restore the database, the home wiki and the configuration, and see which version of Spine is installed and where the instance keeps its files."
 backup = "Backup"
 backup_state = "database, home wiki and configuration"
 backup_text = "Saves the chosen parts in one zip. Not included: keys, other wikis and raw data."

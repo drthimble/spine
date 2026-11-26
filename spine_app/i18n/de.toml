@@ -917,7 +917,7 @@ unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abs
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten
 # Sicherung und Instanz.
 [settings.data]
-help = "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
+help = "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und hier steht, welche Version von Spine installiert ist und wo die Instanz ihre Dateien hat."
 backup = "Sicherung"
 backup_state = "Datenbank, Home-Wiki und Konfiguration"
 backup_text = "Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und Rohdaten."
