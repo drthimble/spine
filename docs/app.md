@@ -46,10 +46,11 @@ never uses a Python the machine has installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
 `install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
 Thalamus gets no shortcut and does not start: it runs when it is switched on in Spine's
-settings, or by hand with `thalamus app --include <spine.toml>`; after that (or once the switch
-has been on), `thalamus app` is enough. A Thalamus that does not quit does not stop the script;
-it says so and goes on. The commands `spine`, `spine-app` and `thalamus` land in uv's folder for
-tools; when that folder is not on your `PATH`, the script says how to add it.
+settings, or by hand with `thalamus app --include <spine.toml>` (the path of `spine.toml` is on
+the card **Instance** of the settings' page [Data & instance](#data--instance)); after that (or
+once the switch has been on), `thalamus app` is enough. A Thalamus that does not quit does not
+stop the script; it says so and goes on. The commands `spine`, `spine-app` and `thalamus` land
+in uv's folder for tools; when that folder is not on your `PATH`, the script says how to add it.
 
 - **Update:** extract the new zip and run its script the same way. It quits the app (a run that
   is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts
@@ -126,8 +127,9 @@ starts Thalamus with itself (default off; the switch on the settings' page
 [Data & instance](#data--instance) sets it); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
-`thalamus` on, it also starts Thalamus unless it already runs, without waiting for it; a
-Thalamus that does not start, or is not installed, stops nothing and goes into `logs/app.log`.
+`thalamus` on, it also starts Thalamus with its `spine.toml` included (one that runs already takes
+the include over), without waiting for it; a Thalamus that does not start, or is not installed,
+stops nothing and goes into `logs/app.log`.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
@@ -758,9 +760,10 @@ progress, and no run starts meanwhile; the page says so.
 
 **Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
 Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
-app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it runs already
+app writes `thalamus = true` into `[app]` and starts Thalamus at once
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
-`logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
+`logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
+no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
 every start of the app starts it too, and the card **Agent access** on
 [the overview](#the-overview) opens, starts and stops it. While the switch is on, the sidebar
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,

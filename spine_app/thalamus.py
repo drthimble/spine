@@ -2,6 +2,7 @@
 call of its CLI (Spine never reads or writes Thalamus' config):
 
 - `thalamus app --include <spine.toml> --no-browser` starts its app and blocks while it runs;
+  while one runs, it hands the include over to that one and ends with exit 0;
 - `thalamus app --url` prints the start URL with exit 0 when one runs, exit 1 when none runs;
 - `thalamus app --quit` stops the running one and waits until it has stopped.
 
@@ -103,9 +104,10 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
 
 
 def ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str:
-    """The start URL of the running Thalamus; start() it when none runs."""
-    url = running_url(exe)
-    return url if url is not None else start(exe, config_path, logs_dir)
+    """The start URL of a Thalamus that runs with the spine.toml `config_path` included: always
+    start(), also when one runs already, which then takes the include over (one started by hand
+    without it would not see Spine's wikis otherwise)."""
+    return start(exe, config_path, logs_dir)
 
 
 def stop(exe: Path) -> bool:

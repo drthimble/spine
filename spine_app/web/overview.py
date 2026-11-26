@@ -117,7 +117,8 @@ def open_thalamus():
 
 @bp.post("/thalamus/start")
 def start_thalamus():
-    """Start Thalamus unless it runs (thalamus.ensure_running), back to the card."""
+    """Start Thalamus with spine.toml included (a running one takes it over:
+    thalamus.ensure_running), back to the card."""
     return _thalamus_action(start=True)
 
 

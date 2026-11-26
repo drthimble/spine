@@ -965,7 +965,7 @@ on = "an"
 off = "aus"
 not_installed = "nicht installiert"
 switch = "Thalamus mit Spine starten"
-help = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht öffnet ihn."
+help = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht und „Thalamus ↗“ in der Seitenleiste öffnen ihn."
 not_started = "Gespeichert, aber Thalamus ist nicht gestartet:"
 not_stopped = "Gespeichert, aber Thalamus ist nicht gestoppt:"
 

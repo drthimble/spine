@@ -4835,7 +4835,8 @@ def test_archive_view_without_the_table(inst):
 # --- Thalamus ---------------------------------------------------------------------------------
 
 THALAMUS_TEXT = ("Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist "
-                 "der Schalter an, startet er mit Spine; die Karte auf der Übersicht öffnet ihn.")
+                 "der Schalter an, startet er mit Spine; die Karte auf der Übersicht und "
+                 "„Thalamus ↗“ in der Seitenleiste öffnen ihn.")
 NOT_INSTALLED = ("Thalamus ist nicht installiert; installiere Spine mit dem Installer aus dem "
                  "Zip neu.")
 
@@ -4882,10 +4883,13 @@ def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monke
     assert _states(page)["thalamus"] == "an" and "thalamus" in _opened(page)
     assert _ok(card) == ["Gespeichert. Thalamus läuft."]
     assert _thalamus_box(card).has("checked")
-    # Saved once more while it runs: no second start.
+    # Saved once more while it runs: the include goes to the running one, no second start.
     assert _switch(client, True).status_code == 303
     assert running_url(fake_thalamus) == url
     assert len((fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()) == 1
+    handovers = (fake_thalamus.parent / "handovers.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in handovers] == [
+        ["app", "--include", str(inst.config_path), "--no-browser"]]
 
 
 @pytest.mark.parametrize("app_before, app_after", [
@@ -5016,7 +5020,8 @@ def test_thalamus_card_in_english(client, inst):
                              "from the zip.")]
     assert _help(card).text == (
         "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the "
-        "switch is on, it starts with Spine; the card on the overview opens it.")
+        "switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the "
+        "sidebar open it.")
 
 
 # --- in English -------------------------------------------------------------------------------

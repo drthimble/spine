@@ -1151,10 +1151,12 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
         ["app", "--include", str(inst.config_path), "--no-browser"]]
     card = _thalamus_card(_page(client))
     assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
-    # Started once more while it runs: no second start.
+    # Started once more while it runs: the include goes to the running one, no second start.
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
     assert len((fake_thalamus.parent / "starts.log").read_text(
         encoding="utf-8").splitlines()) == 1
+    assert (fake_thalamus.parent / "handovers.log").read_text(encoding="utf-8").count(
+        "--include") == 1
     response = client.post(f"{BASE}/thalamus/stop", headers=OWN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/#thalamus"
