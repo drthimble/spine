@@ -38,12 +38,12 @@ _KEEP_ROLES = {"user", "assistant"}
 # turn, a finished background process or subagent.
 _RUNTIME_DISPLAY_KINDS = {"failed_turn", "hidden", "internal_notification"}
 
-# A message the user sent while Hermes was working (display_kind `steer`), in Hermes' envelope:
-# the opening line, `Gateway message origin …`, a JSON line, a hint line, then the user's text
-# up to the closing line.
+# The gateway's origin header before a user's text: `Gateway message origin …`, a JSON line, a
+# hint line. A message the user sent while Hermes was working (display_kind `steer`) wraps it in
+# an envelope: the opening line, the origin header, the user's text, the closing line.
+_ORIGIN = "Gateway message origin"
+_ORIGIN_HINT = "Do not guess a reply destination"
 _STEER_OPEN = "[OUT-OF-BAND USER MESSAGE"
-_STEER_ORIGIN = "Gateway message origin"
-_STEER_HINT = "Do not guess a reply destination"
 _STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
 # A message replayed after a context compaction: the opening line, the original text, then the
 # compaction summary after the end line.
@@ -90,15 +90,24 @@ def _is_json_object(line: str) -> bool:
         return False
 
 
-def _unwrap_steer(text: str) -> str:
-    """The user's text of a `steer` envelope (after its fourth line, before the closing line);
-    another shape (e.g. a multi-line origin JSON, no hint line) unchanged, rather than a silent
-    loss."""
+def _is_origin_header(lines: list[str]) -> bool:
+    """Whether three lines are the gateway's origin header: its first line, one JSON object, the
+    hint line."""
+    return (lines[0].startswith(_ORIGIN) and _is_json_object(lines[1])
+            and lines[2].startswith(_ORIGIN_HINT))
+
+
+def unwrap_user_envelope(text: str) -> str:
+    """The user's text of a `steer` envelope (after its fourth line, before the closing line) or
+    of a bare origin header (after its third line); another shape (e.g. a multi-line origin JSON,
+    no hint line) unchanged, rather than a silent loss. Shared with the hermes-legacy normalizer,
+    whose messages carry the same envelopes without a `display_kind`."""
     lines = text.split("\n")
-    if (len(lines) >= 5 and lines[0].startswith(_STEER_OPEN)
-            and lines[1].startswith(_STEER_ORIGIN) and _is_json_object(lines[2])
-            and lines[3].startswith(_STEER_HINT) and lines[-1] == _STEER_CLOSE):
+    if (len(lines) >= 5 and lines[0].startswith(_STEER_OPEN) and _is_origin_header(lines[1:4])
+            and lines[-1] == _STEER_CLOSE):
         return "\n".join(lines[4:-1]).strip()
+    if len(lines) >= 3 and _is_origin_header(lines[:3]):
+        return "\n".join(lines[3:]).strip()
     return text
 
 
@@ -106,7 +115,8 @@ def _kept_text(m: dict) -> str | None:
     """Visible text to keep for a message, or None to drop it. Keeps non-empty user/assistant
     text; drops `tool`/`session_meta`, empty/None content, Hermes' runtime messages (by
     `display_kind`, an interrupted assistant turn) and Hermes-injected scaffolding (the
-    denylists). A compaction replay and a steer envelope give the text they wrap."""
+    denylists). A compaction replay and an envelope around a user message (`steer`, a bare
+    origin header) give the text they wrap."""
     role, content = m.get("role"), m.get("content")
     if role not in _KEEP_ROLES or not isinstance(content, str):
         return None
@@ -117,7 +127,7 @@ def _kept_text(m: dict) -> str | None:
         return None
     text = _unwrap_prior_context(content.strip())
     if role == "user":
-        text = _unwrap_steer(text)
+        text = unwrap_user_envelope(text)
     if not text or is_injected(role, text):
         return None
     return text

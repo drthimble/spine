@@ -177,6 +177,19 @@ def test_steer_measured_shape_unwraps():
         "Also water the tomatoes today.\nAnd check the rain gauge.")
 
 
+def test_bare_origin_header_unwrapped():
+    """The gateway's origin header without the steer envelope: only the user's text."""
+    origin = _STEER_FIXTURE.split("\n")[1:4]
+    assert _steer_content("\n".join(origin + ["", "Hallo"])) == "Hallo"
+
+
+def test_bare_origin_with_multiline_json_kept_unchanged():
+    origin = _STEER_FIXTURE.split("\n")[1:4]
+    json_lines = json.dumps(json.loads(origin[1]), indent=2).split("\n")
+    text = "\n".join(origin[:1] + json_lines + origin[2:] + ["", "Hallo"])
+    assert _steer_content(text) == text
+
+
 def test_runtime_messages_dropped():
     session = _sessions("runtime.jsonl")[1]
     sid = session["id"]

@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Iterator
 
 from spine.normalizer.base import first_json_line, json_lines, source_file, ts_fields
-from spine.normalizer.hermes import DROPPED_SESSION_SOURCES, has_id, is_injected
+from spine.normalizer.hermes import (DROPPED_SESSION_SOURCES, has_id, is_injected,
+                                     unwrap_user_envelope)
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "hermes"
@@ -20,10 +21,13 @@ _UNKNOWN_SHAPE = (": the hermes-legacy normalizer does not know this shape (a tr
 def _kept_text(role, content) -> str | None:
     """Visible text to keep for a message, or None to drop it. Keeps non-empty
     user/assistant text; drops `tool`/`session_meta`, empty/None content, and
-    Hermes-injected scaffolding (the denylists shared with the hermes normalizer)."""
+    Hermes-injected scaffolding (the denylists shared with the hermes normalizer). An envelope
+    around a user message gives the text it wraps, as in the hermes normalizer."""
     if role not in _KEEP_ROLES or not isinstance(content, str):
         return None
     text = content.strip()
+    if role == "user":
+        text = unwrap_user_envelope(text)
     if not text or is_injected(role, text):
         return None
     return text
@@ -65,18 +69,28 @@ class HermesLegacyNormalizer:
                 yield from self._parse_session(d, file_name)
 
     def _parse_session(self, d: dict, file_name: str) -> Iterator[RawEvent]:
+        """The kept messages in file order. After a context compaction the old format repeats
+        earlier turns with their role, text and time (it has no `message_uid`): a kept message
+        equal in all three to an earlier kept one is such a repeat and is skipped. Without a time
+        a repeat cannot be told from a new turn: kept."""
         session = d["session"]                  # `_sessions` checked the shape
         session_id = session["id"]
         messages = d["messages"]
         document_id = compute_document_id(SOURCE, session_id)
 
+        seen: set[tuple[str, str, str]] = set()
         prev_key: str | None = None
         for m in messages:
             text = _kept_text(m.get("role"), m.get("content"))
             if text is None:
                 continue
-            key = f"{session_id}:{m['id']}"
             ts, ts_source = ts_fields(m.get("timestamp"))
+            if ts is not None:
+                turn = (m.get("role"), text, ts)
+                if turn in seen:
+                    continue
+                seen.add(turn)
+            key = f"{session_id}:{m['id']}"
             yield RawEvent(
                 source=SOURCE,
                 document_id=document_id,

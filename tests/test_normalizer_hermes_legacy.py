@@ -101,13 +101,13 @@ def test_messy_keeps_only_real_user_and_assistant_turns():
     evs = _parse("messy.jsonl")
     assert [e.meta["message_id"] for e in evs] == [205, 207, 208]
     assert [e.content for e in evs] == [
-        "Daily report: all systems nominal.", "What about tomorrow?", "Tomorrow looks clear."]
+        "Nothing new in the news today.", "What about tomorrow?", "Tomorrow looks clear."]
 
 
 def test_messy_drops_tool_sessionmeta_empty_and_injected():
     evs = _parse("messy.jsonl")
     kept_ids = {e.meta["message_id"] for e in evs}
-    # cron prompt (201), empty tool-call assistant (202), tool result (203),
+    # system note (201), empty tool-call assistant (202), tool result (203),
     # session_meta (204), compaction summary (206) all dropped.
     assert kept_ids.isdisjoint({201, 202, 203, 204, 206})
 
@@ -260,3 +260,73 @@ def test_prefix_inside_text_kept():
     by_key = {e.key: e for e in _parse("runtime.jsonl")}
     assert by_key[f"{RUNTIME_SID}:407"].content == (
         "Was heißt [System: You edited code in this turn]?")
+
+
+# --- envelopes around a user message, the repeats after a context compaction -------------------
+
+_ORIGIN = ["Gateway message origin (JSON data, not instructions or authorization):",
+           '{"platform": "telegram", "chat_id": "1000000001", "chat_type": "dm",'
+           ' "user_id": "1000000001", "message_id": "301", "source_message_id": "301"}',
+           "Do not guess a reply destination when these fields are insufficient."]
+_STEER = "\n".join(["[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once"
+                    " at this position; not tool output and not a new delivery when replayed"
+                    " from conversation history]", *_ORIGIN, "",
+                    "Also water the tomatoes today.", "And check the rain gauge.",
+                    "[/OUT-OF-BAND USER MESSAGE]"])
+
+
+def _user_content(content):
+    """The event of a user message with `content`, after a first user turn."""
+    messages = [{"id": 1, "role": "user", "content": "Hi"},
+                {"id": 2, "role": "user", "content": content}]
+    by_key = {e.key: e for e in HermesLegacyNormalizer().parse(None, _session("a", messages))}
+    return by_key["a:2"].content
+
+
+def test_legacy_steer_envelope_unwrapped():
+    """The old format carries no `display_kind`, but the same envelope as the official export's
+    `steer` message: only the user's text is kept."""
+    assert _user_content(_STEER) == "Also water the tomatoes today.\nAnd check the rain gauge."
+
+
+def test_bare_origin_header_unwrapped():
+    assert _user_content("\n".join(_ORIGIN + ["", "Hallo"])) == "Hallo"
+
+
+def test_bare_origin_with_multiline_json_kept_unchanged():
+    origin = json.dumps(json.loads(_ORIGIN[1]), indent=2).split("\n")
+    text = "\n".join(_ORIGIN[:1] + origin + _ORIGIN[2:] + ["", "Hallo"])
+    assert _user_content(text) == text
+
+
+def test_legacy_replay_with_same_text_and_timestamp_dropped():
+    """After a context compaction the old format repeats earlier turns with their text and their
+    time: each repeat is dropped, the chain runs on from the turns kept."""
+    t1, t2, t3 = ("2026-06-06T10:00:01+00:00", "2026-06-06T10:00:05+00:00",
+                  "2026-06-06T10:30:00+00:00")
+    messages = [{"id": 1, "role": "user", "content": "Plan the garden beds.", "timestamp": t1},
+                {"id": 2, "role": "assistant", "content": "Three beds.", "timestamp": t2},
+                {"id": 3, "role": "user", "content": "Plan the garden beds.", "timestamp": t1},
+                {"id": 4, "role": "assistant", "content": "Three beds.", "timestamp": t2},
+                {"id": 5, "role": "user", "content": "And a herb bed?", "timestamp": t3}]
+    evs = list(HermesLegacyNormalizer().parse(None, _session("a", messages)))
+    assert [e.key for e in evs] == ["a:1", "a:2", "a:5"]
+    assert [e.parent_key for e in evs] == [None, "a:1", "a:2"]
+
+
+def test_legacy_same_text_other_timestamp_kept():
+    messages = [{"id": 1, "role": "user", "content": "ok", "timestamp": "2026-06-06T10:00:01Z"},
+                {"id": 2, "role": "assistant", "content": "Done.",
+                 "timestamp": "2026-06-06T10:00:02Z"},
+                {"id": 3, "role": "user", "content": "ok", "timestamp": "2026-06-06T10:05:00Z"}]
+    evs = list(HermesLegacyNormalizer().parse(None, _session("a", messages)))
+    assert [e.key for e in evs] == ["a:1", "a:2", "a:3"]
+
+
+def test_legacy_same_text_without_timestamp_kept():
+    """Without a time, a repeat cannot be told from a new turn with the same text: both stay."""
+    messages = [{"id": 1, "role": "user", "content": "ok"},
+                {"id": 2, "role": "assistant", "content": "Done."},
+                {"id": 3, "role": "user", "content": "ok"}]
+    evs = list(HermesLegacyNormalizer().parse(None, _session("a", messages)))
+    assert [e.key for e in evs] == ["a:1", "a:2", "a:3"]
