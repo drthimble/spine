@@ -160,6 +160,12 @@ dann ist er Schicht 1. Die Legacy-Dateien zählen nur noch für Sessions, die do
 Sessions in Hermes noch vorhanden sind, ist eine Frage an den Nutzer. Beide Fälle laufen durch
 dieselbe Rangfolge.
 
+Ohne vollständigen Export bleiben nur die Teil-Exporte mit `--newer-than` (11-09 bis 11-23). Dort
+kann eine Session unvollständig sein und trotzdem eine vollständige Legacy-Session schlagen. Für
+diesen Fall gilt: Hat eine Session aus Schicht 1 weniger Nachrichten oder einen späteren Anfang als
+dieselbe Session aus Schicht 2, warnt der Bericht. Der Nutzer entscheidet dann über die
+Ausnahmeliste.
+
 ### Migrationsbericht
 
 Pro Quelle eine Tabelle und eine Liste je Chat:
