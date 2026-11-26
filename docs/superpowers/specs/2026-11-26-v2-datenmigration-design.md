@@ -35,8 +35,9 @@ Teilprojekt, keine Nebenaufgabe.
   eine installierte Instanz voraus.
 - Laufende Zufuhr nach der Migration einrichten (Exporte, Claude-Code-Abgleich auf den Mini). Es gilt
   nur eine Regel, siehe Umzug.
-- Einleser ändern. Findet der Bericht einen Fehler in einem Einleser, wird der als eigene Aufgabe im
-  Produktcode behoben und die betroffene Schicht neu gebaut.
+- Einleser als Teil der Migration ändern. Mängel in Einlesern sind eigene Produktaufgaben, die vor
+  der Migration erledigt werden (siehe „Vorher: Einleser-Fixes“). Findet der Bericht später noch
+  einen, wird er ebenso behoben und die Migrations-Datenbank neu gebaut.
 
 ## Anti-Ziele (wäre ein Fehlschlag, auch wenn es technisch läuft)
 
@@ -59,15 +60,27 @@ Teilprojekt, keine Nebenaufgabe.
 - Der Nutzer liefert alle Daten vom Mini und legt sie hier in einen Ordner unter `knowledge/`
   (von Git ausgeschlossen).
 
-## Bestand (Messung 2026-11-26, lokale V1-Kopie vom September)
+## Bestand (Messung 2026-11-26 an den gelieferten Daten)
 
-| Quelle | V1 | Rohdaten | Befund |
+V1 ist die frische Kopie vom Mini (Stand 2026-11-15). Die V2-Einleser liefen im Speicher über die
+Rohdaten, ohne in eine Datenbank zu schreiben; verglichen wurde Chat für Chat und Event für Event.
+
+| Quelle | V1 | Rohdaten | V2-Einleser gegen V1 |
 |---|---|---|---|
-| Perplexity | 346 Chats, alle `ts` = 2025-01-01, `ts_source=ingest` | `.md`-Dateien kommen vom Mini | `document_id` = Hash der ersten Frage |
-| ChatGPT | 40 Chats, 2023-10 bis 2026-02 | `conversations.json` kommt vom Mini | V2 folgt dem Baum (`nearest_anchor`), V1 vermutlich einer Kette. Gleiche IDs sind nicht sicher |
-| Claude Chat | 210 Chats, 2026-04 bis 09 | Konsolen-Export 2026-11-17 (276 Chats, deckt 209), offizieller Export 11-16 (Teilmenge), Export von heute | Nur 380 von 4380 V1-Events haben die V2-ID (V2: Text-Blöcke, Zitate entfernt, Anhänge als Blätter) |
-| Claude Code | 56 Chats, 2026-04-28 bis 09-10 | rsync-Ordner vom Mini (soll alles enthalten) | `spine-new.db` (mit Harness-Filter) passt Event für Event zu V2, die alte `spine.db` nicht |
-| Hermes | 84 Sessions, 2026-05-28 bis 09-08, altes Format | alte Exporte (Format `hermes-legacy`), neue offizielle 11-09 bis 11-23 | Legacy- und offizieller Leser lesen manche Nachrichten verschieden, dann entsteht eine Gabel |
+| Perplexity | 346 Chats, 2423 Events, alle `ts` = 2025-01-01 | 351 `.md` (6 Kopien eines Chats) → 346 Chats | 2423 von 2423 IDs gleich |
+| ChatGPT | 40 Chats, 297 Events, 2023-10 bis 2026-02 | `conversations.json` → 40 Chats | 297 von 297 gleich, gleiche Zweige, keine Waisen oder Zyklen |
+| Claude Chat | 274 Chats, 5895 Events, gebaut aus 19 alten Konsolen-Exporten | Konsole 11-17 und 11-26 → 287 Chats, davon 273 aus V1 | 8,8 % gleich, gewollt: V2 ohne Denk-Text und „not supported“-Platzhalter, Anhänge als Blätter. **1 Chat nur in V1** (auf claude.ai gelöscht, ein Ping vom 06-23) |
+| Claude Code | 156 Chats, 11595 Events, mit Harness-Filter bereinigt | rsync-Ordner: 209 Haupt-Sessions → 199 Chats | 11595 von 11595 gleich; 0 nur in V1; 43 neuer als V1 |
+| Hermes | 108 Sessions, 3841 Events, bis 10-27 | 12 Legacy-Dateien → 108 Sessions; 2 offizielle Teilexporte (11-09 bis 11-23) → 3 Sessions | 107 von 108 Sessions identisch, eine weicht durch einen gewollten Filter ab; Legacy und offiziell überschneiden sich nicht |
+
+- Die **alten Claude-Chat-Exporte** (`claude-chat_old_format`) sind keine Quelle: V2 lehnt das alte
+  Format ab, und sie enthalten keinen Chat und keine Nachricht, die nicht in den neuen Exporten
+  oder in V1 steht. Sie bleiben im Migrationsordner liegen, als Originale hinter V1.
+- **`session_export_full.jsonl`** ist kein Gesamt-Export, sondern das früheste Zeitfenster (05-28
+  bis 07-13). Alle 12 Legacy-Dateien werden gebraucht.
+- **Cron-Sessions:** keine in den Daten.
+- **Lücken ohne Daten in jeder Quelle:** Claude Code 07-16 bis 09-07 (auch in V1), Hermes 10-27
+  bis 11-09. Ob das echte Pausen sind, bestätigt der Nutzer.
 
 Event-Schema und ID-Berechnung sind in V1 und V2 gleich. Die ID hängt am Text, nicht an `ts`,
 `ingested_at` oder `meta`. Die `document_id` hängt an der ID des Anbieters und ist darum in V1 und V2
@@ -78,118 +91,130 @@ und behält `ts` und `ingested_at`.
 
 1. **Rohdaten zuerst, der V1-Export füllt nur Lücken.** Gewählt (Nutzer, 2026-11-26).
    - Pro: überall V2-Qualität, laufende Chats wachsen ohne Gabel weiter, das Archiv ist voll.
-   - Contra: Es braucht alle Rohdaten und ein Skript, das zusammenführt.
+   - Contra: Es braucht alle Rohdaten (sind da) und einen Abgleich mit V1.
 2. **Erst der V1-Export komplett, danach nur Neues aus Rohdaten.** Verworfen.
-   - Jeder Claude-Chat und jede Hermes-Session, die weiterläuft, gabelt sich beim nächsten Export.
-     Die alten Nachrichten blieben im V1-Format.
-   - Für Quellen, die nicht mehr wachsen, ist Weg 1 gleichwertig.
-3. **Nur Rohdaten, V1 bleibt außen vor.** Verworfen. Was nur in V1 steckt, wäre verloren.
+   - Jeder Claude-Chat, der weiterläuft, gabelt sich beim nächsten Export.
+     Die alten Nachrichten blieben im V1-Format mit Denk-Text und Platzhaltern.
+3. **Nur Rohdaten, V1 bleibt außen vor.** Verworfen. Der eine gelöschte Claude-Chat wäre verloren.
 
 ## Entwurf
 
-### Schichten
+### Ablauf
 
-Jede Datenquelle wird zuerst **für sich** in eine eigene, wegwerfbare V2-Datenbank eingelesen. Das
-ist eine Schicht. Danach wird jede Schicht mit `spine export` als JSONL ausgegeben. Ein
-Zusammenführ-Skript wählt **pro `document_id`** genau eine Schicht, nach dieser Rangfolge:
+Der erste Entwurf sah Schichten vor: jede Quelle in eine eigene Wegwerf-Datenbank, dann ein Skript,
+das pro Chat nach Rangfolge eine Schicht wählt. Die Messung zeigt, dass das nicht nötig ist: Jeder
+Chat steht in genau einer Rohdaten-Quelle, und der V1-Dump füllt genau einen Chat. Darum der
+einfachere Ablauf *(Entscheidung des Entwurfs)*:
 
-1. **Rohdaten, aktuelles Format:** Claude-Chat-Konsole und -Export, offizieller Hermes-Export,
-   ChatGPT, Perplexity, Claude Code (rsync-Ordner).
-2. **Rohdaten, altes Format:** `hermes-legacy`.
-3. **V1-Dump** vom Mini. Für Claude Code nach der Bereinigung mit dem Harness-Filter (Stand von
-   `spine-new.db`, auf dem Mini zu prüfen).
+1. **Frische Migrations-Instanz:** eigener Ordner unter `knowledge/v1-migration/`, eigene
+   `spine.toml` mit `[[sources]]` auf **Kopien** der Rohdaten, `[archive]` an, **kein `[[sink]]`**
+   und keine Anreicherung.
+2. **Einlesen** mit `spine ingest`, Quelle für Quelle, direkt in die Migrations-Datenbank:
+   - Perplexity über den expliziten Pfad: `spine ingest <ordner> --source perplexity
+     --ingested-at 2025-01-01` (`--ingested-at` geht nur mit Pfad). Damit sind `ts` und
+     `ingested_at` wie in V1.
+   - ChatGPT, Claude Chat (Konsole 11-17 und 11-26; die Überschneidung ist harmlos, Einlesen ist
+     idempotent), Hermes-Legacy (alle 12 Dateien), Hermes offiziell (2 Teilexporte), Claude Code
+     (frischer rsync-Ordner, siehe unten).
+3. **Abgleich mit V1:** Ein Skript sucht die `document_id`s aus V1, die in der Migrations-Datenbank
+   fehlen. Erwartet ist genau einer (der gelöschte Claude-Chat). Deren Events kommen aus dem V1-Dump
+   in eine eigene Datei und per `spine import` herein. Ein Chat kommt immer **ganz** aus einer
+   Quelle; das Skript bricht ab, wenn ein Chat aus dem Dump schon in der Datenbank steht.
+4. **Bericht und Prüfung**, siehe unten. Danach entscheidet der Nutzer über den Umzug.
 
-Ein Chat kommt immer **ganz** aus einer Schicht. Teile werden nie gemischt, sonst entstehen Gabeln.
-Das Ergebnis ist ein JSONL, das per `spine import` in die frische Migrations-Datenbank geht. `ts` und
-`ingested_at` jeder Schicht bleiben dabei erhalten.
+**Überschneidungen zwischen Rohdaten-Quellen** dürfen nicht entstehen, sonst gabelt sich ein Chat.
+Gemessen gibt es keine. Das Skript prüft es trotzdem vor dem Einlesen (Hermes-Legacy gegen Hermes
+offiziell, Session-IDs) und hält bei einem Treffer an, statt beide einzulesen.
 
-**Was V2 absichtlich weglässt, bleibt weg.** V2-Einleser filtern manches mit Absicht: der
-offizielle Hermes-Leser Cron-Sessions (Regel des Nutzers), der Claude-Code-Leser Harness-Rauschen.
-Eine niedrigere Schicht darf so etwas nicht wieder hereinholen. Das Zusammenführ-Skript lässt darum
-Hermes-Sessions mit `source == "cron"` aus jeder Schicht weg, soweit die Schicht das erkennen lässt.
-Der Bericht führt sie als „absichtlich ausgelassen“. Der Abgleich „jede V1-`document_id` ist da“
-zieht diese Liste ab. *(Entscheidung des Entwurfs: der alte Hermes-Export filterte Cron schon, in V1
-sind also kaum welche zu erwarten.)*
-
-**Claude Code nur aus V1.** Stehen Sessions nur in V1 und fehlen im rsync-Ordner, kommen sie so aus
-dem V1-Dump, wie sie sind. Ist die V1-Datenbank auf dem Mini nicht mit dem Harness-Filter
-bereinigt, tragen diese wenigen Sessions das Rauschen weiter. Ein Neu-Verketten (die IDs hängen an
-`prev_id`, `export.py:126-129`) lohnt dafür nicht. Ob der Mini bereinigt ist, misst das Skript selbst,
-durch Vergleich der IDs mit `spine-new.db`. *(Entscheidung des Entwurfs.)*
+**Was V2 absichtlich weglässt, bleibt weg.** V2-Einleser filtern manches mit Absicht: Cron-Sessions
+bei Hermes (Regel des Nutzers), Harness-Rauschen bei Claude Code, Subagenten-Dateien bei Claude
+Code. Der V1-Dump holt so etwas nicht wieder herein, denn er füllt nur Chats, die in keiner
+Rohdaten-Quelle stehen. Gemessen betrifft das keinen Chat.
 
 **Löschungen.** Die Testinstanz zählt nicht: Was dort gelöscht wurde, kommt aus den Rohdaten
 wieder. Wer einen Chat nicht will, löscht ihn nach der Migration in der neuen Instanz.
 *(Entscheidung des Entwurfs.)*
 
-Warum Schichten statt alles direkt in eine Datenbank: Die Rangfolge gilt dann für alle Quellen
-gleich. Jede Schicht lässt sich einzeln neu bauen, etwa nach einer Korrektur am Einleser. Und der
-Bericht kann jede Schicht gegen jede andere vergleichen.
+### Vorher: Einleser-Fixes
+
+Die Prüfung fand Mängel in den Einlesern. Alle stecken genauso schon in V1, sind also keine
+Rückschritte. Weil die Ausgabe der Einleser jetzt das ist, was dauerhaft bleibt, und ein späterer
+Fix ein Löschen und Neu-Einlesen der betroffenen Chats bräuchte, empfiehlt der Entwurf, sie **vor**
+der Migration zu beheben. Jeder Fix ist eine eigene kleine Produktaufgabe mit Tests. *(Offen:
+Entscheidung des Nutzers.)*
+
+- **Perplexity**
+  - D1: Antworten zerfallen an ihren eigenen `---`-Trennern, wenn danach eine `##`/`###`-Überschrift
+    folgt (`perplexity.py:59-72`); die Überschrift landet nur in `meta.topic`. 10 Dateien, etwa 24
+    bis 50 Events. Bei 5 Dateien, die mit H2 beginnen, ändert sich dadurch auch die `document_id`.
+  - D2: Zitat-Definitionen mit Leerzeichen in der URL werden nicht erkannt (`perplexity.py:13`):
+    25 Zitate in 13 Dateien fehlen in `meta.citations`, 27 lose `: https://…`-Zeilen bleiben im Text.
+- **ChatGPT:** rohe Zitat-Marker der Websuche (`cite…`, `entity[…]`, Hervorhebungsmarker) bleiben im
+  Text, die Quell-Links aus `content_references` gehen verloren (`chatgpt.py:15-18`). 7 Antworten
+  in 5 Chats.
+- **Hermes** (beide Leser teilen sich die Liste in `hermes.py:18-26`):
+  - Steer-Hüllen mit Telegram-Metadaten im Text, weil der Legacy-Leser `_unwrap_steer` nicht
+    aufruft (20 Events).
+  - Nackte „Gateway message origin“-Kopfzeilen (6 Events).
+  - Lücken in der Liste der Systemmeldungen: `[System: You edited code…`, `[IMPORTANT: MCP servers
+    have been reloaded…`, `[ASYNC DELEGATION BATCH COMPLETE` (12 Events).
+  - Eine Kompaktierungs-Zusammenfassung als Assistent-Nachricht (1 Event, 6500 Zeichen).
+  - Optional: Wiederholungen nach einer Kompaktierung im Legacy-Format (44 Events in einer
+    Session), erkennbar an gleicher Rolle, gleichem Text und gleichem Zeitstempel.
+- **Claude Code**, nicht Teil der Migration: Nach einer Kompaktierung beginnt eine Session eine neue
+  Wurzel, ohne Verbindung zum Teil davor (18 Dateien, `claude_code.py:234`). Das betrifft auch den
+  laufenden Betrieb und ist ein eigenes Thema.
+
+Bekannte Grenzen der Exporte, die kein Einleser beheben kann: Bei Perplexity steht von mehrzeiligen
+Fragen nur die erste Zeile als Frage da, der Rest landet in der Antwort; manchen Runden fehlt die
+Frage ganz. Bei ChatGPT fällt ein Bild still weg (Bilder sind ein späteres Thema).
 
 ### Archiv
 
-`spine import` archiviert nichts (`export.py:111-117`), nur `spine ingest` tut es. Darum laufen die
-Einlese-Läufe der Rohdaten-Schichten mit `[archive]`, und ihr `path` zeigt auf das Archiv der
-**fertigen** Instanz, nicht auf die Wegwerf-Datenbanken. Das Archiv hält alle eingelesenen
-Rohdateien, auch die der Verlierer-Schichten, denn eine Hermes-Datei enthält viele Sessions und lässt
-sich nicht nach Gewinnern aufteilen. Es ist ein **Rohdaten-Speicher, kein Rezept für ein komplettes
-Neu-Einlesen**: Alles auf einmal neu einzulesen würde bei Hermes Legacy und offiziellen Export
-mischen und Gabeln erzeugen. Neu eingelesen wird gezielt, Datei für Datei. Chats, die nur in V1
-standen, haben keine Rohdatei. Für sie bleibt der V1-Dump im Migrationsordner liegen.
+`spine import` archiviert nichts (`export.py:111-117`), nur `spine ingest` tut es. Da die Rohdaten
+direkt in die Migrations-Instanz eingelesen werden, landet jede Rohdatei in deren Archiv. Der eine
+Chat, der nur aus V1 kommt, hat keine Rohdatei; für ihn bleiben der V1-Dump und die alten
+Claude-Chat-Exporte im Migrationsordner liegen.
 
-Für Claude Code berechnet das Archiv seine Pfade relativ zum gelesenen Ordner
-(`archive.py:250-258`). Der rsync-Ordner muss darum wie `~/.claude/projects` aufgebaut sein,
-mit einem Unterordner je Projekt. Das wird beim Eintreffen der Daten geprüft.
+- Für Claude Code berechnet das Archiv seine Pfade relativ zum gelesenen Ordner
+  (`archive.py:250-258`). Der rsync-Ordner ist wie `~/.claude/projects` aufgebaut (geprüft).
+- Die Kopien der Uploads behalten ihre Dateinamen unverändert (macOS speichert Umlaute als NFD;
+  ein Kopieren, das sie nach NFC wandelt, ändert `meta.source_file` bei 74 Perplexity-Chats —
+  harmlos, aber unnötig). Kopieren mit `ditto` oder `rsync`.
 
-### Perplexity
+### Claude Code
 
-Einlesen mit `spine ingest <ordner> --source perplexity --ingested-at 2025-01-01`. Damit sind `ts`
-und `ingested_at` wie in V1, auch für Chats, die nur aus dem V1-Dump kommen. Der Bericht
-vergleicht die `document_id`s mit V1. Weichen sie ab (die erste Frage wurde anders gelesen),
-entscheidet der Nutzer anhand des Berichts.
-
-### Claude Chat
-
-Konsolen-Export 11-17 und der Export von heute. Die Überschneidung ist harmlos: Einlesen
-ist idempotent, neue Nachrichten hängen sich an. Ein offizieller Export mit Zeitfenster wird
-abgelehnt („messages miss their parent“), das ist gewollt. `claude-compare-2026-11-17.json` passt
-nicht zum Dateimuster und bleibt außen vor.
-
-### Hermes
-
-Einen vollständigen offiziellen Export gibt es nicht: Die alten Sessions lassen sich aus Hermes
-nicht mehr ziehen (Nutzer, 2026-11-26). Schicht 1 sind darum nur die Teil-Exporte mit
-`--newer-than` (11-09 bis 11-23), Schicht 2 die alten Legacy-Exporte, Schicht 3 der V1-Dump. Dort
-kann eine Session unvollständig sein und trotzdem eine vollständige Legacy-Session schlagen. Für
-diesen Fall gilt: Hat eine Session aus Schicht 1 weniger Nachrichten oder einen späteren Anfang als
-dieselbe Session aus Schicht 2, warnt der Bericht. Der Nutzer entscheidet dann über die
-Ausnahmeliste.
+Der rsync-Ordner deckt jede V1-Session Event für Event ab und reicht bis heute Mittag. Unmittelbar
+vor dem Einlesen wird er einmal frisch gezogen (ohne `--delete`), damit die Sessions von heute und
+zwei gewachsene dazukommen. Fortsetzungs-Dateien und Worktree-Kopien einer Session fallen in
+einen Chat, wie in V1.
 
 ### Migrationsbericht
 
 Pro Quelle eine Tabelle und eine Liste je Chat:
 
-- Chats je Schicht. Die gewählte Schicht je Chat. Chats nur in V1, nur in den Rohdaten, in beiden.
-- Für Chats in mehreren Schichten: Zahl der Nachrichten je Schicht, Anteil gleicher IDs,
-  `ts`-Bereich. **Warnung**, wenn die gewählte Schicht weniger Nachrichten hat als eine niedrigere
-  oder später endet als diese anfängt.
-- Claude Code: Session-IDs aus dem rsync-Ordner gegen V1. Sessions, die nur in V1 stehen, sind ein
-  Hinweis auf eine Lücke im rsync-Ordner.
-- Zeitbereich je Quelle in der fertigen Datenbank, mit Lücken über 30 Tage als Hinweis.
+- Chats in V1, in der Migrations-Datenbank, nur in V1, nur neu, in beiden.
+- Für Chats in beiden: Zahl der Events, Anteil gleicher IDs, `ts`-Bereich, Zahl der Zweige.
+  Die erwarteten Abweichungen stehen dabei (Claude Chat wegen des neuen Formats, die Chats der
+  Einleser-Fixes); unerwartete sind **Warnungen**.
+- Die Chats aus dem V1-Dump.
+- Zeitbereich je Quelle mit Lücken über 30 Tage als Hinweis.
 
 Der Bericht enthält Titel und Zahlen, keine Chat-Texte. Er liegt neben den Daten (von Git
-ausgeschlossen). Der Nutzer liest ihn, bevor etwas auf den Mini zieht. Warnungen entscheidet er
-einzeln. Das Zusammenführ-Skript nimmt dafür eine Liste von Ausnahmen an (`document_id` → Schicht).
+ausgeschlossen). Der Nutzer liest ihn, bevor etwas auf den Mini zieht.
 
 ### Prüfen vor dem Umzug
 
-- Die fertige Datenbank enthält jede `document_id` aus V1 (Abgleich mit dem frischen V1-Dump).
-- Kein Chat hat mehr als einen Zweig, außer er hatte schon in seiner gewählten Schicht mehrere
-  (echte Zweige, z. B. bearbeitete Nachrichten bei Claude Chat oder ChatGPT).
+- Die fertige Datenbank enthält jede `document_id` aus V1. Ausnahme: Chats, deren `document_id`
+  ein Einleser-Fix gewollt ändert (Perplexity D1); sie werden über `meta.source_file` zugeordnet.
+- Kein Chat hat mehr Zweige als in V1, außer der Bericht erklärt es (neue Nachrichten, gewollte
+  Fixes). Echte Zweige bleiben: bearbeitete Nachrichten bei ChatGPT und Claude Chat, Fortsetzungen
+  bei Claude Code.
 - Stichproben in der App: die Migrations-Datenbank in der App öffnen und je Quelle ein paar alte
   Chats ansehen. Die App öffnet heute nur ihre eine Instanz (`spine_app/instance.py`
   `default_home`). Wie man dort hineinschaut, ohne die Testinstanz zu verlieren, legt der Bauende
   fest; zum Beispiel per Backup der Testinstanz und Restore danach.
-- Die Zahlen und IDs der Schichten werden erneut gemessen, nicht aus dem Bericht übernommen
+- Die Zahlen und IDs werden in der fertigen Datenbank erneut gemessen, nicht aus dem Bericht übernommen
   (vgl. „Verify against real data“).
 
 ### Umzug auf den Mini (Anleitung, kein Code)
@@ -213,22 +238,26 @@ von Git ausgeschlossenen Migrationsordner unter `knowledge/`. Sie lesen Datenban
 nie in V1 und nutzen für das eigentliche Schreiben nur `spine ingest`, `spine export` und
 `spine import`.
 
-## Vom Nutzer zu liefern
+## Geliefert (2026-11-26)
 
-Ort: `knowledge/v1-migration/` im Hauptcheckout (nicht in einem Worktree), je Quelle ein
-Unterordner (`v1`, `claude-code`, `chatgpt`, `perplexity`, `hermes`, `claude-chat`). Was schon unter
-`knowledge/claude-chat/` und `knowledge/hermes/` liegt (Konsole 11-17, offizieller Export 11-16,
-Hermes 11-09 bis 11-23), nimmt der Bauende selbst dazu, als Kopie.
+Ort: `knowledge/v1-migration/` im Hauptcheckout (nicht in einem Worktree, von Git ausgeschlossen):
 
-- einen frischen V1-Stand vom Mini: `spine export` (V1) oder eine Kopie der `spine.db`
-- den Claude-Code-rsync-Ordner
-- ChatGPT `conversations.json`
-- Perplexity `.md`-Dateien
-- Hermes: alle alten Exporte (Legacy-Format)
-- Claude Chat: den Export von heute
+- `v1/spine.db`: V1 vom Mini, Stand 2026-11-15
+- `claude-code/`: rsync-Ordner, aufgebaut wie `~/.claude/projects`
+- `chatgpt/`: `conversations.json` samt Beifang
+- `perplexity/`: 351 `.md`-Dateien
+- `hermes_old_format/`: 12 Legacy-Dateien
+- `claude-chat/`: Konsole 11-17 und 11-26
+- `claude-chat_old_format/`: 19 alte Konsolen-Exporte (keine Quelle, siehe Bestand)
+- Die offiziellen Hermes-Teilexporte liegen unter `knowledge/hermes/` und werden als Kopie dazugenommen.
+
+Noch zu holen: unmittelbar vor dem Einlesen ein frischer rsync des Claude-Code-Ordners.
 
 ## Dem Bauenden überlassen
 
 - Die Form der Skripte (eines oder mehrere, Python mit der `spine`-Bibliothek oder nur über die CLI).
 - Die Form des Berichts (Markdown oder HTML).
 - Wie die Migrations-Instanz für die Stichproben in der App geöffnet wird.
+- Wie die Events der Lücken-Chats aus V1 kommen: `spine export` mit dem V1-Code (`main`) über eine
+  Kopie der V1-Datenbank und dann filtern, oder die wenigen Zeilen direkt aus der Datenbank im
+  Dump-Format schreiben.
