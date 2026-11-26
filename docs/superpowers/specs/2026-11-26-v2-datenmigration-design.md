@@ -1,6 +1,6 @@
 # Daten von V1 nach V2: Entwurf
 
-Status: **Entwurf, wartet auf Freigabe.**
+Status: **Entwurf, wartet auf Freigabe** (nach Prüfung der echten Daten, 2026-11-26).
 Stand: Spine `v2/develop` `dfc49e4`. Mini läuft V1 (`main`).
 Offener Punkt: `docs/superpowers/reviews/2026-11-23-offene-punkte.md` §4.
 
@@ -242,7 +242,7 @@ ausgeschlossen). Der Nutzer liest ihn, bevor etwas auf den Mini zieht.
 1. V2 ist auf dem Mini installiert (Installer). Die Instanz bekommt eigene Eingangsordner, getrennt
    von V1. V2 räumt Uploads nach dem Einlesen weg und würde V1 sonst Dateien wegnehmen.
 2. Die Datenbank kommt per `spine backup --only db` und `spine restore` hinüber. Das Archiv-Verzeichnis
-   gehört nicht zum Backup und wird getrennt kopiert.
+   gehört nicht zum Backup und wird getrennt kopiert, ebenso die gepackte Rohdaten-Ablage.
 3. `spine.toml` auf dem Mini: neue Hindsight-Bank, Wiki-Sinks, `[archive]` an.
 4. Anreicherung und Sync in Portionen, nachts und am Wochenende. Wie die Portionen ausgelöst werden
    (App-Knopf, Cron, launchd), entscheidet der Nutzer beim Umzug. Die Anleitung nennt die
