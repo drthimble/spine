@@ -19,8 +19,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.backup import (SIDE_FILES, RestorePreview, SsotCounts, backup_database,
-                          check_backup, deleted_ids, restore_database, restore_preview)
+from spine.backup import (SIDE_FILES, UNPACKED_PREFIX, UNPACKED_SUFFIX, RestorePreview,
+                          SsotCounts, backup_database, check_backup, deleted_ids,
+                          restore_database, restore_preview)
 from spine.backup_config import (ConfigPreview, config_files, config_restore_preview,
                                  forbidden_paths, restore_config)
 from spine.backup_wiki import (WikiPreview, backup_home, restore_home_wiki, wiki_files,
@@ -339,8 +340,8 @@ def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[
     temp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix=f".{target.name}.restore-zip.", suffix=".tmp",
-                                    dir=target.parent)
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}{UNPACKED_PREFIX}",
+                                    suffix=UNPACKED_SUFFIX, dir=target.parent)
         os.close(fd)
         temp = Path(name)
         z.extract_db(temp)

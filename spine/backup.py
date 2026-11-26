@@ -26,6 +26,13 @@ from spine.messages import CodedError, Message
 SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
 REPLACED_SUFFIX = ".before-restore"
+# What a restore appends to the SSOT file's name for its copy of the backup while it restores
+# (restore_database); the app's start removes one a killed restore left.
+COPY_SUFFIX = ".restore-tmp"
+# The name of the database a restore unpacks from a backup zip beside the SSOT file:
+# `.<db-name>` + UNPACKED_PREFIX + a random part + UNPACKED_SUFFIX (spine.backup_run._unpacked_db);
+# the app's start removes one a killed restore left.
+UNPACKED_PREFIX, UNPACKED_SUFFIX = ".restore-zip.", ".tmp"
 # The question that ends the preview of `spine restore` without --yes, its last line: the app
 # knows the preview by its code (in the messages of the run), not by its text.
 RESTORE_ASK = Message("restore.ask", {})
@@ -172,7 +179,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     current = _current(db)
     preview = _preview(src, current, cfg)
     db = Path(db)
-    tmp = Path(f"{db}.restore-tmp")
+    tmp = Path(f"{db}{COPY_SUFFIX}")
     old = Path(f"{db}{REPLACED_SUFFIX}")
     moved = False
     try:
