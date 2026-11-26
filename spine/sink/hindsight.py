@@ -14,7 +14,7 @@ from typing import Callable
 
 from spine.branches import Branch
 from spine.probe import Notice, ProbeError, probe_get
-from spine.request import bearer_request
+from spine.request import bearer_request, post_json
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
@@ -73,17 +73,8 @@ class HindsightSink:
             entry["tags"] = list(doc.tags)
         # async_=True => Hindsight returns immediately and extracts in the background
         # (the docs' recommendation for large content; avoids blocking the POST).
-        req = bearer_request(self._url, "POST", api_key=self._api_key,
-                             payload={"async": async_, "items": [entry]})
-        # urllib raises HTTPError for any status outside 2xx that it does not follow. It goes on
-        # to the runner as it is (which records only its code and reason), its open response
-        # body closed first.
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout):
-                pass
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            raise
+        post_json(self._url, {"async": async_, "items": [entry]}, api_key=self._api_key,
+                  timeout=self._timeout)
 
     def delete(self, document_ids: list[str]) -> None:
         """Remove `document_ids` (a chat's branch ids) and then, for each chat among them (the

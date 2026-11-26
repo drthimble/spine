@@ -13,7 +13,6 @@ from spine.archive import Archive
 from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.normalizer import NORMALIZERS
-from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
                                delete_setup, enrich_block, enrich_now, hindsight_posts,
@@ -354,14 +353,14 @@ def test_sync_sends_the_api_key_from_its_file(tmp_path, monkeypatch):
     cfg, key = _api_key_file_config(tmp_path)
     key.parent.mkdir()
     key.write_text("s3cr3t\n", encoding="utf-8")
-    calls = capture_posts(monkeypatch, hindsight)
+    calls = capture_posts(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     assert [call["auth"] for call in calls] == ["Bearer s3cr3t"]
 
 
 def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, capsys):
     cfg, key = _api_key_file_config(tmp_path)
-    calls = capture_posts(monkeypatch, hindsight)
+    calls = capture_posts(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     assert (f"sink 'main': the token file {str(key)!r} cannot be read "

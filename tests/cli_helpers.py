@@ -114,7 +114,7 @@ def runs(db, n=10):
 def hindsight_posts(monkeypatch) -> list[dict]:
     """Let the real HindsightSink (built by the CLI) post into capture_posts; returns the list
     the items of all posts land in, as they are posted."""
-    calls, items = capture_posts(monkeypatch, hindsight), []
+    calls, items = capture_posts(monkeypatch), []
     record = hindsight.urllib.request.urlopen
 
     def fake_urlopen(req, timeout):

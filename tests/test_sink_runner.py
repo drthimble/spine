@@ -810,7 +810,7 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
-    posted = capture_posts(monkeypatch, hindsight)
+    posted = capture_posts(monkeypatch)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -832,7 +832,7 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, clo
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
-    posted = capture_posts(monkeypatch, hindsight)
+    posted = capture_posts(monkeypatch)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)

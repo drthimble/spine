@@ -1,5 +1,6 @@
 import io
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ def _ev(content, prev_id, role, ts="2026-01-01T10:00:00+00:00", meta=None):
 
 @pytest.fixture
 def posted(monkeypatch):
-    return capture_posts(monkeypatch, radar)
+    return capture_posts(monkeypatch)
 
 
 def test_render_keeps_only_user_turns_in_branch_order():
@@ -84,7 +85,7 @@ def test_upsert_key_does_not_follow_a_redirect(monkeypatch):
         seen.append(req)
         return FakeResponse()
 
-    monkeypatch.setattr(radar.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     turns = [{"id": "a" * 64, "role": "user", "content": "hi", "ts": ING}]
     radar.RadarSink("http://mini:8765", "radar", api_key="secret").upsert(turns)
     assert seen[0].get_header("Authorization") == "Bearer secret"
@@ -101,7 +102,7 @@ def test_upsert_raises_when_the_radar_refuses(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 500, "Internal Server Error", {},
                                      io.BytesIO(b'{"error": "store unavailable"}'))
 
-    monkeypatch.setattr(radar.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
     with pytest.raises(urllib.error.HTTPError):
         sink.upsert([{"id": "a" * 64, "role": "user", "content": "hi", "ts": ING}])
@@ -148,12 +149,12 @@ def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch, close_afte
         raise urllib.error.HTTPError(req.full_url, 500, "Internal Server Error", {},
                                      io.BytesIO(b""))
 
-    monkeypatch.setattr(radar.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
     s1 = SinkRunner(log, cur, sink, provider="radar").sync()
     assert s1.n_failed == 1 and cur.pending_get("radar", "radar") == {doc_id}
 
     delivered = []
-    monkeypatch.setattr(radar.urllib.request, "urlopen",
+    monkeypatch.setattr(urllib.request, "urlopen",
                         lambda req, timeout: delivered.append(req) or FakeResponse())
     s2 = SinkRunner(log, cur, sink, provider="radar").sync()
     assert s2.n_new_events == 0 and s2.n_failed == 0 and len(delivered) == 1

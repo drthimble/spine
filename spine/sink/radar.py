@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import urllib.error
-import urllib.request
-
 from spine.branches import Branch
-from spine.request import bearer_request
+from spine.request import post_json
 
 
 class RadarSink:
@@ -30,14 +27,4 @@ class RadarSink:
     def upsert(self, turns: list[dict], *, async_: bool = False) -> None:
         if not turns:
             return
-        req = bearer_request(self._url, "POST", api_key=self._api_key,
-                             payload={"turns": turns})
-        # urllib raises HTTPError for any status outside 2xx that it does not follow. It goes on
-        # to the runner as it is (which records only its code and reason), its open response
-        # body closed first.
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout):
-                pass
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            raise
+        post_json(self._url, {"turns": turns}, api_key=self._api_key, timeout=self._timeout)

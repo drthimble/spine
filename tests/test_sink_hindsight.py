@@ -32,7 +32,7 @@ ING = "2026-06-06T00:00:00+00:00"
 
 @pytest.fixture
 def posted(monkeypatch):
-    return capture_posts(monkeypatch, hindsight)
+    return capture_posts(monkeypatch)
 
 
 def test_upsert_posts_one_item_to_the_banks_memories_with_bearer(posted):

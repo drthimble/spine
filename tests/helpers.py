@@ -96,8 +96,8 @@ def auth_follows_redirect(req: urllib.request.Request) -> bool:
     return new.has_header("Authorization")
 
 
-def capture_posts(monkeypatch, module) -> list[dict]:
-    """Patch `module.urllib.request.urlopen`; every request is recorded as {"url", "method",
+def capture_posts(monkeypatch) -> list[dict]:
+    """Patch `urllib.request.urlopen`; every request is recorded as {"url", "method",
     "auth", "ctype", "body" (the parsed JSON), "timeout"} and answered with FakeResponse()."""
     calls = []
 
@@ -108,7 +108,7 @@ def capture_posts(monkeypatch, module) -> list[dict]:
                       "body": json.loads(req.data), "timeout": timeout})
         return FakeResponse()
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     return calls
 
 
