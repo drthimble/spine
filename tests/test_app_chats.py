@@ -28,7 +28,7 @@ from spine_app.actions import one_step                         # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
-from spine_app.web import chats as chats_web, filters, summary_edit  # noqa: E402
+from spine_app.web import chats as chats_web, filters  # noqa: E402
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
@@ -558,8 +558,7 @@ def fake_spine(inst, monkeypatch):
     """run_spine of the routes runs the fake CLI (tests/app_fake_spine.py) in place of `python
     -m spine`; the scenario file is fake.json next to the spine.toml."""
     fake = functools.partial(actions.run_spine, command=(sys.executable, str(FAKE)))
-    monkeypatch.setattr(chats_web, "run_spine", fake)       # the preview of deleting
-    monkeypatch.setattr(summary_edit, "run_spine", fake)    # saving a corrected summary
+    monkeypatch.setattr(chats_web, "run_spine", fake)   # deleting's preview, saving a summary
 
     def scenario(*entries):
         (inst.home / "fake.json").write_text(json.dumps(list(entries)), encoding="utf-8")
@@ -651,7 +650,7 @@ def test_a_job_started_while_a_summary_is_saved_is_refused(client, inst, runner,
     """Saving holds the runner (Runner.hold) from its check to the core's end: a job started
     meanwhile (from another tab) is refused, and none runs beside it."""
     fake_spine({})
-    pressed = _update_meanwhile(client, monkeypatch, summary_edit)
+    pressed = _update_meanwhile(client, monkeypatch, chats_web)
     assert _edit(client, body="Mein Text.\n").status_code == 303
     [response] = pressed
     assert response.headers["Location"] == "/?error=held"

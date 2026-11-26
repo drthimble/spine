@@ -4,7 +4,7 @@ its head, its state for each sink with approval = "manual" with "Approve" and "R
 post to web.approvals.decide, which comes back here), what one of those sinks would get
 (`&sink=<name>`, where the approvals page's "View" leads), its summary to correct with that
 summary's earlier versions, its main branch and "Delete …". Saving a corrected summary runs
-`spine wiki edit` (summary_edit); the app never writes the home wiki or the SSOT itself. "Put
+`spine wiki edit` (edit); the app never writes the home wiki or the SSOT itself. "Put
 into the field" of an earlier version (take) only shows the page again, that version in the
 field. Only a chat of the SSOT that is not deleted is sent, so no id of a form reaches the CLI
 unchecked; the CLI checks the rest (the home wiki, the fingerprint, the text).
@@ -19,6 +19,8 @@ chats stay listed as incompletely deleted until a later run reaches the rest. An
 a sink deletes with --ssot-only, which the core asks for there."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import flask
 
 from spine.delete import DELETE_ASK
@@ -31,9 +33,8 @@ from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
 from spine_app.web.language import run_refusal, t
-from spine_app.web.run_panel import busy_code, page_run, start_job
+from spine_app.web.run_panel import busy_code, job_error, page_run, start_job
 from spine_app.web.state import app_state
-from spine_app.web.summary_edit import SummaryEdit, save_summary
 
 bp = flask.Blueprint("chats", __name__)
 
@@ -79,26 +80,64 @@ def chat():
                         error=approvals.error_text(args.get("error", "")))
 
 
+@dataclass(frozen=True)
+class SummaryEdit:
+    """The corrected summary a form sent: the chat, the fingerprint of the chat file it was
+    written against, and the text."""
+    document_id: str
+    fingerprint: str
+    body: str
+
+    @classmethod
+    def of(cls, form) -> SummaryEdit:
+        return cls(form.get("id", ""), form.get("fingerprint", ""), form.get("body", ""))
+
+    def refused(self, message: str) -> dict:
+        """What the page of a refused save shows: `message` above the field, which keeps the
+        text and the fingerprint."""
+        return dict(saved=False, edit_error=message, typed=self.body,
+                    typed_fingerprint=self.fingerprint)
+
+
 @bp.post("/chats/edit")
 def edit():
-    """Save the corrected summary of a chat (summary_edit); the page keeps the sink whose
-    preview it showed (`sink`)."""
+    """Save the corrected summary of a chat: `spine wiki edit <id> --fingerprint <fp> --file -`
+    with the text on stdin, which writes the home wiki's chat file and commits it (every sink of
+    summaries takes it from there). It runs at once, waited for in the request (run_spine), not
+    as a job: it takes a moment, and the page shows the saved text or the core's message right
+    after it. It holds the runner (Runner.hold) from its check to its end: refused while a job
+    runs (it may write that file) or another short action holds the runner, and no job starts
+    meanwhile. A refusal (that, or the core's: the chat changed since, an empty text, a commit
+    that failed after the file was written, …) is shown above the field, which keeps the text
+    and the fingerprint it was written against. The page keeps the sink whose preview it showed
+    (`sink`)."""
     summary = SummaryEdit.of(flask.request.form)
     sink = flask.request.form.get("sink", "")
+    try:
+        with app_state().runner.hold("summary save"):
+            return _save_summary(summary, sink)
+    except Busy as exc:
+        return _render_chat(summary.document_id, sink, 422,
+                            **summary.refused(job_error(busy_code(exc))))
 
-    def check():
-        try:
-            allowed = editable_chat(app_state().config_path, summary.document_id)
-        except ConfigUnusable:
-            return _to_settings()
-        except DB_ERRORS:
-            return _to_page(error="unavailable")
-        return None if allowed else _to_page(error="stale")
 
-    return save_summary(
-        summary, check=check,
-        refuse=lambda inputs: _render_chat(summary.document_id, sink, 422, **inputs),
-        saved=lambda: flask.redirect(chat_url(summary.document_id, sink, saved="1"), code=303))
+def _save_summary(summary: SummaryEdit, sink: str):
+    state = app_state()
+    try:
+        allowed = editable_chat(state.config_path, summary.document_id)
+    except ConfigUnusable:
+        return _to_settings()
+    except DB_ERRORS:
+        return _to_page(error="unavailable")
+    if not allowed:
+        return _to_page(error="stale")
+    rc, output, messages = run_spine(state.config_path, ("wiki", "edit", summary.document_id,
+                                                         "--fingerprint", summary.fingerprint,
+                                                         "--file", "-"), stdin=summary.body)
+    if rc != 0:
+        return _render_chat(summary.document_id, sink, 422, **summary.refused(
+            run_refusal(output, messages) or f"spine wiki edit ended with rc {rc}"))
+    return flask.redirect(chat_url(summary.document_id, sink, saved="1"), code=303)
 
 
 @bp.post("/chats/take")

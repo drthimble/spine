@@ -25,7 +25,7 @@ from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
-from spine_app.web import approvals as approvals_web, chats as chats_web, summary_edit  # noqa: E402,E501
+from spine_app.web import approvals as approvals_web, chats as chats_web  # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
 from spine_app.web.settings.sinks import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
@@ -1066,7 +1066,7 @@ def edits(monkeypatch):
         calls.append((config_path, tuple(argv), stdin))
         return (*calls.answer, [])
 
-    monkeypatch.setattr(summary_edit, "run_spine", run_spine)
+    monkeypatch.setattr(chats_web, "run_spine", run_spine)
     return calls
 
 

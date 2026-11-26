@@ -6,8 +6,7 @@ Each page has a module with its blueprint: `session` (the start URL, the health 
 (the run panel of every page with a job), `approvals`, `chats` (the list and the one page of a
 chat) and the package `settings` (its four pages, a blueprint each: settings.BLUEPRINTS). Their
 routes are plain functions that read what the app shares from its AppState (`state`); `filters`
-are the templates' filters, `summary_edit` the save of a corrected summary behind a chat's page,
-`security` the guards."""
+are the templates' filters, `security` the guards."""
 from __future__ import annotations
 
 import secrets
