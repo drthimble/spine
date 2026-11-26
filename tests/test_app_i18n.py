@@ -222,11 +222,11 @@ def test_a_catalog_value_is_text_a_table_or_a_list_of_texts(value):
 
 
 @pytest.fixture
-def test_catalogs(monkeypatch):
+def fake_catalogs(monkeypatch):
     monkeypatch.setattr(language, "catalog", {"en": TEST_EN, "de": TEST_DE}.__getitem__)
 
 
-def test_param_is_escaped_in_html_key(app, test_catalogs):
+def test_param_is_escaped_in_html_key(app, fake_catalogs):
     with in_request(app, "en"):
         html = language.t("test.note_html", name="<script>")
         assert html == "<b>&lt;script&gt;</b> said"
@@ -239,7 +239,7 @@ def test_param_is_escaped_in_html_key(app, test_catalogs):
         assert page == "Hello &lt;i&gt;|<b>&lt;i&gt;</b> said"
 
 
-def test_missing_key_raises_in_testing(app, test_catalogs):
+def test_missing_key_raises_in_testing(app, fake_catalogs):
     app.testing = True
     with in_request(app, "de"):
         assert language.t("test.hello", name="Ada") == "Hallo Ada"
@@ -249,7 +249,7 @@ def test_missing_key_raises_in_testing(app, test_catalogs):
             flask.render_template_string("{{ t('test.nothing') }}")
 
 
-def test_missing_key_raises_in_strict_mode(app, test_catalogs):
+def test_missing_key_raises_in_strict_mode(app, fake_catalogs):
     # The app tests' apps are strict (app_helpers.strict), without Flask's testing mode.
     assert app.config[STRICT] and not app.testing and not app.debug
     with in_request(app, "de"):
@@ -269,7 +269,7 @@ def test_a_page_with_a_missing_key_fails_in_strict_mode(client, monkeypatch, cap
     assert "base.nav.chats" in page.one("nav").text            # in use: the key, not a 500
 
 
-def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
+def test_missing_key_falls_back_in_production(app, fake_catalogs, caplog):
     app.config[STRICT] = False
     assert not app.testing and not app.debug
     with in_request(app, "de"):
