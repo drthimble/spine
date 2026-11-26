@@ -237,8 +237,8 @@ zur Abnahme, die Regel nachschärfen und den Grund im Docstring von `_split_roun
   (`--config` gehört hinter den Unterbefehl); Perplexity mit
   `ingest work/inbox/perplexity --source perplexity --ingested-at 2025-01-01 --config work/spine.toml`.
 - `migrate.py gapfill` → liest V1 (`v1/spine.db`, ro) und die Migrations-DB (ro); `document_id`s
-  aus V1, die fehlen, minus erwartete Umbenennungen (Perplexity-Liste aus Task 5, zugeordnet über
-  `meta.source_file`); schreibt deren Events im Dump-Format (`id, source, document_id, prev_id,
+  aus V1, die fehlen, minus erwartete Umbenennungen (alle Einträge mit `document_id_before` in
+  `tools/expected/perplexity-changed-docs.json`, aus Task 4 und 5, zugeordnet über `meta.source_file`); schreibt deren Events im Dump-Format (`id, source, document_id, prev_id,
   role, content, ts, ts_source, ingested_at, meta, schema_version`; `meta` als Objekt) nach
   `work/v1-luecken.jsonl` in `offset`-Reihenfolge und gibt den `spine import`-Befehl aus. Bricht
   ab, wenn ein Lücken-Chat schon in der Migrations-DB steht. Erwartet: genau 1 Chat (claude-chat,
@@ -258,8 +258,8 @@ zur Abnahme, die Regel nachschärfen und den Grund im Docstring von `_split_roun
 
 ### Task 7: Migration ausführen und Bericht vorlegen
 
-**Voraussetzung (Nutzer):** frischer rsync des Claude-Code-Ordners vom Mini nach
-`knowledge/v1-migration/claude-code/`, ohne `--delete`.
+**Voraussetzung:** keine. Der Claude-Code-Ordner bleibt, wie er ist (Nutzer, 2026-11-26: ein
+völlig aktueller Stand ist nie möglich; neuere Sessions kommen im normalen Betrieb).
 
 - [ ] **Step 1:** `prepare`, alle `ingest`-Befehle, `gapfill`, `spine import work/v1-luecken.jsonl`.
   Jeder Befehl Exit 0; Ausgaben nach `work/lauf.log`.

@@ -223,7 +223,8 @@ ausgeschlossen). Der Nutzer liest ihn, bevor etwas auf den Mini zieht.
 ### Prüfen vor dem Umzug
 
 - Die fertige Datenbank enthält jede `document_id` aus V1. Ausnahme: Chats, deren `document_id`
-  ein Einleser-Fix gewollt ändert (Perplexity D1); sie werden über `meta.source_file` zugeordnet.
+  ein Einleser-Fix gewollt ändert (Perplexity D1 und D2, bei Dateien, die nicht mit H1 beginnen);
+  sie werden über `meta.source_file` zugeordnet.
 - Kein Chat hat mehr Zweige als in V1, außer der Bericht erklärt es (neue Nachrichten, gewollte
   Fixes). Echte Zweige bleiben: bearbeitete Nachrichten bei ChatGPT und Claude Chat, Fortsetzungen
   bei Claude Code.
