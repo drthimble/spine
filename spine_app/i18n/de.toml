@@ -124,6 +124,7 @@ unset = "nicht gesetzt"
 
 # Eine Quelle, wie die Übersicht und die Einstellungen sie zeigen.
 [forms.source]
+no_files = "keine Datei nach dem Muster {pattern}"
 missing = "Datei oder Ordner fehlt – wird nicht eingelesen"
 missing_title = "{path} fehlt"
 files_more = "mehr als {n} Dateien"

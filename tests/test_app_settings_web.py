@@ -215,8 +215,8 @@ def test_the_tab_bar_links_the_four_pages(client, inst):
         assert page.one("title").raw_text == f"{title} · Einstellungen · Spine"
         # the sidebar's item "Einstellungen" stays marked on every page
         assert page.one("nav a[aria-current=page]")["href"] == "/settings"
-    # A page with a card that needs something says so in the tab bar (the source's folder holds
-    # no file yet).
+    # A page with a card that needs something says so in the tab bar (the source's folder is
+    # missing: SOURCE names "chats", which no one created).
     tabs = _page(client, part="sinks").one("[role=navigation]")
     assert tabs.one('a[href="/settings/sources"]').chips == ["fehlt"]
     assert tabs.one('a[href="/settings/sinks"]').chips == []
@@ -3438,7 +3438,6 @@ def _no_enrich(inst):
 
 
 @pytest.mark.parametrize("change, card", [
-    (_no_file, "sources"),                                                  # nothing to read
     (lambda inst: shutil.rmtree(inst.home / "chats"), "sources"),           # the path is gone
     (lambda inst: (inst.home / "tags.txt").unlink(), "tags"),               # [enrich] needs it
     (lambda inst: (inst.home / "tags.txt").write_text("Not A Slug\n", encoding="utf-8"),
@@ -3453,6 +3452,45 @@ def test_a_card_opens_while_its_setup_misses_something(client, complete, change,
     page = _page(client)
     assert read_settings(complete).config_error is None
     assert _opened(page) == {card}
+
+
+def test_an_emptied_upload_folder_needs_nothing(client, complete):
+    # Its format consumes its files (claude-chat: each run removes the files it read), so an
+    # empty folder is how every successful run leaves it, not a gap: no card opens, no tab is
+    # marked, and its row says "0 Dateien" as plainly as any count. This holds for a path
+    # written by hand ("chats") as for the folder of the instance.
+    _no_file(complete)
+    page = _page(client)
+    assert _opened(page) == set()
+    tabs = page.one("[role=navigation]")
+    assert tabs.one('a[href="/settings/sources"]').chips == []
+    [row] = _source_rows(page)
+    assert row.chips == ["0 Dateien"]
+
+
+def test_a_claude_code_folder_without_files_flags_and_says_so(client, inst, tmp_path):
+    # claude-code reads its files where Claude Code keeps them and removes none: a folder
+    # without a single one of them is likely the wrong folder, so the card opens and the row
+    # says what it looked for in red instead of a plain "0 Dateien".
+    folder = tmp_path / "projects"
+    folder.mkdir()
+    inst.config_path.write_text(
+        f'db = "spine.db"\n[[sources]]\npath = "{folder}"\nformat = "claude-code"\n',
+        encoding="utf-8")
+    page = _page(client)
+    assert "sources" in _opened(page)
+    tabs = page.one("[role=navigation]")
+    assert tabs.one('a[href="/settings/sources"]').chips == ["fehlt"]
+    [row] = _source_rows(page)
+    pattern = NORMALIZERS["claude-code"].files_glob
+    assert row.chips == [f"keine Datei nach dem Muster {pattern}"]
+    assert "red" in row.one("[data-chip]")["class"].split()
+    # One file of its pattern, and it is a count like any other again.
+    (folder / "session.jsonl").write_text("", encoding="utf-8")
+    page = _page(client)
+    assert "sources" not in _opened(page)
+    [row] = _source_rows(page)
+    assert row.chips == ["1 Datei"]
 
 
 def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complete):

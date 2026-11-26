@@ -325,9 +325,11 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     """The cards where the setup still needs something: the pages show them
     open, and the tab bar marks their pages. All of them while the core rejects spine.toml (its
     message may be about any section), else
-    - sources: no source yet, or one whose path is missing or holds no file of its format (but
-      a source that fetches, `url`: its folder is empty between runs, as each run fetches,
-      reads and removes the file);
+    - sources: no source yet, or one whose path is missing, or one of a format that reads its
+      files in place (consumes false: claude-code) whose folder holds no file of its pattern,
+      likely the wrong folder. A format that consumes its files has every run remove those it
+      read (a source that fetches, `url`, as one the user uploads to), so its empty folder is
+      how a run leaves it, no gap;
     - tags: no valid tag file while [enrich] reads it, or one the core's load_tags refuses;
     - enrich: [app] unusable (the form's "Chats per update" repairs that), or valid tags but no
       [enrich] yet (the tags are for the language model);
@@ -338,7 +340,7 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     if view.config_error is not None:
         return frozenset(CARDS)
     cards = set()
-    if not view.sources or any(not s.exists or (s.files == 0 and not s.url)
+    if not view.sources or any(not s.exists or (s.files == 0 and not s.consumes)
                                for s in view.sources):
         cards.add("sources")
     if view.tag_count is None and ((view.enrich and not view.tags_elsewhere)
