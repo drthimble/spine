@@ -2209,7 +2209,8 @@ def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, cap
     in: an unknown --sink (and no sink at all:
     test_sync_and_run_refuse_a_config_without_a_sink)."""
     db = tmp_path / "k.db"
-    head = f'db = "{db}"\n[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
+    head = (f'db = "{db}"\n[[sources]]\npath = "{copy_to(tmp_path, FIX, "in")}"\n'
+            'format = "perplexity"\n')
     one = toml(tmp_path, head + ONE_SINK)
     capsys.readouterr()
     assert main(["run", "--sink", "nope", "--config", str(one)]) == 2
@@ -2333,7 +2334,8 @@ def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, cap
         assert list(db.iterdir()) == []
 
 
-_RECORDED = [["ingest", str(BASE), "--source", "perplexity"], ["sync"], ["run"], ["enrich"],
+_A_COPY = "<a copy of BASE>"
+_RECORDED = [["ingest", _A_COPY, "--source", "perplexity"], ["sync"], ["run"], ["enrich"],
              ["delete", "x:y"], ["wiki", "regen"]]
 
 
@@ -2345,6 +2347,7 @@ def test_a_read_only_database_stops_every_recorded_command(tmp_path, monkeypatch
     assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
                  "--db", str(db)]) == 0
     db.chmod(0o444)
+    argv = [str(copy_to(tmp_path, BASE)) if a == _A_COPY else a for a in argv]
     capsys.readouterr()
     try:
         assert main([*argv, "--db", str(db)]) == 2

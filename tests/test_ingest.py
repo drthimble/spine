@@ -271,9 +271,11 @@ def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):
 
     monkeypatch.setattr(NORMALIZERS["perplexity"], "parse", parse)
     log = EventLog(tmp_path / "db")
-    s = ingest_path(BASE, source="perplexity", log=log, now=NOW)     # rejected: the file stays
+    src = copy_to(tmp_path, BASE)
+    s = ingest_path(src, source="perplexity", log=log, now=NOW)
     log.close()
-    assert s.rejected == [(str(BASE), "RuntimeError")]
+    assert s.rejected == [(str(src), "RuntimeError")]
+    assert src.exists()                                             # rejected: the file stays
 
 
 def test_ingest_summaries_add_up():
