@@ -7,7 +7,7 @@ import pytest
 
 from spine.normalizer import NORMALIZERS
 from spine.normalizer.base import epoch_iso
-from spine.normalizer.hermes import HermesNormalizer
+from spine.normalizer.hermes import INJECTED_USER_PREFIXES, HermesNormalizer
 from spine.normalizer.hermes_legacy import HermesLegacyNormalizer
 from spine.schema import NormalizationError, compute_document_id
 
@@ -336,3 +336,39 @@ def test_async_delegation_notice_dropped():
                 message_uid="u2")
     evs = HermesNormalizer().parse(None, _line("a", [_m(), notice]))
     assert [e.key for e in evs] == ["a:1"]
+
+
+# Spelled out, not taken from the module, so that removing an entry fails a test.
+DENYLISTED_USER_NOTICES = (
+    "[IMPORTANT: You are running as a scheduled cron job",
+    "[IMPORTANT: Background process",
+    "[System note:",
+    "[Note: model was just switched",
+    "[Your active task list was preserved",
+    "[ASYNC DELEGATION COMPLETE",
+    "[ASYNC DELEGATION BATCH COMPLETE",
+    "[System: You edited code in this turn",
+    "[IMPORTANT: MCP servers have been reloaded",
+)
+
+
+def test_every_denylisted_user_notice_is_tested():
+    assert set(INJECTED_USER_PREFIXES) == set(DENYLISTED_USER_NOTICES)
+
+
+@pytest.mark.parametrize("prefix", DENYLISTED_USER_NOTICES)
+def test_each_injected_user_prefix_dropped_by_both_readers(prefix):
+    """Every denylisted notice drops a user message in both Hermes readers; the same text from
+    the assistant stays."""
+    injected = prefix + " invented notice]"
+    texts = [("user", "Hi"), ("user", injected), ("assistant", "Hello"),
+             ("assistant", injected)]
+    official = _line("s", [_m(id=i, role=r, content=c, message_uid=f"u{i}")
+                           for i, (r, c) in enumerate(texts, 1)])
+    legacy = json.dumps({"session": {"id": "s", "source": "cli"},
+                         "messages": [{"id": i, "role": r, "content": c}
+                                      for i, (r, c) in enumerate(texts, 1)]})
+    for evs in (HermesNormalizer().parse(None, official),
+                HermesLegacyNormalizer().parse(None, legacy)):
+        assert [(e.role, e.content) for e in evs] == [
+            ("user", "Hi"), ("assistant", "Hello"), ("assistant", injected)]
