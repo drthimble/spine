@@ -908,7 +908,7 @@ unlisted_tags = "These tags are not in the tag list: {tags}. Add them in the Tag
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and
 # Instance cards.
 [settings.data]
-help = "Here you back up and restore the database, the home wiki and the configuration, and see where the instance keeps its files."
+help = "Here you back up and restore the database, the home wiki and the configuration, and see which version of Spine is installed and where the instance keeps its files."
 backup = "Backup"
 backup_state = "database, home wiki and configuration"
 backup_text = "Saves the chosen parts in one zip. Not included: keys, other wikis and raw data."
@@ -932,6 +932,14 @@ db = "Database (SSOT)"
 db_text = "Every imported chat; “Download” backs it up with the tick “Database (SSOT)”."
 logs = "Logs"
 logs_text = "The output of every run, and logs/app.log."
+
+# The first row of the Instance card: Spine's release and the build number of the Dr.Thimble
+# package it was installed from (none when it runs from the source code).
+[settings.data.version]
+title = "Version"
+text = "The release number of Spine, and the build number of the Dr.Thimble package it was installed from. Without a build number, Spine runs from its source code."
+release = "Spine {release}"
+build = "Spine {release} · Build {build}"
 
 # The parts of a backup (the ticks above "Download"), by their name in the core, and the line
 # under "Configuration".

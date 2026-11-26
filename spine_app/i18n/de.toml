@@ -917,7 +917,7 @@ unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abs
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten
 # Sicherung und Instanz.
 [settings.data]
-help = "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
+help = "Hier sicherst du Datenbank, Home-Wiki und Konfiguration und stellst sie wieder her, und hier steht, welche Version von Spine installiert ist und wo die Instanz ihre Dateien hat."
 backup = "Sicherung"
 backup_state = "Datenbank, Home-Wiki und Konfiguration"
 backup_text = "Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und Rohdaten."
@@ -941,6 +941,14 @@ db = "Datenbank (SSOT)"
 db_text = "Jeder eingelesene Chat; „Herunterladen“ sichert sie mit dem Haken „Datenbank (SSOT)“."
 logs = "Logs"
 logs_text = "Die Ausgabe jedes Laufs und logs/app.log."
+
+# Die erste Zeile der Karte Instanz: die Release von Spine und die Build-Nummer des
+# Dr.Thimble-Pakets, aus dem es installiert wurde (keine beim Start aus dem Quellcode).
+[settings.data.version]
+title = "Version"
+text = "Die Release-Nummer von Spine und die Build-Nummer des Dr.Thimble-Pakets, aus dem es installiert wurde. Ohne Build-Nummer läuft Spine aus dem Quellcode."
+release = "Spine {release}"
+build = "Spine {release} · Build {build}"
 
 # Die Teile einer Sicherung (die Haken über „Herunterladen“), nach ihrem Namen im Kern, und der
 # Satz unter „Konfiguration“.
