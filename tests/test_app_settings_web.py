@@ -4969,7 +4969,7 @@ def test_thalamus_start_without_output_names_the_log(client, inst, fake_thalamus
     def fails(exe, config_path, logs_dir):
         raise thalamus.ThalamusError("")
 
-    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    monkeypatch.setattr(thalamus, "start", fails)
     response = _switch(client, True)
     assert response.status_code == 422
     [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")

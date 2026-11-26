@@ -431,7 +431,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
 
 def _start_thalamus(instance: Instance) -> None:
     """While [app] thalamus of `instance` is on, start Thalamus with its spine.toml included (a
-    running one takes the include over: thalamus.ensure_running) without waiting for it
+    running one takes the include over: thalamus.start) without waiting for it
     (thalamus.start_in_background, which the overview's card shows meanwhile). Thalamus runs
     detached and outlives the app. Not installed, or a start that fails, stops nothing: it goes
     into the log, and the next start tries again."""

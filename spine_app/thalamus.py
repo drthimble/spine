@@ -71,7 +71,9 @@ def running_url(exe: Path) -> str | None:
 
 def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
     """Start Thalamus detached with the spine.toml `config_path` included, its output appended to
-    `logs_dir`/LOG_NAME, and wait until `app --url` answers: the start URL. One that cannot be
+    `logs_dir`/LOG_NAME, and wait until `app --url` answers: the start URL. Always started, also
+    when one runs already, which then takes the include over (one started by hand without it
+    would not see Spine's wikis otherwise). One that cannot be
     started, ends without a running app or does not answer within START_TIMEOUT is a
     ThalamusError with the last lines this start wrote to the log (or why the log or the program
     failed)."""
@@ -108,7 +110,7 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
 
 
 def start_in_background(exe: Path, config_path: Path, logs_dir: Path) -> None:
-    """ensure_running in a daemon thread of its own (the app's start does not wait for it, a quit
+    """start in a daemon thread of its own (the app's start does not wait for it, a quit
     neither): a start that fails goes into the log. Until it has ended, starting() is True and
     wait_for_start() waits for it: the app opens its overview at once, before Thalamus answers,
     and the overview would offer "Start" for a Thalamus that is starting already."""
@@ -116,7 +118,7 @@ def start_in_background(exe: Path, config_path: Path, logs_dir: Path) -> None:
 
     def run() -> None:
         try:
-            ensure_running(exe, config_path, logs_dir)
+            start(exe, config_path, logs_dir)
         except ThalamusError as exc:
             logger.warning("cannot start Thalamus: %s", exc)
         except Exception:
@@ -135,13 +137,6 @@ def starting() -> bool:
 def wait_for_start(timeout: float = START_TIMEOUT) -> None:
     """Wait until no start_in_background runs, for up to `timeout` seconds."""
     _idle.wait(timeout)
-
-
-def ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str:
-    """The start URL of a Thalamus that runs with the spine.toml `config_path` included: always
-    start(), also when one runs already, which then takes the include over (one started by hand
-    without it would not see Spine's wikis otherwise)."""
-    return start(exe, config_path, logs_dir)
 
 
 def stop(exe: Path) -> bool:

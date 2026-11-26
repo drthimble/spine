@@ -947,7 +947,7 @@ def test_serve_starts_thalamus_when_switched_on(tmp_path, monkeypatch):
         return "http://127.0.0.1:47300/start"
 
     monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
-    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    monkeypatch.setattr(thalamus, "start", ensure)
     thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
                                  on_ready=ready.put)
     port = ready.get(timeout=5)
@@ -990,7 +990,7 @@ def test_serve_starts_when_thalamus_fails(tmp_path, monkeypatch, caplog, exe, er
         raise error
 
     monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
-    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    monkeypatch.setattr(thalamus, "start", ensure)
     ready = queue.Queue()
     thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
                                  on_ready=ready.put)

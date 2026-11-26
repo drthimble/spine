@@ -1250,7 +1250,7 @@ def test_start_output_is_text_and_never_empty(client, inst, secret, thalamus_cal
     def fails(exe, config_path, logs_dir):
         raise thalamus.ThalamusError(output)
 
-    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    monkeypatch.setattr(thalamus, "start", fails)
     response = log_in(client, secret).post(f"{BASE}/thalamus/start", headers=OWN)
     assert response.status_code == 422
     raw = response.get_data(as_text=True)
