@@ -8,8 +8,8 @@ its exports (a format whose normalizer has `fetch`, today OpenWebUI) its key fil
 (source_key_name). The name whose folder is ARCHIVE_FOLDER is the archive's, never a source's.
 The key is written by write_secret, never into spine.toml, never shown again: a refusal says only
 that it was not saved. A new source that takes a key file already there under its name (left by
-a removed source, say) is told so on saving (KEY_KEPT, kept_key_file), so that key is never sent
-to a new host unnoticed.
+a removed source, say) is told so on saving (settings.DONE's `key_kept`, kept_key_file), so that
+key is never sent to a new host unnoticed.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
@@ -78,9 +78,6 @@ KEY_NEEDS_URL = text_key("settings.sources.errors.key_needs_url")
 # spine.config takes them), which go together once the URL is emptied.
 FETCH_FORMATS = tuple(fmt for fmt in FORMAT_NAMES if hasattr(NORMALIZERS[fmt], "fetch"))
 FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
-# The confirmation of a new source that takes the key file already there under its name (with
-# {file}): settings.DONE's `key_kept`, its source named by `?item=`.
-KEY_KEPT = text_key("settings.done.key_kept")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
@@ -236,9 +233,9 @@ def add_source():
 
 
 def kept_key_file(view, name: str) -> str | None:
-    """The key file (`secrets/<source_key_name>`) KEY_KEPT names for the source `name` of `view`
-    (the address's `?item=`), or None when no source of a format that fetches has that name: no
-    text of the address goes into the page."""
+    """The key file (`secrets/<source_key_name>`) settings.DONE's `key_kept` names for the
+    source `name` of `view` (the address's `?item=`), or None when no source of a format that
+    fetches has that name: no text of the address goes into the page."""
     if not any(source.name == name and source.format in FETCH_FORMATS for source in view.sources):
         return None
     return f"secrets/{source_key_name(name)}"
