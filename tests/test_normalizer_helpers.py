@@ -41,6 +41,14 @@ def test_footnote_line_without_url_is_kept():
     assert _extract_citations(text) == {}
     assert _clean_decoration(text) == text
 
+def test_whitespace_only_footnote_is_no_definition():
+    # blanks after the colon are no URL: the line stays text, the marker gets no link
+    text = "Fakt[^1_1].\n\n[^1_1]:  \t\n"
+    assert _extract_citations(text) == {}
+    assert _clean_decoration(text) == text
+    out, used = _inline_citations(text, {})
+    assert out.startswith("Fakt.") and used == {}
+
 def test_inline_citations_replaces_markers_with_links():
     cites = {"1_1": "https://a.example", "1_3": "https://c.example"}
     out, used = _inline_citations("Fakt[^1_1] und mehr[^1_3].", cites)

@@ -1,5 +1,13 @@
 # tests/test_normalizer_rounds.py
-from spine.normalizer.perplexity import _split_rounds, _round_heading
+from pathlib import Path
+
+from spine.normalizer.perplexity import PerplexityNormalizer, _round_heading, _split_rounds
+
+LOGO = ('<img src="https://r2cdn.perplexity.ai/pplx-full-logo-primary-dark%402x.png" '
+        'style="height:64px;margin-right:32px"/>\n\n')
+STAR = '\n<div align="center">⁂</div>\n\n'
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
+
 
 def test_split_rounds_on_top_level_hr():
     text = "# Q1\nA1\n---\n# Q2\nA2\n"
@@ -22,15 +30,6 @@ def test_round_heading_detects_level_and_text():
 
 
 # --- an answer's own sections ('---' + heading) stay in the answer; ⁂ ends a round -----------
-from pathlib import Path
-
-from spine.normalizer.perplexity import PerplexityNormalizer
-
-LOGO = ('<img src="https://r2cdn.perplexity.ai/pplx-full-logo-primary-dark%402x.png" '
-        'style="height:64px;margin-right:32px"/>\n\n')
-STAR = '\n<div align="center">⁂</div>\n\n'
-FIX = Path(__file__).parent / "fixtures" / "perplexity"
-
 
 def _events(text):
     return list(PerplexityNormalizer().parse(None, text))
@@ -105,3 +104,13 @@ def test_round_without_heading_keeps_its_whole_text():
     assert "Intro without heading." in events[0].content
     assert "## Details" in events[0].content
     assert "topic" not in events[0].meta
+
+
+def test_part_without_heading_after_star_divider_stays_in_its_round():
+    # footnote definitions behind a '---' after the ⁂ divider still belong to the round before
+    text = (LOGO + "# A question?\n\nFakt[^1_1].\n" + STAR + "---\n\n"
+            "[^1_1]: https://a.example\n")
+    events = _events(text)
+    assert [e.role for e in events] == ["user", "assistant"]
+    assert events[1].content.startswith("Fakt[1](https://a.example).")
+    assert events[1].meta["citations"] == {"1_1": "https://a.example"}

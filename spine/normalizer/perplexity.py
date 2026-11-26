@@ -11,8 +11,9 @@ from spine.schema import RawEvent, compute_document_id
 
 _LOGO_RE = re.compile(r"r2cdn\.perplexity\.ai")
 # The URL is the rest of the line (Perplexity keeps spaces in some URLs); the separator stays
-# on the line, so an empty definition never takes the next line as its URL.
-_CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:[ \t]+(.+?)\s*$", re.MULTILINE)
+# on the line and the URL starts with a non-blank, so an empty or blank-only definition is no
+# definition (it never takes the next line or a blank as its URL).
+_CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:[ \t]+(\S.*?)\s*$", re.MULTILINE)
 _CITE_MARK_RE = re.compile(r"\[\^([0-9]+)_([0-9]+)\]")
 _HIDDEN_SPAN_RE = re.compile(r'<span style="display:none">.*?</span>', re.DOTALL)
 _DIV_RE = re.compile(r'<div align="center">.*?</div>', re.DOTALL)
@@ -62,21 +63,22 @@ def _round_heading(round_text: str) -> tuple[int, str]:
 def _split_rounds(text: str) -> list[str]:
     """Split an export into rounds at its '---' lines.
 
-    A part starts a new round when the part before it closes with the ⁂ divider (the export ends
-    every round with it; only footnote definitions follow it) or when the part starts with an H1
-    (the next question: some exports end a round without the divider). Any other part is a
-    section of the answer before it ('---' + '## Security', or plain text) and is re-attached,
-    heading included, so a round can start with an H2/H3 only right after the divider (a
-    topic-titled answer whose question the export left out).
+    A part starts a new round when it starts with an H1 (the next question: some exports end a
+    round without the ⁂ divider), or with a lower heading when the part before it contains the
+    divider (the export ends every round with it; only footnote definitions follow it): a
+    topic-titled answer whose question the export left out. Any other part is re-attached to
+    the round before it, heading included: a section of that answer ('---' + '## Security') or
+    a part without a heading (plain text, footnote definitions), even right after the divider.
     """
     # strip the logo line(s) first so the first round starts at its heading
     text = _LOGO_LINE_RE.sub("", text)
     rounds: list[str] = []
-    closed = False  # the part before ended its round with the ⁂ divider
+    closed = False  # the part before contains the ⁂ divider
     for part in re.split(r"(?m)^---+\s*$", text):
         if not part.strip():
             continue
-        if rounds and not closed and _round_heading(part)[0] != 1:
+        level = _round_heading(part)[0]
+        if rounds and (level == 0 or (not closed and level != 1)):
             rounds[-1] = rounds[-1] + "\n---\n" + part
         else:
             rounds.append(part)
