@@ -46,6 +46,7 @@ spine-app                                   # the instance in your user folder
 spine-app --config ~/knowledge/spine.toml   # the instance of an existing spine.toml
 spine-app --no-browser                      # serve, but do not open the browser
 spine-app --quit                            # stop the running app of the instance
+spine-app --url                             # print the start URL of the running app
 ```
 
 An **instance** is one folder: its `spine.toml`, the database it names, and what the app keeps
@@ -792,6 +793,13 @@ running app and ends (`spine-app is already running: …`). `spine-app --quit` e
 within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
 report rc 2 although the app quits a little later. Dr.Thimble's installer uses it before an
 update or uninstall.
+
+`spine-app --url` prints the start URL of the running app (rc 0): the address with its key, which
+lets a browser in, so it goes to stdout only and never into the log. When no app of the instance
+runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 as for
+`--quit`. Like `--quit` it creates nothing. Thalamus calls it, with `--config` of the `spine.toml`
+it includes, when **Spine** in its sidebar is clicked, and opens the URL. `--no-browser`,
+`--quit` and `--url` exclude each other.
 
 ## Protection
 

@@ -3,7 +3,8 @@ instance that already runs (or waits for its turn while another start of the ins
 or goes down), or takes the instance's lock, picks a port, serves the app with waitress on
 127.0.0.1 and opens the browser on the start URL; the app runs until its page "Quit" or
 `spine-app --quit` (which asks it over HTTP, as the page does) quits it, or until the end of the
-session sends it SIGTERM or SIGHUP.
+session sends it SIGTERM or SIGHUP. `spine-app --url` prints the start URL of the running app (for
+Thalamus' link to Spine).
 
 The module imports without the app extra (the entry point must resolve, and handing over needs
 no Flask): Flask and waitress are imported within main and serve only."""
@@ -49,7 +50,7 @@ log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """spine-app [--config PATH] [--no-browser | --quit]. Exit code 0 once the app has quit or
+    """spine-app [--config PATH] [--no-browser | --quit | --url]. Exit code 0 once the app has quit or
     after handing over to a running one; 2 when the instance cannot be opened (the message on
     stderr names the path, never the secret), another start of the instance holds its lock and
     does not answer within START_TIMEOUT, the app extra is missing, or the server cannot start (its
@@ -64,7 +65,12 @@ def main(argv: list[str] | None = None) -> int:
     With --quit it stops the app of the instance instead (stop_running) and creates nothing, not
     even the instance folder, its log or app.lock: exit code 0 when no app of the instance runs
     or once it has stopped, 2 when the instance cannot be located (a --config that is no file),
-    its secret cannot be read, or the app has not stopped within QUIT_TIMEOUT."""
+    its secret cannot be read, or the app has not stopped within QUIT_TIMEOUT.
+
+    With --url it prints the start URL of the running app of the instance (_url), creating
+    nothing either: exit code 0 with the URL on stdout, 1 with nothing on stdout when no app of
+    the instance runs, 2 as for --quit when the instance cannot be located or its secret cannot
+    be read."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
@@ -77,9 +83,14 @@ def main(argv: list[str] | None = None) -> int:
     exclusive.add_argument("--quit", action="store_true",
                            help="stop the app of the instance, if it runs, and wait until it "
                                 "has stopped")
+    exclusive.add_argument("--url", action="store_true",
+                           help="print the start URL of the running app of the instance (it "
+                                "carries the key); exit code 1 when none runs")
     args = parser.parse_args(argv)
     if args.quit:
         return _quit(args.config)
+    if args.url:
+        return _url(args.config)
     try:
         instance = open_instance(args.config)
         configure_logging(instance)
@@ -162,9 +173,7 @@ def _quit(config: str | None) -> int:
     try:
         instance = locate_instance(config)
         outcome = "not running"
-        # A running app has created both: without either no app of the instance runs, and
-        # load_or_create_secret or try_lock would create one.
-        if instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists():
+        if _may_run(instance):
             outcome = stop_running(instance, load_or_create_secret(instance), timeout=timeout)
     except (InstanceError, OSError) as exc:
         return _fail(f"spine-app: {exc}")
@@ -172,6 +181,31 @@ def _quit(config: str | None) -> int:
         return _fail(f"spine-app: the app of {instance.home} did not stop within {timeout:g} s")
     print("spine-app stopped" if outcome == "stopped" else "spine-app is not running")
     return 0
+
+
+def _url(config: str | None) -> int:
+    """spine-app --url: print the start URL of the running app of the instance of `config` to
+    stdout only (it carries the key: Thalamus opens it when its link "Spine" is clicked), creating
+    nothing (main says the exit codes)."""
+    try:
+        instance = locate_instance(config)
+        port = secret = None
+        if _may_run(instance):
+            secret = load_or_create_secret(instance)
+            port = find_running(instance, secret)
+    except (InstanceError, OSError) as exc:
+        return _fail(f"spine-app: {exc}")
+    if port is None:
+        print("spine-app is not running", file=sys.stderr)
+        return 1
+    print(start_url(port, secret))
+    return 0
+
+
+def _may_run(instance: Instance) -> bool:
+    """Whether an app of `instance` may run: a running app has created both its app.lock and its
+    secret. Without either none runs, and load_or_create_secret or try_lock would create one."""
+    return instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists()
 
 
 def wait_for_turn(instance: Instance, secret: str, *, timeout: float = START_TIMEOUT,
