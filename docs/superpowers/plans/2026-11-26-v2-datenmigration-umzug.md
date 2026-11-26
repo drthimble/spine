@@ -24,7 +24,7 @@ nicht kennt:
 | `<CLAUDE_CODE_ORDNER>` | der rsync-Ordner für Claude Code auf dem Mini, aufgebaut wie `~/.claude/projects` |
 | `<HINDSIGHT_URL>` | die Hindsight-Adresse, wie der Mini sie erreicht |
 | `<BANK>` | die **neue** Bank für V2, z. B. `knowledge_v2`; nie `knowledge` |
-| `<WIKI_…>` | Repo, Branch und Token-Datei der Wikis |
+| `<WIKI_…>` | Name, Adressen und Branch des Forge-Wikis |
 
 ## 0. Voraussetzung: V2 auf dem Mini mit den Einleser-Fixes
 
@@ -66,6 +66,9 @@ Hat die App eine andere Instanz, steht der Pfad ihrer `spine.toml` in den Einste
 „Daten & Instanz“, Karte „Instanz“. Dann `INST` auf deren Ordner setzen. Die Instanz soll noch
 nichts eingelesen haben.
 
+Die App einmal starten (Kurzbefehl Dr.Thimble oder `spine-app`) und wieder beenden. Erst dann gibt
+es `"$INST/spine.toml"`. Ohne die Datei bricht `spine restore` in Schritt 2 mit rc 2 ab.
+
 ## 1. Eigene Eingangsordner für V2
 
 V2 löscht ein Upload, sobald seine Chats in der Datenbank stehen. Teilt V2 einen Ordner mit V1,
@@ -100,7 +103,7 @@ dem Mini ist der Ablageordner für den ganzen Umzug, ohne Leerzeichen im Pfad.
 Dort, auf dem Mini. Erst die App beenden, dann Vorschau, dann wirklich:
 
 ```bash
-spine-app --quit
+spine-app --quit --config "$INST/spine.toml"
 spine restore ~/v2-umzug/v2-migration-db-2026-11-26.zip --only db --config "$INST/spine.toml"
 #   Vorschau, rc 2: backup: chats=982 events=27504 …
 spine restore ~/v2-umzug/v2-migration-db-2026-11-26.zip --only db --yes --config "$INST/spine.toml"
@@ -158,7 +161,8 @@ rohdaten-ablage-2026-11-26.tar.xz | less`. Danach kann `~/v2-umzug/` weg.
 
 Am einfachsten über die Einstellungen der App: „Eingang“, „Verarbeitung“, „Ziele“. Dort trägt man
 auch die Schlüssel ein; die App legt sie unter `secrets/` ab. Von Hand sieht das Ergebnis so aus.
-Jeder Schlüsselname steht in `spine.toml.example`.
+Jeder Schlüsselname steht in `spine.toml.example`. Die Dateinamen unten sind die, die die App
+schreibt.
 
 ```toml
 db = "spine.db"
@@ -207,7 +211,7 @@ api_key_file = "secrets/llm-api-key"
 # Hindsight: NEUE Bank. Nie die V1-Bank "knowledge".
 [hindsight.mini]
 url        = "<HINDSIGHT_URL>"
-token_file = "secrets/hindsight-key"
+token_file = "secrets/hindsight-mini-key"
 
 [sinks.main]
 provider      = "hindsight"
@@ -228,7 +232,7 @@ web_url    = "<WIKI_WEB_URL>"
 repo_url   = "<WIKI_REPO_URL>"
 forge      = "forgejo"
 branch     = "<WIKI_BRANCH>"
-token_file = "secrets/<WIKI_TOKEN_DATEI>"
+token_file = "secrets/wiki-<WIKI_NAME>-token"
 
 [sinks.<WIKI_NAME>]
 provider       = "wiki"
@@ -240,6 +244,18 @@ maintain_pages = true
 enrich_batch = 25
 ```
 
+- Wer die Datei von Hand schreibt, legt die Schlüssel-Dateien selbst an, je eine Zeile, nur für
+  sich lesbar:
+
+  ```bash
+  cd "$INST" && mkdir -p secrets && chmod 700 secrets
+  printf '%s\n' '<LLM-SCHLÜSSEL>'       > secrets/llm-api-key
+  printf '%s\n' '<HINDSIGHT-TOKEN>'     > secrets/hindsight-mini-key
+  printf '%s\n' '<WIKI-TOKEN>'          > secrets/wiki-<WIKI_NAME>-token
+  chmod 600 secrets/*
+  ```
+
+  Über die App-Formulare entstehen genau diese Dateien von selbst.
 - `tags.txt` kommt vom Entwicklungsrechner mit, in die Instanz.
 - Schreibt V1 schon in ein Wiki, bekommt V2 ein eigenes Repo oder einen eigenen `branch`. Wie bei
   der Bank: V1 und V2 schreiben nie in dasselbe.
@@ -311,6 +327,8 @@ launchctl kickstart gui/$(id -u)/local.spine.nachtlauf     # einmal sofort, zum 
 tail -f ~/Library/Logs/spine-nachtlauf.log
 ```
 
+- Das Skript nimmt die Standard-Instanz. Liegt die Instanz woanders (Schritt 0), die Zeile
+  `INST=` anpassen.
 - Zeigt `uv tool dir --bin` einen anderen Ordner, die Zeile `SPINE=` anpassen. `git` muss in
   `/usr/bin` liegen (Xcode-Werkzeuge), die Wikis brauchen es.
 - Ein LaunchAgent läuft nur, solange der Nutzer auf dem Mini angemeldet ist.
@@ -345,13 +363,26 @@ import json, sys, datetime as dt
 utc = dt.timezone.utc
 lo = dt.datetime(2026, 10, 27, 21, 52, 35, tzinfo=utc).timestamp()
 hi = dt.datetime(2026, 11, 9, 9, 38, 16, tzinfo=utc).timestamp()
-bad = 0
-for line in open(sys.argv[1], encoding="utf-8"):
+zahl = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+bad = hand = 0
+for n, line in enumerate(open(sys.argv[1], encoding="utf-8"), 1):
+    if not line.strip():
+        continue
     s = json.loads(line)
-    start = s.get("started_at") or 0
-    end = s.get("ended_at") or start
+    start, end = s.get("started_at"), s.get("ended_at")
+    if not zahl(start):
+        hand += 1
+        print("Zeile", n, "ohne started_at: von Hand prüfen")
+        continue
+    if not zahl(end):
+        if start <= lo:
+            hand += 1
+            print("Zeile", n, "ohne ended_at, Start vor der Lücke: von Hand prüfen")
+            continue
+        end = start
     if start < hi and end > lo:
         bad += 1
-print("Sessions in der Lücke:", bad)' <HERMES_EXPORT>.jsonl
-#   muss 0 sein, sonst die Datei nicht ablegen
+print("Sessions in der Lücke:", bad)
+print("Von Hand prüfen:", hand)' <HERMES_EXPORT>.jsonl
+#   beide Zahlen müssen 0 sein, sonst die Datei nicht ablegen
 ```
