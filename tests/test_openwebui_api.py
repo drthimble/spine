@@ -4,11 +4,14 @@ each path with a scripted response."""
 import json
 import time
 import traceback
+import urllib.error
+import urllib.request
 
 import pytest
 
 from spine.normalizer import NORMALIZERS
-from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FETCH_FILE, FetchError, fetch
+from spine.normalizer.base import FetchError
+from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FETCH_FILE, fetch
 from tests.helpers import ScriptedServer, scripted_reply as reply
 
 KEY = "sk-SECRET123"
@@ -131,6 +134,19 @@ def test_timeout_fails(serve, tmp_path):
     text = _fails(s, tmp_path, timeout=0.2)
     assert time.monotonic() - started < 0.9
     assert text.startswith(f"cannot fetch {s.url}: ") and "timed out" in text
+
+
+def test_no_timeout_given_is_the_default(monkeypatch, tmp_path):
+    timeouts = []
+
+    def refuse(req, timeout):
+        timeouts.append(timeout)
+        raise urllib.error.URLError("refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    with pytest.raises(FetchError):
+        fetch("http://127.0.0.1:9", KEY, None, tmp_path)
+    assert timeouts == [DEFAULT_TIMEOUT]
 
 
 def test_no_server_fails(tmp_path):

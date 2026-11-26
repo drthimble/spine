@@ -15,7 +15,8 @@ from spine.cli import main
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, StrictAbort, ingest_path
 from spine.log import EventLog
 from spine.normalizer.openwebui import OpenWebUINormalizer
-from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FETCH_FILE, FetchError
+from spine.normalizer.base import FetchError
+from spine.normalizer.openwebui_api import FETCH_FILE
 from spine.schema import compute_document_id
 from tests.cli_helpers import hindsight_sink
 from tests.helpers import FakeResponse, ScriptedServer, copy_to, scripted_reply
@@ -203,7 +204,7 @@ def test_fetch_runs_before_the_folder_is_read(tmp_path, monkeypatch, fetches):
     folder = tmp_path / "home"
     folder.mkdir()
     [s], events = _run(tmp_path, _entry(folder))
-    assert fetches.calls == [(URL, KEY, DEFAULT_TIMEOUT, folder)]
+    assert fetches.calls == [(URL, KEY, None, folder)]     # None: the fetch's own default
     assert (s.n_files, s.n_new, s.n_rejected, s.n_removed) == (1, 10, 0, 1)
     assert len(events) == 10 and {e.meta["source_name"] for e in events} == {"home"}
     assert list(folder.iterdir()) == []          # the fetched file is in: removed

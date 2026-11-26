@@ -24,7 +24,7 @@ from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
-from spine.ingest import _iter_files
+from spine.ingest import iter_files
 from spine.log import EventLog
 from spine.messages import Message, coded, coded_text
 from spine.normalizer import NORMALIZERS
@@ -124,7 +124,7 @@ def _check_source(entry: SourceEntry) -> CheckResult:
         except OSError as exc:
             return CheckResult("fail", subject, f"cannot be read ({os_reason(exc)})")
         return CheckResult("ok", subject, "1 file")
-    files, unreadable = _iter_files(path, NORMALIZERS[entry.format])
+    files, unreadable = iter_files(path, NORMALIZERS[entry.format])
     if not unreadable:
         return CheckResult("ok", subject, _count(len(files), "file"))
     place, exc = unreadable[0]

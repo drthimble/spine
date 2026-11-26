@@ -62,8 +62,9 @@ Four members are optional, so not in the Protocol (ingest asks with `getattr` or
   (`FETCH_FORMATS`); the add-source form shows these fields by a CSS rule in `app.css` that
   names `openwebui`, which a new format extends. Before ingest reads such an entry's folder,
   `IngestRun` calls it with the base URL, the key (read by `read_secret`) and the timeout in
-  seconds; it writes one file on the format's `files_glob` into `folder` and returns its path,
-  or None when there was nothing to fetch. It must raise `openwebui_api.FetchError`, whose text
+  seconds (None when the entry sets none: the fetch applies its own default); it writes one
+  file on the format's `files_glob` into `folder` and returns its path, or None when there was
+  nothing to fetch. It must raise `spine.normalizer.base.FetchError`, whose text
   never holds the key, for every failure: that is one rejection of the URL, and the folder is
   still read. Any other exception stops the run, as a bug. A one-off `spine ingest <path>` never
   fetches.
