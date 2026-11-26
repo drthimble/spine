@@ -441,7 +441,7 @@ def test_path_for_an_upload_format_is_refused(client, inst):
     assert response.status_code == 422
     assert _warns(_card(_parsed(response), "sources")) == [(
         "Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen ihre "
-        "Dateien per „Datei hinzufügen“.")]
+        "Dateien per „Dateien hinzufügen“.")]
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "knowledge").exists()
 
@@ -826,7 +826,7 @@ def test_help_names_the_ways_in_order(client):
     card = _card(_page(client), "sources")
     help_, more = _help(card).text, _more(card).text
     first = help_[:help_.index(more)]                   # what stands above "Mehr dazu"
-    assert ("Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der "
+    assert ("Jede Quelle außer Claude Code bekommt ihre Dateien über „Dateien hinzufügen“; der "
             "nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest "
             "Spine dort, wo Claude Code sie ablegt.") in first
     # Each way's paragraph starts with its name, in this order.
