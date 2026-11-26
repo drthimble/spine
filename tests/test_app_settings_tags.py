@@ -160,7 +160,7 @@ def test_wiki_form_accepts_a_team_tag(client, inst):
     response = client.post(f"{BASE}/settings/wiki", headers=OWN, data={
         "name": "extra", "original_name": "", "forge": "forgejo",
         "web_url": "https://forge.example/me/extra",
-        "repo_url": "https://forge.example/me/extra.git", "branch": "", "language": "", "token": "",
+        "branch": "", "language": "", "token": "",
         "maintain_pages": "on", "approval": "auto", "tags_editable": "1", "tags": ["kunden"]})
     assert response.status_code == 303
     assert load_config(inst.config_path).sinks["extra"].tags == ("kunden",)

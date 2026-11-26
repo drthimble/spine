@@ -2081,11 +2081,9 @@ def test_a_home_wiki_language_by_hand_is_said_and_kept(client, inst, pages, own,
 
 
 HOME_FORGE = ('[wikis.home]\nweb_url = "https://forgejo.example/me/home"\n'
-              'repo_url = "https://forgejo.example/me/home.git"\n'
               'forge = "forgejo"\n[sinks.home]\nprovider = "wiki"\n'
               'repo = "wikis/home"\nhome = true\nwiki = "home"\nlanguage = "en"\n')
 TEAM = ('[wikis.team]\nweb_url = "https://forgejo.example/me/team"\n'
-        'repo_url = "https://forgejo.example/me/team.git"\n'
         'forge = "forgejo"\n[sinks.team]\nprovider = "wiki"\n'
         'repo = "wikis/team"\nwiki = "team"\n')
 
@@ -2370,13 +2368,11 @@ def test_same_model_keeps_the_way(client, inst, runner):
     ("/settings/thalamus", {}, "app = 3\n", "[app] muss eine Tabelle sein"),
     ("/settings/hindsight", {"name": "own", "url": "http://h:1", "bank": "b"}, "sinks = 3\n",
      "sinks muss je Name eine Tabelle enthalten ([sinks.NAME])"),
-    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki",
-                        "repo_url": "https://f.example/me/wiki.git"}, 'sinks = "x"\n',
+    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki"}, 'sinks = "x"\n',
      "sinks muss je Name eine Tabelle enthalten ([sinks.NAME])"),
     ("/settings/hindsight", {"name": "own", "url": "http://h:1", "bank": "b"}, "hindsight = 3\n",
      "hindsight muss je Name eine Tabelle enthalten ([hindsight.NAME])"),
-    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki",
-                        "repo_url": "https://f.example/me/wiki.git"},
+    ("/settings/wiki", {"name": "wiki", "web_url": "https://f.example/me/wiki"},
      'wikis = ["x"]\n', "wikis muss je Name eine Tabelle enthalten ([wikis.NAME])")])
 def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
     (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
@@ -2413,7 +2409,7 @@ def test_app_is_read_through_one_helper(client, inst, monkeypatch, module, url, 
 TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
-REPO_URL = WEB + ".git"
+CLONE_URL = WEB + ".git"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
              "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es "
              "mitbringt.")
@@ -2426,8 +2422,7 @@ def _wiki(client, **fields):
     """Post the wiki form, named "wiki" unless given; a field given as None is not sent (an
     unticked box). As the page sends it with the tag boxes unlocked (tags_editable);
     tags_editable=None as it sends it with them locked."""
-    data = {"name": "wiki", "original_name": "", "web_url": WEB, "repo_url": REPO_URL,
-            "branch": "", "language": "",
+    data = {"name": "wiki", "original_name": "", "web_url": WEB, "branch": "", "language": "",
             "token": "", "maintain_pages": "on", "tags_editable": "1"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
@@ -2541,7 +2536,7 @@ def test_the_wiki_language_offers_same_as_the_summaries_first(client, inst):
     # _enrich_toml writes spine.toml anew: the wiki goes back in, beside the home wiki (whose
     # form has no language with a language model), to show its form.
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(HOME_WIKI + f'[wikis.wiki]\nweb_url = "{WEB}"\nrepo_url = "{WEB}.git"\n'
+        fh.write(HOME_WIKI + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
                  f'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                  f'repo = "wikis/wiki"\nwiki = "wiki"\n')
     assert options(_wiki_language(client))[0] == ("", "wie die Zusammenfassung (English)", True)
@@ -2579,7 +2574,7 @@ def test_a_wiki_language_outside_the_packs_is_refused(client, inst):
 
 def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
     inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
-                                         f'repo_url = "{WEB}.git"\nforge = "forgejo"\n'
+                                         'forge = "forgejo"\n'
                                          '[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
                                          'wiki = "wiki"\nlanguage = "English"\n',
                                 encoding="utf-8")
@@ -2590,7 +2585,7 @@ def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
 
 def test_a_wiki_without_pages_shows_no_language_and_keeps_it(client, inst):
     inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
-                                         f'repo_url = "{WEB}.git"\nforge = "forgejo"\n'
+                                         'forge = "forgejo"\n'
                                          '[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
                                          'wiki = "wiki"\nmaintain_pages = false\n'
                                          'language = "en"\n', encoding="utf-8")
@@ -2652,9 +2647,9 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby="bank-name-help"]')       # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    # and the language of the new wiki (no language model: no language of the summaries), and
-    # the author's name and e-mail (their hint)
-    assert len(page.all("[aria-describedby]")) == 6
+    # and the address and language of the new wiki (no language model: no language of the
+    # summaries), and the author's name and e-mail (their hint)
+    assert len(page.all("[aria-describedby]")) == 7
 
 
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit "
@@ -2895,27 +2890,21 @@ def _toml(inst) -> dict:
 
 def test_new_wiki_writes_connection_and_sink(client, inst):
     # The app names a sink's connection like the sink: the wiki's remote goes into
-    # [wikis.<name>], the sink names it with `wiki`; the clone URL is a field of its own.
+    # [wikis.<name>], the sink names it with `wiki`; web_url is its one address, the core
+    # clones web_url + ".git" (no clone URL in the file or the form).
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _wiki(client, name="team", token=TOKEN).status_code == 303
     data = _toml(inst)
-    assert data["wikis"]["team"] == {"web_url": WEB, "repo_url": REPO_URL, "forge": "forgejo",
+    assert data["wikis"]["team"] == {"web_url": WEB, "forge": "forgejo",
                                      "branch": "main",
                                      "token_file": "secrets/wiki-team-token"}
     assert data["sinks"]["team"] == {"provider": "wiki", "wiki": "team", "repo": "wikis/team",
                                      "approval": "auto"}
     assert "sink" not in data
     sink = load_config(inst.config_path).sinks["team"]
-    assert (sink.web_url, sink.repo_url, sink.forge) == (WEB, REPO_URL, "forgejo")
+    assert (sink.web_url, sink.clone_url, sink.forge) == (WEB, CLONE_URL, "forgejo")
     form = fields(_form_of(_card(_page(client), "wiki"), "team"))
-    assert (form["web_url"], form["repo_url"]) == (WEB, REPO_URL)
-    # The clone URL is required, as the web address is: nothing derives it.
-    before = inst.config_path.read_bytes()
-    response = _wiki(client, name="other", web_url="https://forgejo.example/me/other",
-                     repo_url="")
-    assert response.status_code == 422
-    assert "repo_url" in " ".join(_warns(_card(_parsed(response), "wiki")))
-    assert inst.config_path.read_bytes() == before
+    assert form["web_url"] == WEB and "repo_url" not in form
 
 
 def test_new_bank_writes_connection_and_sink(client, inst):
@@ -3032,57 +3021,21 @@ def test_rename_never_takes_over_a_connection_of_the_new_name(client, inst):
     assert inst.config_path.read_bytes() == before
 
 
-SSH_REPO_URL = "git@forgejo.example:me/wiki.git"
-
-
-def test_the_clone_url_is_shown_as_written_and_kept(client, inst):
-    # The core refuses credentials in repo_url, so the form shows it as written, an ssh URL too,
-    # and a save that changes something else sends it back unchanged.
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client, repo_url=SSH_REPO_URL).status_code == 303
-    form = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
-    assert form["repo_url"] == SSH_REPO_URL
-    form = {key: value for key, value in form.items() if isinstance(value, str)}
-    assert _wiki(client, **(form | {"approval": "manual"})).status_code == 303
-    data = _toml(inst)
-    assert data["wikis"]["wiki"]["repo_url"] == SSH_REPO_URL
-    assert data["sinks"]["wiki"]["approval"] == "manual"
-    # A refused form gives the typed clone URL back, but never one with credentials.
-    response = _wiki(client, original_name="wiki", repo_url="ssh://git@forgejo.example/me/w.git",
-                     branch="a b")
-    assert response.status_code == 422
-    assert fields(_form_of(_card(_parsed(response), "wiki"), "wiki"))["repo_url"] == (
-        "ssh://git@forgejo.example/me/w.git")
-    response = _wiki(client, original_name="wiki", repo_url="https://u:pw@forgejo.example/me/w")
-    assert response.status_code == 422
-    assert "repo_url darf kein Passwort enthalten" in " ".join(
-        _warns(_card(_parsed(response), "wiki")))
-    assert "u:pw@" not in response.get_data(as_text=True)
-
-
-def test_a_clone_url_that_may_hold_a_password_is_never_shown(client, inst):
-    # A hand-written repo_url with credentials: the core refuses spine.toml, the page still
-    # shows the forms, but never the token. A refused form with a password in a clone URL
-    # refused for its form does not echo it either.
+def test_an_old_repo_url_is_refused_and_never_shown(client, inst):
+    # A hand-written repo_url (the clone URL Spine no longer takes), with credentials: the core
+    # refuses spine.toml for the unknown key, the page still shows the forms, but never the
+    # token; the app does not read the key (no migration).
     conn = ('[wikis.wiki]\nweb_url = "' + WEB + '"\n'
             'repo_url = "https://oauth2:SECRETTOK@forgejo.example/me/wiki.git"\n'
             'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\nwiki = "wiki"\n'
             'repo = "wikis/wiki"\n')
     inst.config_path.write_text(SOURCE + conn, encoding="utf-8")
     view = read_settings(inst)
-    assert view.config_error is not None
-    assert [w.repo_url for w in (view.wiki, *view.other_wikis)] == [""]
+    assert "repo_url" in view.config_error
     assert "SECRETTOK" not in _raw(client)
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client).status_code == 303
-    for typed in ("ftp://u:pw@forgejo.example/me/r", "u:pw@forgejo.example:me/r",
-                  "https://u:pw@/me/r"):
-        response = _wiki(client, original_name="wiki", repo_url=typed)
-        assert response.status_code == 422, typed
-        assert "u:pw@" not in response.get_data(as_text=True), typed
 
 
-INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\nrepo_url = "' + REPO_URL + '"\n'
+INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\n'
                'forge = "forgejo"\n[sinks.a]\nprovider = "wiki"\nwiki = "a"\nrepo = "wikis/a"\n'
                '[hindsight.srv]\nurl = "http://mini:1"\n'
                '[sinks.bank]\nprovider = "hindsight"\nhindsight = "srv"\nbank = "bank"\n')
@@ -3262,7 +3215,6 @@ tags = "tags.txt"
 api_key_file = "secrets/llm-api-key"
 [wikis.{HOME}]
 web_url = "https://forgejo.example/me/wiki"
-repo_url = "https://forgejo.example/me/wiki.git"
 forge = "forgejo"
 token_file = "secrets/wiki-{HOME}-token"
 [sinks.{HOME}]
@@ -3853,7 +3805,6 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     # As written, a value of the wrong type as absent; a mode the core does not know shows none.
     inst.config_path.write_text(
         SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-                 'repo_url = "https://forgejo.example/me/wiki.git"\n'
                  'forge = "forgejo"\nbranch = "dev"\n[sinks.wiki]\n'
                  'provider = "wiki"\nrepo = "wiki"\nhome = true\nwiki = "wiki"\n'
                  'mode = "pr_only"\napproval = "manual"\ntags = ["ai"]\n'
@@ -3882,7 +3833,6 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     # A forge wiki without mode and branch: direct to the default branch.
     inst.config_path.write_text(
         SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-                 'repo_url = "https://forgejo.example/me/wiki.git"\n'
                  'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                  'repo = "wiki"\nwiki = "wiki"\n',
         encoding="utf-8")
@@ -4567,7 +4517,6 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
     assert _lines(inst, "home") == ["home = true"]
     # Without the home wiki the core asks for one: the app never makes a forge wiki the home.
     inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
-                                f'repo_url = "{WEB}.git"\n'
                                 'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                                 'repo = "wikis/wiki"\nwiki = "wiki"\n', encoding="utf-8")
     response = _wiki(client, name="team", web_url=TEAM_WEB)
@@ -4669,9 +4618,9 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     ids = [node["id"] for node in page.all("[id]")]
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
-    assert len(targets) == 11           # 3 wiki forms with their language, 2 bank forms, the
-                                        # summaries' language at the home wiki, the author's
-                                        # name and e-mail
+    # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
+    # the home wiki, the author's name and e-mail
+    assert len(targets) == 14
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -4680,7 +4629,7 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
 
 GITLAB_WEB = "https://gitlab.com/g/s/p"         # in a subgroup: no Forgejo address
 GITLAB_WIKI = (f'[wikis.wiki]\nweb_url = "{GITLAB_WEB}"\n'
-               f'repo_url = "{GITLAB_WEB}.git"\nforge = "gitlab"\n[sinks.wiki]\n'
+               'forge = "gitlab"\n[sinks.wiki]\n'
                'provider = "wiki"\nrepo = "wikis/wiki"\nwiki = "wiki"\n')
 
 
@@ -4715,12 +4664,15 @@ def test_wiki_form_offers_the_forges(client, inst):
     add = _form_of(_card(_page(client), "wiki"))
     assert options(add.one("select[name=forge]")) == [("forgejo", "Forgejo", True),
                                                       ("gitlab", "GitLab", False)]
+    # One address: the repository's page, which Spine clones (web_url + ".git") and links.
     url = add.one("input[name=web_url]")
-    assert url.closest("label").text == "Adresse des Repositorys (web_url)"
+    assert url.closest("label").text == "Adresse des Repositorys (https)"
     assert url["placeholder"] == "https://gitlab.com/gruppe/projekt"
-    clone = add.one("input[name=repo_url]")
-    assert clone.closest("label").text == "Klon-URL (repo_url)"
-    assert clone["placeholder"] == "https://gitlab.com/gruppe/projekt.git"
+    hint = add.one(f"#{url['aria-describedby']}")
+    assert hint.text == ("Die Adresse des Repositorys im Browser, z. B. "
+                         "https://git.example.org/ich/wiki; von ihr klont Spine, und daraus "
+                         "bildet es die Links auf die Seiten.")
+    assert add.all("input[name=repo_url]") == []
     inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
     card = _card(_page(client), "wiki")
     assert _forge_options(_form_of(card, "wiki")) == [("forgejo", False), ("gitlab", True)]
@@ -5463,7 +5415,7 @@ def test_sinks_renders_in_english(client, complete):
     # Every card of the Sinks page set up: the help, the rows, the forms and their help.
     inst = complete
     team = ('[wikis.team]\nweb_url = "https://gitlab.com/g/team"\n'
-            'repo_url = "https://gitlab.com/g/team.git"\nforge = "gitlab"\n'
+            'forge = "gitlab"\n'
             '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
             'wiki = "team"\nmode = "pr_only"\nlanguage = "en"\n'
             'tags = ["ai", "old"]\n')
@@ -5533,7 +5485,7 @@ def test_sinks_renders_in_english(client, complete):
     edit = row.one("summary", text="Edit").closest("details")
     wiki_form = form(edit, "/settings/wiki")
     labels = [label.text for label in wiki_form.all("label")]
-    for label in ("Name", "Forge", "Repository address (web_url)", "Clone URL (repo_url)",
+    for label in ("Name", "Forge", "Repository address (https)",
                   "Branch", "Language of the wiki",
                   "Token", "Publish", "Maintain pages", "Approval", "with author"):
         assert any(text.startswith(label) for text in labels), label

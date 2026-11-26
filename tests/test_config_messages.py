@@ -27,8 +27,7 @@ SOURCES = ", ".join(sorted({n.source for n in NORMALIZERS.values()}))
 FORMATS = ", ".join(sorted(NORMALIZERS))
 RADAR_KEYS = ", ".join(sorted(config.COMMON_SINK_KEYS | config.SINK_PROVIDER_KEYS["radar"]))
 RADAR = 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
-FORGE = ('web_url = "https://git.example/o/r"\nrepo_url = "https://git.example/o/r.git"\n'
-         'forge = "forgejo"\n')
+FORGE = 'web_url = "https://git.example/o/r"\nforge = "forgejo"\n'
 ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
 RULE = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
 
@@ -89,9 +88,8 @@ CASES = {
                                            "address http(s)://host[:port][/path])"),
     "not_a_string": (_sink("h", 'provider = "hindsight"\nbank = ""\n'), "config.not_a_string",
                      "[sinks.h]: bank must be a non-empty string"),
-    "not_a_string connection": ('[wikis.w]\nweb_url = "https://g/o/r"\nforge = "forgejo"\n',
-                                "config.not_a_string",
-                                "[wikis.w]: repo_url must be a non-empty string"),
+    "not_a_string connection": ('[wikis.w]\nforge = "forgejo"\n', "config.not_a_string",
+                                "[wikis.w]: web_url must be a non-empty string"),
     "not_a_string enrich": ('[enrich]\nbase_url = "http://x"\nmodel = "m"\n',
                             "config.not_a_string", "[enrich] tags must be a non-empty string"),
     "not_positive_integer": (_wiki("w", "w", "promote_chats = 0\n"),
@@ -123,27 +121,16 @@ CASES = {
                                       "[hindsight.h]: token_env or token_file, not both"),
     "merge_overlap": (_wiki("w", "w", "merge_overlap = 2\n"), "config.merge_overlap",
                       "[sinks.w]: merge_overlap must be a number above 0 and at most 1"),
-    "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\n'
-                      'repo_url = "https://g/o/r.git"\n',
+    "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\n',
                       "config.unknown_forge", "[wikis.w]: unknown forge 5; valid: forgejo, "
                                               "gitlab"),
-    "unknown_forge str": ('[wikis.w]\nforge = "it\'s"\nweb_url = "https://g/o/r"\n'
-                          'repo_url = "https://g/o/r.git"\n',
+    "unknown_forge str": ('[wikis.w]\nforge = "it\'s"\nweb_url = "https://g/o/r"\n',
                           "config.unknown_forge", "[wikis.w]: unknown forge \"it's\"; valid: "
                                                   "forgejo, gitlab"),
-    "forge_missing": ('[wikis.w]\nweb_url = "https://g/o/r"\nrepo_url = "https://g/o/r.git"\n',
+    "forge_missing": ('[wikis.w]\nweb_url = "https://g/o/r"\n',
                       "config.forge_missing", "[wikis.w]: forge is missing; valid: forgejo, "
                                               "gitlab"),
-    "repo_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "https://g/o/r"\nrepo_url = "r"\n',
-                 "config.repo_url", "[wikis.w]: repo_url must be a clone URL: http(s)://, "
-                                    "ssh://, file:// or user@host:path"),
-    "repo_url_credentials": ('[wikis.w]\nforge = "forgejo"\nweb_url = "https://g/o/r"\n'
-                             'repo_url = "https://u:t@g/o/r.git"\n',
-                             "config.repo_url_credentials",
-                             "[wikis.w]: repo_url must not hold a password, nor a user in an "
-                             "http(s) URL (the token comes from token_env or token_file)"),
-    "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\n'
-                'repo_url = "https://g/o/r.git"\n',
+    "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\n',
                 "config.web_url",
                 "[wikis.w]: web_url must be the repository's address "
                 "http(s)://host/owner/repo (no credentials, no '.git', no '/' at the end)"),

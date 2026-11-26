@@ -46,7 +46,7 @@
 {% endcall %}
 
 {# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
-   edits. Forge, address, clone URL, branch and token are those of its connection ([wikis.*]),
+   edits. Forge, address, branch and token are those of its connection ([wikis.*]),
    the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
    "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
    the first choice. Every form's name points at the one help paragraph Name (an id stands
@@ -62,8 +62,9 @@
     <label class="field">Forge
       <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ t("settings.sinks.wiki.unknown_forge", forge=form.forge) }}</option>{% endif %}</select>
     </label>
-    {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow") }}
-    {{ text_field(form, t("settings.sinks.wiki.repo_url"), "repo_url", t("settings.sinks.wiki.repo_url_placeholder"), "grow") }}
+    {% set web_url_help = "web-url-help-" ~ form.at %}
+    {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow", also=web_url_help) }}
+    <span class="hint wide" id="{{ web_url_help }}">{{ t("settings.sinks.wiki.web_url_hint") }}</span>
     {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
     {% if form.maintain_pages and form.own_language %}
     {% set help_id = "language-help-" ~ form.at %}

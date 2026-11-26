@@ -807,11 +807,9 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
     inst.config_path.write_text(
         'author = "Ada Example"\n' + CONFIGURED +
         '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-        'repo_url = "https://forgejo.example/me/wiki.git"\n'
         'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
         'repo = "wiki"\nhome = true\nwiki = "wiki"\nwith_author = true\n'
         '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
-        'repo_url = "https://forgejo.example/team/wiki.git"\n'
         'forge = "forgejo"\nbranch = "dev"\ntoken_env = "TEAM_TOKEN"\n'
         '[sinks.team_wiki]\nprovider = "wiki"\nrepo = "team"\n'
         'wiki = "team_wiki"\nmode = "pr_only"\ntags = ["ai", "homelab"]\n'
@@ -873,11 +871,10 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     inst.config_path.write_text(
         CONFIGURED +
         '[wikis.wiki]\nweb_url = "https://gitlab.com/g/s/p"\n'
-        'repo_url = "https://gitlab.com/g/s/p.git"\nforge = "gitlab"\n'
+        'forge = "gitlab"\n'
         'token_env = "WIKI_TOKEN"\n[sinks.wiki]\nprovider = "wiki"\n'
         'repo = "wiki"\nhome = true\nwiki = "wiki"\nmode = "pr_only"\n'
         '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
-        'repo_url = "https://forgejo.example/team/wiki.git"\n'
         'forge = "forgejo"\ntoken_env = "TEAM_TOKEN"\n[sinks.team_wiki]\n'
         'provider = "wiki"\nrepo = "team"\nwiki = "team_wiki"\n'
         'mode = "pr_only"\n', encoding="utf-8")
@@ -999,7 +996,6 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
                                                                            secret):
     inst.config_path.write_text(
         CONFIGURED + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-                     'repo_url = "https://forgejo.example/me/wiki.git"\n'
                      'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                      'repo = "wiki"\nwiki = "wiki"\n',
         encoding="utf-8")
@@ -2456,7 +2452,6 @@ def test_overview_notes_render_in_english(client, inst, secret):
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(
         CONFIGURED + enrich + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
-        'repo_url = "https://forgejo.example/me/wiki.git"\n'
         'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
         'repo = "wiki"\nwiki = "wiki"\n'
         "[app]\nenrich_batch = 0\n", encoding="utf-8")

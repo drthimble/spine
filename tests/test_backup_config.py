@@ -94,7 +94,7 @@ def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
                   '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\nwiki = "team"\n'
                   'page_prompt = "wikis/team/_meta/prompt.md"\n'
                   '[wikis.team]\nweb_url = "https://git.example/Karl/wiki"\n'
-                  'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
+                  'forge = "forgejo"\n')
     _write(tmp_path / "tags.txt", "Arbeit\n")
     _write(tmp_path / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
     _write(tmp_path / "wikis" / "team" / "_meta" / "prompt.md", "Write.\n")
@@ -155,7 +155,7 @@ def test_config_files_refuses_a_named_file_that_is_a_secret(tmp_path, toml, name
 
 # A wiki connection on Forgejo, its secret source (or none) to follow.
 WIKI_CONNECTION = ('web_url = "https://git.example/Karl/wiki"\n'
-                   'repo_url = "https://git.example/Karl/wiki.git"\nforge = "forgejo"\n')
+                   'forge = "forgejo"\n')
 
 
 def test_forbidden_paths_are_the_keys_the_database_and_the_archive(tmp_path):

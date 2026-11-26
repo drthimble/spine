@@ -229,7 +229,6 @@ maintain_pages = false
 # Das eigene Wiki auf der Forge.
 [wikis.<WIKI_NAME>]
 web_url    = "<WIKI_WEB_URL>"
-repo_url   = "<WIKI_REPO_URL>"
 forge      = "forgejo"
 branch     = "<WIKI_BRANCH>"
 token_file = "secrets/wiki-<WIKI_NAME>-token"

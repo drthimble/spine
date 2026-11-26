@@ -354,7 +354,7 @@ def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
 
 def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     """A built wiki: without a forge its repo is all (sink_for checked it); with one, origin must
-    be exactly repo_url (read from git's configuration, no fetch). Then, in mode pr_only,
+    be exactly its clone URL (read from git's configuration, no fetch). Then, in mode pr_only,
     changes go as pull requests: the branch's rights do not matter, but spine pushes
     spine/<name> into the repository, so the token (pr_only needs one) must be allowed to push
     there (Forge.repository). Else the forge tells the token's rights on the branch: can push,
@@ -368,7 +368,7 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
         return CheckResult("ok", subject, "local repo")
     repo, forge, branch = publisher.repo, publisher.forge, publisher.branch
     require_origin(repo)
-    check_origin(repo, publisher.repo_url)
+    check_origin(repo, publisher.clone_url)
     token = publisher.has_token
     try:
         if publisher.mode == "pr_only":

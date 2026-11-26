@@ -106,6 +106,14 @@ class Forge(Protocol):
         ...
 
 
+def clone_url(web_url: str) -> str:
+    """What git clones, fetches and pushes for the wiki connection of `web_url`: the repository's
+    page + ".git", the https form Forgejo and GitLab give (the shared contract with Thalamus,
+    whose clone_url derives it by the same rule). One function, so every place agrees, and the
+    tests' seam: they replace spine.config.clone_url to clone a local repository."""
+    return f"{web_url}.git"
+
+
 def token_hint(token_source: str) -> str:
     """The hint at the forge token that every message about a refused or blind token ends with:
     `check the token in <token_source>` ("token_env NAME" or "token_file PATH"), or, for ""

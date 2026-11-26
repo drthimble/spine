@@ -26,14 +26,14 @@ _BRANCHES_SHOWN = 10
 _NOT_FOUND = re.compile(r"repository '.*' not found|Repository not found")
 
 
-def init_wiki(repo: Path, repo_url: str, forge: Forge, branch: str, token: str | None, *,
+def init_wiki(repo: Path, clone_url: str, forge: Forge, branch: str, token: str | None, *,
               token_source: str = "") -> str:
-    """Clone `repo_url` (the wiki connection's, the repository of `forge`; <full_name> its whole
+    """Clone `clone_url` (the wiki connection's, the repository of `forge`; <full_name> its whole
     path: owner/repo, or group/subgroup/project on GitLab) into `repo` and put it on `branch`:
     "cloned". `repo` already there (a folder, a file, a link) is "present" when it is the top of
-    a git work tree whose origin is exactly `repo_url` (check_origin), and nothing changes; else
-    a WikiRepoError `wiki repo <repo> exists but is not a clone of <full_name> (its origin must
-    be repo_url)`.
+    a git work tree whose origin is exactly `clone_url` (check_origin), and nothing changes;
+    else a WikiRepoError `wiki repo <repo> exists but is not a clone of <full_name> (its origin
+    must be <clone_url>)`.
     The clone goes into a temp folder `.<name>.init-<random>` beside `repo` (missing parent
     folders are made), with core.autocrlf false from the start (no checkout rewrites line
     endings), and `token` in git's environment (spine/wiki/git.py). A clone the forge refuses is a
@@ -53,16 +53,16 @@ def init_wiki(repo: Path, repo_url: str, forge: Forge, branch: str, token: str |
     if os.path.lexists(repo):
         try:
             check_repo(repo)
-            check_origin(repo, repo_url)
+            check_origin(repo, clone_url)
         except WikiRepoError:
             raise WikiRepoError(f"wiki repo {repo} exists but is not a clone of {full_name} (its "
-                                f"origin must be repo_url)") from None
+                                f"origin must be {clone_url})") from None
         return "present"
     repo.parent.mkdir(parents=True, exist_ok=True)
     temp = repo.parent / f".{repo.name}.init-{secrets.token_hex(4)}"
     try:
         done = git.run(repo.parent, "clone", "--quiet", "--config", "core.autocrlf=false",
-                       repo_url, str(temp), token=token)
+                       clone_url, str(temp), token=token)
         if done.returncode != 0:
             raise WikiRepoError(_clone_failure(git.message(done), full_name, token_source))
         _on_branch(temp, branch)
