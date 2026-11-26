@@ -17,8 +17,8 @@ Teilprojekt, keine Nebenaufgabe.
 - Eine V2-SSOT mit der ganzen Historie. Jeder Chat steht darin genau einmal.
 - Wo Rohdaten da sind, kommt ein Chat aus den Rohdaten und durch die V2-Einleser. Der V1-Export füllt
   nur Chats, für die es keine Rohdaten gibt.
-- Die Daten stimmen. Perplexity hat keine Zeitstempel und bekommt den **2026-01-01** (Nutzer,
-  2026-11-26), nicht das Importdatum, damit die Chats nicht aktuell wirken. V1 hatte 2025-01-01.
+- Die Daten stimmen. Perplexity hat keine Zeitstempel und bekommt wie in V1 den **2025-01-01**
+  (Nutzer, 2026-11-26), nicht das Importdatum, damit die Chats nicht aktuell wirken.
 - Ein **Migrationsbericht** pro Quelle zeigt, welche Chats nur in V1 stehen, welche nur in den
   Rohdaten und welche in beiden. Bei denen in beiden zeigt er, ob die Zahl der Nachrichten und die
   Zeiträume übereinstimmen. Er beantwortet die Frage „habe ich wirklich alles?“, besonders für
@@ -142,10 +142,8 @@ mit einem Unterordner je Projekt. Das wird beim Eintreffen der Daten geprüft.
 
 ### Perplexity
 
-Einlesen mit `spine ingest <ordner> --source perplexity --ingested-at 2026-01-01`. Damit sind `ts`
-und `ingested_at` der 2026-01-01. Perplexity-Chats, die nur aus dem V1-Dump kommen, tragen dort
-2025-01-01; das Zusammenführ-Skript setzt bei ihnen `ts` und `ingested_at` ebenfalls auf 2026-01-01.
-Das ist erlaubt, denn beides gehört nicht zur ID, und `spine import` prüft nur die ID. Der Bericht
+Einlesen mit `spine ingest <ordner> --source perplexity --ingested-at 2025-01-01`. Damit sind `ts`
+und `ingested_at` wie in V1, auch für Chats, die nur aus dem V1-Dump kommen. Der Bericht
 vergleicht die `document_id`s mit V1. Weichen sie ab (die erste Frage wurde anders gelesen),
 entscheidet der Nutzer anhand des Berichts.
 
