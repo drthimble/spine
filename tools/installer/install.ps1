@@ -26,7 +26,8 @@ usage: install.cmd [-Uninstall | -Help]
 Without an argument, installs Spine and Thalamus from the wheels next to this script, or
 updates them: quits a running Spine and Thalamus, installs both wheels with uv (fetching uv
 first if it is missing), makes the Start menu entry Spine and starts Spine once. Thalamus runs
-when it is switched on in Spine's settings, or when you start it by hand with thalamus app.
+when it is switched on in Spine's settings, or by hand with thalamus app --include <spine.toml>;
+after that (or once the switch has been on), thalamus app is enough.
 
   -Uninstall  quits Spine and Thalamus and removes both and Spine's Start menu entry; the
               instance folders with your data and uv itself stay
@@ -345,8 +346,9 @@ function Install-Spine {
     # Everyone gets the one minor version the suite is tested on (uv takes its newest patch):
     # requires-python is only a floor, and a range would let uv pick the newest Python on a
     # fresh machine, for which a dependency may have no wheel yet. Thalamus goes into an
-    # environment of its own, with the same Python; no Start menu entry and no start: it runs only
-    # when it is switched on in Spine's settings.
+    # environment of its own, with the same Python; no Start menu entry and no start: it runs
+    # when it is switched on in Spine's settings, or by hand (thalamus app --include
+    # <spine.toml> once, then thalamus app).
     $savedPreference = $env:UV_PYTHON_PREFERENCE
     $env:UV_PYTHON_PREFERENCE = 'only-managed'
     try {

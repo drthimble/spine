@@ -95,7 +95,7 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
             new.unlink(missing_ok=True)     # gone after os.replace; left by a rejection or error
 
 
-def app_table(doc: tomlkit.TOMLDocument, *, create: bool = False):
+def app_table(doc: tomlkit.TOMLDocument, *, create: bool = False) -> dict | None:
     """The [app] table of `doc`, itself (changing it changes `doc`); None without one, unless
     `create` starts an empty one at the end of the document. An `app` that is no table (`app =
     3`, by hand) is a ConfigRejected (config.app_not_table), `doc` unchanged."""

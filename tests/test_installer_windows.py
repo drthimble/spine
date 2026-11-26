@@ -165,7 +165,7 @@ def test_ps1_failed_install_points_to_beenden_and_uninstall():
     assert quit_it in thalamus_hint
     [uninstall] = [line for line in _code_lines() if "@('tool', 'uninstall', 'thalamus')" in line]
     assert quit_it in uninstall, uninstall
-    hint =re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
+    hint = re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
     assert "quit Spine first with Beenden -> Lauf abbrechen und beenden" in hint
     assert ('remove the installation with `"$uv`" tool uninstall spine and run this script '
             'again') in hint

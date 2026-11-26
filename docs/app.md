@@ -46,10 +46,10 @@ never uses a Python the machine has installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
 `install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
 Thalamus gets no shortcut and does not start: it runs when it is switched on in Spine's
-settings, or when you start it by hand with `thalamus app`. A Thalamus that does not quit does
-not stop the script; it says so and goes on. The commands `spine`, `spine-app` and `thalamus`
-land in uv's folder for tools; when that folder is not on your `PATH`, the script says how to
-add it.
+settings, or by hand with `thalamus app --include <spine.toml>`; after that (or once the switch
+has been on), `thalamus app` is enough. A Thalamus that does not quit does not stop the script;
+it says so and goes on. The commands `spine`, `spine-app` and `thalamus` land in uv's folder for
+tools; when that folder is not on your `PATH`, the script says how to add it.
 
 - **Update:** extract the new zip and run its script the same way. It quits the app (a run that
   is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts

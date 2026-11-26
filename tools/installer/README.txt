@@ -7,8 +7,9 @@ both. Extract the zip first; the scripts need the wheels next to them.
 
 Thalamus gives Claude Desktop and Claude Code access to your wikis and banks.
 It is installed with Spine and runs when you switch it on in Spine's
-settings (Spine's overview then has a card that opens it), or when you start
-it by hand with thalamus app in a terminal.
+settings (Spine's overview then has a card that opens it), or by hand in a
+terminal with thalamus app --include <path of Spine's spine.toml>; after that
+(or once the switch has been on), thalamus app is enough.
 
 Once, before you start, install git:
   macOS:    xcode-select --install
