@@ -992,6 +992,53 @@ def test_show_of_a_summary_sink_names_the_home_wiki_while_it_waits(tmp_path, mon
 
 
 @needs_git
+def test_the_lines_of_a_waiting_chat_hold_their_codes(tmp_path, monkeypatch):
+    """preview's line for a chat that waits holds the code of what it waits for and, after it,
+    the code of why: the app's chat page shows both in its language."""
+    from spine import approval_view
+    from spine.config import load_config
+    from spine.messages import messages_of
+    db, cfg, own, bank, base_doc, lora_doc, _ = _summary(tmp_path, monkeypatch)
+
+    def codes(doc):
+        (text,) = approval_view.preview(load_config(cfg), "team", db, doc)
+        return [message.code for message in messages_of(text)]
+
+    assert codes(lora_doc) == ["preview.not_summarized", "preview.no_enrichment"]
+    assert codes(base_doc) == ["preview.not_in_home", "chat_file.missing"]
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
+    log.close()
+    assert codes(base_doc) == ["preview.not_summarized", "preview.enrichment_stale"]
+
+
+@needs_git
+def test_a_summary_chat_that_fails_on_the_home_wiki_keeps_the_reasons_code(tmp_path, monkeypatch,
+                                                                           capsys):
+    """A chat the gate lets through while the home wiki has no file of it (a race: the gate's
+    HomeWikiCurrent holds it back otherwise) fails in render_chat. With SPINE_MESSAGES=json (the
+    app) its FAILED line follows the JSON line of the reason's code, and the run record keeps
+    the code for the overview (recorded_text)."""
+    from spine.messages import messages_of, recorded_text
+    from spine.sink.preconditions import HomeWikiCurrent
+    db, cfg, own, bank, base_doc, _, _ = _summary(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    monkeypatch.setattr(HomeWikiCurrent, "ready", lambda self, document_id: True)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 2
+    reason = f"{base_doc}: no chat file in the home wiki yet"
+    assert_said(capsys.readouterr().out, "chat_file.missing", f"  FAILED {base_doc}: {reason}")
+    assert not bank.posts.get("team")                              # nothing sent
+    run = _runs(db)[0]
+    (failed,) = run.details["sinks"]["team"]["failed"]
+    assert failed == [base_doc, reason]
+    assert [m.code for m in messages_of(recorded_text(reason, run.details["messages"]))] == [
+        "chat_file.missing"]
+
+
+@needs_git
 def test_approve_for_a_summary_sink_marks_a_chat_that_waits_for_the_home_wiki(tmp_path,
                                                                               monkeypatch,
                                                                               capsys):

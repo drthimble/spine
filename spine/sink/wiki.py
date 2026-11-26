@@ -25,8 +25,8 @@ from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.log import content_fingerprint
 from spine.messages import coded
 from spine.schema import Event
-from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths, home_chat_file,
-                                 keep_split_labels, keep_ticks, parse_front_matter,
+from spine.wiki.chatfile import (READ_ERRORS, ChatFile, NoHomeFile, chat_labels, chat_paths,
+                                 home_chat_file, keep_split_labels, keep_ticks, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import Author, WikiRepoError
@@ -146,13 +146,14 @@ class WikiSink:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
         (home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
         (_as_copy) with the labels of the stored enrichment (chat_labels: labels belong to each
-        wiki). Its names are the chat's (chat_paths), not the home file's. Raises RuntimeError
-        "<document_id>: <reason>" when the home wiki has no file of the chat, cannot read one
-        under its names, or has one of an older state of the chat (another content fingerprint
-        than `events`), and without an enrichment."""
+        wiki). Its names are the chat's (chat_paths), not the home file's. Raises NoHomeFile (a
+        RuntimeError "<document_id>: <reason>", the reason's code kept) when the home wiki has
+        no file of the chat, cannot read one under its names, or has one of an older state of
+        the chat (another content fingerprint than `events`), and RuntimeError without an
+        enrichment."""
         home_text, reason = home_chat_file(self.home, document_id, events)
         if home_text is None:
-            raise RuntimeError(f"{document_id}: {reason}")
+            raise NoHomeFile(document_id, reason)
         text = self._as_copy(home_text, chat_labels(self._enrichment(document_id)))
         path, *fallbacks = chat_paths(document_id, min(event.ts for event in events))
         return ChatFile(path, document_id, content_fingerprint([event.id for event in events]),

@@ -22,11 +22,11 @@ from spine.config import Config, SinkConfig
 from spine.enrich import EnrichStore
 from spine.enrich.tags import tag_list
 from spine.log import DocumentInfo, EventLog
-from spine.messages import Message, coded_text
+from spine.messages import CodedText, Message, coded_text
 from spine.sink import Gate, SinkDocument
 from spine.sink.runner import render_items
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
-from spine.wiki.chatfile import ChatFile
+from spine.wiki.chatfile import ChatFile, NoHomeFile
 
 # The statuses of a chat that waits for a decision; "approved" and "rejected" are decided.
 OPEN_STATUSES = ("new", "changed")
@@ -155,8 +155,9 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
     `home` (another wiki, a summary sink), whose item follows the enrichment through the home
     wiki; the enrichment's state is read from the gate's EnrichmentCurrent, so it needs
     nothing of the sink. While such a sink's chat waits for the home wiki: `(not in the
-    home wiki yet: <reason>)`, the reason render_chat gives (no file there yet, one that cannot be
-    read, or one of an older state of the chat). The sink is built (wiring.gate_for) before
+    home wiki yet: <id>: <reason>)`, the reason render_chat gives (no file there yet, one that
+    cannot be read, or one of an older state of the chat). These lines are coded (_status), so
+    the app shows them in its language. The sink is built (wiring.gate_for) before
     the chat is looked at. Raises ApprovalError (manual_sink, chat_error), SinkError (the sink
     cannot be built or gated), as list_chats."""
     sink = manual_sink(cfg, name)
@@ -221,17 +222,30 @@ def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
         # name the enrichment's state, as for the home wiki. The chat waits for it, so the
         # gate has an EnrichmentCurrent, holding the store the enrichment is read from.
         enrichment = next(p for p in gate.preconditions if isinstance(p, EnrichmentCurrent))
-        why = ("no enrichment to write" if enrichment.store.get(document_id) is None
-               else "the stored enrichment is not current")
-        return [f"(not summarized yet: {document_id}: {why})\n"]
+        why = ("preview.no_enrichment" if enrichment.store.get(document_id) is None
+               else "preview.enrichment_stale")
+        return [_status("preview.not_summarized", document_id, Message(why, {}))]
     try:
         items = render_items(sink, document_id, log.events_for_document(document_id),
                              verdict.tags)
     except RuntimeError as exc:
-        what = ("not in the home wiki yet" if HomeWikiCurrent.name in verdict.waiting
-                else "not summarized yet")
-        return [f"({what}: {exc})\n"]
+        what = ("preview.not_in_home" if HomeWikiCurrent.name in verdict.waiting
+                else "preview.not_summarized")
+        # The sinks name the chat first ("<document_id>: <reason>"); the line names it itself.
+        reason = (exc.message if isinstance(exc, NoHomeFile)
+                  else str(exc).removeprefix(f"{document_id}: "))
+        return [_status(what, document_id, reason)]
     return [_text(item, deferred=verdict.kind == "deferred") for item in items]
+
+
+def _status(code: str, document_id: str, reason: Message | str) -> CodedText:
+    """A line of preview for a chat whose item cannot be shown yet, ending in a newline: the
+    message `code` (preview.not_summarized or .not_in_home) of the chat and `reason`, holding
+    that message and, after it, `reason` when it is coded."""
+    held = (reason,) if isinstance(reason, Message) else ()
+    line = Message(code, {"document_id": document_id,
+                          "reason": reason.text if isinstance(reason, Message) else reason})
+    return CodedText(line.text + "\n", (line, *held))
 
 
 def _text(item, *, deferred: bool) -> str:
@@ -247,7 +261,7 @@ def _text(item, *, deferred: bool) -> str:
     if isinstance(item, ChatFile):
         if deferred:
             # Made from the stored enrichment, which is stale: never its old summary.
-            return (f"(not summarized yet: {item.chat_id}: the stored enrichment is not "
-                    f"current)\n")
+            return _status("preview.not_summarized", item.chat_id,
+                           Message("preview.enrichment_stale", {}))
         return item.text if item.text.endswith("\n") else item.text + "\n"
     return json.dumps(item, ensure_ascii=False, indent=2) + "\n"

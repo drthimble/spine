@@ -71,6 +71,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     # The texts of the request's language: t() a global, so imported macros have it as well.
     app.jinja_env.globals["t"] = language.t
     app.jinja_env.globals["core_text"] = language.core_text
+    app.jinja_env.globals["preview_text"] = language.preview_text
     app.jinja_env.globals["language_names"] = LANGUAGE_NAMES
     app.context_processor(language.template_context)
     app.context_processor(sidebar.template_context)

@@ -18,7 +18,7 @@ from spine.request import bearer_request
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
-from spine.wiki.chatfile import chat_file_body, home_chat_file
+from spine.wiki.chatfile import NoHomeFile, chat_file_body, home_chat_file
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).
 _OPEN_STATUSES = ("pending", "processing")
@@ -222,15 +222,15 @@ class HindsightSummarySink(HindsightSink):
                     tags: tuple[str, ...] = ()) -> list[SinkDocument]:
         """The chat's one summary document, [] without events: the body of the home wiki's
         chat file as content, summary_context (with the sink's author, the chat's title) as
-        context, the chat's newest turn as timestamp, `tags`. Raises RuntimeError
-        "<document_id>: <reason>" while the home wiki has no readable file of the chat as it
-        is now (home_chat_file's reason): the runner counts the chat as failed and retries
-        it."""
+        context, the chat's newest turn as timestamp, `tags`. Raises NoHomeFile (a
+        RuntimeError "<document_id>: <reason>", the reason's code kept) while the home wiki has
+        no readable file of the chat as it is now (home_chat_file's reason): the runner counts
+        the chat as failed and retries it."""
         if not events:
             return []
         text, reason = home_chat_file(self.home, document_id, events)
         if text is None:
-            raise RuntimeError(f"{document_id}: {reason}")
+            raise NoHomeFile(document_id, reason)
         return [SinkDocument(document_id + SUMMARY_SUFFIX, chat_file_body(text),
                              summary_context(self._author, events[0].meta.get("title")),
                              max(event.ts for event in events), tuple(tags))]

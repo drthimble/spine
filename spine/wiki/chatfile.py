@@ -27,7 +27,7 @@ from spine.enrich.schema import FACT_ORIGIN, FACT_STATUS, TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
-from spine.messages import CodedError, Message, coded_text
+from spine.messages import CodedError, CodedText, Message, coded_text
 from spine.schema import Event
 from spine.template import load_template
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
@@ -182,8 +182,8 @@ def home_chat_file(home: Path, document_id: str,
     (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
     it is of an older state of the chat (another content fingerprint than `events`). Read by
     every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
-    sink (HindsightSummarySink.render_chat), whose errors name the reason after the document
-    id. The reason is a CodedText of chat_file.unreadable, .missing or .stale."""
+    sink (HindsightSummarySink.render_chat), which raise NoHomeFile with it. The reason is a
+    CodedText of chat_file.unreadable, .missing or .stale."""
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
         front = None if found is None else read_front_matter(found[1])
@@ -194,6 +194,17 @@ def home_chat_file(home: Path, document_id: str,
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
         return None, coded_text(Message("chat_file.stale", {}))
     return found[1], None
+
+
+class NoHomeFile(CodedError, RuntimeError):
+    """What a sink that takes the home wiki's chat files (WikiSink._copy,
+    HindsightSummarySink.render_chat) raises while home_chat_file finds no file of the chat as
+    it is now: str() is "<document_id>: <reason>", `message` the reason's code, so the runner
+    keeps it (messages_of) and the app gets it."""
+
+    def __init__(self, document_id: str, reason: CodedText) -> None:
+        (self.message,) = reason.messages
+        RuntimeError.__init__(self, f"{document_id}: {reason}")
 
 
 def chat_file_body(text: str) -> str:

@@ -55,6 +55,14 @@ CODES: dict[str, str] = {
     "chat_file.unreadable": "the home wiki's chat file cannot be read ({why})",
     "chat_file.missing": "no chat file in the home wiki yet",
     "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+    # What `spine approvals --show` and the app's chat page give for a chat whose item cannot
+    # be shown yet (spine.approval_view.preview), a line of its own: what the chat waits for and
+    # why; `reason` is coded itself when it can be (preview.no_enrichment, .enrichment_stale,
+    # chat_file.*), the app shows it in its language.
+    "preview.not_summarized": "(not summarized yet: {document_id}: {reason})",
+    "preview.not_in_home": "(not in the home wiki yet: {document_id}: {reason})",
+    "preview.no_enrichment": "no enrichment to write",
+    "preview.enrichment_stale": "the stored enrichment is not current",
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
     # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
     # was saved, its commit failed (`why` is git's error as it is).

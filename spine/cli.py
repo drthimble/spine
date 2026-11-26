@@ -740,7 +740,7 @@ def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
     for w in summary.warnings:
         print(f"  WARNING: {w}")
     for document_id, reason in summary.failed:
-        print(f"  FAILED {document_id}: {reason}")
+        say(coded(f"  FAILED {document_id}: {reason}", reason))
     if summary.n_failed:
         rc = 2
     if summary.finish_error is not None:

@@ -100,6 +100,27 @@ def core_text(text: str) -> str:
     return text if message is None else t(f"core.{message.code}", **message.params)
 
 
+def preview_text(texts: Sequence[str]) -> str:
+    """The core's preview of a chat (spine.approval_view.preview's texts) as the chat's page
+    shows it, a blank line between the texts as `spine approvals --show` prints them: a line
+    for a chat whose item cannot be shown yet (code preview.*, its reason's code after it when
+    the reason is coded) in the request's language, its newline kept; what the sink would get
+    as it is."""
+    return "\n".join(_preview_line(text) for text in texts)
+
+
+def _preview_line(text: str) -> str:
+    """One text of preview_text."""
+    held = messages_of(text)
+    if not held or not held[0].code.startswith("preview."):
+        return text
+    line, *reason = held
+    params = dict(line.params)
+    if reason:
+        params["reason"] = t(f"core.{reason[0].code}", **reason[0].params)
+    return t(f"core.{line.code}", **params) + "\n"
+
+
 def _shown_message(text: str) -> Message | None:
     """The coded message `text` holds (spine.messages.messages_of) when it holds just one and is
     its English text after a place of _PLACE; None for any other text, and for a code the core

@@ -14,6 +14,7 @@ from spine.branches import Branch, enumerate_branches
 from spine import probe
 from spine.config import SinkConfig
 from spine.log import content_fingerprint
+from spine.messages import messages_of
 from spine.probe import INVALID_URL, Notice, ProbeError
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
@@ -418,7 +419,9 @@ def test_summary_render_chat_raises_while_the_home_wiki_lacks_the_current_file(t
     sink = HindsightSummarySink("http://h", "team", home=tmp_path)
     with pytest.raises(RuntimeError, match=r"^claude-chat:abc: ") as err:
         sink.render_chat("claude-chat:abc", events)
-    assert str(err.value) == f"{_CHAT}: {home_chat_file(tmp_path, _CHAT, events)[1]}"
+    reason = home_chat_file(tmp_path, _CHAT, events)[1]
+    assert str(err.value) == f"{_CHAT}: {reason}"
+    assert messages_of(err.value) == reason.messages         # the runner keeps the code
 
 
 def test_summary_render_chat_of_no_events_is_empty(tmp_path):

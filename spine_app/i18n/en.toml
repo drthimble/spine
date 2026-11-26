@@ -1162,6 +1162,14 @@ unreadable = "the home wiki's chat file cannot be read ({why})"
 missing = "no chat file in the home wiki yet"
 stale = "the home wiki's chat file is of an older state of the chat"
 
+# The lines of a chat's preview while its item cannot be shown yet ({reason}: why, in the
+# page's language when it is coded itself).
+[core.preview]
+not_summarized = "(not summarized yet: {document_id}: {reason})"
+not_in_home = "(not in the home wiki yet: {document_id}: {reason})"
+no_enrichment = "no enrichment to write"
+enrichment_stale = "the stored enrichment is not current"
+
 # What saving a corrected summary (`spine wiki edit`) refuses.
 [core.wiki.edit]
 no_home = "no home wiki in spine.toml"

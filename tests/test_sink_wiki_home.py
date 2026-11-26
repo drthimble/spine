@@ -11,6 +11,7 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import SinkConfig
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
+from spine.messages import messages_of
 from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
@@ -252,10 +253,14 @@ def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
     try:
         wikis.render(wikis.team, doc)
     except RuntimeError as exc:
-        copied, why = False, str(exc)
+        copied, why, error = False, str(exc), exc
     else:
-        copied, why = True, None
+        copied, why, error = True, None, None
     assert ready == copied == (state == "current")
+    if state != "current":                                  # the reason's code kept (messages_of)
+        assert [m.code for m in messages_of(error)] == [
+            {"missing": "chat_file.missing", "unreadable": "chat_file.unreadable",
+             "older": "chat_file.stale"}[state]]
     reasons = {"missing": "no chat file in the home wiki yet",
                "unreadable": "the home wiki's chat file cannot be read (",
                "older": "the home wiki's chat file is of an older state of the chat"}

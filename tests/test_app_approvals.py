@@ -1151,6 +1151,16 @@ def test_the_field_is_the_chats_whatever_the_sink(client, inst, wiki):
 
 
 @needs_git
+def test_the_preview_of_a_chat_that_waits_says_why_in_the_page_language(client, inst, wiki):
+    # LORA_ID waits for its enrichment: the core's line, and its reason, in the page's language.
+    page = _page(client, "/chats/chat", id=LORA_ID, sink="summary")
+    assert _pre(page) == f"(noch nicht zusammengefasst: {LORA_ID}: Noch keine Zusammenfassung)\n"
+    page = english_page(in_english(client).get(
+        f"{BASE}/chats/chat", query_string={"id": LORA_ID, "sink": "summary"}))
+    assert _pre(page) == f"(not summarized yet: {LORA_ID}: no enrichment to write)\n"
+
+
+@needs_git
 def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst, wiki):
     # "medical" is a bank of summaries whose tags filter keeps BASE_ID (tag ai) away: it does
     # not list the chat, so its row has no buttons; the field stays (the chat's summary).

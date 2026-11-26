@@ -1173,6 +1173,14 @@ unreadable = "Die Chatdatei des Home-Wikis lässt sich nicht lesen ({why})"
 missing = "Noch keine Chatdatei im Home-Wiki"
 stale = "Die Chatdatei des Home-Wikis ist von einem älteren Stand des Chats"
 
+# Die Zeilen der Vorschau eines Chats, solange sich das Ziel noch nicht zeigen lässt ({reason}:
+# warum, in der Sprache der Seite, wenn es selbst kodiert ist).
+[core.preview]
+not_summarized = "(noch nicht zusammengefasst: {document_id}: {reason})"
+not_in_home = "(noch nicht im Home-Wiki: {document_id}: {reason})"
+no_enrichment = "Noch keine Zusammenfassung"
+enrichment_stale = "Die gespeicherte Zusammenfassung ist veraltet"
+
 # Was das Speichern einer korrigierten Zusammenfassung (`spine wiki edit`) ablehnt.
 [core.wiki.edit]
 no_home = "Die spine.toml hat kein Home-Wiki"
