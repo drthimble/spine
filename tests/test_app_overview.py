@@ -251,7 +251,7 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (None, {"warnings": ["w"]}, "warnings"),
 ])
 def test_run_outcome(rc, details, outcome):
-    # Review Focus 5: rc 0 is "ok"; else the run's own record says whether it had errors or only
+    # rc 0 is "ok"; else the run's own record says whether it had errors or only
     # warnings, and a run without any sign of either (a check's rc 2) had errors.
     assert run_outcome(rc, details) == outcome
 

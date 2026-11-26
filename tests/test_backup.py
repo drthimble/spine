@@ -476,7 +476,7 @@ def _said(argv: list[str], capsys) -> str:
 
 
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
-def test_restore_refuses_a_jsonl_dump(tmp_path, capsys, in_tmp, yes):      # Review Focus 1
+def test_restore_refuses_a_jsonl_dump(tmp_path, capsys, in_tmp, yes):
     db = _ssot(tmp_path)
     dump = tmp_path / "dump.jsonl"
     assert main(["export", str(dump), "--db", str(db)]) == 0

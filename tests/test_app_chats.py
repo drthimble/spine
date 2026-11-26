@@ -206,7 +206,7 @@ def test_filter_finds_text_in_summary(client, inst, wiki):
 
 @needs_git
 def test_filter_ignores_case_and_umlauts(client, inst, wiki):
-    # Review Focus 4: "ÄRZTIN" finds "Ärztin" (casefold), also when the file has it decomposed.
+    # "ÄRZTIN" finds "Ärztin" (casefold), also when the file has it decomposed.
     _set_body(wiki, "# T\n\n## Zusammenfassung\n\nDie Ärztin riet zur Straße.\n")
     for match in ("ÄRZTIN", "ärztin", "STRASSE", "Ärztin"):
         assert [r.document_id for r in read_chats(inst.config_path, match=match).rows] \

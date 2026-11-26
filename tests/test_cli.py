@@ -2063,7 +2063,7 @@ def test_run_record_keeps_the_codes_of_its_texts(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_missing_tag_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: the tag list is missing, then invalid. Only the sink with a tags filter
+    """The tag list is missing, then invalid. Only the sink with a tags filter
     needs it: it reports the error and is skipped (rc 2). The real Hindsight sink, which only
     uses tags, still runs and parks the chat; the radar, which needs nothing, delivers."""
     from spine import wiring
@@ -2302,7 +2302,7 @@ approval = "manual"
 @pytest.mark.parametrize("kind", ["file", "folder"])
 def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, capsys, argv,
                                                       kind):
-    """Review Focus 3: one line, rc 2, and the database left as it was (no -wal, -shm,
+    """One line, rc 2, and the database left as it was (no -wal, -shm,
     journal, run record)."""
     monkeypatch.chdir(tmp_path)
     toml(tmp_path, _MANUAL_SINK)

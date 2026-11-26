@@ -589,7 +589,7 @@ class _FlakyDeleteSink(FakeSink):
 
 
 def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: reject while Hindsight still extracts."""
+    """Reject while Hindsight still extracts."""
     db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
     sinks["team"] = team = _FlakyDeleteSink("team", db)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
@@ -781,7 +781,7 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
 @needs_git
 def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monkeypatch,
                                                                   capsys):
-    """Review Focus 1 with approval = "manual": a correction in the home wiki of a chat that did
+    """With approval = "manual": a correction in the home wiki of a chat that did
     not change reaches the team wiki with the next sync, without a new approval (the chat stays
     approved, nothing waits for a decision) and without an LLM call; a second sync changes
     nothing."""
@@ -815,7 +815,7 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
 
 @needs_git
 def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkeypatch, capsys):
-    """Review Focus 2 end to end: a shared chat grows, the home wiki writes its new state, and
+    """End to end: a shared chat grows, the home wiki writes its new state, and
     the team wiki (approval = "manual") keeps the old copy, also through the sync at the end of
     the run, until the chat is approved again; `--show` shows the new copy (a hand edit of the
     home wiki's new file included) before that."""

@@ -64,7 +64,7 @@ def test_check_repo_refuses_a_missing_or_plain_folder(tmp_path, monkeypatch):
 
 
 def test_check_repo_refuses_a_folder_inside_another_repo(tmp_path):
-    """Review Focus 1: the wiki repo lies inside another repo (a checkout, dotfiles in $HOME)."""
+    """The wiki repo lies inside another repo (a checkout, dotfiles in $HOME)."""
     outer = init_repo(tmp_path / "outer")
     inner = outer / "wiki"
     inner.mkdir()
@@ -233,7 +233,7 @@ def test_commit_all_commits_only_chat_files_below_chats(tmp_path):
 
 
 def test_present_agrees_with_git_for_every_wiki_path(tmp_path):
-    """Review Focus 2: _matches assigns a file to a wiki path exactly when a `git ls-files` of
+    """_matches assigns a file to a wiki path exactly when a `git ls-files` of
     that path alone lists it, so one `git ls-files` over all WIKI_PATHS, matched in Python,
     finds the paths a `git ls-files` per path would."""
     repo = init_repo(tmp_path / "w")

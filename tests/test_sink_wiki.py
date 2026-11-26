@@ -95,7 +95,7 @@ def test_second_sync_without_changes_writes_and_commits_nothing(wiki):
 
 
 def test_reenrichment_keeps_an_edited_chat_file(wiki):
-    """Review Focus 2: the user edited a chat file, then the chat is enriched again (enrich --all,
+    """The user edited a chat file, then the chat is enriched again (enrich --all,
     a higher ENRICH_VERSION): the file stays as the user left it."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x", title="First title")
@@ -265,7 +265,7 @@ def _collide(wiki):
 
 
 def test_colliding_chat_gets_the_longer_name(wiki):
-    """Review Focus 4 (M2): two chats share the file name (same 8 characters)."""
+    """Two chats share the file name (same 8 characters)."""
     doc, item, taken = _collide(wiki)
     longer = item.fallbacks[0]
     assert longer == f"chats/2026/{doc.replace(':', '-')[:23]}.md"      # 12 characters
@@ -340,7 +340,7 @@ def test_unreadable_name_before_the_chats_file_fails_loudly(wiki):
 
 
 def test_unreadable_existing_file_is_not_overwritten(wiki):
-    """Review Focus 4: the front matter of a chat file was destroyed by hand."""
+    """The front matter of a chat file was destroyed by hand."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     path = wiki.path_of(doc)
@@ -431,7 +431,7 @@ def test_upsert_over_a_file_that_is_not_utf8_fails_loudly(wiki):
 
 
 def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
-    """Review Focus 3: a broken topics.toml stops finish before it writes anything; the chat
+    """A broken topics.toml stops finish before it writes anything; the chat
     files of the run are committed by the next run."""
     topics = wiki.repo / "_meta" / "topics.toml"
     topics.parent.mkdir()
@@ -570,7 +570,7 @@ def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):
 
 
 def test_edited_summary_flows_in_on_the_next_sync_and_stays(wiki):
-    """Review Focus 1 (the gate of M3): the user edits the summary in a chat file (and commits
+    """The user edits the summary in a chat file (and commits
     it). The next sync, without chat changes, leaves the chat file as it is and rebuilds the
     page from all its chats (its source's body changed): one LLM call, which sees the edit. The
     sync and replay after need no call and change nothing; `regenerate` still rebuilds it."""
@@ -618,7 +618,7 @@ def test_edited_summary_flows_in_on_the_next_sync_and_stays(wiki):
 
 
 def test_page_failures_are_in_the_details(wiki):
-    """Review Focus 2: an answer that stays invalid fails its page. The failure is in the
+    """An answer that stays invalid fails its page. The failure is in the
     details, one entry per failure (the CLI prints them); the page is not written, the other one
     is, and the next run tries again."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
@@ -899,7 +899,7 @@ def test_forced_upsert_rewrites_a_file_of_the_same_content(wiki):
 
 
 def test_forced_upsert_of_the_same_text_touches_nothing(wiki):
-    """Review Focus 3: a forced upsert whose text is the file's writes nothing and commits
+    """A forced upsert whose text is the file's writes nothing and commits
     nothing, not even a keep commit."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
@@ -950,7 +950,7 @@ def test_rewrite_goes_over_every_chat_file_and_commits(wiki):
 
 
 def test_rewrite_skips_a_chat_not_enriched_since(wiki):
-    """Review Focus 1: a chat whose summary was not made anew since `since` (its new summary
+    """A chat whose summary was not made anew since `since` (its new summary
     failed) keeps its file, a correction by hand included; a later summary rewrites it."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x", title="Old")
@@ -975,7 +975,7 @@ def test_rewrite_skips_a_chat_not_enriched_since(wiki):
 
 
 def test_rewrite_skips_a_grown_chat(wiki):
-    """Review Focus 2: the chat grew since its file was written (its approval may be open): the
+    """The chat grew since its file was written (its approval may be open): the
     file stays, whether the enrichment is still the old one or already the grown chat's."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x", title="Short")
@@ -1164,7 +1164,7 @@ _CHATS_ONLY = "this wiki does not maintain pages (maintain_pages = false)"
 
 
 def test_maintain_pages_false_writes_only_chat_files(wiki):
-    """Review Focus 5: with maintain_pages = false finish commits the chat files and nothing
+    """With maintain_pages = false finish commits the chat files and nothing
     else: no page, no review.md, no mapping.toml, no index, year list or schema file, and no
     LLM call, although the rules promote both topics. It reads no topics.toml (a broken one
     fails nothing) and asks for no date."""
@@ -1194,7 +1194,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
 
 
 def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
-    """Review Focus 5, next to a maintaining instance (here the same repo, first built with
+    """Next to a maintaining instance (here the same repo, first built with
     maintain_pages = true): the chat grows and its file is rewritten; the page, now behind its
     chat, review.md, mapping.toml, the index and the year list stay as the maintaining instance
     wrote them, the commit holds the chat file only, and no LLM is called. The maintaining
@@ -1279,7 +1279,7 @@ def _overview(page: str) -> str:
 
 
 def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
-    """Review Focus 3: a wiki switched from de to en rewrites README.md, INDEX.md and the year
+    """A wiki switched from de to en rewrites README.md, INDEX.md and the year
     list at once and the headings of every page on the next run, without the LLM; only a page
     with a section named like a heading of the new template fails (it stays as it was, the run
     reports why)."""

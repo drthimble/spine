@@ -188,7 +188,7 @@ def test_split_parts_greedy_at_turn_boundaries():
     assert split_parts(["a" * 4, "b" * 4, "c" * 4], 10) == ["a" * 4 + "\n\n" + "b" * 4, "c" * 4]
 
 
-def test_split_parts_cuts_an_oversize_turn():                    # Review Focus 3
+def test_split_parts_cuts_an_oversize_turn():
     assert split_parts(["x" * 25, "y"], 10) == ["x" * 10, "x" * 10, "x" * 5 + "\n\n" + "y"]
 
 
@@ -212,7 +212,7 @@ def _merge_input(result: dict) -> dict:
     return out
 
 
-def test_long_chat_is_split_and_merged(tmp_path):                # Review Focus 3
+def test_long_chat_is_split_and_merged(tmp_path):
     events = _base_events(tmp_path)
     turns = [label_turn(e) for e in events]
     # 600 tokens = 1800 chars: the first three turns fit one part; the fourth (2484 chars) is cut.

@@ -342,7 +342,7 @@ def test_auth_env_refuses_a_bogus_inherited_config_count(monkeypatch):
 
 def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeypatch,
                                                                 loopback, askpass):
-    """Review Focus 3: without a token or with a wrong one the forge answers 401; git fails with
+    """Without a token or with a wrong one the forge answers 401; git fails with
     its message, which holds neither the token nor the header, instead of prompting (a prompt
     program is set, as in an IDE terminal; a curl trace is on, its redaction off)."""
     monkeypatch.setenv("GIT_TRACE_CURL", "1")
@@ -592,7 +592,7 @@ def test_merge_with_both_sides_changed_merges(tmp_path):
 
 
 def test_squashed_changes_merge_without_conflict(tmp_path):
-    """Review Focus 2: spine's commits went out as a pull request that the forge squash-merged
+    """spine's commits went out as a pull request that the forge squash-merged
     (after another edit on main); the same changes on both sides merge without a conflict."""
     origin, a, b = _base(tmp_path, {"README.md": "base\n", "pages/topic.md": "old\n"})
     _commit(b, "chat", {"chats/2026/c-1.md": "chat\n"})
@@ -610,7 +610,7 @@ def test_squashed_changes_merge_without_conflict(tmp_path):
 
 
 def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
-    """Review Focus 4: the same lines changed here and in the forge, a chat file among them
+    """The same lines changed here and in the forge, a chat file among them
     (spine's generated files alone would be resolved, see below)."""
     origin, a, b = _base(tmp_path, {"README.md": "line\n", "SCHEMA.md": "schema\n",
                                     "chats/2026/c-1.md": "chat\n"})

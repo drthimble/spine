@@ -218,7 +218,7 @@ def test_yaml_style_hand_edits_are_read():
 
 
 def test_front_matter_errors():
-    # Review Focus 4: a front matter destroyed by hand fails with a reason, never silently.
+    # A front matter destroyed by hand fails with a reason, never silently.
     with pytest.raises(FrontMatterError, match="no front matter"):
         read_front_matter("# Only a body\n")
     with pytest.raises(FrontMatterError, match="no front matter"):
@@ -612,7 +612,7 @@ def test_changed_value_loses_the_tick():
 
 
 def test_tick_variants():
-    """Review Focus 2: `[X]`, an old file with CRLF, a scope with parentheses, a fact without a
+    """`[X]`, an old file with CRLF, a scope with parentheses, a fact without a
     topic and a new status at the same value keep tick and note; an old line not ticked sets
     nothing, a ticked one of another topic neither, and the front matter stays as it is."""
     old = ("---\r\nchat_id: \"c:1\"\r\n---\r\n\r\n"

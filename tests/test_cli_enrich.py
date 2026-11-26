@@ -183,7 +183,7 @@ def test_enrich_hands_the_llm_client_the_key_from_its_environment_variable(tmp_p
 
 def test_enrich_with_a_missing_tag_list_is_rc2_without_traceback(tmp_path, monkeypatch,
                                                                  capsys):
-    """Review Focus 5: a missing, then an invalid tag list stops `spine enrich` and
+    """A missing, then an invalid tag list stops `spine enrich` and
     `run --enrich` with a message and rc 2 before anything is read in or sent."""
     folder = tmp_path / "ppx"
     folder.mkdir()
@@ -521,7 +521,7 @@ def test_ingest_enrich_goes_on_after_a_rejected_file(tmp_path, monkeypatch):
 
 def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_tags(
         tmp_path, monkeypatch, capsys):
-    """Review Focus 1: `run --enrich` ingests, enriches, then syncs, so the Hindsight sink, which
+    """`run --enrich` ingests, enriches, then syncs, so the Hindsight sink, which
     waits for a current enrichment, gets the chat in the same run, with its tags. When the chat
     grows after its delivery, the next `run --enrich` delivers it grown and with its new tags."""
     folder = tmp_path / "ppx"
@@ -1067,7 +1067,7 @@ def test_enrich_without_wiki_says_none_yet(tmp_path, monkeypatch):
 
 @needs_git
 def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeypatch, capsys):
-    """Review Focus 3: a broken topics.toml (invalid TOML, an alias at two topics, an unknown
+    """A broken topics.toml (invalid TOML, an alias at two topics, an unknown
     key) stops `spine enrich` and `--enrich` with the file and the reason, rc 2, before anything
     is read in or sent to the LLM."""
     from tests.wiki_helpers import init_repo

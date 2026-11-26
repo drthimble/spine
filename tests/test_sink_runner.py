@@ -300,7 +300,7 @@ def test_sync_attaches_the_chats_tags(tmp_path, close_after):
 
 
 def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path, close_after):
-    """Review Focus 1: a chat grows after it was enriched and delivered."""
+    """A chat grows after it was enriched and delivered."""
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -503,7 +503,7 @@ def test_the_verdict_waits_only_for_what_stops_the_gate(tmp_path, close_after):
 
 
 def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
-    """Review Focus 5: a chat that waits for the home wiki is not blamed on the enrichment."""
+    """A chat that waits for the home wiki is not blamed on the enrichment."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
     put_enrichment(db, log, "s:med", tags=("medical",))         # s:gar never enriched
@@ -538,7 +538,7 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
 
 
 def test_a_sync_asks_each_precondition_once_per_chat(tmp_path, close_after):
-    """Review Focus 1: sync asks gate once per chat and counts the warnings from its verdicts,
+    """sync asks gate once per chat and counts the warnings from its verdicts,
     so no precondition is asked twice for a chat (a home wiki's precondition reads its file)."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar

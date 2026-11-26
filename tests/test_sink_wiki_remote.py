@@ -354,7 +354,7 @@ def test_failed_push_is_retried_by_the_next_run(wiki):
 
 
 def test_remote_edit_and_unpushed_commit_merge_and_push(wiki):
-    """Review Focus 1: a summary edited in the forge while spine has a commit the forge does not
+    """A summary edited in the forge while spine has a commit the forge does not
     have (its push failed): the next run merges without a conflict, keeps the edit and pushes
     both."""
     base = _base(wiki)
@@ -391,7 +391,7 @@ def test_remote_edit_and_unpushed_commit_merge_and_push(wiki):
 
 
 def test_conflict_on_pull_leaves_the_repo_clean_and_pushes_nothing(wiki):
-    """Review Focus 4: the same line changed here and in the forge."""
+    """The same line changed here and in the forge."""
     base = _base(wiki)
     path = wiki.path_of(base)
     remote = wiki.web_commit({path: lambda text: text.replace("## Zusammenfassung\n\n",
@@ -562,7 +562,7 @@ def test_other_push_failures_stay_errors(wiki):
 # --- the retry loop: origin moved on before the push (§5.5.5) -----------------------------------
 
 def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
-    """Review Focus 4: two instances push at once. Another one pushed after this run fetched:
+    """Two instances push at once. Another one pushed after this run fetched:
     git refuses the push (fetch first), the run fetches, merges and pushes again, and both
     commits reach origin, without a publish_error."""
     _base(wiki)
@@ -704,7 +704,7 @@ def test_a_protected_branch_still_falls_back(wiki, monkeypatch):
 
 
 def test_behind_then_protected_merges_and_falls_back(wiki, monkeypatch):
-    """Review Focus 4, the loop meets the fallback: another instance pushed to main after this
+    """The loop meets the fallback: another instance pushed to main after this
     run fetched, and then main was protected. git refuses the first push itself (fetch first,
     before the forge's hook runs); after the merge the hook refuses the second, and the merged
     state goes out as the pull request, with push_retries."""
@@ -790,7 +790,7 @@ def test_pr_only_pushes_the_spine_branch_and_reuses_an_open_pull(wiki):
 
 
 def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
-    """Review Focus 2: the forge squash-merged spine's pull request (after another edit on main);
+    """The forge squash-merged spine's pull request (after another edit on main);
     the next run pulls without a conflict and opens no empty pull request."""
     wiki.web_commit({"notes/welcome.md": "welcome\n"})
     wiki.use(mode="pr_only")
@@ -1156,7 +1156,7 @@ def test_a_refused_token_names_its_source(wiki):
 
 
 def test_maintain_pages_false_pulls_and_publishes_only_chat_files(wiki):
-    """Review Focus 5 with a forge: the maintaining instance pushed its page, review.md,
+    """With a forge: the maintaining instance pushed its page, review.md,
     mapping.toml and index; the instance with maintain_pages = false pulls them, commits only
     its chat file and pushes it to main, and the maintained files on main stay as they were,
     without an LLM call. The pull request route (on a protected main) works the same."""

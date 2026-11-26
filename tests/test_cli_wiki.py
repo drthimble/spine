@@ -679,7 +679,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
 
 @needs_git
 def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys):
-    """Review Focus 1: a repo path inside another git repo (the pipeline's checkout, a dotfiles
+    """A repo path inside another git repo (the pipeline's checkout, a dotfiles
     repo under $HOME) is an error for the wiki sink alone: rc 2, nothing written or committed
     in the other repo, and the other sink still runs."""
     from tests.wiki_helpers import commits, git, init_repo
@@ -1063,7 +1063,7 @@ def test_cli_sync_pulls_then_pushes(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
-    """Review Focus 3: a token source that is missing, empty or holds no token skips the wiki
+    """A token source that is missing, empty or holds no token skips the wiki
     with a message naming the source, never a token: rc 2, nothing written, committed or
     pushed, and the other sink still runs."""
     import json
@@ -1105,7 +1105,7 @@ def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: the same line changed here and in the forge. The pull aborts the merge
+    """The same line changed here and in the forge. The pull aborts the merge
     and leaves the tree clean; the message names the file, the wiki is skipped (rc 2) and
     nothing is pushed; the other sink still runs."""
     from tests.wiki_helpers import commits, git
@@ -2000,7 +2000,7 @@ def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: `spine sync --sink team` before the home wiki has the chat: it waits
+    """`spine sync --sink team` before the home wiki has the chat: it waits
     (deferred, on the retry list), nothing is rendered from the SSOT, and the run says what it
     waits for (rc 0: waiting is no failure). Once the home wiki ran, the next `--sink team`
     delivers it from the retry list, from the home wiki as its last run left it."""
@@ -2036,7 +2036,7 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
 
 @needs_git
 def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypatch, capsys):
-    """Review Focus 1 end to end: you correct a shared summary in your home wiki and the chat does
+    """End to end: you correct a shared summary in your home wiki and the chat does
     not change. The next sync takes the correction into the team wiki (its own commit), without
     an LLM call; a second sync changes nothing."""
     from spine.wiki.chatfile import set_author
@@ -2238,7 +2238,7 @@ def test_a_chat_outside_the_team_tags_is_excluded_not_deferred(tmp_path, monkeyp
 
 @needs_git
 def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypatch, capsys):
-    """Review Focus 5 in a full sync: the home wiki's pull hits a conflict and is skipped (rc
+    """In a full sync: the home wiki's pull hits a conflict and is skipped (rc
     2); the team wiki still runs, and a new chat, which the home wiki has no file of, waits for
     it (deferred, with the warning) instead of being rendered from the SSOT."""
     from spine.log import EventLog

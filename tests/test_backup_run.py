@@ -509,7 +509,7 @@ def test_restore_refuses_a_bare_db(tmp_path, capsys, monkeypatch):
 
 
 def test_restore_uses_the_restored_config_for_db_and_wiki(tmp_path, monkeypatch, capsys):
-    """Review Focus 3: the zip's spine.toml names other.db and wikis/other, which are not here.
+    """The zip's spine.toml names other.db and wikis/other, which are not here.
     The preview reckons with them (no current database, a working copy to make), and nothing
     is written at the current config's db or home wiki."""
     instance = _make_instance(tmp_path, monkeypatch, wiki=True)
@@ -839,7 +839,7 @@ def test_restore_preview_ends_with_the_ask(instance, capsys, monkeypatch):
 
 @pytest.mark.parametrize("only", [None, "wiki", "db,wiki"])
 def test_restore_leaves_out_the_chat_file_of_a_chat_deleted_since(instance, capsys, only):
-    """Review Focus 1 through the CLI: the chat deleted after the backup is on the delete list
+    """Through the CLI: the chat deleted after the backup is on the delete list
     the home wiki is restored against, the current one's or the restored database's."""
     repo = instance / "wikis" / "home"
     with closing(EventLog(instance / "spine.db")) as log:

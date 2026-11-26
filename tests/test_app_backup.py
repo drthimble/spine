@@ -796,7 +796,7 @@ def test_confirm_without_an_upload_is_refused(client, inst, runner):
     assert runner.current() is None
 
 
-def test_too_large_upload_shows_on_the_backup_card(app, client, inst):     # Review Focus 5
+def test_too_large_upload_shows_on_the_backup_card(app, client, inst):
     app.config["MAX_CONTENT_LENGTH"] = 10
     response = _upload(client, b"SQLite format 3\x00" + b"x" * 100)
     assert response.status_code == 413

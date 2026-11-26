@@ -98,7 +98,7 @@ def test_one_failing_sink_does_not_stop_the_others(tmp_path):
     log.close()
 
 
-def test_rerun_after_sink_failure_uses_stored_branch_ids(tmp_path):     # Review Focus 2
+def test_rerun_after_sink_failure_uses_stored_branch_ids(tmp_path):
     log, sink = _synced(tmp_path, BASE, GROW, FORK)
     (doc,) = log.document_ids()
     first = delete_document(doc, log=log, sinks=[("hs", _FailingSink())], deleted_at=ING)
@@ -215,7 +215,7 @@ def test_unknown_document_raises_lookup_error(tmp_path):
     log.close()
 
 
-def test_v1_database_fails_loudly(tmp_path):                            # Review Focus 4
+def test_v1_database_fails_loudly(tmp_path):
     log, sink = _synced(tmp_path, BASE)
     (doc,) = log.document_ids()
     # A V1 SSOT opened with V2 code still carries the old unconditional trigger.

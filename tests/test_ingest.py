@@ -118,7 +118,7 @@ def test_a_file_that_is_not_utf8_is_rejected_and_the_rest_ingested(tmp_path):
 
 
 def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
-    """Review Focus 2: a conversations.json whose second element is not an object."""
+    """A conversations.json whose second element is not an object."""
     conversations = tmp_path / "conversations.json"
     linear = json.loads((FIX_CHATGPT / "linear.json").read_text(encoding="utf-8"))
     conversations.write_text(json.dumps([*linear, 5]), encoding="utf-8")
@@ -131,7 +131,7 @@ def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
 
 
 def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):
-    """Review Focus 2: a Claude Code record with `message` as a string."""
+    """A Claude Code record with `message` as a string."""
     folder = tmp_path / "cc"
     folder.mkdir()
     shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", folder / "good.jsonl")
@@ -211,7 +211,7 @@ def test_a_named_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
 
 @needs_an_unlistable_folder
 def test_a_subfolder_that_cannot_be_listed_is_rejected_under_a_recursive_glob(tmp_path):
-    """Review Focus 5: claude-code searches its folder recursively (`**/*.jsonl`)."""
+    """claude-code searches its folder recursively (`**/*.jsonl`)."""
     cc = tmp_path / "cc"
     cc.mkdir()
     shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", cc)
@@ -242,7 +242,7 @@ def test_a_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
 
 @needs_an_unlistable_folder
 def test_a_flat_glob_does_not_look_into_subfolders(tmp_path):
-    """Review Focus 5: perplexity's `*.md` reads only the folder itself, so a subfolder that
+    """perplexity's `*.md` reads only the folder itself, so a subfolder that
     cannot be listed is none of its business."""
     folder = tmp_path / "in"
     folder.mkdir()

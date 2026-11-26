@@ -519,7 +519,7 @@ def test_the_overview_explains_its_words(client, inst, secret):
 
 
 def test_a_chat_held_for_two_reasons_counts_in_both(client, inst, secret):
-    # Review Focus 2: one chat held back for both reasons counts in both parts; a reason the app
+    # One chat held back for both reasons counts in both parts; a reason the app
     # does not know (a newer core) is a holding back without a reason, never its raw name.
     own = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"enrichment": 1, "home wiki": 1}}
     other = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"later": 1}}
@@ -566,7 +566,7 @@ def test_deferred_shows_as_held_not_error(client, inst, secret):
 
 
 def test_failure_reasons_are_escaped_and_name_an_unknown_chat_by_its_id(client, inst, secret):
-    # Review Focus 4: a reason with HTML in it, of a chat that is not in the SSOT.
+    # A reason with HTML in it, of a chat that is not in the SSOT.
     failed = [["gone:1", "<b>HTTP 500</b>"]]
     _finished_run(inst, {"enrich": {"n_enriched": 0, "n_left": 0, "n_failed": 1,
                                     "failed": failed},
@@ -1664,7 +1664,7 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
 ])
 def test_the_panel_names_the_state_as_the_overview_does(run_client, runner, inst,
                                                         details, rc, word):
-    # Review Focus 5: the word of run_outcome, the same as on the overview; "rc" only in the
+    # The word of run_outcome, the same as on the overview; "rc" only in the
     # title of the state.
     _write_config(inst, enrich=True)
     entry = {"rc": rc}

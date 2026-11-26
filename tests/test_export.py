@@ -92,7 +92,7 @@ def _noting_the_mode(monkeypatch) -> list[int]:
 
 
 def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch, umask_022):
-    """Review Focus 4: the new dump replaces the old one with the old one's mode, which the
+    """The new dump replaces the old one with the old one's mode, which the
     temp file has before anything is written into it (a private dump is never readable). 0o640
     is neither the temp file's own mode (0o600) nor the umask's (0o644)."""
     log = EventLog(tmp_path / "db")
@@ -144,7 +144,7 @@ def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_afte
 
 
 def test_export_writes_through_a_symlink(tmp_path):
-    """Review Focus 4: the dump replaces the file the link points to; the link stays."""
+    """The dump replaces the file the link points to; the link stays."""
     log = EventLog(tmp_path / "db")
     ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     real = tmp_path / "keep" / "dump.jsonl"
