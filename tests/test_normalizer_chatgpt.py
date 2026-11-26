@@ -258,3 +258,34 @@ def test_source_without_title_shows_its_url():
     evs = ChatGPTNormalizer().parse(None, json.dumps(convs))
     content = next(e for e in evs if e.meta["node_id"] == "a5").content
     assert content.endswith("- [https://d.example](https://d.example)")
+
+
+def _with_parts(node_id, text):
+    """websearch.json with the node's text replaced and its content_references dropped."""
+    convs = json.loads(_text("websearch.json"))
+    msg = convs[0]["mapping"][node_id]["message"]
+    msg["content"]["parts"] = [text]
+    (msg.get("metadata") or {}).pop("content_references", None)
+    evs = ChatGPTNormalizer().parse(None, json.dumps(convs))
+    return next(e for e in evs if e.meta["node_id"] == node_id).content
+
+
+def test_unclosed_marker_does_not_eat_the_text_after_it():
+    """A marker without its U+E201 ends at the next marker's U+E200: its text stays visible
+    (without the delimiters), nothing up to the next marker's end is lost."""
+    text = ("A citeturn0search1 B keeps this text. "
+            "More citeturn0search2 end.")
+    assert _with_parts("a1", text) == "A citeturn0search1 B keeps this text. More end."
+
+
+def test_unclosed_marker_without_data_does_not_eat_the_text_after_it():
+    text = "A cite B keeps this. More citeturn0search2 end."
+    assert _with_parts("a1", text) == "A cite B keeps this. More end."
+
+
+def test_other_private_use_chars_kept():
+    """Only the marker characters U+E200-U+E206 are web-search markup; the Apple logo (U+F8FF)
+    or a Nerd-Font glyph (U+E0B0) a user typed stays."""
+    text = "Mein  Mac zeigt  im Prompt."
+    assert _with_parts("u1", text) == text
+    assert _with_parts("a1", text) == text

@@ -15,9 +15,12 @@ _VISIBLE_RECIPIENTS = (None, "all")
 
 # Web-search answers carry markers in private-use characters: U+E200 type U+E202 data U+E201
 # (type e.g. `cite`, `entity`, `i`; an `i` marker has several data fields, also split by
-# U+E202), U+E203 ... U+E204 around a highlight, U+E206 alone after a paragraph.
-_MARKER = re.compile("([ \t]*)\ue200([^\ue201\ue202]*)(?:\ue202([^\ue201]*))?\ue201")
-_PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
+# U+E202), U+E203 ... U+E204 around a highlight, U+E206 alone after a paragraph. A marker ends
+# before the next U+E200, so an unclosed one keeps its text (only its delimiters go). Only
+# U+E200-U+E206 are removed: other private-use characters (the Apple logo, icon-font glyphs)
+# are text a user typed.
+_MARKER = re.compile("([ \t]*)\ue200([^\ue200-\ue202]*)(?:\ue202([^\ue200\ue201]*))?\ue201")
+_MARKER_CHARS = re.compile("[\ue200-\ue206]")
 _SOURCE_GROUPS = ("grouped_webpages", "grouped_webpages_model_predicted_fallback")
 
 
@@ -61,7 +64,7 @@ def _text(msg: dict) -> str:
     the web-search markers and append the sources as a list of links."""
     parts = (msg.get("content") or {}).get("parts") or []
     text = "\n".join(p for p in parts if isinstance(p, str))
-    text = _PRIVATE_USE.sub("", _MARKER.sub(_marker, text)).strip()
+    text = _MARKER_CHARS.sub("", _MARKER.sub(_marker, text)).strip()
     sources = _sources(msg)
     if text and sources:
         text += "\n\nSources:\n" + "\n".join(f"- [{t}]({u})" for t, u in sources)
