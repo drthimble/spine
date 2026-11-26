@@ -431,10 +431,10 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
 
 def _start_thalamus(instance: Instance) -> None:
     """While [app] thalamus of `instance` is on, start Thalamus with its spine.toml included (a
-    running one takes the include over: thalamus.ensure_running) in a thread of its own: the
-    app does not wait for it, and a daemon, so a quit does not either. Thalamus runs detached
-    and outlives the app. Not installed, or a start that fails, stops nothing: it goes into the
-    log, and the next start tries again."""
+    running one takes the include over: thalamus.ensure_running) without waiting for it
+    (thalamus.start_in_background, which the overview's card shows meanwhile). Thalamus runs
+    detached and outlives the app. Not installed, or a start that fails, stops nothing: it goes
+    into the log, and the next start tries again."""
     if not read_app_settings(instance.config_path).thalamus:
         return
     exe = thalamus.find_thalamus()
@@ -442,16 +442,7 @@ def _start_thalamus(instance: Instance) -> None:
         log.warning("Thalamus is switched on but not installed; "
                     "reinstall Spine with Dr.Thimble")
         return
-
-    def run() -> None:
-        try:
-            thalamus.ensure_running(exe, instance.config_path, instance.logs_dir)
-        except thalamus.ThalamusError as exc:
-            log.warning("cannot start Thalamus: %s", exc)
-        except Exception:
-            log.exception("cannot start Thalamus")
-
-    threading.Thread(target=run, name="thalamus-start", daemon=True).start()
+    thalamus.start_in_background(exe, instance.config_path, instance.logs_dir)
 
 
 def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:

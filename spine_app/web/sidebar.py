@@ -7,6 +7,7 @@ from __future__ import annotations
 import flask
 
 from spine_app.instance import Instance
+from spine_app.version import installed_version, split_version
 from spine_app.web.language import COOKIE_MAX_AGE, local_target
 from spine_app.web.state import app_state
 
@@ -20,10 +21,14 @@ def sidebar_cookie(instance: Instance) -> str:
     return f"spine_side_{instance.instance_id}"
 
 
-def template_context() -> dict[str, bool]:
-    """What every template of a request gets: whether the sidebar is folded."""
+def template_context() -> dict[str, bool | str | None]:
+    """What every template of a request gets: whether the sidebar is folded, and Spine's release
+    that it names under "Spine" (`spine_release`, None without metadata). The build number only
+    the card Instance shows (settings/data.py)."""
     cookie = flask.request.cookies.get(sidebar_cookie(app_state().instance))
-    return {"folded": cookie == FOLDED}
+    version = installed_version()
+    return {"folded": cookie == FOLDED,
+            "spine_release": None if version is None else split_version(version)[0]}
 
 
 @bp.post("/sidebar", endpoint="fold")

@@ -30,7 +30,7 @@
   <aside class="side">
     <div class="brand">
       <img class="logo" src="{{ url_for('static', filename='spine-logo.svg') }}" alt="">
-      <div class="label"><b>Spine</b><small>{{ t("base.local") }}</small></div>
+      <div class="label"><b>Spine</b><small>{{ t("base.local") }}</small>{% if spine_release %}<small title="{{ t('base.version_hint', release=spine_release) }}">{{ spine_release }}</small>{% endif %}</div>
       {% set fold_label = t("base.unfold") if folded else t("base.fold") %}
       <form class="side-fold" method="post" action="{{ url_for('sidebar.fold') }}">
         <input type="hidden" name="next" value="{{ here }}">

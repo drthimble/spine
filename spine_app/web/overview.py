@@ -81,13 +81,16 @@ def _overview(thalamus_error: str = ""):
 
 def _thalamus_card(config_path: Path) -> dict | None:
     """The card "Agent access": None while [app] thalamus is off (nothing asked of Thalamus then);
-    else whether Thalamus is installed and the start URL of the running one (None when it does
-    not run or does not answer in time: the card cannot tell the two apart), asked once."""
+    else whether Thalamus is installed, the start URL of the running one (None when it does
+    not run or does not answer in time: the card cannot tell the two apart), asked once, and
+    whether the app's own start of it has not ended yet (`starting`, thalamus.starting: the card
+    says so instead of offering "Start", and asks again until it has ended)."""
     if not read_app_settings(config_path).thalamus:
         return None
     exe = thalamus.find_thalamus()
     return {"installed": exe is not None,
-            "url": thalamus.running_url(exe) if exe is not None else None}
+            "url": thalamus.running_url(exe) if exe is not None else None,
+            "starting": exe is not None and thalamus.starting()}
 
 
 def thalamus_nav() -> bool:
@@ -105,8 +108,11 @@ def navigation():
 @bp.get("/thalamus", endpoint="thalamus")
 def open_thalamus():
     """The sidebar's item: the running Thalamus' start URL, asked once (at most
-    thalamus.STATUS_TIMEOUT); the card "Agent access" when it is not installed, does not run or
-    does not answer, as it shows that and "Start"; the overview while [app] thalamus is off."""
+    thalamus.STATUS_TIMEOUT) after the app's own start of it has ended (waited for up to
+    thalamus.START_TIMEOUT: the tab is a new one, and the app opens with Thalamus starting); the
+    card "Agent access" when it is not installed, does not run or does not answer, as it shows
+    that and "Start"; the overview while [app] thalamus is off."""
+    thalamus.wait_for_start()
     card = _thalamus_card(app_state().config_path)
     if card is None:
         return _to_page()

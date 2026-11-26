@@ -178,7 +178,9 @@ The overview shows the instance at a glance:
   --url`, waiting at most 3 seconds). **Thalamus is running.** comes with **Open Thalamus ↗**,
   which opens Thalamus' page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is
   not running or does not answer.** comes with **Start**, which starts it as the switch does and
-  waits until it answers. The buttons do not change the switch: it decides whether Thalamus
+  waits until it answers. The app opens its overview at once, before Thalamus it starts with
+  itself answers: until that start has ended the card says **Thalamus is starting …**, without a
+  button, and updates itself every second. The buttons do not change the switch: it decides whether Thalamus
   starts with Spine. A start or stop that fails shows Thalamus' output in the card ("no output,
   see logs/thalamus.log" when it printed nothing). Without Thalamus (a development install) the
   card says it is not installed. Quitting Spine never ends Thalamus. On Windows this is built
@@ -713,7 +715,8 @@ every start of the app starts it too, and the card **Agent access** on
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
 when Thalamus is not installed, does not run or does not answer within a few seconds, the card
 **Agent access**, which says which (with **Start** when it is installed). Only the click asks
-Thalamus (`thalamus app --url`); a page reads just the switch for it. Unticked and saved, the
+Thalamus (`thalamus app --url`), after the app's own start of it has ended; a page reads just the
+switch for it. Unticked and saved, the
 key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
 Thalamus (`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
 running or does not answer.** when there was none to stop. A start or stop that fails keeps the
@@ -728,7 +731,9 @@ Windows this is built but not yet tried out, as Thalamus itself.
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
 release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc1 ·
-Build 26k26p07**); run from the source code, it names the release alone.
+Build 26k26p07**); run from the source code, it names the release alone. The sidebar of every
+page names the release alone under **Spine** (**2.0.0rc1**), as Thalamus' sidebar does; the
+build number is here only.
 
 #### A new computer
 

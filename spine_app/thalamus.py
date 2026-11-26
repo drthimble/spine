@@ -32,6 +32,10 @@ _TAIL_LINES = 20         # lines of thalamus.log a failed start shows
 
 logger = logging.getLogger(__name__)   # not `log`: the log file of a start is `log`
 
+# Set while no start_in_background runs (cleared by one, set again when it has ended).
+_idle = threading.Event()
+_idle.set()
+
 
 class ThalamusError(Exception):
     """A start or stop of Thalamus failed; the text is Thalamus' output or a short English
@@ -101,6 +105,36 @@ def start(exe: Path, config_path: Path, logs_dir: Path) -> str:
         if ended or time.monotonic() >= deadline:
             raise ThalamusError(_tail(log_path, offset))
         time.sleep(_POLL)
+
+
+def start_in_background(exe: Path, config_path: Path, logs_dir: Path) -> None:
+    """ensure_running in a daemon thread of its own (the app's start does not wait for it, a quit
+    neither): a start that fails goes into the log. Until it has ended, starting() is True and
+    wait_for_start() waits for it: the app opens its overview at once, before Thalamus answers,
+    and the overview would offer "Start" for a Thalamus that is starting already."""
+    _idle.clear()
+
+    def run() -> None:
+        try:
+            ensure_running(exe, config_path, logs_dir)
+        except ThalamusError as exc:
+            logger.warning("cannot start Thalamus: %s", exc)
+        except Exception:
+            logger.exception("cannot start Thalamus")
+        finally:
+            _idle.set()
+
+    threading.Thread(target=run, name="thalamus-start", daemon=True).start()
+
+
+def starting() -> bool:
+    """Whether a start_in_background has not ended yet."""
+    return not _idle.is_set()
+
+
+def wait_for_start(timeout: float = START_TIMEOUT) -> None:
+    """Wait until no start_in_background runs, for up to `timeout` seconds."""
+    _idle.wait(timeout)
 
 
 def ensure_running(exe: Path, config_path: Path, logs_dir: Path) -> str:
