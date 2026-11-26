@@ -12,6 +12,7 @@ import pytest
 
 import spine.archive as archive_mod
 from spine.archive import Archive, _extended_length, _relation, anchor
+from tests.helpers import raising
 
 
 def _file(tmp_path, rel, data):
@@ -19,12 +20,6 @@ def _file(tmp_path, rel, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
-
-
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
 
 
 def test_keep_writes_packed_copy_named_by_hash(tmp_path):
@@ -56,7 +51,7 @@ def test_keep_same_name_other_content_keeps_both(tmp_path):
 
 
 def test_keep_leaves_no_temp_file_when_writing_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(os, "fsync", _raise(OSError(28, "No space left on device")))
+    monkeypatch.setattr(os, "fsync", raising(OSError(28, "No space left on device")))
     with pytest.raises(OSError):
         Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert list((tmp_path / "arc" / "hermes").iterdir()) == []

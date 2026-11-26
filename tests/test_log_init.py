@@ -6,7 +6,7 @@ import pytest
 
 from spine.log import EventLog
 from spine.runlog import RunLog
-from tests.helpers import make_event
+from tests.helpers import make_event, table_names
 
 
 def test_init_creates_table_triggers_index_and_wal(tmp_path):
@@ -43,11 +43,6 @@ def test_init_creates_missing_parent_dirs(tmp_path):
 readonly_stores = pytest.mark.parametrize("store", [EventLog, RunLog])
 
 
-def _tables(db) -> set[str]:
-    with closing(sqlite3.connect(db)) as con:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-
-
 @readonly_stores
 def test_readonly_open_of_a_missing_file_fails_and_creates_nothing(tmp_path, store):
     for db in (tmp_path / "spine.db", tmp_path / "knowledge" / "spine.db"):
@@ -73,7 +68,7 @@ def test_readonly_open_keeps_a_rollback_journal_and_adds_no_table(tmp_path, stor
     store(db, readonly=True).close()
     with closing(sqlite3.connect(db)) as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
-    assert _tables(db) == {"other"}
+    assert table_names(db) == {"other"}
 
 
 def test_readonly_read_of_a_cleanly_closed_wal_database(tmp_path):

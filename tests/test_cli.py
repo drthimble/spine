@@ -14,13 +14,14 @@ from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.normalizer import NORMALIZERS
 from spine.sink.runner import SyncSummary
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
-                               delete_setup, enrich_block, enrich_now, hindsight_posts,
-                               hindsight_sink, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, assert_said, delete_setup,
+                               enrich_block, enrich_now, hindsight_posts, hindsight_sink,
+                               log_state, runs, toml)
+from tests.fakes import FailingDeleteSink, NoDeleteSink
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
                            dir_with_a_latin1_file, export_zip, ingest_copy,
-                           needs_an_unlistable_folder, needs_git, read_events, unlistable_folder,
-                           unsearchable_folder)
+                           needs_an_unlistable_folder, needs_git, raising, read_events,
+                           unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -1239,16 +1240,6 @@ def test_cli_ingest_report_prints_n_deleted(tmp_path, capsys):
 
 # --- spine delete / spine docs -----------------------------------------------------------------
 
-class _FailingDeleteSink:
-    namespace = "knowledge"
-
-    def upsert(self, doc, *, async_=False):
-        pass
-
-    def delete(self, document_ids):
-        raise RuntimeError("HTTP 500")
-
-
 def test_cli_delete_without_yes_previews_and_aborts(tmp_path, monkeypatch, capsys):
     from tests.fakes import FakeSink
     fake = FakeSink()
@@ -1305,7 +1296,7 @@ def test_cli_delete_with_yes_deletes_everywhere(tmp_path, monkeypatch, capsys):
 def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, capsys):
     from spine import wiring
     from tests.fakes import FakeSink
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FailingDeleteSink("knowledge"))
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
@@ -1390,7 +1381,7 @@ base_url = "http://x"
 bank = "r"
 """
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=three)
-    by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": NoDeleteSink()}
+    by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": NoDeleteSink("r")}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         by_bank[resolved.config.bank]))
     hint = "not touched: team — re-run without --sink to delete there too"
@@ -1563,7 +1554,7 @@ def test_delete_with_two_sinks_flags(tmp_path, monkeypatch, capsys):
     from tests.fakes import FakeSink
     radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
-    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink("r")}
     built = []
 
     def build(resolved, prepared):
@@ -1589,7 +1580,7 @@ def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monk
     from tests.fakes import FakeSink
     radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
-    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink("r")}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         by_name[resolved.config.name]))
     capsys.readouterr()
@@ -1876,7 +1867,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
 
 
 def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FailingDeleteSink("knowledge"))
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     (r,) = runs(db)
     assert (r.command, r.rc) == ("delete", 2) and r.finished_at is not None
@@ -2706,12 +2697,6 @@ def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
         "fail  sink 'nope': no such sink in spine.toml; defined: main, b, c", "1 problem(s)"]
 
 
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
-
-
 def _archive_setup(tmp_path, archive=True):
     """A spine.toml in tmp_path with a perplexity folder (BASE), a Claude Code project folder
     (a copy of the fixtures) and, with `archive`, `[archive] path = "arc"`; returns (config,
@@ -2851,7 +2836,7 @@ format = "perplexity"
 def test_unarchived_file_ends_with_rc_2(tmp_path, capsys, monkeypatch):
     cfg, upload, cc = _archive_setup(tmp_path)
     [src] = upload.iterdir()
-    monkeypatch.setattr(Archive, "keep", _raise(OSError(28, "No space left on device")))
+    monkeypatch.setattr(Archive, "keep", raising(OSError(28, "No space left on device")))
     assert main(["ingest", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
     reason = "OSError: [Errno 28] No space left on device"

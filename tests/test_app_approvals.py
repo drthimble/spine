@@ -31,7 +31,7 @@ from spine_app.web.settings.sinks import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
-from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
+from tests.app_helpers import (BASE, OWN, TIMEOUT, app, body_field, client,  # noqa: E402,F401
                                in_english, in_request, runner, secret, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, form,  # noqa: E402
                             is_open, notes, parse)
@@ -1075,11 +1075,6 @@ def _pre(page: Node) -> str:
     return page.one("pre#preview").raw_text
 
 
-def _field(page: Node) -> str:
-    """The text of the page's field `body`, as it stands."""
-    return page.one("textarea[name=body]").raw_text
-
-
 def _edit_form(page: Node) -> Node:
     return form(page, "/chats/edit")
 
@@ -1118,7 +1113,7 @@ def test_a_sink_of_summaries_shows_the_summary_the_field_corrects(client, inst, 
     for name in ("wiki", "summary"):
         page = _page(client, "/chats/chat", id=BASE_ID, sink=name)
         [text] = approval_view.preview(cfg, name, db, BASE_ID)
-        assert _field(page) == editable.body
+        assert body_field(page) == editable.body
         assert _pre(page) == text and editable.body.strip() in _pre(page).replace("\r\n", "\n")
         assert page.one("[data-card=preview]").pos < page.one("[data-card=summary]").pos
         edit = _edit_form(page)
@@ -1147,7 +1142,7 @@ def test_the_field_is_the_chats_whatever_the_sink(client, inst, wiki):
         assert "Speichern" not in page.text and EDIT_HINT not in page.text
     page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert "## Zusammenfassung" not in _pre(page)          # the chat's turns, no summary
-    assert "## Zusammenfassung" in _field(page)
+    assert "## Zusammenfassung" in body_field(page)
 
 
 @needs_git
@@ -1206,7 +1201,7 @@ def test_a_save_the_core_refuses_shows_its_message_and_keeps_the_text(client, in
     [note] = page.all("[data-note=warn]")
     assert note.text == f"Nicht gespeichert {message.strip()}"
     assert note.pos < page.one("textarea[name=body]").pos      # the message above the text
-    assert _field(page) == typed
+    assert body_field(page) == typed
     # The fingerprint the text was written against: saving again is refused until the page is
     # loaded anew, so the text never lands on a summary written since. The preview stays.
     assert fields(_edit_form(page))["fingerprint"] == "posted"
@@ -1247,7 +1242,8 @@ def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
     response = _edit(client, body="Mein Text.\n")
     assert response.status_code == 422
     page = parse(response.get_data(as_text=True))
-    assert _note(page, "Es läuft schon ein Lauf.")[0] == "warn" and _field(page) == "Mein Text.\n"
+    assert _note(page, "Es läuft schon ein Lauf.")[0] == "warn"
+    assert body_field(page) == "Mein Text.\n"
     assert edits == []
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
@@ -1286,7 +1282,7 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     assert response.headers["Location"].endswith("&saved=1")
     for name in ("wiki", "summary"):
         page = _page(client, "/chats/chat", id=BASE_ID, sink=name, saved="1")
-        assert _field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand korrigiert: Grüße.\n"
+        assert body_field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand korrigiert: Grüße.\n"
         assert "Von Hand korrigiert: Grüße." in _pre(page)
         assert notes(page) == [("ok", SAVED)]
     assert _pre(_page(client, "/chats/chat", id=BASE_ID, sink="wiki")).startswith(head)

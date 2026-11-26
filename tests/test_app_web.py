@@ -44,10 +44,11 @@ from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E
 from spine_app.web.security import cookie_name                  # noqa: E402
 from spine_app.web.sidebar import sidebar_cookie                # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
-                               in_english, in_german, in_request, log_in, runner, secret,
-                               strict, thalamus_scenario, wait_until)
+                               in_english, in_german, in_request, log_in, output_value, runner,
+                               secret, strict, thalamus_scenario, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
+from tests.helpers import alive                                 # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -1420,19 +1421,6 @@ def test_secret_never_in_rendered_pages(client, secret):
 PORTION = ("run", "--enrich", "--limit")
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def _value(job, prefix: str) -> str:
-    """The rest of the first output line of `job` that starts with `prefix`."""
-    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
-
-
 def _write_config(inst, *, sources=True, sinks=True, enrich=False, extra="") -> None:
     """The instance's spine.toml with db = "spine.db" and, as asked, a [[sources]] entry, a
     sink and [enrich]; `extra` goes at the end."""
@@ -1768,14 +1756,14 @@ def test_quit_with_cancel_leaves_no_child(run_client, runner, inst, shutdown):
     _write_config(inst)
     _scenario(inst, {"grandchild": True, "wait_for": "go"})
     job = _start(run_client, runner)
-    child, grandchild = int(_value(job, "pid ")), int(_value(job, "grandchild "))
+    child, grandchild = int(output_value(job, "pid ")), int(output_value(job, "grandchild "))
     with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
         assert response.status_code == 200
         assert "beendet" in response.get_data(as_text=True)
     assert shutdown.calls == 1
     assert job.wait(TIMEOUT) and job.state == "cancelled"
-    assert not _alive(child)
-    wait_until(lambda: not _alive(grandchild))        # reaped by init once it is dead
+    assert not alive(child)
+    wait_until(lambda: not alive(grandchild))        # reaped by init once it is dead
 
 
 def test_quit_with_cancel_without_a_run_quits(run_client, shutdown):

@@ -30,6 +30,7 @@ from spine_app.instance import (MINIMAL_CONFIG, InstanceLock, load_or_create_sec
                                 open_instance, try_lock)
 from spine_app.thalamus import ThalamusError, running_url
 from tests.app_helpers import fake_thalamus, wait_until  # noqa: F401
+from tests.helpers import alive
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -73,14 +74,6 @@ def _free_port() -> int:
 def _write_app_json(inst, port, pid=12345):
     inst.app_json.write_text(json.dumps({"port": port, "pid": pid, "instance": inst.instance_id}),
                              encoding="utf-8")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _must_not_serve(*args, **kwargs):
@@ -838,7 +831,7 @@ def test_quit_cancels_a_running_job(tmp_path, monkeypatch):
     thread.join(timeout=5)
     assert not thread.is_alive() and outcome == [0]
     assert job.wait(0) and job.state == "cancelled"
-    assert not _alive(pid)
+    assert not alive(pid)
 
 
 def test_quit_sends_nothing_without_the_proof(tmp_path, monkeypatch):
@@ -1093,7 +1086,7 @@ def test_serve_shuts_the_runner_down_after_ctrl_c(tmp_path, monkeypatch):
     assert "waiting" in job.tail(100)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
     assert job.wait(0) and job.state == "cancelled"     # shut down within serve
-    assert not _alive(pid)
+    assert not alive(pid)
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
 
@@ -1150,7 +1143,7 @@ def test_serve_shuts_the_runner_down_on_sigterm_and_sighup(tmp_path, monkeypatch
     assert "waiting" in job.tail(100)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
     assert job.wait(0) and job.state == "cancelled"     # shut down within serve
-    assert not _alive(pid)
+    assert not alive(pid)
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
 

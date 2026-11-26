@@ -5,8 +5,9 @@ import shutil
 import pytest
 
 from spine.cli import main
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, chat_files,
-                               delete_setup, enrich_block, fake_bank, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, delete_setup,
+                               enrich_block, fake_bank, log_state, runs, toml)
+from tests.fakes import NoDeleteSink
 from tests.helpers import ingest_copy, needs_git, text
 
 
@@ -818,7 +819,7 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
 
 
 def test_cli_delete_preview_names_a_sink_that_cannot_delete(tmp_path, monkeypatch, capsys):
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, NoDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, NoDeleteSink("r"))
     capsys.readouterr()
     assert main(["delete", doc, "--config", str(cfg)]) == 2
     assert "sinks: main (cannot delete)" in capsys.readouterr().out.splitlines()

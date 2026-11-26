@@ -6,7 +6,7 @@ import pytest
 
 from spine.approvals import Approval, ApprovalGate, ApprovalStore
 from spine.log import EventLog, content_fingerprint
-from tests.helpers import ingest_copy
+from tests.helpers import ingest_copy, table_names
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -110,14 +110,6 @@ def test_forget_drops_the_rows_of_every_sink(tmp_path):
     log.close()
 
 
-def _tables(db) -> set[str]:
-    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    finally:
-        con.close()
-
-
 def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
     """A read-only store makes nothing: in a file without the approvals table every chat is
     undecided ("new"); once a writer has made it and decided, the same store reads the
@@ -126,10 +118,10 @@ def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_pa
     ro = ApprovalStore(db, readonly=True)
     gate = ApprovalGate(log, ro, "team")
     assert ro.get("team", doc) is None and gate.status(doc) == "new"
-    assert "approvals" not in _tables(db)
+    assert "approvals" not in table_names(db)
     with pytest.raises(sqlite3.OperationalError):
         gate.decide(doc, "approved", ING)
-    assert "approvals" not in _tables(db)
+    assert "approvals" not in table_names(db)
 
     writer = ApprovalStore(db)
     ApprovalGate(log, writer, "team").decide(doc, "approved", ING)

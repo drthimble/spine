@@ -8,7 +8,7 @@ from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, enriched_before, is_current
 from spine.log import EventLog, content_fingerprint
 from tests.enrich_helpers import put_enrichment, stored_enrichments, valid_result
-from tests.helpers import ingest_copy
+from tests.helpers import ingest_copy, table_names
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -115,14 +115,6 @@ def test_forget_removes_the_row(tmp_path):
     log.close()
 
 
-def _tables(db) -> set[str]:
-    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    finally:
-        con.close()
-
-
 def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
     """A read-only store makes nothing: a file without the enrichments table has no
     enrichment; once a writer has stored one, the same store reads it. Every write fails."""
@@ -131,7 +123,7 @@ def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_pa
     assert ro.get(base) is None and ro.tags(base) == () and stored_enrichments(db) == []
     with pytest.raises(sqlite3.OperationalError):
         ro.put(_enrichment(base))
-    assert "enrichments" not in _tables(db)
+    assert "enrichments" not in table_names(db)
 
     stored = put_enrichment(db, log, base, tags=("ai",))
     assert ro.get(base) == stored and ro.tags(base) == ("ai",)

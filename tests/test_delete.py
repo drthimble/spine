@@ -12,7 +12,7 @@ from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.cli_helpers import hindsight_sink
 from tests.enrich_helpers import put_enrichment
-from tests.fakes import FakeSink
+from tests.fakes import FailingDeleteSink, FakeSink, NoDeleteSink
 from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -37,24 +37,6 @@ def _synced(tmp_path, *files):
     return log, sink
 
 
-class _NoDeleteSink:
-    """A sink without the optional delete hook (like RadarSink)."""
-    namespace = ""
-
-    def upsert(self, doc, *, async_=False):
-        pass
-
-
-class _FailingSink:
-    namespace = ""
-
-    def upsert(self, doc, *, async_=False):
-        pass
-
-    def delete(self, document_ids):
-        raise RuntimeError("HTTP 500")
-
-
 def test_delete_removes_every_branch_everywhere(tmp_path):
     log, sink = _synced(tmp_path, BASE, GROW, FORK)
     (doc,) = log.document_ids()
@@ -72,7 +54,7 @@ def test_delete_removes_every_branch_everywhere(tmp_path):
 def test_sink_without_delete_is_reported_unsupported(tmp_path):
     log, _ = _synced(tmp_path, BASE)
     (doc,) = log.document_ids()
-    r = delete_document(doc, log=log, sinks=[("radar", _NoDeleteSink())], deleted_at=ING)
+    r = delete_document(doc, log=log, sinks=[("radar", NoDeleteSink())], deleted_at=ING)
     assert r.sinks == {"radar": "unsupported"} and r.ok
     assert log.events_for_document(doc) == []
     log.close()
@@ -90,7 +72,7 @@ def test_deleting_providers_are_the_sinks_that_can_delete():
 def test_one_failing_sink_does_not_stop_the_others(tmp_path):
     log, sink = _synced(tmp_path, BASE, GROW, FORK)
     (doc,) = log.document_ids()
-    r = delete_document(doc, log=log, sinks=[("bad", _FailingSink()), ("hs", sink)],
+    r = delete_document(doc, log=log, sinks=[("bad", FailingDeleteSink()), ("hs", sink)],
                         deleted_at=ING)
     assert r.sinks["bad"] == "failed: HTTP 500" and r.sinks["hs"] == "deleted"
     assert not r.ok
@@ -101,7 +83,7 @@ def test_one_failing_sink_does_not_stop_the_others(tmp_path):
 def test_rerun_after_sink_failure_uses_stored_branch_ids(tmp_path):
     log, sink = _synced(tmp_path, BASE, GROW, FORK)
     (doc,) = log.document_ids()
-    first = delete_document(doc, log=log, sinks=[("hs", _FailingSink())], deleted_at=ING)
+    first = delete_document(doc, log=log, sinks=[("hs", FailingDeleteSink())], deleted_at=ING)
     assert not first.ok and first.sinks["hs"].startswith("failed: ")
     assert sink.docs                       # the sink still holds the chat
 
@@ -125,7 +107,7 @@ def _partly_deleted(tmp_path):
     enrichments, approvals = EnrichStore(db), ApprovalStore(db)
     for d in (base, lora):
         approvals.set(Approval("team", d, "approved", "cfp", ING))
-    report = delete_document(base, log=log, sinks=[("bad", _FailingSink())], deleted_at=ING,
+    report = delete_document(base, log=log, sinks=[("bad", FailingDeleteSink())], deleted_at=ING,
                              enrichments=enrichments, approvals=approvals)
     return log, enrichments, approvals, base, lora, report
 

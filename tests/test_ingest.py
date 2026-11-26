@@ -15,7 +15,7 @@ from spine.log import EventLog
 from spine.schema import NormalizationError
 from spine.normalizer import NORMALIZERS
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, copy_to, dir_with_a_latin1_file,
-                           ingest_copy, needs_an_unlistable_folder, read_events,
+                           ingest_copy, needs_an_unlistable_folder, raising, read_events,
                            unlistable_folder, unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -384,12 +384,6 @@ def test_which_formats_consume_their_files():
     assert not getattr(NORMALIZERS["claude-code"], "consume", False)
 
 
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
-
-
 def _upload(tmp_path) -> Path:
     """A copy of BASE (perplexity, a format that consumes its files) in `tmp_path/in`."""
     folder = tmp_path / "in"
@@ -428,7 +422,7 @@ def test_a_file_whose_content_is_archived_already_counts_as_archived(tmp_path):
 ])
 def test_file_that_cannot_be_archived_stays(tmp_path, monkeypatch, exc, reason):
     src = _upload(tmp_path)
-    monkeypatch.setattr(Archive, "keep", _raise(exc))
+    monkeypatch.setattr(Archive, "keep", raising(exc))
     log = EventLog(tmp_path / "db")
     s = ingest_path(src, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
     log.close()

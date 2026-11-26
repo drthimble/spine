@@ -36,6 +36,23 @@ class FakeSink:
         self.finish_calls += 1
 
 
+class NoDeleteSink:
+    """A sink without the optional delete hook (like RadarSink)."""
+
+    def __init__(self, namespace: str = "") -> None:
+        self.namespace = namespace
+
+    def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
+        pass
+
+
+class FailingDeleteSink(NoDeleteSink):
+    """A sink whose delete always fails, as a server answering HTTP 500 would."""
+
+    def delete(self, document_ids: list[str]) -> None:
+        raise RuntimeError("HTTP 500")
+
+
 class FakeChatClient:
     """In-memory ChatClient for tests. Each call takes the next of `replies`: a str becomes
     Completion(s, "stop", 100, 10), a Completion is returned as is, an Exception is raised.

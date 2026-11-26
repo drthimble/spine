@@ -34,8 +34,8 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import git, init_repo                   # noqa: E402
-from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
-                               in_english, runner, secret, wait_until)
+from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, body_field,  # noqa: E402,F401
+                               client, in_english, runner, secret, wait_until)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -118,11 +118,6 @@ def _listed(page: Node) -> list[str]:
 
 def _warnings(page: Node) -> list[str]:
     return [text for kind, text in notes(page) if kind == "warn"]
-
-
-def _field(page: Node) -> str:
-    """The text in the summary's field."""
-    return page.one("textarea[name=body]").raw_text
 
 
 def _nav(page: Node) -> list[str]:
@@ -389,7 +384,7 @@ def test_chat_page_shows_the_summary_in_a_field(client, inst, wiki):
     assert chat_page.editable is not None and "## Zusammenfassung" in chat_page.editable.body
     page = _get(client, "/chats/chat", id=BASE_ID)
     summary = page.one("[data-card=summary]")
-    assert _field(summary) == chat_page.editable.body
+    assert body_field(summary) == chat_page.editable.body
     assert fields(form(summary, "/chats/edit")) == {
         "id": BASE_ID, "fingerprint": chat_page.editable.fingerprint,
         "body": chat_page.editable.body}
@@ -462,7 +457,7 @@ def test_versions_error_keeps_the_field(client, inst, wiki, monkeypatch, raised,
     assert chat_page.editable is not None
     assert (chat_page.versions, chat_page.versions_error) == (None, error)
     page = _get(client, "/chats/chat", id=BASE_ID)
-    assert _field(page) == chat_page.editable.body
+    assert body_field(page) == chat_page.editable.body
 
 
 # --- earlier versions of a summary ------------------------------------------------------------
@@ -509,7 +504,7 @@ def test_versions_fold_beside_the_field(client, inst, wiki):
         assert posts_to(take) == "/chats/edit"          # it sends the form, the field with it
     assert GIT_HINT not in outer.text
     # The field stays as it is: the versions are beside it, not in it.
-    assert _field(page) == "# T\n\nJetzt.\n"
+    assert body_field(page) == "# T\n\nJetzt.\n"
     # More earlier versions than [app] summary_versions: the newest ones, then where the rest is.
     with inst.config_path.open("a", encoding="utf-8") as config:
         config.write("\n[app]\nsummary_versions = 1\n")
@@ -719,7 +714,7 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
                      body="# T\r\n\r\n## Zusammenfassung\r\n\r\nVon Hand: Grüße.\r\n")
     assert response.status_code == 303, response.get_data(as_text=True)
     page = _get(client, "/chats/chat", id=BASE_ID, saved="1")
-    assert _field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand: Grüße.\n"
+    assert body_field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand: Grüße.\n"
     assert notes(page.one("[data-card=summary]")) == [("ok", SAVED)]
     assert "Von Hand: Grüße." in wiki.read_text(encoding="utf-8")
     assert [r.document_id for r in read_chats(inst.config_path, match="von hand").rows] \
@@ -775,12 +770,12 @@ def test_a_version_with_markup_shows_as_text(client, inst, wiki, fake_spine):
     raw = _raw(client, "/chats/chat", id=BASE_ID)
     assert "<script>" not in raw and "</textarea><script>" not in raw
     assert _versions(parse(raw))[0].one("pre").raw_text == body
-    assert _field(parse(raw)) == "# T\n\nJetzt.\n"
+    assert body_field(parse(raw)) == "# T\n\nJetzt.\n"
     response = _take(client, version.commit)
     assert response.status_code == 200
     raw = response.get_data(as_text=True)
     assert "<script>" not in raw
-    assert _field(parse(raw)) == body
+    assert body_field(parse(raw)) == body
 
 
 @needs_git
@@ -815,7 +810,7 @@ def test_take_works_while_a_job_runs(client, inst, wiki, runner, fake_spine):
     assert disabled(page.one("[data-card=summary] button", text="Speichern"))
     response = _take(client, version.commit)
     assert response.status_code == 200
-    assert _field(_parsed(response)) == version.body
+    assert body_field(_parsed(response)) == version.body
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 

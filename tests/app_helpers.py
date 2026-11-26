@@ -44,6 +44,16 @@ def wait_until(condition, timeout: float = TIMEOUT) -> None:
         time.sleep(0.01)
 
 
+def output_value(job, prefix: str) -> str:
+    """The rest of the first output line of `job` that starts with `prefix`."""
+    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
+
+
+def body_field(page) -> str:
+    """The text of the page's field `body` (a chat's summary), as it stands."""
+    return page.one("textarea[name=body]").raw_text
+
+
 def settings_raw(client, query: str = "", parts=SETTINGS_PARTS) -> str:
     """The pages `parts` of the settings as sent (`query` e.g. "?saved=wiki"), one after the
     other (for what must not be in any of them: secrets, escaping)."""
