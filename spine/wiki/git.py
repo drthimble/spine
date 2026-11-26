@@ -14,12 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # git over http(s) gives up once less than LOW_SPEED_LIMIT bytes a second came for
-# LOW_SPEED_TIME seconds (a forge that accepts the connection and never answers); ssh after
-# SSH_OPTIONS' timeouts. A module constant, so a test can wait less.
+# LOW_SPEED_TIME seconds (a forge that accepts the connection and never answers). A module
+# constant, so a test can wait less. A wiki is cloned over http(s) only (web_url + ".git").
 LOW_SPEED_LIMIT = 1000
 LOW_SPEED_TIME = 60
-SSH_OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 "
-               "-o ServerAliveCountMax=4")
 
 # Variables removed from git's environment: those that would point it at another repo, work tree
 # or index than `-C <repo>`, and those that change how it reads pathspecs (literal would take
@@ -70,8 +68,7 @@ class WikiRepoError(Exception):
 def auth_env(token: str | None) -> dict[str, str]:
     """The environment entries for spine's git commands:
     - no prompt: none on the terminal, no askpass program (an empty GIT_ASKPASS also hides
-      core.askPass and SSH_ASKPASS, which IDE terminals set), ssh in batch mode with timeouts
-      (SSH_OPTIONS; unless the user set his own GIT_SSH_COMMAND);
+      core.askPass and SSH_ASKPASS, which IDE terminals set);
     - English messages (the C locale), which spine matches on;
     - a trace (GIT_TRACE_CURL) shows no Authorization header, whatever GIT_TRACE_REDACT says;
     - as command-scope configuration, after the GIT_CONFIG_* entries of the environment
@@ -87,8 +84,6 @@ def auth_env(token: str | None) -> dict[str, str]:
       stalled forge fails the command instead of hanging the run."""
     env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_TRACE_REDACT": "1",
            "LC_ALL": "C", "LANGUAGE": "C"}
-    if "GIT_SSH_COMMAND" not in os.environ:
-        env["GIT_SSH_COMMAND"] = f"ssh {SSH_OPTIONS}"
     config = _inherited_config(token)
     if token is not None:
         basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
