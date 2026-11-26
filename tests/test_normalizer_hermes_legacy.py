@@ -208,3 +208,55 @@ def test_async_delegation_notice_dropped():
                  "content": "[ASYNC DELEGATION COMPLETE — deleg_1]\nThe subagent finished."}]
     events = HermesLegacyNormalizer().parse(None, _session("a", messages))
     assert [e.key for e in events] == ["a:1"]
+
+
+# --- runtime.jsonl: dropped session sources, Hermes' notices, a compaction summary -------------
+
+RUNTIME_SID = "20260605_090000_ggg777"
+
+
+def _runtime_sessions():
+    return [json.loads(line) for line in _text("runtime.jsonl").splitlines() if line.strip()]
+
+
+def _runtime_message(message_id):
+    session = _runtime_sessions()[0]
+    return next(m for m in session["messages"] if m["id"] == message_id)
+
+
+def test_dropped_session_sources_cron_and_subagent():
+    """A session's `source` (in its `session` wrapper): cron runs and subagent sessions are
+    dropped as a whole, only the telegram session gives events."""
+    sessions = _runtime_sessions()
+    assert [d["session"]["source"] for d in sessions] == ["telegram", "cron", "subagent"]
+    evs = _parse("runtime.jsonl")
+    assert {e.document_id for e in evs} == {compute_document_id("hermes", RUNTIME_SID)}
+    assert [e.meta["message_id"] for e in evs] == [401, 402, 407, 408]
+
+
+def test_new_injected_user_prefixes_dropped():
+    """The notices shared with the hermes normalizer: no event, the chain runs over them."""
+    for i, prefix in ((403, "[System: You edited code in this turn"),
+                      (404, "[IMPORTANT: MCP servers have been reloaded"),
+                      (405, "[ASYNC DELEGATION BATCH COMPLETE")):
+        m = _runtime_message(i)
+        assert m["role"] == "user" and m["content"].startswith(prefix)
+    by_key = {e.key: e for e in _parse("runtime.jsonl")}
+    assert not {f"{RUNTIME_SID}:{i}" for i in (403, 404, 405)} & set(by_key)
+    assert by_key[f"{RUNTIME_SID}:407"].parent_key == f"{RUNTIME_SID}:402"
+
+
+def test_compaction_summary_as_assistant_dropped():
+    m = _runtime_message(406)
+    assert m["role"] == "assistant"
+    assert m["content"].startswith("[CONTEXT COMPACTION — REFERENCE ONLY]")
+    evs = _parse("runtime.jsonl")
+    assert f"{RUNTIME_SID}:406" not in {e.key for e in evs}
+    assert not any(e.content.startswith("[CONTEXT COMPACTION") for e in evs)
+
+
+def test_prefix_inside_text_kept():
+    """A denylist prefix counts only at the start of the text."""
+    by_key = {e.key: e for e in _parse("runtime.jsonl")}
+    assert by_key[f"{RUNTIME_SID}:407"].content == (
+        "Was heißt [System: You edited code in this turn]?")

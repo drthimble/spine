@@ -33,7 +33,7 @@ def test_each_session_is_an_independent_chain():
 
 def test_empty_session_yields_nothing():
     # a session whose every message is dropped produces no events (no crash).
-    text = ('{"session": {"id": "sX", "source": "cron"}, "messages": '
+    text = ('{"session": {"id": "sX", "source": "cli"}, "messages": '
             '[{"id": 1, "role": "session_meta", "content": null}, '
             '{"id": 2, "role": "tool", "content": "x", "tool_name": "t"}]}')
     assert list(HermesLegacyNormalizer().parse(None, text)) == []

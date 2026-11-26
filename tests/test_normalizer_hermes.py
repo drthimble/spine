@@ -182,20 +182,59 @@ def test_runtime_messages_dropped():
     sid = session["id"]
     evs = [e for e in _parse("runtime.jsonl")
            if e.document_id == compute_document_id("hermes", sid)]
-    # 6 hidden, 7 failed_turn, 8 interrupted assistant, 9/10 internal_notification
-    assert [e.key for e in evs] == [f"{sid}:{i}" for i in (1, 2, 3, 4, 5, 11, 12)]
+    # 6 hidden, 7 failed_turn, 8 interrupted assistant, 9/10 internal_notification,
+    # 13-15 runtime notices, 16 a compaction summary as assistant
+    assert [e.key for e in evs] == [f"{sid}:{i}" for i in (1, 2, 3, 4, 5, 11, 12, 17, 18)]
     attachment = next(e for e in evs if e.key == f"{sid}:11")
     assert attachment.content == _message(session, 11)["content"].strip()
     assert attachment.content.startswith("[The user sent a text document: 'x.py'.")
 
 
-def test_cron_sessions_dropped():
-    cron, telegram = _sessions("runtime.jsonl")
-    assert cron["source"] == "cron"
+def test_dropped_session_sources_cron_and_subagent():
+    """A session's `source` (flat in the official export): cron runs and subagent sessions are
+    dropped as a whole, only the telegram session gives events."""
+    cron, telegram, subagent = _sessions("runtime.jsonl")
+    assert (cron["source"], telegram["source"], subagent["source"]) == (
+        "cron", "telegram", "subagent")
     evs = _parse("runtime.jsonl")
-    assert compute_document_id("hermes", cron["id"]) not in {e.document_id for e in evs}
     assert {e.document_id for e in evs} == {compute_document_id("hermes", telegram["id"])}
-    assert len(evs) == 7
+    assert len(evs) == 9
+
+
+def test_new_injected_user_prefixes_dropped():
+    """Hermes' notices `[System: You edited code in this turn`, `[IMPORTANT: MCP servers have
+    been reloaded`, `[ASYNC DELEGATION BATCH COMPLETE` under the user role, without a
+    `display_kind`: no event, the chain runs over them."""
+    session = _sessions("runtime.jsonl")[1]
+    sid = session["id"]
+    for i, prefix in ((13, "[System: You edited code in this turn"),
+                      (14, "[IMPORTANT: MCP servers have been reloaded"),
+                      (15, "[ASYNC DELEGATION BATCH COMPLETE")):
+        m = _message(session, i)
+        assert (m["role"], m["display_kind"]) == ("user", None)
+        assert m["content"].startswith(prefix)
+    by_key = {e.key: e for e in _parse("runtime.jsonl")}
+    assert not {f"{sid}:{i}" for i in (13, 14, 15)} & set(by_key)
+    assert by_key[f"{sid}:17"].parent_key == f"{sid}:12"
+
+
+def test_compaction_summary_as_assistant_dropped():
+    session = _sessions("runtime.jsonl")[1]
+    sid = session["id"]
+    m = _message(session, 16)
+    assert m["role"] == "assistant"
+    assert m["content"].startswith("[CONTEXT COMPACTION — REFERENCE ONLY]")
+    evs = _parse("runtime.jsonl")
+    assert f"{sid}:16" not in {e.key for e in evs}
+    assert not any(e.content.startswith("[CONTEXT COMPACTION") for e in evs)
+
+
+def test_prefix_inside_text_kept():
+    """A denylist prefix counts only at the start of the text."""
+    session = _sessions("runtime.jsonl")[1]
+    by_key = {e.key: e for e in _parse("runtime.jsonl")}
+    assert by_key[f"{session['id']}:17"].content == (
+        "Was heißt [System: You edited code in this turn]?")
 
 
 def test_dropped_messages_need_no_uid():

@@ -10,26 +10,33 @@ from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "hermes"
 
-# Hermes injects its own runtime scaffolding under the `user` role (cron prompts, context
-# compaction summaries, system/model notes, finished background work). These are system content
+# Hermes injects its own runtime scaffolding under the `user` role (cron prompts, system/model
+# notes, finished background work, MCP reloads, code-edit reminders). These are system content
 # lacking a distinct role -> dropped. A genuine attachment turn starts with "[The user sent" and
 # is NOT here, so it survives. Stable strings emitted by Hermes itself; extend as Hermes evolves.
-# Shared with the hermes-legacy normalizer.
+# A prefix counts only at the start of the text. Shared with the hermes-legacy normalizer.
 INJECTED_USER_PREFIXES = (
     "[IMPORTANT: You are running as a scheduled cron job",
     "[IMPORTANT: Background process",
-    "[CONTEXT COMPACTION",
     "[System note:",
     "[Note: model was just switched",
     "[Your active task list was preserved",
     "[ASYNC DELEGATION COMPLETE",
+    "[ASYNC DELEGATION BATCH COMPLETE",
+    "[System: You edited code in this turn",
+    "[IMPORTANT: MCP servers have been reloaded",
 )
+# Hermes' scaffolding under any role: a context compaction summary comes as `user` or as
+# `assistant`. Shared with the hermes-legacy normalizer.
+INJECTED_ANY_ROLE_PREFIXES = ("[CONTEXT COMPACTION",)
+# A session's `source` whose sessions are no chat, dropped as a whole: a scheduled run, a
+# subagent's own session. Shared with the hermes-legacy normalizer.
+DROPPED_SESSION_SOURCES = frozenset({"cron", "subagent"})
 
 _KEEP_ROLES = {"user", "assistant"}
 # Hermes' own runtime messages: a turn the gateway shutdown broke off, an empty interrupted
 # turn, a finished background process or subagent.
 _RUNTIME_DISPLAY_KINDS = {"failed_turn", "hidden", "internal_notification"}
-_CRON = "cron"  # a session's `source` for a scheduled run: no chat, dropped as a whole
 
 # A message the user sent while Hermes was working (display_kind `steer`), in Hermes' envelope:
 # the opening line, `Gateway message origin …`, a JSON line, a hint line, then the user's text
@@ -98,8 +105,8 @@ def _unwrap_steer(text: str) -> str:
 def _kept_text(m: dict) -> str | None:
     """Visible text to keep for a message, or None to drop it. Keeps non-empty user/assistant
     text; drops `tool`/`session_meta`, empty/None content, Hermes' runtime messages (by
-    `display_kind`, an interrupted assistant turn) and Hermes-injected user scaffolding (the
-    denylist). A compaction replay and a steer envelope give the text they wrap."""
+    `display_kind`, an interrupted assistant turn) and Hermes-injected scaffolding (the
+    denylists). A compaction replay and a steer envelope give the text they wrap."""
     role, content = m.get("role"), m.get("content")
     if role not in _KEEP_ROLES or not isinstance(content, str):
         return None
@@ -111,9 +118,16 @@ def _kept_text(m: dict) -> str | None:
     text = _unwrap_prior_context(content.strip())
     if role == "user":
         text = _unwrap_steer(text)
-    if not text or (role == "user" and text.startswith(INJECTED_USER_PREFIXES)):
+    if not text or is_injected(role, text):
         return None
     return text
+
+
+def is_injected(role: str, text: str) -> bool:
+    """Whether a message's stripped text is Hermes-injected scaffolding (the denylists). Shared
+    with the hermes-legacy normalizer."""
+    return text.startswith(INJECTED_ANY_ROLE_PREFIXES) or (
+        role == "user" and text.startswith(INJECTED_USER_PREFIXES))
 
 
 def _meta(session: dict, message: dict, source_file: str) -> dict:
@@ -146,11 +160,11 @@ class HermesNormalizer:
                 and isinstance(d.get("messages"), list) and "session" not in d)
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
-        """The events of every session of the file but cron runs, after `_sessions` accepted
-        the whole file."""
+        """The events of every session of the file but cron runs and subagent sessions, after
+        `_sessions` accepted the whole file."""
         file_name = source_file(path)
         for d in _sessions(text):
-            if d.get("source") != _CRON:
+            if d.get("source") not in DROPPED_SESSION_SOURCES:
                 yield from self._parse_session(d, file_name)
 
     def _parse_session(self, d: dict, file_name: str) -> Iterator[RawEvent]:
@@ -191,14 +205,14 @@ class HermesNormalizer:
 
 
 def _sessions(text: str) -> list[dict]:
-    """The sessions of an export, one JSON object per non-blank line, cron runs included. A file
-    that does not fit is rejected as a whole before any event exists (ingest would else remove
-    it with the skipped part); the checks run in this order, the first that fails names its
-    count: a line that is not a JSON object (a truncated export: the first such line is named),
-    a session without a non-empty string `id`, one without a `messages` list, a message that is
-    not a JSON object, a message that would be kept (`_kept_text`) without an int id (its key in
-    the chain and its order), one without a non-empty string `message_uid` (its identity across
-    replays)."""
+    """The sessions of an export, one JSON object per non-blank line, the dropped ones (cron
+    runs, subagent sessions) included. A file that does not fit is rejected as a whole before
+    any event exists (ingest would else remove it with the skipped part); the checks run in this
+    order, the first that fails names its count: a line that is not a JSON object (a truncated
+    export: the first such line is named), a session without a non-empty string `id`, one
+    without a `messages` list, a message that is not a JSON object, a message that would be kept
+    (`_kept_text`) without an int id (its key in the chain and its order), one without a
+    non-empty string `message_uid` (its identity across replays)."""
     sessions, bad = [], []
     for number, d in json_lines(text):
         if d is None:
