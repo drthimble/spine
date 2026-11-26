@@ -442,8 +442,9 @@ This export holds no attachments; the console way has them.
 
 **Tags** writes the instance's `tags.txt`: one tag per line as a short lowercase name
 (`a-z`, `0-9`, `-`), optionally followed by `: ` and a hint; the format is that of
-`tags.txt.example`, and the card shows an example. The field starts empty: keep the list your
-team agreed on. The core checks the text before it is written; a refused list names the line.
+`tags.txt.example`, whose list the empty field shows as a placeholder. The field starts empty:
+keep the list your team agreed on. The core checks the text before it is written; a refused
+list names the line.
 Below the field the card shows, read-only, the tags each wiki brings along in its own
 `_meta/tags.txt`, tags the lists describe differently, and warnings about a wiki's list that
 cannot be used. The language model and the tag filters of the sinks use all of them together;
