@@ -101,7 +101,9 @@ Nach einer Kompaktierung hängt Claude Code die zuletzt gelesenen Dateien als `a
 (`type: "file"`) neu an. Das sind Werkzeug-Ausgaben (Read-Ergebnisse, die als `tool_result` schon
 weggelassen werden), keine Nachrichten des Nutzers. Erkennung: der nächste Vorfahr, der kein
 `attachment` ist, ist eine Kompaktierungs-Zusammenfassung, eine `compact_boundary` oder ein
-`user`-Eintrag, dessen Text mit `<local-command-stdout` beginnt (die Ausgabe von `/compact`).
+`user`-Eintrag, dessen Text mit `<local-command-stdout` beginnt (die Ausgabe eines lokalen
+Befehls; gemessen kommt dort nur `/compact` mit „Compacted“ vor, und was unter einer Befehlsausgabe
+hängt, ist ohnehin keine Nachricht des Nutzers).
 Gemessen: 37 + 7 unter einer Zusammenfassung, 3 unter `/compact`; die 23 Dateien unter echten
 Nutzer-Nachrichten (`@datei`) bleiben.
 
@@ -126,6 +128,9 @@ Bekannte Grenzen (bestehendes Verhalten, nicht Teil dieser Änderung):
   `source_file` dieser Events ab.
 - Welcher Zweig an einer Gabel der Hauptzweig ist, folgt der Einlesereihenfolge
   (`branches.py`, wie bei claude.ai).
+- Theoretisch können zwei Grenzen über ihre `logicalParentUuid`s gegenseitig einen Kreis bilden
+  (die Prüfung in Regel 2 folgt nur `parentUuid`). Das hängt nicht und bleibt dateilokal, die Wurzel
+  wäre aber beliebig. Gemessen: kommt nicht vor.
 
 Gewollte Folge: Wer einen Claude-Code-Chat löscht, löscht das Gespräch. Eine spätere Fortsetzung
 in einer neuen Datei hat dieselbe `document_id` und wird wie jedes Event eines gelöschten Chats
@@ -174,3 +179,24 @@ ausgeführt.
 ## Dem Bauenden überlassen
 
 Namen, Aufteilung der Hilfsfunktionen, Testnamen, Form der Messung.
+
+## Messung (Ergebnis, 2026-11-26)
+
+216 Session-Dateien (`~/.claude/projects`, dazu die nur noch archivierten aus
+`knowledge/v1-migration/claude-code/`), im Speicher normalisiert, Events über `build_events` und nach
+ID vereinigt wie beim Einlesen.
+
+| | vorher | nachher |
+|---|---|---|
+| Chats | 205 | 192 |
+| Chats mit mehr als einer Wurzel | 22 (19 × 2, 3 × 3) | 0 |
+| Chats aus mehreren Dateien mit verschiedenem Namen | 4 | 15 |
+| Events (nach ID vereinigt) | 15 156 | 14 338 |
+| Anhang-Events | 70 | 23 |
+
+- Inhalte (Rolle + Text), die es vorher gab und nachher nicht: nur 45 Anhänge, die neu
+  angehängten Dateien nach Kompaktierungen. Keine Nachricht geht verloren.
+- Die 818 Events weniger sind die doppelte Vorgeschichte der Fortsetzungen und die weggelassenen
+  Anhänge.
+- Die 2 Radar-Dateien aus Fall 4 bilden zusammen einen Chat, getrennt von ihrem Original
+  (fdaa91f0), wie erwartet.

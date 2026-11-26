@@ -10,8 +10,7 @@ from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "claude_code"
 ING = "2026-06-10T00:00:00+00:00"
-FORKS_SID = "77777777-7777-7777-7777-777777777777"
-DOC_FORKS = compute_document_id("claude-code", FORKS_SID)
+DOC_FORKS = compute_document_id("claude-code", "u1")   # the root message of forks.jsonl
 
 
 def _events(name):
