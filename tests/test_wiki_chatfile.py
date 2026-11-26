@@ -652,6 +652,29 @@ def test_a_scope_with_an_unbalanced_paren_keeps_only_the_note():
         "- [x] h: `y` (port; mini; confirmed; observed) passt\n")
 
 
+@pytest.mark.parametrize("old, new, kept", [
+    # a ticked group changed by hand, without `; <status>; <origin>)`: it ends where its
+    # parentheses balance, so the note is what follows
+    ("- [x] k: `v` (port; mini; ok) (a) stimmt", "- [ ] k: `v` (port; mini; confirmed; observed)",
+     "- [x] k: `v` (port; mini; confirmed; observed) (a) stimmt"),
+    ("- [x] k: `v` (port; (mini); ok)stimmt", "- [ ] k: `v` (port; confirmed; observed)",
+     "- [x] k: `v` (port; confirmed; observed)stimmt"),
+    # a ticked group that never closes gives no tick
+    ("- [x] k: `v` (port; mini stimmt", "- [ ] k: `v` (port; confirmed; observed)", None),
+    # a new line that ends in no group, has no space before it or never opens it is no fact
+    ("- [x] k: `v` stimmt", "- [ ] k: `v`", None),
+    ("- [x] k: `v`(port; confirmed; observed) stimmt", "- [ ] k: `v`(port; confirmed; observed)",
+     None),
+    ("- [x] k: `v` port; confirmed; observed) stimmt", "- [ ] k: `v` port; confirmed; observed)",
+     None),
+], ids=["group_without_end", "group_with_parens_without_end", "group_never_closes", "no_group",
+        "no_space_before_group", "group_never_opens"])
+def test_ticks_of_lines_changed_by_hand(old, new, kept):
+    """Lines edited by hand: a ticked fact keeps tick and note where its group can still be
+    told apart, and nothing is ticked where it cannot."""
+    assert keep_ticks(_file(new + "\n"), _file(old + "\n")) == _file((kept or new) + "\n")
+
+
 def test_the_first_ticked_line_gives_the_note_and_both_need_front_matter():
     old = _file("- [x] k: `v` (port; confirmed; observed) eins\n"
                 "- [x] k: `v` (port; confirmed; observed) zwei\n")
