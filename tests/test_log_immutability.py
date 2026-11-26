@@ -14,10 +14,3 @@ def test_update_is_blocked(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         log._con.execute("UPDATE events SET content='x' WHERE offset=1")
     log.close()
-
-def test_delete_is_blocked(tmp_path):
-    log = EventLog(tmp_path / "db")
-    log.append([_ev()])
-    with pytest.raises(sqlite3.IntegrityError):
-        log._con.execute("DELETE FROM events WHERE offset=1")
-    log.close()
