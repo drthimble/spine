@@ -1,4 +1,5 @@
 # tests/test_backup.py
+import functools
 import os
 import sqlite3
 from contextlib import closing
@@ -591,10 +592,10 @@ def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a
     assert refused.value.message.code == "restore.is_database"
 
 
-def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Review Focus 2
+def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):
     """Another connection wrote to the current database after its last checkpoint and is still
-    open: the restored SSOT holds exactly the backup's events (the old -wal is not applied to
-    it), and the replaced database keeps those writes."""
+    open, but reads nothing: the checkpoint empties the -wal, the restored SSOT holds exactly
+    the backup's events, and the replaced database keeps those writes."""
     db = tmp_path / "spine.db"
     with closing(EventLog(db)) as log:
         ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -614,6 +615,60 @@ def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Re
         writer.close()
     with closing(EventLog(_old(db), readonly=True)) as old:
         assert len(old.document_ids()) == 2
+
+
+def test_restore_while_a_reader_blocks_the_checkpoint(tmp_path, capsys, in_tmp, monkeypatch):
+    """A reader holds a snapshot, so the checkpoint cannot empty the -wal of the current
+    database: that -wal moves along with it, so it is not applied to the restored SSOT (which
+    holds exactly the backup's events), and the replaced database keeps the writes it holds."""
+    # the checkpoint gives up after 0.1 s instead of sqlite3's default 5 s
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, timeout=0.1))
+    db = tmp_path / "spine.db"
+    with closing(EventLog(db)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    writer = EventLog(db)
+    reader = sqlite3.connect(db)
+    try:
+        writer._con.execute("PRAGMA wal_autocheckpoint=0")
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM events").fetchall()     # holds a snapshot
+        ingest_copy(FIX / LORA, source="perplexity", log=writer, now=ING)
+        assert Path(f"{db}-wal").stat().st_size > 0
+        rc, _ = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
+        assert rc == 0
+        assert Path(f"{_old(db)}-wal").stat().st_size > 0             # not emptied, moved along
+    finally:
+        reader.close()
+        writer.close()
+    with closing(EventLog(db)) as log:
+        assert [e.id for e in read_events(log)] == [r[1] for r in _rows(src, "events")]
+    with closing(EventLog(_old(db), readonly=True)) as old:
+        assert len(old.document_ids()) == 2
+
+
+def test_restore_over_orphan_side_files(tmp_path, capsys, in_tmp):
+    """The database is gone but its -wal is still there: the restore removes that -wal, so it
+    is not applied to the restored SSOT."""
+    db = tmp_path / "spine.db"
+    with closing(EventLog(db)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    writer = EventLog(db)
+    try:
+        writer._con.execute("PRAGMA wal_autocheckpoint=0")
+        ingest_copy(FIX / LORA, source="perplexity", log=writer, now=ING)
+        wal = Path(f"{db}-wal").read_bytes()
+    finally:
+        writer.close()
+    db.unlink()
+    for side in ("-wal", "-shm"):
+        Path(f"{db}{side}").unlink(missing_ok=True)
+    Path(f"{db}-wal").write_bytes(wal)                  # an orphan -wal, no database
+    rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 0, lines
+    with closing(EventLog(db)) as log:
+        assert [e.id for e in read_events(log)] == [r[1] for r in _rows(src, "events")]
 
 
 def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in_tmp):
@@ -755,6 +810,46 @@ def test_restore_database_moves_the_database_back_when_the_swap_fails(tmp_path, 
     assert (_rows(db, "events"), _rows(db, "deleted_documents")) == (events, deleted)
     assert _restore_temp_files(tmp_path) == []
     assert not _old(db).exists()
+
+
+def test_restore_database_leaves_the_database_when_it_fails_before_moving_it(tmp_path,
+                                                                            monkeypatch):
+    """Catching up the delete list in the copy fails: the database stays where and as it was,
+    the copy goes, and the error is raised as it was."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    before = db.read_bytes()
+
+    def catch_up(copy, current):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(backup, "_catch_up_deletions", catch_up)
+    with pytest.raises(sqlite3.OperationalError, match="^disk I/O error$"):
+        backup.restore_database(src, db, None)
+    assert db.read_bytes() == before
+    assert _restore_temp_files(tmp_path) == []
+    assert not _old(db).exists()
+
+
+def test_restore_database_replaces_the_side_files_of_an_earlier_replaced_database(tmp_path):
+    """Side files an earlier `.before-restore` database left are removed before the current
+    database takes its place, so they are not applied to it."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
+    deleted = _rows(db, "deleted_documents")
+    _old(db).write_bytes(b"an earlier replaced database")
+    for side in ("-wal", "-shm", "-journal"):
+        Path(f"{_old(db)}{side}").write_bytes(b"stale")
+    backup.restore_database(src, db, None)
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(_old(db).name)] == [
+        _old(db).name]
+    assert _rows(_old(db), "deleted_documents") == deleted
 
 
 def test_restore_database_overwrites_a_leftover_copy(tmp_path):
