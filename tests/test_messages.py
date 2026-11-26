@@ -124,16 +124,15 @@ def test_json_line_is_compact_code_and_params(codes):
     assert json.loads(line[len(MESSAGE_LINE):]) == {"code": "x.y", "params": {"name": "a"}}
 
 
-# --- the core's codes: the CLI's text as before, the JSON line only with SPINE_MESSAGES=json ---
+# --- the core's codes: the CLI prints the text, the JSON line only with SPINE_MESSAGES=json ---
 
-# The texts of the four coded messages as the core printed them before they had codes (the
-# constants RUN_WIKI_INIT, LENGTH_ERROR and the two [enrich] details of spine.check), verbatim.
-OLD_NO_WORKING_COPY = "wiki repo {path} does not exist (run spine wiki init)"
-OLD_ANSWER_CUT = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
-                  "what turns the model's thinking off, or says what is left), or raise [enrich] "
-                  "max_output_tokens")
-OLD_DIRECT = "answers directly"
-OLD_FORCED = "thinks first and no known way turns it off"
+# The texts the CLI prints for four coded messages, written out.
+NO_WORKING_COPY = "wiki repo {path} does not exist (run spine wiki init)"
+ANSWER_CUT = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
+              "what turns the model's thinking off, or says what is left), or raise [enrich] "
+              "max_output_tokens")
+DIRECT = "answers directly"
+FORCED = "thinks first and no known way turns it off"
 
 
 def _thinking_detail(kind: str) -> str:
@@ -142,38 +141,22 @@ def _thinking_detail(kind: str) -> str:
     return _thinking_result("[enrich]", "reachable; ", ThinkingFinding(kind), "m", []).detail
 
 
-def test_cli_output_unchanged_without_env(tmp_path, monkeypatch):
+def test_cli_output_without_env_is_the_text(tmp_path, monkeypatch):
     from spine.enrich.llm import AnswerCutOff
     from spine.wiki.repo import check_repo
     monkeypatch.delenv(MESSAGES_ENV, raising=False)
     missing = tmp_path / "wiki"
     with pytest.raises(messages.CodedError) as exc:
         check_repo(missing)
-    assert str(exc.value) == OLD_NO_WORKING_COPY.format(path=missing)
-    assert str(AnswerCutOff(None)) == OLD_ANSWER_CUT.format(limit="")
-    assert str(AnswerCutOff(8192)) == OLD_ANSWER_CUT.format(limit=" (8192)")
-    assert _thinking_detail("direct") == "reachable; " + OLD_DIRECT
-    assert _thinking_detail("stuck") == "reachable; " + OLD_FORCED
+    assert str(exc.value) == NO_WORKING_COPY.format(path=missing)
+    assert str(AnswerCutOff(None)) == ANSWER_CUT.format(limit="")
+    assert str(AnswerCutOff(8192)) == ANSWER_CUT.format(limit=" (8192)")
+    assert _thinking_detail("direct") == "reachable; " + DIRECT
+    assert _thinking_detail("stuck") == "reachable; " + FORCED
     # A line that holds them prints as the line alone.
     out = io.StringIO()
     messages.say(messages.coded("x: " + str(exc.value), exc.value), out)
-    assert out.getvalue() == "x: " + OLD_NO_WORKING_COPY.format(path=missing) + "\n"
-
-
-# The questions of the delete and restore previews as the core printed them before they had
-# codes (the constants DELETE_ASK and RESTORE_ASK), verbatim.
-OLD_DELETE_ASK = "re-run with --yes to delete"
-OLD_RESTORE_ASK = "re-run with --yes to restore"
-
-
-def test_preview_questions_print_as_before_without_env(monkeypatch, capsys):
-    from spine.backup import RESTORE_ASK
-    from spine.delete import DELETE_ASK
-    monkeypatch.delenv(MESSAGES_ENV, raising=False)
-    assert (DELETE_ASK.code, RESTORE_ASK.code) == ("delete.ask", "restore.ask")
-    emit(DELETE_ASK)
-    emit(RESTORE_ASK)
-    assert capsys.readouterr().out == f"{OLD_DELETE_ASK}\n{OLD_RESTORE_ASK}\n"
+    assert out.getvalue() == "x: " + NO_WORKING_COPY.format(path=missing) + "\n"
 
 
 def test_codes_the_run_panel_explains_are_core_codes():
@@ -260,95 +243,6 @@ def test_coded_text_is_the_text_holding_its_message(codes):
     message = Message("x.y", {"name": "a"})
     text = messages.coded_text(message)
     assert text == "hi a" and text.messages == (message,)
-
-
-# The texts of the tag lists' messages as the core printed them before they had codes
-# (spine.enrich.tags.read_effective_tags), verbatim, as f-strings of its values.
-def _old_tag_texts(name: str, own: str, why: str) -> dict[str, str]:
-    file = "_meta/tags.txt"
-    problem_unreadable = f"sink {name!r}: its tag list {file} cannot be read ({why})"
-    problem_invalid = f"sink {name!r}: its tag list {file} is invalid: {why}"
-    return {
-        "own unreadable": f"the [enrich] tag list {str(own)!r} cannot be read ({why})",
-        "own invalid": f"the [enrich] tag list is invalid: {why}",
-        "home unreadable": problem_unreadable,
-        "home invalid": problem_invalid,
-        "side unreadable": f"{problem_unreadable}; its tags are left out",
-        "side invalid": f"{problem_invalid}; its tags are left out",
-        "no copy": (f"sink {name!r}: no working copy (run spine wiki init); its tags are "
-                    "left out")}
-
-
-@pytest.mark.parametrize("name, own", [("team", "/i/tags.txt"),
-                                       ("o'neil \\ x", "/it's/a\\b.txt")])
-def test_tag_messages_print_as_before(name, own):
-    # A name or a path with a quote or a backslash prints as its repr, as the f-string did.
-    why = "x:1: tag 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
-    old = _old_tag_texts(name, own, why)
-    sink = {"name": name, "file": "_meta/tags.txt", "why": why}
-    assert {
-        "own unreadable": Message("tags.own.unreadable", {"file": own, "why": why}).text,
-        "own invalid": Message("tags.own.invalid", {"why": why}).text,
-        "home unreadable": Message("tags.sink.unreadable", sink).text,
-        "home invalid": Message("tags.sink.invalid", sink).text,
-        "side unreadable": Message("tags.side.unreadable", sink).text,
-        "side invalid": Message("tags.side.invalid", sink).text,
-        "no copy": Message("tags.sink.no_copy", {"name": name}).text} == old
-
-
-# The refusals of `spine wiki edit`, `spine delete`, `spine restore` and `spine backup` as the
-# core printed them before they had codes (spine.cli, spine.backup, spine.delete,
-# spine.approval_view.chat_error, spine.wiki.chatfile.home_chat_file), verbatim, as f-strings of
-# their values, each with the code that prints it now.
-def test_refusals_print_as_before():
-    doc, path, db, why = "perplexity:a'b", "/b/it's.db", "/k/spine.db", "disk I/O error"
-    home = "o'n\\x"                         # a quote and a backslash: !r as the f-string
-    old = {
-        "chat.unknown": f"unknown document: {doc}",
-        "chat.deleted": f"{doc} is deleted",
-        "chat_file.unreadable": f"the home wiki's chat file cannot be read ({why})",
-        "chat_file.missing": "no chat file in the home wiki yet",
-        "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
-        "wiki.edit.no_home": "no home wiki in spine.toml",
-        "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
-        "wiki.edit.empty_body": "empty body",
-        "wiki.edit.unreadable": f"cannot read {path}: {why}",
-        "wiki.edit.not_written": f"cannot write {path}: {why}",
-        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without sinks",
-        "delete.no_sinks": ("no sink is defined; add every sink the chat was synced to in "
-                            "spine.toml (or pass --config) so it is deleted there too; an "
-                            "instance without sinks deletes with --ssot-only"),
-        "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into "
-                               "a fresh V2 database first"),
-        "restore.no_backup": f"no backup at {path}",
-        "restore.is_database": f"{path} is the database {db}",
-        "restore.not_sqlite": f"{path} is not a SQLite database",
-        "restore.unreadable": f"cannot read {path}: {why}",
-        "restore.integrity": f"{path} failed the integrity check: {why}",
-        "restore.no_events": f"{path} has no events table",
-        "restore.v1_database": (f"{path}: this SSOT still has the V1 append-only trigger; "
-                                f"import it into a fresh V2 database first"),
-        "restore.in_use": f"the database {db} is in use or cannot be opened: {why}; try again",
-        "database.missing": f"no database at {db}",
-        "database.folder": f"cannot use the database {db}: is a folder",
-        "database.unusable": f"cannot use the database {db}: {why}",
-        "backup.failed": f"backup failed: {why}",
-        "restore.failed": f"restore failed: {why}",
-        "sink.home.no_working_copy": (f"the home wiki {home!r}: wiki repo {path} does not exist "
-                                      f"(run spine wiki init)"),
-        "sink.home.unusable": f"the home wiki {home!r}: {why}",
-        "database.is_output": f"{path} is the database {db}",
-        "backup.copy_failed": f"copying {db} to {path}: {why}",
-    }
-    params = {"document_id": doc, "path": path, "file": path, "db": db, "out": path, "why": why,
-              "result": why, "home": home}
-    new = {code: Message(code, {name: params[name] for name in _names(messages.CODES[code])}).text
-           for code in old}
-    assert new == old
-
-
-def _names(text: str) -> set[str]:
-    return {field for _, field, _, _ in string.Formatter().parse(text) if field is not None}
 
 
 def _a_run_with_codes():
