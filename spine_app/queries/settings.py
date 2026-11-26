@@ -97,6 +97,8 @@ class SourceForm:
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
     in_instance: bool       # in_instance_folder: the page shows no folder for it
+    consumes: bool = False  # its format's `consume`: each run removes the files it read, so an
+                            # empty folder is how a run leaves it; False for an unknown format
     # A source that fetches its exports: its `url` ("" without one, an upload-only source, and
     # when it holds an "@"), and whether its API key is set (_secret: by the form's file
     # source_key_name, a file or variable written by hand), `key_env` the variable.
@@ -404,6 +406,7 @@ def _source(index: int, entry: object, instance: Instance) -> SourceForm:
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "",
                       in_instance=in_instance_folder(name, fmt, path),
+                      consumes=getattr(normalizer, "consume", False),
                       url=_url(entry, "url"), key_set=key_set, key_env=key_env)
 
 

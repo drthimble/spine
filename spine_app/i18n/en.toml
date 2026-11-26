@@ -124,6 +124,7 @@ unset = "not set"
 
 # A source as the overview and the settings show it.
 [forms.source]
+no_files = "no file matching {pattern}"
 missing = "file or folder missing – not read in"
 missing_title = "{path} is missing"
 files_more = "more than {n} files"
@@ -553,7 +554,6 @@ other = "{names} cannot be reached, so this deletion only reaches the other sink
 title = "Settings"
 crumb = "Setup"
 tabs = "Settings pages"
-attention = "incomplete"
 attention_title = "Something is still missing here"
 locked = "The forms are locked until the file has been repaired by hand."
 app_error_html = 'Until then, the forms refuse any change that does not repair [app]. “Chats per update” (under <a href="{href}">Language model</a>) sets <code>enrich_batch</code>; anything else in [app] has to be repaired by hand in the file.'
@@ -576,6 +576,18 @@ not_saved = "spine.toml cannot be saved: {reason}"
 file_not_saved = "The file cannot be saved: {reason}"
 no_file = "Please choose a file."
 stale_sinks = "The wikis and banks in spine.toml have changed in the meantime. Please reload the page and try again."
+
+# What a card misses, briefly in the tab bar's chip (settings.ATTENTION); a reason of the sources
+# names those it holds in brackets after it.
+[settings.attention]
+no_source = "no source"
+folder_missing = "folder missing"
+no_file = "no file"
+tags_invalid = "tags invalid"
+tags_missing = "tag list missing"
+app_invalid = "[app] invalid"
+no_model = "no language model"
+no_working_copy = "no working copy"
 
 # The four pages, in the order of their tab bar.
 [settings.parts]

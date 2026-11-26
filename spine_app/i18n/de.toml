@@ -124,6 +124,7 @@ unset = "nicht gesetzt"
 
 # Eine Quelle, wie die Übersicht und die Einstellungen sie zeigen.
 [forms.source]
+no_files = "keine Datei nach dem Muster {pattern}"
 missing = "Datei oder Ordner fehlt – wird nicht eingelesen"
 missing_title = "{path} fehlt"
 files_more = "mehr als {n} Dateien"
@@ -559,7 +560,6 @@ other = "{names} sind nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zi
 title = "Einstellungen"
 crumb = "Einrichtung"
 tabs = "Seiten der Einstellungen"
-attention = "fehlt"
 attention_title = "Hier fehlt noch etwas"
 locked = "Bis die Datei von Hand repariert ist, sind die Formulare gesperrt."
 app_error_html = 'Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Aktualisierung“ (beim <a href="{href}">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.'
@@ -582,6 +582,18 @@ not_saved = "Die spine.toml lässt sich nicht speichern: {reason}"
 file_not_saved = "Die Datei lässt sich nicht speichern: {reason}"
 no_file = "Bitte eine Datei wählen."
 stale_sinks = "Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
+
+# Was einer Karte fehlt, kurz im Chip der Reiterleiste (settings.ATTENTION); ein Grund der Quellen
+# nennt die betroffenen in Klammern dahinter.
+[settings.attention]
+no_source = "keine Quelle"
+folder_missing = "Ordner fehlt"
+no_file = "keine Datei"
+tags_invalid = "Tags ungültig"
+tags_missing = "Tag-Liste fehlt"
+app_invalid = "[app] fehlerhaft"
+no_model = "Sprachmodell fehlt"
+no_working_copy = "Arbeitskopie fehlt"
 
 # Die vier Seiten, in der Reihenfolge ihrer Reiterleiste.
 [settings.parts]

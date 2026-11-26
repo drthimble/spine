@@ -5,7 +5,8 @@
 {% block title %}{{ part_title }} · {{ t("settings.title") }}{% endblock %}
 {# One page of the settings (`part`, a key of settings.PARTS), below the tab bar that links the
    four (plain links; the page shown is aria-current, a page with a card that needs something
-   says so, settings._attention_parts): _settings_sources.html (Sources, Archive raw data),
+   carries a red chip that names what, its title the general sentence: `attention`,
+   settings._attention_parts): _settings_sources.html (Sources, Archive raw data),
    _settings_processing.html (Tags, Language model), _settings_sinks.html (Author, Wiki,
    Hindsight) and _settings_data.html (Backup, Instance); what they share is
    _settings_parts.html. Each page starts with its help (data-help): what the group does, and
@@ -26,7 +27,7 @@
 {{ page_head(t("settings.title"), crumbs=[(t("settings.crumb"), none)]) }}
 <div class="tabs" role="navigation" aria-label="{{ t('settings.tabs') }}">
   {%- for key, (title, _) in parts.items() %}
-  <a href="{{ url_for(key ~ '.page') }}"{% if key == part %} aria-current="page"{% endif %}>{{ t(title) }}{% if key in attention %}<span class="chip red" data-chip title="{{ t('settings.attention_title') }}">{{ t("settings.attention") }}</span>{% endif %}</a>
+  <a href="{{ url_for(key ~ '.page') }}"{% if key == part %} aria-current="page"{% endif %}>{{ t(title) }}{% if key in attention %}<span class="chip red" data-chip title="{{ t('settings.attention_title') }}">{{ attention[key] }}</span>{% endif %}</a>
   {%- endfor %}
 </div>
 {% endblock %}
