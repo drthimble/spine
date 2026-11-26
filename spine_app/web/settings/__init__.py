@@ -4,9 +4,10 @@ section, on four pages (PARTS), each a module with its blueprint of the same nam
 `processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
 the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switch that
 starts Thalamus with the app, and where the instance keeps its files). A secondary tab bar links
-the four. This module has GET /settings, which goes to the page that needs something
-(needs_attention) or the first one, the checks ("Check", which go back to the page of their
-section) and what the forms share.
+the four; a page whose cards need something carries a red chip there that names what (attention:
+its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
+that needs something (needs_attention) or the first one, the checks ("Check", which go back to the
+page of their section) and what the forms share.
 
 A form changes its section through config_edit.edit_config (_edit), so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders the
@@ -91,6 +92,17 @@ ERRORS = {"home": text_key("settings.errors.home"),
           "homelater": text_key("settings.errors.homelater")}
 # The cards of the settings, in the order of their pages; `?open=<card>` opens one of these.
 CARDS = tuple(PART_OF)
+
+# What a card misses (attention): the key of each reason, the short text of the tab bar's chip.
+# Those of the sources name the sources they hold; the order is that of the chip.
+ATTENTION = {"no_source": text_key("settings.attention.no_source"),
+             "folder_missing": text_key("settings.attention.folder_missing"),
+             "no_file": text_key("settings.attention.no_file"),
+             "tags_invalid": text_key("settings.attention.tags_invalid"),
+             "tags_missing": text_key("settings.attention.tags_missing"),
+             "app_invalid": text_key("settings.attention.app_invalid"),
+             "no_model": text_key("settings.attention.no_model"),
+             "no_working_copy": text_key("settings.attention.no_working_copy")}
 
 # Keys of the messages the pages share (the text: t(…) where the message is made).
 NO_FILE = text_key("settings.no_file")
@@ -322,33 +334,56 @@ def _confirmations(args) -> dict[str, str]:
 
 
 def needs_attention(view: SettingsView) -> frozenset[str]:
-    """The cards where the setup still needs something: the pages show them
-    open, and the tab bar marks their pages. All of them while the core rejects spine.toml (its
-    message may be about any section), else
-    - sources: no source yet, or one whose path is missing or holds no file of its format (but
-      a source that fetches, `url`: its folder is empty between runs, as each run fetches,
-      reads and removes the file);
-    - tags: no valid tag file while [enrich] reads it, or one the core's load_tags refuses;
-    - enrich: [app] unusable (the form's "Chats per update" repairs that), or valid tags but no
-      [enrich] yet (the tags are for the language model);
-    - wiki: a wiki without its working copy.
+    """The cards where the setup still needs something: the pages show them open, and the tab
+    bar marks their pages. All of them while the core rejects spine.toml (its message may be
+    about any section), else those of attention."""
+    if view.config_error is not None:
+        return frozenset(CARDS)
+    return frozenset(attention(view))
+
+
+def attention(view: SettingsView) -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
+    """{card: its reasons} of the cards where the setup still needs something, each reason
+    (its key of ATTENTION, the names of the sources it holds: () for a reason of no source).
+    Nothing while the core rejects spine.toml (needs_attention opens every card then). The
+    reasons:
+    - sources: no source yet (no_source), one whose path is missing (folder_missing), or one of
+      a format that reads its files in place (consumes false: claude-code) whose folder holds no
+      file of its pattern (no_file), likely the wrong folder. A format that consumes its files
+      has every run remove those it read (a source that fetches, `url`, as one the user uploads
+      to), so its empty folder is how a run leaves it, no gap. A reason names every source it
+      holds, in the order of spine.toml;
+    - tags: no valid tag file while [enrich] reads it (tags_missing), or one the core's
+      load_tags refuses (tags_invalid: a list of its own written);
+    - enrich: [app] unusable (app_invalid: the form's "Chats per update" repairs that), or valid
+      tags but no [enrich] yet (no_model: the tags are for the language model);
+    - wiki: a wiki without its working copy (no_working_copy).
     A key or token "not set" alone opens no card: the core takes each as optional (an
     endpoint without a key, Hindsight without auth, pushes with your own git credentials); the
     card's state line says it instead."""
     if view.config_error is not None:
-        return frozenset(CARDS)
-    cards = set()
-    if not view.sources or any(not s.exists or (s.files == 0 and not s.url)
-                               for s in view.sources):
-        cards.add("sources")
+        return {}
+    reasons: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
+
+    def add(card: str, reason: str, names: tuple[str, ...] = ()) -> None:
+        reasons.setdefault(card, []).append((ATTENTION[reason], names))
+
+    if not view.sources:
+        add("sources", "no_source")
+    for reason, misses in (("folder_missing", lambda s: not s.exists),
+                           ("no_file", lambda s: s.exists and s.files == 0 and not s.consumes)):
+        if names := tuple(s.name for s in view.sources if misses(s)):
+            add("sources", reason, names)
     if view.tag_count is None and ((view.enrich and not view.tags_elsewhere)
                                    or view.tags_text.strip()):
-        cards.add("tags")
-    if view.app_error or (view.enrich is None and view.tag_count):
-        cards.add("enrich")
+        add("tags", "tags_invalid" if view.tags_text.strip() else "tags_missing")
+    if view.app_error:
+        add("enrich", "app_invalid")
+    if view.enrich is None and view.tag_count:
+        add("enrich", "no_model")
     if any(not w.repo_exists for w in _wikis(view)):
-        cards.add("wiki")
-    return frozenset(cards)
+        add("wiki", "no_working_copy")
+    return {card: tuple(reasons[card]) for card in CARDS if card in reasons}
 
 
 def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -> frozenset[str]:
@@ -358,13 +393,19 @@ def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -
     return needs_attention(view) | set(errors) | set(done) | (set(asked) & set(CARDS))
 
 
-def _attention_parts(view: SettingsView) -> tuple[str, ...]:
-    """The pages of PARTS with a card of needs_attention, in their order. The core rejecting
-    spine.toml marks none: every page shows its message."""
-    if view.config_error is not None:
-        return ()
-    cards = needs_attention(view)
-    return tuple(part for part, (_, part_cards) in PARTS.items() if cards & set(part_cards))
+def _attention_parts(view: SettingsView) -> dict[str, str]:
+    """{page: the text of its chip in the tab bar} of the pages of PARTS with a card of
+    attention, in their order: its cards' reasons in the order of its cards, each with the
+    names of its sources in brackets, joined by " · ". The core rejecting spine.toml marks
+    none: every page shows its message."""
+    cards = attention(view)
+    parts = {}
+    for part, (_, part_cards) in PARTS.items():
+        texts = [t(key) + (f" ({', '.join(names)})" if names else "")
+                 for card in part_cards for key, names in cards.get(card, ())]
+        if texts:
+            parts[part] = " · ".join(texts)
+    return parts
 
 
 def _not_saved(exc: OSError) -> str:
