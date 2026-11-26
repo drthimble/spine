@@ -23,7 +23,7 @@ from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("overview", __name__)
 
-# What the last run did, by its command, on the card "Letzter Lauf"; a command not named here
+# What the last run did, by its command, on the card "Last run"; a command not named here
 # shows as it is.
 COMMAND_LABELS = {
     "run": text_key("overview.commands.run"),

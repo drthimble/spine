@@ -418,8 +418,8 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             server.close()
             _remove_own_app_json(instance)
     finally:
-        # After the server: no request can start a job any more. A quit with "Lauf abbrechen
-        # und beenden" has cancelled the job already; this waits for its child, or for a
+        # After the server: no request can start a job any more. A quit with "Cancel the run
+        # and quit" has cancelled the job already; this waits for its child, or for a
         # restore (not cancellable) until it is done. A signal meanwhile finds the stop done
         # and changes nothing.
         try:
