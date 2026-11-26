@@ -35,9 +35,6 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
 
-# The parts a check may be narrowed to, besides one sink each (`sink:<name>`).
-PARTS = frozenset({"db", "sources", "enrich"})
-
 # What a sink check turns into a fail line: a failure of the sink's repo, forge, files or service.
 # Any other exception is a bug and goes on.
 _SINK_FAILURES = (OSError, WikiRepoError, ForgeError, ProbeError, TemplateFileError)
@@ -64,18 +61,8 @@ def iter_checks(cfg: Config, *, db: str,
     [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
     [enrich]), every sink (in spine.toml's order); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
-    `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
-    does not define is a fail line); None checks everything. A part outside these is a
-    ValueError, raised by the call itself, before any check."""
-    if parts is not None:
-        unknown = {part for part in parts if part not in PARTS and not part.startswith("sink:")}
-        if unknown:
-            raise ValueError(f"unknown check part(s): {', '.join(sorted(unknown))}")
-    return _checks(cfg, db, parts)
-
-
-def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[CheckResult]:
-    """iter_checks' results, `parts` already checked."""
+    `parts` narrows it to some of "db", "sources", "enrich" and to the sinks named
+    `sink:<name>` (a name spine.toml does not define is a fail line); None checks everything."""
     def wanted(part: str) -> bool:
         return parts is None or part in parts
 

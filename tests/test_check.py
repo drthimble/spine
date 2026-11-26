@@ -976,8 +976,6 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
     assert built == []                                     # [enrich] not checked yet
     assert [r.subject for r in checks] == ["sources", "tags", "[enrich]", "sink 'main'"]
     assert len(built) == 2                                 # the GET's client, a test question
-    with pytest.raises(ValueError, match="unknown check part"):
-        iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))
 
 
 def test_parts_select_the_checks(tmp_path, monkeypatch):
