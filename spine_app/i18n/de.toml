@@ -942,6 +942,14 @@ db_text = "Jeder eingelesene Chat; „Herunterladen“ sichert sie mit dem Haken
 logs = "Logs"
 logs_text = "Die Ausgabe jedes Laufs und logs/app.log."
 
+# Die erste Zeile der Karte Instanz: die Release von Spine und die Build-Nummer des
+# Dr.Thimble-Pakets, aus dem es installiert wurde (keine beim Start aus dem Quellcode).
+[settings.data.version]
+title = "Version"
+text = "Die Release-Nummer von Spine und die Build-Nummer des Dr.Thimble-Pakets, aus dem es installiert wurde. Ohne Build-Nummer läuft Spine aus dem Quellcode."
+release = "Spine {release}"
+build = "Spine {release} · Build {build}"
+
 # Die Teile einer Sicherung (die Haken über „Herunterladen“), nach ihrem Namen im Kern, und der
 # Satz unter „Konfiguration“.
 [settings.data.parts]

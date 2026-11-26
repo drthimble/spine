@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import zipfile
 from datetime import date
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,8 @@ CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lä
                "weitergeben.")
 # What the browser sends of the card's ticks in `inst` (no home wiki: its tick is greyed).
 SHOWN = ["db", "config"]
+VERSION_TEXT = ("Die Release-Nummer von Spine und die Build-Nummer des Dr.Thimble-Pakets, aus dem "
+                "es installiert wurde. Ohne Build-Nummer läuft Spine aus dem Quellcode.")
 
 
 @pytest.fixture
@@ -179,6 +182,45 @@ def test_wiki_tick_is_open_with_a_home_wiki(client, inst, home):
 def test_the_card_opens_when_the_address_names_it(client):
     assert _opened(_card(_page(client, open="backup")))
     assert not _opened(_card(_page(client)))
+
+
+def _installed(monkeypatch, version: str | None) -> None:
+    """Spine's installed metadata says `version` (None: there is none)."""
+    real = metadata.version
+
+    def fake(name):
+        if name != "spine":
+            return real(name)
+        if version is None:
+            raise metadata.PackageNotFoundError(name)
+        return version
+
+    monkeypatch.setattr(metadata, "version", fake)
+
+
+def _version_row(client) -> Node:
+    """The first row of the card "Instanz": Spine's version."""
+    return parse(_page(client)).one("[data-card=instance]").all(".row")[0]
+
+
+def test_instance_card_names_the_release_and_the_build(client, monkeypatch):
+    _installed(monkeypatch, "2.0.0rc1+26k26p07")
+    row = _version_row(client)
+    assert row.one(".t").text == "Version"
+    assert [d.text for d in row.all(".d")] == [VERSION_TEXT, "Spine 2.0.0rc1 · Build 26k26p07"]
+
+
+def test_instance_card_names_only_the_release_when_run_from_source(client, monkeypatch):
+    # `uv run` in the checkout: the metadata carry no local version.
+    _installed(monkeypatch, "2.0.0rc1")
+    row = _version_row(client)
+    assert [d.text for d in row.all(".d")] == [VERSION_TEXT, "Spine 2.0.0rc1"]
+    assert "· Build" not in row.text
+
+
+def test_instance_card_without_metadata_shows_a_dash(client, monkeypatch):
+    _installed(monkeypatch, None)
+    assert [d.text for d in _version_row(client).all(".d")] == [VERSION_TEXT, "–"]
 
 
 # --- downloading --------------------------------------------------------------------------------
@@ -870,7 +912,8 @@ def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
 
 # --- in English ---------------------------------------------------------------------------------
 
-def test_data_renders_in_english(client, inst):
+def test_data_renders_in_english(client, inst, monkeypatch):
+    _installed(monkeypatch, "2.0.0rc1+26k26p07")
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/data", query_string={"open": "backup"}))
     assert page.one("[data-part=data] > [data-help]").text == (
@@ -903,6 +946,9 @@ def test_data_renders_in_english(client, inst):
     rows = [(row.one(".t").text, row.all(".d")[0].text, row.all(".d")[1].text)
             for row in instance.all(".row")]
     assert rows == [
+        ("Version", "The release number of Spine, and the build number of the Dr.Thimble "
+         "package it was installed from. Without a build number, Spine runs from its source "
+         "code.", "Spine 2.0.0rc1 · Build 26k26p07"),
         ("Instance folder", "The keys (secrets/) and the wikis (wikis/) are kept here too.",
          str(inst.home)),
         ("Settings", "The spine.toml these pages write.", str(inst.config_path)),

@@ -725,7 +725,9 @@ Dr.Thimble.** and the box is greyed; one switched on before can still be switche
 Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
-`wikis/`), `spine.toml`, the database and the logs.
+`wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
+release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc1 ·
+Build 26k26p07**); run from the source code, it names the release alone.
 
 #### A new computer
 

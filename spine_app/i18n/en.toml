@@ -933,6 +933,14 @@ db_text = "Every imported chat; “Download” backs it up with the tick “Data
 logs = "Logs"
 logs_text = "The output of every run, and logs/app.log."
 
+# The first row of the Instance card: Spine's release and the build number of the Dr.Thimble
+# package it was installed from (none when it runs from the source code).
+[settings.data.version]
+title = "Version"
+text = "The release number of Spine, and the build number of the Dr.Thimble package it was installed from. Without a build number, Spine runs from its source code."
+release = "Spine {release}"
+build = "Spine {release} · Build {build}"
+
 # The parts of a backup (the ticks above "Download"), by their name in the core, and the line
 # under "Configuration".
 [settings.data.parts]

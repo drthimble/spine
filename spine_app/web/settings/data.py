@@ -1,8 +1,8 @@
 """The settings' page Data & instance: the Backup card, which downloads a backup zip of the parts
 ticked (the database, the home wiki, the configuration) and restores one, the Thalamus card, whose
-switch ([app] thalamus) starts Thalamus with the app (save_thalamus), and the Instance card,
-where the instance keeps its files (page_context): its folder, spine.toml, the SSOT and the logs,
-shown here once.
+switch ([app] thalamus) starts Thalamus with the app (save_thalamus), and the Instance card:
+Spine's version (spine_app.version) and where the instance keeps its files (page_context): its
+folder, spine.toml, the SSOT and the logs, shown here once.
 
 "Download": `spine backup <zip> --only <the ticked parts>` writes the zip into a file of its own
 below the instance's backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT:
@@ -57,6 +57,7 @@ from spine_app.app_table import read_app_settings
 from spine_app.config_edit import app_table
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
+from spine_app.version import installed_version, split_version
 from spine_app.web.language import core_text, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
@@ -92,15 +93,20 @@ def page():
 
 
 def page_context() -> dict:
-    """What the page shows of the instance (the Instance card): its folder, its spine.toml, its
-    SSOT (None while the core rejects spine.toml: its `db` cannot be known) and its logs
-    folder; the upload limit of a backup to restore; why the Backup card's tick of the home
-    wiki is greyed (_no_wiki_part), None when it is not; and the Thalamus card's switch
-    (`thalamus_on`, [app] thalamus: off while [app] is unusable) and whether Thalamus is
-    installed (`thalamus_installed`)."""
+    """What the page shows of the instance (the Instance card): Spine's release and the build
+    number of its package (`spine_release`, `spine_build`: None without metadata, the build
+    also when run from the source code), its folder, its spine.toml, its SSOT (None while the
+    core rejects spine.toml: its `db` cannot be known) and its logs folder; the upload limit
+    of a backup to restore; why the Backup card's tick of the home wiki is greyed
+    (_no_wiki_part), None when it is not; and the Thalamus card's switch (`thalamus_on`,
+    [app] thalamus: off while [app] is unusable) and whether Thalamus is installed
+    (`thalamus_installed`)."""
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
-    return dict(upload_limit=upload_limit(), instance_home=instance.home,
+    version = installed_version()
+    spine_release, spine_build = (None, None) if version is None else split_version(version)
+    return dict(spine_release=spine_release, spine_build=spine_build,
+                upload_limit=upload_limit(), instance_home=instance.home,
                 db_path=None if cfg is None else Path(cfg.db),
                 logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg),
                 thalamus_on=read_app_settings(instance.config_path).thalamus,
