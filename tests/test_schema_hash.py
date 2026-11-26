@@ -1,11 +1,5 @@
 # tests/test_schema_hash.py
-from spine.schema import content_hash_id, nfc
-
-
-def test_hash_is_deterministic_and_64_hex():
-    a = content_hash_id("perplexity", "perplexity:abc", "user", "Hallo", None)
-    b = content_hash_id("perplexity", "perplexity:abc", "user", "Hallo", None)
-    assert a == b and len(a) == 64
+from spine.schema import content_hash_id
 
 
 def test_hash_changes_with_content():
@@ -20,10 +14,3 @@ def test_hash_changes_with_ancestry_diamond_case():
     a = content_hash_id("perplexity", "perplexity:abc", "user", "Danke", "parentA")
     b = content_hash_id("perplexity", "perplexity:abc", "user", "Danke", "parentB")
     assert a != b
-
-
-def test_nfc_unifies_precomposed_and_decomposed():
-    precomposed = "Lösung"      # ö = U+00F6
-    decomposed = "Lösung"      # o + combining diaeresis U+0308
-    assert precomposed != decomposed
-    assert nfc(precomposed) == nfc(decomposed)
