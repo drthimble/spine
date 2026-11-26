@@ -140,8 +140,12 @@ wieder. Wer einen Chat nicht will, löscht ihn nach der Migration in der neuen I
 Die Prüfung fand Mängel in den Einlesern. Alle stecken genauso schon in V1, sind also keine
 Rückschritte. Weil die Ausgabe der Einleser jetzt das ist, was dauerhaft bleibt, und ein späterer
 Fix ein Löschen und Neu-Einlesen der betroffenen Chats bräuchte, empfiehlt der Entwurf, sie **vor**
-der Migration zu beheben. Jeder Fix ist eine eigene kleine Produktaufgabe mit Tests. *(Offen:
-Entscheidung des Nutzers.)*
+der Migration zu beheben. **Entschieden: vorher fixen** (Nutzer, 2026-11-26). Jeder Fix ist eine
+eigene kleine Produktaufgabe mit Tests aus nachgebauten, echten Formen (keine echten Chats im Repo),
+und jeder wird danach noch einmal über die echten Rohdaten gemessen.
+
+Hermes-Subagenten-Sessions (2 Sessions, 7 Events) bleiben drin, anders als Cron: Sie enthalten echte
+Arbeit. *(Entscheidung des Entwurfs.)*
 
 - **Perplexity**
   - D1: Antworten zerfallen an ihren eigenen `---`-Trennern, wenn danach eine `##`/`###`-Überschrift
