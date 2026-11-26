@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
-from spine.messages import recorded_text
+from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
@@ -372,9 +372,18 @@ def _seconds(started_at: str, finished_at: str | None) -> int | None:
 def failed_chats(failed: list | None, messages: object) -> tuple[tuple[str, str], ...]:
     """The chats of a recorded "failed" list ([document_id, reason] pairs) as (document_id,
     reason), each once with its last reason, in the order they first failed; the reason with
-    the codes the run kept of it (its `messages`, recorded_text). () without the list."""
+    the codes the run kept of it (its `messages`, recorded_text), without the chat's id a sink
+    puts first (`<document_id>: `, spine.wiki.chatfile.ChatNotRendered): the page names the
+    chat itself, and so shows a coded reason in its language. () without the list."""
     reasons = dict(failed or ())
-    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
+    return tuple((doc, _without_id(doc, recorded_text(reason, messages)))
+                 for doc, reason in reasons.items())
+
+
+def _without_id(document_id: str, reason: str) -> str:
+    """`reason` without a leading `<document_id>: `, its codes kept (coded)."""
+    prefix = f"{document_id}: "
+    return coded(reason.removeprefix(prefix), reason) if reason.startswith(prefix) else reason
 
 
 def _failures(failed: list | None, titles: dict[str, str],

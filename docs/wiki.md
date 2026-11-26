@@ -1202,9 +1202,9 @@ it includes `spine.toml` (each wiki there becomes a read-only source) or names t
 from a source of its own (`wiki = "<name>"`), as Thalamus' own documentation describes; a private
 repo needs the connection's token. Leave `_meta/**` and `SCHEMA.md` (spine's bookkeeping) out of
 search; spine is the wiki's only writer.
-`thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
-`SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds heading
-anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
+`thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
+`_meta/`, `SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds
+heading anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
 
 ## Not yet
 

@@ -279,8 +279,9 @@ def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, starte
     """Record the restore of `src` (restore_all, which returned `plan`) in the run log of the
     SSOT file `db`: command "restore", started at `started_at`, with the parts and per part
     what it brought (the database's chats, events and chats deleted again; the files the parts
-    wiki and config added or changed, counted by their previews, never by the stamp). A restore that stopped after some parts records only the parts
-    `done` (in the order of PARTS), its `rc` and why it stopped (`error`, the run's "error").
+    wiki and config added or changed, counted by their previews, never by the stamp). A restore
+    that stopped after some parts records only the parts `done` (in the order of PARTS), its
+    `rc` and why it stopped (`error`, the run's "error").
     Only into a database that is there (the one restored, or without the part db the one at
     `db`): without one there is no record, no database is made for it. Raises sqlite3.Error;
     what is restored stays restored all the same."""

@@ -1166,6 +1166,9 @@ invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {w
 [core.chat]
 unknown = "Unbekannter Chat: {document_id}"
 deleted = "{document_id} ist gelöscht"
+# Warum ein Chat noch keine Zusammenfassung zum Schreiben hat.
+no_enrichment = "Noch keine Zusammenfassung"
+enrichment_stale = "Die gespeicherte Zusammenfassung ist veraltet"
 
 # Warum die Chatdatei des Home-Wikis zum Chat, wie er jetzt ist, fehlt ({why}: der Grund, wie
 # er ist).
@@ -1179,8 +1182,6 @@ stale = "Die Chatdatei des Home-Wikis ist von einem älteren Stand des Chats"
 [core.preview]
 not_summarized = "(noch nicht zusammengefasst: {document_id}: {reason})"
 not_in_home = "(noch nicht im Home-Wiki: {document_id}: {reason})"
-no_enrichment = "Noch keine Zusammenfassung"
-enrichment_stale = "Die gespeicherte Zusammenfassung ist veraltet"
 
 # Was das Speichern einer korrigierten Zusammenfassung (`spine wiki edit`) ablehnt.
 [core.wiki.edit]

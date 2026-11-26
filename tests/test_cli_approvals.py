@@ -1004,13 +1004,13 @@ def test_the_lines_of_a_waiting_chat_hold_their_codes(tmp_path, monkeypatch):
         (text,) = approval_view.preview(load_config(cfg), "team", db, doc)
         return [message.code for message in messages_of(text)]
 
-    assert codes(lora_doc) == ["preview.not_summarized", "preview.no_enrichment"]
+    assert codes(lora_doc) == ["preview.not_summarized", "chat.no_enrichment"]
     assert codes(base_doc) == ["preview.not_in_home", "chat_file.missing"]
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
     ingest_copy(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
     log.close()
-    assert codes(base_doc) == ["preview.not_summarized", "preview.enrichment_stale"]
+    assert codes(base_doc) == ["preview.not_summarized", "chat.enrichment_stale"]
 
 
 @needs_git

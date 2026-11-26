@@ -232,10 +232,17 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     finally:
         log.close()
     before = commits(repo)
-    for chat, why in ((lora, "no enrichment to write"),
-                      (doc, "the stored enrichment is not current")):
+    from spine import approval_view
+    from spine.config import load_config
+    from spine.messages import messages_of
+    for chat, why, code in ((lora, "no enrichment to write", "chat.no_enrichment"),
+                            (doc, "the stored enrichment is not current",
+                             "chat.enrichment_stale")):
         assert main(["approvals", "--sink", "wiki", "--show", chat, "--config", str(cfg)]) == 0
         assert capsys.readouterr().out == f"(not summarized yet: {chat}: {why})\n"
+        # Coded, the reason too, so the app shows the line in its language.
+        (text,) = approval_view.preview(load_config(cfg), "wiki", db, chat)
+        assert [m.code for m in messages_of(text)] == ["preview.not_summarized", code]
     assert commits(repo) == before and path.read_text(encoding="utf-8") == shown
     assert [client.calls for client in llm.clients] == [[]] * len(llm.clients)
 

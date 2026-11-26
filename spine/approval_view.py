@@ -22,11 +22,11 @@ from spine.config import Config, SinkConfig
 from spine.enrich import EnrichStore
 from spine.enrich.tags import tag_list
 from spine.log import DocumentInfo, EventLog
-from spine.messages import CodedText, Message, coded_text
+from spine.messages import CodedError, CodedText, Message, coded_text
 from spine.sink import Gate, SinkDocument
 from spine.sink.runner import render_items
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
-from spine.wiki.chatfile import ChatFile, NoHomeFile
+from spine.wiki.chatfile import ChatFile
 
 # The statuses of a chat that waits for a decision; "approved" and "rejected" are decided.
 OPEN_STATUSES = ("new", "changed")
@@ -222,8 +222,8 @@ def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
         # name the enrichment's state, as for the home wiki. The chat waits for it, so the
         # gate has an EnrichmentCurrent, holding the store the enrichment is read from.
         enrichment = next(p for p in gate.preconditions if isinstance(p, EnrichmentCurrent))
-        why = ("preview.no_enrichment" if enrichment.store.get(document_id) is None
-               else "preview.enrichment_stale")
+        why = ("chat.no_enrichment" if enrichment.store.get(document_id) is None
+               else "chat.enrichment_stale")
         return [_status("preview.not_summarized", document_id, Message(why, {}))]
     try:
         items = render_items(sink, document_id, log.events_for_document(document_id),
@@ -232,7 +232,7 @@ def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
         what = ("preview.not_in_home" if HomeWikiCurrent.name in verdict.waiting
                 else "preview.not_summarized")
         # The sinks name the chat first ("<document_id>: <reason>"); the line names it itself.
-        reason = (exc.message if isinstance(exc, NoHomeFile)
+        reason = (exc.message if isinstance(exc, CodedError)
                   else str(exc).removeprefix(f"{document_id}: "))
         return [_status(what, document_id, reason)]
     return [_text(item, deferred=verdict.kind == "deferred") for item in items]
@@ -262,6 +262,6 @@ def _text(item, *, deferred: bool) -> str:
         if deferred:
             # Made from the stored enrichment, which is stale: never its old summary.
             return _status("preview.not_summarized", item.chat_id,
-                           Message("preview.enrichment_stale", {}))
+                           Message("chat.enrichment_stale", {}))
         return item.text if item.text.endswith("\n") else item.text + "\n"
     return json.dumps(item, ensure_ascii=False, indent=2) + "\n"

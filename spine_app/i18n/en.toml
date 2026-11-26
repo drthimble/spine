@@ -1156,6 +1156,9 @@ invalid_language = "{where} language pack '{language}' cannot be used: {why}"
 [core.chat]
 unknown = "unknown document: {document_id}"
 deleted = "{document_id} is deleted"
+# Why a chat has no summary to write yet.
+no_enrichment = "no enrichment to write"
+enrichment_stale = "the stored enrichment is not current"
 
 # Why the home wiki's chat file of a chat as it is now cannot be had ({why}: the reason as it is).
 [core.chat_file]
@@ -1168,8 +1171,6 @@ stale = "the home wiki's chat file is of an older state of the chat"
 [core.preview]
 not_summarized = "(not summarized yet: {document_id}: {reason})"
 not_in_home = "(not in the home wiki yet: {document_id}: {reason})"
-no_enrichment = "no enrichment to write"
-enrichment_stale = "the stored enrichment is not current"
 
 # What saving a corrected summary (`spine wiki edit`) refuses.
 [core.wiki.edit]

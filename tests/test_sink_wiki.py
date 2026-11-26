@@ -388,6 +388,8 @@ def test_render_chat_without_events_or_enrichment(wiki):
     with pytest.raises(RuntimeError) as exc:              # not enriched yet
         wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
     assert str(exc.value) == f"{doc}: no enrichment to write"
+    from spine.messages import messages_of
+    assert [m.code for m in messages_of(exc.value)] == ["chat.no_enrichment"]   # kept for the app
 
 
 def _existing(wiki, content: bytes):

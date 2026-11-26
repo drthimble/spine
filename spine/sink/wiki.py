@@ -23,9 +23,9 @@ from pathlib import Path
 
 from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.log import content_fingerprint
-from spine.messages import coded
+from spine.messages import Message, coded
 from spine.schema import Event
-from spine.wiki.chatfile import (READ_ERRORS, ChatFile, NoHomeFile, chat_labels, chat_paths,
+from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_labels, chat_paths,
                                  home_chat_file, keep_split_labels, keep_ticks, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
@@ -146,14 +146,13 @@ class WikiSink:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
         (home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
         (_as_copy) with the labels of the stored enrichment (chat_labels: labels belong to each
-        wiki). Its names are the chat's (chat_paths), not the home file's. Raises NoHomeFile (a
+        wiki). Its names are the chat's (chat_paths), not the home file's. Raises ChatNotRendered (a
         RuntimeError "<document_id>: <reason>", the reason's code kept) when the home wiki has
         no file of the chat, cannot read one under its names, or has one of an older state of
-        the chat (another content fingerprint than `events`), and RuntimeError without an
-        enrichment."""
+        the chat (another content fingerprint than `events`), and without an enrichment."""
         home_text, reason = home_chat_file(self.home, document_id, events)
         if home_text is None:
-            raise NoHomeFile(document_id, reason)
+            raise ChatNotRendered(document_id, reason)
         text = self._as_copy(home_text, chat_labels(self._enrichment(document_id)))
         path, *fallbacks = chat_paths(document_id, min(event.ts for event in events))
         return ChatFile(path, document_id, content_fingerprint([event.id for event in events]),
@@ -167,10 +166,10 @@ class WikiSink:
         return text if self._author is None else set_author(text, self._author)
 
     def _enrichment(self, document_id: str) -> Enrichment:
-        """The chat's stored enrichment; RuntimeError without one."""
+        """The chat's stored enrichment; ChatNotRendered (chat.no_enrichment) without one."""
         enrichment = self.enrichment_of(document_id)
         if enrichment is None:
-            raise RuntimeError(f"{document_id}: no enrichment to write")
+            raise ChatNotRendered(document_id, Message("chat.no_enrichment", {}))
         return enrichment
 
     def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> None:

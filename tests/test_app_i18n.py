@@ -313,6 +313,19 @@ def test_core_text_of_a_sink_error_with_its_place_taken_off(app):
         assert language.core_text(messages.coded(error.removeprefix("sink 'x': "), error)) == german
 
 
+def test_a_chats_failure_shows_its_reason_in_the_page_language(app):
+    # A sink names the chat before why it failed ("<id>: <reason>", spine.wiki.chatfile); the
+    # page names the chat itself, so failed_chats takes the id off and keeps the code.
+    from spine_app.queries.overview import failed_chats
+    reason = messages.coded_text(messages.Message("chat_file.missing", {}))
+    recorded = messages.record_messages(
+        {"failed": [["a:1", messages.coded(f"a:1: {reason}", reason)], ["b:2", "HTTP 500"]]})
+    shown = failed_chats(recorded["failed"], recorded["messages"])
+    assert shown == (("a:1", "no chat file in the home wiki yet"), ("b:2", "HTTP 500"))
+    with in_request(app, "de"):
+        assert language.core_text(shown[0][1]) == "Noch keine Chatdatei im Home-Wiki"
+
+
 def test_core_text_takes_off_the_command_before_a_message(app):
     # A run's error after its command (`run: <message>`): the card "Letzter Lauf" names the
     # command itself.
