@@ -406,7 +406,7 @@ def _start_thalamus(instance: Instance) -> None:
     exe = thalamus.find_thalamus()
     if exe is None:
         log.warning("Thalamus is switched on but not installed; "
-                    "reinstall Spine with the installer from the zip")
+                    "reinstall Spine with Dr.Thimble")
         return
 
     def run() -> None:

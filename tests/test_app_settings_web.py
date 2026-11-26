@@ -4837,8 +4837,7 @@ def test_archive_view_without_the_table(inst):
 THALAMUS_TEXT = ("Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist "
                  "der Schalter an, startet er mit Spine; die Karte auf der Übersicht und "
                  "„Thalamus ↗“ in der Seitenleiste öffnen ihn.")
-NOT_INSTALLED = ("Thalamus ist nicht installiert; installiere Spine mit dem Installer aus dem "
-                 "Zip neu.")
+NOT_INSTALLED = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
 
 
 def _thalamus_at(monkeypatch, exe: Path) -> None:
@@ -5016,8 +5015,7 @@ def test_thalamus_card_in_english(client, inst):
     client = in_english(client)
     card = _card(english_page(client.get(f"{BASE}/settings/data")), "thalamus")
     assert card.one("[data-state]").text == "not installed"
-    assert _infos(card) == [("Thalamus is not installed; reinstall Spine with the installer "
-                             "from the zip.")]
+    assert _infos(card) == ["Thalamus is not installed; reinstall Spine with Dr.Thimble."]
     assert _help(card).text == (
         "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the "
         "switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the "

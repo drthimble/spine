@@ -919,7 +919,7 @@ def test_serve_leaves_thalamus_alone_when_switched_off(tmp_path, monkeypatch):
     (Path("thalamus"), ThalamusError("fake thalamus: cannot start"),
      "cannot start Thalamus: fake thalamus: cannot start"),
     (None, None, ("Thalamus is switched on but not installed; "
-                  "reinstall Spine with the installer from the zip"))],
+                  "reinstall Spine with Dr.Thimble"))],
     ids=["start_fails", "not_installed"])
 def test_serve_starts_when_thalamus_fails(tmp_path, monkeypatch, caplog, exe, error, logged):
     # A start that fails, or no Thalamus at all, stops nothing: it goes into the log.

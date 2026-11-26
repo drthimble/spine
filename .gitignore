@@ -32,8 +32,8 @@ spine.toml
 uv.lock
 *.egg-info/
 
-# What uv build and tools/build_app_zip.py leave in the repository: dist/ the zip, build/ what a
-# build straight from the tree (pip, uv build --wheel) leaves behind.
+# What uv build leaves in the repository: dist/ the sdist and the wheel, build/ what a build
+# straight from the tree (pip, uv build --wheel) leaves behind.
 /dist/
 /build/
 
