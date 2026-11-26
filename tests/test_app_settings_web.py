@@ -59,11 +59,8 @@ def _no_thalamus(monkeypatch):
     monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: None)
 
 
-# The pages of the settings, in the order of their tab bar, and the page of each card.
+# The pages of the settings, in the order of their tab bar.
 PARTS = SETTINGS_PARTS
-PART_OF = {"sources": "sources", "archive": "sources", "tags": "processing",
-           "enrich": "processing", "author": "sinks", "wiki": "sinks", "hindsight": "sinks",
-           "backup": "data", "thalamus": "data"}
 
 
 def _raw(client, query: str = "", part: str | None = None) -> str:
@@ -76,11 +73,6 @@ def _page(client, query: str = "", part: str | None = None) -> Node:
     """The page `part` of the settings (`query` e.g. "?saved=wiki"), as the user sees it;
     without `part` the settings as a whole (settings_page)."""
     return settings_page(client, query, (part,) if part else PARTS)
-
-
-def _at(section: str, query: str) -> str:
-    """The address a form of `section` goes back to: its page with `query` at its card."""
-    return f"/settings/{PART_OF[section]}?{query}#{section}"
 
 
 def _parsed(response) -> Node:
@@ -532,7 +524,7 @@ def test_bad_name_is_refused(client, inst, name):
     assert not (inst.home / "knowledge").exists()
 
 
-KEY = "sk-made-up-0123456789"           # an API key typed into a form, never shown again
+KEY = "sk-test-123"          # made up: an API key typed into a form, never shown again
 
 
 def test_a_fetching_source_with_an_empty_folder_needs_nothing(client, inst):
@@ -1557,7 +1549,6 @@ def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
 
 # --- Sprachmodell, Tags, [app] ----------------------------------------------------------
 
-KEY = "sk-test-123"          # made up
 TAGS = "homelab: servers, network\nai\n"
 # The name of the text field of the tags for a screen reader (its visible label in the name).
 TAGS_LABEL = "Tags: ein Tag je Zeile, in tags.txt der Instanz"
