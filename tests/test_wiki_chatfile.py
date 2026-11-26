@@ -123,6 +123,15 @@ def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
         enrichment, result={**enrichment.result, "title": "a\nb c: ---\r\n---"})
     assert read_front_matter(render_chat_file(odd, events, _default()).text)["title"] \
         == "a\nb c: ---\r\n---"
+    # DEL and the C1 controls, which a YAML reader (Thalamus) refuses raw, are escaped there, and
+    # so are those of set_author's line; JSON reads them back the same.
+    odd = dataclasses.replace(enrichment, result={**enrichment.result, "title": "a\x7fb\x85c\x9f"})
+    text = set_author(render_chat_file(odd, events, _default()).text, "A\x80")
+    front = text[:text.index("\n---\n", 4)]
+    assert not re.search("[\x7f-\x9f]", front)
+    assert 'title: "a\\u007fb\\u0085c\\u009f"' in front
+    fm = read_front_matter(text)
+    assert (fm["title"], fm["author"]) == ("a\x7fb\x85c\x9f", "A\x80")
 
 
 def test_primary_topics_come_first(tmp_path):

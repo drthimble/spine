@@ -23,8 +23,8 @@ from urllib.parse import quote, unquote
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
-from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_line,
-                                 parse_front_matter, struck)
+from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
+                                 one_line, parse_front_matter, struck)
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -267,8 +267,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
              "synthesized": True, "sources": len(data.sources),
              "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
              "regen_reason": data.reason}
-    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
-                   for key, value in front.items())
+    head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
 
     def cites(refs: Iterable[str]) -> str:
         links = (f"[{escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"

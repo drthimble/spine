@@ -90,6 +90,19 @@ def chat_paths(document_id: str, first_ts: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
+# What a YAML reader (PyYAML, so Thalamus) refuses raw in a front matter and json.dumps leaves
+# raw: DEL and the C1 controls (NEL, which YAML takes, along with them).
+_YAML_UNSAFE = re.compile("[\x7f-\x9f]")
+
+
+def front_matter_line(key: str, value) -> str:
+    """The front matter line `key: <value as JSON>`, non-ASCII kept, with DEL and the C1
+    controls escaped as \\u00XX: JSON reads them back the same, and a YAML reader takes the
+    line (raw, PyYAML refuses the whole front matter)."""
+    text = json.dumps(value, ensure_ascii=False)
+    return f"{key}: {_YAML_UNSAFE.sub(lambda m: f'\\u{ord(m[0]):04x}', text)}"
+
+
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's
@@ -102,8 +115,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
              "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
              "tags": list(e.tags), "topics": chat_labels(e)}
-    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
-                   for key, value in front.items())
+    head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
     body = Template(template).substitute(
         title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
         summary=result["summary"],
@@ -514,7 +526,7 @@ def _set_key(text: str, key: str, value) -> str:
     kept), or, without one, that line added as the last before the closing `---`, with the line
     end of the opening `---`. Every other byte stays. Raises FrontMatterError without a front
     matter."""
-    line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+    line = front_matter_line(key, value)
     lines, end = _front_matter(text)
     found = False
     for i in range(1, end):
