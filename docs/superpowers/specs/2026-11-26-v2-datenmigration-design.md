@@ -103,9 +103,42 @@ Ein Chat kommt immer **ganz** aus einer Schicht. Teile werden nie gemischt, sons
 Das Ergebnis ist ein JSONL, das per `spine import` in die frische Migrations-Datenbank geht. `ts` und
 `ingested_at` jeder Schicht bleiben dabei erhalten.
 
+**Was V2 absichtlich weglässt, bleibt weg.** V2-Einleser filtern manches mit Absicht: der
+offizielle Hermes-Leser Cron-Sessions (Regel des Nutzers), der Claude-Code-Leser Harness-Rauschen.
+Eine niedrigere Schicht darf so etwas nicht wieder hereinholen. Das Zusammenführ-Skript lässt darum
+Hermes-Sessions mit `source == "cron"` aus jeder Schicht weg, soweit die Schicht das erkennen lässt.
+Der Bericht führt sie als „absichtlich ausgelassen“. Der Abgleich „jede V1-`document_id` ist da“
+zieht diese Liste ab. *(Entscheidung des Entwurfs: der alte Hermes-Export filterte Cron schon, in V1
+sind also kaum welche zu erwarten.)*
+
+**Claude Code nur aus V1.** Stehen Sessions nur in V1 und fehlen im rsync-Ordner, kommen sie so aus
+dem V1-Dump, wie sie sind. Ist die V1-Datenbank auf dem Mini nicht mit dem Harness-Filter
+bereinigt, tragen diese wenigen Sessions das Rauschen weiter. Ein Neu-Verketten (die IDs hängen an
+`prev_id`, `export.py:126-129`) lohnt dafür nicht. Ob der Mini bereinigt ist, misst das Skript selbst,
+durch Vergleich der IDs mit `spine-new.db`. *(Entscheidung des Entwurfs.)*
+
+**Löschungen.** Die Testinstanz zählt nicht: Was dort gelöscht wurde, kommt aus den Rohdaten
+wieder. Wer einen Chat nicht will, löscht ihn nach der Migration in der neuen Instanz.
+*(Entscheidung des Entwurfs.)*
+
 Warum Schichten statt alles direkt in eine Datenbank: Die Rangfolge gilt dann für alle Quellen
 gleich. Jede Schicht lässt sich einzeln neu bauen, etwa nach einer Korrektur am Einleser. Und der
 Bericht kann jede Schicht gegen jede andere vergleichen.
+
+### Archiv
+
+`spine import` archiviert nichts (`export.py:111-117`), nur `spine ingest` tut es. Darum laufen die
+Einlese-Läufe der Rohdaten-Schichten mit `[archive]`, und ihr `path` zeigt auf das Archiv der
+**fertigen** Instanz, nicht auf die Wegwerf-Datenbanken. Das Archiv hält alle eingelesenen
+Rohdateien, auch die der Verlierer-Schichten, denn eine Hermes-Datei enthält viele Sessions und lässt
+sich nicht nach Gewinnern aufteilen. Es ist ein **Rohdaten-Speicher, kein Rezept für ein komplettes
+Neu-Einlesen**: Alles auf einmal neu einzulesen würde bei Hermes Legacy und offiziellen Export
+mischen und Gabeln erzeugen. Neu eingelesen wird gezielt, Datei für Datei. Chats, die nur in V1
+standen, haben keine Rohdatei. Für sie bleibt der V1-Dump im Migrationsordner liegen.
+
+Für Claude Code berechnet das Archiv seine Pfade relativ zum gelesenen Ordner
+(`archive.py:250-258`). Der rsync-Ordner muss darum wie `~/.claude/projects` aufgebaut sein,
+mit einem Unterordner je Projekt. Das wird beim Eintreffen der Daten geprüft.
 
 ### Perplexity
 
@@ -177,6 +210,11 @@ nie in V1 und nutzen für das eigentliche Schreiben nur `spine ingest`, `spine e
 `spine import`.
 
 ## Vom Nutzer zu liefern
+
+Ort: `knowledge/v1-migration/` im Hauptcheckout (nicht in einem Worktree), je Quelle ein
+Unterordner (`v1`, `claude-code`, `chatgpt`, `perplexity`, `hermes`, `claude-chat`). Was schon unter
+`knowledge/claude-chat/` und `knowledge/hermes/` liegt (Konsole 11-17, offizieller Export 11-16,
+Hermes 11-09 bis 11-23), nimmt der Bauende selbst dazu, als Kopie.
 
 - einen frischen V1-Stand vom Mini: `spine export` (V1) oder eine Kopie der `spine.db`
 - den Claude-Code-rsync-Ordner
