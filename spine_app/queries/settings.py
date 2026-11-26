@@ -331,8 +331,13 @@ def _str(table: dict, key: str, default: str = "") -> str:
 
 
 def _url(table: dict, key: str) -> str:
-    """A URL of `table` for the page: "" when it holds an "@" (a user or password, maybe)."""
-    value = _str(table, key)
+    """A URL of `table` for the page (masked_url)."""
+    return masked_url(_str(table, key))
+
+
+def masked_url(value: str) -> str:
+    """A URL as a page shows it or fills it in again: "" when it holds an "@" (a user or
+    password, maybe)."""
     return "" if "@" in value else value
 
 

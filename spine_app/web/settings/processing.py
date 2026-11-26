@@ -48,7 +48,8 @@ from spine_app.home_wiki import ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.redo import RedoView, read_redo
-from spine_app.queries.settings import ENRICH_KEY_NAME, TAGS_FILE, read_settings, thinking_ways
+from spine_app.queries.settings import (ENRICH_KEY_NAME, TAGS_FILE, masked_url, read_settings,
+                                        thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import t
 from spine_app.web.run_panel import job_error, page_run, start_job
@@ -129,7 +130,7 @@ def save_enrich():
     given_batch = form.get("enrich_batch", "")
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
     own_tags = "own_tags" in form     # the box beside a tag file written by hand
-    kept = dict(base_url="" if "@" in base_url else base_url, model=model,
+    kept = dict(base_url=masked_url(base_url), model=model,
                 enrich_batch=given_batch, own_tags=own_tags)
 
     def refused(message: str, field: str = "") -> tuple[str, int]:

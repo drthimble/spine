@@ -40,8 +40,8 @@ from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
-                                        SourceForm, anchored, instance_folder, non_empty_file,
-                                        read_settings, source_key_name)
+                                        SourceForm, anchored, instance_folder, masked_url,
+                                        non_empty_file, read_settings, source_key_name)
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
@@ -174,7 +174,7 @@ def add_source():
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
     kept = dict(format=fmt, path=given, name=form.get("name", ""),
-                url="" if "@" in url else url)
+                url=masked_url(url))
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
         return render(422, "sources", _secret_not_kept(message, api_key, "key"),
@@ -250,7 +250,7 @@ def save_fetch(index: int):
     form = flask.request.form
     url = form.get("url", "").strip()
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
-    kept = dict(url="" if "@" in url else url)
+    kept = dict(url=masked_url(url))
     instance = app_state().instance
     view = read_settings(instance)
     at = f"source-{index}"

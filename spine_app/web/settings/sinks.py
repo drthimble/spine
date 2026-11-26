@@ -54,7 +54,7 @@ from spine_app.actions import one_step
 from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, rename_named,
                                    set_named, write_secret)
 from spine_app.i18n import text_key
-from spine_app.queries.settings import (hindsight_key_name, read_settings, tag_names,
+from spine_app.queries.settings import (hindsight_key_name, masked_url, read_settings, tag_names,
                                         wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
@@ -348,7 +348,7 @@ def save_hindsight():
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     routing = _Routing.of(form)
     kept = dict(name=form.get("name", ""), original_name=original,
-                url="" if "@" in url else url, bank=bank, content=content,
+                url=masked_url(url), bank=bank, content=content,
                 **routing.kept())
 
     at = f"sink-{original}" if original else "hindsight-new"
@@ -622,7 +622,7 @@ class _WikiInput:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
         hold a password (a web_url with an "@")."""
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
-                    web_url="" if "@" in self.web_url else self.web_url,
+                    web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
                     maintain_pages=self.maintain_pages, **self.routing.kept())
