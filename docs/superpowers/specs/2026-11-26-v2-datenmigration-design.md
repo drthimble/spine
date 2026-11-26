@@ -185,8 +185,8 @@ Frage ganz. Bei ChatGPT fällt ein Bild still weg (Bilder sind ein späteres The
 - **Das V2-Archiv** (`[archive]`) hält jede Datei, die `spine ingest` liest. `spine import`
   archiviert nichts (`export.py:111-117`).
 - **Die Rohdaten-Ablage** hält alles andere, unverändert, wie es geliefert wurde: die V1-Datenbank,
-  die alten Claude-Chat-Exporte, den Beifang des ChatGPT-Exports (`chat.html`, das Bild),
-  `Archive before 260917` und die übrigen Originale. Am einfachsten ist der ganze
+  die alten Claude-Chat-Exporte, den Beifang des ChatGPT-Exports (`chat.html`, das Bild) und die
+  übrigen Originale. Am einfachsten ist der ganze
   Migrationsordner ohne die Arbeitskopien, gepackt als eine Datei. Sie zieht mit auf den Mini,
   neben das V2-Archiv. *(Form: Entscheidung des Entwurfs.)*
 
@@ -200,9 +200,6 @@ Chat, der nur aus V1 kommt, hat keine eigene Rohdatei; er steckt in der V1-Daten
   harmlos, aber unnötig). Kopieren mit `ditto` oder `rsync`.
 
 ### Claude Code
-
-`Archive before 260917` liegt im rsync-Ordner und muss vor dem Einlesen heraus, sonst liest der
-Einleser jede alte Session doppelt. Sie zieht in die Rohdaten-Ablage (siehe Archiv).
 
 Der rsync-Ordner deckt jede V1-Session Event für Event ab und reicht bis heute Mittag. Unmittelbar
 vor dem Einlesen wird er einmal frisch gezogen (ohne `--delete`), damit die Sessions von heute und
@@ -263,8 +260,9 @@ nie in V1 und nutzen für das eigentliche Schreiben nur `spine ingest`, `spine e
 Ort: `knowledge/v1-migration/` im Hauptcheckout (nicht in einem Worktree, von Git ausgeschlossen):
 
 - `v1/spine.db`: V1 vom Mini, Stand 2026-11-15
-- `claude-code/`: rsync-Ordner, aufgebaut wie `~/.claude/projects`; darin `Archive before 260917`
-  (ältere Sicherung, nichts Neues)
+- `claude-code/`: rsync-Ordner, aufgebaut wie `~/.claude/projects`. Die ältere Sicherung
+  `Archive before 260917` lag darin; der Nutzer hat sie gelöscht, nachdem sie sich als Teilmenge
+  erwiesen hatte.
 - `chatgpt/`: `conversations.json` samt Beifang
 - `perplexity/`: 351 `.md`-Dateien
 - `hermes_old_format/`: 12 Legacy-Dateien
