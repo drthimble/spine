@@ -115,11 +115,12 @@ def test_status_of_an_empty_answer(fake):
 
 @pytest.mark.skipif(sys.platform == "win32",
                     reason="killing the fake's thalamus.cmd leaves its python holding the pipes")
-def test_status_times_out(fake):
+def test_status_times_out(fake, monkeypatch):
     _scenario(fake, hang_url=True)
+    monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.2)
     began = time.monotonic()
     assert running_url(fake) is None
-    assert time.monotonic() - began < 4
+    assert time.monotonic() - began < 2
 
 
 def test_start_returns_the_url(fake, tmp_path):
