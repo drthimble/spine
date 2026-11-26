@@ -14,6 +14,7 @@ overview = "Übersicht"
 approvals = "Freigaben"
 chats = "Chats"
 settings = "Einstellungen"
+thalamus = "Thalamus ↗"
 
 [base.nav.approvals_open]
 one = "{count} Freigabe offen"

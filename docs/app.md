@@ -163,7 +163,7 @@ The main labels:
 
 | English | German |
 |---|---|
-| Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
+| Overview · Approvals · Chats · Settings · Thalamus ↗ · Quit | Übersicht · Freigaben · Chats · Einstellungen · Thalamus ↗ · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
 | Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
@@ -759,7 +759,11 @@ app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
 every start of the app starts it too, and the card **Agent access** on
-[the overview](#the-overview) opens, starts and stops it. Unticked and saved, the key goes (and
+[the overview](#the-overview) opens, starts and stops it. While the switch is on, the sidebar
+of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
+when Thalamus is not installed, does not run or does not answer within 3 seconds, the card
+**Agent access**, which says which (with **Start** when it is installed). Only the click asks Thalamus (`thalamus app
+--url`); a page reads just the switch for it. Unticked and saved, the key goes (and
 `[app]` with it when nothing else is left in it), and the app stops a running Thalamus
 (`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not running
 or does not answer.** when there was none to stop. A start or stop that fails keeps the switch as

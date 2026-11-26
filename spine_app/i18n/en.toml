@@ -15,6 +15,7 @@ overview = "Overview"
 approvals = "Approvals"
 chats = "Chats"
 settings = "Settings"
+thalamus = "Thalamus ↗"
 
 [base.nav.approvals_open]
 one = "{count} approval open"

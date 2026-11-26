@@ -12,6 +12,7 @@ import os                                                       # noqa: E402
 import re                                                       # noqa: E402
 import sys                                                      # noqa: E402
 import threading                                                # noqa: E402
+import time                                                     # noqa: E402
 from contextlib import closing                                  # noqa: E402
 from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
@@ -41,6 +42,7 @@ from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
+from spine_app.web.sidebar import sidebar_cookie                # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
                                in_english, in_german, in_request, log_in, runner, secret,
                                strict, thalamus_scenario, wait_until)
@@ -1231,6 +1233,106 @@ def test_start_and_stop_do_nothing_while_switched_off(client, inst, secret, thal
     assert len((fake_thalamus.parent / "starts.log").read_text(
         encoding="utf-8").splitlines()) == 1
     assert thalamus_calls.finds == 0
+
+
+# --- Thalamus in the sidebar (GET /thalamus) ---------------------------------------------------
+
+def _thalamus_link(page: Node) -> Node | None:
+    return page.first('nav a[href="/thalamus"]')
+
+
+def test_sidebar_has_no_thalamus_when_switched_off(client, inst, secret, thalamus_calls,
+                                                   fake_thalamus):
+    thalamus_calls.exe = fake_thalamus
+    log_in(client, secret)
+    for path in ("/", "/settings/data", "/chats"):
+        assert _thalamus_link(_page(client, path)) is None
+    assert thalamus_calls.url_calls == 0
+
+
+def test_sidebar_links_thalamus_when_switched_on(client, inst, secret, thalamus_calls,
+                                                 fake_thalamus):
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_calls.url_calls = 0
+    log_in(client, secret)
+    # After "Einstellungen", into a new tab, never asking Thalamus: the overview asks once for
+    # its card only, the settings page not at all.
+    page = _page(client)
+    assert thalamus_calls.url_calls == 1
+    link = _thalamus_link(page)
+    assert (link.text, link["target"], link["rel"]) == ("Thalamus ↗", "_blank", "noreferrer")
+    assert [a["href"] for a in page.all("nav a")][-2:] == ["/settings", "/thalamus"]
+    assert not link.has("title")
+    page = _page(client, "/settings/data")
+    assert thalamus_calls.url_calls == 1
+    assert _thalamus_link(page).text == "Thalamus ↗"
+    # Folded, the link names itself in its title, as the others do.
+    client.set_cookie(sidebar_cookie(inst), "1", domain="127.0.0.1")
+    link = _thalamus_link(_page(client, "/chats"))
+    assert link["title"] == link.text == "Thalamus ↗"
+    assert thalamus_calls.url_calls == 1
+    assert _thalamus_link(english_page(in_english(client).get(f"{BASE}/chats"))).text == \
+        "Thalamus ↗"
+
+
+def test_thalamus_route_redirects_to_its_url(client, inst, secret, thalamus_calls,
+                                             fake_thalamus):
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_calls.url_calls = 0
+    response = log_in(client, secret).get(f"{BASE}/thalamus")
+    assert response.status_code == 303
+    assert response.headers["Location"] == url
+    assert thalamus_calls.url_calls == 1
+
+
+@pytest.mark.parametrize("case", ["not_installed", "not_running", "no_answer"])
+def test_thalamus_route_goes_to_the_card(client, inst, secret, thalamus_calls, fake_thalamus,
+                                         monkeypatch, case):
+    # The card shows the state and "Starten"; one that does not answer ends after
+    # STATUS_TIMEOUT.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    if case != "not_installed":
+        thalamus_calls.exe = fake_thalamus
+    if case == "no_answer":
+        thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+        thalamus_scenario(fake_thalamus, hang_url=True)
+        monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.5)
+        thalamus_calls.url_calls = 0
+    began = time.monotonic()
+    response = log_in(client, secret).get(f"{BASE}/thalamus")
+    assert time.monotonic() - began < 5
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/#thalamus"
+    assert thalamus_calls.url_calls == (0 if case == "not_installed" else 1)
+
+
+def test_thalamus_route_while_switched_off(client, inst, secret, thalamus_calls, fake_thalamus):
+    # A page from before the switch went off: the overview, Thalamus not asked.
+    thalamus_calls.exe = fake_thalamus
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_calls.url_calls = 0
+    response = log_in(client, secret).get(f"{BASE}/thalamus")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/"
+    assert thalamus_calls.finds == 0 and thalamus_calls.url_calls == 0
+
+
+def test_sidebar_with_invalid_app_table(client, inst, secret, thalamus_calls, fake_thalamus):
+    # An [app] the app cannot use counts as switched off, on every page and at the route.
+    inst.config_path.write_text(THALAMUS_ON + "port = 1\n", encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    log_in(client, secret)
+    for path in ("/", "/settings/data", "/chats"):
+        response = client.get(f"{BASE}{path}")
+        assert response.status_code == 200
+        assert _thalamus_link(parse(response.get_data(as_text=True))) is None
+    response = client.get(f"{BASE}/thalamus")
+    assert response.status_code == 303 and response.headers["Location"] == "/"
+    assert thalamus_calls.url_calls == 0
 
 
 def test_every_response_forbids_framing(client, secret):
