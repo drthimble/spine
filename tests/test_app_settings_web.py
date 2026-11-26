@@ -25,16 +25,18 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine.wiki.language import SHIPPED_LANGUAGES               # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
+from spine_app import thalamus                                  # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
+from spine_app.thalamus import LOG_NAME, running_url            # noqa: E402
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.sinks import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
-                               client, in_english, in_request, runner, secret, settings_page,
-                               settings_raw, wait_until)
+                               client, fake_thalamus, in_english, in_request, runner, secret,
+                               settings_page, settings_raw, thalamus_scenario, wait_until)
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, options, parse, posts_to)
 from tests.helpers import make_event                            # noqa: E402
@@ -50,11 +52,18 @@ def inst(tmp_path):
     return open_instance(None, home=tmp_path / "inst")       # fresh: no source yet
 
 
+@pytest.fixture(autouse=True)
+def _no_thalamus(monkeypatch):
+    """Thalamus is not installed (whatever this computer has), unless a test puts a fake in its
+    place (_thalamus_at)."""
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: None)
+
+
 # The pages of the settings, in the order of their tab bar, and the page of each card.
 PARTS = SETTINGS_PARTS
 PART_OF = {"sources": "sources", "archive": "sources", "tags": "processing",
            "enrich": "processing", "author": "sinks", "wiki": "sinks", "hindsight": "sinks",
-           "backup": "data"}
+           "backup": "data", "thalamus": "data"}
 
 
 def _raw(client, query: str = "", part: str | None = None) -> str:
@@ -161,7 +170,8 @@ def test_unconfigured_instance_opens_settings(client, inst):
     page = _page(client)
     assert page.one("h2").text == "Einstellungen" and _card(page, "sources").one("h3").text \
         == "Quellen"
-    [first] = _infos(page)
+    first, *others = _infos(page)
+    assert others == [NOT_INSTALLED]                         # the Thalamus card's
     assert first.startswith("Zuerst eine Quelle eintragen Eine Quelle ist ein Weg, auf dem deine "
                             "Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine "
                             "eingetragen ist,")
@@ -3139,11 +3149,12 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
     inst.config_path.write_text(SOURCE + "[app]\nfoo = 1\n", encoding="utf-8")
     [warning] = _warns(_page(client))
     assert warning.startswith("Der Abschnitt [app] der spine.toml lässt sich nicht verwenden")
-    assert ("[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions"
+    assert ("[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions, "
+            "thalamus"
             in warning)
     assert "lehnen die Formulare jede Änderung ab" in warning
     assert read_settings(inst).app_error \
-        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions"
+        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert read_settings(inst).app_error is None
     assert "lehnen die Formulare jede Änderung ab" not in _page(client).text
@@ -3151,15 +3162,18 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
 
 @pytest.mark.parametrize("app_table, german, english", [
     ("[app]\nfoo = 1\n",
-     "[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions",
-     "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions"),
+     "[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions, "
+     "thalamus",
+     "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"),
     ("[app]\nport = 80\n", "[app] port muss eine ganze Zahl von 1024 bis 65535 sein",
      "[app] port must be an integer from 1024 to 65535"),
     ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine positive ganze Zahl bis 10000 sein",
      "[app] enrich_batch must be a positive integer up to 10000"),
     ("[app]\nsummary_versions = 0\n",
      "[app] summary_versions muss eine ganze Zahl von 1 bis 100 sein",
-     "[app] summary_versions must be an integer from 1 to 100")])
+     "[app] summary_versions must be an integer from 1 to 100"),
+    ("[app]\nthalamus = 1\n", "[app] thalamus muss true oder false sein",
+     "[app] thalamus must be true or false")])
 def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_table, german,
                                                           english):
     inst.config_path.write_text(SOURCE + app_table, encoding="utf-8")
@@ -3210,7 +3224,8 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "backup"]
+CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "backup",
+         "thalamus"]
 CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
 BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 HOME = "testpipelineinstall"
@@ -3294,11 +3309,11 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert _states(page) == {"sources": "keine", "archive": "aus", "tags": "keine",
                              "enrich": "nicht eingerichtet", "author": "kein Autor",
                              "wiki": "keine", "hindsight": "keine",
-                             "backup": BACKUP_STATE}
+                             "backup": BACKUP_STATE, "thalamus": "nicht installiert"}
     # The head of each card, which shows while it is closed: its title and its state.
     assert [_fold(_card(page, card)).one("summary h3").text for card in CARDS] == [
         "Quellen", "Rohdaten archivieren", "Tags", "Sprachmodell", "Autor", "Wiki", "Hindsight",
-        "Sicherung"]
+        "Sicherung", "Thalamus"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
@@ -3307,7 +3322,8 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     assert _states(page) == {"sources": CHAT, "archive": "aus", "tags": "2",
                              "enrich": "ExampleLLM", "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
-                             "hindsight": "1 Bank", "backup": BACKUP_STATE}
+                             "hindsight": "1 Bank", "backup": BACKUP_STATE,
+                             "thalamus": "nicht installiert"}
 
 
 def test_the_state_lines(client, complete):
@@ -3369,9 +3385,9 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     summaries = page.all("summary")
     # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
-    # archive's and the backup's; what the sink forms share in the help of the page "Ziele"; the
-    # folded card "Alles neu zusammenfassen" (no card of CARDS).
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3 + 1 + 1
+    # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
+    # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS).
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 4 + 1 + 1
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -3431,7 +3447,8 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
-        "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE}
+        "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE,
+        "thalamus": "nicht installiert"}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich").chips     # the chip in the row
     # With several, the line names those without one.
     with inst.config_path.open("a", encoding="utf-8") as fh:
@@ -4126,12 +4143,12 @@ def test_the_fields_are_explained(client, inst):
 
 def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     # A card's help opens with what the form needs; the details fold under "Mehr dazu", closed.
-    # The help of the author, of the archive and of the backup has no fold.
+    # The help of the author, of the archive, of the backup and of Thalamus has no fold.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     for section in CARDS:
         help_ = _help(_card(page, section))
-        if section in ("author", "archive", "backup"):
+        if section in ("author", "archive", "backup", "thalamus"):
             assert help_.all("summary") == [], section
             continue
         more = _more(_card(page, section))
@@ -4791,6 +4808,182 @@ def test_archive_view_without_the_table(inst):
     inst.config_path.write_text("not toml [", encoding="utf-8")
     view = read_settings(inst)                               # locked: the defaults
     assert view.archive_path is None and view.archive_size is None
+
+
+# --- Thalamus ---------------------------------------------------------------------------------
+
+THALAMUS_TEXT = ("Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist "
+                 "der Schalter an, startet er mit Spine; die Karte auf der Übersicht öffnet ihn.")
+NOT_INSTALLED = ("Thalamus ist nicht installiert; installiere Spine mit dem Installer aus dem "
+                 "Zip neu.")
+
+
+def _thalamus_at(monkeypatch, exe: Path) -> None:
+    """Thalamus is installed as `exe` (a fake_thalamus)."""
+    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
+
+
+def _switch(client, on: bool):
+    """The Thalamus card's form as a browser sends it: `on` only while the box is ticked."""
+    return client.post(f"{BASE}/settings/thalamus", data={"on": "on"} if on else {},
+                       headers=OWN)
+
+
+def _thalamus_box(card: Node) -> Node:
+    box = form(card, "/settings/thalamus").one("input[type=checkbox][name=on]")
+    assert box.closest("label").text == "Thalamus mit Spine starten"
+    return box
+
+
+def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    page = _page(client, part="data")
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "aus" and "thalamus" not in _opened(page)
+    assert _help(card).text == THALAMUS_TEXT
+    assert not _thalamus_box(card).has("checked") and not disabled(_thalamus_box(card))
+    assert NOT_INSTALLED not in card.text
+    response = _switch(client, True)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?started=thalamus#thalamus"
+    assert read_app_settings(inst.config_path).thalamus is True
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + "\n[app]\nthalamus = true\n"
+    url = running_url(fake_thalamus)
+    assert url is not None
+    starts = (fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in starts] == [
+        ["app", "--include", str(inst.config_path), "--no-browser"]]
+    assert "started" in (inst.logs_dir / LOG_NAME).read_text(encoding="utf-8")
+    page = _followed(client, response)
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "an" and "thalamus" in _opened(page)
+    assert _ok(card) == ["Gespeichert. Thalamus läuft."]
+    assert _thalamus_box(card).has("checked")
+    # Saved once more while it runs: no second start.
+    assert _switch(client, True).status_code == 303
+    assert running_url(fake_thalamus) == url
+    assert len((fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.parametrize("app_before, app_after", [
+    ("[app]\nthalamus = true\n", ""),
+    ("[app]\nport = 47200\nthalamus = true\n", "[app]\nport = 47200\n")],
+    ids=["app_goes", "app_stays"])
+def test_thalamus_switch_off_removes_the_key_and_stops(client, inst, fake_thalamus, monkeypatch,
+                                                      app_before, app_after):
+    # Off, the key goes, and [app] with it when nothing else is left in it.
+    inst.config_path.write_text(SOURCE + app_before, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    page = _page(client, part="data")
+    assert _states(page)["thalamus"] == "an"
+    assert _thalamus_box(_card(page, "thalamus")).has("checked")
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?stopped=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
+    assert running_url(fake_thalamus) is None
+    page = _followed(client, response)
+    assert _states(page)["thalamus"] == "aus"
+    assert _ok(_card(page, "thalamus")) == ["Gespeichert. Thalamus ist gestoppt."]
+    # Off once more, with none running (or answering): nothing stopped, and it says so.
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?not_running=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
+    assert _ok(_card(_followed(client, response), "thalamus")) == [
+        "Gespeichert. Thalamus läuft nicht oder antwortet nicht."]
+
+
+def test_thalamus_switch_confirmations_in_english(client, inst, fake_thalamus, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    client = in_english(client)
+    for on, said in ((True, "Saved. Thalamus is running."),
+                     (False, "Saved. Thalamus has stopped."),
+                     (False, "Saved. Thalamus is not running or does not answer.")):
+        response = _switch(client, on)
+        assert response.status_code == 303
+        page = english_page(client.get(f"{BASE}{response.headers['Location']}"))
+        assert _ok(_card(page, "thalamus")) == [said]
+
+
+def test_thalamus_start_without_output_names_the_log(client, inst, fake_thalamus, monkeypatch):
+    # A start that printed nothing (an empty log) names the log instead, as the overview does.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+
+    def fails(exe, config_path, logs_dir):
+        raise thalamus.ThalamusError("")
+
+    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    response = _switch(client, True)
+    assert response.status_code == 422
+    [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
+    assert warning.text == ("Gespeichert, aber Thalamus ist nicht gestartet: keine Ausgabe, "
+                            "siehe logs/thalamus.log")
+
+
+def test_thalamus_start_error_is_shown(client, inst, fake_thalamus, monkeypatch):
+    # The switch is saved (the next start of Spine tries again); the card shows Thalamus' output
+    # under its heading, line by line.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    _thalamus_at(monkeypatch, fake_thalamus)
+    thalamus_scenario(fake_thalamus, fail_start=True)
+    response = _switch(client, True)
+    assert response.status_code == 422
+    assert read_app_settings(inst.config_path).thalamus is True
+    card = _card(_parsed(response), "thalamus")
+    assert is_open(_fold(card))
+    [warning] = card.all("[data-note=warn]")
+    assert warning.text.startswith("Gespeichert, aber Thalamus ist nicht gestartet:")
+    assert warning.text.endswith("fake thalamus: cannot start")
+    assert len(warning.all("br")) >= 1                      # the heading on a line of its own
+    assert _thalamus_box(card).has("checked")
+    # A stop that fails says so the same way; the key is gone all the same.
+    thalamus_scenario(fake_thalamus)
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_scenario(fake_thalamus, fail_quit=True)
+    response = _switch(client, False)
+    assert response.status_code == 422
+    assert read_app_settings(inst.config_path).thalamus is False
+    [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
+    assert warning.text.startswith("Gespeichert, aber Thalamus ist nicht gestoppt:")
+    assert warning.text.endswith("fake thalamus: cannot quit")
+
+
+def test_switch_disabled_when_not_installed(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client, part="data")
+    card = _card(page, "thalamus")
+    assert _states(page)["thalamus"] == "nicht installiert"
+    assert _infos(card) == [NOT_INSTALLED]
+    assert disabled(_thalamus_box(card))
+    # Sent all the same (a page from before Thalamus went): refused, nothing saved.
+    response = _switch(client, True)
+    assert response.status_code == 422
+    assert _refusal(_card(_parsed(response), "thalamus")) == NOT_INSTALLED
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+    # Switched on before it went: it can still be switched off.
+    inst.config_path.write_text(SOURCE + "[app]\nthalamus = true\n", encoding="utf-8")
+    card = _card(_page(client, part="data"), "thalamus")
+    assert _thalamus_box(card).has("checked") and not disabled(_thalamus_box(card))
+    response = _switch(client, False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/data?saved=thalamus#thalamus"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_thalamus_card_in_english(client, inst):
+    client = in_english(client)
+    card = _card(english_page(client.get(f"{BASE}/settings/data")), "thalamus")
+    assert card.one("[data-state]").text == "not installed"
+    assert _infos(card) == [("Thalamus is not installed; reinstall Spine with the installer "
+                             "from the zip.")]
+    assert _help(card).text == (
+        "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the "
+        "switch is on, it starts with Spine; the card on the overview opens it.")
 
 
 # --- in English -------------------------------------------------------------------------------

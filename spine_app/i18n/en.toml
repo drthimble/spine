@@ -74,6 +74,25 @@ section_unusable = "The [{section}] table of spine.toml cannot be used"
 port = "[app] port must be an integer from 1024 to 65535"
 enrich_batch = "[app] enrich_batch must be a positive integer up to {max}"
 summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
+thalamus = "[app] thalamus must be true or false"
+
+# Thalamus, the agents' access to the wikis and banks (spine_app/thalamus.py), where the
+# settings and the overview speak of it.
+[thalamus]
+not_installed = "Thalamus is not installed; reinstall Spine with the installer from the zip."
+# The overview's card “Agent access” (overview.html): whether Thalamus runs (one that does not
+# answer in a short time counts as not running), what it does, its link and buttons, and the
+# heading over Thalamus' output when a start or stop from there failed (a short reason when
+# there is none).
+running = "Thalamus is running."
+not_running = "Thalamus is not running or does not answer."
+reads = "Claude Desktop and Claude Code read your wikis and banks through Thalamus."
+open = "Open Thalamus ↗"
+start = "Start"
+stop = "Stop"
+not_started = "Thalamus did not start:"
+not_stopped = "Thalamus did not stop:"
+no_output = "no output, see {log}"
 
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
@@ -241,6 +260,7 @@ reasons = "Reasons"
 sources = "Sources"
 sinks = "Sinks"
 none = "None added"
+thalamus = "Agent access"
 
 [overview.approvals_open]
 one = "{count} approval open"
@@ -569,6 +589,11 @@ tags_removed = "Tags removed."
 checking = "Saved. The language model is being checked now."
 unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
 key_kept = "Saved. The source takes the key from {file}, which was already there; if it belongs to another instance, enter the right one here."
+# The Thalamus switch, saved on or off, and Thalamus started or stopped with it; saved off
+# while none runs or answers: nothing stopped.
+started = "Saved. Thalamus is running."
+stopped = "Saved. Thalamus has stopped."
+not_running = "Saved. Thalamus is not running or does not answer."
 
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]
@@ -920,6 +945,18 @@ config_hint = "With the configuration alone the backup holds no chats and can be
 no_backup = "The backup cannot be created: {reason}"
 not_removed = "The uploaded backup cannot be removed: {reason}"
 no_upload = "There is no uploaded backup. Please upload the file again and check its preview."
+
+# The Thalamus card (_settings_data.html, data.save_thalamus): its state line, the switch and
+# its help, and the heading over Thalamus' output when a start or stop failed.
+[settings.thalamus]
+title = "Thalamus"
+on = "on"
+off = "off"
+not_installed = "not installed"
+switch = "Start Thalamus with Spine"
+help = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview opens it."
+not_started = "Saved, but Thalamus did not start:"
+not_stopped = "Saved, but Thalamus did not stop:"
 
 # The preview of a restore (restore.html), shown after the upload.
 [settings.restore]

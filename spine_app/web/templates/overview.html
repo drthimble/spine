@@ -155,5 +155,27 @@
     <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}
   {% endcall %}
+  {# Agent access, only while [app] thalamus is on (`thalamus`, overview._thalamus_card):
+     running, a link to its start URL in a tab of its own and "Stop"; not running (or not
+     answering in time), "Start"; not installed, that hint alone. A start or stop that failed
+     (`thalamus_error`) is a heading over Thalamus' output, shown line by line. #}
+  {% if thalamus %}
+  {% call card(t("overview.thalamus"), card="thalamus", id="thalamus") %}
+    {% if thalamus_error %}<div class="row"><div class="grow">{% call note("warn", inset=true, alert=true) %}<p>{{ thalamus_error.splitlines()|join("<br>"|safe) }}</p>{% endcall %}</div></div>{% endif %}
+    {% if not thalamus.installed %}
+    <div class="row"><div class="grow">{{ note("info", text=t("thalamus.not_installed"), inset=true) }}</div></div>
+    {% else %}
+    <div class="row"><div class="grow"><div class="t">{{ t("thalamus.running") if thalamus.url else t("thalamus.not_running") }}</div><div class="d list">{{ t("thalamus.reads") }}</div></div></div>
+    <div class="row"><div class="actions">
+      {% if thalamus.url %}
+      <a class="btn plain" href="{{ thalamus.url }}" target="_blank" rel="noreferrer">{{ t("thalamus.open") }}</a>
+      <form method="post" action="{{ url_for('overview.stop_thalamus', _anchor='thalamus') }}"><button class="btn plain" type="submit">{{ t("thalamus.stop") }}</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('overview.start_thalamus', _anchor='thalamus') }}"><button class="btn primary" type="submit">{{ t("thalamus.start") }}</button></form>
+      {% endif %}
+    </div></div>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
 </div>
 {% endblock %}

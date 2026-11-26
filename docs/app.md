@@ -20,9 +20,10 @@ the optional extra `app`. For what the core does, see [the README](../README.md)
 
 ### From the zip
 
-Colleagues install the app from `spine-app-<version>.zip`. It holds one folder with the wheel,
-`install.sh` (macOS), `install.cmd` with `install.ps1` (Windows) and a short `README.txt`.
-Extract the whole zip first.
+Colleagues install the app from `spine-app-<version>.zip`. It holds one folder with Spine's
+wheel, the wheel of Thalamus (which gives Claude Desktop and Claude Code access to the wikis and
+banks), `install.sh` (macOS), `install.cmd` with `install.ps1` (Windows) and a short
+`README.txt`. Extract the whole zip first.
 
 Install git once (the wikis are git repositories); the scripts check for it but do not install
 it:
@@ -39,40 +40,49 @@ Then, in the extracted folder:
   *More info*, then *Run anyway*; if a company policy refuses scripts, ask your IT.
 
 The script checks for git, fetches [uv](https://docs.astral.sh/uv/) when it is missing, quits a
-running Spine (`spine-app --quit`), installs the wheel into an environment of its own with a
-Python 3.14 that uv fetches and manages itself (it never uses a Python the machine has
-installed), makes the
+running Spine (`spine-app --quit`) and a running Thalamus (`thalamus app --quit`), installs each
+wheel into an environment of its own with a Python 3.14 that uv fetches and manages itself (it
+never uses a Python the machine has installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
-`install.sh` makes none) and starts the app. From then on, start Spine with that shortcut. The
-commands `spine` and `spine-app` land in uv's folder for tools; when that folder is not on your
-`PATH`, the script says how to add it.
+`install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
+Thalamus gets no shortcut and does not start: it runs only when it is switched on in Spine's
+settings. A Thalamus that does not quit does not stop the script; it says so and goes on. The
+commands `spine`, `spine-app` and `thalamus` land in uv's folder for tools; when that folder is
+not on your `PATH`, the script says how to add it.
 
 - **Update:** extract the new zip and run its script the same way. It quits the app (a run that
-  is going on ends with it), installs the new wheel over the old one and starts the app again.
-  The instance folder is not touched. If it keeps failing, `uv tool uninstall spine` and run the
-  script again; its message says the same.
+  is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts
+  the app again. The instance folders are not touched. If it keeps failing,
+  `uv tool uninstall spine` (or `uv tool uninstall thalamus`, when the failing wheel is
+  Thalamus's) and run the script again.
 - **Uninstall:** `sh install.sh --uninstall` (macOS) or `install.cmd -Uninstall` in a Command
-  Prompt (Windows), in the extracted folder. It removes the environment and the shortcut. uv,
-  its Python and the instance folder with your data stay; delete the folder yourself when you no
-  longer need it.
+  Prompt (Windows), in the extracted folder. It quits Spine and Thalamus and removes both
+  environments and the shortcut. uv, its Python and the instance folders with your data (Spine's
+  and Thalamus's, next to each other: `spine` and `thalamus`) stay; delete them yourself when
+  you no longer need them.
 - **Network:** the scripts need astral.sh (for uv), GitHub (uv's Python, on the first install)
   and PyPI (the packages); uv uses the proxy in `HTTPS_PROXY`. An offline zip does not exist yet.
 
 On Windows `spine-app` is a GUI program: it opens no console window and prints nothing in a
-terminal; what a start reports is in [the log](#the-log).
+terminal; what a start reports is in [the log](#the-log). Installing, updating and removing
+Thalamus on Windows is built but not tried yet, like Thalamus itself on Windows.
 
 ### Building the zip
 
 ```bash
-python3 tools/build_app_zip.py              # dist/spine-app-<version>.zip
-python3 tools/build_app_zip.py --out-dir DIR
+python3 tools/build_app_zip.py --thalamus ../thalamus               # dist/spine-app-<version>.zip
+python3 tools/build_app_zip.py --thalamus ../thalamus --out-dir DIR
 ```
 
-The script needs uv on `PATH`. It builds the wheel, puts it into the zip with the scripts of
-`tools/installer/` and `README.txt`, sets the line endings of the scripts itself, and prints the
-zip's path; without uv, or when the build fails, it stops with rc 2. The version is `version` in
-`pyproject.toml`: raise it before every zip you hand out, so that a zip and the installed Spine
-name one build.
+`--thalamus` is required: a checkout of Thalamus (a folder whose `pyproject.toml` names the
+project `thalamus`), checked out at the state that is to ship. There is no zip without Thalamus.
+
+The script needs uv on `PATH`. It builds both wheels (`uv build`, in this repository and in
+the Thalamus checkout), puts them into the zip with the scripts of `tools/installer/` and
+`README.txt` (which names both versions), sets the line endings of the scripts itself, and
+prints the zip's path; when `--thalamus` is no Thalamus checkout, without uv, or when a build
+fails, it stops with rc 2. The version is `version` in `pyproject.toml`: raise it before every
+zip you hand out, so that a zip and the installed Spine name one build.
 
 ### For development
 
@@ -110,9 +120,13 @@ that folder.
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
 `enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
 `summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,
-default 10; the home wiki's git history holds the older ones); see `spine.toml.example`. If
+default 10; the home wiki's git history holds the older ones), and `thalamus`, whether the app
+starts Thalamus with itself (default off; the switch on the settings' page
+[Data & instance](#data--instance) sets it); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
-Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser.
+Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
+`thalamus` on, it also starts Thalamus unless it already runs, without waiting for it; a
+Thalamus that does not start, or is not installed, stops nothing and goes into `logs/app.log`.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
@@ -151,7 +165,7 @@ The main labels:
 |---|---|
 | Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Instanz |
+| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
@@ -159,6 +173,7 @@ The main labels:
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
+| Overview card Agent access: Open Thalamus ↗ · Start · Stop | Karte Agenten-Zugang: Thalamus öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## The overview
@@ -208,6 +223,17 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
+- **Agent access**, only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
+  [Data & instance](#data--instance)): "Claude Desktop and Claude Code read your wikis and banks
+  through Thalamus." Each load of the overview asks Thalamus once whether it runs (`thalamus app
+  --url`, waiting at most 3 seconds). **Thalamus is running.** comes with **Open Thalamus ↗**,
+  which opens Thalamus' page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is
+  not running or does not answer.** comes with **Start**, which starts it as the switch does and
+  waits until it answers. The buttons do not change the switch: it decides whether Thalamus
+  starts with Spine. A start or stop that fails shows Thalamus' output in the card ("no output,
+  see logs/thalamus.log" when it printed nothing). Without Thalamus (a development install) the
+  card says it is not installed. Quitting Spine never ends Thalamus. On Windows this is built
+  but not yet tried out, as Thalamus itself.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
 [Sinks](#sinks)) and when the home wiki is missing.
@@ -357,7 +383,7 @@ deleting does in the core is in [deleting.md](deleting.md).
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/data` | **Backup**, **Instance** |
+| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (marked
 **incomplete** in the tab bar), else **Sources**. Each card but **Instance** folds to its title and one
@@ -727,6 +753,24 @@ Download, upload with the preview of a restore, the preview of a deletion and sa
 are short actions: the page waits for each. One is refused while a run goes on or another is in
 progress, and no run starts meanwhile; the page says so.
 
+**Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
+Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
+app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it runs already
+(`thalamus app --include <spine.toml> --no-browser`, its output appended to
+`logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
+every start of the app starts it too, and the card **Agent access** on
+[the overview](#the-overview) opens, starts and stops it. Unticked and saved, the key goes (and
+`[app]` with it when nothing else is left in it), and the app stops a running Thalamus
+(`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not running
+or does not answer.** when there was none to stop. A start or stop that fails keeps the switch as
+saved and shows Thalamus' output at the card (a start: the last lines it wrote to
+`logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).
+`logs/thalamus.log` collects Thalamus' console output of every start and is not rotated.
+Quitting Spine never ends Thalamus: agents use it with the app closed as well. Without Thalamus
+(a development install) the card says **Thalamus is not installed; reinstall Spine with the
+installer from the zip.** and the box is greyed; one switched on before can still be switched
+off. On Windows this is built but not yet tried out, as Thalamus itself.
+
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs.
 
@@ -811,8 +855,8 @@ request** and changes nothing. To renew the secret, quit the app and delete
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 address, a port it had to change, its stop, why a start failed, a `spine.toml` it started
-despite, and its errors. It never holds the secret, and requests are not logged. Each run's
-output is in its own file under `logs/` ([Update now](#update-now)).
+despite, a Thalamus it could not start, and its errors. It never holds the secret, and requests
+are not logged. Each run's output is in its own file under `logs/` ([Update now](#update-now)).
 
 ## What the app leaves to the CLI
 

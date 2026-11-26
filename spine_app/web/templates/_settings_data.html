@@ -1,14 +1,14 @@
-{# The settings' page Data & instance (web.settings.data): its help, the Backup card and the
-   Instance card. "Download" waits for `spine backup --only <the ticked parts>` and sends the
-   zip; the tick of the home wiki is greyed, and not ticked, with the core's reason when the
-   instance has none to save (`no_wiki_part`); without a tick app.js locks the button
-   (data-needs-tick), and the server refuses it too. "Upload" takes a backup zip to restore and
-   shows the preview of `spine restore` (restore.html). Both locked while a job runs, the
-   upload also while tomllib cannot parse spine.toml (as every form: the core cannot run then);
-   the core's refusal, and an upload above the app's limit, stand at the card. The Instance
-   card names, once in the app, the files of the instance (data.page_context): its folder,
-   spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
-{% from "_ui.html" import card %}
+{# The settings' page Data & instance (web.settings.data): its help, the Backup card, the
+   Thalamus card and the Instance card. "Download" waits for `spine backup --only <the ticked
+   parts>` and sends the zip; the tick of the home wiki is greyed, and not ticked, with the
+   core's reason when the instance has none to save (`no_wiki_part`); without a tick app.js
+   locks the button (data-needs-tick), and the server refuses it too. "Upload" takes a backup
+   zip to restore and shows the preview of `spine restore` (restore.html). Both locked while a
+   job runs, the upload also while tomllib cannot parse spine.toml (as every form: the core
+   cannot run then); the core's refusal, and an upload above the app's limit, stand at the card.
+   The Instance card names, once in the app, the files of the instance (data.page_context): its
+   folder, spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
+{% from "_ui.html" import card, note %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 {# A tick of the download: the part's name in the core (`part`), its label, and the line under
    it (`why` it is greyed, else a `hint`). #}
@@ -42,6 +42,22 @@
   <div class="help" data-help>
     <p>{{ t("settings.data.file_html") }}</p>
     <p>{{ t("settings.data.limit_html", limit=upload_limit) }}</p>
+  </div>
+{% endcall %}
+{# The Thalamus switch ([app] thalamus: `thalamus_on`): the box sends `on` only while ticked.
+   Without Thalamus (`thalamus_installed`) the card says so, and the box is greyed unless it is
+   on (it can always be switched off). What a start or stop could not do is Thalamus' output
+   under its heading, the first line of the refusal: shown line by line. #}
+{% call settings_card("thalamus", t("settings.thalamus.title"), t("settings.thalamus.on") if thalamus_installed and thalamus_on else t("settings.thalamus.off") if thalamus_installed else t("settings.thalamus.not_installed")) %}
+  {% if refusal and refusal.at == "thalamus" %}{% call note("warn", inset=true, id="thalamus_error", alert=true) %}<p>{{ refusal.message.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
+  {%- if done.thalamus %}{{ note("ok", text=done.thalamus, inset=true) }}{% endif %}
+  {% if not thalamus_installed %}{{ note("info", text=t("thalamus.not_installed"), inset=true) }}{% endif %}
+  <form class="row form" method="post" action="{{ url_for('data.save_thalamus', _anchor='thalamus') }}"><fieldset{% if off or not (thalamus_installed or thalamus_on) %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="on"{% if thalamus_on %} checked{% endif %}> {{ t("settings.thalamus.switch") }}</label>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>{{ t("settings.thalamus.help") }}</p>
   </div>
 {% endcall %}
 {% call card(t("settings.data.instance"), card="instance", id="instance") %}

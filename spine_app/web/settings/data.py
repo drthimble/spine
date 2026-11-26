@@ -1,5 +1,6 @@
 """The settings' page Data & instance: the Backup card, which downloads a backup zip of the parts
-ticked (the database, the home wiki, the configuration) and restores one, and the Instance card,
+ticked (the database, the home wiki, the configuration) and restores one, the Thalamus card, whose
+switch ([app] thalamus) starts Thalamus with the app (save_thalamus), and the Instance card,
 where the instance keeps its files (page_context): its folder, spine.toml, the SSOT and the logs,
 shown here once.
 
@@ -50,13 +51,17 @@ from spine.config import Config
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.wiki.git import WikiRepoError
+from spine_app import thalamus
 from spine_app.actions import Busy, restore_plan, run_spine
+from spine_app.app_table import read_app_settings
+from spine_app.config_edit import ConfigRejected
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import core_text, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
-from spine_app.web.settings import NO_FILE, render, upload_limit
+from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
 from spine_app.web.state import app_state
+from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("data", __name__)
 
@@ -71,6 +76,14 @@ RESTORE_TIMEOUT = 120
 RESTORE_TITLE = text_key("settings.data.restore")
 # A download, an updated preview or a restore without a tick.
 NO_PART = text_key("settings.restore.no_part")
+# Thalamus is not installed (the overview's card says so too).
+THALAMUS_NOT_INSTALLED = text_key("thalamus.not_installed")
+# The card's heading over Thalamus' output when a start or stop failed (the switch is saved).
+THALAMUS_NOT_STARTED = text_key("settings.thalamus.not_started")
+THALAMUS_NOT_STOPPED = text_key("settings.thalamus.not_stopped")
+# The card's confirmation (settings.DONE) by what switch_thalamus did.
+THALAMUS_DONE = {"not_installed": "saved", "running": "started", "stopped": "stopped",
+                 "not_running": "not_running"}
 
 
 @bp.get("/settings/data")
@@ -81,13 +94,17 @@ def page():
 def page_context() -> dict:
     """What the page shows of the instance (the Instance card): its folder, its spine.toml, its
     SSOT (None while the core rejects spine.toml: its `db` cannot be known) and its logs
-    folder; the upload limit of a backup to restore; and why the Backup card's tick of the home
-    wiki is greyed (_no_wiki_part), None when it is not."""
+    folder; the upload limit of a backup to restore; why the Backup card's tick of the home
+    wiki is greyed (_no_wiki_part), None when it is not; and the Thalamus card's switch
+    (`thalamus_on`, [app] thalamus: off while [app] is unusable) and whether Thalamus is
+    installed (`thalamus_installed`)."""
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
     return dict(upload_limit=upload_limit(), instance_home=instance.home,
                 db_path=None if cfg is None else Path(cfg.db),
-                logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg))
+                logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg),
+                thalamus_on=read_app_settings(instance.config_path).thalamus,
+                thalamus_installed=thalamus.find_thalamus() is not None)
 
 
 def _no_wiki_part(cfg: Config | None) -> str | None:
@@ -101,6 +118,42 @@ def _no_wiki_part(cfg: Config | None) -> str | None:
     except WikiRepoError as exc:
         return core_text(str(exc))
     return None if why is None else core_text(coded_text(why))
+
+
+@bp.post("/settings/thalamus")
+def save_thalamus():
+    """The Thalamus switch (`on`, sent only while ticked): on, [app] thalamus = true is written
+    and Thalamus started unless it runs; off, the key goes (and [app] with it when nothing else
+    is left in it) and a running Thalamus is stopped (switch_thalamus). The confirmation says
+    which, and that none was stopped when none runs or answers. A start or stop that fails
+    leaves the switch saved (the next start of the app tries again) and shows Thalamus' output
+    at the card under its heading (422). Switching on without Thalamus installed is refused at
+    the card (the card greys the box then); switching off works without it."""
+    on = "on" in flask.request.form
+    if on and thalamus.find_thalamus() is None:
+        return render(422, "thalamus", t(THALAMUS_NOT_INSTALLED))
+
+    def change(doc) -> None:
+        app = doc.get("app")
+        if app is not None and not isinstance(app, dict):
+            raise ConfigRejected.coded("config.app_not_table")
+        if on:
+            if app is None:
+                doc["app"] = {"thalamus": True}
+            else:
+                app["thalamus"] = True
+        elif app is not None:
+            app.pop("thalamus", None)
+            if not app:
+                del doc["app"]
+
+    refused = _edit("thalamus", change, {})
+    if refused is not None:
+        return refused
+    switched = switch_thalamus(on, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+    if switched.error:
+        return render(422, "thalamus", switched.error)
+    return saved("thalamus", THALAMUS_DONE[switched.outcome])
 
 
 @bp.post("/settings/backup")

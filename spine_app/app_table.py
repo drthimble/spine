@@ -21,7 +21,7 @@ MAX_ENRICH_BATCH = 10000
 # The earlier versions of a summary a chat's page lists at most (its git history holds the rest).
 DEFAULT_SUMMARY_VERSIONS = 10
 MAX_SUMMARY_VERSIONS = 100
-_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions"})
+_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus"})
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class AppSettings:
     enrich_batch: int = DEFAULT_ENRICH_BATCH
     # the earlier versions of a summary a chat's page lists at most
     summary_versions: int = DEFAULT_SUMMARY_VERSIONS
+    # whether the app starts Thalamus (spine_app.thalamus) with itself
+    thalamus: bool = False
     # Why the defaults stand in for the file's [app], if they do: English, holding the core's
     # coded message (CodedText) or the app's catalog key (KeyedText), so a page shows it in its
     # language (spine_app.web.language.core_text).
@@ -67,8 +69,8 @@ def app_settings_of(data: dict) -> AppSettings:
     """The [app] table of `data`, a spine.toml as tomllib read it (for a caller that has read
     the file already); the defaults without one. An [app] that is no table, an unknown key, a
     port that is no integer from 1024 to 65535, an enrich_batch that is no integer from 1 to
-    MAX_ENRICH_BATCH, or a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS
-    gives the defaults with `error` saying so."""
+    MAX_ENRICH_BATCH, a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS, or a
+    thalamus that is no bool gives the defaults with `error` saying so."""
     app = data.get("app", {})
     if not isinstance(app, dict):
         return _refused("config.app_not_table")
@@ -87,4 +89,8 @@ def app_settings_of(data: dict) -> AppSettings:
             or not 1 <= versions <= MAX_SUMMARY_VERSIONS:
         return AppSettings(error=KeyedText("app_table.summary_versions",
                                            max=MAX_SUMMARY_VERSIONS))
-    return AppSettings(port=port, enrich_batch=batch, summary_versions=versions)
+    thalamus = app.get("thalamus", False)
+    if not isinstance(thalamus, bool):
+        return AppSettings(error=KeyedText("app_table.thalamus"))
+    return AppSettings(port=port, enrich_batch=batch, summary_versions=versions,
+                       thalamus=thalamus)

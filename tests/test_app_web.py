@@ -29,6 +29,7 @@ from spine.messages import (MESSAGE_LINE, Message, coded, messages_of,  # noqa: 
 from spine.messages import parse_line as parse_message          # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
+from spine_app import thalamus                                  # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
@@ -40,9 +41,9 @@ from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
-from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, in_english,  # noqa: E402,F401
-                               in_german, in_request, log_in, runner, secret, strict,
-                               wait_until)
+from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
+                               in_english, in_german, in_request, log_in, runner, secret,
+                               strict, thalamus_scenario, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
 
@@ -1034,6 +1035,202 @@ def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     # Without [enrich] there is nothing to miss.
     inst.config_path.write_text(CONFIGURED, encoding="utf-8")
     assert "kein Home-Wiki" not in _page(client).text
+
+
+# --- the card "Agenten-Zugang" (Thalamus) -----------------------------------------------------
+
+THALAMUS_ON = CONFIGURED + "[app]\nthalamus = true\n"
+THALAMUS_READS = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
+
+
+@pytest.fixture
+def thalamus_calls(monkeypatch):
+    """Thalamus as the overview finds it (`exe`, None: not installed) and how often a page asked
+    whether it runs (`url_calls`): running_url counted, the fake's own answer passed on."""
+    calls = SimpleNamespace(exe=None, url_calls=0, finds=0)
+
+    def find(argv0=None):
+        calls.finds += 1
+        return calls.exe
+
+    def url(exe):
+        calls.url_calls += 1
+        return real_running_url(exe)
+
+    real_running_url = thalamus.running_url
+    monkeypatch.setattr(thalamus, "find_thalamus", find)
+    monkeypatch.setattr(thalamus, "running_url", url)
+    return calls
+
+
+def _thalamus_card(page: Node) -> Node:
+    return page.one("[data-card=thalamus]")
+
+
+def _card_buttons(card: Node) -> list[tuple[str, str]]:
+    """The card's buttons: (text, the route its form posts to)."""
+    return [(button.text, button.closest("form")["action"]) for button in card.all("button")]
+
+
+def test_no_thalamus_card_when_switched_off(client, inst, secret, thalamus_calls, fake_thalamus):
+    thalamus_calls.exe = fake_thalamus
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)     # running all the same
+    thalamus_calls.url_calls = 0
+    page = _page(log_in(client, secret))
+    assert page.first("[data-card=thalamus]") is None
+    assert "Agenten-Zugang" not in page.text
+    assert thalamus_calls.finds == 0 and thalamus_calls.url_calls == 0
+
+
+def test_thalamus_card_running(client, inst, secret, thalamus_calls, fake_thalamus):
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_calls.url_calls = 0
+    card = _thalamus_card(_page(log_in(client, secret)))
+    assert thalamus_calls.url_calls == 1                    # once per page load
+    assert card.one("h3").text == "Agenten-Zugang"
+    assert card.one(".t").text == "Thalamus läuft."
+    assert card.one(".d").text == THALAMUS_READS
+    link = card.one("a", text="Thalamus öffnen ↗")
+    assert (link["href"], link["target"], link["rel"]) == (url, "_blank", "noreferrer")
+    assert _card_buttons(card) == [("Stoppen", "/thalamus/stop#thalamus")]
+    assert notes(card) == []
+    # In English.
+    card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
+    assert card.one("h3").text == "Agent access"
+    assert card.one(".t").text == "Thalamus is running."
+    assert card.one(".d").text == ("Claude Desktop and Claude Code read your wikis and banks "
+                                   "through Thalamus.")
+    assert card.one("a", text="Open Thalamus ↗")["href"] == url
+    assert [text for text, _ in _card_buttons(card)] == ["Stop"]
+
+
+def test_thalamus_card_not_running(client, inst, secret, thalamus_calls, fake_thalamus):
+    # Not running, or not answering in time: the card cannot tell the two apart.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    card = _thalamus_card(_page(log_in(client, secret)))
+    assert thalamus_calls.url_calls == 1
+    assert card.one(".t").text == "Thalamus läuft nicht oder antwortet nicht."
+    assert card.one(".d").text == THALAMUS_READS
+    assert card.first("a") is None
+    assert _card_buttons(card) == [("Starten", "/thalamus/start#thalamus")]
+    card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
+    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert [text for text, _ in _card_buttons(card)] == ["Start"]
+
+
+def test_thalamus_card_not_installed(client, inst, secret, thalamus_calls):
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    card = _thalamus_card(_page(log_in(client, secret)))
+    assert thalamus_calls.finds == 1 and thalamus_calls.url_calls == 0
+    assert notes(card) == [("info", "Thalamus ist nicht installiert; installiere Spine mit dem "
+                                    "Installer aus dem Zip neu.")]
+    assert card.first("a") is None and card.all("button") == []
+    # A start or stop sent all the same (a page from before Thalamus went) changes nothing.
+    for route in ("start", "stop"):
+        response = client.post(f"{BASE}/thalamus/{route}", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/#thalamus"
+
+
+def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake_thalamus):
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    log_in(client, secret)
+    response = client.post(f"{BASE}/thalamus/start", headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/#thalamus"
+    url = thalamus.running_url(fake_thalamus)
+    assert url is not None
+    starts = (fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in starts] == [
+        ["app", "--include", str(inst.config_path), "--no-browser"]]
+    card = _thalamus_card(_page(client))
+    assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+    # Started once more while it runs: no second start.
+    assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
+    assert len((fake_thalamus.parent / "starts.log").read_text(
+        encoding="utf-8").splitlines()) == 1
+    response = client.post(f"{BASE}/thalamus/stop", headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/#thalamus"
+    assert thalamus.running_url(fake_thalamus) is None
+    assert _card_buttons(_thalamus_card(_page(client))) == [
+        ("Starten", "/thalamus/start#thalamus")]
+    # The switch stays as it was: the card starts and stops, the settings decide.
+    assert inst.config_path.read_text(encoding="utf-8") == THALAMUS_ON
+
+
+def test_start_error_shows_in_the_card(client, inst, secret, thalamus_calls, fake_thalamus):
+    # The overview at once (422), the error in the card: never through the address.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    log_in(client, secret)
+    thalamus_scenario(fake_thalamus, fail_start=True)
+    response = client.post(f"{BASE}/thalamus/start", headers=OWN)
+    assert response.status_code == 422
+    card = _thalamus_card(parse(response.get_data(as_text=True)))
+    [warning] = card.all("[data-note=warn]")
+    assert warning["role"] == "alert"
+    assert warning.text.startswith("Thalamus ist nicht gestartet:")
+    assert warning.text.endswith("fake thalamus: cannot start")
+    assert len(warning.all("br")) >= 1                      # the heading on a line of its own
+    assert _card_buttons(card) == [("Starten", "/thalamus/start#thalamus")]
+    # Loaded again, the error is gone; the address carries none.
+    assert _thalamus_card(_page(client)).all("[data-note=warn]") == []
+    assert _thalamus_card(_page(client, "/?thalamus_error=x")).all("[data-note=warn]") == []
+    # A stop that fails says so the same way, in the language of the page that sent it.
+    thalamus_scenario(fake_thalamus)
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    thalamus_scenario(fake_thalamus, fail_quit=True)
+    response = in_english(client).post(f"{BASE}/thalamus/stop", headers=OWN)
+    [warning] = _thalamus_card(english_page(response, 422)).all("[data-note=warn]")
+    assert warning.text == "Thalamus did not stop: fake thalamus: cannot quit"
+
+
+@pytest.mark.parametrize("output, shown", [
+    ("<b>x</b>", "Thalamus ist nicht gestartet: <b>x</b>"),
+    ("", "Thalamus ist nicht gestartet: keine Ausgabe, siehe logs/thalamus.log")],
+    ids=["escaped", "empty"])
+def test_start_output_is_text_and_never_empty(client, inst, secret, thalamus_calls,
+                                              fake_thalamus, monkeypatch, output, shown):
+    # Thalamus' output is the page's to escape, never markup; a start that printed nothing (an
+    # empty log) names the log instead.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+
+    def fails(exe, config_path, logs_dir):
+        raise thalamus.ThalamusError(output)
+
+    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    response = log_in(client, secret).post(f"{BASE}/thalamus/start", headers=OWN)
+    assert response.status_code == 422
+    raw = response.get_data(as_text=True)
+    assert "<b>x</b>" not in raw
+    [warning] = _thalamus_card(parse(raw)).all("[data-note=warn]")
+    assert warning.text == shown
+
+
+def test_start_and_stop_do_nothing_while_switched_off(client, inst, secret, thalamus_calls,
+                                                      fake_thalamus):
+    # A page from before the switch went off: back to the overview, Thalamus left as it is.
+    thalamus_calls.exe = fake_thalamus
+    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    url = thalamus.running_url(fake_thalamus)
+    log_in(client, secret)
+    for route in ("stop", "start"):
+        response = client.post(f"{BASE}/thalamus/{route}", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/#thalamus"
+    assert thalamus.running_url(fake_thalamus) == url
+    thalamus.stop(fake_thalamus)
+    assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
+    assert thalamus.running_url(fake_thalamus) is None
+    assert len((fake_thalamus.parent / "starts.log").read_text(
+        encoding="utf-8").splitlines()) == 1
+    assert thalamus_calls.finds == 0
 
 
 def test_every_response_forbids_framing(client, secret):

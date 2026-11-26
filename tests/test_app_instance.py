@@ -229,8 +229,8 @@ BATCH_MESSAGE = "[app] enrich_batch must be a positive integer up to 10000"
 def _fallback(config) -> str:
     """The error of read_app_settings for `config`, which falls back to the defaults."""
     settings = read_app_settings(config)
-    assert (settings.port, settings.enrich_batch, settings.summary_versions) \
-        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS)
+    assert (settings.port, settings.enrich_batch, settings.summary_versions, settings.thalamus) \
+        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, False)
     assert settings.error is not None
     return settings.error
 
@@ -244,7 +244,7 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     assert _fallback(config).startswith(f"invalid TOML in {config}: ")
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
     assert _fallback(config) \
-        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions"
+        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"
     config.write_text("app = 5\n", encoding="utf-8")
     assert _fallback(config) == "[app] must be a table"
     # A spine.toml that cannot be read (here a folder) as well, naming the path.
@@ -306,6 +306,21 @@ def test_summary_versions_default_and_bounds(tmp_path):
     config.write_text("[app]\nport = 8123\nenrich_batch = 5\nsummary_versions = 0\n",
                       encoding="utf-8")
     assert _fallback(config) == VERSIONS_MESSAGE
+
+
+def test_thalamus_must_be_a_bool(tmp_path):
+    config = tmp_path / "spine.toml"
+    assert read_app_settings(config).thalamus is False
+    config.write_text("[app]\nthalamus = true\n", encoding="utf-8")
+    assert read_app_settings(config) == AppSettings(thalamus=True)
+    config.write_text("[app]\nthalamus = false\n", encoding="utf-8")
+    assert read_app_settings(config) == AppSettings()
+    for bad in ("1", "0", '"true"', '"yes"'):
+        config.write_text(f"[app]\nport = 8123\nthalamus = {bad}\n", encoding="utf-8")
+        error = _fallback(config)
+        assert isinstance(error, KeyedText)
+        assert (error.key, error.params) == ("app_table.thalamus", {})
+        assert error == "[app] thalamus must be true or false"
 
 
 def test_read_app_settings(tmp_path):

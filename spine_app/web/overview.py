@@ -1,13 +1,16 @@
 """The overview (GET /) with "Update now" (POST /update), which runs as a job in the
-page's run panel. An instance the core rejects, or one without a source, is not set up yet: the
-overview sends the browser to the settings page."""
+page's run panel, and, while [app] thalamus is on, the card "Agent access", which opens, starts
+(POST /thalamus/start) and stops (POST /thalamus/stop) Thalamus. An instance the core rejects, or
+one without a source, is not set up yet: the overview sends the browser to the settings page."""
 from __future__ import annotations
 
 import shlex
 from datetime import datetime
+from pathlib import Path
 
 import flask
 
+from spine_app import thalamus
 from spine_app.actions import ActionError, Job, NoSource, update_command, update_plan_for
 from spine_app.app_table import read_app_settings
 from spine_app.i18n import text_key
@@ -15,6 +18,7 @@ from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.web.language import t
 from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
+from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("overview", __name__)
 
@@ -37,12 +41,21 @@ COMMAND_LABELS = {
 # (overview.sink.held), never shown by its name.
 HELD_KEYS = {"enrichment": text_key("overview.sink.held_enrichment"),
              "home wiki": text_key("overview.sink.held_home")}
+# The card "Agent access": the heading over Thalamus' output when a start or stop failed.
+THALAMUS_NOT_STARTED = text_key("thalamus.not_started")
+THALAMUS_NOT_STOPPED = text_key("thalamus.not_stopped")
 
 
 @bp.get("/")
 def page():
-    # The start logic: an instance the core rejects, or one without a source, is not set up
-    # yet; the settings page shows why and has the forms. A known error code goes along.
+    return _overview()
+
+
+def _overview(thalamus_error: str = ""):
+    """The overview, with `thalamus_error` in the card "Agent access" (422 then: a start or stop
+    of Thalamus failed). The start logic: an instance the core rejects, or one without a source,
+    is not set up yet; the settings page shows why and has the forms. A known error code goes
+    along."""
     state = app_state()
     day = state.today()
     ov = read_overview(state.config_path, today=day)
@@ -55,12 +68,50 @@ def page():
     # Why "Update now" is locked, for its title: a running job before an unusable [app].
     locked_reason = ("running" if run["running"]
                      else "config" if settings_error is not None else None)
-    return flask.render_template(
+    html = flask.render_template(
         "overview.html", day=day, config_path=state.config_path, ov=ov,
         settings_error=settings_error, command=command, locked=locked_reason is not None,
         locked_reason=locked_reason, batch=batch,
         command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
-        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error))
+        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error),
+        thalamus=_thalamus_card(state.config_path), thalamus_error=thalamus_error)
+    return (html, 422) if thalamus_error else html
+
+
+def _thalamus_card(config_path: Path) -> dict | None:
+    """The card "Agent access": None while [app] thalamus is off (nothing asked of Thalamus then);
+    else whether Thalamus is installed and the start URL of the running one (None when it does
+    not run or does not answer in time: the card cannot tell the two apart), asked once."""
+    if not read_app_settings(config_path).thalamus:
+        return None
+    exe = thalamus.find_thalamus()
+    return {"installed": exe is not None,
+            "url": thalamus.running_url(exe) if exe is not None else None}
+
+
+@bp.post("/thalamus/start")
+def start_thalamus():
+    """Start Thalamus unless it runs (thalamus.ensure_running), back to the card."""
+    return _thalamus_action(start=True)
+
+
+@bp.post("/thalamus/stop")
+def stop_thalamus():
+    """Stop the running Thalamus (thalamus.stop), back to the card."""
+    return _thalamus_action(start=False)
+
+
+def _thalamus_action(start: bool):
+    """Start or stop Thalamus as the card asks, back to the card. Only while [app] thalamus is
+    on, as the card exists only then (a page from before the switch went off does nothing).
+    One that fails renders the overview at once (422) with the card's heading over Thalamus'
+    output in the card (switch_thalamus). Without Thalamus nothing happens: the card says it is
+    not installed."""
+    if read_app_settings(app_state().config_path).thalamus:
+        switched = switch_thalamus(start, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+        if switched.error:
+            return _overview(thalamus_error=switched.error)
+    return _to_page(_anchor="thalamus")
 
 
 @bp.post("/update")

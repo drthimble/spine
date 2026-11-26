@@ -1,6 +1,6 @@
 # tests/test_installer_sh.py
-"""tools/installer/install.sh against stubs: uv, git, curl, open and spine-app are small sh scripts
-that append their call to $HOME/calls.log. HOME is a tmp folder, PATH holds the stubs and the
+"""tools/installer/install.sh against stubs: uv, git, curl, open, spine-app and thalamus are small sh
+scripts that append their call to $HOME/calls.log. HOME is a tmp folder, PATH holds the stubs and the
 system folders only, and the environment is otherwise empty, so no run touches the real profile
 (the open stub keeps LaunchServices out of it)."""
 import re
@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "installer" / "install.sh"
 ICNS = ROOT / "tools" / "installer" / "spine.icns"
 WHEEL = "spine-0.1.0-py3-none-any.whl"
+THALAMUS_WHEEL = "thalamus-0.1.0-py3-none-any.whl"
 REQUIRES_PYTHON = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"]["requires-python"]
 # The installer pins the minor version that is the floor of requires-python (the tested one).
@@ -53,6 +54,10 @@ class Kit:
     @property
     def install_call(self) -> str:
         return f"uv tool install --force --python {INSTALLER_PYTHON} {self.wheel}[app]"
+
+    @property
+    def thalamus_install_call(self) -> str:
+        return f"uv tool install --force --python {INSTALLER_PYTHON} {self.zipdir / THALAMUS_WHEEL}"
 
     def run(self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None,
             script: str | None = None) -> subprocess.CompletedProcess:
@@ -93,10 +98,15 @@ def kit(tmp_path) -> Kit:
     shutil.copy(SCRIPT, zipdir / "install.sh")
     shutil.copy(ICNS, zipdir / "spine.icns")
     (zipdir / WHEEL).write_bytes(b"")
+    (zipdir / THALAMUS_WHEEL).write_bytes(b"")
 
     _write_stub(templates / "spine-app", """\
 printf '%s\\n' "spine-app${*:+ $*}" >> "$HOME/calls.log"
 if [ -f "$HOME/quit_rc" ]; then exit "$(cat "$HOME/quit_rc")"; fi
+""")
+    _write_stub(templates / "thalamus", """\
+printf '%s\\n' "thalamus${*:+ $*}" >> "$HOME/calls.log"
+if [ -f "$HOME/thalamus_quit_rc" ]; then exit "$(cat "$HOME/thalamus_quit_rc")"; fi
 """)
     _write_stub(templates / "uv", f"""\
 printf '%s\\n' "uv $*" >> "$HOME/calls.log"
@@ -104,14 +114,20 @@ bin="$HOME/.local/bin"
 case "$*" in
   "tool dir --bin")
     if [ -f "$HOME/bin_dir" ]; then cat "$HOME/bin_dir"; else printf '%s\\n' "$bin"; fi ;;
+  "tool install --force --python "*/thalamus-*-py3-none-any.whl)
+    printf '%s\\n' "uv python preference: ${{UV_PYTHON_PREFERENCE-unset}}" >> "$HOME/calls.log"
+    mkdir -p "$bin"
+    cp '{templates}/thalamus' "$bin/thalamus" ;;
   "tool install --force --python "*)
     printf '%s\\n' "uv python preference: ${{UV_PYTHON_PREFERENCE-unset}}" >> "$HOME/calls.log"
     mkdir -p "$bin"
     cp '{templates}/spine-app' "$bin/spine-app" ;;
   "tool list")
     if [ -f "$HOME/list_rc" ]; then exit "$(cat "$HOME/list_rc")"; fi
-    if [ -e "$bin/spine-app" ]; then printf 'spine v0.1.0\\n- spine\\n- spine-app\\n'; fi ;;
+    if [ -e "$bin/spine-app" ]; then printf 'spine v0.1.0\\n- spine\\n- spine-app\\n'; fi
+    if [ -e "$bin/thalamus" ]; then printf 'thalamus v0.1.0\\n- thalamus\\n'; fi ;;
   "tool uninstall spine") rm -f "$bin/spine-app" ;;
+  "tool uninstall thalamus") rm -f "$bin/thalamus" ;;
   *) echo "uv stub: unexpected call: $*" >&2; exit 99 ;;
 esac
 """)
@@ -153,12 +169,26 @@ def test_install_runs_the_steps_in_order(kit):
 
 def test_the_python_uv_installs_with_is_the_projects():
     # One exact minor version, quoted, and it is the floor of pyproject.toml's requires-python:
-    # a range would let uv pick a newer Python than the suite is tested on.
+    # a range would let uv pick a newer Python than the suite is tested on. Thalamus gets the
+    # same one.
     text = SCRIPT.read_text(encoding="utf-8")
-    [pinned] = re.findall(r"--python '([^']*)'", text)
-    assert re.fullmatch(r"3\.\d+", pinned), pinned
-    assert REQUIRES_PYTHON == ">=" + pinned
-    assert "UV_PYTHON_PREFERENCE=only-managed " in text
+    spine, thalamus = re.findall(r"--python '([^']*)'", text)
+    assert re.fullmatch(r"3\.\d+", spine), spine
+    assert REQUIRES_PYTHON == ">=" + spine
+    assert thalamus == spine
+    assert text.count("UV_PYTHON_PREFERENCE=only-managed ") == 2
+
+
+def test_install_installs_thalamus_after_spine(kit):
+    out = kit.run()
+    assert out.returncode == 0, out.stderr
+    calls = kit.wait_for_start()
+    spine, thalamus = kit.install_call, kit.thalamus_install_call
+    assert calls.index(spine) < calls.index(thalamus) < calls.index("spine-app")
+    assert calls[calls.index(thalamus) + 1] == "uv python preference: only-managed"
+    assert (kit.bin / "thalamus").exists()
+    # There was no thalamus yet, so nothing to quit; and it is never started.
+    assert not any(c.startswith("thalamus") for c in calls), calls
 
 
 @darwin_only
@@ -246,6 +276,37 @@ def test_update_quits_the_running_app_first(kit):
     calls = kit.wait_for_start()
     install = kit.install_call
     assert calls.index("spine-app --quit") < calls.index(install) < calls.index("spine-app")
+
+
+def test_update_quits_thalamus_first(kit):
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    kit.forget_calls()
+    out = kit.run()
+    assert out.returncode == 0, out.stderr
+    calls = kit.wait_for_start()
+    quit_thalamus = "thalamus app --quit"
+    assert calls.index("spine-app --quit") < calls.index(quit_thalamus) < calls.index(
+        kit.install_call) < calls.index(kit.thalamus_install_call)
+    assert [c for c in calls if c.startswith("thalamus")] == [quit_thalamus]
+
+
+@pytest.mark.parametrize("args", [(), ("--uninstall",)])
+def test_failing_thalamus_quit_does_not_stop_the_install(kit, args):
+    # Neither an update nor an uninstall waits on Thalamus: it says so and goes on.
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    kit.forget_calls()
+    (kit.home / "thalamus_quit_rc").write_text("1")
+    out = kit.run(*args)
+    assert out.returncode == 0, out.stderr
+    if args:
+        calls = kit.calls()
+        assert calls.index("thalamus app --quit") < calls.index("uv tool uninstall thalamus")
+    else:
+        calls = kit.wait_for_start()
+        assert calls.index("thalamus app --quit") < calls.index(kit.thalamus_install_call)
+    assert "thalamus app --quit: rc 1" in out.stdout
 
 
 QUIT_RC2 = ("install.sh: Spine did not stop, or its instance folder could not be read "
@@ -342,6 +403,18 @@ def test_wheel_count_must_be_one(kit, wheels):
     assert kit.calls() == []
 
 
+@pytest.mark.parametrize("wheels", [[], [THALAMUS_WHEEL, "thalamus-0.2.0-py3-none-any.whl"]])
+def test_thalamus_wheel_count(kit, wheels):
+    (kit.zipdir / THALAMUS_WHEEL).unlink()
+    for name in wheels:
+        (kit.zipdir / name).write_bytes(b"")
+    out = kit.run()
+    assert out.returncode == 1
+    assert out.stderr == (f"install.sh: found {len(wheels)} wheels (thalamus-*-py3-none-any.whl) "
+                          f"in {kit.zipdir}, expected exactly one\n")
+    assert kit.calls() == []
+
+
 def test_unknown_argument_is_an_error(kit):
     out = kit.run("--uninstal")
     assert out.returncode == 2
@@ -365,6 +438,7 @@ def test_uninstall_removes_app_and_shortcut_keeps_the_instance(kit):
     instance = kit.home / "Library" / "Application Support" / "spine"
     instance.mkdir(parents=True)
     (instance / "spine.toml").write_text("")
+    thalamus_instance = instance.parent / "thalamus"
     kit.forget_calls()
     out = kit.run("--uninstall")
     assert out.returncode == 0, out.stderr
@@ -375,6 +449,33 @@ def test_uninstall_removes_app_and_shortcut_keeps_the_instance(kit):
     assert (instance / "spine.toml").exists()
     if sys.platform == "darwin":
         assert str(instance) in out.stdout
+        assert str(thalamus_instance) in out.stdout
+
+
+def test_uninstall_removes_thalamus(kit):
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    kit.forget_calls()
+    out = kit.run("--uninstall")
+    assert out.returncode == 0, out.stderr
+    calls = kit.calls()
+    assert calls.index("spine-app --quit") < calls.index("thalamus app --quit") < calls.index(
+        "uv tool uninstall thalamus")
+    assert not (kit.bin / "thalamus").exists()
+    assert "removed Thalamus" in out.stdout
+
+
+def test_uninstall_without_thalamus_leaves_it_alone(kit):
+    # A Spine installed before Thalamus came along: nothing to quit or remove.
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    (kit.bin / "thalamus").unlink()
+    kit.forget_calls()
+    out = kit.run("--uninstall")
+    assert out.returncode == 0, out.stderr
+    calls = kit.calls()
+    assert "uv tool uninstall spine" in calls
+    assert not any("thalamus" in c for c in calls), calls
 
 
 @pytest.mark.parametrize("rc", [2, 1])

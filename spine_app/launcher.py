@@ -28,6 +28,7 @@ from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
 from spine.errtext import os_reason
+from spine_app import thalamus
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
@@ -325,8 +326,9 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit (the page's "Quit", spine-app --quit), Ctrl-C, or (called on the main thread) SIGTERM
     or SIGHUP: kill, a closed terminal or logging out stop it as a quit does (_stop_on_signals).
-    First it removes the copies of the SSOT an earlier app left (remove_ssot_copies) and sets up the
-    home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged). Once
+    First it removes the copies of the SSOT an earlier app left (remove_ssot_copies), sets up the
+    home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged) and,
+    while [app] switches it on, starts Thalamus without waiting for it (_start_thalamus). Once
     it listens, it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it
     got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
     still holds this process's pid (a later start may have written its own), shuts the app's Runner
@@ -347,6 +349,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     else:
         if message is not None:
             log.warning("%s", message)
+    _start_thalamus(instance)
     once = threading.Lock()
 
     def shutdown() -> None:
@@ -390,6 +393,30 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
         finally:
             for signum, handler in replaced.items():
                 signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+
+
+def _start_thalamus(instance: Instance) -> None:
+    """While [app] thalamus of `instance` is on, start Thalamus unless it runs
+    (thalamus.ensure_running) in a thread of its own: the app does not wait for it, and a daemon,
+    so a quit does not either. Thalamus runs detached and outlives the app. Not installed, or a
+    start that fails, stops nothing: it goes into the log, and the next start tries again."""
+    if not read_app_settings(instance.config_path).thalamus:
+        return
+    exe = thalamus.find_thalamus()
+    if exe is None:
+        log.warning("Thalamus is switched on but not installed; "
+                    "reinstall Spine with the installer from the zip")
+        return
+
+    def run() -> None:
+        try:
+            thalamus.ensure_running(exe, instance.config_path, instance.logs_dir)
+        except thalamus.ThalamusError as exc:
+            log.warning("cannot start Thalamus: %s", exc)
+        except Exception:
+            log.exception("cannot start Thalamus")
+
+    threading.Thread(target=run, name="thalamus-start", daemon=True).start()
 
 
 def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:

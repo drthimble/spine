@@ -1,8 +1,13 @@
 Spine {version}: the local app
 
 This folder installs Spine on your computer: the wheel
-spine-{version}-py3-none-any.whl and the scripts that install it. Extract the
-zip first; the scripts need the wheel next to them.
+spine-{version}-py3-none-any.whl, the wheel of Thalamus {thalamus_version}
+(thalamus-{thalamus_version}-py3-none-any.whl) and the scripts that install
+both. Extract the zip first; the scripts need the wheels next to them.
+
+Thalamus gives Claude Desktop and Claude Code access to your wikis and banks.
+It is installed with Spine but runs only when you switch it on in Spine's
+settings; Spine's overview then has a card that opens it.
 
 Once, before you start, install git:
   macOS:    xcode-select --install
@@ -22,11 +27,14 @@ Windows: double-click install.cmd. Then start Spine from the Start menu.
 If Windows says it protected your PC, click More info, then Run anyway.
 If a company policy refuses to run the script, ask your IT.
 
-Update: extract the new zip and run the same script again; your data stay.
+Update: extract the new zip and run the same script again. It updates Spine
+and Thalamus; your data stay.
 
 Uninstall, in this folder: on macOS run sh install.sh --uninstall in the
-Terminal, on Windows install.cmd -Uninstall in a Command Prompt. uv and its
-Python stay. Your data stay in the instance folder; delete it yourself if you
-no longer need them:
-  macOS:    ~/Library/Application Support/spine
-  Windows:  %LOCALAPPDATA%\spine
+Terminal, on Windows install.cmd -Uninstall in a Command Prompt. It removes
+Spine and Thalamus. uv and its Python stay. Your data stay in the instance
+folders of Spine and Thalamus; delete them yourself if you no longer need them:
+  macOS:    ~/Library/Application Support/spine and .../thalamus
+  Windows:  %LOCALAPPDATA%\spine and %LOCALAPPDATA%\thalamus
+
+On Windows, installing Thalamus is built but not tried yet.
