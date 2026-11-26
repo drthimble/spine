@@ -29,8 +29,15 @@ def test_cite_def_with_space_in_url():
     clean = _clean_decoration(text)
     assert "[^1_3]:" not in clean
     out, used = _inline_citations(clean, cites)
-    assert out.strip() == "Fakt[3](https://ex.example/a b.pdf)."
+    assert out.strip() == "Fakt[3](<https://ex.example/a b.pdf>)."
     assert used == {"1_3": "https://ex.example/a b.pdf"}
+
+def test_inline_link_with_space_in_url_uses_angle_brackets():
+    # CommonMark renders a destination with a space only inside <...>; other URLs stay bare
+    cites = {"1_1": "https://a.example/x", "1_2": "https://b.example/a b.pdf"}
+    out, used = _inline_citations("Eins[^1_1] zwei[^1_2].", cites)
+    assert out == "Eins[1](https://a.example/x) zwei[2](<https://b.example/a b.pdf>)."
+    assert used == cites
 
 def test_cite_def_trailing_spaces_not_in_url():
     assert _extract_citations("[^1_1]: https://a.example/x  \t\n") == {"1_1": "https://a.example/x"}

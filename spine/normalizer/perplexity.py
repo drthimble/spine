@@ -34,7 +34,8 @@ def _inline_citations(prose: str, citations: dict[str, str]) -> tuple[str, dict[
         if not url:
             return ""
         used[key] = url
-        return f"[{m.group(2)}]({url})"
+        # a URL with a blank is a link destination only inside <...> (CommonMark)
+        return f"[{m.group(2)}](<{url}>)" if re.search(r"\s", url) else f"[{m.group(2)}]({url})"
 
     return _CITE_MARK_RE.sub(repl, prose), used
 

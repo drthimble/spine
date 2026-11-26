@@ -273,19 +273,19 @@ def _with_parts(node_id, text):
 def test_unclosed_marker_does_not_eat_the_text_after_it():
     """A marker without its U+E201 ends at the next marker's U+E200: its text stays visible
     (without the delimiters), nothing up to the next marker's end is lost."""
-    text = ("A citeturn0search1 B keeps this text. "
-            "More citeturn0search2 end.")
+    text = ("A \ue200cite\ue202turn0search1 B keeps this text. "
+            "More \ue200cite\ue202turn0search2\ue201 end.")
     assert _with_parts("a1", text) == "A citeturn0search1 B keeps this text. More end."
 
 
 def test_unclosed_marker_without_data_does_not_eat_the_text_after_it():
-    text = "A cite B keeps this. More citeturn0search2 end."
+    text = "A \ue200cite B keeps this. More \ue200cite\ue202turn0search2\ue201 end."
     assert _with_parts("a1", text) == "A cite B keeps this. More end."
 
 
 def test_other_private_use_chars_kept():
     """Only the marker characters U+E200-U+E206 are web-search markup; the Apple logo (U+F8FF)
     or a Nerd-Font glyph (U+E0B0) a user typed stays."""
-    text = "Mein  Mac zeigt  im Prompt."
+    text = "Mein \uf8ff Mac zeigt \ue0b0 im Prompt."
     assert _with_parts("u1", text) == text
     assert _with_parts("a1", text) == text
