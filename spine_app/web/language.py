@@ -149,6 +149,20 @@ def run_refusal(output: str, run_messages: Sequence[Message]) -> str:
     return core_text(coded(shown, *run_messages))
 
 
+def question_preview(rc: int, output: str, run_messages: Sequence[Message],
+                     ask: Message) -> list[str] | None:
+    """The lines of a `spine` run's preview (actions.run_spine's rc, output and messages) that
+    ends with the core's question `ask` (it asks for --yes, rc 2), without that question; None
+    for any other run. A preview is known by the code of its question; the question is its last
+    line (a line after it, say a database error at the end of the run, makes the output no
+    preview), and the preview is the lines before it. A last line that merely reads like it is
+    none."""
+    lines = output.strip().splitlines()
+    if rc != 2 or not lines or ask not in run_messages or lines[-1] != ask.text:
+        return None
+    return lines[:-1]
+
+
 def template_context() -> dict[str, str]:
     """What every template of a request gets besides the global t(): its language, and where
     the switcher returns to (_here)."""

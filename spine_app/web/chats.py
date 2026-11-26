@@ -32,7 +32,7 @@ from spine_app.queries.chats import (ChatPage, deletable, delete_targets, editab
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.language import run_refusal, t
+from spine_app.web.language import question_preview, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, page_run, start_job
 from spine_app.web.state import app_state
 
@@ -192,15 +192,12 @@ def _delete_preview(ids: list[str], cancel: str):
     ssot_only = () if targets else ("--ssot-only",)
     rc, output, messages = run_spine(state.config_path, ("delete", *ids, *ssot_only),
                                      timeout=DELETE_PREVIEW_TIMEOUT)
-    lines = output.strip().splitlines()
-    # A preview is known by the code of its question; the question is its last line (a line
-    # after it, say a database error at the end of the run, makes the output no preview), and
-    # the preview is the lines before it. A last line that merely reads like it is none.
-    if rc != 2 or not lines or DELETE_ASK not in messages or lines[-1] != DELETE_ASK.text:
+    preview = question_preview(rc, output, messages, DELETE_ASK)
+    if preview is None:
         return flask.render_template(
             "chats_delete.html", ids=ids, cancel=cancel, failed=run_refusal(output, messages)
             or f"spine delete ended with rc {rc}"), 422
-    return flask.render_template("chats_delete.html", ids=ids, cancel=cancel, preview=lines[:-1],
+    return flask.render_template("chats_delete.html", ids=ids, cancel=cancel, preview=preview,
                                  targets=targets,
                                  reach=[t.name for t in targets if t.error is None])
 

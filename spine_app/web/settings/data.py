@@ -58,7 +58,7 @@ from spine_app.config_edit import app_table
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.version import installed_version, split_version
-from spine_app.web.language import core_text, run_refusal, t
+from spine_app.web.language import core_text, question_preview, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
 from spine_app.web.state import app_state
@@ -267,19 +267,14 @@ def _show_preview(path: Path, parts: tuple[str, ...] | None):
     only = () if parts is None else ("--only", ",".join(parts))
     rc, output, messages = run_spine(app_state().config_path, ("restore", str(path), *only),
                                      timeout=RESTORE_TIMEOUT)
-    lines = output.strip().splitlines()
-    # A preview is known by the code of its question; the question is its last line (a line
-    # after it, say a database error at the end of the run, makes the output no preview), and
-    # the preview is the lines before it. A last line that merely reads like it is none.
-    shown = rc == 2 and lines and RESTORE_ASK in messages and lines[-1] == RESTORE_ASK.text
-    refusal = None if shown else (run_refusal(output, messages)
-                                  or f"spine restore ended with rc {rc}")
+    preview = question_preview(rc, output, messages, RESTORE_ASK)
+    refusal = None if preview is not None else (run_refusal(output, messages)
+                                                or f"spine restore ended with rc {rc}")
     if in_backup is None:
         path.unlink(missing_ok=True)
         return render(422, "backup", refusal or t("settings.data.errors.no_upload"))
     chosen = in_backup if parts is None else parts
-    return _preview_page(in_backup, chosen, preview=None if refusal else lines[:-1],
-                         refusal=refusal)
+    return _preview_page(in_backup, chosen, preview=preview, refusal=refusal)
 
 
 def _preview_page(in_backup: tuple[str, ...], chosen: tuple[str, ...], *,
