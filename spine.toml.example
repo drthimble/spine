@@ -206,7 +206,8 @@ timeout = 120                            # seconds per request (default 120)
 # merge_min_shared = 5                    # ... and from this many shared chats
 # review_limit     = 30                   # lines per section of _meta/review.md
 # recent_limit     = 10                   # topics under "recently added" in README.md
-# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token):
+# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). With
+# maintain_pages = false these, the page files above, review_limit and recent_limit are refused:
 # page_batch_tokens   = 20_000            # chats folded onto a page per LLM call
 # split_tokens        = 4000              # a larger page is split into subpages
 # related_limit       = 5                 # at most this many related topics on a page ...

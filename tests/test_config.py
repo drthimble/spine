@@ -1085,6 +1085,25 @@ def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
             f'wiki = "{name}"\n' + keys)
 
 
+def test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds(tmp_path):
+    # They count without pages too: the language must name a pack, the topic thresholds feed
+    # the enrichment's vocabulary. The page keys are refused (config.page_keys_unused).
+    sink = load_config(_write(tmp_path, _wiki(
+        'maintain_pages = false\nlanguage = "en"\nvocabulary_chats = 7\npromote_chats = 2\n'
+    ))).sinks["wiki"]
+    assert (sink.maintain_pages, sink.language, sink.wiki_rules) == (
+        False, "en", {"vocabulary_chats": 7, "promote_chats": 2})
+    for key, value in (("page_prompt", '"p.md"'), ("split_prompt", '"s.md"'),
+                       ("page_batch_tokens", "9"), ("related_limit", "1"),
+                       ("related_min_shared", "1"), ("split_excerpt_chars", "9"),
+                       ("recent_limit", "1")):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, _wiki(f"maintain_pages = false\n{key} = {value}\n")))
+        assert exc.value.message.code == "config.page_keys_unused", key
+        # With pages they are taken.
+        load_config(_write(tmp_path, _wiki(f"{key} = {value}\n")))
+
+
 def test_wiki_forge_keys_parse(tmp_path):
     sink = load_config(_write(tmp_path, _wiki(
         'mode = "pr_only"\nmaintain_pages = false\n',

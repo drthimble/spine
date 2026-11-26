@@ -261,6 +261,11 @@ _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chat
 PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_tokens",
                   "related_limit": "related_limit", "related_min_shared": "related_min_shared",
                   "split_excerpt_chars": "split_excerpt_chars"}
+# The wiki's keys that only its pages use (the page step, README.md and review.md): a wiki with
+# maintain_pages = false refuses them (config.page_keys_unused). Its language and the topic
+# thresholds still count: the enrichment's language and vocabulary.
+PAGE_ONLY_KEYS = ("page_template", "page_prompt", "split_prompt", *PAGE_RULE_KEYS,
+                  "review_limit", "recent_limit")
 # The keys every [sinks.<name>] takes, whatever its provider (its name is the table's key).
 COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"})
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
@@ -573,7 +578,8 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     takes no `async_sources` (the key counts, not its value). A wiki's `language`, where
     given, is a non-empty string, kept as given (like [enrich] language; load_config checks the
     pack). A wiki's connection and switches are checked by _parse_forge; its maintain_pages is
-    DEFAULT_MAINTAIN_PAGES where `s` names none."""
+    DEFAULT_MAINTAIN_PAGES where `s` names none. A wiki whose maintain_pages is false takes no
+    key of PAGE_ONLY_KEYS (config.page_keys_unused)."""
     where = f"[sinks.{name}]:"
     _reject_unknown_keys(s, _SINK_KEYS, "config.unknown_keys", where=where)
     providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
@@ -635,6 +641,9 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     forge = _parse_forge(where, s, connection) if provider == "wiki" else {}
     if provider == "wiki":
         forge.setdefault("maintain_pages", DEFAULT_MAINTAIN_PAGES)
+        unused = [key for key in PAGE_ONLY_KEYS if key in s]
+        if unused and not forge["maintain_pages"]:
+            raise ConfigError("config.page_keys_unused", where=where, keys=", ".join(unused))
     return SinkConfig(name=name, provider=provider, base_url=base_url, bank=given["bank"],
                       async_sources=async_sources, timeout=timeout, tags=tags,
                       include_untagged=include_untagged, approval=approval,

@@ -1304,13 +1304,14 @@ def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
-    """maintain_pages = false: sync writes and publishes the chat files without reading the page
-    template or the prompts and without an LLM client; `spine wiki regen` and `relabel` are an
-    error (rc 2, no traceback) before anything is pulled or written: named by --sink, this wiki's
-    refusal (without --sink there is no wiki that maintains pages, test_relabel_no_page_wiki)."""
+    """maintain_pages = false: sync writes and publishes the chat files without reading the
+    shipped page template or the prompts and without an LLM client (a page key of its own is a
+    config error, test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds); `spine wiki
+    regen` and `relabel` are an error (rc 2, no traceback) before anything is pulled or written:
+    named by --sink, this wiki's refusal (without --sink there is no wiki that maintains pages,
+    test_relabel_no_page_wiki)."""
     from tests.wiki_helpers import committed_files
-    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n'
-                                                    'page_template = "missing.md"\n')
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n')
     llm = _LLM(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(w.cfg)]) == 0

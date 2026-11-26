@@ -229,6 +229,8 @@ CODES: dict[str, str] = {
     "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
                        'or token_file in its [wikis.<name>])'),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
+    "config.page_keys_unused": "{where} {keys} not used with maintain_pages = false (no topic "
+                               "pages)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
     "config.bad_name": ("{kind} name {name!r}: a lowercase letter, then up to 39 lowercase "

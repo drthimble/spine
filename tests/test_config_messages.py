@@ -145,6 +145,11 @@ CASES = {
                           "config.forge_keys_unused",
                           "[sinks.w]: mode, push_attempts not used without a wiki connection "
                           "(wiki)"),
+    "page_keys_unused": (_wiki("w", "w", 'maintain_pages = false\nreview_limit = 5\n'
+                                         'page_template = "p.md"\nsplit_tokens = 99\n'),
+                         "config.page_keys_unused",
+                         "[sinks.w]: page_template, split_tokens, review_limit not used with "
+                         "maintain_pages = false (no topic pages)"),
     "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
                  f"sink name \"o'n\\\\x\": {RULE}"),
     "bad_name wiki": ('[wikis.Team]\n' + FORGE, "config.bad_name", f"wiki name 'Team': {RULE}"),

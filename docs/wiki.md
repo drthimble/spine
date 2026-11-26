@@ -625,8 +625,10 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
 
 `README.md`, `INDEX.md` and the year lists have no key of their own: their templates are those of
 the wiki's pack, so another layout is an [own pack](#languages). A wiki with
-`maintain_pages = false` accepts the page template, the prompts and `language` (which must still
-name a pack) and leaves them alone.
+`maintain_pages = false` refuses the page template, the prompts, the page thresholds,
+`review_limit` and `recent_limit` (`… not used with maintain_pages = false`): nothing would use
+them. Its `language` (which must still name a pack) and the other thresholds of the topic model
+are taken: the enrichment reads them.
 
 ## Languages
 
@@ -987,7 +989,8 @@ Two switches of every wiki, the home wiki as well as any other:
   `spine wiki regen` and `relabel` refuse it (`this wiki does not maintain pages
   (maintain_pages = false)`). A rewritten chat file still keeps the labels a split gave it, from
   the state the maintaining instance committed. It still needs `[enrich]`: the chat files are the
-  enrichment's summaries.
+  enrichment's summaries. The keys only pages use are refused then (see
+  [Your own templates and prompts](#your-own-templates-and-prompts)).
 
 ## A forge (Forgejo, GitLab)
 
