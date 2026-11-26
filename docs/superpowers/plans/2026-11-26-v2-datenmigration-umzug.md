@@ -245,13 +245,14 @@ enrich_batch = 25
 ```
 
 - Wer die Datei von Hand schreibt, legt die Schlüssel-Dateien selbst an, je eine Zeile, nur für
-  sich lesbar:
+  sich lesbar. Den Schlüssel jeweils einfügen und Enter drücken; er erscheint nicht am Bildschirm
+  und nicht im Shell-Verlauf:
 
   ```bash
-  cd "$INST" && mkdir -p secrets && chmod 700 secrets
-  printf '%s\n' '<LLM-SCHLÜSSEL>'       > secrets/llm-api-key
-  printf '%s\n' '<HINDSIGHT-TOKEN>'     > secrets/hindsight-mini-key
-  printf '%s\n' '<WIKI-TOKEN>'          > secrets/wiki-<WIKI_NAME>-token
+  cd "$INST" && mkdir -p secrets && chmod 700 secrets && umask 077
+  for f in llm-api-key hindsight-mini-key wiki-<WIKI_NAME>-token; do
+    printf '%s: ' "$f"; read -rs t; echo; printf '%s\n' "$t" > "secrets/$f"
+  done; unset t
   chmod 600 secrets/*
   ```
 
