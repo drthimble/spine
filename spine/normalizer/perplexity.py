@@ -10,7 +10,9 @@ from spine.normalizer.base import source_file
 from spine.schema import RawEvent, compute_document_id
 
 _LOGO_RE = re.compile(r"r2cdn\.perplexity\.ai")
-_CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:\s+(\S+)\s*$", re.MULTILINE)
+# The URL is the rest of the line (Perplexity keeps spaces in some URLs); the separator stays
+# on the line, so an empty definition never takes the next line as its URL.
+_CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:[ \t]+(.+?)\s*$", re.MULTILINE)
 _CITE_MARK_RE = re.compile(r"\[\^([0-9]+)_([0-9]+)\]")
 _HIDDEN_SPAN_RE = re.compile(r'<span style="display:none">.*?</span>', re.DOTALL)
 _DIV_RE = re.compile(r'<div align="center">.*?</div>', re.DOTALL)

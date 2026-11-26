@@ -22,6 +22,25 @@ def test_extract_citations_parses_definitions():
     cites = _extract_citations(text)
     assert cites == {"1_1": "https://a.example", "1_2": "https://b.example"}
 
+def test_cite_def_with_space_in_url():
+    text = "Fakt[^1_3].\n\n[^1_3]: https://ex.example/a b.pdf\n"
+    cites = _extract_citations(text)
+    assert cites == {"1_3": "https://ex.example/a b.pdf"}
+    clean = _clean_decoration(text)
+    assert "[^1_3]:" not in clean
+    out, used = _inline_citations(clean, cites)
+    assert out.strip() == "Fakt[3](https://ex.example/a b.pdf)."
+    assert used == {"1_3": "https://ex.example/a b.pdf"}
+
+def test_cite_def_trailing_spaces_not_in_url():
+    assert _extract_citations("[^1_1]: https://a.example/x  \t\n") == {"1_1": "https://a.example/x"}
+
+def test_footnote_line_without_url_is_kept():
+    # a line that only looks like a footnote but is not a citation definition stays text
+    text = "[^1_1]:\n[^note]: eine Anmerkung\nweiter\n"
+    assert _extract_citations(text) == {}
+    assert _clean_decoration(text) == text
+
 def test_inline_citations_replaces_markers_with_links():
     cites = {"1_1": "https://a.example", "1_3": "https://c.example"}
     out, used = _inline_citations("Fakt[^1_1] und mehr[^1_3].", cites)
