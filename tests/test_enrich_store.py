@@ -106,10 +106,11 @@ def test_forget_removes_the_row(tmp_path):
     put_enrichment(db, log, base)
     kept = put_enrichment(db, log, lora)
     store = EnrichStore(db)
-    assert store.forget(base) == 1
+    store.forget(base)
     assert store.get(base) is None and store.tags(base) == ()
     assert store.get(lora) == kept
-    assert store.forget(base) == 0
+    store.forget(base)                                       # nothing left: no error
+    assert store.get(base) is None and store.get(lora) == kept
     store.close()
     log.close()
 

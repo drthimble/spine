@@ -32,40 +32,30 @@ def test_param_with_braces_is_literal(codes):
     assert Message("x.y", {"name": "{evil}"}).text == "hi {evil}"
 
 
-def test_emit_without_env_prints_text_only(codes, monkeypatch):
+def test_emit_without_env_prints_text_only(codes, monkeypatch, capsys):
     monkeypatch.delenv(MESSAGES_ENV, raising=False)
-    out = io.StringIO()
-    emit(Message("x.y", {"name": "a"}), out)
-    assert out.getvalue() == "hi a\n"
+    emit(Message("x.y", {"name": "a"}))
+    assert capsys.readouterr().out == "hi a\n"
 
 
-def test_emit_with_env_prints_json_line_first(codes, monkeypatch):
+def test_emit_with_env_prints_json_line_first(codes, monkeypatch, capsys):
     monkeypatch.setenv(MESSAGES_ENV, "json")
-    out = io.StringIO()
-    emit(Message("x.y", {"name": "a"}), out)
-    assert out.getvalue().splitlines() == [
+    emit(Message("x.y", {"name": "a"}))
+    assert capsys.readouterr().out.splitlines() == [
         MESSAGE_LINE + '{"code":"x.y","params":{"name":"a"}}', "hi a"]
 
 
-def test_emit_json_line_keeps_non_ascii(codes, monkeypatch):
+def test_emit_json_line_keeps_non_ascii(codes, monkeypatch, capsys):
     monkeypatch.setenv(MESSAGES_ENV, "json")
-    out = io.StringIO()
-    emit(Message("x.y", {"name": "Grüße"}), out)
-    assert out.getvalue().splitlines()[0] == (
+    emit(Message("x.y", {"name": "Grüße"}))
+    assert capsys.readouterr().out.splitlines()[0] == (
         MESSAGE_LINE + '{"code":"x.y","params":{"name":"Grüße"}}')
 
 
-def test_emit_with_another_env_value_prints_text_only(codes, monkeypatch):
+def test_emit_with_another_env_value_prints_text_only(codes, monkeypatch, capsys):
     monkeypatch.setenv(MESSAGES_ENV, "1")
-    out = io.StringIO()
-    emit(Message("x.y", {"name": "a"}), out)
-    assert out.getvalue() == "hi a\n"
-
-
-def test_emit_defaults_to_stdout(codes, monkeypatch, capsys):
-    monkeypatch.setenv(MESSAGES_ENV, "json")
     emit(Message("x.y", {"name": "a"}))
-    assert capsys.readouterr().out.splitlines()[1] == "hi a"
+    assert capsys.readouterr().out == "hi a\n"
 
 
 def test_parse_line_roundtrip(codes):
@@ -176,15 +166,14 @@ OLD_DELETE_ASK = "re-run with --yes to delete"
 OLD_RESTORE_ASK = "re-run with --yes to restore"
 
 
-def test_preview_questions_print_as_before_without_env(monkeypatch):
+def test_preview_questions_print_as_before_without_env(monkeypatch, capsys):
     from spine.backup import RESTORE_ASK
     from spine.delete import DELETE_ASK
     monkeypatch.delenv(MESSAGES_ENV, raising=False)
     assert (DELETE_ASK.code, RESTORE_ASK.code) == ("delete.ask", "restore.ask")
-    out = io.StringIO()
-    emit(DELETE_ASK, out)
-    emit(RESTORE_ASK, out)
-    assert out.getvalue() == f"{OLD_DELETE_ASK}\n{OLD_RESTORE_ASK}\n"
+    emit(DELETE_ASK)
+    emit(RESTORE_ASK)
+    assert capsys.readouterr().out == f"{OLD_DELETE_ASK}\n{OLD_RESTORE_ASK}\n"
 
 
 def test_codes_the_run_panel_explains_are_core_codes():

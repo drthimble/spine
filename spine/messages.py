@@ -466,10 +466,10 @@ def recorded_text(text: str, records: object) -> str:
     return CodedText(text, tuple(held))
 
 
-def emit(message: Message, out: TextIO | None = None) -> None:
-    """Print a coded message to `out` (stdout when none): with SPINE_MESSAGES=json its JSON line
-    first, then always its text, each flushed (say)."""
-    say(coded_text(message), out)
+def emit(message: Message) -> None:
+    """Print a coded message to stdout: with SPINE_MESSAGES=json its JSON line first, then always
+    its text, each flushed (say)."""
+    say(coded_text(message))
 
 
 def parse_line(line: str) -> Message | None:

@@ -30,7 +30,7 @@ def test_status_new_approved_then_changed_when_the_chat_grows(tmp_path):
     store = ApprovalStore(db)
     gate = ApprovalGate(log, store, "team")
     assert gate.status(doc) == "new" and not gate.approved(doc)
-    assert gate.decide(doc, "approved", ING) is None
+    gate.decide(doc, "approved", ING)
     assert gate.status(doc) == "approved" and gate.approved(doc)
     ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     assert gate.status(doc) == "changed" and not gate.approved(doc)
@@ -52,14 +52,14 @@ def test_rejected_stays_rejected_until_the_chat_changes(tmp_path):
     log.close()
 
 
-def test_decide_returns_the_previous_decision(tmp_path):
+def test_decide_replaces_the_previous_decision(tmp_path):
     log, db, doc = _one_chat(tmp_path)
     store = ApprovalStore(db)
     gate = ApprovalGate(log, store, "team")
     fp = content_fingerprint(log.event_ids_for_document(doc))
     gate.decide(doc, "approved", ING)
-    previous = gate.decide(doc, "rejected", LATER)
-    assert previous == Approval("team", doc, "approved", fp, ING)
+    assert store.get("team", doc) == Approval("team", doc, "approved", fp, ING)
+    gate.decide(doc, "rejected", LATER)
     assert store.get("team", doc) == Approval("team", doc, "rejected", fp, LATER)
     store.close()
     log.close()
@@ -101,10 +101,11 @@ def test_forget_drops_the_rows_of_every_sink(tmp_path):
     for gate in (team, team2):
         gate.decide(doc, "approved", ING)
     team.decide(other, "approved", ING)
-    assert store.forget(doc) == 2
+    store.forget(doc)
     assert team.status(doc) == "new" and team2.status(doc) == "new"
     assert team.status(other) == "approved"                  # other chats keep theirs
-    assert store.forget(doc) == 0
+    store.forget(doc)                                        # nothing left: no error
+    assert team.status(doc) == "new"
     store.close()
     log.close()
 

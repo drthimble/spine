@@ -120,11 +120,10 @@ class EnrichStore:
         e = self.get(document_id)
         return () if e is None else e.tags
 
-    def forget(self, document_id: str) -> int:
-        """Drop the chat's enrichment (it was deleted); returns the number of rows removed."""
-        cur = self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
+    def forget(self, document_id: str) -> None:
+        """Drop the chat's enrichment (it was deleted)."""
+        self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
         self._con.commit()
-        return cur.rowcount
 
     def close(self) -> None:
         self._con.close()

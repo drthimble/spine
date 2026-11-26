@@ -68,12 +68,10 @@ class ApprovalStore:
              approval.decided_at))
         self._con.commit()
 
-    def forget(self, document_id: str) -> int:
-        """Drop the decisions of every sink on this chat (it was deleted); returns the number
-        of rows removed."""
-        cur = self._con.execute("DELETE FROM approvals WHERE document_id = ?", (document_id,))
+    def forget(self, document_id: str) -> None:
+        """Drop the decisions of every sink on this chat (it was deleted)."""
+        self._con.execute("DELETE FROM approvals WHERE document_id = ?", (document_id,))
         self._con.commit()
-        return cur.rowcount
 
     def close(self) -> None:
         self._con.close()
@@ -106,10 +104,8 @@ class ApprovalGate:
     def approved(self, document_id: str) -> bool:
         return self.status(document_id) == "approved"
 
-    def decide(self, document_id: str, decision: str, decided_at: str) -> Approval | None:
-        """Store `decision` for the chat's current content; returns the previous decision, or
-        None if there was none. An unknown decision raises ValueError and stores nothing."""
-        previous = self._store.get(self._sink, document_id)
+    def decide(self, document_id: str, decision: str, decided_at: str) -> None:
+        """Store `decision` for the chat's current content, replacing an earlier one. An unknown
+        decision raises ValueError and stores nothing."""
         self._store.set(Approval(self._sink, document_id, decision,
                                  self._fingerprint(document_id), decided_at))
-        return previous
