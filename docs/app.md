@@ -45,10 +45,12 @@ wheel into an environment of its own with a Python 3.14 that uv fetches and mana
 never uses a Python the machine has installed), makes the
 shortcut **Spine** (macOS: `~/Applications/Spine.app`; Windows: the Start menu; on Linux
 `install.sh` makes none) and starts the app. From then on, start Spine with that shortcut.
-Thalamus gets no shortcut and does not start: it runs only when it is switched on in Spine's
-settings. A Thalamus that does not quit does not stop the script; it says so and goes on. The
-commands `spine`, `spine-app` and `thalamus` land in uv's folder for tools; when that folder is
-not on your `PATH`, the script says how to add it.
+Thalamus gets no shortcut and does not start: it runs when it is switched on in Spine's
+settings, or by hand with `thalamus app --include <spine.toml>` (the path of `spine.toml` is on
+the card **Instance** of the settings' page [Data & instance](#data--instance)); after that (or
+once the switch has been on), `thalamus app` is enough. A Thalamus that does not quit does not
+stop the script; it says so and goes on. The commands `spine`, `spine-app` and `thalamus` land
+in uv's folder for tools; when that folder is not on your `PATH`, the script says how to add it.
 
 - **Update:** extract the new zip and run its script the same way. It quits the app (a run that
   is going on ends with it) and Thalamus, installs the new wheels over the old ones and starts
@@ -70,8 +72,8 @@ Thalamus on Windows is built but not tried yet, like Thalamus itself on Windows.
 ### Building the zip
 
 ```bash
-python3 tools/build_app_zip.py --thalamus ../thalamus               # dist/spine-app-<version>.zip
-python3 tools/build_app_zip.py --thalamus ../thalamus --out-dir DIR
+python3 tools/build_app_zip.py --thalamus ../knowledge-proxy        # dist/spine-app-<version>.zip
+python3 tools/build_app_zip.py --thalamus ../knowledge-proxy --out-dir DIR
 ```
 
 `--thalamus` is required: a checkout of Thalamus (a folder whose `pyproject.toml` names the
@@ -125,12 +127,15 @@ starts Thalamus with itself (default off; the switch on the settings' page
 [Data & instance](#data--instance) sets it); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
-`thalamus` on, it also starts Thalamus unless it already runs, without waiting for it; a
-Thalamus that does not start, or is not installed, stops nothing and goes into `logs/app.log`.
+`thalamus` on, it also starts Thalamus with its `spine.toml` included (one that runs already takes
+the include over), without waiting for it; a Thalamus that does not start, or is not installed,
+stops nothing and goes into `logs/app.log`.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
-you can repair the file while the app runs.
+you can repair the file while the app runs. Until `[app]` is repaired, its switch `thalamus` acts
+as off: the app does not start Thalamus, and the overview's card **Agent access** and the
+sidebar's **Thalamus ↗** are missing.
 
 Once `spine.toml` has `[enrich]`, the app sets up the home wiki, the home of the summaries,
 whenever it starts (and when the language model is saved): see [the wiki](wiki.md). If that
@@ -163,7 +168,7 @@ The main labels:
 
 | English | German |
 |---|---|
-| Overview · Approvals · Chats · Settings · Quit | Übersicht · Freigaben · Chats · Einstellungen · Beenden |
+| Overview · Approvals · Chats · Settings · Thalamus ↗ · Quit | Übersicht · Freigaben · Chats · Einstellungen · Thalamus ↗ · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
 | Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
@@ -755,15 +760,20 @@ progress, and no run starts meanwhile; the page says so.
 
 **Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
 Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
-app writes `thalamus = true` into `[app]` and starts Thalamus at once, unless it runs already
+app writes `thalamus = true` into `[app]` and starts Thalamus at once
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
-`logs/thalamus.log`), and waits until it answers: **Saved. Thalamus is running.** From then on
+`logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
+no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
 every start of the app starts it too, and the card **Agent access** on
-[the overview](#the-overview) opens, starts and stops it. Unticked and saved, the key goes (and
-`[app]` with it when nothing else is left in it), and the app stops a running Thalamus
-(`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not running
-or does not answer.** when there was none to stop. A start or stop that fails keeps the switch as
-saved and shows Thalamus' output at the card (a start: the last lines it wrote to
+[the overview](#the-overview) opens, starts and stops it. While the switch is on, the sidebar
+of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
+when Thalamus is not installed, does not run or does not answer within a few seconds, the card
+**Agent access**, which says which (with **Start** when it is installed). Only the click asks
+Thalamus (`thalamus app --url`); a page reads just the switch for it. Unticked and saved, the
+key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
+Thalamus (`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
+running or does not answer.** when there was none to stop. A start or stop that fails keeps the
+switch as saved and shows Thalamus' output at the card (a start: the last lines it wrote to
 `logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).
 `logs/thalamus.log` collects Thalamus' console output of every start and is not rotated.
 Quitting Spine never ends Thalamus: agents use it with the app closed as well. Without Thalamus

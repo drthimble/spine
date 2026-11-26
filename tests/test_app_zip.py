@@ -227,6 +227,22 @@ def test_thalamus_is_required(tmp_path, capsys):
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize("line", ["name = 'thalamus'", 'name = "thalamus"',
+                                  "name='thalamus'  # the agents' access"])
+def test_single_quoted_thalamus_name_is_a_checkout(tmp_path, line):
+    # TOML's literal string ('…') names the project as well as a basic one ("…").
+    (tmp_path / "pyproject.toml").write_text(f"[project]\n{line}\nversion = '0.1.0'\n",
+                                             encoding="utf-8")
+    assert build_app_zip.is_thalamus_checkout(tmp_path)
+
+
+@pytest.mark.parametrize("line", ["name = 'thalamus\"", "name = \"thalamus'",
+                                  "name = 'thalamus-x'"])
+def test_a_mismatched_or_other_name_is_no_checkout(tmp_path, line):
+    (tmp_path / "pyproject.toml").write_text(f"[project]\n{line}\n", encoding="utf-8")
+    assert not build_app_zip.is_thalamus_checkout(tmp_path)
+
+
 @pytest.mark.parametrize("kind", ["missing", "a file", "no pyproject", "another project"])
 def test_thalamus_path_must_be_a_thalamus_checkout(tmp_path, monkeypatch, capsys, kind):
     # No uv either: the check comes before any build.

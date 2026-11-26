@@ -54,7 +54,7 @@ from spine.wiki.git import WikiRepoError
 from spine_app import thalamus
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.app_table import read_app_settings
-from spine_app.config_edit import ConfigRejected
+from spine_app.config_edit import app_table
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import core_text, run_refusal, t
@@ -123,25 +123,21 @@ def _no_wiki_part(cfg: Config | None) -> str | None:
 @bp.post("/settings/thalamus")
 def save_thalamus():
     """The Thalamus switch (`on`, sent only while ticked): on, [app] thalamus = true is written
-    and Thalamus started unless it runs; off, the key goes (and [app] with it when nothing else
-    is left in it) and a running Thalamus is stopped (switch_thalamus). The confirmation says
-    which, and that none was stopped when none runs or answers. A start or stop that fails
-    leaves the switch saved (the next start of the app tries again) and shows Thalamus' output
-    at the card under its heading (422). Switching on without Thalamus installed is refused at
-    the card (the card greys the box then); switching off works without it."""
+    and Thalamus started (a running one takes spine.toml over); off, the key goes (and [app]
+    with it when nothing else is left in it) and a running Thalamus is stopped
+    (switch_thalamus). The confirmation says which, and that none was stopped when none runs or
+    answers. A start or stop that fails leaves the switch saved (the next start of the app tries
+    again) and shows Thalamus' output at the card under its heading (422). Switching on without
+    Thalamus installed is refused at the card (the card greys the box then); switching off works
+    without it."""
     on = "on" in flask.request.form
     if on and thalamus.find_thalamus() is None:
         return render(422, "thalamus", t(THALAMUS_NOT_INSTALLED))
 
     def change(doc) -> None:
-        app = doc.get("app")
-        if app is not None and not isinstance(app, dict):
-            raise ConfigRejected.coded("config.app_not_table")
+        app = app_table(doc, create=on)
         if on:
-            if app is None:
-                doc["app"] = {"thalamus": True}
-            else:
-                app["thalamus"] = True
+            app["thalamus"] = True
         elif app is not None:
             app.pop("thalamus", None)
             if not app:

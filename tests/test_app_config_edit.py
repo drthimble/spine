@@ -250,6 +250,31 @@ def test_drop_named_takes_a_table_and_an_empty_key_out():
     assert "sinks" not in tomlkit.dumps(doc)
 
 
+def test_app_table_is_the_table_itself():
+    doc = tomlkit.parse('db = "x"\n\n[app]\nport = 47200  # mine\n')
+    config_edit.app_table(doc)["thalamus"] = True
+    assert tomlkit.dumps(doc) == 'db = "x"\n\n[app]\nport = 47200  # mine\nthalamus = true\n'
+
+
+def test_app_table_without_one():
+    # None, the document unchanged; `create` starts it at the end.
+    doc = tomlkit.parse('db = "x"\n')
+    assert config_edit.app_table(doc) is None
+    assert tomlkit.dumps(doc) == 'db = "x"\n'
+    config_edit.app_table(doc, create=True)["enrich_batch"] = 5
+    assert tomlkit.dumps(doc) == 'db = "x"\n\n[app]\nenrich_batch = 5\n'
+
+
+@pytest.mark.parametrize("before", ["app = 3\n", 'app = "x"\n', "app = [1]\n"])
+@pytest.mark.parametrize("create", [False, True])
+def test_app_table_refuses_an_app_that_is_no_table(before, create):
+    doc = tomlkit.parse(before)
+    with pytest.raises(ConfigRejected) as exc:
+        config_edit.app_table(doc, create=create)
+    assert exc.value.text == ConfigRejected.coded("config.app_not_table").text
+    assert tomlkit.dumps(doc) == before
+
+
 def test_rename_named_moves_a_table_with_its_comments():
     doc = tomlkit.parse('[sinks.a]\nprovider = "wiki"  # mine\nrepo = "r"\n\n[enrich]\n'
                         'model = "m"\n')

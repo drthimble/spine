@@ -5,6 +5,8 @@ its state next to itself, in that folder:
 - `app --include PATH --no-browser`: writes running.json ({"url", "pid", "argv"}), adds a line
   to starts.log, prints "started", then sleeps until a file `quit` appears (at most LIFETIME
   seconds, so that no fake outlives a test run), removes running.json and `quit` and ends;
+  while one runs (running.json), it hands over as Thalamus does: adds a line to handovers.log,
+  prints "handed over", exit 0, and starts no second one;
 - `app --url`: prints the url of running.json, exit 0; exit 1 without running.json;
 - `app --quit`: creates `quit` and waits until running.json is gone, exit 0.
 
@@ -55,6 +57,11 @@ def main(argv: list[str]) -> int:
         if scenario.get("fail_start"):
             print("fake thalamus: cannot start", file=sys.stderr)
             return 2
+        if running.exists():
+            with (HERE / "handovers.log").open("a", encoding="utf-8") as handovers:
+                handovers.write(json.dumps(argv) + "\n")
+            print("handed over", flush=True)
+            return 0
         with (HERE / "starts.log").open("a", encoding="utf-8") as starts:
             starts.write(json.dumps(argv) + "\n")
         state = {"url": f"http://127.0.0.1:47300/start#{os.getpid()}", "pid": os.getpid(),

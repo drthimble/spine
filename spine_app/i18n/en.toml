@@ -15,6 +15,7 @@ overview = "Overview"
 approvals = "Approvals"
 chats = "Chats"
 settings = "Settings"
+thalamus = "Thalamus ↗"
 
 [base.nav.approvals_open]
 one = "{count} approval open"
@@ -954,7 +955,7 @@ on = "on"
 off = "off"
 not_installed = "not installed"
 switch = "Start Thalamus with Spine"
-help = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview opens it."
+help = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the sidebar open it."
 not_started = "Saved, but Thalamus did not start:"
 not_stopped = "Saved, but Thalamus did not stop:"
 

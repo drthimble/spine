@@ -1,6 +1,7 @@
 """The overview (GET /) with "Update now" (POST /update), which runs as a job in the
 page's run panel, and, while [app] thalamus is on, the card "Agent access", which opens, starts
-(POST /thalamus/start) and stops (POST /thalamus/stop) Thalamus. An instance the core rejects, or
+(POST /thalamus/start) and stops (POST /thalamus/stop) Thalamus, and the sidebar's item
+"Thalamus" (thalamus_nav), which opens it through GET /thalamus. An instance the core rejects, or
 one without a source, is not set up yet: the overview sends the browser to the settings page."""
 from __future__ import annotations
 
@@ -89,9 +90,35 @@ def _thalamus_card(config_path: Path) -> dict | None:
             "url": thalamus.running_url(exe) if exe is not None else None}
 
 
+def thalamus_nav() -> bool:
+    """Whether the sidebar has the item "Thalamus": [app] thalamus is on (off for an [app] the
+    app cannot use). Read from spine.toml only, never asking Thalamus: the sidebar is on every
+    page, GET /thalamus asks on the click."""
+    return read_app_settings(app_state().config_path).thalamus
+
+
+@bp.app_context_processor
+def navigation():
+    return {"thalamus_nav": thalamus_nav}
+
+
+@bp.get("/thalamus", endpoint="thalamus")
+def open_thalamus():
+    """The sidebar's item: the running Thalamus' start URL, asked once (at most
+    thalamus.STATUS_TIMEOUT); the card "Agent access" when it is not installed, does not run or
+    does not answer, as it shows that and "Start"; the overview while [app] thalamus is off."""
+    card = _thalamus_card(app_state().config_path)
+    if card is None:
+        return _to_page()
+    if card["url"] is not None:
+        return flask.redirect(card["url"], code=303)
+    return _to_page(_anchor="thalamus")
+
+
 @bp.post("/thalamus/start")
 def start_thalamus():
-    """Start Thalamus unless it runs (thalamus.ensure_running), back to the card."""
+    """Start Thalamus with spine.toml included (a running one takes it over:
+    thalamus.ensure_running), back to the card."""
     return _thalamus_action(start=True)
 
 

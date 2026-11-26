@@ -46,6 +46,13 @@ def _starts(exe: Path) -> int:
     return len(starts.read_text(encoding="utf-8").splitlines()) if starts.exists() else 0
 
 
+def _handovers(exe: Path) -> list:
+    """The argv of each `app --include` the running fake took over (none started)."""
+    path = exe.parent / "handovers.log"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return [json.loads(line) for line in lines]
+
+
 # --- finding it ---------------------------------------------------------------------------------
 
 def _program(path: Path) -> Path:
@@ -267,6 +274,23 @@ def test_windows_start_within_a_job_that_allows_no_breakaway(windows):
         _detached_output(windows, kwargs)
 
 
+def test_breakaway_fallback_is_logged(windows, caplog):
+    # Within the job, Thalamus may end with Spine: the log says so.
+    windows.refuse.add(NO_WINDOW | GROUP | BREAKAWAY)
+    with caplog.at_level("WARNING", logger="spine_app.thalamus"):
+        start(windows.exe, windows.config, windows.logs)
+    [record] = [r for r in caplog.records if r.name == "spine_app.thalamus"]
+    assert record.levelname == "WARNING"
+    assert "may end with Spine" in record.getMessage()
+    assert "Access is denied" in record.getMessage()
+
+
+def test_breakaway_logs_nothing(windows, caplog):
+    with caplog.at_level("WARNING", logger="spine_app.thalamus"):
+        start(windows.exe, windows.config, windows.logs)
+    assert [r for r in caplog.records if r.name == "spine_app.thalamus"] == []
+
+
 def test_windows_start_that_fails_both_ways(windows):
     windows.refuse.update({NO_WINDOW | GROUP | BREAKAWAY, NO_WINDOW | GROUP})
     with pytest.raises(ThalamusError, match="cannot start .*Access is denied"):
@@ -274,12 +298,35 @@ def test_windows_start_that_fails_both_ways(windows):
     assert len(windows.calls) == 2
 
 
-def test_ensure_running_does_not_start_twice(fake, tmp_path):
+def test_ensure_running_starts_one_when_none_runs(fake, tmp_path):
     config, logs = tmp_path / "spine.toml", tmp_path / "logs"
     url = ensure_running(fake, config, logs)
-    assert _starts(fake) == 1
-    assert ensure_running(fake, config, logs) == url
-    assert _starts(fake) == 1
+    assert url == running_url(fake)
+    assert _starts(fake) == 1 and _handovers(fake) == []
+
+
+def test_ensure_running_hands_the_include_to_a_running_one(fake, tmp_path):
+    # One that runs already (say, started by hand without Spine's spine.toml) still gets
+    # `app --include <spine.toml>`, which it takes over: Spine's wikis are seen. No second one.
+    url = start(fake, tmp_path / "by hand.toml", tmp_path / "logs")
+    pid = _state(fake)["pid"]
+    config = tmp_path / "spine.toml"
+    assert ensure_running(fake, config, tmp_path / "logs") == url
+    assert _handovers(fake) == [["app", "--include", str(config), "--no-browser"]]
+    assert _starts(fake) == 1 and _state(fake)["pid"] == pid
+    assert "handed over" in (tmp_path / "logs" / LOG_NAME).read_text(encoding="utf-8")
+
+
+def test_fake_hands_over_like_thalamus(fake, tmp_path):
+    # The fake's own contract: a second `app --include` while one runs ends at once with 0
+    # and leaves the running one alone.
+    start(fake, tmp_path / "spine.toml", tmp_path / "logs")
+    before = _state(fake)
+    done = subprocess.run([str(fake), "app", "--include", str(tmp_path / "other.toml"),
+                           "--no-browser"], capture_output=True, text=True, timeout=10)
+    assert (done.returncode, done.stdout.strip()) == (0, "handed over")
+    assert _state(fake) == before and _starts(fake) == 1
+    assert running_url(fake) == before["url"]
 
 
 def test_stop(fake, tmp_path):

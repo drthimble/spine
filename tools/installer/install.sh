@@ -16,7 +16,9 @@ usage: sh install.sh [--uninstall | --help]
 Without an argument, installs Spine and Thalamus from the wheels next to this script, or
 updates them: quits a running Spine and Thalamus, installs both wheels with uv (fetching uv
 first if it is missing), makes the shortcut ~/Applications/Spine.app (macOS) and starts Spine
-once. Thalamus runs only when it is switched on in Spine's settings.
+once. Thalamus runs when it is switched on in Spine's settings, or by hand with
+thalamus app --include <spine.toml>; after that (or once the switch has been on),
+thalamus app is enough.
 
   --uninstall  quits Spine and Thalamus and removes both and Spine's shortcut; the instance
                folders with your data and uv itself stay
@@ -181,7 +183,8 @@ install_app() {
 }
 
 # Thalamus goes into an environment of its own, with the same Python as Spine (see install_app).
-# No shortcut and no start: it runs only when it is switched on in Spine's settings.
+# No shortcut and no start: it runs when it is switched on in Spine's settings, or by hand
+# (thalamus app --include <spine.toml> once, then thalamus app).
 install_thalamus() {
     say "installing Thalamus $thalamus_version with uv"
     UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '3.14' "$thalamus_wheel" ||
