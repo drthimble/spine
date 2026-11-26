@@ -79,8 +79,12 @@ Rohdaten, ohne in eine Datenbank zu schreiben; verglichen wurde Chat für Chat u
 - **`session_export_full.jsonl`** ist kein Gesamt-Export, sondern das früheste Zeitfenster (05-28
   bis 07-13). Alle 12 Legacy-Dateien werden gebraucht.
 - **Cron-Sessions:** keine in den Daten.
-- **Lücken ohne Daten in jeder Quelle:** Claude Code 07-16 bis 09-07 (auch in V1), Hermes 10-27
-  bis 11-09. Ob das echte Pausen sind, bestätigt der Nutzer.
+- **Lücken ohne Daten in jeder Quelle**, beide vom Nutzer bestätigt:
+  - Hermes 10-27 bis 11-09: **bewusst.** In der Zeit liefen destruktive Experimente, die nicht ins
+    Gedächtnis sollen. Diese Lücke wird nie gefüllt.
+  - Claude Code 07-16 bis 09-07 (auch in V1): Urlaub und andere Aufgaben. Die zusätzliche
+    Sicherung `Archive before 260917` (60 Haupt-Sessions) bringt nichts Neues: Jede Session steht
+    auch im rsync-Ordner, 57 gleich groß, 2 dort länger. Mehr Claude-Code-Daten gibt es nicht.
 
 Event-Schema und ID-Berechnung sind in V1 und V2 gleich. Die ID hängt am Text, nicht an `ts`,
 `ingested_at` oder `meta`. Die `document_id` hängt an der ID des Anbieters und ist darum in V1 und V2
@@ -144,8 +148,9 @@ der Migration zu beheben. **Entschieden: vorher fixen** (Nutzer, 2026-11-26). Je
 eigene kleine Produktaufgabe mit Tests aus nachgebauten, echten Formen (keine echten Chats im Repo),
 und jeder wird danach noch einmal über die echten Rohdaten gemessen.
 
-Hermes-Subagenten-Sessions (2 Sessions, 7 Events) bleiben drin, anders als Cron: Sie enthalten echte
-Arbeit. *(Entscheidung des Entwurfs.)*
+Bestätigt vom Nutzer (2026-11-26): ChatGPT-Fix ja, als normaler Commit im Projekt, falls ChatGPT
+wieder genutzt wird. Hermes-Müll bereinigen, ja, und **Subagenten-Sessions fallen raus wie Cron**
+(2 Sessions, 7 Events).
 
 - **Perplexity**
   - D1: Antworten zerfallen an ihren eigenen `---`-Trennern, wenn danach eine `##`/`###`-Überschrift
@@ -175,10 +180,18 @@ Frage ganz. Bei ChatGPT fällt ein Bild still weg (Bilder sind ein späteres The
 
 ### Archiv
 
-`spine import` archiviert nichts (`export.py:111-117`), nur `spine ingest` tut es. Da die Rohdaten
-direkt in die Migrations-Instanz eingelesen werden, landet jede Rohdatei in deren Archiv. Der eine
-Chat, der nur aus V1 kommt, hat keine Rohdatei; für ihn bleiben der V1-Dump und die alten
-Claude-Chat-Exporte im Migrationsordner liegen.
+**Alle Rohdaten bleiben am Ende erhalten** (Nutzer, 2026-11-26). Dafür gibt es zwei Orte:
+
+- **Das V2-Archiv** (`[archive]`) hält jede Datei, die `spine ingest` liest. `spine import`
+  archiviert nichts (`export.py:111-117`).
+- **Die Rohdaten-Ablage** hält alles andere, unverändert, wie es geliefert wurde: die V1-Datenbank,
+  die alten Claude-Chat-Exporte, den Beifang des ChatGPT-Exports (`chat.html`, das Bild),
+  `Archive before 260917` und die übrigen Originale. Am einfachsten ist der ganze
+  Migrationsordner ohne die Arbeitskopien, gepackt als eine Datei. Sie zieht mit auf den Mini,
+  neben das V2-Archiv. *(Form: Entscheidung des Entwurfs.)*
+
+Eingelesen wird immer aus Kopien, die Originale im Migrationsordner bleiben unberührt. Der eine
+Chat, der nur aus V1 kommt, hat keine eigene Rohdatei; er steckt in der V1-Datenbank in der Ablage.
 
 - Für Claude Code berechnet das Archiv seine Pfade relativ zum gelesenen Ordner
   (`archive.py:250-258`). Der rsync-Ordner ist wie `~/.claude/projects` aufgebaut (geprüft).
@@ -187,6 +200,9 @@ Claude-Chat-Exporte im Migrationsordner liegen.
   harmlos, aber unnötig). Kopieren mit `ditto` oder `rsync`.
 
 ### Claude Code
+
+`Archive before 260917` liegt im rsync-Ordner und muss vor dem Einlesen heraus, sonst liest der
+Einleser jede alte Session doppelt. Sie zieht in die Rohdaten-Ablage (siehe Archiv).
 
 Der rsync-Ordner deckt jede V1-Session Event für Event ab und reicht bis heute Mittag. Unmittelbar
 vor dem Einlesen wird er einmal frisch gezogen (ohne `--delete`), damit die Sessions von heute und
@@ -247,7 +263,8 @@ nie in V1 und nutzen für das eigentliche Schreiben nur `spine ingest`, `spine e
 Ort: `knowledge/v1-migration/` im Hauptcheckout (nicht in einem Worktree, von Git ausgeschlossen):
 
 - `v1/spine.db`: V1 vom Mini, Stand 2026-11-15
-- `claude-code/`: rsync-Ordner, aufgebaut wie `~/.claude/projects`
+- `claude-code/`: rsync-Ordner, aufgebaut wie `~/.claude/projects`; darin `Archive before 260917`
+  (ältere Sicherung, nichts Neues)
 - `chatgpt/`: `conversations.json` samt Beifang
 - `perplexity/`: 351 `.md`-Dateien
 - `hermes_old_format/`: 12 Legacy-Dateien
