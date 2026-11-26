@@ -237,7 +237,9 @@ def read_settings(instance: Instance) -> SettingsView:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        return _unreadable(f"{config_path}: {exc}", config_path.parent)
+        return _unreadable(coded_text(Message("config.invalid_toml",
+                                              {"path": config_path, "why": exc})),
+                           config_path.parent)
     app = app_settings_of(data)             # of the text read here: the file once
     config_error = None
     try:

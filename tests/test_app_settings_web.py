@@ -5083,6 +5083,9 @@ def test_settings_frame_renders_in_english(client, inst):
     page = english_page(client.get(f"{BASE}/settings/sources"))
     assert "The forms are locked until the file has been repaired by hand." in page.text
     assert _all_locked(page)
+    # The core's coded text, in the page's language, naming the file once.
+    assert f"invalid TOML in {inst.config_path}: " in page.text
+    assert page.text.count(str(inst.config_path)) == 2     # the message and "File:"
 
 
 def test_sources_renders_in_english(client, inst, monkeypatch):
