@@ -50,17 +50,18 @@ def require_origin(repo: Path) -> None:
         raise WikiRepoError(f"wiki repo {repo} has no remote 'origin' (forge needs one)")
 
 
-def check_origin(repo: Path, repo_url: str) -> None:
-    """Make sure origin of `repo` is `repo_url`, the URL its wiki connection clones: the URL git
-    fetches from and every URL it pushes to, each exactly as given (no form of it counts as the
-    same: with or without ".git", another host name, ssh for https). Otherwise a WikiRepoError
-    that names neither URL, which may hold credentials. Reads git's configuration only (`git
-    remote get-url`)."""
+def check_origin(repo: Path, clone_url: str) -> None:
+    """Make sure origin of `repo` is `clone_url`, the URL its wiki connection clones
+    (spine.wiki.forge.clone_url): the URL git fetches from and every URL it pushes to, each
+    exactly as given (no form of it counts as the same: without ".git", another host name, ssh
+    for https). Otherwise a WikiRepoError that names `clone_url` (from web_url, which holds no
+    credentials), never origin's URL, which may. Reads git's configuration only (`git remote
+    get-url`)."""
     urls = (git.output(repo, "remote", "get-url", "origin").splitlines()
             + git.output(repo, "remote", "get-url", "--push", "--all", "origin").splitlines())
-    if any(url != repo_url for url in urls):
-        raise WikiRepoError(f"wiki repo {repo}: origin is not the repo_url of its wiki "
-                            f"connection; clone repo_url (spine wiki init)")
+    if any(url != clone_url for url in urls):
+        raise WikiRepoError(f"wiki repo {repo}: origin is not {clone_url}, the clone URL of its "
+                            f"wiki connection; clone it (spine wiki init)")
 
 
 def check_branch(repo: Path, branch: str) -> None:

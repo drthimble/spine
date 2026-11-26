@@ -114,6 +114,14 @@ def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
                           env=env, check=check)
 
 
+def clone_from(monkeypatch, target: Path | str) -> None:
+    """Make every wiki connection clone `target` (a local repository's path, or a URL as given):
+    the tests' seam in place of spine.config.clone_url, so web_url stays a forge address and
+    load_config derives the clone URL from it as always (spec plan 20 §5.1)."""
+    url = target.as_uri() if isinstance(target, Path) else target
+    monkeypatch.setattr("spine.config.clone_url", lambda web_url: url)
+
+
 def init_repo(path) -> Path:
     """A fresh git work tree at `path` (created if missing). Its commits take the identity of
     the session's global git configuration and are not signed (conftest.session_gitconfig)."""

@@ -26,7 +26,7 @@ FORGE = ForgejoForge(WEB_URL, None)
 @pytest.fixture
 def forge(tmp_path):
     """The forge's repository owner/wiki: an empty bare repo (default branch main) at
-    <tmp>/forge/owner/wiki.git, the repo_url its connection gives (as `str(forge)`)."""
+    <tmp>/forge/owner/wiki.git, what clone_url gives for its connection (as `str(forge)`)."""
     bare = tmp_path / "forge" / "owner" / "wiki.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     return bare
@@ -50,34 +50,33 @@ def _leftovers(repo) -> list:
     return sorted(repo.parent.glob(f".{repo.name}.init-*"))
 
 
-@pytest.mark.parametrize("repo_url", ["https://forge.test/owner/wiki.git",
-                                      "https://gitlab.com/g/s/p.git",
-                                      "git@forge.test:owner/wiki.git"])
-def test_an_origin_set_to_repo_url_passes_check_origin(tmp_path, repo_url):
-    """An origin that is exactly repo_url passes (nothing is cloned here)."""
+@pytest.mark.parametrize("url", ["https://forge.test/owner/wiki.git",
+                                 "https://gitlab.com/g/s/p.git"])
+def test_an_origin_set_to_the_clone_url_passes_check_origin(tmp_path, url):
+    """An origin that is exactly the clone URL passes (nothing is cloned here)."""
     repo = init_repo(tmp_path / "wiki")
-    git(repo, "remote", "add", "origin", repo_url)
-    check_origin(repo, repo_url)
+    git(repo, "remote", "add", "origin", url)
+    check_origin(repo, url)
 
 
 @pytest.mark.parametrize("origin", ["https://forge.test/owner/wiki",
                                     "https://forge.test/Owner/wiki.git",
                                     "git@forge.test:owner/wiki.git",
                                     "https://other.test/owner/wiki.git"])
-def test_check_origin_takes_repo_url_exactly(tmp_path, origin):
-    """No form of repo_url counts as the same: the same URL without .git, another case, ssh for
-    https, another host. The message names neither URL."""
+def test_check_origin_takes_the_clone_url_exactly(tmp_path, origin):
+    """No form of the clone URL counts as the same: the same URL without .git, another case, ssh
+    for https (an old clone), another host. The message names the clone URL, not origin."""
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", origin)
     with pytest.raises(WikiRepoError) as exc:
         check_origin(repo, "https://forge.test/owner/wiki.git")
-    assert str(exc.value) == (f"wiki repo {repo}: origin is not the repo_url of its wiki "
-                              f"connection; clone repo_url (spine wiki init)")
+    assert str(exc.value) == (f"wiki repo {repo}: origin is not https://forge.test/owner/wiki.git, "
+                              f"the clone URL of its wiki connection; clone it (spine wiki init)")
 
 
 def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):
     """An empty project: the clone's HEAD is pointed at the branch (no commit yet), its origin
-    is repo_url, core.autocrlf is false; missing parent folders are made and
+    is the clone URL, core.autocrlf is false; missing parent folders are made and
     no temp folder is left."""
     repo = tmp_path / "home" / "you" / "wiki"
     assert init_wiki(repo, str(forge), FORGE, "main", None) == "cloned"
@@ -232,14 +231,14 @@ def test_present_clone_is_left_alone(tmp_path, forge):
 
 
 def test_a_clone_by_another_url_of_the_same_repository_is_refused(tmp_path):
-    """Only repo_url counts, exactly, as check_origin decides: a clone by the forge's ssh URL is
-    refused, untouched."""
+    """Only the clone URL counts, exactly, as check_origin decides: a clone by the forge's ssh URL
+    (an old one) is refused, untouched."""
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", "git@forge.test:owner/wiki.git")
     with pytest.raises(WikiRepoError) as exc:
         init_wiki(repo, "https://forge.test/owner/wiki.git", FORGE, "main", None)
     assert str(exc.value) == (f"wiki repo {repo} exists but is not a clone of owner/wiki (its "
-                              f"origin must be repo_url)")
+                              f"origin must be https://forge.test/owner/wiki.git)")
     assert git(repo, "remote", "get-url", "origin").stdout.strip() == (
         "git@forge.test:owner/wiki.git")
 
@@ -269,7 +268,7 @@ def test_foreign_folder_is_refused(tmp_path, forge, kind):
     with pytest.raises(WikiRepoError) as exc:
         init_wiki(repo, str(forge), FORGE, "main", None)
     assert str(exc.value) == (f"wiki repo {repo} exists but is not a clone of owner/wiki (its "
-                              f"origin must be repo_url)")
+                              f"origin must be {forge})")
     assert sorted(str(path) for path in tmp_path.rglob("*")) == before
 
 

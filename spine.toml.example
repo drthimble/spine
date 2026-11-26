@@ -83,15 +83,12 @@ url        = "http://hindsight.example:8989"   # http(s)://host[:port][/path], n
 token_file = "secrets/hindsight.key"           # omit for an open endpoint
 #   token_env = "HINDSIGHT_KEY"                 # or the variable that holds it
 
-# A wiki on a forge: `spine wiki init` clones `repo_url` into its sink's `repo`, and origin must
-# then be exactly `repo_url`; every command that writes into the wiki pulls first and publishes
-# after. The token's rights: docs/wiki.md.
+# A wiki on a forge has one address, `web_url`: `spine wiki init` clones `web_url` + ".git" into
+# its sink's `repo`, and origin must then be exactly that URL; every command that writes into the
+# wiki pulls first and publishes after. The token's rights: docs/wiki.md.
 # [wikis.wiki]
 # web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
 #   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
-# repo_url    = "https://git.example/you/wiki.git"   # the URL git clones (required)
-#   repo_url  = "git@git.example:you/wiki.git"       # or ssh://, file://; no password, and
-#                                                    # no user in an http(s) URL
 # forge       = "forgejo"                 # or
 #   forge     = "gitlab"
 # branch      = "main"                    # default main; two wikis on one repo need two branches
@@ -104,7 +101,6 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # pages).
 # [wikis.team_wiki]
 # web_url    = "https://git.example/team/wiki"
-# repo_url   = "https://git.example/team/wiki.git"
 # forge      = "forgejo"
 # token_file = ".team-wiki-token"
 # branch     = "main"
@@ -189,7 +185,7 @@ timeout = 120                            # seconds per request (default 120)
 # of [enrich]. It copies its chat files from the home wiki.
 # [sinks.wiki]
 # provider      = "wiki"
-# wiki          = "wiki"                  # its connection; `repo` is then a clone of its repo_url
+# wiki          = "wiki"                  # its connection; `repo` is then a clone of it
 # repo          = "~/wiki"
 # approval      = "manual"
 # maintain_pages = true                   # false: chat files only; another instance writes the pages

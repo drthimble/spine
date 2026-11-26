@@ -884,20 +884,21 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
 _TOKEN = "s3cret-T0ken"
 _WEB_URL = "https://forge.invalid/o/wiki"
 _FORGE_KEYS = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
-# The keys of a wiki connection besides repo_url (_wiki_on_forge).
+# The keys of a wiki connection (_wiki_on_forge).
 _CONNECTION_KEYS = ("forge", "web_url", "branch", "token_env", "token_file")
 
 
-def _wiki_on_forge(keys: str, repo_url, sink: str = WIKI, name: str = "wiki") -> str:
+def _wiki_on_forge(keys: str, sink: str = WIKI, name: str = "wiki") -> str:
     """The wiki sink `sink` (its table, `name` its name) with the lines of `keys`: those that
-    are connection keys (_CONNECTION_KEYS) go into its connection [wikis.<name>] with `repo_url`
-    (none without them: a local wiki), the others into the sink, whose table comes last."""
+    are connection keys (_CONNECTION_KEYS) go into its connection [wikis.<name>] (none without
+    them: a local wiki), the others into the sink, whose table comes last. Where it clones from
+    is the test's to say (clone_from)."""
     lines = keys.splitlines(keepends=True)
     conn = "".join(line for line in lines if line.split(" =")[0] in _CONNECTION_KEYS)
     rest = "".join(line for line in lines if line.split(" =")[0] not in _CONNECTION_KEYS)
     if not conn:
         return sink + rest
-    return (f'[wikis.{name}]\n{conn}repo_url = "{repo_url}"\n' + sink + f'wiki = "{name}"\n'
+    return (f'[wikis.{name}]\n{conn}' + sink + f'wiki = "{name}"\n'
             + rest)
 _PR = "https://forge.invalid/o/wiki/pulls/1"
 # A sync of BASE whose topic stays a candidate (no page, no LLM call): its commit and counts.
@@ -920,7 +921,7 @@ class _ForgeWiki:
     the forge's web editor. FORGES["forgejo"] is patched to build `forge` (a FakeForge; `built`
     notes the web_url and token of each build), the token is in SPINE_TEST_TOKEN, and every
     other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys),
-    `sinks`, then the wiki sink on its connection of `forge_keys` (repo_url the origin) with
+    `sinks`, then the wiki sink on its connection of `forge_keys` (cloning origin) with
     `wiki_keys`, then [enrich]."""
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
@@ -928,7 +929,7 @@ class _ForgeWiki:
         from spine import wiring
         from tests.fakes import FakeSink
         from spine.wiki.forge import FORGES
-        from tests.wiki_helpers import FakeForge, forgejo_stand_in, git, init_repo
+        from tests.wiki_helpers import FakeForge, clone_from, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
@@ -943,13 +944,14 @@ class _ForgeWiki:
             return self.forge
 
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
+        clone_from(monkeypatch, self.origin)
         monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
         self.other = FakeSink()
         real_build = wiring.build_sink
         monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
             real_build(resolved, prepared) if resolved.config.provider == "wiki" else self.other))
         self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + top + sinks
-                                  + _wiki_on_forge(forge_keys, self.origin.as_uri()) + wiki_keys
+                                  + _wiki_on_forge(forge_keys) + wiki_keys
                                   + enrich_block(tmp_path))
 
     def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
@@ -1362,7 +1364,7 @@ def test_the_wiki_builder_hands_the_wiki_its_forge(tmp_path, forge):
     from spine.wiki.forge import FORGES
     web_url = "https://forge.example/owner/wiki"
     config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), forge=forge,
-                        web_url=web_url, repo_url=web_url + ".git", token_env="WIKI_TOKEN")
+                        web_url=web_url, clone_url=web_url + ".git", token_env="WIKI_TOKEN")
     prepared = {"forge": FORGES[forge](web_url, "t"), "token": "t",
                 "token_source": "token_env WIKI_TOKEN"}
     assert SINK_BUILDERS["wiki"](ResolvedSink(config), prepared).forge == forge
@@ -1387,17 +1389,18 @@ def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, ca
 # --- spine wiki init: clone a forge wiki's repository ------------------------------------------
 
 def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str,
-                project: str = "o/wiki", repo_url: str | None = None):
+                project: str = "o/wiki", url: str | None = None):
     """A spine.toml without [enrich] with the wiki sink (repo `wiki`, not yet there) plus
     `wiki_keys` (its connection's among them go there, _wiki_on_forge), then `sinks`; the token
-    in SPINE_TEST_TOKEN; the forge's repository `project` an empty bare repo, the connection's
-    repo_url unless `repo_url` is given. Returns (db, cfg, the bare repo)."""
-    from tests.wiki_helpers import git
+    in SPINE_TEST_TOKEN; the forge's repository `project` an empty bare repo, which every
+    connection clones unless `url` is given (clone_from). Returns (db, cfg, the bare repo)."""
+    from tests.wiki_helpers import clone_from, git
     db = tmp_path / "w.db"
     bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys, repo_url or bare.as_uri())
+    clone_from(monkeypatch, url or bare)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys)
                + "".join(sinks))
     return db, cfg, bare
 
@@ -1425,11 +1428,11 @@ def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
 @needs_git
 def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch, capsys):
     """A GitLab wiki whose project lies in a subgroup (g/s/p): the second call finds the clone
-    set up, as origin is repo_url; a clone of g2/s/p is no clone of it."""
+    set up, as origin is its clone URL; a clone of g2/s/p is no clone of it."""
     from tests.wiki_helpers import git
     web_url = "https://gitlab.example/g/s/p"
     keys = f'forge = "gitlab"\nweb_url = "{web_url}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys, project="g/s/p")
+    db, cfg, bare = _init_setup(tmp_path, monkeypatch, keys, project="g/s/p")
     repo = tmp_path / "wiki"
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
@@ -1438,7 +1441,7 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
     assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
     git(repo, "remote", "set-url", "origin", "https://gitlab.example/g2/s/p.git")
     error = (f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p (its origin "
-             f"must be repo_url)")
+             f"must be {bare.as_uri()})")
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"error": error}
@@ -1448,7 +1451,7 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
 def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypatch, capsys):
     """--sink names the wiki; its branch is the one the clone is put on."""
     from tests.wiki_helpers import git
-    team = _wiki_on_forge(_FORGE_KEYS + 'branch = "wiki"\n', (tmp_path / "o/wiki.git").as_uri(),
+    team = _wiki_on_forge(_FORGE_KEYS + 'branch = "wiki"\n',
                           sink='[sinks.team]\nprovider = "wiki"\nrepo = "team"\n', name="team")
     db, cfg, _ = _init_setup(tmp_path, monkeypatch, "home = true\n", team)
     capsys.readouterr()
@@ -1529,7 +1532,7 @@ def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monke
     server = Server(answer_with(403, "Forbidden"))
     try:
         db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys,
-                                 repo_url=f"http://127.0.0.1:{server.port}/o/wiki")
+                                 url=f"http://127.0.0.1:{server.port}/o/wiki")
         capsys.readouterr()
         assert main(["wiki", "init", "--config", str(cfg)]) == 2
     finally:
@@ -1548,11 +1551,11 @@ def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monke
 def test_wiki_init_refuses_a_foreign_folder(tmp_path, monkeypatch, capsys):
     """A repo folder that is no clone of web_url's repository: `sink '<name>': <reason>`, rc 2,
     and the folder stays as it was."""
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch)
+    db, cfg, bare = _init_setup(tmp_path, monkeypatch)
     repo = tmp_path / "wiki"
     repo.mkdir()
     error = (f"sink 'wiki': wiki repo {repo} exists but is not a clone of o/wiki (its origin "
-             f"must be repo_url)")
+             f"must be {bare.as_uri()})")
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]

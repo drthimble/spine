@@ -561,18 +561,18 @@ file or cannot be read. Without a language model there are no summaries and no c
 **Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
 
 1. Create an empty repository on the forge (on GitLab a project), without a README.
-2. Choose the **Forge**, enter the repository's address (`web_url`: `https://host/owner/repo`
-   on Forgejo, `https://host/group/project` on GitLab, subgroups too; no `.git`, no user or
-   password) and its **Clone URL** (`repo_url`, such as `https://host/owner/repo.git` or
-   `git@host:owner/repo.git`; required, nothing derives it; no password, and no user in an
-   `http(s)` URL), a name, the branch (default `main`), the **Language of the wiki**, the
-   token, how it publishes, **Maintain pages**, approval, tags and author, and save. Forge,
-   address, clone URL, branch and token go into the connection `[wikis.<name>]`, the rest into
-   the sink `[sinks.<name>]`, which names the connection with `wiki = "<name>"`. The card's help
-   says which token each forge needs, and what GitLab needs for the first push.
-3. **Create working copy** clones the clone URL into `wikis/<name>` of the instance (`spine
-   wiki init`); the working copy's `origin` must be exactly that URL. Only then does **Update
-   now** write into that wiki.
+2. Choose the **Forge**, enter the **Repository address (https)**, the repository's page in the
+   browser (`web_url`: `https://host/owner/repo` on Forgejo, `https://host/group/project` on
+   GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
+   and builds the links to the pages from it. Then a name, the branch (default `main`), the
+   **Language of the wiki**, the token, how it publishes, **Maintain pages**, approval, tags
+   and author, and save. Forge, address, branch and token go into the connection
+   `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
+   `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
+   for the first push.
+3. **Create working copy** clones `web_url` + `.git` into `wikis/<name>` of the instance
+   (`spine wiki init`); the working copy's `origin` must be exactly that URL. Only then does
+   **Update now** write into that wiki.
 
 **Publish**: **directly to the branch** pushes every change to it (as a pull request when the
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every

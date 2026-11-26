@@ -146,15 +146,13 @@ def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
 
 
 def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch, askpass):
-    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     repo = init_repo(tmp_path / "wiki")
     for token in (None, TOKEN):
         env = auth_env(token)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
         assert env["GIT_ASKPASS"] == ""            # empty: no askpass, not even SSH_ASKPASS
-        # ssh asks nothing and gives up on a forge that does not answer.
-        assert env["GIT_SSH_COMMAND"] == ("ssh -o BatchMode=yes -o ConnectTimeout=15 "
-                                          "-o ServerAliveInterval=15 -o ServerAliveCountMax=4")
+        # A wiki is cloned over http(s) only (web_url + ".git"): spine sets nothing for ssh.
+        assert "GIT_SSH_COMMAND" not in env
         assert env["GIT_TRACE_REDACT"] == "1"      # a trace never shows the header
         assert (env["LC_ALL"], env["LANGUAGE"]) == ("C", "C")   # spine matches git's English
         for key, value in (("http.followRedirects", "false"), ("http.lowSpeedLimit", "1000"),
@@ -165,9 +163,6 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
     assert (env["GIT_CONFIG_KEY_2"], env["GIT_CONFIG_VALUE_2"]) == ("credential.helper", "")
     # Without a token the user's helper stays: it may hold his login to the forge.
     assert "credential.helper" not in auth_env(None).values()
-    # A command the user set stays his.
-    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i /keys/wiki")
-    assert "GIT_SSH_COMMAND" not in auth_env(TOKEN)
     # What git does with it: a configured helper (like the keychain, here one with a stale
     # password) is not asked, and git fails instead of prompting. The user's configuration is
     # left out, so the test never asks his keychain.
@@ -450,16 +445,17 @@ def test_a_stalled_forge_fails_the_fetch_instead_of_hanging(tmp_path, monkeypatc
     assert TOKEN not in outcome["error"] and BASIC not in outcome["error"]
 
 
-def test_check_origin_takes_repo_url_exactly(tmp_path):
-    """origin must be exactly repo_url, as git fetches from it: no other form of it, another
-    case, another host, ssh for https, a slash at the end. Only git's configuration is read:
-    nothing goes over the network; the message names neither URL (one may hold a password)."""
+def test_check_origin_takes_the_clone_url_exactly(tmp_path):
+    """origin must be exactly the clone URL (web_url + ".git"), as git fetches from it: no other
+    form of it, another case, another host, ssh for https, a slash at the end. Only git's
+    configuration is read: nothing goes over the network; the message names the clone URL, never
+    origin's (it may hold a password)."""
     url = "https://git.example/Karl/wiki.git"
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", url)
     check_origin(repo, url)
-    refused = (f"wiki repo {repo}: origin is not the repo_url of its wiki connection; clone "
-               f"repo_url (spine wiki init)")
+    refused = (f"wiki repo {repo}: origin is not {url}, the clone URL of its wiki connection; "
+               f"clone it (spine wiki init)")
     for other in ("https://git.example/Karl/wiki", "https://git.example/karl/wiki.git",
                   "https://git.example/Karl/wiki.git/", "git@git.example:Karl/wiki.git",
                   "https://spine:pa55word@git.example/Karl/wiki.git",

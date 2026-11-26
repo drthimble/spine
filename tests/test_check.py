@@ -475,18 +475,19 @@ def _hindsight(name: str = "main", bank: str = "knowledge", conn: str = "") -> s
 
 
 _HINDSIGHT = _hindsight()
-# The keys of a wiki connection besides web_url, repo_url and forge (_forge_wiki).
+# The keys of a wiki connection besides web_url and forge (_forge_wiki).
 _CONNECTION_KEYS = ("branch", "token_env", "token_file")
 
 
-def _forge_wiki(repo, repo_url: str, keys: str = "") -> str:
-    """The wiki sink 'wiki' on `repo` with its connection [wikis.wiki] on Forgejo's WEB_URL and
-    `repo_url`: the lines of `keys` that are connection keys (_CONNECTION_KEYS) go there, the
-    others to the sink, whose table comes last."""
+def _forge_wiki(repo, keys: str = "") -> str:
+    """The wiki sink 'wiki' on `repo` with its connection [wikis.wiki] on Forgejo's WEB_URL
+    (cloning WEB_URL.git, unless the test says otherwise: clone_from): the lines of `keys` that
+    are connection keys (_CONNECTION_KEYS) go there, the others to the sink, whose table comes
+    last."""
     lines = keys.splitlines(keepends=True)
     conn = "".join(line for line in lines if line.split(" =")[0] in _CONNECTION_KEYS)
     sink = "".join(line for line in lines if line.split(" =")[0] not in _CONNECTION_KEYS)
-    return (f'[wikis.wiki]\nweb_url = "{WEB_URL}"\nrepo_url = "{repo_url}"\nforge = "forgejo"\n'
+    return (f'[wikis.wiki]\nweb_url = "{WEB_URL}"\nforge = "forgejo"\n'
             f'{conn}[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\nwiki = "wiki"\n{sink}')
 
 
@@ -560,14 +561,15 @@ def test_a_wiki_whose_repo_is_no_work_tree_fails(tmp_path):
 
 
 class _ForgeWiki:
-    """A wiki sink with a forge: the repo has the bare repository o/wiki.git as its origin (its
-    connection's repo_url), FORGES["forgejo"] builds `forge` (a FakeForge), the token is in
+    """A wiki sink with a forge: the repo has the bare repository o/wiki.git as its origin (what its
+    connection clones, clone_from), FORGES["forgejo"] builds `forge` (a FakeForge), the token is in
     SPINE_TEST_TOKEN."""
 
     def __init__(self, tmp_path, monkeypatch, keys="", token=True):
-        from tests.wiki_helpers import FakeForge, git, init_repo
+        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo
         self.repo = init_repo(tmp_path / "wiki")
         origin = tmp_path / "o" / "wiki.git"
+        clone_from(monkeypatch, origin)
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
         git(self.repo, "remote", "add", "origin", origin.as_uri())
         self.forge = FakeForge()
@@ -580,7 +582,7 @@ class _ForgeWiki:
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
-        self.text = _forge_wiki(self.repo, origin.as_uri(), token_key + keys)
+        self.text = _forge_wiki(self.repo, token_key + keys)
 
 
 @needs_git
@@ -655,13 +657,14 @@ def test_a_forge_error_fails(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_a_forge_wiki_whose_origin_is_not_repo_url_fails(tmp_path, monkeypatch):
+def test_a_forge_wiki_whose_origin_is_not_its_clone_url_fails(tmp_path, monkeypatch):
     from tests.wiki_helpers import git
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     git(wiki.repo, "remote", "set-url", "origin", (tmp_path / "o" / "other.git").as_uri())
     result = _one(_sinks(tmp_path, wiki.text, "wiki"))
     assert result.status == "fail"
-    assert "origin is not the repo_url of its wiki connection" in result.detail
+    assert f"origin is not {(tmp_path / 'o' / 'wiki.git').as_uri()}, the clone URL of its wiki " \
+           "connection" in result.detail
     assert wiki.forge.calls == []
 
 
@@ -760,7 +763,7 @@ class _ForgeAhead:
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
-        self.text = _forge_wiki(self.repo, f"{WEB_URL}.git", token_key + keys)
+        self.text = _forge_wiki(self.repo, token_key + keys)
         self.missing = f"wiki repo {self.repo} does not exist (run spine wiki init)"
 
 
@@ -923,7 +926,7 @@ def test_a_forge_wiki_whose_repo_is_a_dangling_link_does_not_say_run_wiki_init(t
     monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
     repo = tmp_path / "wiki"
     repo.symlink_to(tmp_path / "gone")
-    text = _forge_wiki(repo, f"{WEB_URL}.git", 'token_env = "SPINE_TEST_TOKEN"\n')
+    text = _forge_wiki(repo, 'token_env = "SPINE_TEST_TOKEN"\n')
     assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", f"wiki repo {repo} does not exist (git init or clone it first)")
 
@@ -934,7 +937,7 @@ def test_a_summary_sink_whose_forge_home_wiki_is_missing_says_run_wiki_init(tmp_
     # As the home wiki's own line says it.
     fake_bank(monkeypatch)
     repo = tmp_path / "wiki"
-    text = (_forge_wiki(repo, f"{WEB_URL}.git") + _hindsight("team", "team")
+    text = (_forge_wiki(repo) + _hindsight("team", "team")
             + 'content = "summary"\n')
     assert _one(_sinks(tmp_path, text, "team")) == CheckResult(
         "fail", "sink 'team'",
@@ -1028,14 +1031,14 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
 
     monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
         lambda web_url, token: ForgejoForge(web_url, token, transport=transport)))
-    from tests.wiki_helpers import git, init_repo
+    from tests.wiki_helpers import clone_from, git, init_repo
     repo = init_repo(tmp_path / "wiki")
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
+    clone_from(monkeypatch, tmp_path / "o" / "wiki.git")
     git(repo, "remote", "add", "origin", (tmp_path / "o" / "wiki.git").as_uri())
     # A base_url with a user and password load_config refuses (tests/test_config.py).
     text = (_hindsight(conn='token_env = "SPINE_TEST_KEY"\n')
-            + _forge_wiki(repo, (tmp_path / "o" / "wiki.git").as_uri(),
-                          'token_env = "SPINE_TEST_TOKEN"\n')
+            + _forge_wiki(repo, 'token_env = "SPINE_TEST_TOKEN"\n')
             + enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
     results = _checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
     by = _by_subject(results)

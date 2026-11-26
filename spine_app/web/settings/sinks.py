@@ -56,7 +56,7 @@ from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, ren
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.settings import (hindsight_key_name, named_file_is_set, non_empty_file,
-                                        read_settings, shown_repo_url, tag_names,
+                                        read_settings, tag_names,
                                         wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
@@ -157,13 +157,13 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     the field: a wiki without pages, or the home wiki, whose row chooses the language instead:
     not `own_language`)."""
     if wiki is None:
-        values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="", repo_url="",
+        values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
                       branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
                       maintain_pages=DEFAULT_MAINTAIN_PAGES,
                       **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
-                      web_url=wiki.web_url, repo_url=wiki.repo_url, branch=wiki.branch,
+                      web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
                       mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
                       **_routing_values(wiki))
@@ -596,7 +596,6 @@ class _WikiInput:
     original: str               # the name of the wiki the form edits; "" for a new one
     forge: str | None           # None from a page without the field: the wiki's forge
     web_url: str
-    repo_url: str
     branch: str
     language: str | None        # None from a page without the field (no pages): kept as it is
     mode: str
@@ -613,7 +612,6 @@ class _WikiInput:
                    original=form.get("original_name", "").strip(),
                    forge=forge.strip() if forge is not None else None,
                    web_url=form.get("web_url", "").strip(),
-                   repo_url=form.get("repo_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
                    mode=form.get("mode", "").strip() or DEFAULT_MODE,
@@ -623,10 +621,9 @@ class _WikiInput:
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again: never a URL that may
-        hold a password (a web_url with an "@", a repo_url as shown_repo_url hides it)."""
+        hold a password (a web_url with an "@")."""
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url="" if "@" in self.web_url else self.web_url,
-                    repo_url=shown_repo_url(self.repo_url),
                     branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
                     maintain_pages=self.maintain_pages, **self.routing.kept())
@@ -635,10 +632,10 @@ class _WikiInput:
         """Set the form's keys in the wiki's sink `table` and its `connection` (`new`: a new
         wiki); their other keys (repo, the thresholds, description, …, by hand) stay as they
         are. The remote goes into the connection: the core checks web_url by the forge written
-        (a page without the field keeps an existing wiki's forge, a new wiki gets NEW_FORGE), and
-        that repo_url is given: nothing derives it."""
+        (a page without the field keeps an existing wiki's forge, a new wiki gets NEW_FORGE);
+        web_url is the one address, git clones web_url + ".git" (spine.wiki.forge.clone_url)."""
         values = {"forge": self.forge or NEW_FORGE, "web_url": self.web_url,
-                  "repo_url": self.repo_url, "branch": self.branch}
+                  "branch": self.branch}
         if self.forge is None and not new:
             del values["forge"]
         connection.update(values)
