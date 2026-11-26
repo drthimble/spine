@@ -1,6 +1,6 @@
 # Daten von V1 nach V2: Entwurf
 
-Status: **Entwurf, wartet auf Freigabe** (nach Prüfung der echten Daten, 2026-11-26).
+Status: **Freigegeben (2026-11-26).**
 Stand: Spine `v2/develop` `dfc49e4`. Mini läuft V1 (`main`).
 Offener Punkt: `docs/superpowers/reviews/2026-11-23-offene-punkte.md` §4.
 
