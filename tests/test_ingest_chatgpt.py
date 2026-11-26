@@ -10,7 +10,7 @@ from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError, compute_document_id
-from tests.helpers import ingest_copy
+from tests.helpers import ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
 ING = "2026-06-06T00:00:00+00:00"
@@ -92,6 +92,6 @@ def test_growth_appends_only_new_turns(tmp_path):
     assert b.n_new == 4
     assert g.n_new == 2                       # only the two new turns
     assert g.n_duplicate == 4                 # unchanged prefix deduped
-    roots = [e for e in log.read(0) if e.prev_id is None]
+    roots = [e for e in read_events(log) if e.prev_id is None]
     assert len(roots) == 1                    # still one root
     log.close()

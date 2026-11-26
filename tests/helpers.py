@@ -61,6 +61,11 @@ needs_an_unlistable_folder = pytest.mark.skipif(
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
 
+def read_events(log) -> list[Event]:
+    """Every event of the EventLog `log`, in offset order."""
+    return [ev for _, ev in log.read_with_offsets()]
+
+
 def make_event(document_id: str, content: str, prev: str | None = None, *,
                role: str | None = "user", ts: str | None = None, meta: dict | None = None,
                source: str = "perplexity", ingested_at: str = "2026-11-11T00:00:00+00:00") -> Event:

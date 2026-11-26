@@ -15,8 +15,8 @@ from spine.log import EventLog
 from spine.schema import NormalizationError
 from spine.normalizer import NORMALIZERS
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, copy_to, dir_with_a_latin1_file,
-                           ingest_copy, needs_an_unlistable_folder, unlistable_folder,
-                           unsearchable_folder)
+                           ingest_copy, needs_an_unlistable_folder, read_events,
+                           unlistable_folder, unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -68,7 +68,7 @@ def test_source_name_in_meta(tmp_path, name, expected):
             export = copy_to(tmp_path, FIX_CHATGPT / "linear.json", f"{db}.json")
             assert ingest_path(export, source="chatgpt", log=log, now=ING,
                                **(kwargs if db == "named" else {})).n_new == 4
-            events = list(log.read())
+            events = read_events(log)
         ids.append([ev.id for ev in events])
         if db == "named":
             assert [ev.meta["source_name"] for ev in events] == [expected] * 4

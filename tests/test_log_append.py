@@ -1,6 +1,7 @@
 # tests/test_log_append.py
 from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize, validate_event
+from tests.helpers import read_events
 
 ING = "2026-06-06T00:00:00+00:00"
 
@@ -23,7 +24,7 @@ def test_append_and_read_roundtrip(tmp_path):
     log = EventLog(tmp_path / "t.db")
     evs = _chain("Q1", "A1")
     assert log.append(evs) == 2
-    read = list(log.read(0))
+    read = read_events(log)
     assert [e.id for e in read] == [e.id for e in evs]
     assert read[1].prev_id == read[0].id
     assert read[0].prev_id is None
@@ -47,7 +48,7 @@ def test_fork_siblings_coexist_under_same_prev(tmp_path):
                             ts_source="ingest", meta={}),
                    prev_id=base[0].id, ingested_at=ING)
     assert log.append([sib]) == 1
-    kids = [e for e in log.read(0) if e.prev_id == base[0].id]
+    kids = [e for e in read_events(log) if e.prev_id == base[0].id]
     assert len(kids) == 2                # both children of Q1 present
     log.close()
 

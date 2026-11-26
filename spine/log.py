@@ -269,10 +269,6 @@ class EventLog:
             "SELECT id FROM events WHERE document_id = ? ORDER BY offset", (document_id,))
         return [r[0] for r in cur]
 
-    def read(self, from_offset: int = 0) -> Iterator[Event]:
-        for _, ev in self.read_with_offsets(from_offset):
-            yield ev
-
     def read_with_offsets(self, from_offset: int = 0) -> Iterator[tuple[int, Event]]:
         """The events after `from_offset` in offset order, each with its offset."""
         cur = self._con.execute(

@@ -13,7 +13,7 @@ from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.helpers import (FakeResponse, auth_follows_redirect, capture_posts, copy_to, ingest_copy,
-                           make_event)
+                           make_event, read_events)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CHAT = Path(__file__).parent / "fixtures" / "claude_chat"
@@ -59,12 +59,12 @@ def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted, close_
     log = EventLog(db)
     ingest_path(copy_to(tmp_path, FIX_CLAUDE_CHAT / "attachments.json"), source="claude-chat",
                 log=log, now=ING)
-    attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
+    attachments = {e.id for e in read_events(log) if e.meta.get("attachment")}
     assert attachments                                       # the fixture has some
     SinkRunner(log, close_after(CursorStore(db)),
                radar.RadarSink("http://mini:8765", "radar", api_key="k"), provider="radar").sync()
     sent = {t["id"] for call in posted for t in call["body"]["turns"]}
-    own = {e.id for e in log.read(0) if e.role == "user" and not e.meta.get("attachment")}
+    own = {e.id for e in read_events(log) if e.role == "user" and not e.meta.get("attachment")}
     assert sent == own and not sent & attachments
     log.close()
 
@@ -129,7 +129,7 @@ def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted, close_
     SinkRunner(log, close_after(CursorStore(db)),
                radar.RadarSink("http://mini:8765", "radar", api_key="k"), provider="radar").sync()
     sent = [t for call in posted for t in call["body"]["turns"]]
-    users = {e.id: e for e in log.read(0) if e.role == "user"}
+    users = {e.id: e for e in read_events(log) if e.role == "user"}
     assert {t["role"] for t in sent} == {"user"}
     assert {t["id"] for t in sent} == set(users)             # every user turn, by content hash
     assert all(t["content"] == users[t["id"]].content and t["ts"] == users[t["id"]].ts
@@ -141,7 +141,7 @@ def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch, close_afte
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "linear.json", source="chatgpt", log=log, now=ING)
-    (doc_id,) = {e.document_id for e in log.read(0)}
+    (doc_id,) = {e.document_id for e in read_events(log)}
     cur = close_after(CursorStore(db))
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
 

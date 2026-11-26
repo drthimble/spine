@@ -20,7 +20,7 @@ from spine.sink.cursor import CursorStore
 from spine.messages import MESSAGES_ENV
 from tests.cli_helpers import ONE_SINK, WIKI, assert_said, toml
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import ingest_copy
+from tests.helpers import ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -609,7 +609,7 @@ def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Re
         wal = Path(f"{db}-wal")
         assert not wal.exists() or wal.stat().st_size == 0
         with closing(EventLog(db)) as log:
-            assert [e.id for e in log.read()] == [r[1] for r in _rows(src, "events")]
+            assert [e.id for e in read_events(log)] == [r[1] for r in _rows(src, "events")]
     finally:
         writer.close()
     with closing(EventLog(_old(db), readonly=True)) as old:

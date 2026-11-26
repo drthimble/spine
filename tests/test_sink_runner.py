@@ -18,7 +18,7 @@ from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeSink
-from tests.helpers import capture_posts, ingest_copy
+from tests.helpers import capture_posts, ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -196,7 +196,7 @@ def test_failed_document_is_retried_without_resending_healthy_docs(tmp_path, clo
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     ingest_path(FIX_CLAUDE_CODE / "linear.jsonl",
                 source="claude-code", log=log, now=ING)
-    docs = sorted({e.document_id for e in log.read(0)})
+    docs = sorted({e.document_id for e in read_events(log)})
     fail_id = docs[0]
     cur = close_after(CursorStore(db))
 
@@ -223,7 +223,7 @@ def test_persistent_failure_retries_each_run_but_never_resends_healthy(tmp_path,
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    docs = sorted({e.document_id for e in log.read(0)})
+    docs = sorted({e.document_id for e in read_events(log)})
     fail_id = docs[0]
     cur = close_after(CursorStore(db))
     # A poison document that 500s on every run must never drag the healthy docs along with it.
@@ -239,7 +239,7 @@ def test_failure_list_is_isolated_per_namespace(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    fail_id = sorted({e.document_id for e in log.read(0)})[0]
+    fail_id = sorted({e.document_id for e in read_events(log)})[0]
     cur = close_after(CursorStore(db))
 
     # bank_a records a failure for fail_id.
@@ -751,7 +751,7 @@ def test_sink_with_render_receives_its_own_rendering(tmp_path, close_after):
     sink = _SelfRenderingSink()
     summary = SinkRunner(log, close_after(CursorStore(db)), sink, provider="radar").sync()
     expected = [[t.id for t in b.turns]
-                for doc in sorted({e.document_id for e in log.read(0)})
+                for doc in sorted({e.document_id for e in read_events(log)})
                 for b in enumerate_branches(log.events_for_document(doc))]
     assert sink.received == expected            # one payload per branch, straight from render
     assert summary.n_items == len(expected) and len(expected) > 2   # fork -> more than 1 per doc
@@ -814,7 +814,7 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    (doc_id,) = {e.document_id for e in log.read(0)}
+    (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
     _runner(db, log, hindsight.HindsightSink("http://h", "knowledge"), close_after,
             tags_of=close_after(EnrichStore(db)).tags).sync()
@@ -836,7 +836,7 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, clo
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    (doc_id,) = {e.document_id for e in log.read(0)}
+    (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
     _runner(db, log, hindsight.HindsightSink("http://h", "team", author="Ada Example"),
             close_after, tags_of=close_after(EnrichStore(db)).tags).sync()

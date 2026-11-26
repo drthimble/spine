@@ -19,7 +19,7 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, as
                                hindsight_sink, log_state, runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
                            dir_with_a_latin1_file, export_zip, ingest_copy,
-                           needs_an_unlistable_folder, needs_git, unlistable_folder,
+                           needs_an_unlistable_folder, needs_git, read_events, unlistable_folder,
                            unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -93,7 +93,7 @@ def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
     assert out[0].startswith("import failed: line 4: id mismatch on restore: ")
     assert not db2.exists()                    # checked before the database (or a run record)
     log = EventLog(db2)
-    assert list(log.read(0)) == []
+    assert read_events(log) == []
     log.close()
 
 def test_cli_import_of_a_missing_file_fails_with_rc_2(tmp_path, capsys):
@@ -2806,7 +2806,7 @@ def test_ingest_name_flag(tmp_path, capsys):
                  "home", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[0].startswith("  [home] ")
     with closing(EventLog(db)) as log:
-        names = {ev.meta["source_name"] for ev in log.read()}
+        names = {ev.meta["source_name"] for ev in read_events(log)}
     assert names == {"home"}
 
     assert main(["ingest", "--name", "home", "--db", str(db)]) == 2

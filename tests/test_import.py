@@ -8,7 +8,7 @@ import pytest
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.log import EventLog
 from spine.schema import NormalizationError
-from tests.helpers import ingest_copy, make_event
+from tests.helpers import ingest_copy, make_event, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -42,7 +42,7 @@ def _import_error(tmp_path, dump):
     dst = EventLog(tmp_path / "dst.db")
     with pytest.raises(NormalizationError) as info:
         load_dump(dst, read_dump(dump))
-    assert list(dst.read(0)) == []
+    assert read_events(dst) == []
     assert dst.deleted_documents() == []
     dst.close()
     return str(info.value)
@@ -55,13 +55,13 @@ def test_export_import_roundtrip_preserves_lineage(tmp_path):
     out = tmp_path / "dump.jsonl"
     n, _ = export_jsonl(src, out)
     assert n > 0                         # an empty database would pass the comparison below
-    src_ids = [(e.id, e.prev_id) for e in src.read(0)]
+    src_ids = [(e.id, e.prev_id) for e in read_events(src)]
     src.close()
 
     dst = EventLog(tmp_path / "dst.db")
     imported, _ = load_dump(dst, read_dump(out))
     assert imported == n
-    dst_ids = [(e.id, e.prev_id) for e in dst.read(0)]
+    dst_ids = [(e.id, e.prev_id) for e in read_events(dst)]
     assert dst_ids == src_ids            # ids + prev_id chain identical after restore
     dst.close()
 
@@ -76,7 +76,7 @@ def test_v2_roundtrip_carries_delete_list(tmp_path):
     assert load_dump(dst, read_dump(tmp_path / "d.jsonl")) == (1, 1)
     assert dst.is_deleted("perplexity:b")
     assert dst.deleted_documents() == src.deleted_documents()
-    assert [e.id for e in dst.read(0)] == [e.id for e in src.read(0)]
+    assert [e.id for e in read_events(dst)] == [e.id for e in read_events(src)]
     src.close()
     dst.close()
 
@@ -103,7 +103,7 @@ def test_import_skips_events_of_a_listed_chat(tmp_path):
     assert load_dump(dst, read_dump(dump)) == (1, 1)
     assert dst.is_deleted("perplexity:b")
     assert dst.events_for_document("perplexity:b") == []
-    assert [e.id for e in dst.read(0)] == [a.id]
+    assert [e.id for e in read_events(dst)] == [a.id]
     dst.close()
 
 
