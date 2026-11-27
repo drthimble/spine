@@ -4,7 +4,7 @@
 # Tags are the fixed top level: broad domains, around 8-12 of them. A chat may carry several;
 # facets (testing, design) and projects are topics under a tag, not tags of their own.
 # A wiki may bring tags of its own in its _meta/tags.txt (same format); the enrichment uses
-# this list merged with those (docs/wiki.md).
+# this list merged with those (docs/wiki-sharing.md).
 homelab: self-hosted servers, network, containers, Kubernetes, reverse proxy, backups
 ai: LLMs, agents, prompting, memory systems
 gaming: video games, game mechanics, quests, professions

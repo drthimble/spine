@@ -1,7 +1,7 @@
 # spine/enrich/vocabulary.py
 """The topic vocabulary: the topics the enrichment should reuse, shown to the LLM through
 `$topics` and used to set `known` on every topic of a result. Each wiki computes its own (see
-docs/wiki.md); this module only holds them and merges those of several wikis."""
+docs/wiki-files.md); this module only holds them and merges those of several wikis."""
 from __future__ import annotations
 
 from collections.abc import Iterable

@@ -85,7 +85,7 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 
 # A wiki on a forge has one address, `web_url`: `spine wiki init` clones `web_url` + ".git" into
 # its sink's `repo`, and origin must then be exactly that URL; every command that writes into the
-# wiki pulls first and publishes after. The token's rights: docs/wiki.md.
+# wiki pulls first and publishes after. The token's rights: docs/wiki-forges.md.
 # [wikis.wiki]
 # web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
 #   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
@@ -170,7 +170,7 @@ timeout = 120                            # seconds per request (default 120)
 # wiki sink and takes no async_sources.
 # content     = "summary"
 
-# The home wiki (docs/wiki.md): the summaries live here first, and every other wiki and every
+# The home wiki (docs/wiki-sharing.md): the summaries live here first, and every other wiki and every
 # summary bank copies them. With several wiki sinks exactly one has `home = true`; a single one
 # is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,

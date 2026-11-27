@@ -126,7 +126,7 @@ def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *
     template (but a page whose fold failed in this run, whose page file stays as it was), its
     heading anchors checked by the setup's `slug` (validate_page). `today` (YYYY-MM-DD) dates a
     rebuild and a split. Returns the report and the state after the step (read anew after a
-    split). The walkthrough is docs/wiki.md."""
+    split). The walkthrough is docs/wiki-pages.md."""
     return _Step(Path(root), rules, setup, today).run(state, force)
 
 
