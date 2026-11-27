@@ -7,6 +7,8 @@ local = "lokal"
 # Der Titel der Release-Nummer unter dem Namen; die Build-Nummer steht nur in der Karte Instanz.
 version_hint = "Release {release} von Spine. Die Build-Nummer steht unter Einstellungen › Daten & Instanz."
 quit = "Beenden"
+# Der Titel von Beenden, ein- oder ausgeklappt: was ein Klick tut (session.quit_app: ein Lauf fragt zuerst).
+quit_hint = "Beendet Spine; während eines Laufs fragt es zuerst, was aus dem Lauf wird."
 language = "Sprache"
 fold = "Seitenleiste einklappen"
 unfold = "Seitenleiste ausklappen"

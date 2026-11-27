@@ -8,6 +8,8 @@ local = "local"
 # The title of the release number under the name; the build number is in the card Instance only.
 version_hint = "Release {release} of Spine. The build number is under Settings › Data & instance."
 quit = "Quit"
+# The title of Quit, folded or not: what a click does (session.quit_app: a run asks first).
+quit_hint = "Stops Spine; during a run it first asks what becomes of the run."
 language = "Language"
 fold = "Collapse sidebar"
 unfold = "Expand sidebar"

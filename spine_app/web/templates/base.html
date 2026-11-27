@@ -58,7 +58,7 @@
        start for a page a form's POST showed: language.template_context). #}
     <div class="side-foot">
       <form method="post" action="{{ url_for('session.quit') }}">
-        <button class="btn plain quit" type="submit"{% if folded %} title="{{ t('base.quit') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
+        <button class="btn plain quit" type="submit" title="{{ t('base.quit_hint') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
       </form>
       <form class="lang" method="post" action="{{ url_for('language.switch') }}" aria-label="{{ t('base.language') }}">
         <input type="hidden" name="next" value="{{ here }}">

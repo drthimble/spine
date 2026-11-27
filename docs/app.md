@@ -790,7 +790,8 @@ refused at the form: repair it by hand.
 
 **Quit** in the sidebar or `spine-app --quit` quits the app. During a run **Quit** asks first:
 **Cancel the run and quit**, or **Let it run**; during a restore, which cannot be cancelled,
-**Quit once it is done**. Closing the tab quits nothing: the app runs on, and starting
+**Quit once it is done**. Its title says so: "Stops Spine; during a run it first asks what
+becomes of the run." Closing the tab quits nothing: the app runs on, and starting
 `spine-app` (the shortcut Dr.Thimble) again opens it. Where it runs in a terminal, Ctrl-C quits
 it as well (on Windows only `python -m spine_app` runs in one).
 
