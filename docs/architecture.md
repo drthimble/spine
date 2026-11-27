@@ -391,6 +391,9 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
 - **A failed upsert is isolated.** It waits on the retry list and is retried in full every run
   until it succeeds. With `async_sources`, success means *accepted for background extraction*,
   not *extracted*: a failure in Hindsight's extraction is not seen here.
+- **Every table at once.** Every connection that writes the SSOT creates all its tables
+  (`spine/tables.py`), whichever store opens it; a read-only one leaves the file as it is and
+  reads a table the file lacks (an old file no writer of this version has opened) as empty.
 - **`offset` is `INTEGER PRIMARY KEY AUTOINCREMENT`**: never reused, so a cursor can never be
   undercut by a re-appended event.
 - **The log is append-only in the database**: a trigger refuses every UPDATE, and a DELETE

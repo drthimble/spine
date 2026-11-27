@@ -474,19 +474,17 @@ def test_enrich_says_whether_enrich_is_configured(tmp_path):
 
 
 def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
-    # A first run that fails before it reads anything in leaves a spine.db with only the run log:
-    # no chats yet, and the run (with its error) is shown, not "no such table: events".
+    # A first run that fails before it reads anything in leaves a spine.db with only the run:
+    # no chats yet, and the run (with its error) is shown.
     cfg = _config(tmp_path, 'db = "spine.db"\n')
     db = tmp_path / "spine.db"
     with closing(RunLog(db)) as runs:
         run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
         runs.finish(run_id, "2026-11-14T08:01:00+00:00", 2, {"error": "run: boom"})
-    assert "events" not in table_names(db)
     ov = read_overview(cfg, today=TODAY)
     assert ov.db_error is None and not ov.db_missing
     assert ov.chats_total == 0 and ov.chats_this_week == 0
     assert ov.last_run.command == "run" and ov.last_run.error == "run: boom"
-    assert "events" not in table_names(db)
 
 
 _FORGE_WIKI = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'

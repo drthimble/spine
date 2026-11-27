@@ -305,12 +305,11 @@ def test_a_filter_naming_an_tag_in_no_list_still_builds_the_sink(tmp_path):
 
 
 def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
-    """With readonly the SSOT is only read, also while another process holds its write lock: no
-    table is made (a missing approvals or enrichments table reads as empty), no row written."""
+    """With readonly the SSOT is only read, also while another process holds its write lock:
+    nothing is made, no row written."""
     cfg, db, base, lora = _ssot(tmp_path)
     with_enrich = _config(tmp_path, db, _SINKS, enrich_beside(tmp_path), name="enrich.toml")
     before = _dump(db)
-    assert _tables(db) == {"events", "deleted_documents", "sqlite_sequence"}
     writer = sqlite3.connect(db)
     writer.execute("BEGIN IMMEDIATE")                 # a CLI run writing meanwhile
     try:
@@ -319,7 +318,7 @@ def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
         assert approval_view.open_counts(cfg, db) == {"team": 2}
         (text,) = approval_view.preview(cfg, "team", db, base, readonly=True)
         assert text.startswith(f"=== {base} ===\n") and "\ntags: (none)\n" in text
-        # With [enrich] the sink waits for a current enrichment: none in a file without the table.
+        # With [enrich] the sink waits for a current enrichment: there is none yet.
         assert approval_view.list_chats(with_enrich, "team", db, readonly=True) == []
         assert approval_view.open_counts(with_enrich, db) == {"team": 0}
         (text,) = approval_view.preview(with_enrich, "team", db, base, readonly=True)

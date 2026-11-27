@@ -105,9 +105,8 @@ def test_ingest_skips_deleted_chat_even_when_grown(tmp_path):
 
 
 def test_a_readonly_log_without_the_delete_list_has_no_deleted_chat(tmp_path):
-    """A read-only EventLog runs no DDL (connect's readonly): on an SSOT without the
-    deleted_documents table no chat is deleted, as a read-only store without its table has
-    nothing (ApprovalStore, EnrichStore)."""
+    """A read-only EventLog creates nothing (connect's readonly): on an SSOT without the
+    deleted_documents table no chat is deleted, as connect reads a missing table as empty."""
     db = tmp_path / "db"
     EventLog(db).close()
     con = sqlite3.connect(db)

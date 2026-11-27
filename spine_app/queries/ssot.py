@@ -2,8 +2,7 @@
 log) does: the spine.toml as the core checks it (load_checked, checked_ssot), the file opened
 read-only (read_only: reading never writes the SSOT, nor waits for a
 CLI run that writes it, and never creates it), and one mapping of what such a read can fail with
-(DB_ERRORS) to the page's message (db_message), with the missing table of a file from before it
-(missing_table)."""
+(DB_ERRORS) to the page's message (db_message)."""
 from __future__ import annotations
 
 import os
@@ -13,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.config import Config, ConfigError, load_config
-from spine.log import no_such_table
 
 # What reading an SSOT the core cannot read raises: SQLite's errors, and a ValueError for a
 # stored JSON value (meta, details) that is broken.
@@ -60,12 +58,6 @@ def read_only(store: type, path: Path) -> closing:
     """`store` (EventLog, EnrichStore, RunLog) of the SSOT file `path`, opened read-only, to use in
     a `with`, which closes it."""
     return closing(store(path, readonly=True))
-
-
-def missing_table(exc: Exception, table: str) -> bool:
-    """Whether `exc` is SQLite's error for the table `table` that the file does not have: a
-    read-only store meets it in a file from before the table (spine.log.no_such_table)."""
-    return isinstance(exc, sqlite3.OperationalError) and no_such_table(exc, table)
 
 
 def db_message(exc: Exception) -> str:

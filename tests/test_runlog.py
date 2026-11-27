@@ -72,17 +72,6 @@ def test_runlog_shares_the_ssot_file_with_the_event_log(tmp_path):
     rl.close()
 
 
-def test_readonly_runlog_does_not_add_the_runs_table(tmp_path):
-    db = tmp_path / "spine.db"
-    EventLog(db).close()                # an SSOT from before the run log: no runs table
-    with closing(RunLog(db, readonly=True)) as rl:
-        with pytest.raises(sqlite3.OperationalError, match="^no such table: runs"):
-            rl.last()
-    with closing(sqlite3.connect(db)) as con:
-        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert "runs" not in tables and "events" in tables
-
-
 def test_readonly_read_while_a_writer_holds_a_transaction(tmp_path):
     db = tmp_path / "spine.db"
     with closing(RunLog(db)) as rl:

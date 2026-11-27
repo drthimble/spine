@@ -12,8 +12,7 @@ from pathlib import Path
 
 from spine.approval_view import ApprovalChat, SinkError, list_chats, manual_sink, open_counts
 from spine.config import Config
-from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
-                                    missing_table)
+from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable, checked_ssot, db_message
 
 MAX_ROWS = 200      # the chats a card lists at most (the newest); the filter narrows the rest
 
@@ -79,8 +78,6 @@ def read_approvals(config_path: Path, *, match: str | None = None, include_decid
         sinks = tuple(_listed(cfg, db_path, sink, counts[sink.name], match, include_decided,
                               with_chats) for sink in sinks)
     except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return ApprovalsView(db_path=db_path, sinks=none_open)
         return ApprovalsView(db_path=db_path, db_error=db_message(exc), sinks=sinks)
     return ApprovalsView(db_path=db_path, sinks=sinks)
 

@@ -36,7 +36,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.fsio import nothing_at
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
-from spine.log import EventLog, document_title, no_such_table
+from spine.log import EventLog, document_title
 from spine.messages import Message, coded, coded_text, emit, record_messages, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
@@ -1312,19 +1312,13 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _cmd_docs(args) -> int:
-    """One line per chat, read-only: a missing database is refused, one from before the events
-    table has no chats."""
+    """One line per chat, read-only: a missing database is refused."""
     db = _resolve_db(args)
     refused = _refuse_database("docs", db)
     if refused is not None:
         return refused
     with closing(EventLog(db, readonly=True)) as log:
-        try:
-            infos = log.document_overview(match=args.match, source=args.source)
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "events"):
-                raise
-            infos = []
+        infos = log.document_overview(match=args.match, source=args.source)
     for i in infos:
         print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
     return 0
@@ -1507,26 +1501,15 @@ def _cmd_enrich(args) -> int:
 
 
 def _cmd_stats(args) -> int:
-    """The counts of the SSOT and its last run, read-only: a missing database is refused, one
-    from before the events table or the run log counts as without events or runs."""
+    """The counts of the SSOT and its last run, read-only: a missing database is refused."""
     db = _resolve_db(args)
     refused = _refuse_database("stats", db)
     if refused is not None:
         return refused
     with closing(EventLog(db, readonly=True)) as log:
-        try:
-            st = log.stats()
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "events"):
-                raise
-            st = {"count": 0, "max_offset": 0, "sources": {}}
+        st = log.stats()
     with closing(RunLog(db, readonly=True)) as runlog:
-        try:
-            last = runlog.last()
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "runs"):
-                raise
-            last = []
+        last = runlog.last()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
     if last:
         run = last[0]

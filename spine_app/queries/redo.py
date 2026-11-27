@@ -9,7 +9,7 @@ from pathlib import Path
 from spine.config import home_wiki, is_summary_sink
 from spine.log import EventLog
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
-                                    missing_table, read_only)
+                                    read_only)
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,5 @@ def read_redo(config_path: Path) -> RedoView:
             chats = sum(1 for info in log.document_overview()
                         if not log.is_deleted(info.document_id))
     except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return RedoView(chats=0, **known)
         return RedoView(chats=0, error=db_message(exc), **known)
     return RedoView(chats=chats, **known)

@@ -294,7 +294,7 @@ def _old(db: Path) -> Path:
 
 
 def _counts_line(prefix: str, db: Path) -> str:
-    with closing(spine.log.connect(db, "", readonly=True)) as con:
+    with closing(spine.log.connect(db, readonly=True)) as con:
         c = _counts(con)
     return (f"{prefix}: chats={c.chats} events={c.events} approvals={c.approvals} "
             f"newest={c.newest_ts}")
