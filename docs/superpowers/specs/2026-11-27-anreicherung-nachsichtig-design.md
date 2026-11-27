@@ -57,4 +57,4 @@ Reparaturrunde scheitert der ganze Chat.
 - **Warnungen sammeln:** `validate_result(..., warnings=list)` hängt sie an; der Enricher nimmt
   nur die des gültigen Versuchs, `EnrichOutcome.warnings` trägt sie, der Runner hängt
   `; warned: a | b` an die Zeile, wie `; repaired:`.
-- Tests für die drei Fälle, Doku in `docs/enrichment.md`, Release 2.0.0rc4.
+- Tests für die drei Fälle, Doku in `docs/enrichment.md`, Release 2.0.0rc5.

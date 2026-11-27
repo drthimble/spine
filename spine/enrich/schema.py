@@ -15,7 +15,7 @@ from spine.enrich.vocabulary import Vocabulary
 # part hint, previous summary block, repair round, merge input), the branch choice and turn
 # labels, and the validation (validator normalisation). Bump on a change to any of them; that
 # makes every stored enrichment stale. A change that leaves every result valid before unchanged
-# needs no bump (version 7 kept: the lenient topics of Spine 2.0.0rc4). The prompt files are
+# needs no bump (version 7 kept: the lenient topics of Spine 2.0.0rc5). The prompt files are
 # configuration and not covered, the shipped defaults included: a changed prompt file asks for
 # `spine enrich --all` (then `spine sync --replay --sink NAME`), like a change of model,
 # language or tag list.
