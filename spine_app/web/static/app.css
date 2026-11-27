@@ -43,6 +43,9 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .cols>*{min-width:0}
 
+/* The card "Companion apps": an app's logo before its name, on the line of the text. */
+.row[data-app] .t .app-logo{display:inline-block;vertical-align:-3px;margin-right:8px}
+
 /* --- forms: the settings' cards. The Backup card's ticks, one under the other, each with its
    line (why greyed, or a hint) under its label. */
 .ticks{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}

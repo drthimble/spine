@@ -1067,6 +1067,15 @@ def _thalamus_card(page: Node) -> Node:
     return page.one("[data-card=apps] [data-app=thalamus]")
 
 
+def _assert_thalamus_logo(node: Node) -> None:
+    """`node` shows Thalamus' logo (the copy of its favicon, day or night itself) and no line
+    icon; alt="", the text beside it names the app."""
+    img = node.one("img")
+    assert (img["class"], img["src"], img["alt"]) == (
+        "app-logo", "/static/thalamus-favicon.svg", "")
+    assert node.first("svg") is None
+
+
 def _card_buttons(card: Node) -> list[tuple[str, str]]:
     """The card's buttons: (text, the route its form posts to)."""
     return [(button.text, button.closest("form")["action"]) for button in card.all("button")]
@@ -1093,6 +1102,7 @@ def test_thalamus_card_running(client, inst, secret, thalamus_calls, fake_thalam
     assert page.one("[data-card=apps] h3").text == "Begleit-Apps"
     assert card["id"] == "thalamus"                         # the anchor its buttons come back to
     assert card.one(".t").text == THALAMUS_ROW
+    _assert_thalamus_logo(card.one(".t"))                   # before its name, as in the sidebar
     assert card.one(".d").text == "Thalamus läuft."
     link = card.one("a", text="Öffnen ↗")
     assert (link["href"], link["target"], link["rel"]) == (url, "_blank", "noreferrer")
@@ -1311,6 +1321,7 @@ def test_sidebar_links_thalamus_when_switched_on(client, inst, secret, thalamus_
     assert thalamus_calls.url_calls == 1
     link = _thalamus_link(page)
     assert (link.text, link["target"], link["rel"]) == ("Thalamus ↗", "_blank", "noreferrer")
+    _assert_thalamus_logo(link)                     # Thalamus' logo instead of a line icon
     assert [a["href"] for a in page.all("nav a")][-2:] == ["/settings", "/thalamus"]
     assert not link.has("title")
     page = _page(client, "/settings/data")
@@ -1320,6 +1331,7 @@ def test_sidebar_links_thalamus_when_switched_on(client, inst, secret, thalamus_
     client.set_cookie(sidebar_cookie(inst), "1", domain="127.0.0.1")
     link = _thalamus_link(_page(client, "/chats"))
     assert link["title"] == link.text == "Thalamus ↗"
+    _assert_thalamus_logo(link)
     assert thalamus_calls.url_calls == 1
     assert _thalamus_link(english_page(in_english(client).get(f"{BASE}/chats"))).text == \
         "Thalamus ↗"
@@ -2274,6 +2286,14 @@ def test_the_stylesheets_are_served(client):
         assert response.status_code == 200 and response.mimetype == "text/css"
         assert response.get_data(as_text=True).strip()
         response.close()
+
+
+def test_thalamus_logo_is_served(client):
+    # The copy of Thalamus' favicon the sidebar and the card "Companion apps" show.
+    response = client.get(f"{BASE}/static/thalamus-favicon.svg")    # no cookie needed
+    assert response.status_code == 200 and response.mimetype == "image/svg+xml"
+    assert response.get_data(as_text=True).startswith("<svg ")
+    response.close()
 
 
 def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):
