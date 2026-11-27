@@ -1,5 +1,5 @@
-"""Builds Spine's tab icons from the day icon, spine_app/web/static/spine-day.svg, and the painted night
-logo, spine_app/web/static/spine-logo.svg:
+"""Builds Spine's tab icons from the day icon, spine_app/web/static/spine-day.svg (icon/spine_day.py makes
+it), and the painted night logo, spine_app/web/static/spine-logo.svg:
 
 - spine_app/web/static/spine-favicon.svg, one SVG holding both: its own @media (prefers-color-scheme)
   shows the day icon light and the night logo dark. base.html links it as the SVG favicon; a
