@@ -55,7 +55,9 @@ def connect(db_path: str | Path, *, readonly: bool = False) -> sqlite3.Connectio
     takes no write lock and refuses every write; beside a WAL database SQLite may leave its -shm
     and an empty -wal file. A missing file is an sqlite3.OperationalError. A table the file does
     not have (one no connection of this version has written yet) is an empty TEMP table of the
-    connection, so a read finds none of its rows."""
+    connection, so a read finds none of its rows. That stand-in hides a table of the same name a
+    writer creates later for the whole life of the connection: keep read-only connections
+    short."""
     if readonly:
         # as_uri percent-encodes what a URI cannot hold as it is (a space, "?", "#", "%").
         # Autocommit: a write tried by mistake opens no transaction that would keep the

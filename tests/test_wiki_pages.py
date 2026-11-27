@@ -55,6 +55,10 @@ class PageBot:
     calls: list = field(default_factory=list)
     model: str = "page-bot"
 
+    def probe(self) -> str:
+        """The probe of the ChatClient Protocol, without an endpoint to check."""
+        return "page bot (no endpoint)"
+
     def complete(self, messages, response_format):
         user = messages[1]["content"]
         topic = user.split("\n", 1)[0].removeprefix("Topic: ")

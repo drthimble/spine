@@ -1713,6 +1713,14 @@ def test_enrich_unknown_key_is_an_error(tmp_path, key, value):
             == f"[enrich]: unknown key(s): {key}; valid: {_ENRICH_VALID}")
 
 
+def test_enrich_provider_is_an_unknown_key(tmp_path):
+    """`[enrich] provider` is gone: even its one former value is refused, not ignored."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _enrich_block(provider='"openai"')))
+    assert exc.value.message.code == "config.unknown_keys"
+    assert exc.value.message.params["keys"] == "provider"
+
+
 def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):
     # Written below a following [enrich] header, TOML puts `approval` into [enrich].
     text = (_TEAM + "\n" + _enrich_block()

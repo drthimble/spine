@@ -1055,8 +1055,9 @@ no_entry = "{path} hat im Teil {part} kein '{name}'"
 # Ein gewählter Teil ({part}), den die Sicherung nicht hat.
 part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 # Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
-# Konfiguration, wie er ist) oder nach einem Fehler nicht rückgängig gemacht ({why}: der
-# Fehler, {copies}: die .before-restore-Kopien mit der guten Fassung).
+# Konfiguration, wie er ist) oder der scheiterte, nachdem schon Dateien geschrieben waren
+# ({why}: der Fehler, {written}: die geschriebenen Dateien, die bleiben; die spine.toml, zuletzt
+# geschrieben, ist nicht darunter).
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
 config_partial = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}); schon geschrieben: {written}, die alte Fassung jeder ersetzten Datei liegt daneben mit .before-restore; die spine.toml ist unverändert"
 # Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es kein

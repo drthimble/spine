@@ -1045,9 +1045,9 @@ unsafe_entry = "{path} holds an entry a backup may not hold: '{name}'"
 no_entry = "{path} has no '{name}' in the part {part}"
 # A part chosen ({part}) that the backup lacks.
 part_not_in_backup = "the backup has no part {part}"
-# The config part of a backup that is not restored ({why}: the config error as it is), or not
-# undone after a failure ({why}: the error, {copies}: the .before-restore copies that hold the
-# good version).
+# The config part of a backup that is not restored ({why}: the config error as it is), or that
+# failed after some of its files were written ({why}: the error, {written}: the files written,
+# which stay; spine.toml, written last, is not among them).
 config_invalid = "the backup's spine.toml is no valid config here: {why}"
 config_partial = "restoring the config failed ({why}); written already: {written}, each replaced file's old version kept beside it with .before-restore; spine.toml is unchanged"
 # The wiki part of a backup that is not restored ({why}: why there is no home wiki to restore

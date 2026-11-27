@@ -16,6 +16,7 @@ from pathlib import Path
 from spine.config import EnrichConfig
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
+from spine.probe import ProbeError
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import Gate, SinkRunner
@@ -73,6 +74,10 @@ class UnreachableLLM:
     fails with UNREACHABLE, the other pages go on."""
 
     model = "unreachable"
+
+    def probe(self) -> str:
+        """The probe of the ChatClient Protocol: the endpoint cannot be reached either."""
+        raise ProbeError(UNREACHABLE)
 
     def complete(self, messages, response_format):
         raise ConnectionError(UNREACHABLE)
