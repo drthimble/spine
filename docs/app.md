@@ -690,6 +690,9 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
   commits all of it as `Restore from backup <time of the backup>` (no commit when nothing
   changed).
   **Cancel** on the preview discards the upload.
+- The configuration is written file by file, `spine.toml` last: an error on the way leaves the
+  files written so far and names them (`written already: …`), each replaced one with its
+  `.before-restore` copy, and `spine.toml` as it was.
 - A part that fails after others were restored leaves those restored: the output ends with
   `restore stopped after <parts>: <reason>`. Restore the rest by uploading the backup again and
   ticking only those parts (or `spine restore <file> --only <parts>`).

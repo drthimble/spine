@@ -1056,7 +1056,7 @@ part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 # Konfiguration, wie er ist) oder nach einem Fehler nicht rückgängig gemacht ({why}: der
 # Fehler, {copies}: die .before-restore-Kopien mit der guten Fassung).
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
-config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
+config_partial = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}); schon geschrieben: {written}, die alte Fassung jeder ersetzten Datei liegt daneben mit .before-restore; die spine.toml ist unverändert"
 # Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es kein
 # Home-Wiki gibt, in das er zurückkann, wie der Kern es sagt; {repo}: seine Arbeitskopie; {name}: eine
 # Datei, die er schreiben oder entfernen würde).

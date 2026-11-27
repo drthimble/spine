@@ -217,7 +217,7 @@ def test_restore_config_refuses_a_file_in_a_linked_folder(tmp_path):
             restore_config(z, here / "spine.toml")
     assert _files_in(elsewhere) == ["p.md"]                    # no .before-restore copy there
     assert (elsewhere / "p.md").read_text() == "theirs\n"
-    assert not (here / "tags.txt").exists()                    # undone
+    assert not (here / "tags.txt").exists()                    # refused before any write
     assert not (here / "spine.toml").exists()
 
 
@@ -278,55 +278,47 @@ def test_restore_config_keeps_before_restore_copies(tmp_path):
     assert not (here / "t.toml.before-restore").exists()      # the same: not written
 
 
-@pytest.mark.parametrize("exc", [OSError("disk full"), KeyboardInterrupt()])
-def test_restore_config_writes_spine_toml_last_and_rolls_back(tmp_path, monkeypatch, exc):
+def test_restore_config_writes_spine_toml_last_and_names_what_it_wrote(tmp_path, monkeypatch):
+    """An error after files were written leaves them (each replaced one with its copy) and
+    names them; spine.toml, written last, is as it was."""
     here = tmp_path / "here"
     _write(here / "spine.toml", OLD_TOML)
     _write(here / "tags.txt", "old tags\n")
     real = spine.backup_config.replace_atomically
-    written, failed = [], []
+    failure = OSError("disk full")
 
     def replace(path, fill, **kwargs):
-        if Path(path).name == "spine.toml" and not failed:     # once: the rollback writes it
-            failed.append(path)
-            raise exc
+        if Path(path).name == "spine.toml":
+            raise failure
         real(path, fill, **kwargs)
-        written.append(Path(path).relative_to(here).as_posix())
 
     monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
     with _backup(tmp_path, {"spine.toml": NEW_TOML, "tags.txt": "zip tags\n",
-                            "prompts/p.md": "P\n"}) as z, pytest.raises(type(exc)):
+                            "prompts/p.md": "P\n"}) as z, pytest.raises(BackupError) as exc:
         restore_config(z, here / "spine.toml")
-    assert "tags.txt" in written and "prompts/p.md" in written    # spine.toml came last
+    assert _code(exc) == "restore.config_partial"
+    assert exc.value.message.params["written"] == "prompts/p.md, tags.txt"
+    assert exc.value.__cause__ is failure
     assert (here / "spine.toml").read_text() == OLD_TOML
-    assert (here / "tags.txt").read_text() == "old tags\n"
-    assert not (here / "prompts").exists()               # the folder it made is gone too
+    assert (here / "tags.txt").read_text() == "zip tags\n"
     assert (here / "tags.txt.before-restore").read_text() == "old tags\n"
+    assert (here / "prompts" / "p.md").read_text() == "P\n"
 
 
-def test_restore_config_names_the_copy_when_it_cannot_undo(tmp_path, monkeypatch):
+def test_restore_config_error_before_any_write_goes_on_as_it_is(tmp_path, monkeypatch):
     here = tmp_path / "here"
     _write(here / "spine.toml", OLD_TOML)
-    _write(here / "tags.txt", "old tags\n")
-    real = spine.backup_config.replace_atomically
-    failed = []
+    failure = OSError("disk full")
 
     def replace(path, fill, **kwargs):
-        if Path(path).name == "spine.toml" and not failed:
-            failed.append(OSError("disk full"))
-            raise failed[0]
-        if Path(path).name == "tags.txt" and failed:         # putting the old one back
-            raise OSError("disk gone")
-        real(path, fill, **kwargs)
+        raise failure
 
     monkeypatch.setattr(spine.backup_config, "replace_atomically", replace)
     with _backup(tmp_path, {"spine.toml": NEW_TOML, "tags.txt": "zip tags\n"}) as z, \
-            pytest.raises(BackupError) as exc:
+            pytest.raises(OSError) as exc:
         restore_config(z, here / "spine.toml")
-    assert _code(exc) == "restore.config_not_undone"
-    assert exc.value.message.params["copies"] == str(here / "tags.txt.before-restore")
-    assert exc.value.__cause__ is failed[0]
-    assert (here / "tags.txt.before-restore").read_text() == "old tags\n"
+    assert exc.value is failure
+    assert (here / "spine.toml").read_text() == OLD_TOML and not (here / "tags.txt").exists()
 
 
 def test_restore_config_into_a_folder_without_one(tmp_path):

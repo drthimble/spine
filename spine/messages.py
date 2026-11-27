@@ -112,11 +112,12 @@ CODES: dict[str, str] = {
     # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
     # the core rejects where it would stand (`why`, the config error as it is).
     "restore.config_invalid": "the backup's spine.toml is no valid config here: {why}",
-    # A restore of the part config that failed (`why`, the error as it is) and could not put
-    # back every file it had replaced: `copies` are their .before-restore copies, which hold the
-    # good version (spine.backup_config.restore_config).
-    "restore.config_not_undone": ("restoring the config failed ({why}) and could not be undone: "
-                                  "the good versions are in {copies}"),
+    # A restore of the part config that failed (`why`, the error as it is) after it had written
+    # the files `written` (spine.backup_config.restore_config): they stay, a replaced one with its
+    # .before-restore copy; spine.toml, written last, is not among them.
+    "restore.config_partial": ("restoring the config failed ({why}); written already: {written}, "
+                               "each replaced file's old version kept beside it with "
+                               ".before-restore; spine.toml is unchanged"),
     # The part wiki of a backup a restore refuses (spine.backup_wiki): no home wiki to restore
     # into (`why`: a backup.* text below, or why its working copy is no repo top), another git
     # command holding the index of its working copy `repo`, a file `name` it would write or
