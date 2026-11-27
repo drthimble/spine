@@ -34,11 +34,10 @@ terminal; what a start reports is in [the log](#the-log).
 
 ```bash
 uv run --extra app spine-app                # from the repository root
-pip install '.[app]'                        # or install the core and the app
 ```
 
-`python -m spine_app` is the same as `spine-app`. Without the extra the app stops with
-`spine-app needs the app extra: pip install 'spine[app]'` (rc 2).
+Installing from source (uv and the committed `uv.lock`, the tests, pip) is in
+[install.md](install.md).
 
 ## Starting
 
