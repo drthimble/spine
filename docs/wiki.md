@@ -164,8 +164,9 @@ already lies under that name, the chat takes 12 characters, then its whole id
 chat's file under all three names, in this order.
 
 Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
-`title`, `chat_date`, `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the
-primary ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
+`title`, `chat_date`, `updated` (the date of the chat's last message, which Thalamus shows as the
+page's date), `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the primary
+ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
 The body is the chat template filled in
 (see [Your own templates and prompts](#your-own-templates-and-prompts)); in another wiki than the
 home wiki the whole file is a copy of the home wiki's (see [The home wiki](#the-home-wiki)).
@@ -271,7 +272,7 @@ the next one.
   agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
   - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
-    `chat_id`, `source`, `chat_date`, `content_fingerprint`, `tags`, `topics`) and `topic`
+    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and `topic`
     (`pages/**/*.md`);
   - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
     mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
@@ -603,11 +604,12 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
   summaries. Placeholders: `$summary`
   (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
-  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line (`- [ ] …`): whoever
-  corrects the summary ticks the facts that hold and are worth looking up, and may add a note
-  behind a line; a grown chat's file written anew keeps both (only for `$hard_facts` at the
-  start of a line, not indented: see [Chat files](#chat-files)). A new template applies to the
-  chat files written from then on.
+  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line with its topic and key
+  in bold, ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, which
+  Thalamus reads as a fact (key and value): whoever corrects the summary ticks the facts that
+  hold and are worth looking up, and may add a note behind a line; a grown chat's file written
+  anew keeps both (only for `$hard_facts` at the start of a line, not indented: see
+  [Chat files](#chat-files)). A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are

@@ -29,10 +29,13 @@ which is valid YAML. Every `README.md` and `INDEX.md` is an index page without f
 ## Chat files
 
 A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
-and hard facts. Each hard fact has a box (`- [ ] …`): whoever corrects the summary ticks the
-facts that hold and are worth looking up. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
-`content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the name of the
-person whose chat it is, when their spine sets it.
+and hard facts. Each hard fact is one line with a box, its topic and key in bold:
+``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)`` (no topic for a chat
+without topics, no scope when it is unclear). Whoever corrects the summary ticks the facts that
+hold and are worth looking up, and may add a note behind the parenthesis. Its front matter has
+`type: "chat"`, `chat_id`, `source`, `title`, `chat_date`, `updated` (the date of the chat's last
+message), `content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the
+name of the person whose chat it is, when their spine sets it.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
 `content_fingerprint`). Until then the file is yours to edit, unless it is a copy (below):

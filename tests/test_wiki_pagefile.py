@@ -485,7 +485,8 @@ def test_shipped_schema_files_parse():
     assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
     assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
     assert schema["types"]["chat"]["frontmatter"]["required"] == [
-        "type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
+        "type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags",
+        "topics"]
     assert schema["types"]["topic"] == {
         "paths": ["pages/**/*.md"],
         "frontmatter": {"required": ["type", "title"],
@@ -500,7 +501,8 @@ def test_schema_for_a_gitlab_wiki():
     data = tomllib.loads(render_wiki_schema("gitlab"))
     assert data["anchors"] == "gitlab" and data["managed_by"] == "spine"
     assert data["types"]["chat"]["frontmatter"]["required"] == [
-        "type", "chat_id", "source", "chat_date", "content_fingerprint", "tags", "topics"]
+        "type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags",
+        "topics"]
     assert data["types"]["chat"]["skip_rules"] == ["PLACEHOLDER"]
     assert "skip_rules" not in data["types"]["topic"]
     assert "INDEX.md" not in data["ignore"]

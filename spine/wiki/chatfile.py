@@ -106,14 +106,17 @@ def front_matter_line(key: str, value) -> str:
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's
-    raw labels, the primary ones first; `$title` is on one line (whitespace runs made one space;
-    the front matter keeps the title as it is); `$chat_date` is the date only; every list becomes
-    one line per entry (whitespace runs in its fields made one space; no topic prefix for a
-    record whose topic is ""; an empty struck-through field is `—`), or `—` when it is empty."""
+    raw labels, the primary ones first; `updated` is the date of the chat's last message (the
+    date of `chat_date`), as Thalamus reads a page's age. `$title` is on one line (whitespace runs
+    made one space; the front matter keeps the title as it is); `$chat_date` is the date only;
+    every list becomes one line per entry (whitespace runs in its fields made one space; no topic
+    prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
+    is empty. A hard fact is a task-list line with its topic and key in bold (_hard_fact)."""
     result = e.result
     source = events[0].source
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
-             "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
+             "chat_date": e.chat_date, "updated": e.chat_date[:10],
+             "content_fingerprint": e.content_fp,
              "tags": list(e.tags), "topics": chat_labels(e)}
     head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
     body = Template(template).substitute(
@@ -263,8 +266,8 @@ def keep_ticks(new_text: str, old_text: str) -> str:
     ticks of `old_text` (the file it replaces) put back, in the body only; the front matter stays
     byte for byte. A line `- [ ] <rest>` of the new body whose `rest` ends in a closed group of
     parentheses (a hard fact: `(kind; scope; status; origin)`) has a head: everything before the
-    ` (` that opens that group, counted from the back, i.e. `` `topic` key: `value` ``
-    (`` key: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
+    ` (` that opens that group, counted from the back, i.e. ``**topic key**: `value` ``
+    (``**key**: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
     `- [x] ` or `- [X] `, the head, ` (` and its group (ending in `; <status>; <origin>)`, else
     where its parentheses balance) gives the line its tick and its note, the rest of that line
     behind the group, as written: the line becomes `- [x] <rest><note>`. So a fact keeps tick
@@ -575,11 +578,9 @@ def _one_line_fields(item):
     return one_line(item) if isinstance(item, str) else item
 
 
-def _bullet(topic: str, rest: str, *, box: bool = False) -> str:
-    """A list line; a record of a chat without topics (topic "") has no topic prefix. With `box`
-    a task-list line (`- [ ] …`), whose box the reader ticks when correcting the summary."""
-    marker = "- [ ]" if box else "-"
-    return f"{marker} `{topic}` {rest}" if topic else f"{marker} {rest}"
+def _bullet(topic: str, rest: str) -> str:
+    """A list line; a record of a chat without topics (topic "") has no topic prefix."""
+    return f"- `{topic}` {rest}" if topic else f"- {rest}"
 
 
 def _decision(d: dict) -> str:
@@ -596,6 +597,11 @@ def _rejected(r: dict) -> str:
 
 
 def _hard_fact(f: dict) -> str:
+    """A task-list line, whose box the reader ticks when correcting the summary:
+    ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, the topic left
+    out for a chat without topics, the scope when it is empty. The bold text is the fact's key
+    for Thalamus (`- **Key**: Value`, a box allowed before it)."""
     context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
                          f["origin"]])
-    return _bullet(f["topic"], f"{f['key']}: `{f['value']}` ({context})", box=True)
+    key = f"{f['topic']} {f['key']}" if f["topic"] else f["key"]
+    return f"- [ ] **{key}**: `{f['value']}` ({context})"

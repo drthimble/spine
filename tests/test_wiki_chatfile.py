@@ -109,6 +109,7 @@ def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
         'source: "perplexity"\n'
         'title: "Chats exportieren – Übersicht"\n'
         'chat_date: "2026-06-06T00:00:00+00:00"\n'
+        'updated: "2026-06-06"\n'
         f'content_fingerprint: "{enrichment.content_fp}"\n'
         'tags: ["ai"]\n'
         'topics: ["ai/x"]\n'
@@ -116,8 +117,8 @@ def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
     fm = read_front_matter(cf.text)
     assert (fm["chat_id"], fm["content_fingerprint"], fm["topics"]) == (
         doc, enrichment.content_fp, ["ai/x"])
-    assert (fm["type"], fm["source"], fm["chat_date"], fm["tags"]) == (
-        "chat", "perplexity", "2026-06-06T00:00:00+00:00", ["ai"])
+    assert (fm["type"], fm["source"], fm["chat_date"], fm["updated"], fm["tags"]) == (
+        "chat", "perplexity", "2026-06-06T00:00:00+00:00", "2026-06-06", ["ai"])
     # A title with line breaks (JSON keeps U+2028 as is) stays on its front matter line.
     odd = dataclasses.replace(
         enrichment, result={**enrichment.result, "title": "a\nb c: ---\r\n---"})
@@ -187,8 +188,8 @@ def test_body_lines_and_empty_lists(tmp_path):
         "\n"
         "## Harte Fakten\n"
         "\n"
-        "- [ ] `ai/x` llama.cpp reranker: `30009` (port; confirmed; observed)\n"
-        "- [ ] `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; user)\n")
+        "- [ ] **ai/x llama.cpp reranker**: `30009` (port; confirmed; observed)\n"
+        "- [ ] **ai/x llama.cpp reranker**: `30010` (port; mini; discussed; user)\n")
 
 
 def test_yaml_style_hand_edits_are_read():
@@ -395,7 +396,7 @@ def test_records_without_a_topic_have_no_topic_prefix(tmp_path):
     for line in ("- Summaries live in git, no own database\n",
                  "- ~~Knowledge Pages planned~~ → replaced by the wiki\n",
                  "- ~~Trust level 2~~: violates never-better-than-source\n",
-                 "- [ ] llama.cpp reranker: `30009` (port; mini; confirmed; observed)\n"):
+                 "- [ ] **llama.cpp reranker**: `30009` (port; mini; confirmed; observed)\n"):
         assert line in cf.text
 
 
@@ -417,7 +418,7 @@ def test_list_items_stay_one_line(tmp_path):
                  "\n- `ai/x` ~~x y~~: because of z\n",
                  "\n- Why not?\n",
                  # Backticks inside a value stay as they are; a blank scope is dropped.
-                 "\n- [ ] `ai/x` run it: `a`b c` (command; confirmed; user)\n"):
+                 "\n- [ ] **ai/x run it**: `a`b c` (command; confirmed; user)\n"):
         assert line in cf.text
 
 
@@ -597,17 +598,17 @@ def _file(body: str, front: str = 'chat_id: "c:1"\n') -> str:
 
 def test_ticked_fact_with_note_keeps_tick_and_note():
     old = _file("## Fakten\n\n"
-                "- [x] `homelab/x` port: `30009` (port; mini; confirmed; observed) stimmt\n")
+                "- [x] **homelab/x port**: `30009` (port; mini; confirmed; observed) stimmt\n")
     new = _file("## Fakten\n\n"
-                "- [ ] `homelab/x` port: `30009` (port; mini; discussed; observed)\n")
+                "- [ ] **homelab/x port**: `30009` (port; mini; discussed; observed)\n")
     assert keep_ticks(new, old) == _file(
         "## Fakten\n\n"
-        "- [x] `homelab/x` port: `30009` (port; mini; discussed; observed) stimmt\n")
+        "- [x] **homelab/x port**: `30009` (port; mini; discussed; observed) stimmt\n")
 
 
 def test_changed_value_loses_the_tick():
-    old = _file("- [x] `homelab/x` port: `30009` (port; mini; confirmed; observed) stimmt\n")
-    new = _file("- [ ] `homelab/x` port: `30010` (port; mini; confirmed; observed)\n")
+    old = _file("- [x] **homelab/x port**: `30009` (port; mini; confirmed; observed) stimmt\n")
+    new = _file("- [ ] **homelab/x port**: `30010` (port; mini; confirmed; observed)\n")
     assert keep_ticks(new, old) == new
 
 
@@ -616,62 +617,63 @@ def test_tick_variants():
     topic and a new status at the same value keep tick and note; an old line not ticked sets
     nothing, a ticked one of another topic neither, and the front matter stays as it is."""
     old = ("---\r\nchat_id: \"c:1\"\r\n---\r\n\r\n"
-           "- [X] `ai/a` port: `1` (port; mini (test); confirmed; observed) (siehe a)\r\n"
-           "- [x] key: `v (2)` (path; confirmed; user)\r\n"
-           "- [ ] `ai/c` port: `3` (port; confirmed; observed) offen\r\n"
-           "- [x] `ai/other` port: `4` (port; confirmed; observed) fremd\r\n")
-    new = _file("- [ ] `ai/a` port: `1` (port; mini (test); discussed; observed)\n"
-                "- [ ] key: `v (2)` (path; confirmed; user)\n"
-                "- [ ] `ai/c` port: `3` (port; confirmed; observed)\n"
-                "- [ ] `ai/d` port: `4` (port; confirmed; observed)\n",
-                front='chat_id: "c:1"\ntitle: "- [ ] key: `v (2)` (path; confirmed; user)"\n')
+           "- [X] **ai/a port**: `1` (port; mini (test); confirmed; observed) (siehe a)\r\n"
+           "- [x] **key**: `v (2)` (path; confirmed; user)\r\n"
+           "- [ ] **ai/c port**: `3` (port; confirmed; observed) offen\r\n"
+           "- [x] **ai/other port**: `4` (port; confirmed; observed) fremd\r\n")
+    new = _file("- [ ] **ai/a port**: `1` (port; mini (test); discussed; observed)\n"
+                "- [ ] **key**: `v (2)` (path; confirmed; user)\n"
+                "- [ ] **ai/c port**: `3` (port; confirmed; observed)\n"
+                "- [ ] **ai/d port**: `4` (port; confirmed; observed)\n",
+                front='chat_id: "c:1"\ntitle: "- [ ] **key**: `v (2)` (path; confirmed; user)"\n')
     assert keep_ticks(new, old) == _file(
-        "- [x] `ai/a` port: `1` (port; mini (test); discussed; observed) (siehe a)\n"
-        "- [x] key: `v (2)` (path; confirmed; user)\n"
-        "- [ ] `ai/c` port: `3` (port; confirmed; observed)\n"
-        "- [ ] `ai/d` port: `4` (port; confirmed; observed)\n",
-        front='chat_id: "c:1"\ntitle: "- [ ] key: `v (2)` (path; confirmed; user)"\n')
+        "- [x] **ai/a port**: `1` (port; mini (test); discussed; observed) (siehe a)\n"
+        "- [x] **key**: `v (2)` (path; confirmed; user)\n"
+        "- [ ] **ai/c port**: `3` (port; confirmed; observed)\n"
+        "- [ ] **ai/d port**: `4` (port; confirmed; observed)\n",
+        front='chat_id: "c:1"\ntitle: "- [ ] **key**: `v (2)` (path; confirmed; user)"\n')
 
 
 def test_a_scope_with_an_unbalanced_paren_keeps_only_the_note():
     """The group a ticked line ends in is found by its last field, the origin: a scope with a
     `)` or a `(` of its own does not glue part of the group onto the note, and a note written
     right after the group, without a space, is kept too."""
-    old = _file("- [x] k: `v` (port; a); confirmed; observed) stimmt\n"
-                "- [x] j: `w` (port; (b; confirmed; user) auch\n"
-                "- [x] i: `x` (port; confirmed; assistant)direkt\n"
-                "- [x] h: `y` (port; mini (sys; user); confirmed; observed) passt\n")
-    new = _file("- [ ] k: `v` (port; mini; confirmed; observed)\n"
-                "- [ ] j: `w` (port; mini; confirmed; user)\n"
-                "- [ ] i: `x` (port; mini; discussed; assistant)\n"
-                "- [ ] h: `y` (port; mini; confirmed; observed)\n")
+    old = _file("- [x] **k**: `v` (port; a); confirmed; observed) stimmt\n"
+                "- [x] **j**: `w` (port; (b; confirmed; user) auch\n"
+                "- [x] **i**: `x` (port; confirmed; assistant)direkt\n"
+                "- [x] **h**: `y` (port; mini (sys; user); confirmed; observed) passt\n")
+    new = _file("- [ ] **k**: `v` (port; mini; confirmed; observed)\n"
+                "- [ ] **j**: `w` (port; mini; confirmed; user)\n"
+                "- [ ] **i**: `x` (port; mini; discussed; assistant)\n"
+                "- [ ] **h**: `y` (port; mini; confirmed; observed)\n")
     assert keep_ticks(new, old) == _file(
-        "- [x] k: `v` (port; mini; confirmed; observed) stimmt\n"
-        "- [x] j: `w` (port; mini; confirmed; user) auch\n"
-        "- [x] i: `x` (port; mini; discussed; assistant)direkt\n"
-        "- [x] h: `y` (port; mini; confirmed; observed) passt\n")
+        "- [x] **k**: `v` (port; mini; confirmed; observed) stimmt\n"
+        "- [x] **j**: `w` (port; mini; confirmed; user) auch\n"
+        "- [x] **i**: `x` (port; mini; discussed; assistant)direkt\n"
+        "- [x] **h**: `y` (port; mini; confirmed; observed) passt\n")
 
 
 @pytest.mark.parametrize("old, new, kept", [
     # a ticked group changed by hand, without `; <status>; <origin>)`: it ends where its
     # parentheses balance, so the note is what follows
-    ("- [x] k: `v` (port; mini; ok) (a) stimmt", "- [ ] k: `v` (port; mini; confirmed; observed)",
-     "- [x] k: `v` (port; mini; confirmed; observed) (a) stimmt"),
-    ("- [x] k: `v` (port; (mini); ok)stimmt", "- [ ] k: `v` (port; confirmed; observed)",
-     "- [x] k: `v` (port; confirmed; observed)stimmt"),
+    ("- [x] **k**: `v` (port; mini; ok) (a) stimmt",
+     "- [ ] **k**: `v` (port; mini; confirmed; observed)",
+     "- [x] **k**: `v` (port; mini; confirmed; observed) (a) stimmt"),
+    ("- [x] **k**: `v` (port; (mini); ok)stimmt", "- [ ] **k**: `v` (port; confirmed; observed)",
+     "- [x] **k**: `v` (port; confirmed; observed)stimmt"),
     # a ticked group that never closes gives no tick
-    ("- [x] k: `v` (port; mini stimmt", "- [ ] k: `v` (port; confirmed; observed)", None),
+    ("- [x] **k**: `v` (port; mini stimmt", "- [ ] **k**: `v` (port; confirmed; observed)", None),
     # a new line that ends in no group, has no space before it or never opens it is no fact
-    ("- [x] k: `v` stimmt", "- [ ] k: `v`", None),
-    ("- [x] k: `v`(port; confirmed; observed) stimmt", "- [ ] k: `v`(port; confirmed; observed)",
-     None),
-    ("- [x] k: `v` port; confirmed; observed) stimmt", "- [ ] k: `v` port; confirmed; observed)",
-     None),
+    ("- [x] **k**: `v` stimmt", "- [ ] **k**: `v`", None),
+    ("- [x] **k**: `v`(port; confirmed; observed) stimmt",
+     "- [ ] **k**: `v`(port; confirmed; observed)", None),
+    ("- [x] **k**: `v` port; confirmed; observed) stimmt",
+     "- [ ] **k**: `v` port; confirmed; observed)", None),
     # a new line that goes on after its group, or whose group has no space before it, is no
     # fact even where an old ticked line's group would match its head
-    ("- [x] k: `v` (port; confirmed; observed) stimmt", "- [ ] k: `v` x", None),
-    ("- [x] k: `v (port; confirmed; observed) stimmt", "- [ ] k: `v`(port; confirmed; observed)",
-     None),
+    ("- [x] **k**: `v` (port; confirmed; observed) stimmt", "- [ ] **k**: `v` x", None),
+    ("- [x] **k**: `v (port; confirmed; observed) stimmt",
+     "- [ ] **k**: `v`(port; confirmed; observed)", None),
 ], ids=["group_without_end", "group_with_parens_without_end", "group_never_closes", "no_group",
         "no_space_before_group", "group_never_opens", "text_after_group",
         "no_space_before_group_head_matches"])
@@ -682,11 +684,11 @@ def test_ticks_of_lines_changed_by_hand(old, new, kept):
 
 
 def test_the_first_ticked_line_gives_the_note_and_both_need_front_matter():
-    old = _file("- [x] k: `v` (port; confirmed; observed) eins\n"
-                "- [x] k: `v` (port; confirmed; observed) zwei\n")
-    new = _file("- [ ] k: `v` (port; confirmed; observed)\n")
-    assert keep_ticks(new, old) == _file("- [x] k: `v` (port; confirmed; observed) eins\n")
+    old = _file("- [x] **k**: `v` (port; confirmed; observed) eins\n"
+                "- [x] **k**: `v` (port; confirmed; observed) zwei\n")
+    new = _file("- [ ] **k**: `v` (port; confirmed; observed)\n")
+    assert keep_ticks(new, old) == _file("- [x] **k**: `v` (port; confirmed; observed) eins\n")
     with pytest.raises(FrontMatterError):
-        keep_ticks("- [ ] k: `v` (port; confirmed; observed)\n", old)
+        keep_ticks("- [ ] **k**: `v` (port; confirmed; observed)\n", old)
     with pytest.raises(FrontMatterError):
-        keep_ticks(new, "- [x] k: `v` (port; confirmed; observed)\n")
+        keep_ticks(new, "- [x] **k**: `v` (port; confirmed; observed)\n")

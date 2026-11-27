@@ -645,7 +645,7 @@ def test_a_copy_wiki_takes_ticks_from_home_only(wikis):
     wikis.home_runner.sync()
     wikis.team_runner.sync()
     copy = wikis.team_repo / wikis.names(doc)[0]
-    line = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    line = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed)"
     assert line in text(copy)
     copy.write_text(text(copy).replace(line, line.replace("[ ]", "[x]") + " team"),
                     encoding="utf-8")

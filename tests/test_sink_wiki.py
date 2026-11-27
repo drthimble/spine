@@ -804,8 +804,9 @@ FACT = {"topic": "ai/x", "kind": "port", "key": "llama.cpp reranker", "value": "
 
 
 @pytest.mark.parametrize(("value", "line"), [
-    ("30009", "- [x] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed) stimmt"),
-    ("30010", "- [ ] `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; observed)")])
+    ("30009",
+     "- [x] **ai/x llama.cpp reranker**: `30009` (port; mini; discussed; observed) stimmt"),
+    ("30010", "- [ ] **ai/x llama.cpp reranker**: `30010` (port; mini; discussed; observed)")])
 def test_grown_chat_keeps_a_ticked_fact_and_its_note(wiki, value, line):
     """The hard fact is ticked by hand with a note and a split moved the chat; the chat grows and
     its file is written anew: the fact keeps tick and note while its value stays (its status
@@ -814,7 +815,7 @@ def test_grown_chat_keeps_a_ticked_fact_and_its_note(wiki, value, line):
     wiki.enrich(doc, "ai/x")
     wiki.runner.sync()
     path = wiki.path_of(doc)
-    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    old = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed)"
     assert old in wiki.text(path)
     ticked = rewrite_topics(wiki.text(path), ["ai/x/sub"]).replace(
         old, old.replace("[ ]", "[x]") + " stimmt")
@@ -839,7 +840,7 @@ def test_hand_ticked_fact_survives_a_rewrite_and_is_an_earlier_version(wiki):
     wiki.enrich(doc, "ai/x")
     wiki.runner.sync()
     path = wiki.path_of(doc)
-    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    old = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed)"
     ticked = wiki.text(path).replace(old, old.replace("[ ]", "[x]") + " stimmt")
     (wiki.repo / path).write_text(ticked, encoding="utf-8")
 
@@ -847,7 +848,7 @@ def test_hand_ticked_fact_survives_a_rewrite_and_is_an_earlier_version(wiki):
     wiki.enrich(doc, "ai/x", title="Grown", hard_facts=[{**FACT, "status": "discussed"}])
     wiki.runner.sync()
     now = wiki.text(path)
-    assert ("- [x] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed) stimmt"
+    assert ("- [x] **ai/x llama.cpp reranker**: `30009` (port; mini; discussed; observed) stimmt"
             in now)
     versions = chat_versions(wiki.repo, path, chat_file_body(now), limit=10)
     assert [v.kind for v in versions.versions] == ["keep", "run"]
@@ -874,7 +875,7 @@ def test_forced_upsert_rewrites_a_file_of_the_same_content(wiki):
     wiki.enrich(doc, "ai/x", title="Old")
     wiki.runner.sync()
     path = wiki.path_of(doc)
-    old = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    old = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed)"
     ticked = wiki.text(path).replace(old, old.replace("[ ]", "[x]") + " stimmt")
     (wiki.repo / path).write_text(ticked, encoding="utf-8")
     git(wiki.repo, "commit", "-qam", "tick")
@@ -883,7 +884,7 @@ def test_forced_upsert_rewrites_a_file_of_the_same_content(wiki):
     (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
     assert item.content_fp == read_front_matter(ticked)["content_fingerprint"]
     wiki.sink.upsert(item, force=True)
-    new = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; discussed; observed)"
+    new = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; discussed; observed)"
     assert wiki.text(path) == item.text.replace(new, new.replace("[ ]", "[x]") + " stimmt")
     assert read_front_matter(wiki.text(path))["title"] == "New"
     details = wiki.sink.finish()
