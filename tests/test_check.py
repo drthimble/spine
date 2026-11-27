@@ -492,7 +492,18 @@ def test_a_reachable_hindsight_bank_is_ok(tmp_path, monkeypatch):
 def test_a_hindsight_bank_not_created_yet_is_a_warn(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     assert _one(_sinks(tmp_path, _HINDSIGHT, "main")) == CheckResult(
-        "warn", "sink 'main'", "bank knowledge does not exist yet (the first delivery creates it)")
+        "warn", "sink 'main'",
+        "bank knowledge does not exist yet: the first delivery creates it with Hindsight's "
+        "default settings (no missions, entity labels or directives); import its template "
+        "first, or set create_bank = false")
+
+
+def test_a_missing_bank_fails_when_the_sink_may_not_create_it(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    assert _one(_sinks(tmp_path, _HINDSIGHT + "create_bank = false\n", "main")) == CheckResult(
+        "fail", "sink 'main'",
+        "bank knowledge does not exist (create_bank = false): every sync skips this sink until "
+        "it is created")
 
 
 def test_an_unreachable_hindsight_fails(tmp_path, monkeypatch):

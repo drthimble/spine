@@ -434,6 +434,18 @@ def test_sink_include_untagged_must_be_bool(tmp_path):
         load_config(p)
 
 
+def test_create_bank_defaults_to_true_and_parses_false(tmp_path):
+    """A Hindsight sink creates its bank on the first delivery unless create_bank = false."""
+    assert load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"].create_bank is True
+    cfg = load_config(_write(tmp_path, _HINDSIGHT + "create_bank = false\n"))
+    assert cfg.sinks["main"].create_bank is False
+
+
+def test_create_bank_must_be_bool(tmp_path):
+    with pytest.raises(ConfigError, match="create_bank"):
+        load_config(_write(tmp_path, _HINDSIGHT + 'create_bank = "no"\n'))
+
+
 def test_multiple_sinks_parsed_in_declaration_order(tmp_path):
     p = _write(tmp_path, """
 [hindsight.h]
@@ -514,7 +526,7 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
-               "content, dormant_days, hindsight, home, include_untagged, "
+               "content, create_bank, dormant_days, hindsight, home, include_untagged, "
                "language, maintain_pages, merge_min_shared, merge_overlap, mode, "
                "page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
@@ -563,6 +575,8 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
     ("radar", "with_author = false\n", "with_author"),
     ("radar", 'async_sources = ["claude-code"]\n', "async_sources"),
     ("radar", 'content = "chat"\n', "content"),
+    ("radar", "create_bank = false\n", "create_bank"),
+    ("wiki", "create_bank = true\n", "create_bank"),
     ("radar", 'hindsight = "h"\nwiki = "w"\n', "hindsight, wiki"),
     ("wiki", 'base_url = "http://x"\nbank = "k"\ntimeout = 60\n', "bank, base_url, timeout"),
     ("wiki", 'api_key_env = "T"\nasync_sources = []\n', "api_key_env, async_sources"),

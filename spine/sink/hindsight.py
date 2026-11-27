@@ -35,6 +35,13 @@ _NO_BANK = re.compile(r"Bank (?:'.*' )?not found")
 _ERROR_BODY_LIMIT = 64 * 1024
 
 
+class BankMissing(RuntimeError):
+    """The bank of a sink that may not create it (create_bank = false) does not exist: Hindsight
+    would create it with its default settings on the first retain. Raised by HindsightSink.ready
+    before a sync writes; wiring.ready makes it the sink's setup error, so the sync skips the
+    sink and its cursor stays."""
+
+
 class HindsightSink:
     """Hindsight memory-bank provider. render_chat => render_branch's documents; with an `author`
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
@@ -42,7 +49,9 @@ class HindsightSink:
     replaces on document_id (verified, see docs/architecture.md). delete => the given documents
     and each of their chats' summary documents, in both modes (see delete). The API takes the
     bare `bank`; `namespace` keys the sync cursor (spine.config.cursor_namespace:
-    `<connection>/<bank>`, so the same bank name on two servers keeps two cursors)."""
+    `<connection>/<bank>`, so the same bank name on two servers keeps two cursors). Hindsight
+    creates a missing bank on its first retain, with its default settings; with create_bank =
+    False the sink refuses that (ready, before a sync writes; probe fails)."""
 
     # Uses the conversation's tags when they exist: with [enrich] configured it waits
     # for a current enrichment, so a new chat is not sent first without tags and again right
@@ -50,7 +59,8 @@ class HindsightSink:
     enrichment = "used"
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
-                 timeout: float = 120.0, author: str | None = None, *, namespace: str) -> None:
+                 timeout: float = 120.0, author: str | None = None, *, namespace: str,
+                 create_bank: bool = True) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
         self._documents_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/documents"
         self._operations_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/operations"
@@ -59,6 +69,21 @@ class HindsightSink:
         self._api_key = api_key
         self._timeout = timeout
         self._author = author
+        self._create_bank = create_bank
+
+    def ready(self) -> None:
+        """The optional `ready` hook (spine/sink/base.py), before a sync writes into the bank.
+        A sink that may create its bank (the default) asks nothing. With create_bank = False one
+        GET .../documents?limit=1&offset=0 (_page) tells whether the bank exists: raises
+        BankMissing on Hindsight's 404 for a missing bank, and _page's RuntimeError when the
+        bank cannot be listed (a refused key, another 404, an unexpected answer); an unreachable
+        server raises its OSError."""
+        if self._create_bank:
+            return
+        query = urllib.parse.urlencode({"limit": 1, "offset": 0})
+        if self._page(f"{self._documents_url}?{query}", "items", "the bank's documents") is None:
+            raise BankMissing(f"bank {self._bank} does not exist (create_bank = false): create "
+                              f"it in Hindsight first, e.g. import its template")
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[SinkDocument]:
@@ -169,16 +194,22 @@ class HindsightSink:
 
     def probe(self) -> str:
         """The optional probe hook (spine/probe.py): GET .../documents?limit=1&offset=0 with the
-        key, once, within PROBE_TIMEOUT. "bank reachable (<total> documents)", or the Notice
-        "bank <bank> does not exist yet (the first delivery creates it)" on Hindsight's 404 for
-        a missing bank. Raises ProbeError "Hindsight refused the key (HTTP 401|403)", "Hindsight
+        key, once, within PROBE_TIMEOUT. "bank reachable (<total> documents)", or on Hindsight's
+        404 for a missing bank the Notice "bank <bank> does not exist yet: the first delivery
+        creates it with Hindsight's default settings …" (with create_bank = False the ProbeError
+        "bank <bank> does not exist (create_bank = false): every sync skips this sink until it
+        is created"). Raises ProbeError "Hindsight refused the key (HTTP 401|403)", "Hindsight
         answered HTTP <code>" (another 404 included), "Hindsight's answer is no document
         listing", INVALID_URL, or the reason it could not be reached."""
         query = urllib.parse.urlencode({"limit": 1, "offset": 0})
         status, body = probe_get(f"{self._documents_url}?{query}", self._api_key)
         if status == 404 and _NO_BANK.fullmatch(_detail(body)):
-            return Notice(f"bank {self._bank} does not exist yet "
-                          f"(the first delivery creates it)")
+            if not self._create_bank:
+                raise ProbeError(f"bank {self._bank} does not exist (create_bank = false): "
+                                 f"every sync skips this sink until it is created")
+            return Notice(f"bank {self._bank} does not exist yet: the first delivery creates it "
+                          f"with Hindsight's default settings (no missions, entity labels or "
+                          f"directives); import its template first, or set create_bank = false")
         if status in (401, 403):
             raise ProbeError(f"Hindsight refused the key (HTTP {status})")
         if not 200 <= status < 300:

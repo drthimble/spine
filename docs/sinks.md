@@ -103,7 +103,10 @@ bank      = "all"         # no filter: every chat, medai included
 - A chat that grows waits again until it is enriched again, then goes out with its new tags.
   A changed tag list re-enriches nothing by itself: run `spine enrich --all`, then
   `spine sync --replay --sink NAME`, since a new enrichment of an unchanged chat appends no
-  events and an incremental sync does not pick it up.
+  events and an incremental sync does not pick it up. The home wiki keeps a chat file whose
+  chat did not change, whatever its enrichment says: run `spine wiki rewrite` before the replay,
+  so the chat files, and with them every summary bank (`content = "summary"`), get the new
+  summaries.
 - A sync never takes back what a bank already got: a filter added to an existing bank leaves the
   chats delivered before. For clean routing use a fresh bank (or empty the bank, then
   `--replay`).
@@ -231,6 +234,32 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   neither can see the other's configuration. A colleague's chats have other ids and are left
   alone.
 
+## A bank that must exist first: `create_bank`
+
+Hindsight creates a missing bank on the first delivery, with its default settings: no missions,
+no entity labels, no directives, no mental models. The facts it extracts then follow those
+defaults, and setting the bank up afterwards does not change what is extracted already. To set a
+bank up first (for example by importing its template into Hindsight), give its sink
+`create_bank = false`:
+
+```toml
+[sinks.full]
+provider    = "hindsight"
+hindsight   = "server"
+bank        = "spine_full"
+create_bank = false           # deliver only into a bank that exists
+```
+
+- **While the bank is missing**, `sync` and `run` skip this sink before they send anything:
+  `sink 'full': bank spine_full does not exist (create_bank = false): create it in Hindsight
+  first, e.g. import its template` (rc 2). The other sinks run. The sink's cursor stays, so once
+  the bank exists the next sync delivers everything, without `--replay`.
+- **`spine check`** says `fail` for such a sink while its bank is missing; for a sink that may
+  create its bank (the default), the missing bank is a `warn` that names the default settings.
+- **Deleting and rejecting** a chat need no bank: a bank that does not exist holds nothing.
+- In the app it is the box **Do not create the bank** on the bank's form (settings, page
+  Sinks, card Hindsight).
+
 ## The radar
 
 The news radar is a separate project. A radar sink sends each branch's own turns (role `user`,
@@ -273,7 +302,7 @@ ok    source claude-code /Users/ada/.claude/projects: 312 files
 fail  source perplexity knowledge/perplexity: missing
 ok    tags: 7 tags (own 5, wiki 'wiki' 2)
 ok    [enrich]: reachable; model qwen3 listed; answers directly
-warn  sink 'team': bank team does not exist yet (the first delivery creates it)
+warn  sink 'team': bank team does not exist yet: the first delivery creates it with Hindsight's default settings (no missions, entity labels or directives); import its template first, or set create_bank = false
 ok    sink 'wiki': main is protected: changes go as pull requests
 ok    sink 'notes': no token: pushes go with your own git credentials (not checked)
 1 problem(s)
@@ -293,7 +322,8 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   see [Thinking models](enrichment.md#thinking-models).
 - **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
   there, and the home wiki's repo for a sink that copies from it), then a Hindsight bank's
-  document listing (`warn` while the bank does not exist yet) or a wiki's forge: whether
+  document listing (while the bank does not exist yet `warn`, or `fail` with
+  [`create_bank = false`](#a-bank-that-must-exist-first-create_bank)) or a wiki's forge: whether
   `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
   `branch`, or the branch is protected so changes go as pull requests. Without a token git pushes with your own
   credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
