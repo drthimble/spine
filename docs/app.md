@@ -1,7 +1,8 @@
 # The local app
 
 `spine-app` is a small web app on your own machine. It serves one instance on `127.0.0.1`, opens
-it in your browser and speaks English or German ([Language](#language)). Its pages:
+it in your browser and speaks English or German ([Language](#language)). It is light or dark as
+your system is set; it has no switch of its own for that. Its pages:
 
 - **Overview**: the instance at a glance, and **Update now**, which brings it up to date.
 - **Approvals**: which chats go to a sink that takes only the chats you approve.
@@ -172,8 +173,8 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
-- **Companion apps**, the apps that come with Spine, one row each. Thalamus' row shows only
-  while **Start Thalamus with Spine** is on (`[app] thalamus`, see
+- **Companion apps**, the apps that come with Spine, one row each. Thalamus' row, and with it
+  the card, shows only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
   [Data & instance](#data--instance)): "**Thalamus**: MCP server for your agents' memory". Each
   load of the overview asks Thalamus once whether it runs (`thalamus app --url`, waiting at most
   3 seconds). **Thalamus is running.** comes with **Open ↗**, which opens Thalamus' page in a new
@@ -738,9 +739,9 @@ Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
-release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc1 ·
+release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc2 ·
 Build 26k26p07**); run from the source code, it names the release alone. The sidebar of every
-page names the release alone under **Spine** (**2.0.0rc1**), as Thalamus' sidebar does; the
+page names the release alone under **Spine** (**2.0.0rc2**), as Thalamus' sidebar does; the
 build number is here only.
 
 #### A new computer
@@ -755,7 +756,8 @@ home wiki, so it has to fit the new computer.
 #### A template for a colleague
 
 Download a backup with **Configuration** alone (CLI: `spine backup <file> --only config`). It
-holds `spine.toml` and the files it names (prompts, templates, tag lists), but no chats, no
+holds `spine.toml`, the files it names (prompts, tag lists) and the own language packs it
+chooses (their templates), but no chats, no
 wiki and no keys. Your colleague uploads it and restores it; the preview shows the `author` it
 enters and the keys and sources their computer lacks. Their database and home wiki stay as they
 are; their own `spine.toml` is kept as `spine.toml.before-restore`. Then they enter their own
