@@ -17,8 +17,9 @@ checked first: one that misses the pattern saves none). A source of claude.ai's 
 files at the source (manifest_links), the manifest is never stored.
 
 The Archive raw data card switches the raw-file archive: its box writes [archive] with
-ARCHIVE_FOLDER (and makes the folder) or takes the table out; a table written by hand stays as it
-is, and the archive on disk is never touched (save_archive).
+ARCHIVE_FOLDER (and makes the folder) and the junk names ARCHIVE_IGNORE, or takes the table out;
+a table written by hand stays as it is but for its `ignore` list, which the card's field edits,
+and the archive on disk is never touched (save_archive).
 
 A refusal's text is made in the request's language; the constants below are its keys."""
 from __future__ import annotations
@@ -38,7 +39,8 @@ from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui_api import FETCH_FILE
-from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
+from spine_app.config_edit import (ConfigRejected, append_table, multiline_array,
+                                   new_hidden_file, write_secret)
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder, masked_url,
                                         non_empty_file, read_settings, source_key_name)
@@ -95,6 +97,13 @@ NOT_AN_EXPORT = text_key("settings.sources.errors.not_an_export")
 # The folder of the raw-file archive the Archive raw data card writes into a new [archive]
 # (relative: anchored to the folder of spine.toml, as the core does).
 ARCHIVE_FOLDER = "knowledge/archive"
+# The names a new [archive] ignores (`ignore`), as spine.toml.example has them: the junk macOS,
+# Windows and Linux leave in folders (Finder's .DS_Store, Explorer's Thumbs.db, a trash, an
+# editor's backup~). The core has no list of its own: what is ignored stands in spine.toml.
+ARCHIVE_IGNORE = (".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trashes",
+                  ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100", "__MACOSX",
+                  "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",
+                  ".directory", ".Trash-*", "*~", ".nfs*")
 
 # The console script of claude-chat, a static file of the app (so in the wheel): the row of such
 # a source shows it to copy ("Script to copy"). Read at each render, from the app's static
@@ -123,8 +132,9 @@ class ExportLinks:
 def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> dict:
     """What settings.html needs of this part: the formats, the form that adds a source (its
     values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
-    exports (by index, as new_source), Claude Code's folders, the console script, the upload
-    limit, and `export` (None without a manifest just read)."""
+    exports (by index, as new_source), the archive card's form (its names never archived),
+    Claude Code's folders, the console script, the upload limit, and `export` (None without a
+    manifest just read)."""
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
@@ -132,8 +142,10 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     fetch_forms = {source.index: form_values(refusal, "sources", f"source-{source.index}",
                                              dict(url=source.url))
                    for source in view.sources if source.format in FETCH_FORMATS}
+    archive_form = form_values(refusal, "archive", "archive",
+                               dict(ignore="\n".join(view.archive_ignore)))
     return dict(main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
-                new_source=new_source, fetch_forms=fetch_forms,
+                new_source=new_source, fetch_forms=fetch_forms, archive_form=archive_form,
                 claude_code=claude_code_files(),
                 export_format=EXPORT_FORMAT, export_index=export.index if export else None,
                 export_links=export.links if export else [],
@@ -392,12 +404,17 @@ def read_manifest(index: int):
 
 @bp.post("/settings/archive")
 def save_archive():
-    # The box "Archive every imported file" (`keep`, sent only while ticked). Ticked, a missing
-    # [archive] is written with ARCHIVE_FOLDER, which is made first (as a source's folder: a
-    # folder left by a refused save is empty and harmless); a table already there stays as
-    # written, its own path and level too (and anything else under `archive` is the core's to
-    # refuse). Not ticked, the table goes; the archive on disk stays, Spine never deletes it.
-    keep = "keep" in flask.request.form
+    # The box "Archive every imported file" (`keep`, sent only while ticked) and the field of the
+    # names never archived (`ignore`, one per line; shown only while the archive is on). Ticked,
+    # a missing [archive] is written with ARCHIVE_FOLDER, which is made first (as a source's
+    # folder: a folder left by a refused save is empty and harmless), and ARCHIVE_IGNORE; a table
+    # already there keeps its path and level (and anything else under `archive` is the core's to
+    # refuse), and with the field its `ignore` becomes the field's names (blank lines and spaces
+    # around a name dropped; none: the key goes). Not ticked, the table goes; the archive on
+    # disk stays, Spine never deletes it.
+    form = flask.request.form
+    keep = "keep" in form
+    given = form.get("ignore")
     config_dir = app_state().config_path.parent
 
     def change(doc) -> None:
@@ -405,15 +422,24 @@ def save_archive():
             doc.pop("archive", None)
             return
         if "archive" in doc:
+            table = doc["archive"]
+            if given is not None and isinstance(table, dict):
+                names = [line.strip() for line in given.splitlines() if line.strip()]
+                if names:
+                    table["ignore"] = multiline_array(names)
+                else:
+                    table.pop("ignore", None)
             return
         try:
             (config_dir / ARCHIVE_FOLDER).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise ConfigRejected(t("settings.sources.errors.no_folder", path=ARCHIVE_FOLDER,
                                    reason=os_reason(exc))) from None
-        doc["archive"] = {"path": ARCHIVE_FOLDER}
+        doc["archive"] = {"path": ARCHIVE_FOLDER, "ignore": multiline_array(ARCHIVE_IGNORE)}
 
-    return _edit("archive", change, {}) or saved("archive")
+    kept = {} if given is None else {"ignore": given}
+    return (_edit("archive", change, kept, field="ignore" if given is not None else "")
+            or saved("archive"))
 
 
 def _named_source(sources: tuple[SourceForm, ...], index: int) -> SourceForm | None:

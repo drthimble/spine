@@ -152,6 +152,58 @@ def test_mirror_copies_every_file_under_the_anchor(tmp_path):
     assert _unpacked(out / "s1/tool-results/t.json.xz") == b'{"result": 1}'
 
 
+def test_mirror_without_ignore_archives_junk_too(tmp_path):
+    # No list, nothing ignored: a Finder .DS_Store is archived like any file (as before).
+    root = _projects(tmp_path)
+    _file(root, ".DS_Store", b"finder")
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert r.n_files == 5 and (tmp_path / "arc/claude-code/.DS_Store.xz").exists()
+
+
+def test_mirror_skips_ignored_files_and_whole_folders(tmp_path):
+    # Matched against the name of each file and folder below the root (glob, any case); a
+    # matching folder is skipped whole. Skipped files are not counted, nor reported.
+    root = _projects(tmp_path)
+    _file(root, ".DS_Store", b"finder")
+    _file(root / _PROJ, "thumbs.DB", b"windows")
+    _file(root / _PROJ, "s1.jsonl~", b"backup")
+    _file(root / _PROJ / "__MACOSX", "s1.jsonl", b"apple double")
+    _file(root / _PROJ / "s1" / ".Trash-1000" / "x", "old.jsonl", b"trash")
+    arc = Archive(tmp_path / "arc", ignore=(".DS_Store", "Thumbs.db", "*~", "__MACOSX",
+                                            ".Trash-*"))
+    r = arc.mirror("claude-code", root)
+    assert r.n_files == 4 and r.n_archived == 4 and r.failed == []
+    out = tmp_path / "arc" / "claude-code"
+    archived = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.xz"))
+    assert archived == sorted(f"{_PROJ}/{n}" for n in (
+        "s1.jsonl.xz", "s1/subagents/a.jsonl.xz", "s1/tool-results/t.json.xz", "img.jpg.xz"))
+
+
+def test_mirror_ignore_never_skips_the_root_itself(tmp_path):
+    # Only names below the root are compared: a root whose own name matches is mirrored.
+    root = _projects(tmp_path)
+    r = Archive(tmp_path / "arc", ignore=(_PROJ,)).mirror("claude-code", root / _PROJ)
+    assert r.n_files == 4 and (tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz").exists()
+
+
+def test_mirror_ignore_keeps_what_the_archive_has(tmp_path):
+    # Spine never deletes in the archive: junk archived before the list stays there.
+    root = _projects(tmp_path)
+    _file(root, ".DS_Store", b"finder")
+    Archive(tmp_path / "arc").mirror("claude-code", root)
+    _append(root / ".DS_Store", b" changed")
+    r = Archive(tmp_path / "arc", ignore=(".DS_Store",)).mirror("claude-code", root)
+    assert r.n_files == 4 and r.n_archived == 0
+    assert _unpacked(tmp_path / "arc/claude-code/.DS_Store.xz") == b"finder"
+
+
+def test_keep_ignores_nothing(tmp_path):
+    # An upload is archived whatever its name: the list is for folders read in place.
+    src = _file(tmp_path / "in", "conversations.json~", b"[]")
+    Archive(tmp_path / "arc", ignore=("*~",)).keep("chatgpt", src)
+    assert len(list((tmp_path / "arc" / "chatgpt").iterdir())) == 1
+
+
 def test_mirror_of_a_project_folder_anchors_at_its_parent(tmp_path):
     root = _projects(tmp_path)
     Archive(tmp_path / "arc").mirror("claude-code", root / _PROJ)

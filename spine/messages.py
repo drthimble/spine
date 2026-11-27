@@ -263,6 +263,10 @@ CODES: dict[str, str] = {
                             "character and finite"),
     "config.archive_not_table": "[archive] must be a table",
     "config.archive_level": "[archive] level must be an integer from 0 to 9",
+    "config.archive_ignore": ("[archive] ignore must be a list of file or folder names (globs "
+                              "such as \"*.tmp\")"),
+    "config.archive_ignore_entry": ("[archive] ignore: {entry!r} is no file or folder name "
+                                    "(empty, or with / or \\)"),
     "config.same_repo": ("[sinks.{name}]: same repo as {other!r}; every wiki needs a repo of "
                          "its own"),
     "config.same_branch": ("[sinks.{name}]: same forge branch as {other!r} ({web_url} "

@@ -127,7 +127,8 @@
 
 {# The raw-file archive ([archive]): on while the table is there (archive_path is not none). Ticked,
    the row names the folder as written and its size in whole MB (decimal, rounded down; below 1 MB,
-   or while the folder is not there yet, "under 1 MB"). The box sends `keep` only while ticked. #}
+   or while the folder is not there yet, "under 1 MB"). The box sends `keep` only while ticked; while
+   the archive is on, the field `ignore` shows its names never archived, one per line. #}
 {% set archive_on = view.archive_path is not none %}
 {% call settings_card("archive", t("settings.sources.archive"), t("settings.sources.archive_on") if archive_on else t("settings.sources.archive_off")) %}
   {{ section_note("archive") }}
@@ -137,10 +138,15 @@
   {% endif %}
   <form class="row form" method="post" action="{{ url_for('sources.save_archive', _anchor='archive') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field check"><input type="checkbox" name="keep"{% if archive_on %} checked{% endif %}> {{ t("settings.sources.keep") }}</label>
+    {% if archive_on %}{% set form = archive_form %}
+    <label class="field wide">{{ t("settings.sources.ignore_label") }}
+      <textarea name="ignore" rows="8" spellcheck="false" aria-label="{{ t('settings.sources.ignore_label') }}"{{ marked(form, "ignore") }}>{{ form.ignore }}</textarea>
+    </label>
+    {% endif %}
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   <div class="help" data-help>
     <p>{{ t("settings.sources.archive_help") }}</p>
-    {% if not archive_on %}<p>{{ t("settings.sources.archive_off_help") }}</p>{% endif %}
+    {% if archive_on %}<p>{{ t("settings.sources.ignore_help") }}</p>{% else %}<p>{{ t("settings.sources.archive_off_help") }}</p>{% endif %}
   </div>
 {% endcall %}

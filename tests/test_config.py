@@ -760,10 +760,11 @@ def test_example_config_loads(tmp_path):
 
 def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # Uncomment every documented `# key = value` line and `# [table]` header (not prose that
-    # happens to contain an `=`): each key the example documents must be one the parser accepts.
+    # happens to contain an `=`), and the indented items and closing `# ]` of an array written
+    # over several lines: each key the example documents must be one the parser accepts.
     import re
     value = r'("[^"]*"|\[[^\]]*\]|\{.*\}|[\d._]+|true|false)'
-    text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
+    text = re.sub(rf'(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[|\s+"|\]$)', "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
     assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team_wiki"]
@@ -1818,8 +1819,29 @@ def test_archive_level_is_read(tmp_path):
     assert cfg.archive.level == 9 and cfg.archive.path == "/a"
 
 
+def test_archive_ignore_defaults_to_nothing(tmp_path):
+    cfg = load_config(_write(tmp_path, '[archive]\npath = "/a"\n'))
+    assert cfg.archive.ignore == ()
+
+
+def test_archive_ignore_is_read(tmp_path):
+    cfg = load_config(_write(tmp_path, '[archive]\npath = "/a"\n'
+                                       'ignore = [".DS_Store", "*~", "$RECYCLE.BIN"]\n'))
+    assert cfg.archive.ignore == (".DS_Store", "*~", "$RECYCLE.BIN")
+
+
 @pytest.mark.parametrize("body, message", [
     ('archive = "x"\n', "[archive] must be a table"),
+    ('[archive]\npath = "a"\nignore = "*.tmp"\n',
+     "[archive] ignore must be a list of file or folder names"),
+    ('[archive]\npath = "a"\nignore = [1]\n',
+     "[archive] ignore must be a list of file or folder names"),
+    ('[archive]\npath = "a"\nignore = [" "]\n',
+     "[archive] ignore: ' ' is no file or folder name (empty, or with / or \\)"),
+    ('[archive]\npath = "a"\nignore = ["x/*.tmp"]\n',
+     "[archive] ignore: 'x/*.tmp' is no file or folder name (empty, or with / or \\)"),
+    ("[archive]\npath = \"a\"\nignore = ['x\\y']\n",
+     "[archive] ignore: 'x\\\\y' is no file or folder name (empty, or with / or \\)"),
     ('[archive]\nlevel = 6\n', "[archive] path must be a non-empty string"),
     ('[archive]\npath = " "\n', "[archive] path must be a non-empty string"),
     ('[archive]\npath = "a"\nlevel = 10\n', "[archive] level must be an integer from 0 to 9"),
@@ -2083,3 +2105,21 @@ def test_sinks_keep_the_order_of_the_file(tmp_path):
     text = "".join(f'[sinks.{name}]\nprovider = "radar"\nbase_url = "http://r"\nbank = "{name}"\n'
                    for name in ("zeta", "alpha", "mid"))
     assert list(load_config(_write(tmp_path, text)).sinks) == ["zeta", "alpha", "mid"]
+
+
+def test_example_config_archive_ignores_the_usual_junk(tmp_path):
+    # The [archive] block of the example, uncommented line by line, ignores the same names the
+    # app writes into a new [archive] (spine_app's ARCHIVE_IGNORE).
+    lines = _example().read_text(encoding="utf-8").splitlines()
+    start = lines.index("# [archive]")
+    block = []
+    for line in lines[start:]:
+        if not line.startswith("# "):
+            break
+        block.append(line[2:])
+    cfg = load_config(_write(tmp_path, "\n".join(block) + "\n"))
+    assert cfg.archive.ignore == (
+        ".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trashes", ".fseventsd",
+        ".TemporaryItems", ".DocumentRevisions-V100", "__MACOSX",
+        "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",
+        ".directory", ".Trash-*", "*~", ".nfs*")
