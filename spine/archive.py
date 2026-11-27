@@ -38,6 +38,7 @@ import re
 import stat
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Callable
 
@@ -75,14 +76,17 @@ class MirrorResult:
 
 
 class Archive:
-    """The archive under `root`, packing with xz preset `level` (0-9, default 6).
+    """The archive under `root`, packing with xz preset `level` (0-9, default 6). `ignore` are
+    glob patterns of names `mirror` never archives ([archive] ignore; `keep` and `keep_latest`
+    archive whatever they are given).
 
     Creating an Archive touches nothing on disk; a format's folder is created when the first
     file is written into it."""
 
-    def __init__(self, root: Path, level: int = 6) -> None:
+    def __init__(self, root: Path, level: int = 6, ignore: tuple[str, ...] = ()) -> None:
         self.root = Path(root)
         self.level = level
+        self.ignore = tuple(pattern.casefold() for pattern in ignore)
 
     def keep(self, fmt: str, file: Path) -> None:
         """Pack `file` into `<root>/<fmt>/<sha12>-<file.name>.xz`; write nothing when a file
@@ -159,6 +163,10 @@ class Archive:
         broken main file is renamed to a dated version like any other and the source becomes the
         new main file; the broken file itself is kept.
 
+        A file or folder below `root` whose name matches a pattern of `ignore` (fnmatch, any
+        case: `.DS_Store`, `*~`) is left out, a folder with all it holds; it is not counted in
+        `n_files`, and what the archive has of it stays. `root` itself is never compared.
+
         Nothing in the archive is ever deleted; a file gone from the source stays. Symlinks are
         skipped, never followed. When the archive lies under `root`, its folder (and with it its
         temporary files) is skipped, so the archive never archives itself; when `root` is the
@@ -192,7 +200,8 @@ class Archive:
         except OSError as exc:
             result.failed.append((str(root), typed_text(exc)))
             return result
-        files = sorted(_walk(root, base, archive_st, result.failed), key=lambda f: f[1])
+        files = sorted(_walk(root, base, archive_st, self.ignore, result.failed),
+                       key=lambda f: f[1])
         result.n_files = len(files)
         for i, (path, rel) in enumerate(files, 1):
             try:
@@ -258,14 +267,15 @@ def anchor(root: Path) -> Path:
     return Path(root)
 
 
-def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
+def _walk(root: Path, base: Path, archive_st: os.stat_result | None, ignore: tuple[str, ...],
           failed: list[tuple[str, str]]) -> list[tuple[Path, str]]:
     """The regular files under `root` as `(path, path relative to base as posix string)`,
     without following or listing symlinks. A folder that is the archive folder (`archive_st`,
-    its stat, compared by identity) is left out, with its temporary files. A file or folder that
-    is gone by the time it is looked at (FileNotFoundError and `_gone`) is left out too; any
-    other folder that cannot be listed or file that cannot be looked at goes into `failed` as
-    `(str(path), reason)`."""
+    its stat, compared by identity) is left out, with its temporary files; so is a file or
+    folder whose name matches a pattern of `ignore` (casefolded already, `_ignored`), a folder
+    with all below it, before it is looked at. A file or folder that is gone by the time it is
+    looked at (FileNotFoundError and `_gone`) is left out too; any other folder that cannot be
+    listed or file that cannot be looked at goes into `failed` as `(str(path), reason)`."""
     files = []
 
     def report(exc: OSError) -> None:
@@ -275,6 +285,9 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
         folder = Path(dirpath)
+        if ignore:
+            dirnames[:] = [d for d in dirnames if not _ignored(d, ignore)]
+            filenames = [f for f in filenames if not _ignored(f, ignore)]
         if archive_st is not None:
             dirnames[:] = [d for d in dirnames if not _same_folder(folder / d, archive_st)]
         for name in filenames:
@@ -288,6 +301,13 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
             if stat.S_ISREG(mode):
                 files.append((path, path.relative_to(base).as_posix()))
     return files
+
+
+def _ignored(name: str, ignore: tuple[str, ...]) -> bool:
+    """Whether the file or folder name `name` matches one of the glob patterns `ignore`
+    (casefolded already), in any case."""
+    name = name.casefold()
+    return any(fnmatchcase(name, pattern) for pattern in ignore)
 
 
 def _gone(path: str | os.PathLike[str]) -> bool:

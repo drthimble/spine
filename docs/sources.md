@@ -201,6 +201,12 @@ with xz, on `spine ingest` and `spine run`:
 [archive]
 path = "knowledge/archive"   # relative to the folder of spine.toml, like db
 level = 6                    # xz preset 0-9 (default 6)
+ignore = [                   # names never archived (default: none)
+  ".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trashes", ".fseventsd",
+  ".TemporaryItems", ".DocumentRevisions-V100", "__MACOSX",          # macOS
+  "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",         # Windows
+  ".directory", ".Trash-*", "*~", ".nfs*",                           # Linux
+]
 ```
 
 - **Uploads** (every format but Claude Code and OpenWebUI): each file is packed to
@@ -241,6 +247,19 @@ level = 6                    # xz preset 0-9 (default 6)
   deleted at the source stays. A one-off `spine ingest <folder> --source claude-code` mirrors that
   folder too; a single `.jsonl` given to it is not mirrored. The first run packs everything: a
   large `~/.claude/projects` (1.6 GB, say) takes a few minutes, later runs only what changed.
+- `ignore` lists names a mirrored folder never archives: the usual junk of macOS (Finder's
+  `.DS_Store`, AppleDouble `._*` files), Windows (`Thumbs.db`, `desktop.ini`) and Linux (a
+  trash, an editor's `backup~`), which Spine would otherwise keep, and keep again as a dated
+  version each time it changes. Each pattern is a glob (`*`, `?`, `[...]`) matched against the
+  name of every file and folder below the entry's folder, never against a path, in any case; a
+  matching folder is skipped with all it holds. Without the key nothing is ignored: the list is
+  the one in spine.toml, there is none built in (`spine.toml.example` and the app, which writes
+  it into a new `[archive]`, have the one above). A name with `/` or `\` is refused. Uploads
+  are not affected: a run reads only the names its format's pattern matches anyway, and a file
+  given to `spine ingest <file>` is archived whatever its name. What the archive holds already
+  stays; to remove old junk, delete it by hand while no run is going, e.g.
+  `find knowledge/archive -name '.DS_Store*.xz' -delete` (`-print` instead of `-delete` lists
+  it first).
 - Two Claude Code entries that overlap (a copy of another machine's folder, say) share one tree,
   and a session is stored once. That is meant as a one-off import: while both stay configured,
   every run unpacks and compares one of them again, as only one can match the modification time.

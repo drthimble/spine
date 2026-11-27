@@ -62,7 +62,7 @@ CASES = {
     "unknown_keys enrich": (ENRICH + "modell = 1\n", "config.unknown_keys",
                             f"[enrich]: unknown key(s): modell; valid: {ENRICH_KEYS}"),
     "unknown_keys archive": ('[archive]\npath = "a"\nlevle = 1\n', "config.unknown_keys",
-                             "[archive]: unknown key(s): levle; valid: level, path"),
+                             "[archive]: unknown key(s): levle; valid: ignore, level, path"),
     "unknown_keys sources": ('[[sources]]\npath = "x"\nformat = "hermes-legacy"\nbogus = 1\n',
                              "config.unknown_keys",
                              "[[sources]] #1: unknown key(s): bogus; valid: api_key_env, "
@@ -209,6 +209,13 @@ CASES = {
                           "[archive] must be a table"),
     "archive_level": ('[archive]\npath = "a"\nlevel = 10\n', "config.archive_level",
                       "[archive] level must be an integer from 0 to 9"),
+    "archive_ignore": ('[archive]\npath = "a"\nignore = "x"\n', "config.archive_ignore",
+                       "[archive] ignore must be a list of file or folder names (globs such "
+                       "as \"*.tmp\")"),
+    "archive_ignore_entry": ('[archive]\npath = "a"\nignore = ["a/b"]\n',
+                             "config.archive_ignore_entry",
+                             "[archive] ignore: 'a/b' is no file or folder name (empty, or "
+                             "with / or \\)"),
     "same_repo": (_wiki("a", "w", "home = true\n") + _wiki("b", "w"), "config.same_repo",
                   "[sinks.b]: same repo as 'a'; every wiki needs a repo of its own"),
     "same_branch": (_wiki("a", "w1", "home = true\n", FORGE) + _wiki("b", "w2", "", FORGE),
