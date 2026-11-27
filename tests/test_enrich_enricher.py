@@ -161,6 +161,32 @@ def test_unknown_tag_counts_as_invalid(tmp_path):
     assert out.result == validate_result(valid_result(), TAGS)
 
 
+def _misfiled() -> dict:
+    """A valid answer except that its first rejected option names a topic the chat lacks."""
+    data = valid_result()
+    data["rejected"][0]["topic"] = "ai/memory-backends/chronos"
+    return data
+
+
+MISFILED = ("rejected[0].topic: 'ai/memory-backends/chronos' is not one of this chat's topics, "
+            "filed under 'ai/topic-layer'")
+
+
+def test_a_misfiled_record_is_a_warning_not_a_repair(tmp_path):
+    client = FakeChatClient([json.dumps(_misfiled())])
+    out = Enricher(client, TAGS).enrich(_base_events(tmp_path))
+    assert (len(client.calls), out.repairs, out.repair_errors) == (1, 0, ())
+    assert out.warnings == (MISFILED,)
+    assert out.result["rejected"][0]["topic"] == "ai/topic-layer"
+    # The warnings of an attempt that failed do not count, those of the one that passed do.
+    bad = _misfiled()
+    bad["tags"] = ["cooking"]
+    client = FakeChatClient([json.dumps(bad), VALID])
+    out = Enricher(client, TAGS).enrich(_base_events(tmp_path))
+    assert (out.repairs, out.warnings) == (1, ())
+    assert Enricher(FakeChatClient([VALID]), TAGS).enrich(_base_events(tmp_path)).warnings == ()
+
+
 def test_finish_reason_length_fails_without_retry(tmp_path):
     cut = Completion(VALID[:40], "length", 100, 8192)
     err, client = _enrich_raises(_base_events(tmp_path), [cut, VALID])

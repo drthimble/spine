@@ -352,6 +352,18 @@ def test_enriched_detail_lists_every_repair_error(tmp_path, close_after):
     assert progress[1] == (2, 2, base, "enriched", "parts=1 repairs=0 in=100 out=10 s=0")
 
 
+def test_enriched_detail_lists_every_warning(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    misfiled = valid_result()
+    misfiled["rejected"][0]["topic"] = ""
+    summary, _, progress = _run(log, store, [VALID, json.dumps(misfiled)])
+    assert _counts(summary) == (2, 2, 0, 0, 0) and summary.n_repaired == 0
+    assert progress[0][4] == "parts=1 repairs=0 in=100 out=10 s=0"
+    assert progress[1][4] == ("parts=1 repairs=0 in=100 out=10 s=0; warned: rejected[0].topic: "
+                              "'' is not one of this chat's topics, filed under 'ai/topic-layer'")
+    assert store.get(progress[1][2]).result["rejected"][0]["topic"] == "ai/topic-layer"
+
+
 # --- the previous summary ---------------------------------------------------------------------
 
 def test_runner_hands_previous_to_the_enricher(tmp_path, close_after):

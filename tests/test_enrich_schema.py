@@ -10,17 +10,29 @@ from spine.enrich.schema import (FACT_ORIGIN, FACT_STATUS,
 from spine.enrich.vocabulary import Vocabulary
 from tests.enrich_helpers import TAGS, valid_result
 
-SLUG_PATH = "is not a lowercase slug path tag/topic[/subtopic] (at most 3 segments)"
-SLUG_PATH_DEEP = ("is not a lowercase slug path tag/topic[/subtopic] "
-                  "(at most 3 segments; deeper only for a known topic)")
-TOO_DEEP = ("is not a topic path tag/topic[/subtopic] "
-            "(at most 3 segments; deeper only for a known topic)")
+SLUG_PATH = "not a lowercase slug path tag/topic[/subtopic]"
+TOO_DEEP = "more than 3 segments and not a known topic"
+RECORDS = ("decisions", "state_changes", "rejected", "hard_facts")
 
 
 def _raises(data, message, vocabulary: Vocabulary | None = None):
     """validate_result rejects `data` with exactly `message`."""
     with pytest.raises(ResultError, match=f"^{re.escape(message)}$"):
         validate_result(data, TAGS, vocabulary)
+
+
+def _lenient(data, vocabulary: Vocabulary | None = None) -> tuple[dict, list[str]]:
+    """validate_result's result for `data` and the warnings it gave."""
+    warned: list[str] = []
+    return validate_result(data, TAGS, vocabulary, warnings=warned), warned
+
+
+def _filed(data: dict, topic: str) -> dict:
+    """`data` with the topic of every record set to `topic`."""
+    for key in RECORDS:
+        for record in data[key]:
+            record["topic"] = topic
+    return data
 
 
 def _known(topics: list[dict], known: bool = False) -> list[dict]:
@@ -61,36 +73,64 @@ def test_unknown_tag_is_an_error():
     _raises(valid_result(tags=["ai", 3]), "tags[1]: unknown tag 3")
 
 
-def test_topic_outside_the_tag_list_is_an_error():
-    _raises(valid_result(topics=[{"raw": "garden/tomatoes", "role": "primary"}]),
-            "topics[0].raw: 'garden' is not a tag")
+def test_topic_outside_the_tag_list_is_dropped():
+    topics = [{"raw": "garden/tomatoes", "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+    out, warned = _lenient(_filed(valid_result(topics=topics), "ai/x"))
+    assert out["topics"] == _known(topics[1:])
+    assert warned == ["topics[0].raw: 'garden/tomatoes' dropped: 'garden' is not a tag"]
 
 
-def test_topic_must_be_a_slug_path():
-    # "ai/x\n" guards against `$` matching before a trailing newline.
-    for raw in ("AI/Topic Layer", "ai", "ai/x\n", "ai/topic_layer", "ai//x", "ai/-x",
-                "/ai/x", "ai/x/", "ai//a/b/", ""):
-        _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
-                f"topics[0].raw: {raw!r} {SLUG_PATH}")
-    _raises(valid_result(topics=[{"raw": 3, "role": "primary"}]), f"topics[0].raw: 3 {SLUG_PATH}")
-    # A bad path of more than three segments says that only a known topic may be deeper, so the
-    # repair round does not shorten a known deep label.
-    for raw in ("ai/a/b/c/", "ai/a/B/c", "ai/a/b/c d/e"):
-        _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
-                f"topics[0].raw: {raw!r} {SLUG_PATH_DEEP}")
+def test_topic_path_is_cleaned_before_the_check():
+    # Case 1 of the Mac Mini run: the model wrote the umlaut as a URL escape.
+    cleaned = {"ai/br%C3%B6tchen-sauerteig-rezept": "ai/broetchen-sauerteig-rezept",
+               "AI/Topic Layer": "ai/topic-layer", "ai/topic_layer": "ai/topic-layer",
+               "ai/x\n": "ai/x", "ai//x": "ai/x", "ai/-x": "ai/x", "/ai/x/": "ai/x",
+               "ai/Größe/Äpfel Übel": "ai/groesse/aepfel-uebel", "ai/café--crème": "ai/cafe-creme",
+               "homelab/llama.cpp": "homelab/llama-cpp"}
+    for raw, path in cleaned.items():
+        data = valid_result(topics=[{"raw": raw, "role": "primary"}])
+        out, warned = _lenient(data)
+        assert out["topics"] == _known([{"raw": path, "role": "primary"}]), raw
+        assert warned == [f"topics[0].raw: {raw!r} read as {path!r}"]
+        # The records name the topic as the model wrote it; they are cleaned the same way.
+        assert {out[key][0]["topic"] for key in RECORDS} == {path}
+    # A valid path stays as it is, without a warning.
     topics = [{"raw": "ai/x", "role": "primary"},
               {"raw": "homelab/llama-cpp/v2", "role": "primary"}]
+    assert _lenient(valid_result(topics=topics)) == (
+        validate_result(valid_result(topics=topics), TAGS), [])
     assert validate_result(valid_result(topics=topics), TAGS)["topics"] == _known(topics)
-    # Four segments are a slug path, but too deep for a topic without a vocabulary.
-    _raises(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]),
-            f"topics[0].raw: 'ai/a/b/c' {TOO_DEEP}")
+    # Two spellings of one topic are one topic, the first wins.
+    topics = [{"raw": "ai/X", "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+    assert _lenient(valid_result(topics=topics))[0]["topics"] == _known(
+        [{"raw": "ai/x", "role": "primary"}])
 
 
-def test_four_segments_say_at_most_three():
+def test_topic_that_is_no_slug_path_is_dropped():
+    # Case 2 of the Mac Mini run: an empty topic.
+    for raw in ("", "ai", "ai/", "ai/%%%", "  ", 3, None):
+        topics = [{"raw": raw, "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+        out, warned = _lenient(_filed(valid_result(topics=topics), "ai/x"))
+        assert out["topics"] == _known(topics[1:]), raw
+        assert warned == [f"topics[0].raw: {raw!r} dropped: {SLUG_PATH}"]
+
+
+def test_no_valid_topic_is_an_error():
+    # The model named topics and none is left: nothing to file the records under.
+    _raises(valid_result(topics=[{"raw": "", "role": "primary"},
+                                 {"raw": "garden/x", "role": "secondary"}]),
+            f"topics: no valid topic (topics[0].raw: '' dropped: {SLUG_PATH}; "
+            "topics[1].raw: 'garden/x' dropped: 'garden' is not a tag)")
+    # Without topics the chat files its records under "".
+    assert validate_result(valid_result(topics=[]), TAGS)["topics"] == []
+
+
+def test_unknown_topic_deeper_than_new_topic_segments_is_dropped():
     assert NEW_TOPIC_SEGMENTS == 3
-    with pytest.raises(ResultError, match=re.escape(
-            "(at most 3 segments; deeper only for a known topic)") + "$"):
-        validate_result(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]), TAGS)
+    topics = [{"raw": "ai/a/b/c", "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+    out, warned = _lenient(_filed(valid_result(topics=topics), "ai/x"))
+    assert out["topics"] == _known(topics[1:])
+    assert warned == [f"topics[0].raw: 'ai/a/b/c' dropped: {TOO_DEEP}"]
 
 
 def test_the_depth_in_the_messages_is_new_topic_segments(monkeypatch):
@@ -98,11 +138,9 @@ def test_the_depth_in_the_messages_is_new_topic_segments(monkeypatch):
     monkeypatch.setattr(schema, "NEW_TOPIC_SEGMENTS", 4)
     topics = [{"raw": "ai/a/b/c", "role": "primary"}]
     assert validate_result(valid_result(topics=topics), TAGS)["topics"] == _known(topics)
-    with pytest.raises(ResultError, match=re.escape(
-            "(at most 4 segments; deeper only for a known topic)") + "$"):
-        validate_result(valid_result(topics=[{"raw": "ai/a/b/c/d", "role": "primary"}]), TAGS)
-    with pytest.raises(ResultError, match=re.escape("(at most 4 segments)") + "$"):
-        validate_result(valid_result(topics=[{"raw": "ai/A", "role": "primary"}]), TAGS)
+    topics = [{"raw": "ai/a/b/c/d", "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+    assert _lenient(_filed(valid_result(topics=topics), "ai/x"))[1] == [
+        "topics[0].raw: 'ai/a/b/c/d' dropped: more than 4 segments and not a known topic"]
 
 
 def test_known_deep_topic_is_valid():
@@ -113,17 +151,28 @@ def test_known_deep_topic_is_valid():
               {"raw": "ai/a/b", "role": "secondary"}]
     out = validate_result(valid_result(topics=topics), TAGS, vocab)
     assert out["topics"] == _known(topics[:2], True) + _known(topics[2:])
+    # A known deep label only written wrongly is cleaned, then known.
+    out, warned = _lenient(valid_result(topics=[{"raw": "ai/a/B/c", "role": "primary"}]), vocab)
+    assert out["topics"] == _known([{"raw": "ai/a/b/c", "role": "primary"}], True)
+    assert warned == ["topics[0].raw: 'ai/a/B/c' read as 'ai/a/b/c'"]
 
 
-def test_unknown_deep_topic_is_invalid():
+def test_unknown_deep_topic_is_dropped():
     vocab = Vocabulary((("ai/a/b/c", ()),))
-    # Below a known topic, beside it or in another tag: an invented deeper path is unknown.
+    # Below a known topic, beside it or in another tag: an invented deeper path is unknown. The
+    # topic is named by its place in the answer.
     for raw in ("ai/a/b/c/d", "ai/a/b/x", "homelab/a/b/c"):
-        _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
-                f"topics[0].raw: {raw!r} {TOO_DEEP}", vocab)
-    # The topic is named by its place in the answer.
-    topics = [{"raw": "ai/a/b/c", "role": "primary"}, {"raw": "ai/a/b/d", "role": "secondary"}]
-    _raises(valid_result(topics=topics), f"topics[1].raw: 'ai/a/b/d' {TOO_DEEP}", vocab)
+        topics = [{"raw": "ai/a/b/c", "role": "primary"}, {"raw": raw, "role": "secondary"}]
+        out, warned = _lenient(valid_result(topics=topics), vocab)
+        assert out["topics"] == _known(topics[:1], True)
+        assert warned == [f"topics[1].raw: {raw!r} dropped: {TOO_DEEP}"]
+
+
+def test_topic_role_and_shape_stay_errors():
+    _raises(valid_result(topics=[{"raw": "ai/x", "role": "main"}]),
+            "topics[0].role: must be 'primary' or 'secondary'")
+    _raises(valid_result(topics=["ai/x"]), "topics[0]: not an object")
+    _raises(valid_result(topics=[{"role": "primary"}]), "topics[0].raw: missing")
 
 
 def test_unknown_keys_are_dropped():
@@ -229,13 +278,29 @@ def test_known_from_the_llm_is_ignored_and_false_without_vocabulary():
     assert [t["known"] for t in validate_result(data, TAGS, vocab)["topics"]] == [False, True]
 
 
-def test_record_topic_must_be_one_of_the_chats_topics():
-    for key in ("decisions", "state_changes", "rejected", "hard_facts"):
-        data = valid_result()
-        data[key][0]["topic"] = "honcho/ports"
-        _raises(data, f"{key}[0].topic: 'honcho/ports' is not one of this chat's topics")
-        data[key][0]["topic"] = ""
-        _raises(data, f"{key}[0].topic: '' is not one of this chat's topics")
+def test_record_with_an_unknown_topic_goes_to_the_primary_topic():
+    # Case 3 of the Mac Mini run: a record names an empty topic or one not in `topics`.
+    for key in RECORDS:
+        for topic in ("ai/memory-backends/chronos", "", "honcho/ports", 3):
+            data = valid_result(topics=[{"raw": "ai/x", "role": "secondary"},
+                                        {"raw": "ai/y", "role": "primary"}])
+            data[key][0]["topic"] = topic
+            if topic == 3:      # not a string: still an error
+                _raises(data, f"{key}[0].topic: must be a string")
+                continue
+            out, warned = _lenient(data)
+            assert out[key][0]["topic"] == "ai/y"
+            assert warned == [f"{key}[0].topic: {topic!r} is not one of this chat's topics, "
+                              "filed under 'ai/y'"]
+    # Without a primary topic the first one takes it; a dropped topic counts as unknown.
+    data = _filed(valid_result(topics=[{"raw": "", "role": "primary"},
+                                       {"raw": "ai/x", "role": "secondary"},
+                                       {"raw": "ai/y", "role": "secondary"}]), "ai/y")
+    data["rejected"][0]["topic"] = ""
+    out, warned = _lenient(data)
+    assert out["rejected"][0]["topic"] == "ai/x"
+    assert warned[-1] == ("rejected[0].topic: '' is not one of this chat's topics, "
+                          "filed under 'ai/x'")
     # A duplicate topic still counts; the check uses the raw path, not an alias.
     data = valid_result(topics=[{"raw": "ai/x", "role": "primary"},
                                 {"raw": "ai/y", "role": "secondary"},
@@ -243,19 +308,28 @@ def test_record_topic_must_be_one_of_the_chats_topics():
     data["decisions"][0]["topic"] = "ai/y"
     assert validate_result(data, TAGS)["decisions"][0]["topic"] == "ai/y"
     data["rejected"][0]["topic"] = "ai/topics"
-    with pytest.raises(ResultError, match=r"^rejected\[0\]\.topic: 'ai/topics' is not one"):
-        validate_result(data, TAGS, Vocabulary((("ai/x", ("ai/topics",)),)))
+    out, warned = _lenient(data, Vocabulary((("ai/x", ("ai/topics",)),)))
+    assert out["rejected"][0]["topic"] == "ai/x" and len(warned) == 1
 
 
 def test_record_topic_is_empty_when_the_chat_has_no_topics():
     data = valid_result(tags=["ai"], topics=[])
-    assert all(data[key][0]["topic"] == "" for key in
-               ("decisions", "state_changes", "rejected", "hard_facts"))
+    assert all(data[key][0]["topic"] == "" for key in RECORDS)
     out = validate_result(data, TAGS)
-    assert [out[key][0]["topic"] for key in
-            ("decisions", "state_changes", "rejected", "hard_facts")] == ["", "", "", ""]
+    assert [out[key][0]["topic"] for key in RECORDS] == ["", "", "", ""]
     data["state_changes"][0]["topic"] = "ai/x"
-    _raises(data, "state_changes[0].topic: 'ai/x' is not one of this chat's topics")
+    out, warned = _lenient(data)
+    assert out["state_changes"][0]["topic"] == ""
+    assert warned == ["state_changes[0].topic: 'ai/x' is not one of this chat's topics, "
+                      "filed under ''"]
+
+
+def test_warnings_go_to_the_given_list_only():
+    data = valid_result(topics=[{"raw": "ai/X", "role": "primary"}])
+    assert validate_result(data, TAGS)["topics"][0]["raw"] == "ai/x"   # no list: not kept
+    warned = ["earlier"]
+    validate_result(data, TAGS, warnings=warned)
+    assert warned == ["earlier", "topics[0].raw: 'ai/X' read as 'ai/x'"]
 
 
 def test_fact_status_and_origin_are_checked():
@@ -312,8 +386,8 @@ def test_recalled_facts_are_dropped():
     assert [f["key"] for f in out["hard_facts"]] == ["llama.cpp reranker"]
     assert len(data["hard_facts"]) == 2                    # the input is not changed
     # A recalled fact is still checked before it is dropped.
-    data["hard_facts"][0]["topic"] = "ai/elsewhere"
-    _raises(data, "hard_facts[0].topic: 'ai/elsewhere' is not one of this chat's topics")
+    data["hard_facts"][0]["origin"] = "web"
+    _raises(data, "hard_facts[0].origin: must be one of observed, user, assistant, recalled")
 
 
 def test_commit_facts_are_kept():

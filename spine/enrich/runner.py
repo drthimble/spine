@@ -19,8 +19,9 @@ from spine.schema import Event
 # a progress bar fills; a current chat and one left over by `limit` get no call. status is
 # "enriched" or "failed". detail: what the enrichment took for "enriched"
 # ("parts=… repairs=… in=… out=… s=…", after repair rounds followed by "; repaired: " and every
-# error that triggered one, joined by " | "), the error for "failed" (holding the coded message
-# of the error it was raised from, spine.messages.coded).
+# error that triggered one, joined by " | ", then, if the check fixed something on its own,
+# "; warned: " and every warning, joined the same way), the error for "failed" (holding the
+# coded message of the error it was raised from, spine.messages.coded).
 ProgressFn = Callable[[int, int, str, str, str], None]
 # previous_of(document_id, events): the chat's previous summary for Enricher.enrich, the raw text
 # (whitespace only counts as none there) or None. An EnrichError fails only that chat, as a
@@ -133,6 +134,8 @@ class EnrichRunner:
                       f"in={outcome.input_tokens} out={outcome.output_tokens} s={seconds:.0f}")
             if outcome.repair_errors:
                 detail += f"; repaired: {' | '.join(outcome.repair_errors)}"
+            if outcome.warnings:
+                detail += f"; warned: {' | '.join(outcome.warnings)}"
             self._report(i, total, document_id, "enriched", detail)
         summary.seconds = time.monotonic() - started
         return summary

@@ -75,7 +75,9 @@ the other wikis and the banks with summaries.
 
 - `spine enrich` heads its lines with `--- enrich ---`, as `run --enrich` does. Each chat sent to
   the LLM prints a line `[i/n] <document_id> -> enriched …` (its parts, repair rounds, tokens and
-  seconds) or `-> FAILED: <reason>`; a current chat prints nothing. The totals follow:
+  seconds, then `; repaired: …` with the errors of the repair rounds and `; warned: …` with what
+  the check fixed on its own, see [Topics](#topics-known-topics-and-hard-facts)) or
+  `-> FAILED: <reason>`; a current chat prints nothing. The totals follow:
   `total=… enriched=… skipped=… failed=… left=… …` (`left`: stale chats past `--limit`).
 - A request whose connection dropped is sent once more at once; an HTTP error or a timeout is not
   retried. An answer that does not fit the schema gets one repair round. A chat that still fails,
@@ -259,8 +261,20 @@ apply to the wiki's page calls as well, which use the same client.
 
 Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path
 the model makes up has at most three segments. The wiki's topics may be deeper (see
-[Topics](wiki-files.md#topics)); the model may use a deeper path only as it stands in the vocabulary, and
-any other path of more than three segments is an invalid answer that gets the repair round.
+[Topics](wiki-files.md#topics)); the model may use a deeper path only as it stands in the vocabulary.
+
+The code is lenient with topics, since one bad entry must not fail a whole chat; what it fixes on
+its own is a **warning**, not an error, and costs no repair round:
+
+- Every topic path, of a topic and of a record, is **cleaned** first: URL escapes decoded
+  (`br%C3%B6tchen` → `brötchen`), umlauts spelled out (`ä` → `ae`, `ö` → `oe`, `ü` → `ue`,
+  `ß` → `ss`), other accents dropped, lower case, every run of other characters one `-`, outer
+  `-` and empty segments removed: `AI/Topic Layer` becomes `ai/topic-layer`. A cleaned path that
+  changed is a warning.
+- A topic that is still no slug path (empty, a tag alone), whose first segment is no tag, or
+  that has more than three segments without being in the vocabulary is **dropped**.
+- Only if the model named topics and none is left is the answer invalid and gets the repair
+  round.
 
 **`$topics`** shows the model the topic vocabulary, one line per topic with its aliases
 (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic instead of
@@ -272,8 +286,10 @@ topic of a result carries **`known`**: `true` if its raw label is an id or an al
 vocabulary. The code sets it (a `known` from the model is ignored), and it records the
 vocabulary of the moment: a grown vocabulary does not make an enrichment stale.
 
-The `topic` of every decision, state change, rejected option and hard fact must be one of the
-chat's own topics (`""` for a chat without topics); anything else gets the repair round. Every
+The `topic` of every decision, state change, rejected option and hard fact names one of the
+chat's own topics (`""` for a chat without topics). One that does not, after cleaning (empty, or
+a topic missing from `topics`), is filed under the chat's first primary topic (the first topic
+if none is primary, `""` without topics), with a warning. Every
 **hard fact** carries its context besides `kind`, `key` and `value`:
 
 - `scope`: where the value holds (a host, an instance, a project); empty if unclear.
