@@ -389,6 +389,22 @@ def pull(name: str, sink) -> None:
         raise SinkSetupError(f"sink {name!r}: {exc}")
 
 
+def ready(name: str, sink) -> None:
+    """Before a sync writes into the sink `name`, after pull: its optional `ready` hook
+    (HindsightSink with create_bank = false: its bank must exist); a sink without one is ready.
+    Raises SinkSetupError "sink '<name>': <reason>" when the hook raises RuntimeError (a missing
+    bank, a refused listing) or OSError (the server out of reach)."""
+    hook = getattr(sink, "ready", None)
+    if hook is None:
+        return
+    try:
+        hook()
+    except RuntimeError as exc:
+        raise SinkSetupError(f"sink {name!r}: {exc}")
+    except OSError as exc:
+        raise SinkSetupError(f"sink {name!r}: {os_reason(exc)}")
+
+
 def enrich_prompts(enrich: EnrichConfig) -> tuple[str, str]:
     """The prompt and the merge prompt of [enrich] (`enrich`; each configured or shipped), read
     and checked, as (prompt, merge prompt). Raises SinkSetupError, its text without the

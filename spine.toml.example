@@ -135,6 +135,10 @@ bank      = "knowledge"
 # perplexity.
 async_sources = ["claude-code"]
 timeout = 120                            # seconds per request (default 120)
+# Hindsight creates a missing bank on the first delivery, with its default settings (no
+# missions, entity labels or directives). false: a sync skips this sink until the bank exists
+# (e.g. once its template is imported into Hindsight); nothing is lost meanwhile.
+# create_bank = false                     # default true
 # tags = ["medai"]                        # see "Keys every sink takes" above
 # include_untagged = false
 

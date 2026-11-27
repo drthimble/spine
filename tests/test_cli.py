@@ -890,6 +890,46 @@ def _ingest_one(tmp_path):
     return db
 
 
+def test_cli_sync_skips_a_sink_whose_missing_bank_it_may_not_create(tmp_path, monkeypatch,
+                                                                    capsys):
+    """create_bank = false: the bank is missing, so that sink is skipped with one error line
+    (rc 2) and nothing is posted to it; the other sink still delivers. Its cursor stays, so once
+    the bank exists the next sync delivers the chat without --replay."""
+    from spine import cli
+    from tests.cli_helpers import fake_bank, hindsight_sink
+
+    bank = fake_bank(monkeypatch)
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + hindsight_sink("full", "spine_full")
+               + "create_bank = false\n" + hindsight_sink("other", "other_bank"))
+    assert cli.main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    assert ("sink 'full': bank spine_full does not exist (create_bank = false): create it in "
+            "Hindsight first, e.g. import its template") in out
+    assert "spine_full" not in bank.posts and bank.posts["other_bank"]
+    bank.docs["spine_full"] = {}                 # the bank is created (e.g. its template imported)
+    assert cli.main(["sync", "--config", str(cfg), "--sink", "full"]) == 0
+    assert [item["document_id"].split("#")[0] for item in bank.posts["spine_full"]] == \
+        [item["document_id"].split("#")[0] for item in bank.posts["other_bank"]]
+
+
+def test_cli_delete_does_not_need_the_bank_a_sink_may_not_create(tmp_path, monkeypatch):
+    """Only a sync checks for the bank: a chat is deleted although the bank does not exist."""
+    from spine import cli
+    from tests.cli_helpers import fake_bank, hindsight_sink, log_state
+
+    fake_bank(monkeypatch)
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + hindsight_sink("full", "spine_full")
+               + "create_bank = false\n")
+    from spine.log import EventLog
+    log = EventLog(db)
+    (doc,) = log.document_ids()
+    log.close()
+    assert cli.main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    assert log_state(db, doc)[1] is True
+
+
 def test_cli_sync_fans_out_to_all_sinks(tmp_path, monkeypatch):
     from spine import cli
     from spine import wiring
@@ -2496,7 +2536,9 @@ def test_check_prints_a_line_per_check_and_ends_with_rc_2_on_a_failure(tmp_path,
         "ok    db: not created yet; the first run creates it",
         "fail  source perplexity nope: missing",
         "skip  [enrich]: no [enrich] (non-LLM mode)",
-        "warn  sink 'main': bank knowledge does not exist yet (the first delivery creates it)",
+        "warn  sink 'main': bank knowledge does not exist yet: the first delivery creates it with "
+        "Hindsight's default settings (no missions, entity labels or directives); import its "
+        "template first, or set create_bank = false",
         "1 problem(s)"]
     assert not db.parent.exists()
 

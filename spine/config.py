@@ -78,6 +78,7 @@ class SinkConfig:
     approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
     with_author: bool = False             # render the top-level Config.author into each document
     content: str | None = None            # hindsight: what the bank gets, of CONTENTS; None: chat
+    create_bank: bool = True              # hindsight: false = a sync never creates a missing bank
     repo: str | None = None               # wiki: the git repo, anchored to the config's directory
     wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
@@ -348,7 +349,7 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # spine.toml).
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"hindsight", "bank", "async_sources", "timeout", "with_author",
-                            "content"}),
+                            "content", "create_bank"}),
     "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "language", "with_author"}),
@@ -671,7 +672,8 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     the key). A relative path of WIKI_PATH_KEYS (`repo`, the prompts) and
     `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept), like the [enrich]
     files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given; with
-    content = "summary" it takes no `async_sources` (the key counts, not its value). A wiki's
+    content = "summary" it takes no `async_sources` (the key counts, not its value); its
+    `create_bank`, where given, a boolean (default true). A wiki's
     `language`, where given, is a non-empty string, kept as given (like [enrich] language;
     load_config checks the pack). A wiki's connection and switches are checked by _parse_forge;
     its maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none. A wiki whose
@@ -727,6 +729,7 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     approval = _choice(s, "approval", where, ("auto", "manual")) or "auto"
     with_author = bool(_bool(s, "with_author", where))
     content = _choice(s, "content", where, CONTENTS)
+    create_bank = _bool(s, "create_bank", where) is not False
     if content == "summary" and "async_sources" in s:
         raise ConfigError("config.summary_async", where=where)
     language = _str(s, "language", where)
@@ -744,7 +747,8 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
                       connection=given[provider] if provider in CONNECTIONS else None,
                       async_sources=async_sources, timeout=timeout, tags=tags,
                       include_untagged=include_untagged, approval=approval,
-                      with_author=with_author, content=content, language=language,
+                      with_author=with_author, content=content, create_bank=create_bank,
+                      language=language,
                       wiki_rules=wiki_rules, page_rules=page_rules, **api_key_source, **paths,
                       **forge)
 

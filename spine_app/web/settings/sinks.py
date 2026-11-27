@@ -184,10 +184,11 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
     adds one)."""
     if bank is None:
         values = dict(original_name="", name="", url="", bank="", content="chat",
-                      **_routing_values(None))
+                      no_create_bank=False, **_routing_values(None))
     else:
         values = dict(original_name=bank.name, name=bank.name, url=bank.url,
-                      bank=bank.bank, content=bank.content or "chat", **_routing_values(bank))
+                      bank=bank.bank, content=bank.content or "chat",
+                      no_create_bank=not bank.create_bank, **_routing_values(bank))
     form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
                        values)
     if bank is not None:
@@ -351,11 +352,13 @@ def save_hindsight():
     original = form.get("original_name", "").strip()
     url, bank = form.get("url", "").strip(), form.get("bank", "").strip()
     content = form.get("content", "").strip() or "chat"
+    # The box says "do not create the bank": unticked (sent as nothing) is the default.
+    no_create_bank = "no_create_bank" in form
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     routing = _Routing.of(form)
     kept = dict(name=form.get("name", ""), original_name=original,
                 url=masked_url(url), bank=bank, content=content,
-                **routing.kept())
+                no_create_bank=no_create_bank, **routing.kept())
 
     at = f"sink-{original}" if original else "hindsight-new"
 
@@ -379,6 +382,10 @@ def save_hindsight():
         # The core checks them (content = "summary" needs a wiki, with_author an author).
         connection["url"] = url
         table.update({"bank": bank, "content": content})
+        if no_create_bank:
+            table["create_bank"] = False
+        else:
+            table.pop("create_bank", None)        # the default: no key
         routing.apply(table, names)
         secret["name"] = hindsight_key_name(connection_name)
         name_secret(connection, "token", secret["name"], bool(api_key), instance)

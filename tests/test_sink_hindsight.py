@@ -5,6 +5,7 @@ import json
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,9 +20,10 @@ from spine.probe import INVALID_URL, Notice, ProbeError
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
-from spine.sink.hindsight import HindsightSink, HindsightSummarySink
+from spine.sink.hindsight import BankMissing, HindsightSink, HindsightSummarySink
 from spine.sink.render import author_context, render_branch, summary_context
 from spine.wiki.chatfile import chat_file_body, chat_paths, home_chat_file
+from tests.cli_helpers import fake_bank
 from tests.helpers import (FakeResponse, answer_probes, auth_follows_redirect, capture_posts,
                            make_event, silent_endpoint)
 
@@ -742,9 +744,54 @@ def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch
 def test_probe_of_a_bank_not_created_yet(monkeypatch, short_probe):
     calls = answer_probes(monkeypatch, 404, NO_BANK)
     finding = HindsightSink("http://h", "team", namespace="c/team").probe()
-    assert finding == "bank team does not exist yet (the first delivery creates it)"
+    assert finding == ("bank team does not exist yet: the first delivery creates it with "
+                       "Hindsight's default settings (no missions, entity labels or directives); "
+                       "import its template first, or set create_bank = false")
     assert isinstance(finding, Notice)                 # spine check shows it as warn
     assert calls[0]["auth"] is None and calls[0]["error"].fp.closed
+
+
+def test_probe_of_a_missing_bank_fails_when_the_sink_may_not_create_it(monkeypatch, short_probe):
+    answer_probes(monkeypatch, 404, NO_BANK)
+    sink = HindsightSink("http://h", "team", namespace="c/team", create_bank=False)
+    with pytest.raises(ProbeError, match=r"^bank team does not exist \(create_bank = false\): "
+                                         r"every sync skips this sink until it is created$"):
+        sink.probe()
+
+
+# -- ready: before a sync writes, a sink that may not create its bank checks that it exists ----
+
+def test_ready_asks_nothing_when_the_sink_may_create_its_bank(monkeypatch):
+    bank = fake_bank(monkeypatch)
+    HindsightSink("http://h", "team", namespace="c/team").ready()
+    assert bank.requests == []
+
+
+def test_ready_passes_when_the_bank_exists(monkeypatch):
+    bank = fake_bank(monkeypatch)
+    bank.docs["team"] = {}
+    HindsightSink("http://h", "team", namespace="c/team", create_bank=False).ready()
+    assert bank.requests == [("GET", "http://h/v1/default/banks/team/documents?limit=1&offset=0")]
+
+
+def test_ready_refuses_a_missing_bank_the_sink_may_not_create(monkeypatch):
+    bank = fake_bank(monkeypatch)
+    sink = HindsightSink("http://h", "team", namespace="c/team", create_bank=False)
+    with pytest.raises(BankMissing, match=r"^bank team does not exist \(create_bank = false\): "
+                                          r"create it in Hindsight first, e.g. import its "
+                                          r"template$"):
+        sink.ready()
+    assert [method for method, _ in bank.requests] == ["GET"]     # nothing posted
+
+
+def test_ready_raises_when_the_bank_cannot_be_listed(monkeypatch):
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    sink = HindsightSink("http://h", "team", namespace="c/team", create_bank=False)
+    with pytest.raises(RuntimeError, match=r"^cannot list the bank's documents: HTTP 401$"):
+        sink.ready()
 
 
 @pytest.mark.parametrize("body", [b'{"detail": "Not Found"}', b"not found", b""],

@@ -189,6 +189,7 @@
     <label class="field">{{ t("settings.sinks.hindsight.content") }}
       <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("settings.sinks.hindsight.content_chat") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("settings.sinks.hindsight.content_summary") }}</option></select>
     </label>
+    <label class="field check"><input type="checkbox" name="no_create_bank"{% if form.no_create_bank %} checked{% endif %}> {{ t("settings.sinks.hindsight.no_create_bank") }}</label>
     {{ secret_field(t("settings.secret.key"), "api_key") }}
 {{ approval_field(form) }}
 {{ author_field(form, view.author) }}
@@ -230,6 +231,7 @@
     <p id="bank-name-help">{{ t("settings.sinks.hindsight.name_help_html") }}</p>
     {% call more() %}
     <p>{{ t("settings.sinks.hindsight.more_content_html") }}</p>
+    <p>{{ t("settings.sinks.hindsight.more_create_bank_html") }}</p>
     <p>{{ t("settings.sinks.hindsight.more_key_html") }}</p>
     <p>{{ t("settings.sinks.by_hand_html", a="timeout", b="async_sources") }}</p>
     {% endcall %}
