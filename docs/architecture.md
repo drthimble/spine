@@ -19,14 +19,15 @@ describes the system as built; the reasons behind it are in the design specs in
                                                                           └─ wiki (git) ─▶ Forge
 ```
 
-Four engines each drive a pluggable implementation, chosen by name from a registry; these are
-the four extension points ([extending.md](extending.md)):
+Three engines each drive a pluggable implementation, chosen by name from a registry; with the
+LLM client, which has one implementation and no registry, these are the four extension points
+([extending.md](extending.md)):
 
 | Engine | Drives | Registry | Seam |
 |---|---|---|---|
 | `spine/ingest.py` | a **normalizer** per source format | `NORMALIZERS` | `normalizer.base.Normalizer` |
 | `spine/sink/runner.py` | a **sink** per provider | `SINK_BUILDERS` | `sink.base.Sink` |
-| `spine/enrich/runner.py` | an **LLM provider** | `LLM_PROVIDERS` | `enrich.llm.ChatClient` |
+| `spine/enrich/runner.py` | an **LLM client** | (one: `OpenAIChatClient`) | `enrich.llm.ChatClient` |
 | `spine/wiki/publish.py` | a **forge** for a wiki's remote | `FORGES` | `wiki.forge.Forge` |
 
 Ingest, the enrichment and the sinks share no state: they meet only in the SSOT file. Ingest
@@ -111,8 +112,9 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 - **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
   (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
   connection's values into the fields of each sink that names it, so the rest of the core sees
-  sinks only; the knowledge-proxy reads the same tables.
-- **Cursor**: how far a sink has read the log, kept per provider and bank (a wiki: its repo).
+  sinks only; Thalamus reads the same tables.
+- **Cursor**: how far a sink has read the log, kept per provider and namespace: a Hindsight
+  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo.
   **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
 - **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
@@ -220,12 +222,12 @@ replay.
 ## Sink path
 
 The sink runner drives one sink. The provider implements `upsert(doc)` and may add hooks:
-`render` (another shape per branch), `render_chat` (one item per chat instead of per branch),
+`render_chat` (its own items for a chat: another shape per branch, or one per chat),
 `delivered` and `outdated` (a correction pass), `finish` (once per run), `pull` (before a command
 writes into it) and `delete` (deleting and rejecting only). One sync:
 
-1. Read the cursor of the sink's provider and namespace (its bank, a wiki's repo) and note the
-   log's head **first**.
+1. Read the cursor of the sink's provider and namespace (`<connection>/<bank>`, a radar's bank,
+   a wiki's repo) and note the log's head **first**.
 2. Collect the chats touched by events after the cursor, plus the sink's retry list; drop the
    chats on the delete list. Chats of the sink's `async_sources` come last.
 3. Per chat, read its events, then ask the **gate**. The first answer that applies wins:
@@ -235,8 +237,8 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
    - *deferred* again, for a precondition checked past the filter (another wiki or a summary
      sink waiting for the home wiki's file of the chat).
    - *unapproved*: `approval = "manual"` and no approval matches the chat as it is now.
-   - *deliver*: one item per branch (or the sink's own `render`, or one per chat with
-     `render_chat`) goes to `upsert`, carrying the chat's tags. On failure the chat goes
+   - *deliver*: one item per branch (or what the sink's own `render_chat` gives) goes to
+     `upsert`, carrying the chat's tags. On failure the chat goes
      on the retry list; on success it leaves it.
 
    The events are read before the checks on purpose: turns ingested meanwhile were not checked
@@ -253,9 +255,12 @@ A replay sets the cursor to 0 and syncs. **Replay and incremental sync reach the
 
 **Fan-out.** `spine sync` and `spine run` sync every sink: the home wiki first, then in the order
 of `spine.toml`, each on its own, so one sink's failure does not stop the others. `--sink NAME`
-syncs one. Without a sink they refuse. Two sinks on the same provider and bank
-share one cursor and retry list: `sync` warns, and `load_config` refuses it when one of them has
-`approval = "manual"` or `content = "summary"`.
+syncs one. Without a sink they refuse. Two sinks share one cursor and retry list only on the
+same provider and namespace (for Hindsight: the same connection and bank); two connections to one
+Hindsight server keep a cursor each, and both deliver into the bank. `sync` warns in both cases
+(it compares the server address spelled one way: `bank_of` in `spine/config.py`), and
+`load_config` refuses either when one of the two has `approval = "manual"` or
+`content = "summary"`.
 
 **The wiki** (`sink/wiki.py` over `wiki/`; see [the wiki](wiki.md)) writes one chat file per
 chat into a git repo. The home wiki renders it from the chat's enrichment; every other wiki
@@ -271,10 +276,10 @@ header, never in a URL or git's configuration files, and never prompts.
 
 ### Preconditions & the non-LLM mode
 
-A sink type names the parts of the enrichment (`tags`, `topics`, `summary`) it depends on:
-`requires`, which it cannot work without, and `uses`, which it uses when they exist. Hindsight
-uses the tags; the wiki requires the summary and topics; a summary sink requires the
-summary; the radar names none. A `tags` filter adds `tags` to what a sink requires.
+A sink type says how it depends on the enrichment (one call makes all of it: tags, topics,
+summary): `enrichment = "required"`, it cannot work without it, or `"used"`, it uses it when it
+exists. Hindsight uses it (the tags); the wiki and a summary sink require it; the radar names
+none. A `tags` filter makes a sink require it.
 
 - Required but no `[enrich]`: a config error for that sink. `sync` prints and records it, skips
   the sink with rc 2, and runs the others.
@@ -386,6 +391,9 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
 - **A failed upsert is isolated.** It waits on the retry list and is retried in full every run
   until it succeeds. With `async_sources`, success means *accepted for background extraction*,
   not *extracted*: a failure in Hindsight's extraction is not seen here.
+- **Every table at once.** Every connection that writes the SSOT creates all its tables
+  (`spine/tables.py`), whichever store opens it; a read-only one leaves the file as it is and
+  reads a table the file lacks (an old file no writer of this version has opened) as empty.
 - **`offset` is `INTEGER PRIMARY KEY AUTOINCREMENT`**: never reused, so a cursor can never be
   undercut by a re-appended event.
 - **The log is append-only in the database**: a trigger refuses every UPDATE, and a DELETE

@@ -44,10 +44,11 @@ from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E
 from spine_app.web.security import cookie_name                  # noqa: E402
 from spine_app.web.sidebar import sidebar_cookie                # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
-                               in_english, in_german, in_request, log_in, runner, secret,
-                               strict, thalamus_scenario, wait_until)
+                               in_english, in_german, in_request, log_in, output_value, runner,
+                               secret, strict, thalamus_scenario, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
+from tests.helpers import alive                                 # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -519,7 +520,7 @@ def test_the_overview_explains_its_words(client, inst, secret):
 
 
 def test_a_chat_held_for_two_reasons_counts_in_both(client, inst, secret):
-    # Review Focus 2: one chat held back for both reasons counts in both parts; a reason the app
+    # One chat held back for both reasons counts in both parts; a reason the app
     # does not know (a newer core) is a holding back without a reason, never its raw name.
     own = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"enrichment": 1, "home wiki": 1}}
     other = {"n_conversations": 1, "n_deferred": 1, "n_waiting": {"later": 1}}
@@ -566,7 +567,7 @@ def test_deferred_shows_as_held_not_error(client, inst, secret):
 
 
 def test_failure_reasons_are_escaped_and_name_an_unknown_chat_by_its_id(client, inst, secret):
-    # Review Focus 4: a reason with HTML in it, of a chat that is not in the SSOT.
+    # A reason with HTML in it, of a chat that is not in the SSOT.
     failed = [["gone:1", "<b>HTTP 500</b>"]]
     _finished_run(inst, {"enrich": {"n_enriched": 0, "n_left": 0, "n_failed": 1,
                                     "failed": failed},
@@ -1035,10 +1036,10 @@ def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     assert "kein Home-Wiki" not in _page(client).text
 
 
-# --- the card "Agenten-Zugang" (Thalamus) -----------------------------------------------------
+# --- the card "Begleit-Apps", its row Thalamus ------------------------------------------------
 
 THALAMUS_ON = CONFIGURED + "[app]\nthalamus = true\n"
-THALAMUS_READS = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
+THALAMUS_ROW = "Thalamus: MCP-Server für das Gedächtnis deiner Agenten"
 
 
 @pytest.fixture
@@ -1062,7 +1063,8 @@ def thalamus_calls(monkeypatch):
 
 
 def _thalamus_card(page: Node) -> Node:
-    return page.one("[data-card=thalamus]")
+    """Thalamus' row in the card "Begleit-Apps"."""
+    return page.one("[data-card=apps] [data-app=thalamus]")
 
 
 def _card_buttons(card: Node) -> list[tuple[str, str]]:
@@ -1075,8 +1077,8 @@ def test_no_thalamus_card_when_switched_off(client, inst, secret, thalamus_calls
     thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)     # running all the same
     thalamus_calls.url_calls = 0
     page = _page(log_in(client, secret))
-    assert page.first("[data-card=thalamus]") is None
-    assert "Agenten-Zugang" not in page.text
+    assert page.first("[data-card=apps]") is None
+    assert "Begleit-Apps" not in page.text
     assert thalamus_calls.finds == 0 and thalamus_calls.url_calls == 0
 
 
@@ -1085,22 +1087,24 @@ def test_thalamus_card_running(client, inst, secret, thalamus_calls, fake_thalam
     thalamus_calls.exe = fake_thalamus
     url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
-    card = _thalamus_card(_page(log_in(client, secret)))
+    page = _page(log_in(client, secret))
+    card = _thalamus_card(page)
     assert thalamus_calls.url_calls == 1                    # once per page load
-    assert card.one("h3").text == "Agenten-Zugang"
-    assert card.one(".t").text == "Thalamus läuft."
-    assert card.one(".d").text == THALAMUS_READS
-    link = card.one("a", text="Thalamus öffnen ↗")
+    assert page.one("[data-card=apps] h3").text == "Begleit-Apps"
+    assert card["id"] == "thalamus"                         # the anchor its buttons come back to
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus läuft."
+    link = card.one("a", text="Öffnen ↗")
     assert (link["href"], link["target"], link["rel"]) == (url, "_blank", "noreferrer")
     assert _card_buttons(card) == [("Stoppen", "/thalamus/stop#thalamus")]
     assert notes(card) == []
     # In English.
-    card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one("h3").text == "Agent access"
-    assert card.one(".t").text == "Thalamus is running."
-    assert card.one(".d").text == ("Claude Desktop and Claude Code read your wikis and banks "
-                                   "through Thalamus.")
-    assert card.one("a", text="Open Thalamus ↗")["href"] == url
+    page = english_page(in_english(client).get(f"{BASE}/"))
+    card = _thalamus_card(page)
+    assert page.one("[data-card=apps] h3").text == "Companion apps"
+    assert card.one(".t").text == "Thalamus: MCP server for your agents' memory"
+    assert card.one(".d").text == "Thalamus is running."
+    assert card.one("a", text="Open ↗")["href"] == url
     assert [text for text, _ in _card_buttons(card)] == ["Stop"]
 
 
@@ -1110,19 +1114,19 @@ def test_thalamus_card_not_running(client, inst, secret, thalamus_calls, fake_th
     thalamus_calls.exe = fake_thalamus
     card = _thalamus_card(_page(log_in(client, secret)))
     assert thalamus_calls.url_calls == 1
-    assert card.one(".t").text == "Thalamus läuft nicht oder antwortet nicht."
-    assert card.one(".d").text == THALAMUS_READS
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus läuft nicht oder antwortet nicht."
     assert card.first("a") is None
     assert _card_buttons(card) == [("Starten", "/thalamus/start#thalamus")]
     card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert [text for text, _ in _card_buttons(card)] == ["Start"]
 
 
 @pytest.mark.parametrize("running", [False, True], ids=["not_yet", "answering"])
 def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_calls,
                                                fake_thalamus, monkeypatch, running):
-    # The app opens its overview while its own start of Thalamus runs: the card says so, offers
+    # The app opens its overview while its own start of Thalamus runs: the row says so, offers
     # no "Start" and fetches itself from the overview every second; one that answers already is
     # running.
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
@@ -1131,21 +1135,21 @@ def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_ca
     monkeypatch.setattr(thalamus, "starting", lambda: True)
     card = _thalamus_card(_page(log_in(client, secret)))
     if running:
-        assert card.one(".t").text == "Thalamus läuft."
-        assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+        assert card.one(".d").text == "Thalamus läuft."
+        assert card.one("a", text="Öffnen ↗")["href"] == url
         assert card.get("hx-get") is None
         return
-    assert card.one(".t").text == "Thalamus wird gerade gestartet …"
-    assert card.one(".d").text == THALAMUS_READS
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus wird gerade gestartet …"
     assert card.first("a") is None and card.all("button") == []
     assert (card["hx-get"], card["hx-trigger"], card["hx-select"], card["hx-swap"]) == (
         "/", "every 1s", "#thalamus", "outerHTML")
     card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is starting …"
+    assert card.one(".d").text == "Thalamus is starting …"
     # Once the start has ended, the card fetched anew shows the state, without polling.
     monkeypatch.setattr(thalamus, "starting", lambda: False)
     card = _thalamus_card(english_page(client.get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert card.get("hx-get") is None
 
 
@@ -1192,7 +1196,7 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
     assert [json.loads(line) for line in starts] == [
         ["app", "--include", str(inst.config_path), "--no-browser"]]
     card = _thalamus_card(_page(client))
-    assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+    assert card.one("a", text="Öffnen ↗")["href"] == url
     # Started once more while it runs: the include goes to the running one, no second start.
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
     assert len((fake_thalamus.parent / "starts.log").read_text(
@@ -1250,7 +1254,7 @@ def test_start_output_is_text_and_never_empty(client, inst, secret, thalamus_cal
     def fails(exe, config_path, logs_dir):
         raise thalamus.ThalamusError(output)
 
-    monkeypatch.setattr(thalamus, "ensure_running", fails)
+    monkeypatch.setattr(thalamus, "start", fails)
     response = log_in(client, secret).post(f"{BASE}/thalamus/start", headers=OWN)
     assert response.status_code == 422
     raw = response.get_data(as_text=True)
@@ -1418,19 +1422,6 @@ def test_secret_never_in_rendered_pages(client, secret):
 # --- runs: "Jetzt aktualisieren", the live output, Anhalten, Abbrechen ---------------------------
 
 PORTION = ("run", "--enrich", "--limit")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def _value(job, prefix: str) -> str:
-    """The rest of the first output line of `job` that starts with `prefix`."""
-    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
 
 
 def _write_config(inst, *, sources=True, sinks=True, enrich=False, extra="") -> None:
@@ -1664,7 +1655,7 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
 ])
 def test_the_panel_names_the_state_as_the_overview_does(run_client, runner, inst,
                                                         details, rc, word):
-    # Review Focus 5: the word of run_outcome, the same as on the overview; "rc" only in the
+    # The word of run_outcome, the same as on the overview; "rc" only in the
     # title of the state.
     _write_config(inst, enrich=True)
     entry = {"rc": rc}
@@ -1768,14 +1759,14 @@ def test_quit_with_cancel_leaves_no_child(run_client, runner, inst, shutdown):
     _write_config(inst)
     _scenario(inst, {"grandchild": True, "wait_for": "go"})
     job = _start(run_client, runner)
-    child, grandchild = int(_value(job, "pid ")), int(_value(job, "grandchild "))
+    child, grandchild = int(output_value(job, "pid ")), int(output_value(job, "grandchild "))
     with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
         assert response.status_code == 200
         assert "beendet" in response.get_data(as_text=True)
     assert shutdown.calls == 1
     assert job.wait(TIMEOUT) and job.state == "cancelled"
-    assert not _alive(child)
-    wait_until(lambda: not _alive(grandchild))        # reaped by init once it is dead
+    assert not alive(child)
+    wait_until(lambda: not alive(grandchild))        # reaped by init once it is dead
 
 
 def test_quit_with_cancel_without_a_run_quits(run_client, shutdown):
@@ -2275,12 +2266,57 @@ def test_runs_now_compares_the_starts_as_times():
     assert not runs_now(None, job) and not runs_now(run("2026-11-15T21:00:06+00:00"), None)
 
 
-def test_the_stylesheet_is_served(client):
-    # How the pages look is the browser's to judge; that the stylesheet comes is the app's.
-    response = client.get(f"{BASE}/static/app.css")         # a static file: no cookie needed
-    assert response.status_code == 200 and response.mimetype == "text/css"
-    assert response.get_data(as_text=True).strip()
-    response.close()
+def test_the_stylesheets_are_served(client):
+    # How the pages look is the browser's to judge; that the stylesheets come is the app's:
+    # base.css (shared with Thalamus) and app.css (Spine's own).
+    for name in ("base.css", "app.css"):
+        response = client.get(f"{BASE}/static/{name}")      # a static file: no cookie needed
+        assert response.status_code == 200 and response.mimetype == "text/css"
+        assert response.get_data(as_text=True).strip()
+        response.close()
+
+
+def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):
+    # app.css builds on base.css (its tokens, and a rule of the same weight wins when later).
+    log_in(client, secret)
+    for path in ("/", "/settings/sources", "/chats"):
+        page = client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', page) == [
+            "/static/base.css", "/static/app.css"]
+
+
+def test_every_colour_is_a_token():
+    web = Path(__file__).parent.parent / "spine_app" / "web"
+    files = [web / "static" / "base.css", web / "static" / "app.css", web / "static" / "app.js",
+             web / "static" / "claude_chat_export.js", *sorted((web / "templates").glob("*.html"))]
+    # Dark mode overrides base.css's tokens; a colour named anywhere else would stay light. So a
+    # colour (hex, rgb(), hsl(), white, black) is only allowed inside a :root{…} block, the
+    # tokens; currentColor and transparent are no colours of their own. A hex needs a value's
+    # place: an anchor (href="#add") or an entity (&#160;) is none.
+    colour = re.compile(r"(?<![&\w\"'/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b"
+                        r"|\brgba?\(|\bhsla?\(|:\s*(?:white|black)\b(?!-)")
+    roots = re.compile(r":root\{[^}]*\}")
+    found = {path.name: colour.findall(roots.sub("", path.read_text(encoding="utf-8")))
+             for path in files}
+    assert {name: hits for name, hits in found.items() if hits} == {}
+    assert colour.findall("a{color:white}") and not colour.findall('<a href="#add">&#160;')
+
+    # base.css names the tokens for light and for dark; bye.html, which loads no stylesheet, copies
+    # the few it needs, with the same values.
+    def tokens(text):
+        light, dark = re.findall(r":root\{([^}]*)\}", text)
+        return [dict(re.findall(r"(--[\w-]+):([^;]+)", block)) for block in (light, dark)]
+
+    base, bye = ((web / name).read_text(encoding="utf-8")
+                 for name in ("static/base.css", "templates/bye.html"))
+    for text in (base, bye):
+        assert "color-scheme:light dark" in text and "@media (prefers-color-scheme:dark){" in text
+    # Every page (bye.html too) tells the browser before the stylesheet comes, so it does not
+    # flash light.
+    head = (web / "templates" / "base.html").read_text(encoding="utf-8")
+    assert '<meta name="color-scheme" content="light dark">' in head
+    for base_mode, bye_mode in zip(tokens(base), tokens(bye)):
+        assert bye_mode and {name: base_mode.get(name) for name in bye_mode} == bye_mode
 
 
 def test_the_app_script_is_served_and_every_page_loads_it(client, secret):

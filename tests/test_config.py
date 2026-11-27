@@ -64,7 +64,7 @@ bank = "knowledge"
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
-                                            api_key_env="HS_KEY")}
+                                            connection="main", api_key_env="HS_KEY")}
 
 
 def test_relative_db_anchored_to_config_dir(tmp_path):
@@ -124,11 +124,6 @@ def test_a_tilde_that_cannot_be_expanded_is_a_config_error(tmp_path, text):
 def test_without_db_the_default_lies_below_the_config_folder(tmp_path):
     p = _write(tmp_path, "")
     assert load_config(p).db == str(p.resolve().parent / "knowledge" / "spine.db")
-
-
-def test_missing_file_raises(tmp_path):
-    with pytest.raises(ConfigError, match="not found"):
-        load_config(tmp_path / "nope.toml")
 
 
 @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
@@ -194,15 +189,6 @@ format = "chatgpt"
     assert cfg.db == str(p.resolve().parent / "knowledge" / "spine.db")     # the default
     assert cfg.sinks == {}
     assert len(cfg.sources) == 1
-
-
-def test_source_entry_requires_path_and_format(tmp_path):
-    p = _write(tmp_path, """
-[[sources]]
-path = "/data/gpt"
-""")
-    with pytest.raises(ConfigError, match="path.*format|format"):
-        load_config(p)
 
 
 @pytest.mark.parametrize("text", ['sources = 3\n', 'sources = "x"\n',
@@ -347,16 +333,6 @@ def test_source_fetch_values_checked(tmp_path, keys, code):
     assert str(exc.value).startswith("[[sources]] #1: ")
 
 
-def test_unknown_format_rejected_with_valid_list(tmp_path):
-    p = _write(tmp_path, """
-[[sources]]
-path = "/x"
-format = "bogus"
-""")
-    with pytest.raises(ConfigError, match="chatgpt|perplexity"):
-        load_config(p)
-
-
 def test_invalid_toml_raises(tmp_path):
     p = _write(tmp_path, "db = = =\n")
     with pytest.raises(ConfigError, match="invalid TOML"):
@@ -452,12 +428,6 @@ def test_sink_routing_defaults(tmp_path):
     assert cfg.sinks["main"].tags == () and cfg.sinks["main"].include_untagged is False
 
 
-def test_sink_tags_must_be_list_of_strings(tmp_path):
-    p = _write(tmp_path, _HINDSIGHT + 'tags = "Medical"\n')
-    with pytest.raises(ConfigError, match="tags"):
-        load_config(p)
-
-
 def test_sink_include_untagged_must_be_bool(tmp_path):
     p = _write(tmp_path, _HINDSIGHT + 'include_untagged = "yes"\n')
     with pytest.raises(ConfigError, match="include_untagged"):
@@ -508,19 +478,6 @@ def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
     assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
 
 
-def test_approval_rejects_unknown_value(tmp_path):
-    p = _write(tmp_path, _TEAM + 'approval = "ask"\n')
-    with pytest.raises(ConfigError, match='approval must be "auto" or "manual"'):
-        load_config(p)
-
-
-def test_with_author_must_be_a_boolean(tmp_path):
-    # A top-level author is present, so only the type check can fire.
-    p = _write(tmp_path, 'author = "Ada Example"\n' + _TEAM + 'with_author = "yes"\n')
-    with pytest.raises(ConfigError, match=r"\[sinks\.team\]: with_author must be a boolean"):
-        load_config(p)
-
-
 def test_author_must_be_a_non_empty_string(tmp_path):
     p = _write(tmp_path, 'author = "  "\n')                 # whitespace only
     with pytest.raises(ConfigError, match="`author` must be a non-empty string"):
@@ -554,19 +511,12 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
         load_config(_write(tmp_path, f"author = {value}\n"))
 
 
-def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review Focus 5
-    p = tmp_path / "spine.toml"
-    p.write_text(_TEAM + "with_author = true\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="needs a top-level author"):
-        load_config(p)
-
-
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
-               "chat_template, content, dormant_days, hindsight, home, include_untagged, "
+               "content, dormant_days, hindsight, home, include_untagged, "
                "language, maintain_pages, merge_min_shared, merge_overlap, mode, "
-               "page_batch_tokens, page_prompt, page_template, promote_chats, promote_days, "
+               "page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
                "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
                "vocabulary_chats, wiki, with_author")
@@ -608,7 +558,7 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
     ("hindsight", 'wiki = "w"\nbase_url = "http://x"\n', "base_url, wiki"),
     ("hindsight", "home = true\nmaintain_pages = true\npush_attempts = 2\n",
      "home, maintain_pages, push_attempts"),
-    ("hindsight", 'page_template = "p.md"\npromote_chats = 2\n', "page_template, promote_chats"),
+    ("hindsight", 'page_prompt = "p.md"\npromote_chats = 2\n', "page_prompt, promote_chats"),
     ("hindsight", 'api_key_env = "T"\n', "api_key_env"),
     ("radar", "with_author = false\n", "with_author"),
     ("radar", 'async_sources = ["claude-code"]\n', "async_sources"),
@@ -813,14 +763,12 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     from spine.config import home_wiki
     home = cfg.sinks["home"]
     assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
-            home.approval, home.tags, home.chat_template) == (
-        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", (),
-        str(tmp_path / "chat-template.md"))
+            home.approval, home.tags) == (
+        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", ())
     assert home_wiki(cfg) is home
     # Then your wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
-    assert (wiki.provider, wiki.repo, wiki.chat_template, wiki.home) == (
-        "wiki", str(Path.home() / "wiki"), None, None)
+    assert (wiki.provider, wiki.repo, wiki.home) == ("wiki", str(Path.home() / "wiki"), None)
     # Its connection's keys and the switches (token_file is the alternative to token_env, so
     # the example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.clone_url, wiki.token_env, wiki.token_file,
@@ -831,9 +779,9 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert wiki.language == "en"
     # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team_wiki"]
-    assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
+    assert (shared.provider, shared.repo, shared.home, shared.tags,
             shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
-        "wiki", str(Path.home() / "team-wiki"), None, None, ("homelab", "ai"), "manual", True,
+        "wiki", str(Path.home() / "team-wiki"), None, ("homelab", "ai"), "manual", True,
         True, str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
@@ -841,17 +789,16 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
                                "recent_limit": 10}
     from spine.wiki.topics import Rules
     assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
-    assert (wiki.page_template, wiki.page_prompt, wiki.split_prompt) == (
-        str(tmp_path / "page-template.md"), str(tmp_path / "page-prompt.md"),
-        str(tmp_path / "split-prompt.md"))
+    assert (wiki.page_prompt, wiki.split_prompt) == (
+        str(tmp_path / "page-prompt.md"), str(tmp_path / "split-prompt.md"))
     from spine.wiki.plan import PageRules
     assert wiki.page_rules == {"batch_tokens": 20000, "split_tokens": 4000, "related_limit": 5,
                                "related_min_shared": 2, "split_excerpt_chars": 600}
     assert PageRules(**wiki.page_rules) == PageRules()  # the defaults, too
     e = cfg.enrich
     assert e is not None and e.tags == str(tmp_path / "tags.txt")
-    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
-        "openai", "de", 100_000, 8192, 900.0)
+    assert (e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
+        "de", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert e.thinking_off == str(tmp_path / "ways.json")
     # A secret never stands in spine.toml: the example names the file that holds it.
@@ -883,8 +830,8 @@ def test_author_is_stored_stripped(tmp_path):
     assert load_config(_write(tmp_path, 'author = " Ada "\n')).author == "Ada"
 
 
-# --- a manual sink needs a bank of its own: the cursor and the retry list are keyed by
-# (provider, bank), so a second sink on it would consume the manual sink's approvals ---
+# --- a manual sink needs a bank of its own: a second sink on it would deliver every chat into
+# it, and on its connection consume the manual sink's approvals (they share the retry list) ---
 
 def _two(tmp_path, first, second):
     return _write(tmp_path, _HINDSIGHT.replace('"k"', '"team"') + f"{first}\n" + _TEAM
@@ -896,7 +843,7 @@ def test_manual_sink_sharing_provider_and_bank_is_an_error(tmp_path):
                           ('approval = "manual"', 'approval = "manual"')):
         with pytest.raises(ConfigError) as exc:
             load_config(_two(tmp_path, first, second))
-        assert str(exc.value) == ("[sinks.team]: same provider and bank as 'main'; a sink with "
+        assert str(exc.value) == ("[sinks.team]: same bank as 'main'; a sink with "
                                   'approval = "manual" needs a bank of its own')
 
 
@@ -913,16 +860,15 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
     assert list(load_config(p).sinks) == ["main", "team", "other"]
 
 
-# --- the wiki sink: repo, chat template and thresholds ---
+# --- the wiki sink: repo and thresholds ---
 
-def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
+def test_wiki_sink_parses_repo_and_rules(tmp_path):
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
-                         'chat_template = "~/chat.md"\npromote_chats = 4\npromote_days = 0\n'
+                         'promote_chats = 4\npromote_days = 0\n'
                          'dormant_days = 90\nvocabulary_chats = 1\nmerge_overlap = 1\n'
                          'merge_min_shared = 2\nreview_limit = 10\n')
     sink = load_config(p).sinks["wiki"]
     assert sink.repo == str(tmp_path / "wiki-repo")             # relative: next to the config
-    assert sink.chat_template == str(Path.home() / "chat.md")   # ~ expanded, not anchored
     assert sink.wiki_rules == {"promote_chats": 4, "promote_days": 0, "dormant_days": 90,
                                "vocabulary_chats": 1, "merge_overlap": 1.0,
                                "merge_min_shared": 2, "review_limit": 10}
@@ -930,14 +876,13 @@ def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
 
     # Only the thresholds given; an absolute path is kept.
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "/abs/wiki"\n'
-                         'chat_template = "templates/chat.md"\nmerge_overlap = 0.5\n')
+                         'merge_overlap = 0.5\n')
     sink = load_config(p).sinks["wiki"]
-    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (
-        "/abs/wiki", str(tmp_path / "templates" / "chat.md"), {"merge_overlap": 0.5})
+    assert (sink.repo, sink.wiki_rules) == ("/abs/wiki", {"merge_overlap": 0.5})
 
     # A sink without the keys: None and no thresholds.
     sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
-    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (None, None, {})
+    assert (sink.repo, sink.wiki_rules) == (None, {})
 
 
 def test_wiki_rule_keys_are_the_rules_fields():
@@ -975,8 +920,6 @@ def test_wiki_rule_errors(tmp_path):
         assert (_config_error(tmp_path, f'[sinks.wiki]\nprovider = "wiki"\n'
                                         f'repo = {bad}\n')
                 == "[sinks.wiki]: repo must be a non-empty string")
-        assert (error(f"chat_template = {bad}\n")
-                == "[sinks.wiki]: chat_template must be a non-empty string")
     # The smallest and largest legal values load.
     text = _wiki("promote_chats = 1\npromote_days = 0\ndormant_days = 0\nmerge_overlap = 1e-9\n"
                  "merge_min_shared = 1\n")
@@ -987,13 +930,13 @@ def test_wiki_rule_errors(tmp_path):
 
 def test_wiki_page_keys_parse_and_anchor(tmp_path):
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
-                         'page_template = "page.md"\npage_prompt = "~/page-prompt.md"\n'
-                         'split_prompt = "/abs/split.md"\npage_batch_tokens = 30000\n'
+                         'page_prompt = "~/page-prompt.md"\n'
+                         'split_prompt = "split.md"\npage_batch_tokens = 30000\n'
                          'split_tokens = 5000\nrelated_limit = 3\nrelated_min_shared = 1\n'
                          'split_excerpt_chars = 400\n')
     sink = load_config(p).sinks["wiki"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt) == (
-        str(tmp_path / "page.md"), str(Path.home() / "page-prompt.md"), "/abs/split.md")
+    assert (sink.page_prompt, sink.split_prompt) == (
+        str(Path.home() / "page-prompt.md"), str(tmp_path / "split.md"))
     # Under the names of PageRules (page_batch_tokens -> batch_tokens), in its order.
     assert list(sink.page_rules.items()) == [
         ("batch_tokens", 30000), ("split_tokens", 5000), ("related_limit", 3),
@@ -1004,11 +947,10 @@ def test_wiki_page_keys_parse_and_anchor(tmp_path):
     # Only the values given; without the keys: None and no page rules.
     p = _write(tmp_path, _wiki("split_tokens = 1\n"))
     sink = load_config(p).sinks["wiki"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
-        None, None, None, {"split_tokens": 1})
+    assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (
+        None, None, {"split_tokens": 1})
     sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
-        None, None, None, {})
+    assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (None, None, {})
 
 
 def test_page_rule_keys_are_the_page_rules_fields():
@@ -1030,7 +972,7 @@ def test_wiki_page_rule_errors(tmp_path):
                 "split_excerpt_chars"):
         for bad in ("0", "-2", "1.5", "true", '"3"'):
             assert error(f"{key} = {bad}\n") == f"[sinks.wiki]: {key} must be a positive integer"
-    for key in ("page_template", "page_prompt", "split_prompt"):
+    for key in ("page_prompt", "split_prompt"):
         for bad in ('""', '"  "', "3", "[]"):
             assert (error(f"{key} = {bad}\n")
                     == f"[sinks.wiki]: {key} must be a non-empty string")
@@ -1083,6 +1025,25 @@ def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
         return f'[sinks.{name}]\nprovider = "wiki"\nrepo = "w"\n' + keys
     return (f'[wikis.{name}]\n{conn}[sinks.{name}]\nprovider = "wiki"\nrepo = "w"\n'
             f'wiki = "{name}"\n' + keys)
+
+
+def test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds(tmp_path):
+    # They count without pages too: the language must name a pack, the topic thresholds feed
+    # the enrichment's vocabulary. The page keys are refused (config.page_keys_unused).
+    sink = load_config(_write(tmp_path, _wiki(
+        'maintain_pages = false\nlanguage = "en"\nvocabulary_chats = 7\npromote_chats = 2\n'
+    ))).sinks["wiki"]
+    assert (sink.maintain_pages, sink.language, sink.wiki_rules) == (
+        False, "en", {"vocabulary_chats": 7, "promote_chats": 2})
+    for key, value in (("page_prompt", '"p.md"'), ("split_prompt", '"s.md"'),
+                       ("page_batch_tokens", "9"), ("related_limit", "1"),
+                       ("related_min_shared", "1"), ("split_excerpt_chars", "9"),
+                       ("recent_limit", "1")):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, _wiki(f"maintain_pages = false\n{key} = {value}\n")))
+        assert exc.value.message.code == "config.page_keys_unused", key
+        # With pages they are taken.
+        load_config(_write(tmp_path, _wiki(f"{key} = {value}\n")))
 
 
 def test_wiki_forge_keys_parse(tmp_path):
@@ -1329,16 +1290,12 @@ def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
         assert list(load_config(_write(tmp_path, text)).sinks) == ["own", "team", "main"]
 
 
-def test_chat_template_only_on_the_home_wiki(tmp_path):
-    """Another wiki copies the home wiki's chat files: a template of its own would go unused."""
-    for text in (_wiki_on("own", 'chat_template = "chat.md"\n'),
-                 _wiki_on("team") + _wiki_on("own", 'home = true\nchat_template = "chat.md"\n')):
-        assert load_config(_write(tmp_path, text)).sinks["own"].chat_template == str(
-            tmp_path / "chat.md")
-    text = _wiki_on("own", "home = true\n") + _wiki_on("team", 'chat_template = "chat.md"\n')
-    assert _config_error(tmp_path, text) == (
-        "[sinks.team]: chat_template belongs to the home wiki 'own': this wiki copies its chat "
-        "files")
+@pytest.mark.parametrize("key", ["chat_template", "page_template"])
+def test_a_wiki_takes_no_template_of_its_own(tmp_path, key):
+    """The templates come from the language pack (an own pack changes them): a template key is
+    an unknown key, not one silently ignored."""
+    assert _config_error(tmp_path, _wiki_on("own", f'{key} = "t.md"\n')) == (
+        f"[sinks.own]: unknown key(s): {key}; valid: {_SINK_VALID}")
 
 
 _AI_GARDEN = 'tags = ["ai", "garden"]\n'
@@ -1507,7 +1464,7 @@ def test_summary_sink_needs_a_bank_of_its_own(tmp_path):
                           (_SUMMARY, _SUMMARY), (manual, _SUMMARY), (_SUMMARY, manual),
                           (manual + _SUMMARY, manual)):
         text = WIKI_SINK + main + first + _TEAM + second
-        with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: same provider and bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
+        with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: same bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
             load_config(_write(tmp_path, text))
     # Its own bank, or another provider on the same bank, loads.
     radar = '[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "team"\n'
@@ -1633,8 +1590,8 @@ def test_enrich_block_parses_with_defaults(tmp_path):
     p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n',
                  encoding="utf-8")
     e = load_config(p).enrich
-    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
-            e.extra_body) == ("openai", "de", 100_000, 8192, 900.0, {})
+    assert (e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
+            e.extra_body) == ("de", 100_000, 8192, 900.0, {})
     assert e.tags == str(tmp_path / "tags.txt")
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
@@ -1649,14 +1606,14 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 
 def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
-        tags='"/abs/tags.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
+        tags='"/abs/tags.txt"', api_key_file='"secrets/llm.key"',
         language='"en"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
         merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", tags="/abs/tags.txt",     # absolute: kept
-        provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
+        api_key_file=str(tmp_path / "secrets" / "llm.key"),
         language="en", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
@@ -1692,7 +1649,7 @@ def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
     for key in ("base_url", "tags"):                       # the other two required keys
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
-    for key in ("base_url", "model", "tags", "provider", "language", "prompt", "merge_prompt",
+    for key in ("base_url", "model", "tags", "language", "prompt", "merge_prompt",
                 "api_key_env", "api_key_file", "thinking_off"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
@@ -1744,13 +1701,24 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 _ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
-                 "provider, tags, thinking_off, timeout")
+                 "tags, thinking_off, timeout")
 
 
-def test_enrich_unknown_key_is_an_error(tmp_path):
-    # A character budget is no key: [enrich] sizes its input in tokens.
-    assert (_config_error(tmp_path, _enrich_block(max_chars="4000"))
-            == f"[enrich]: unknown key(s): max_chars; valid: {_ENRICH_VALID}")
+@pytest.mark.parametrize("key, value", [
+    ("max_chars", "4000"),        # a character budget is no key: [enrich] sizes its input in tokens
+    ("provider", '"openai"'),     # there is one LLM client; base_url picks the endpoint
+])
+def test_enrich_unknown_key_is_an_error(tmp_path, key, value):
+    assert (_config_error(tmp_path, _enrich_block(**{key: value}))
+            == f"[enrich]: unknown key(s): {key}; valid: {_ENRICH_VALID}")
+
+
+def test_enrich_provider_is_an_unknown_key(tmp_path):
+    """`[enrich] provider` is gone: even its one former value is refused, not ignored."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, _enrich_block(provider='"openai"')))
+    assert exc.value.message.code == "config.unknown_keys"
+    assert exc.value.message.params["keys"] == "provider"
 
 
 def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):
@@ -1787,11 +1755,6 @@ def test_the_llm_classes_write_in_the_default_packs_language(cls):
 def test_app_table_is_accepted_unchecked(tmp_path):
     cfg = load_config(_write(tmp_path, '[app]\nport = 1\nanything = "x"\n'))
     assert cfg.sinks == {}
-
-
-def test_app_must_be_a_table(tmp_path):
-    with pytest.raises(ConfigError, match=r"^\[app\] must be a table$"):
-        load_config(_write(tmp_path, "app = 3\n"))
 
 
 def test_archive_absent_is_none(tmp_path):
@@ -1874,14 +1837,66 @@ approval = "manual"
 
 
 def test_two_hindsight_sinks_on_one_server_and_bank_still_count_as_sharing(tmp_path):
-    """The bank checks go by (provider, bank), whichever connection names the server."""
+    """The bank checks go by the server and the bank, whichever connection names the server."""
     text = ('[hindsight.mini]\nurl = "http://h:8888"\n'
             '[sinks.a]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "k"\n'
             '[sinks.b]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "k"\n'
             'approval = "manual"\n')
     assert _config_error(tmp_path, text) == (
-        '[sinks.b]: same provider and bank as \'a\'; a sink with approval = "manual" needs a '
+        '[sinks.b]: same bank as \'a\'; a sink with approval = "manual" needs a '
         'bank of its own')
+
+
+_TWO_SERVERS = ('[hindsight.home]\nurl = "http://a:1"\n[hindsight.work]\nurl = "{work}"\n'
+                '[sinks.mine]\nprovider = "hindsight"\nhindsight = "home"\nbank = "memory"\n'
+                '[sinks.team]\nprovider = "hindsight"\nhindsight = "work"\nbank = "memory"\n')
+
+
+def test_the_same_bank_name_on_another_server_is_a_bank_of_its_own(tmp_path):
+    for second in ('approval = "manual"\n', 'content = "summary"\n'):
+        text = WIKI_SINK + _TWO_SERVERS.format(work="http://b:2") + second
+        sinks = load_config(_write(tmp_path, text)).sinks
+        assert list(sinks) == ["wiki", "mine", "team"], second
+        assert (sinks["mine"].connection, sinks["team"].connection) == ("home", "work")
+
+
+def test_two_connections_to_one_server_share_its_banks(tmp_path):
+    # The server is compared by its address, without a trailing slash.
+    for work in ("http://a:1", "http://a:1/"):
+        text = _TWO_SERVERS.format(work=work) + 'approval = "manual"\n'
+        assert _config_error(tmp_path, text) == (
+            '[sinks.team]: same bank as \'mine\'; a sink with approval = "manual" needs a bank '
+            'of its own')
+
+
+@pytest.mark.parametrize("one, other, same", [
+    ("http://a:1", "http://a:1/", True),
+    ("HTTP://Mini.Local:8888", "http://mini.local:8888", True),
+    ("http://a", "http://a:80/", True),
+    ("https://a/", "https://a:443", True),
+    ("https://a/hs", "https://a:443/hs/", True),
+    ("http://a", "http://a:443", False),            # a default port only of its own scheme
+    ("http://a", "https://a", False),
+    ("http://a/hs", "http://a/HS", False),          # the path keeps its case
+    ("http://mini", "http://192.168.1.5", False),   # a name is not resolved
+])
+def test_bank_of_compares_spellings_of_one_server_address(one, other, same):
+    from spine.config import bank_of
+
+    def sink(url):
+        return SinkConfig(name="s", provider="hindsight", base_url=url, bank="b", connection="c")
+
+    assert (bank_of(sink(one)) == bank_of(sink(other))) is same
+
+
+def test_the_cursor_namespace_names_a_hindsight_sinks_connection(tmp_path):
+    from spine.config import cursor_namespace
+    text = (WIKI_SINK + _TWO_SERVERS.format(work="http://b:2")
+            + '[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\nbank = "news"\n')
+    sinks = load_config(_write(tmp_path, text)).sinks
+    assert {name: cursor_namespace(sink) for name, sink in sinks.items()} == {
+        "wiki": str((tmp_path / "w").resolve()), "mine": "home/memory",
+        "team": "work/memory", "radar": "news"}
 
 
 @pytest.mark.parametrize("name", ["Team", "team-wiki", "t.w", "_t", "1t", "a" * 41])

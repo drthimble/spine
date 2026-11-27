@@ -57,7 +57,8 @@ def parse_parts(value: str | None) -> tuple[str, ...]:
 class Stamp:
     """The stamp `backup.json`: the format, when the backup was made (UTC ISO), its parts (in the
     order of PARTS) and the number of files of `wiki` and `config` (0 for a part it lacks; as
-    the stamp says, open_backup does not count them)."""
+    the stamp says, open_backup neither counts nor checks them: they are for humans, a restore
+    never reads them)."""
     format: int
     created: str
     parts: tuple[str, ...]

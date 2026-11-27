@@ -14,18 +14,26 @@ from pathlib import Path
 
 from spine.approvals import ApprovalStore
 from spine.backup_zip import BackupError
-from spine.config import Config
+from spine.config import Config, cursor_namespace
 from spine.delete import V1Database, refuse_v1_database
 from spine.enrich.store import EnrichStore
 from spine.export import write_output
-from spine.log import DeletedDocument, EventLog, connect, no_such_table
+from spine.log import DeletedDocument, EventLog, connect
 from spine.messages import CodedError, Message
+from spine.tables import DDL
 
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
 # database's may end up beside the restored one, where SQLite would apply them to it.
 SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
 REPLACED_SUFFIX = ".before-restore"
+# What a restore appends to the SSOT file's name for its copy of the backup while it restores
+# (restore_database); the app's start removes one a killed restore left.
+COPY_SUFFIX = ".restore-tmp"
+# The name of the database a restore unpacks from a backup zip beside the SSOT file:
+# `.<db-name>` + UNPACKED_PREFIX + a random part + UNPACKED_SUFFIX (spine.backup_run._unpacked_db);
+# the app's start removes one a killed restore left.
+UNPACKED_PREFIX, UNPACKED_SUFFIX = ".restore-zip.", ".tmp"
 # The question that ends the preview of `spine restore` without --yes, its last line: the app
 # knows the preview by its code (in the messages of the run), not by its text.
 RESTORE_ASK = Message("restore.ask", {})
@@ -53,10 +61,11 @@ def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
 
     def fill(temp: Path) -> None:
         nonlocal counts
-        with closing(connect(db, "", readonly=True)) as src, \
+        with closing(connect(db, readonly=True)) as src, \
                 closing(sqlite3.connect(temp)) as dst:
             src.backup(dst)
             dst.execute("PRAGMA journal_mode=DELETE")
+            dst.executescript(DDL)        # a file from before a table gets it, as every writer
             counts = _counts(dst)
 
     write_output(out, fill)
@@ -96,7 +105,7 @@ def check_backup(src: str | Path, db: str | Path, *, shown_as: str | None = None
     if same:
         raise RestoreRefused("restore.is_database", path=shown, db=db)
     try:
-        with closing(connect(src, "", readonly=True)) as con:
+        with closing(connect(src, readonly=True)) as con:
             (result,) = con.execute("PRAGMA integrity_check").fetchone()
             has_events = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
                                      "AND name = 'events'").fetchone() is not None
@@ -172,7 +181,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     current = _current(db)
     preview = _preview(src, current, cfg)
     db = Path(db)
-    tmp = Path(f"{db}.restore-tmp")
+    tmp = Path(f"{db}{COPY_SUFFIX}")
     old = Path(f"{db}{REPLACED_SUFFIX}")
     moved = False
     try:
@@ -208,12 +217,11 @@ def _current(db: str | Path) -> _Current:
     if not os.path.isfile(db):
         return _Current(None, True, None, (), frozenset())
     try:
-        with closing(connect(db, "", readonly=True)) as con:
+        with closing(connect(db, readonly=True)) as con:
             counts = _counts(con)
             deleted = tuple(DeletedDocument(document_id, tuple(json.loads(branch_ids)),
                                             deleted_at)
-                            for document_id, branch_ids, deleted_at in _all(
-                                con, "deleted_documents",
+                            for document_id, branch_ids, deleted_at in con.execute(
                                 "SELECT document_id, branch_ids, deleted_at "
                                 "FROM deleted_documents ORDER BY deleted_at, document_id"))
             document_ids = frozenset(_document_ids(con))
@@ -227,10 +235,9 @@ def _current(db: str | Path) -> _Current:
 
 
 def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestorePreview:
-    with closing(connect(src, "", readonly=True)) as con:
+    with closing(connect(src, readonly=True)) as con:
         counts = _counts(con)
-        listed = {r[0] for r in _all(con, "deleted_documents",
-                                     "SELECT document_id FROM deleted_documents")}
+        listed = {r[0] for r in con.execute("SELECT document_id FROM deleted_documents")}
         backup_ids = set(_document_ids(con))
         unknown = _unknown_sinks(con, cfg)
     current_listed = {d.document_id for d in current.deleted}
@@ -246,19 +253,17 @@ def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestoreP
 
 def _unknown_sinks(con: sqlite3.Connection, cfg: Config | None) -> tuple[str, ...]:
     """The sinks the backup `con` knows and `cfg` does not: the sink names of its approvals
-    and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them: the bank,
-    a wiki's resolved repo path; a sink whose bank the config leaves open matches every bank
-    of its provider). Empty without a config."""
+    and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them,
+    spine.config.cursor_namespace: a Hindsight sink's `<connection>/<bank>`, a radar's bank, a
+    wiki's resolved repo path). Empty without a config."""
     if cfg is None:
         return ()
     names = set(cfg.sinks)
-    keys = {(s.provider, str(Path(s.repo).resolve()) if s.provider == "wiki" else s.bank)
-            for s in cfg.sinks.values()}
-    unknown = {sink for (sink,) in _all(con, "approvals", "SELECT DISTINCT sink FROM approvals")
+    keys = {(s.provider, cursor_namespace(s)) for s in cfg.sinks.values()}
+    unknown = {sink for (sink,) in con.execute("SELECT DISTINCT sink FROM approvals")
                if sink not in names}
-    for provider, namespace in _all(con, "sink_cursors",
-                                    "SELECT provider, namespace FROM sink_cursors"):
-        if (provider, namespace) not in keys and (provider, None) not in keys:
+    for provider, namespace in con.execute("SELECT provider, namespace FROM sink_cursors"):
+        if (provider, namespace) not in keys:
             unknown.add(f"{provider}/{namespace}" if namespace else provider)
     return tuple(sorted(unknown))
 
@@ -308,27 +313,11 @@ def _remove_side_files(path: Path) -> None:
 
 
 def _counts(con: sqlite3.Connection) -> SsotCounts:
-    chats, events, newest_ts = _query(
-        con, "events", "SELECT COUNT(DISTINCT document_id), COUNT(*), MAX(ts) FROM events",
-        (0, 0, None))
-    (approvals,) = _query(con, "approvals", "SELECT COUNT(*) FROM approvals", (0,))
+    chats, events, newest_ts = con.execute(
+        "SELECT COUNT(DISTINCT document_id), COUNT(*), MAX(ts) FROM events").fetchone()
+    (approvals,) = con.execute("SELECT COUNT(*) FROM approvals").fetchone()
     return SsotCounts(chats=chats, events=events, approvals=approvals, newest_ts=newest_ts)
 
 
 def _document_ids(con: sqlite3.Connection) -> list[str]:
-    return [r[0] for r in _all(con, "events", "SELECT DISTINCT document_id FROM events")]
-
-
-def _query(con: sqlite3.Connection, table: str, sql: str, missing: tuple) -> tuple:
-    """The one row of `sql` on `table`; `missing` when the database has no such table."""
-    return (_all(con, table, sql) or [missing])[0]
-
-
-def _all(con: sqlite3.Connection, table: str, sql: str) -> list[tuple]:
-    """The rows of `sql` on `table`; none when the database has no such table."""
-    try:
-        return con.execute(sql).fetchall()
-    except sqlite3.OperationalError as exc:
-        if not no_such_table(exc, table):
-            raise
-        return []
+    return [r[0] for r in con.execute("SELECT DISTINCT document_id FROM events")]

@@ -45,6 +45,21 @@
   </div>
 {% endcall %}
 
+{# The name of a sink's form (`form`): a field for a new sink; read-only for one that exists, with
+   the hint that a sink keeps its name (an id per form). `help` is the id of the card's help
+   paragraph Name, which every name points at. #}
+{% macro name_field(form, placeholder, help) -%}
+    {% if form.original_name %}
+    {% set kept = "name-kept-" ~ form.at %}
+    <label class="field">{{ t("settings.sinks.name") }}
+      <input type="text" name="name" value="{{ form.name }}" readonly{{ marked(form, "name", help ~ " " ~ kept) }}>
+    </label>
+    <span class="hint wide" id="{{ kept }}">{{ t("settings.sinks.name_kept") }}</span>
+    {% else %}
+    {{ text_field(form, t("settings.sinks.name"), "name", placeholder, also=help) }}
+    {% endif %}
+{%- endmacro %}
+
 {# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
    edits. Forge, address, branch and token are those of its connection ([wikis.*]),
    the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
@@ -58,7 +73,7 @@
    while its row chooses the summaries' language (form.own_language false). #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
-    {{ text_field(form, t("settings.sinks.name"), "name", "wiki", also="wiki-name-help") }}
+    {{ name_field(form, "wiki", "wiki-name-help") }}
     <label class="field">Forge
       <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ t("settings.sinks.wiki.unknown_forge", forge=form.forge) }}</option>{% endif %}</select>
     </label>
@@ -140,7 +155,7 @@
   {{ form_note(refusal, "wiki-new") }}
   <form class="row form" method="post" action="{{ url_for('sinks.save_wiki', _anchor='wiki-new') }}"><fieldset{% if off %} disabled{% endif %}>
 {{ wiki_fields(new_wiki) }}
-    <button class="btn primary" type="submit">{{ t("settings.sinks.wiki.add") }}</button>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   {% endcall %}
   {# The language packs that cannot be chosen. #}
@@ -158,7 +173,7 @@
     <p>{{ t("settings.sinks.wiki.more_language_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_several_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_remove_html") }}</p>
-    <p>{{ t("settings.sinks.by_hand_html", a="push_attempts", b="page_template") }}</p>
+    <p>{{ t("settings.sinks.by_hand_html", a="push_attempts", b="page_prompt") }}</p>
     {% if wikis|rejectattr("forge")|list %}<p>{{ t("settings.sinks.wiki.more_local_html") }}</p>{% endif %}
     {% endcall %}
   </div>
@@ -168,7 +183,7 @@
    of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. #}
 {% macro bank_fields(form, has_wiki) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
-    {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help") }}
+    {{ name_field(form, t("settings.sinks.hindsight.name_placeholder"), "bank-name-help") }}
     {{ text_field(form, t("settings.sinks.hindsight.url"), "url", "http://127.0.0.1:8888", "grow") }}
     {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
     <label class="field">{{ t("settings.sinks.hindsight.content") }}
@@ -207,7 +222,7 @@
   {{ form_note(refusal, "hindsight-new") }}
   <form class="row form" method="post" action="{{ url_for('sinks.save_hindsight', _anchor='hindsight-new') }}"><fieldset{% if off %} disabled{% endif %}>
 {{ bank_fields(new_bank, has_wiki) }}
-    <button class="btn primary" type="submit">{{ t("settings.sinks.hindsight.add") }}</button>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   {% endcall %}
   <div class="help" data-help>

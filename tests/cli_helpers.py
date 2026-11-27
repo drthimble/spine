@@ -40,14 +40,6 @@ repo = "wiki"
 """
 
 
-class NoDeleteSink:
-    """A sink without the optional delete hook (like RadarSink)."""
-    namespace = "r"
-
-    def upsert(self, doc, *, async_=False):
-        pass
-
-
 def assert_said(out: str, code: str, line: str) -> None:
     """`out`, printed with SPINE_MESSAGES=json, has `line` right after the JSON line of a coded
     message with `code` whose English text the line holds (spine.messages.say)."""
@@ -69,6 +61,13 @@ def enrich_block(tmp_path, tags="ai\nhomelab\nmedical\ngarden\n"):
     tag_file = tmp_path / "tags.txt"
     tag_file.write_text(tags, encoding="utf-8")
     return f'[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "{tag_file}"\n'
+
+
+def enrich_beside(tmp_path, tags="ai\nmedical\ngarden\n"):
+    """An [enrich] table to append (it starts with a line break) whose tag list `tags.txt`
+    sits next to the spine.toml in tmp_path, named relative to it, and holds `tags`."""
+    (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
+    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 
 
 def enrich_now(db, tags, *document_ids):
@@ -114,7 +113,7 @@ def runs(db, n=10):
 def hindsight_posts(monkeypatch) -> list[dict]:
     """Let the real HindsightSink (built by the CLI) post into capture_posts; returns the list
     the items of all posts land in, as they are posted."""
-    calls, items = capture_posts(monkeypatch, hindsight), []
+    calls, items = capture_posts(monkeypatch), []
     record = hindsight.urllib.request.urlopen
 
     def fake_urlopen(req, timeout):

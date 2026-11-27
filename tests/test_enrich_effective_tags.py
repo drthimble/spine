@@ -37,7 +37,7 @@ def test_effective_tags_reads_own_and_wikis(tmp_path):
 
 
 def test_a_wiki_brings_tags_only_in_its_tags_file(tmp_path):
-    # Review Focus 6: only _meta/tags.txt is read; a wiki with a list under another name brings
+    # Only _meta/tags.txt is read; a wiki with a list under another name brings
     # no tags, home wiki or not, and nothing warns.
     home = _wiki(tmp_path, "home")
     team = _wiki(tmp_path, "team")

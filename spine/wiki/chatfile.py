@@ -27,7 +27,7 @@ from spine.enrich.schema import FACT_ORIGIN, FACT_STATUS, TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
-from spine.messages import CodedError, Message, coded_text
+from spine.messages import CodedError, CodedText, Message, coded_text
 from spine.schema import Event
 from spine.template import load_template
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
@@ -90,20 +90,35 @@ def chat_paths(document_id: str, first_ts: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
+# What a YAML reader (PyYAML, so Thalamus) refuses raw in a front matter and json.dumps leaves
+# raw: DEL and the C1 controls (NEL, which YAML takes, along with them).
+_YAML_UNSAFE = re.compile("[\x7f-\x9f]")
+
+
+def front_matter_line(key: str, value) -> str:
+    """The front matter line `key: <value as JSON>`, non-ASCII kept, with DEL and the C1
+    controls escaped as \\u00XX: JSON reads them back the same, and a YAML reader takes the
+    line (raw, PyYAML refuses the whole front matter)."""
+    text = json.dumps(value, ensure_ascii=False)
+    return f"{key}: {_YAML_UNSAFE.sub(lambda m: f'\\u{ord(m[0]):04x}', text)}"
+
+
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's
-    raw labels, the primary ones first; `$title` is on one line (whitespace runs made one space;
-    the front matter keeps the title as it is); `$chat_date` is the date only; every list becomes
-    one line per entry (whitespace runs in its fields made one space; no topic prefix for a
-    record whose topic is ""; an empty struck-through field is `—`), or `—` when it is empty."""
+    raw labels, the primary ones first; `updated` is the date of the chat's last message (the
+    date of `chat_date`), as Thalamus reads a page's age. `$title` is on one line (whitespace runs
+    made one space; the front matter keeps the title as it is); `$chat_date` is the date only;
+    every list becomes one line per entry (whitespace runs in its fields made one space; no topic
+    prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
+    is empty. A hard fact is a task-list line with its topic and key in bold (_hard_fact)."""
     result = e.result
     source = events[0].source
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
-             "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
+             "chat_date": e.chat_date, "updated": e.chat_date[:10],
+             "content_fingerprint": e.content_fp,
              "tags": list(e.tags), "topics": chat_labels(e)}
-    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
-                   for key, value in front.items())
+    head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
     body = Template(template).substitute(
         title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
         summary=result["summary"],
@@ -182,8 +197,8 @@ def home_chat_file(home: Path, document_id: str,
     (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
     it is of an older state of the chat (another content fingerprint than `events`). Read by
     every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
-    sink (HindsightSummarySink.render_chat), whose errors name the reason after the document
-    id. The reason is a CodedText of chat_file.unreadable, .missing or .stale."""
+    sink (HindsightSummarySink.render_chat), which raise ChatNotRendered with it. The reason is a
+    CodedText of chat_file.unreadable, .missing or .stale."""
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
         front = None if found is None else read_front_matter(found[1])
@@ -194,6 +209,17 @@ def home_chat_file(home: Path, document_id: str,
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
         return None, coded_text(Message("chat_file.stale", {}))
     return found[1], None
+
+
+class ChatNotRendered(CodedError, RuntimeError):
+    """Why a wiki or summary sink cannot render a chat yet: no enrichment (chat.no_enrichment,
+    WikiSink), or no file of the chat as it is now in the home wiki (home_chat_file's reason;
+    WikiSink._copy, HindsightSummarySink.render_chat). str() is "<document_id>: <reason>",
+    `message` the reason's code, so the runner keeps it (messages_of) and the app gets it."""
+
+    def __init__(self, document_id: str, reason: Message | CodedText) -> None:
+        (self.message,) = (reason,) if isinstance(reason, Message) else reason.messages
+        RuntimeError.__init__(self, f"{document_id}: {self.message.text}")
 
 
 def chat_file_body(text: str) -> str:
@@ -240,8 +266,8 @@ def keep_ticks(new_text: str, old_text: str) -> str:
     ticks of `old_text` (the file it replaces) put back, in the body only; the front matter stays
     byte for byte. A line `- [ ] <rest>` of the new body whose `rest` ends in a closed group of
     parentheses (a hard fact: `(kind; scope; status; origin)`) has a head: everything before the
-    ` (` that opens that group, counted from the back, i.e. `` `topic` key: `value` ``
-    (`` key: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
+    ` (` that opens that group, counted from the back, i.e. ``**topic key**: `value` ``
+    (``**key**: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
     `- [x] ` or `- [X] `, the head, ` (` and its group (ending in `; <status>; <origin>)`, else
     where its parentheses balance) gives the line its tick and its note, the rest of that line
     behind the group, as written: the line becomes `- [x] <rest><note>`. So a fact keeps tick
@@ -503,7 +529,7 @@ def _set_key(text: str, key: str, value) -> str:
     kept), or, without one, that line added as the last before the closing `---`, with the line
     end of the opening `---`. Every other byte stays. Raises FrontMatterError without a front
     matter."""
-    line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+    line = front_matter_line(key, value)
     lines, end = _front_matter(text)
     found = False
     for i in range(1, end):
@@ -552,11 +578,9 @@ def _one_line_fields(item):
     return one_line(item) if isinstance(item, str) else item
 
 
-def _bullet(topic: str, rest: str, *, box: bool = False) -> str:
-    """A list line; a record of a chat without topics (topic "") has no topic prefix. With `box`
-    a task-list line (`- [ ] …`), whose box the reader ticks when correcting the summary."""
-    marker = "- [ ]" if box else "-"
-    return f"{marker} `{topic}` {rest}" if topic else f"{marker} {rest}"
+def _bullet(topic: str, rest: str) -> str:
+    """A list line; a record of a chat without topics (topic "") has no topic prefix."""
+    return f"- `{topic}` {rest}" if topic else f"- {rest}"
 
 
 def _decision(d: dict) -> str:
@@ -573,6 +597,13 @@ def _rejected(r: dict) -> str:
 
 
 def _hard_fact(f: dict) -> str:
+    """A task-list line, whose box the reader ticks when correcting the summary:
+    ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, the topic left
+    out for a chat without topics, the scope when it is empty. The bold text is the fact's key
+    for Thalamus (`- **Key**: Value`, a box allowed before it), so a `*` in it is written as the
+    entity `&#42;` (Markdown shows `*`): a star would end the bold text early, and `\\*` does too
+    when the key ends in one (`\\***`)."""
     context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
                          f["origin"]])
-    return _bullet(f["topic"], f"{f['key']}: `{f['value']}` ({context})", box=True)
+    key = f"{f['topic']} {f['key']}" if f["topic"] else f["key"]
+    return f"- [ ] **{key.replace('*', '&#42;')}**: `{f['value']}` ({context})"

@@ -4,14 +4,14 @@ from pathlib import Path
 from spine import wiring
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.cli import main
-from spine.log import EventLog, document_title
+from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
 from spine.messages import MESSAGES_ENV
-from tests.cli_helpers import assert_said, chat_files, enrich_now
+from tests.cli_helpers import assert_said, chat_files, enrich_beside, enrich_now
 from tests.enrich_helpers import put_enrichment
-from tests.fakes import FakeSink
-from tests.helpers import ingest_copy, needs_git, text
+from tests.fakes import FakeSink, NoDeleteSink
+from tests.helpers import chat_title, ingest_copy, needs_git, text
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -82,15 +82,6 @@ def _retry_list(db):
         cursor.close()
 
 
-def _title(db, doc):
-    log = EventLog(db)
-    try:
-        first = log.events_for_document(doc)[0]
-        return document_title(first.meta, first.content)
-    finally:
-        log.close()
-
-
 def _runs(db):
     """The run records of `db`, newest first."""
     runlog = RunLog(db)
@@ -104,17 +95,10 @@ def _rows(out):
     return [line.split("  ") for line in out.splitlines() if line.startswith("perplexity:")]
 
 
-def _enrich(tmp_path, tags="ai\nmedical\ngarden\n"):
-    """An [enrich] table (to append as team_extra) whose tag list `tags.txt` sits next to the
-    spine.toml and holds `tags`."""
-    (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
-    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
-
-
 class _UsesTagsSink(FakeSink):
     """A FakeSink that uses tags, as HindsightSink does: with [enrich] configured, a chat waits
     until its enrichment is current."""
-    uses = frozenset({"tags"})
+    enrichment = "used"
 
 
 def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_path, monkeypatch,
@@ -125,13 +109,13 @@ def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_p
     rows = _rows(out)
     assert sorted(r[0] for r in rows) == sorted([base_doc, lora_doc]) and {r[4] for r in rows} == {"new"}
     base_row = next(r for r in rows if r[0] == base_doc)
-    assert base_row == [base_doc, "perplexity", ING, "4", "new", _title(db, base_doc)]
+    assert base_row == [base_doc, "perplexity", ING, "4", "new", chat_title(db, base_doc)]
     assert out.splitlines()[-1] == "2 open for team"
 
     # The id twice approves it once.
     assert main(["approve", base_doc, base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}",
+        f"approved {base_doc}  {chat_title(db, base_doc)}",
         "next sync delivers 1 chat(s) to team"]
     assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc}
     assert sinks["team"].calls == 0                       # no network: the sync delivers
@@ -158,8 +142,9 @@ def test_approvals_print_the_own_title_and_the_enrichment_title(tmp_path, monkey
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     lines = {line.split("  ")[0]: line for line in capsys.readouterr().out.splitlines()}
-    assert lines[base_doc].endswith(f"new  {_title(db, base_doc)}  (Perplexity-Export einrichten)")
-    assert lines[lora_doc].endswith(f"new  {_title(db, lora_doc)}")
+    assert lines[base_doc].endswith(
+        f"new  {chat_title(db, base_doc)}  (Perplexity-Export einrichten)")
+    assert lines[lora_doc].endswith(f"new  {chat_title(db, lora_doc)}")
     assert "(" not in lines[lora_doc].split("new  ", 1)[1]
 
 
@@ -212,7 +197,7 @@ def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
     print the warning first and end with rc 2. The filter works as written: the old tag still
     takes the chats whose enrichment carries it."""
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(
-        tmp_path, monkeypatch, team_extra='tags = ["nope"]\n' + _enrich(tmp_path, "ai\n"))
+        tmp_path, monkeypatch, team_extra='tags = ["nope"]\n' + enrich_beside(tmp_path, "ai\n"))
     enrich_now(db, ("nope",), base_doc)
     enrich_now(db, ("ai",), lora_doc)
     warning = "WARNING: sink 'team': tags filter names tag(s) in no tag list: nope"
@@ -227,7 +212,7 @@ def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
     assert out.splitlines()[0] == warning and f"=== {base_doc} ===" in out
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        warning, f"approved {base_doc}  {_title(db, base_doc)}",
+        warning, f"approved {base_doc}  {chat_title(db, base_doc)}",
         "next sync delivers 1 chat(s) to team"]
     assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
@@ -247,7 +232,7 @@ def _side_wiki(tmp_path, monkeypatch, filtered):
     db, cfg, _, base_doc, _ = _two_sinks(
         tmp_path, monkeypatch,
         team_extra=(team + '\n[sinks.side]\nprovider = "wiki"\nrepo = "side"\n'
-                    + _enrich(tmp_path)))
+                    + enrich_beside(tmp_path)))
     enrich_now(db, ("ai",))
     return db, cfg, base_doc
 
@@ -388,7 +373,7 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     SinkDocument (a sink rendering its own shape) is printed as JSON."""
     import json
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch,
-                                                    team_extra=_enrich(tmp_path))
+                                                    team_extra=enrich_beside(tmp_path))
     sinks["team"] = _UsesTagsSink("team")
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
@@ -409,9 +394,8 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     assert [l for l in out if l.startswith("tags: ")] == ["tags: medical, ai"] * 2
 
     class _TurnsSink(FakeSink):
-        def render(self, branch, tags=()):
-            return [{"id": e.id, "content": e.content, "tags": list(tags)}
-                    for e in branch.turns[:1]]
+        def render_chat(self, document_id, events, tags=()):
+            return [[{"id": e.id, "content": e.content, "tags": list(tags)} for e in events[:1]]]
     sinks["team"] = _TurnsSink("team")
     assert main(["approvals", "--sink", "team", "--show", lora_doc, "--config", str(cfg)]) == 0
     log = EventLog(db)
@@ -424,15 +408,15 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
 
 def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path, capsys):
     """Character for character: each item as the sink gets it, one blank line between two."""
-    from spine.branches import enumerate_branches
     from spine.sink.hindsight import HindsightSink
     db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
         ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
-    branches = enumerate_branches(log.events_for_document(base_doc))
+    events = log.events_for_document(base_doc)
     log.close()
-    docs = [HindsightSink("http://x", "team", author="Ada Example").render(b) for b in branches]
+    sink = HindsightSink("http://x", "team", namespace="c/team", author="Ada Example")
+    docs = sink.render_chat(base_doc, events)
     assert len(docs) == 2 and not any(doc.content.endswith("\n") for doc in docs)
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
@@ -450,7 +434,7 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
         raise AssertionError("approvals contacted the bank")
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_network)
-    db, cfg, base_doc, _ = _ssot(tmp_path, team_extra=_enrich(tmp_path))
+    db, cfg, base_doc, _ = _ssot(tmp_path, team_extra=enrich_beside(tmp_path))
 
     def tags_lines():
         capsys.readouterr()
@@ -499,7 +483,7 @@ def test_reject_with_one_unknown_id_records_the_error(tmp_path, monkeypatch, cap
 
 
 def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
-    team_extra = 'tags = ["garden"]\n' + _enrich(tmp_path)
+    team_extra = 'tags = ["garden"]\n' + enrich_beside(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
     enrich_now(db, ("medical",), base_doc, lora_doc)             # current, and not garden
     capsys.readouterr()
@@ -513,7 +497,7 @@ def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
 def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatch, capsys):
     """A chat whose enrichment is not current is approved, but the next sync does not deliver it
     yet: its line says so, and the count covers only the others."""
-    team_extra = 'tags = ["medical"]\n' + _enrich(tmp_path)
+    team_extra = 'tags = ["medical"]\n' + enrich_beside(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
     enrich_now(db, ("medical",), base_doc, lora_doc)
     log = EventLog(db)
@@ -523,8 +507,8 @@ def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatc
 
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (not summarized yet)",
-        f"approved {lora_doc}  {_title(db, lora_doc)}",
+        f"approved {base_doc}  {chat_title(db, base_doc)}  (not summarized yet)",
+        f"approved {lora_doc}  {chat_title(db, lora_doc)}",
         "next sync delivers 1 chat(s) to team"]
     assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc, lora_doc}
 
@@ -589,7 +573,7 @@ class _FlakyDeleteSink(FakeSink):
 
 
 def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: reject while Hindsight still extracts."""
+    """Reject while Hindsight still extracts."""
     db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
     sinks["team"] = team = _FlakyDeleteSink("team", db)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
@@ -639,14 +623,8 @@ def test_reject_and_delete_before_the_bank_exists(tmp_path, monkeypatch, capsys)
 
 def test_reject_on_a_sink_without_delete_says_a_delivered_copy_stays(tmp_path, monkeypatch,
                                                                       capsys):
-    class _NoDeleteSink:
-        namespace = "team"
-
-        def upsert(self, doc, *, async_=False):
-            pass
-
     db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
-    sinks["team"] = _NoDeleteSink()
+    sinks["team"] = NoDeleteSink("team")
     capsys.readouterr()
     assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -705,7 +683,7 @@ def _wikis(tmp_path, monkeypatch):
     log.close()
     own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
     cfg = tmp_path / "spine.toml"
-    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _WIKIS + _enrich(tmp_path),
+    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _WIKIS + enrich_beside(tmp_path),
                    encoding="utf-8")
     clients = []
     monkeypatch.setattr(wiring, "build_llm_client",
@@ -755,8 +733,8 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
         f"(not summarized yet: {lora_doc}: no enrichment to write)\n")
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (not in the home wiki yet)",
-        f"approved {lora_doc}  {_title(db, lora_doc)}  (not summarized yet)",
+        f"approved {base_doc}  {chat_title(db, base_doc)}  (not in the home wiki yet)",
+        f"approved {lora_doc}  {chat_title(db, lora_doc)}  (not summarized yet)",
         "next sync delivers 0 chat(s) to team"]
 
     # The home wiki gets BASE; then BASE grows: first its enrichment is stale, then (enriched
@@ -781,7 +759,7 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
 @needs_git
 def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monkeypatch,
                                                                   capsys):
-    """Review Focus 1 with approval = "manual": a correction in the home wiki of a chat that did
+    """With approval = "manual": a correction in the home wiki of a chat that did
     not change reaches the team wiki with the next sync, without a new approval (the chat stays
     approved, nothing waits for a decision) and without an LLM call; a second sync changes
     nothing."""
@@ -815,7 +793,7 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
 
 @needs_git
 def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkeypatch, capsys):
-    """Review Focus 2 end to end: a shared chat grows, the home wiki writes its new state, and
+    """End to end: a shared chat grows, the home wiki writes its new state, and
     the team wiki (approval = "manual") keeps the old copy, also through the sync at the end of
     the run, until the chat is approved again; `--show` shows the new copy (a hand edit of the
     home wiki's new file included) before that."""
@@ -914,8 +892,8 @@ def _summary(tmp_path, monkeypatch):
     log.close()
     own = init_repo(tmp_path / "own")
     cfg = tmp_path / "spine.toml"
-    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _SUMMARY_SINKS + _enrich(tmp_path),
-                   encoding="utf-8")
+    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _SUMMARY_SINKS
+                   + enrich_beside(tmp_path), encoding="utf-8")
     clients = []
     monkeypatch.setattr(wiring, "build_llm_client",
                         lambda config: clients.append(FakeChatClient([])) or clients[-1])
@@ -992,6 +970,53 @@ def test_show_of_a_summary_sink_names_the_home_wiki_while_it_waits(tmp_path, mon
 
 
 @needs_git
+def test_the_lines_of_a_waiting_chat_hold_their_codes(tmp_path, monkeypatch):
+    """preview's line for a chat that waits holds the code of what it waits for and, after it,
+    the code of why: the app's chat page shows both in its language."""
+    from spine import approval_view
+    from spine.config import load_config
+    from spine.messages import messages_of
+    db, cfg, own, bank, base_doc, lora_doc, _ = _summary(tmp_path, monkeypatch)
+
+    def codes(doc):
+        (text,) = approval_view.preview(load_config(cfg), "team", db, doc)
+        return [message.code for message in messages_of(text)]
+
+    assert codes(lora_doc) == ["preview.not_summarized", "chat.no_enrichment"]
+    assert codes(base_doc) == ["preview.not_in_home", "chat_file.missing"]
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
+    log.close()
+    assert codes(base_doc) == ["preview.not_summarized", "chat.enrichment_stale"]
+
+
+@needs_git
+def test_a_summary_chat_that_fails_on_the_home_wiki_keeps_the_reasons_code(tmp_path, monkeypatch,
+                                                                           capsys):
+    """A chat the gate lets through while the home wiki has no file of it (a race: the gate's
+    HomeWikiCurrent holds it back otherwise) fails in render_chat. With SPINE_MESSAGES=json (the
+    app) its FAILED line follows the JSON line of the reason's code, and the run record keeps
+    the code for the overview (recorded_text)."""
+    from spine.messages import messages_of, recorded_text
+    from spine.sink.preconditions import HomeWikiCurrent
+    db, cfg, own, bank, base_doc, _, _ = _summary(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    monkeypatch.setattr(HomeWikiCurrent, "ready", lambda self, document_id: True)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 2
+    reason = f"{base_doc}: no chat file in the home wiki yet"
+    assert_said(capsys.readouterr().out, "chat_file.missing", f"  FAILED {base_doc}: {reason}")
+    assert not bank.posts.get("team")                              # nothing sent
+    run = _runs(db)[0]
+    (failed,) = run.details["sinks"]["team"]["failed"]
+    assert failed == [base_doc, reason]
+    assert [m.code for m in messages_of(recorded_text(reason, run.details["messages"]))] == [
+        "chat_file.missing"]
+
+
+@needs_git
 def test_approve_for_a_summary_sink_marks_a_chat_that_waits_for_the_home_wiki(tmp_path,
                                                                               monkeypatch,
                                                                               capsys):
@@ -1002,8 +1027,8 @@ def test_approve_for_a_summary_sink_marks_a_chat_that_waits_for_the_home_wiki(tm
     capsys.readouterr()
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (not in the home wiki yet)",
-        f"approved {lora_doc}  {_title(db, lora_doc)}  (not summarized yet)",
+        f"approved {base_doc}  {chat_title(db, base_doc)}  (not in the home wiki yet)",
+        f"approved {lora_doc}  {chat_title(db, lora_doc)}  (not summarized yet)",
         "next sync delivers 0 chat(s) to team"]
     assert bank.requests == []
     assert main(["sync", "--config", str(cfg)]) == 0

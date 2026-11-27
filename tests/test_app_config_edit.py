@@ -275,15 +275,6 @@ def test_app_table_refuses_an_app_that_is_no_table(before, create):
     assert tomlkit.dumps(doc) == before
 
 
-def test_rename_named_moves_a_table_with_its_comments():
-    doc = tomlkit.parse('[sinks.a]\nprovider = "wiki"  # mine\nrepo = "r"\n\n[enrich]\n'
-                        'model = "m"\n')
-    config_edit.rename_named(doc, "sinks", "a", "b")
-    assert doc.unwrap() == {"sinks": {"b": {"provider": "wiki", "repo": "r"}},
-                            "enrich": {"model": "m"}}
-    assert '[sinks.b]\nprovider = "wiki"  # mine\n' in tomlkit.dumps(doc)
-
-
 PIECE = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
 
 

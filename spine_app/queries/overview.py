@@ -11,11 +11,11 @@ from urllib.parse import urlsplit
 
 from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
-from spine.messages import recorded_text
+from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
-                                    missing_table, read_only)
+                                    read_only)
 
 
 @dataclass(frozen=True)
@@ -163,9 +163,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     (anchored by the core, its default below the config's folder). With nothing at that path it is
     db_missing and stays unopened. An existing one is opened read-only, so reading never writes
     the SSOT nor waits for a run that writes it. A database the core cannot read, or one holding
-    a stored JSON value that is broken, gives db_error; one from before the run log (no runs
-    table) only lacks last_run, and one without an events table (a first run that failed before
-    it read anything in) counts as one without chats. The sources, the sinks and the topics are
+    a stored JSON value that is broken, gives db_error. The sources, the sinks and the topics are
     filled either way. "This week" is `today` and the six days before it."""
     try:
         ssot = checked_ssot(config_path)
@@ -261,37 +259,24 @@ def chat_titles(config_path: Path, document_ids: Collection[str]) -> dict[str, s
 
 
 def _chats(db_path: Path) -> list:
-    """The chats of `db_path` (EventLog.document_overview), opened read-only; [] when it has no
-    events table yet: a first run that failed before it read anything in leaves only the run log,
-    and a read-only EventLog cannot create the table. Any other error goes on."""
-    try:
-        with read_only(EventLog, db_path) as log:
-            return log.document_overview()
-    except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return []
-        raise
+    """The chats of `db_path` (EventLog.document_overview), opened read-only."""
+    with read_only(EventLog, db_path) as log:
+        return log.document_overview()
 
 
 def _last_run(db_path: Path, sinks: dict[str, SinkConfig],
               titles: dict[str, str]) -> RunInfo | None:
     """The last run in the run log of `db_path` that _shown keeps, opened read-only, its sinks
     with what spine.toml says of the sink of that name now (`sinks`), its failed chats by their
-    `titles` (document_id -> title); None when there is none, also in a database from before the
-    run log, whose runs table a read-only RunLog cannot create. Any other error goes on."""
-    try:
-        with read_only(RunLog, db_path) as runs:
-            n = 20
-            while True:                 # a few more each round: previews are seldom many
-                last = runs.last(n)
-                shown = next((run for run in last if _shown(run)), None)
-                if shown is not None or len(last) < n:
-                    break
-                n *= 4
-    except DB_ERRORS as exc:
-        if missing_table(exc, "runs"):
-            return None
-        raise
+    `titles` (document_id -> title); None when there is none."""
+    with read_only(RunLog, db_path) as runs:
+        n = 20
+        while True:                 # a few more each round: previews are seldom many
+            last = runs.last(n)
+            shown = next((run for run in last if _shown(run)), None)
+            if shown is not None or len(last) < n:
+                break
+            n *= 4
     return _run_info(shown, sinks, titles) if shown is not None else None
 
 
@@ -372,9 +357,18 @@ def _seconds(started_at: str, finished_at: str | None) -> int | None:
 def failed_chats(failed: list | None, messages: object) -> tuple[tuple[str, str], ...]:
     """The chats of a recorded "failed" list ([document_id, reason] pairs) as (document_id,
     reason), each once with its last reason, in the order they first failed; the reason with
-    the codes the run kept of it (its `messages`, recorded_text). () without the list."""
+    the codes the run kept of it (its `messages`, recorded_text), without the chat's id a sink
+    puts first (`<document_id>: `, spine.wiki.chatfile.ChatNotRendered): the page names the
+    chat itself, and so shows a coded reason in its language. () without the list."""
     reasons = dict(failed or ())
-    return tuple((doc, recorded_text(reason, messages)) for doc, reason in reasons.items())
+    return tuple((doc, _without_id(doc, recorded_text(reason, messages)))
+                 for doc, reason in reasons.items())
+
+
+def _without_id(document_id: str, reason: str) -> str:
+    """`reason` without a leading `<document_id>: `, its codes kept (coded)."""
+    prefix = f"{document_id}: "
+    return coded(reason.removeprefix(prefix), reason) if reason.startswith(prefix) else reason
 
 
 def _failures(failed: list | None, titles: dict[str, str],

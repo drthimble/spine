@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TextIO
 
 # The prefix of the extra line; the app reads it (spine_app): keep it.
 MESSAGE_LINE = "spine-message: "
@@ -55,6 +53,16 @@ CODES: dict[str, str] = {
     "chat_file.unreadable": "the home wiki's chat file cannot be read ({why})",
     "chat_file.missing": "no chat file in the home wiki yet",
     "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+    # Why a chat has no summary to write yet (spine.wiki.chatfile.ChatNotRendered, the preview's
+    # lines), after `<chat id>: `.
+    "chat.no_enrichment": "no enrichment to write",
+    "chat.enrichment_stale": "the stored enrichment is not current",
+    # What `spine approvals --show` and the app's chat page give for a chat whose item cannot
+    # be shown yet (spine.approval_view.preview), a line of its own: what the chat waits for and
+    # why; `reason` is coded itself when it can be (chat.no_enrichment, .enrichment_stale,
+    # chat_file.*), the app shows it in its language.
+    "preview.not_summarized": "(not summarized yet: {document_id}: {reason})",
+    "preview.not_in_home": "(not in the home wiki yet: {document_id}: {reason})",
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
     # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
     # was saved, its commit failed (`why` is git's error as it is).
@@ -102,11 +110,12 @@ CODES: dict[str, str] = {
     # The part config of a backup a restore refuses (spine.backup_config): its spine.toml that
     # the core rejects where it would stand (`why`, the config error as it is).
     "restore.config_invalid": "the backup's spine.toml is no valid config here: {why}",
-    # A restore of the part config that failed (`why`, the error as it is) and could not put
-    # back every file it had replaced: `copies` are their .before-restore copies, which hold the
-    # good version (spine.backup_config.restore_config).
-    "restore.config_not_undone": ("restoring the config failed ({why}) and could not be undone: "
-                                  "the good versions are in {copies}"),
+    # A restore of the part config that failed (`why`, the error as it is) after it had written
+    # the files `written` (spine.backup_config.restore_config): they stay, a replaced one with its
+    # .before-restore copy; spine.toml, written last, is not among them.
+    "restore.config_partial": ("restoring the config failed ({why}); written already: {written}, "
+                               "each replaced file's old version kept beside it with "
+                               ".before-restore; spine.toml is unchanged"),
     # The part wiki of a backup a restore refuses (spine.backup_wiki): no home wiki to restore
     # into (`why`: a backup.* text below, or why its working copy is no repo top), another git
     # command holding the index of its working copy `repo`, a file `name` it would write or
@@ -221,6 +230,8 @@ CODES: dict[str, str] = {
     "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
                        'or token_file in its [wikis.<name>])'),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
+    "config.page_keys_unused": "{where} {keys} not used with maintain_pages = false (no topic "
+                               "pages)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
     "config.bad_name": ("{kind} name {name!r}: a lowercase letter, then up to 39 lowercase "
@@ -260,8 +271,6 @@ CODES: dict[str, str] = {
                                   "home = false"),
     "config.summary_without_wiki": ('[sinks.{name}]: content = "summary" needs a wiki sink '
                                     '(its summaries are the chat files of the home wiki)'),
-    "config.chat_template_not_home": ("[sinks.{name}]: chat_template belongs to the home "
-                                      "wiki {home!r}: this wiki copies its chat files"),
     "config.wiki_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "
                                  "{tags}; give this wiki a tags filter within them"),
     "config.sink_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "
@@ -293,10 +302,10 @@ CODES: dict[str, str] = {
                                     "api_key_file"),
     "config.source_name_taken": ("[[sources]] #{number}: name {name!r} is taken by [[sources]] "
                                  "#{other}; give each source of one format its own `name`"),
-    "config.summary_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
-                                   'sink with content = "summary" needs a bank of its own'),
-    "config.manual_bank_shared": ('[sinks.{name}]: same provider and bank as {other!r}; a '
-                                  'sink with approval = "manual" needs a bank of its own'),
+    "config.summary_bank_shared": ('[sinks.{name}]: same bank as {other!r}; a sink with '
+                                   'content = "summary" needs a bank of its own'),
+    "config.manual_bank_shared": ('[sinks.{name}]: same bank as {other!r}; a sink with '
+                                  'approval = "manual" needs a bank of its own'),
     "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
     "config.app_not_table": "[app] must be a table",
@@ -395,15 +404,14 @@ def coded(text: str, *sources: object) -> str:
     return CodedText(text, held) if held else text
 
 
-def say(line: str, out: TextIO | None = None) -> None:
-    """Print `line` to `out` (stdout when none): with SPINE_MESSAGES=json the JSON line of each
-    coded message it holds (a CodedText's) first, then always the line itself, each flushed.
-    Without them, or without the variable, that is `print(line)`."""
-    out = sys.stdout if out is None else out
+def say(line: str) -> None:
+    """Print `line`: with SPINE_MESSAGES=json the JSON line of each coded message it holds (a
+    CodedText's) first, then always the line itself, each flushed. Without them, or without the
+    variable, that is `print(line)`."""
     if os.environ.get(MESSAGES_ENV) == "json":
         for message in messages_of(line):
-            print(message.json_line(), file=out, flush=True)
-    print(line, file=out, flush=True)
+            print(message.json_line(), flush=True)
+    print(line, flush=True)
 
 
 def record_messages(details: dict) -> dict:
@@ -454,10 +462,10 @@ def recorded_text(text: str, records: object) -> str:
     return CodedText(text, tuple(held))
 
 
-def emit(message: Message, out: TextIO | None = None) -> None:
-    """Print a coded message to `out` (stdout when none): with SPINE_MESSAGES=json its JSON line
-    first, then always its text, each flushed (say)."""
-    say(coded_text(message), out)
+def emit(message: Message) -> None:
+    """Print a coded message to stdout: with SPINE_MESSAGES=json its JSON line first, then always
+    its text, each flushed (say)."""
+    say(coded_text(message))
 
 
 def parse_line(line: str) -> Message | None:

@@ -10,7 +10,7 @@ run; edits to them are lost.
 README.md                       entry: newest topics, the top topics per tag
 INDEX.md                        index: the topic pages per tag as a tree, the topic candidates
 SCHEMA.md                       this file
-wiki-schema.toml                page types for the knowledge-proxy's wiki check
+wiki-schema.toml                page types for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
 chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
                                 whole id when another chat holds the name)
@@ -29,10 +29,13 @@ which is valid YAML. Every `README.md` and `INDEX.md` is an index page without f
 ## Chat files
 
 A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
-and hard facts. Each hard fact has a box (`- [ ] …`): whoever corrects the summary ticks the
-facts that hold and are worth looking up. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
-`content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the name of the
-person whose chat it is, when their spine sets it.
+and hard facts. Each hard fact is one line with a box, its topic and key in bold:
+``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)`` (no topic for a chat
+without topics, no scope when it is unclear). Whoever corrects the summary ticks the facts that
+hold and are worth looking up, and may add a note behind the parenthesis. Its front matter has
+`type: "chat"`, `chat_id`, `source`, `title`, `chat_date`, `updated` (the date of the chat's last
+message), `content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the
+name of the person whose chat it is, when their spine sets it.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
 `content_fingerprint`). Until then the file is yours to edit, unless it is a copy (below):
@@ -48,19 +51,19 @@ of their file there.
 
 ## Topic pages
 
-A page under `pages/` with `synthesized: true` is generated. Its content lies in
+Every page under `pages/` is generated: `pages/` is spine's alone. Its content lies in
 `_meta/pages/<topic>.json`; spine renders the Markdown page from it and from the topics on every
 run, so links, subpages, the contents line and the sources are always current. Hand changes to a
 generated page are lost on the next run: correct the summaries in the chat files, or the topics
 in `_meta/topics.toml`, instead.
 
-The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
-`parent` (the topic above, or `null`), `status` (`active` or `dormant`), `updated` (the date of
-the newest source), `synthesized: true`, `sources` (the number of chats), `sources_since_regen`,
-`regenerated` and `regen_reason` (when and why the page was last built from scratch).
+The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tags`
+(a list with the page's tag), `parent` (the topic above, or `null`), `status` (`active` or
+`dormant`), `updated` (the date of the newest source), `synthesized: true`, `sources` (the number
+of chats), `sources_since_regen`, `regenerated` and `regen_reason` (when and why the page was last
+built from scratch).
 
-Your own pages belong in `notes/`. A page under `pages/` without `synthesized: true` is left
-alone as well, but spine then writes no page for that topic.
+Your own pages belong in `notes/`; a file you put under `pages/` is overwritten or removed.
 
 ## Topics: `_meta/topics.toml`
 

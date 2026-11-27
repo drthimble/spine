@@ -10,36 +10,7 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 from spine.schema import Event
-
-# The delete list sits next to `events`: DELETE on `events` is only allowed for a chat that is
-# listed here first, UPDATE stays forbidden. Listed chats are never appended again.
-_DDL = """
-CREATE TABLE IF NOT EXISTS events (
-  offset         INTEGER PRIMARY KEY AUTOINCREMENT,
-  id             TEXT    NOT NULL UNIQUE,
-  source         TEXT    NOT NULL,
-  document_id    TEXT    NOT NULL,
-  prev_id        TEXT,
-  role           TEXT,
-  content        TEXT    NOT NULL,
-  ts             TEXT    NOT NULL,
-  ts_source      TEXT    NOT NULL CHECK(ts_source IN ('original','ingest')),
-  ingested_at    TEXT    NOT NULL,
-  meta           TEXT    NOT NULL DEFAULT '{}',
-  schema_version INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_document ON events(document_id, offset);
-CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
-  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
-CREATE TABLE IF NOT EXISTS deleted_documents (
-  document_id TEXT PRIMARY KEY,
-  branch_ids  TEXT NOT NULL,   -- JSON array: branch document ids at deletion time
-  deleted_at  TEXT NOT NULL
-);
-CREATE TRIGGER IF NOT EXISTS events_delete_only_listed BEFORE DELETE ON events
-  WHEN NOT EXISTS (SELECT 1 FROM deleted_documents WHERE document_id = OLD.document_id)
-  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
-"""
+from spine.tables import DDL, TABLES
 
 _COLUMNS = ("offset", "id", "source", "document_id", "prev_id", "role", "content",
             "ts", "ts_source", "ingested_at", "meta", "schema_version")
@@ -73,36 +44,46 @@ class DocumentInfo:
 BUSY_TIMEOUT = 5.0
 
 
-def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3.Connection:
-    """A connection to the SSOT file `db_path` in WAL mode, with the tables of `ddl` created
-    (every store keeps its tables in that one file). When that fails (a file that is no
-    database, a read-only or locked one, ...) the connection is closed again before the error
-    goes on, so a store that cannot use its database leaves none open.
-    With `readonly` the file is opened read-only (SQLite's mode=ro) and `ddl` is not run: the
-    connection never creates the file and never alters it (no table, no journal mode), takes
-    no write lock and refuses every write; beside a WAL database SQLite may leave its -shm and
-    an empty -wal file. A missing file is an sqlite3.OperationalError, a store whose tables are
-    missing fails at its first query."""
+def connect(db_path: str | Path, *, readonly: bool = False) -> sqlite3.Connection:
+    """A connection to the SSOT file `db_path` in WAL mode, with every table of the file created
+    (spine.tables.DDL: every store keeps its tables in that one file, and every connection that
+    writes creates all of them). When that fails (a file that is no database, a read-only or
+    locked one, ...) the connection is closed again before the error goes on, so a store that
+    cannot use its database leaves none open.
+    With `readonly` the file is opened read-only (SQLite's mode=ro) and nothing is created in
+    it: the connection never creates the file and never alters it (no table, no journal mode),
+    takes no write lock and refuses every write; beside a WAL database SQLite may leave its -shm
+    and an empty -wal file. A missing file is an sqlite3.OperationalError. A table the file does
+    not have (one no connection of this version has written yet) is an empty TEMP table of the
+    connection, so a read finds none of its rows. That stand-in hides a table of the same name a
+    writer creates later for the whole life of the connection: keep read-only connections
+    short."""
     if readonly:
         # as_uri percent-encodes what a URI cannot hold as it is (a space, "?", "#", "%").
-        return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True,
-                               timeout=BUSY_TIMEOUT)
+        # Autocommit: a write tried by mistake opens no transaction that would keep the
+        # connection on an old snapshot.
+        con = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True,
+                              timeout=BUSY_TIMEOUT, isolation_level=None)
+        try:
+            present = {name for (name,) in con.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+            for name, create in TABLES.items():
+                if name not in present:
+                    con.execute(create.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE"))
+            con.execute("PRAGMA query_only = ON")   # its TEMP tables refuse a write too
+        except BaseException:
+            con.close()
+            raise
+        return con
     con = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT)
     try:
         con.execute("PRAGMA journal_mode=WAL")
-        con.executescript(ddl)
+        con.executescript(DDL)
         con.commit()
     except BaseException:
         con.close()
         raise
     return con
-
-
-def no_such_table(exc: sqlite3.OperationalError, table: str) -> bool:
-    """Whether `exc` is SQLite's error for a query on the table `table`, which the database does
-    not have: what a read-only store (connect's `readonly`, which runs no DDL) meets in a file
-    from before its table."""
-    return str(exc) == f"no such table: {table}"
 
 
 def content_fingerprint(event_ids: list[str]) -> str:
@@ -136,16 +117,14 @@ class EventLog:
         """The event log in the SSOT file `db_path`, created with its folder when missing.
         `readonly` is for readers: it never creates anything (no folder, no file, no table) and
         never alters the file; a missing file is an sqlite3.OperationalError, and every write
-        fails (see connect). While such a file has no deleted_documents table (from before the
-        delete list), no chat is deleted (is_deleted)."""
+        fails (see connect)."""
         db_path = Path(db_path)
         if not readonly:
             try:
                 db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
             except OSError as exc:  # a file in the way, no permission: the database is unusable
                 raise sqlite3.OperationalError(str(exc)) from exc
-        self._con = connect(db_path, _DDL, readonly=readonly)
-        self._readonly = readonly
+        self._con = connect(db_path, readonly=readonly)
 
     def close(self) -> None:
         self._con.close()
@@ -184,26 +163,15 @@ class EventLog:
         return None if row is None else _row_to_deleted(row)
 
     def is_deleted(self, document_id: str) -> bool:
-        try:
-            row = self._con.execute(
-                "SELECT 1 FROM deleted_documents WHERE document_id = ?",
-                (document_id,)).fetchone()
-        except sqlite3.OperationalError as exc:
-            if not (self._readonly and no_such_table(exc, "deleted_documents")):
-                raise
-            row = None
+        row = self._con.execute(
+            "SELECT 1 FROM deleted_documents WHERE document_id = ?", (document_id,)).fetchone()
         return row is not None
 
     def deleted_documents(self) -> list[DeletedDocument]:
-        """The delete list, oldest first (empty for a read-only file from before it)."""
-        try:
-            cur = self._con.execute(
-                "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
-                "ORDER BY deleted_at, document_id")
-        except sqlite3.OperationalError as exc:
-            if not (self._readonly and no_such_table(exc, "deleted_documents")):
-                raise
-            return []
+        """The delete list, oldest first."""
+        cur = self._con.execute(
+            "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
+            "ORDER BY deleted_at, document_id")
         return [_row_to_deleted(row) for row in cur]
 
     def has_v1_delete_trigger(self) -> bool:
@@ -268,10 +236,6 @@ class EventLog:
         cur = self._con.execute(
             "SELECT id FROM events WHERE document_id = ? ORDER BY offset", (document_id,))
         return [r[0] for r in cur]
-
-    def read(self, from_offset: int = 0) -> Iterator[Event]:
-        for _, ev in self.read_with_offsets(from_offset):
-            yield ev
 
     def read_with_offsets(self, from_offset: int = 0) -> Iterator[tuple[int, Event]]:
         """The events after `from_offset` in offset order, each with its offset."""

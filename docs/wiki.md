@@ -27,7 +27,7 @@ Every key and its default: [`spine.toml.example`](../spine.toml.example).
 - [Approval and `maintain_pages`](#approval-and-maintain_pages)
 - [A forge (Forgejo, GitLab)](#a-forge-forgejo-gitlab)
 - [Deleting a chat](#deleting-a-chat) · [The run log](#the-run-log) ·
-  [The knowledge-proxy](#reading-the-wiki-through-the-knowledge-proxy)
+  [Reading the wiki through Thalamus](#reading-the-wiki-through-thalamus)
 
 ## Setting it up
 
@@ -60,11 +60,11 @@ A wiki with topic pages, local or on a forge, is then usually a further wiki sin
   skipped the same way, with `(run spine wiki init)`.
 - A key the wiki does not take (`bank`, say) is an error when `spine.toml` is loaded, and so is a
   wiki key on another provider.
-- Without `[enrich]`, `sync` skips the wiki: `sink 'wiki': needs summary, topics from the
-  enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a chat gets its file
+- Without `[enrich]`, `sync` skips the wiki: `sink 'wiki': needs the enrichment but no [enrich]
+  is configured (non-LLM mode)`, rc 2. With it, a chat gets its file
   once its enrichment is current.
 - A template or prompt that cannot be read or is invalid, and, for a wiki that maintains pages,
-  an unknown `[enrich] provider`, skip the wiki before anything is written (rc 2); the other
+  an LLM key that cannot be read, skip the wiki before anything is written (rc 2); the other
   sinks still run.
 - The sync cursor is keyed by the repo's path: another `repo` starts from the first chat.
 
@@ -138,7 +138,7 @@ whether the repository is empty or has `branch`; once it is there, whether `orig
 ├── README.md               # the entry page, generated
 ├── INDEX.md                # the full index, generated
 ├── SCHEMA.md               # the wiki's conventions, generated
-├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
+├── wiki-schema.toml        # page types for Thalamus' wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
@@ -164,8 +164,9 @@ already lies under that name, the chat takes 12 characters, then its whole id
 chat's file under all three names, in this order.
 
 Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
-`title`, `chat_date`, `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the
-primary ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
+`title`, `chat_date`, `updated` (the date of the chat's last message, which Thalamus shows as the
+page's date), `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the primary
+ones first) and, where a wiki sets one, `author` (see [A shared wiki](#a-shared-wiki)).
 The body is the chat template filled in
 (see [Your own templates and prompts](#your-own-templates-and-prompts)); in another wiki than the
 home wiki the whole file is a copy of the home wiki's (see [The home wiki](#the-home-wiki)).
@@ -268,18 +269,18 @@ the next one.
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
-  agent) the wiki's conventions; `wiki-schema.toml` tells the knowledge-proxy how to read and
+  agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
   - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
-    `chat_id`, `source`, `chat_date`, `content_fingerprint`, `tags`, `topics`) and `topic`
+    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and `topic`
     (`pages/**/*.md`);
   - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
-    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so the proxy's warning about
+    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
     leftover markers is off for chat files;
-  - `anchors`, the rule by which the proxy builds heading anchors when it checks links:
+  - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
-  - `managed_by = "spine"`: the proxy knows the wiki as one spine writes and refuses to write
+  - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
     into it;
   - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
     are checked as index pages (no front matter needed).
@@ -394,7 +395,7 @@ which show all:
 - **Large pages**: pages larger than `split_tokens`, and when a split was last checked;
 - **Pages behind**: pages that do not yet hold all their chats (a page that failed, or one
   waiting for a chat file that cannot be read);
-- **Page problems**: page data or an own page that cannot be read, a `see_also` entry that leads
+- **Page problems**: page data that cannot be read, a `see_also` entry that leads
   nowhere, a chat file under a name that is no chat file.
 
 With a forge, review.md links the forge: every unreadable chat file to the forge's editor (✎),
@@ -423,10 +424,10 @@ without content shows `—`. Every statement cites its chats: the LLM writes a m
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
 
-The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tag`,
-`parent`, `status` (`active` or `dormant`), `updated` (the date of the newest source),
-`synthesized: true`, `sources` (the number of chats), `sources_since_regen`, `regenerated` and
-`regen_reason`.
+The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tags`
+(a list with the page's tag, as in a chat file), `parent`, `status` (`active` or `dormant`),
+`updated` (the date of the newest source), `synthesized: true`, `sources` (the number of chats),
+`sources_since_regen`, `regenerated` and `regen_reason`.
 
 The heading anchors of the contents line follow the wiki's forge: GitLab keeps every `-` ("Fragen
 & Antworten" → `#fragen--antworten`), as gitlab.com does; Forgejo, and a wiki without a forge,
@@ -478,10 +479,8 @@ same run. A change to `_meta/topics.toml` reaches a page with `spine wiki regen 
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
-`see_also`. A page under `pages/` without `synthesized: true` in its front matter is yours too
-and never touched (also one whose front matter cannot be read, listed under "Page problems"),
-but spine then writes no page for that topic: its chats flow into the nearest generated page
-above it, and `spine wiki regen` refuses the topic.
+`see_also`. `pages/` is spine's alone: a file you put there is overwritten (or removed with its
+topic's page), and in a merge conflict spine's side of a page wins.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
 entry ending in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a
@@ -492,8 +491,8 @@ topic with a page (an alias works). An entry that leads nowhere is left out and 
 
 When a page's content grows larger than `split_tokens`, one LLM call proposes subtopics: it gets
 the page's overview, the existing subtopics and every chat of the page (its title and the first
-`split_excerpt_chars` characters of its chat file), and groups the chats under new slugs. **This
-one call carries every chat of the page**, so a very large page means one large request;
+`split_excerpt_chars` characters of its chat file's body), and groups the chats under new slugs.
+**This one call carries every chat of the page**, so a very large page means one large request;
 `split_excerpt_chars` makes it smaller. A group whose topic would not be promoted is dropped,
 unless its topic has a page already; so is one that `topics.toml` sends elsewhere. In the chat
 files of the groups kept, the labels that name the page's topic become `<topic>/<slug>` (the
@@ -531,7 +530,7 @@ spine wiki relabel                    # the labels of the current enrichment, th
 Both need a wiki that maintains pages and `[enrich]`. Without `--sink` they take the one wiki
 with `maintain_pages = true`, whether it is the home wiki or not; with none or several they stop
 and say so (several: `name one with --sink`), rc 2. The wiki is checked as in `sync` (the repo,
-the token and the forge, the templates, the prompts, the LLM provider) before the first call;
+the token and the forge, the templates, the prompts, the LLM key) before the first call;
 with a forge, its branch is pulled first. Then they finish a wiki run as `sync` does (a wiki that
 copies from the home wiki first takes in its corrections), with the same `PAGE FAILED`,
 `finish:`, `NOTE` and `PUBLISH FAILED` lines and rc 2 when a page or publishing failed. A broken
@@ -540,8 +539,8 @@ rc 2.
 
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias
   works) from all their chats; `--all` rebuilds every generated page. Name topics or pass
-  `--all`, not both. A topic without a page, or whose page is your own, is an error before any
-  call: `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
+  `--all`, not both. A topic without a page is an error before any call:
+  `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
 - **`relabel`** gives every chat file the labels of its stored enrichment, where that enrichment
   is current for the file (the same content fingerprint and the current `ENRICH_VERSION`); the
   others are skipped. Only the `topics` line changes, and the labels a split gave the file are
@@ -586,47 +585,51 @@ from where you can put it back.
 It prints `--- rewrite ---`, a line per chat file (`[1/40] <chat_id> -> rewritten`, `unchanged`,
 `skipped` or `FAILED: <reason>`), then `rewrite: rewritten=… unchanged=… skipped=… failed=…`,
 and finishes the run as `sync` does (pages, one commit, publish), with the same lines. A chat that
-failed (e.g. its file could not be read, its old text not committed, the chat template is
-missing, the `topics.toml` is broken) leaves its file as it is and the others go on; the run ends
+failed (e.g. its file could not be read, its old text not committed, the `topics.toml` is
+broken) leaves its file as it is and the others go on; the run ends
 with rc 2. Writing the chat files costs no LLM call; what costs is the page step, which rebuilds
 the pages whose chats changed (see above).
 
 ### Your own templates and prompts
 
 The chat template (`chat.md`) and the page template (`page.md`) come from a
-[language pack](#languages); the prompt that writes a page (`spine/wiki/prompts/page.md`) and the
-prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one, copy it,
-edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the wiki's
-sink (relative to the config file's directory); a template set so goes before the pack's.
+[language pack](#languages): to change one, make an [own pack](#languages) (copy a shipped
+pack's folder to `languages/<id>/`, or use the id of a shipped one to replace it) and edit its
+file. The prompt that writes a page (`spine/wiki/prompts/page.md`) and the prompt that proposes
+a split (`spine/wiki/prompts/split.md`) are files: to change one, copy it, edit it and set
+`page_prompt` or `split_prompt` at the wiki's sink (relative to the config file's directory).
 A file that cannot be read or is invalid skips the wiki before anything is written (rc 2).
 
-- **The chat template** belongs to the home wiki; every other wiki copies its chat files and
-  takes no `chat_template` (a config error). Without one, the home wiki takes the `chat.md` of
-  the pack of `[enrich] language`, the language of the summaries. Placeholders: `$summary`
+- **The chat template** belongs to the home wiki; every other wiki copies its chat files. The
+  home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
+  summaries. Placeholders: `$summary`
   (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
-  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line (`- [ ] …`): whoever
-  corrects the summary ticks the facts that hold and are worth looking up, and may add a note
-  behind a line; a grown chat's file written anew keeps both (only for `$hard_facts` at the
-  start of a line, not indented: see [Chat files](#chat-files)). A new template applies to the
-  chat files written from then on.
+  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line with its topic and key
+  in bold, ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, which
+  Thalamus reads as a fact (key and value; a `*` in the key is written as `&#42;`, which
+  Markdown shows as `*`, so it cannot end the bold text early): whoever corrects the summary
+  ticks the facts that hold and are worth looking up, and may add a note behind a line; a grown
+  chat's file written anew keeps both (only for `$hard_facts` at the start of a line, not indented: see
+  [Chat files](#chat-files)). A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are
   required. Its `## ` headings are the fixed sections every page has once; keep placeholders out
   of those lines. Before any LLM call spine renders an empty page with it and checks it as it
   checks every page (`sink 'wiki': the page template is invalid: <file>: expected exactly one
-  H1, found 0`). Without one, a wiki takes the `page.md` of its own language's pack. A new
-  template applies to every page on the next run.
+  H1, found 0`). A wiki takes the `page.md` of its own language's pack. A new template applies
+  to every page on the next run.
 - **A prompt** may use `$language`, the `llm_language` of the wiki's pack (the page prompt must).
   A new prompt applies to the pages written from then on (`spine wiki regen --all` rewrites all
   of them).
 - In every one of these files, `$$` is a literal `$`, and the front matter is written by spine,
   not the template.
 
-`README.md`, `INDEX.md` and the year lists have no key of their own: their templates are those of
-the wiki's pack, so another layout is an [own pack](#languages). A wiki with
-`maintain_pages = false` accepts the page template, the prompts and `language` (which must still
-name a pack) and leaves them alone.
+`README.md`, `INDEX.md` and the year lists, too, take their templates from the wiki's pack. A
+wiki with `maintain_pages = false` refuses the prompts, the page thresholds,
+`review_limit` and `recent_limit` (`… not used with maintain_pages = false`): nothing would use
+them. Its `language` (which must still name a pack) and the other thresholds of the topic model
+are taken: the enrichment reads them.
 
 ## Languages
 
@@ -987,7 +990,8 @@ Two switches of every wiki, the home wiki as well as any other:
   `spine wiki regen` and `relabel` refuse it (`this wiki does not maintain pages
   (maintain_pages = false)`). A rewritten chat file still keeps the labels a split gave it, from
   the state the maintaining instance committed. It still needs `[enrich]`: the chat files are the
-  enrichment's summaries.
+  enrichment's summaries. The keys only pages use are refused then (see
+  [Your own templates and prompts](#your-own-templates-and-prompts)).
 
 ## A forge (Forgejo, GitLab)
 
@@ -1031,7 +1035,7 @@ is a **merge request**; this page says pull request for both.
 3. Let spine clone the repo into `repo`: `spine wiki init --sink wiki` (see
    [`spine wiki init`](#spine-wiki-init)).
 
-The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same table):
+The keys of the connection `[wikis.<name>]` (Thalamus reads the same table):
 
 - `forge` and `web_url` are required. `web_url` is the repository's page, without
   credentials, `.git` or a `/` at the end, and the connection's one address: git clones, fetches
@@ -1048,7 +1052,7 @@ The keys of the connection `[wikis.<name>]` (the knowledge-proxy reads the same 
 - `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
   must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
   first commit; another branch or a detached HEAD skips the wiki.
-- `description` (optional) is read by the knowledge-proxy; spine leaves it alone.
+- `description` (optional) is read by Thalamus; spine leaves it alone.
 
 The sink names its connection with `wiki = "<name>"` and keeps what it does with it:
 
@@ -1072,9 +1076,9 @@ anything (no prompt), and a forge that stops answering fails the command after a
 
 ### Pulling before every run
 
-Every command that writes into the wiki (`sync`, `run`, `spine wiki regen` and `relabel`,
-`spine delete --yes` and `spine reject`) first **pulls**: it checks the repo, its remote `origin`
-and that it is on `branch`; commits what an aborted run left in spine's paths
+Every command that writes into the wiki (`sync`, `run`, `spine wiki regen`, `relabel` and
+`rewrite`, `spine delete --yes` and `spine reject`) first **pulls**: it checks the repo, its
+remote `origin` and that it is on `branch`; commits what an aborted run left in spine's paths
 (`spine: changes from an unfinished run`); fetches origin and merges `origin/<branch>`: a
 fast-forward when spine has no commit of its own, else a merge commit. Not a rebase: after
 spine's pull request was squash-merged a rebase would fail, while a merge recognises the same
@@ -1082,13 +1086,12 @@ changes on both sides. A pull that fails skips the wiki before anything is writt
 (`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
-`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages it
-wrote (`synthesized: true` on both sides) with their page data, `SCHEMA.md` and
-`wiki-schema.toml`, and commits the merge. This happens when the forge squash-merged an older
-state of spine's pull request, so merge spine's pull requests with "Create merge commit" rather
-than squash.
+`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, every file
+below `pages/` and `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge.
+This happens when the forge squash-merged an older state of spine's pull request, so merge
+spine's pull requests with "Create merge commit" rather than squash.
 
-Any other conflict (the same lines changed here and on the forge in a chat file, an own page,
+Any other conflict (the same lines changed here and on the forge in a chat file,
 `_meta/topics.toml` or `notes/`) needs you. The merge is aborted and the tree left as it was:
 `sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in
 /home/you/wiki by hand`. Resolve it in the repo (`git merge origin/main`, fix the files,
@@ -1182,6 +1185,7 @@ Every wiki command writes one row into the run log (see
 | `spine wiki init` | `action: "init"`, `sink`, `result`: `cloned`, `created` or `present` |
 | `spine wiki regen` | `action: "regen"`, `sink`, and `finish` (the counts of the `finish:` line, with `page_failures` and what publishing did) or `finish_error` |
 | `spine wiki relabel` | `action: "relabel"`, `sink`, and `finish` (as for `regen`, plus `relabeled`, `relabel_unchanged`, `relabel_skipped`) or `finish_error` |
+| `spine wiki rewrite` | `action: "rewrite"`, `sink` (the home wiki), `since` (as given, or `null`), and `finish` (as for `regen`, plus `rewrite_skipped` and `rewrite_failures`) or `finish_error` |
 | `spine wiki edit` | `action: "edit"`, `sink` (the home wiki), `document_id`, `result`: `written` or `unchanged` |
 
 A wiki command that stops before it starts its work (a missing wiki, no `[enrich]`, a failed
@@ -1191,16 +1195,18 @@ above (with a forge also `pushed`, `pull_request`, `fallback`, `updated`, `push_
 `publish_error`) or `finish_error`, and, with a filter naming a tag in no list, `stale_tags`.
 A wiki that could not run at all (a missing repo, a failed pull) has only its `error` there.
 
-## Reading the wiki through the knowledge-proxy
+## Reading the wiki through Thalamus
 
-Agents read the wiki through the knowledge-proxy; spine itself never does. Give the wiki a forge
-(or push the repo to one yourself) and add it to the proxy's configuration as a read-only wiki
-source, as the proxy's own documentation describes (its addresses need not take the form of
-spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
-`SCHEMA.md` (spine's bookkeeping) from search; spine is the wiki's only writer.
-`kp validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out `_meta/`,
-`SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds heading
-anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
+Agents read the wiki through Thalamus; spine itself never does. Give the wiki a forge
+(or push the repo to one yourself). Thalamus reads the same connection `[wikis.<name>]` as spine:
+it includes `spine.toml` (each wiki there becomes a read-only source) or names the connection
+from a source of its own (`wiki = "<name>"`), as Thalamus' own documentation describes; a private
+repo needs the connection's token. Thalamus leaves `_meta/` (spine's bookkeeping) out of search
+by default, as every path segment that starts with `_`; `SCHEMA.md` stays searchable, since
+agents need the conventions. Spine is the wiki's only writer.
+`thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
+`_meta/`, `SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds
+heading anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
 
 ## Not yet
 

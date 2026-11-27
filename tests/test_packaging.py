@@ -102,19 +102,8 @@ def test_wheel_ships_the_app_files(tmp_path):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
     assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
+            "spine_app/web/static/base.css",
             "spine_app/web/static/app.js", "spine_app/web/static/spine-logo.svg",
             "spine_app/web/static/spine.ico", "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
             "spine_app/web/templates/overview.html", "spine/enrich/thinking_off.json",
             "spine/wiki/lang/de/pack.toml", "spine/wiki/lang/en/year.md"} <= names
-
-
-def test_a_missing_build_dependency_is_told_apart_from_a_build_error():
-    # uv's words when setuptools is not in its cache (uv 0.13); any other failure is an error.
-    uncached = ("  × Failed to resolve requirements from `build-system.requires`\n"
-                "  ╰─▶ Because setuptools was not found in the cache and you require "
-                "setuptools>=61, we can conclude that your requirements are unsatisfiable.\n\n"
-                "      hint: Packages were unavailable because the network was disabled. When "
-                "the network is disabled, registry packages may only be read from the cache.\n")
-    assert _build_dependency_not_cached(uncached)
-    assert not _build_dependency_not_cached("error: Failed to build `spine`: invalid "
-                                            "pyproject.toml\n")

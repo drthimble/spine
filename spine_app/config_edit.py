@@ -182,15 +182,6 @@ def drop_named(doc: tomlkit.TOMLDocument, key: str, name: str) -> None:
         del doc[key]
 
 
-def rename_named(doc: tomlkit.TOMLDocument, key: str, old: str, new: str) -> None:
-    """Move the table [key.<old>] of `doc` to [key.<new>], its keys and comments with it, to the
-    end of `[key]`. A `key` that holds no named tables is a ConfigRejected."""
-    named = named_tables(doc, key)
-    table = named[old]
-    del named[old]
-    named[new] = table
-
-
 def lay_over(table, piece: dict) -> None:
     """Lay `piece` over `table` (a table of a tomlkit document), in place and deep, as
     spine.enrich.thinking.merged does on plain dicts: where both hold a table, `piece`'s is laid

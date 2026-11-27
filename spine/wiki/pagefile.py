@@ -6,7 +6,7 @@ LLM.
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
 chat file without `chats/` and `.md`. Rendering turns every run of markers into links named by
 the chat's date. Heading anchors are built as the wiki's forge builds them: as GitLab on
-GitLab, else as Forgejo and the knowledge-proxy (spine/wiki/anchors.py)."""
+GitLab, else as Forgejo and Thalamus (spine/wiki/anchors.py)."""
 from __future__ import annotations
 
 import json
@@ -23,8 +23,8 @@ from urllib.parse import quote, unquote
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
-from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_line,
-                                 parse_front_matter, struck)
+from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
+                                 one_line, parse_front_matter, struck)
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -35,7 +35,7 @@ _WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
 
 
 def render_wiki_schema(forge: str | None) -> str:
-    """The wiki's `wiki-schema.toml` for the knowledge-proxy: the shipped one with `anchors`
+    """The wiki's `wiki-schema.toml` for Thalamus: the shipped one with `anchors`
     set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): "gitlab"
     on GitLab, else "forgejo" (a local wiki too, as anchors.slug builds them)."""
     anchors = "gitlab" if forge == "gitlab" else "forgejo"
@@ -59,7 +59,7 @@ _REQUIRED = ("overview", "state", "sections", "sources")
 # Topic.status -> the page's status.
 _STATUS = {"topic": "active"}
 
-# Markdown as the knowledge-proxy reads it: an ATX heading (a closing run of `#` needs a blank
+# Markdown as Thalamus reads it: an ATX heading (a closing run of `#` needs a blank
 # before it), a line that opens or closes a code block, a code span, a link's destination.
 _HEADING = re.compile(r"(#{1,6})\s+(.+?)(?:\s+#+)?\s*")
 FENCE = re.compile(r"\s{0,3}(```|~~~)")
@@ -261,14 +261,13 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
     front = {"type": "topic", "topic_id": data.topic, "title": content.title,
-             "description": content.description, "tag": data.topic.split("/")[0],
+             "description": content.description, "tags": [data.topic.split("/")[0]],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
              "synthesized": True, "sources": len(data.sources),
              "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
              "regen_reason": data.reason}
-    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
-                   for key, value in front.items())
+    head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
 
     def cites(refs: Iterable[str]) -> str:
         links = (f"[{escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"

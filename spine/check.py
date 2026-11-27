@@ -24,7 +24,7 @@ from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
-from spine.ingest import _iter_files
+from spine.ingest import iter_files
 from spine.log import EventLog
 from spine.messages import Message, coded, coded_text
 from spine.normalizer import NORMALIZERS
@@ -34,9 +34,6 @@ from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
-
-# The parts a check may be narrowed to, besides one sink each (`sink:<name>`).
-PARTS = frozenset({"db", "sources", "enrich"})
 
 # What a sink check turns into a fail line: a failure of the sink's repo, forge, files or service.
 # Any other exception is a bug and goes on.
@@ -64,18 +61,8 @@ def iter_checks(cfg: Config, *, db: str,
     [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
     [enrich]), every sink (in spine.toml's order); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
-    `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
-    does not define is a fail line); None checks everything. A part outside these is a
-    ValueError, raised by the call itself, before any check."""
-    if parts is not None:
-        unknown = {part for part in parts if part not in PARTS and not part.startswith("sink:")}
-        if unknown:
-            raise ValueError(f"unknown check part(s): {', '.join(sorted(unknown))}")
-    return _checks(cfg, db, parts)
-
-
-def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[CheckResult]:
-    """iter_checks' results, `parts` already checked."""
+    `parts` narrows it to some of "db", "sources", "enrich" and to the sinks named
+    `sink:<name>` (a name spine.toml does not define is a fail line); None checks everything."""
     def wanted(part: str) -> bool:
         return parts is None or part in parts
 
@@ -137,7 +124,7 @@ def _check_source(entry: SourceEntry) -> CheckResult:
         except OSError as exc:
             return CheckResult("fail", subject, f"cannot be read ({os_reason(exc)})")
         return CheckResult("ok", subject, "1 file")
-    files, unreadable = _iter_files(path, NORMALIZERS[entry.format])
+    files, unreadable = iter_files(path, NORMALIZERS[entry.format])
     if not unreadable:
         return CheckResult("ok", subject, _count(len(files), "file"))
     place, exc = unreadable[0]
@@ -172,7 +159,7 @@ def _check_tags(cfg: Config) -> CheckResult:
 def _check_enrich(cfg: Config) -> CheckResult:
     """[enrich] of `cfg`, step by step, the first failure ending it: the tag list (the
     effective one, tag_list), the prompts, the list of ways to turn thinking off, the
-    LLM client (its provider and key source), then the client's probe and, after a finding that
+    LLM client (its key source), then the client's probe and, after a finding that
     is no Notice, the test question (probe_thinking), whose finding follows the probe's on the
     line (_thinking_result)."""
     subject = "[enrich]"
@@ -199,12 +186,8 @@ def _check_enrich(cfg: Config) -> CheckResult:
     if error is not None:
         return CheckResult("fail", subject, error)
     client = wiring.build_llm_client(keyed)
-    probe = getattr(client, "probe", None)
-    if probe is None:
-        return CheckResult("ok", subject, f"tag list and prompts readable; no reachability "
-                                          f"check for provider {enrich.provider!r}")
     try:
-        found = probe()
+        found = client.probe()
         if isinstance(found, Notice):         # e.g. the model not listed: its calls would fail
             return CheckResult("warn", subject, str(found))
         # A client per test question: wiring.build_llm_client, as tests patch it.

@@ -106,31 +106,24 @@ def test_forget_removes_the_row(tmp_path):
     put_enrichment(db, log, base)
     kept = put_enrichment(db, log, lora)
     store = EnrichStore(db)
-    assert store.forget(base) == 1
+    store.forget(base)
     assert store.get(base) is None and store.tags(base) == ()
     assert store.get(lora) == kept
-    assert store.forget(base) == 0
+    store.forget(base)                                       # nothing left: no error
+    assert store.get(base) is None and store.get(lora) == kept
     store.close()
     log.close()
 
 
-def _tables(db) -> set[str]:
-    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    finally:
-        con.close()
-
-
 def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
-    """A read-only store makes nothing: a file without the enrichments table has no
-    enrichment; once a writer has stored one, the same store reads it. Every write fails."""
-    db, log, (base, lora) = _ssot(tmp_path)            # an EventLog alone: no enrichments table
+    """A read-only store writes nothing: no enrichment yet; once a writer has stored one, the
+    store reads it. Every write fails."""
+    db, log, (base, lora) = _ssot(tmp_path)
     ro = EnrichStore(db, readonly=True)
     assert ro.get(base) is None and ro.tags(base) == () and stored_enrichments(db) == []
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
         ro.put(_enrichment(base))
-    assert "enrichments" not in _tables(db)
+    assert stored_enrichments(db) == []
 
     stored = put_enrichment(db, log, base, tags=("ai",))
     assert ro.get(base) == stored and ro.tags(base) == ("ai",)

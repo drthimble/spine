@@ -13,15 +13,15 @@ from spine.archive import Archive
 from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.normalizer import NORMALIZERS
-from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, assert_said,
-                               delete_setup, enrich_block, enrich_now, hindsight_posts,
-                               hindsight_sink, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, assert_said, delete_setup,
+                               enrich_block, enrich_now, hindsight_posts, hindsight_sink,
+                               log_state, runs, toml)
+from tests.fakes import FailingDeleteSink, NoDeleteSink
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
                            dir_with_a_latin1_file, export_zip, ingest_copy,
-                           needs_an_unlistable_folder, needs_git, unlistable_folder,
-                           unsearchable_folder)
+                           needs_an_unlistable_folder, needs_git, raising, read_events,
+                           unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -94,7 +94,7 @@ def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
     assert out[0].startswith("import failed: line 4: id mismatch on restore: ")
     assert not db2.exists()                    # checked before the database (or a run record)
     log = EventLog(db2)
-    assert list(log.read(0)) == []
+    assert read_events(log) == []
     log.close()
 
 def test_cli_import_of_a_missing_file_fails_with_rc_2(tmp_path, capsys):
@@ -354,14 +354,14 @@ def test_sync_sends_the_api_key_from_its_file(tmp_path, monkeypatch):
     cfg, key = _api_key_file_config(tmp_path)
     key.parent.mkdir()
     key.write_text("s3cr3t\n", encoding="utf-8")
-    calls = capture_posts(monkeypatch, hindsight)
+    calls = capture_posts(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     assert [call["auth"] for call in calls] == ["Bearer s3cr3t"]
 
 
 def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, capsys):
     cfg, key = _api_key_file_config(tmp_path)
-    calls = capture_posts(monkeypatch, hindsight)
+    calls = capture_posts(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     assert (f"sink 'main': the token file {str(key)!r} cannot be read "
@@ -591,8 +591,8 @@ tags = ["garden"]
     assert sinks["garden"].calls == 0                            # non-match -> excluded
 
 
-_NON_LLM_MSG = ("sink {name!r}: needs tags from the enrichment but no [enrich] is configured "
-                "(non-LLM mode)")
+_NON_LLM_MSG = ("sink {name!r}: needs the enrichment for its tags filter but no [enrich] is "
+                "configured (non-LLM mode)")
 
 
 def test_cli_tags_filter_without_enrich_is_a_config_error(tmp_path, monkeypatch, capsys):
@@ -760,11 +760,11 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     db = tmp_path / "t.db"
     log, store = EventLog(db), EnrichStore(db)
     enrich = _enrich_cfg(tags)
-    hindsight, radar = HindsightSink("http://x", "k"), RadarSink("http://x", "r")
+    hindsight, radar = HindsightSink("http://x", "k", namespace="c/k"), RadarSink("http://x", "r")
 
-    class _RequiresTags:                                   # a sink type that cannot do without
+    class _Requires:                                       # a sink type that cannot do without
         namespace = ""
-        requires = frozenset({"tags"})
+        enrichment = "required"
 
     def pre(sink, tags=(), cfg=None):
         return _pre(log, store, sink, tags, cfg)
@@ -780,8 +780,9 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     (gate,) = pre(radar, tags=("ai",), cfg=enrich)         # a tags filter needs tags
     assert isinstance(gate, EnrichmentCurrent)
     assert pre_error(radar, tags=("ai",)) == _NON_LLM_MSG.format(name="s")
-    assert pre_error(_RequiresTags()) == _NON_LLM_MSG.format(name="s")
-    (gate,) = pre(_RequiresTags(), cfg=enrich)
+    assert pre_error(_Requires()) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    (gate,) = pre(_Requires(), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
 
     gone = tmp_path / "gone.txt"                           # configured, but cannot be read
@@ -803,7 +804,7 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     log.close(); store.close()
 
 
-def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
+def test_cli_required_enrichment_waits_and_is_an_error_without_enrich(tmp_path):
     from spine.enrich.store import EnrichStore
     from spine.log import EventLog
     from spine.sink.preconditions import EnrichmentCurrent
@@ -817,19 +818,15 @@ def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
     def sink(**declared):
         return type("_Sink", (), {"namespace": "", **declared})()
 
-    (gate,) = _pre(log, store, sink(requires=frozenset({"summary"})), cfg=enrich)
+    (gate,) = _pre(log, store, sink(enrichment="required"), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
-    (gate,) = _pre(log, store, sink(uses=frozenset({"topics"})), cfg=enrich)
+    (gate,) = _pre(log, store, sink(enrichment="used"), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
-    assert _pre_error(log, store, sink(requires=frozenset({"bogus", "summary"})),
-                      cfg=enrich) == "sink 's': needs bogus, which the enrichment does not provide"
-    assert _pre_error(log, store, sink(requires=frozenset({"summary"}))) == (
-        "sink 's': needs summary from the enrichment but no [enrich] is configured "
-        "(non-LLM mode)")
-    assert _pre_error(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
-        "sink 's': needs summary, tags from the enrichment but no [enrich] is configured "
-        "(non-LLM mode)")
-    assert _pre(log, store, sink(uses=frozenset({"summary"}))) == []   # non-LLM: at once
+    assert _pre_error(log, store, sink(enrichment="required")) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    assert _pre_error(log, store, sink(enrichment="required"), tags=("ai",)) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    assert _pre(log, store, sink(enrichment="used")) == []   # non-LLM: at once
     log.close(); store.close()
 
 
@@ -1155,35 +1152,71 @@ def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
     assert counts["bank-a"].calls == counts["bank-b"].calls == 1   # replay rebuilt both
 
 
-def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
-    # Two distinctly-named sinks pointing at the same (provider, bank) share one cursor — the
-    # second would project nothing. Config-level dup-NAME rejection can't catch this, so sync warns.
-    from spine import cli
-    from spine import wiring
-    from tests.fakes import FakeSink
+def _two_auto_sinks(db, second_url: str | None) -> str:
+    """Two auto Hindsight sinks on the bank "shared": `second` on a server of its own at
+    `second_url`, or (None) on the connection of `first`."""
+    second = "mini"
+    text = (f'db = "{db}"\n[hindsight.mini]\nurl = "http://a"\n'
+            '[sinks.first]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "shared"\n')
+    if second_url is not None:
+        second = "work"
+        text += f'[hindsight.work]\nurl = "{second_url}"\n'
+    return text + (f'[sinks.second]\nprovider = "hindsight"\nhindsight = "{second}"\n'
+                   'bank = "shared"\n')
 
+
+def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
+    # Two distinctly-named sinks on one connection and bank share one cursor: the second
+    # projects nothing. Its name differs, so sync warns.
     db = _ingest_one(tmp_path)
-    cfg = toml(tmp_path, f"""
-db = "{db}"
-[hindsight.first]
-url = "http://x"
-[sinks.first]
-provider = "hindsight"
-hindsight = "first"
-bank = "shared"
-[hindsight.second]
-url = "http://x"
-[sinks.second]
-provider = "hindsight"
-hindsight = "second"
-bank = "shared"
-""")
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
-        FakeSink(namespace=resolved.config.bank)))
-    rc = cli.main(["sync", "--config", str(cfg)])
-    assert rc == 0
+    cfg = toml(tmp_path, _two_auto_sinks(db, None))
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    assert "WARNING" in out and "second" in out and "first" in out   # names the collision
+    assert ("  WARNING: sink 'second' targets the same hindsight/mini/shared as 'first'; they "
+            "share one cursor, so this run likely projects nothing for it (give it a distinct "
+            "bank)") in out.splitlines()
+    assert {call["url"] for call in posted} == {"http://a/v1/default/banks/shared/memories"}
+
+
+def test_cli_sync_warns_on_two_connections_to_one_server_and_bank(tmp_path, monkeypatch,
+                                                                    capsys):
+    # A cursor each, but one bank: a chat both sinks take goes into it twice.
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, _two_auto_sinks(db, "HTTP://A:80/") + _THIRD_ON_WORK)
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    warnings = [line for line in capsys.readouterr().out.splitlines() if "WARNING" in line]
+    assert warnings == [
+        "  WARNING: sink 'second' writes into the same bank as 'first' (http://a · shared); "
+        "chats both sinks take are delivered there twice (give it a distinct bank)",
+        # the third shares the cursor of the second, not of the first
+        "  WARNING: sink 'third' targets the same hindsight/work/shared as 'second'; they share "
+        "one cursor, so this run likely projects nothing for it (give it a distinct bank)"]
+    assert [call["url"] for call in posted] == [
+        "http://a/v1/default/banks/shared/memories",
+        "HTTP://A:80/v1/default/banks/shared/memories"]
+
+
+_THIRD_ON_WORK = '[sinks.third]\nprovider = "hindsight"\nhindsight = "work"\nbank = "shared"\n'
+
+
+def test_cli_sync_gives_the_same_bank_name_on_two_servers_a_cursor_each(tmp_path, monkeypatch,
+                                                                         capsys):
+    from spine.sink.cursor import CursorStore
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, _two_auto_sinks(db, "http://b:2"))
+    posted = capture_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert "WARNING" not in capsys.readouterr().out
+    sent = {}
+    for call in posted:
+        sent.setdefault(call["url"], []).append(call["body"]["items"][0]["document_id"])
+    first, second = (sent.get(f"{url}/v1/default/banks/shared/memories")
+                     for url in ("http://a", "http://b:2"))
+    assert first and first == second                   # both servers got every chat
+    with closing(CursorStore(db)) as cursor:
+        assert cursor.get("hindsight", "mini/shared") == cursor.get("hindsight", "work/shared") > 0
 
 
 def test_ingest_source_without_path_is_rejected(tmp_path, capsys):
@@ -1239,16 +1272,6 @@ def test_cli_ingest_report_prints_n_deleted(tmp_path, capsys):
 
 
 # --- spine delete / spine docs -----------------------------------------------------------------
-
-class _FailingDeleteSink:
-    namespace = "knowledge"
-
-    def upsert(self, doc, *, async_=False):
-        pass
-
-    def delete(self, document_ids):
-        raise RuntimeError("HTTP 500")
-
 
 def test_cli_delete_without_yes_previews_and_aborts(tmp_path, monkeypatch, capsys):
     from tests.fakes import FakeSink
@@ -1306,7 +1329,7 @@ def test_cli_delete_with_yes_deletes_everywhere(tmp_path, monkeypatch, capsys):
 def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, capsys):
     from spine import wiring
     from tests.fakes import FakeSink
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FailingDeleteSink("knowledge"))
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
@@ -1391,7 +1414,7 @@ base_url = "http://x"
 bank = "r"
 """
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=three)
-    by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": NoDeleteSink()}
+    by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": NoDeleteSink("r")}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         by_bank[resolved.config.bank]))
     hint = "not touched: team — re-run without --sink to delete there too"
@@ -1564,7 +1587,7 @@ def test_delete_with_two_sinks_flags(tmp_path, monkeypatch, capsys):
     from tests.fakes import FakeSink
     radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
-    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink("r")}
     built = []
 
     def build(resolved, prepared):
@@ -1590,7 +1613,7 @@ def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monk
     from tests.fakes import FakeSink
     radar = '\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
-    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink("r")}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         by_name[resolved.config.name]))
     capsys.readouterr()
@@ -1776,11 +1799,13 @@ with_author = true
     assert main(["sync", "--config", str(cfg)]) == 0
     assert authors == {"team": "Ada Example", "main": None}
     log = EventLog(db)
-    (branch,) = enumerate_branches(log.events_for_document(doc))
+    events = log.events_for_document(doc)
     log.close()
+    (branch,) = enumerate_branches(events)
     plain = render_branch(branch)
-    assert built["team"].render(branch).context == author_context("Ada Example", plain.context)
-    assert built["main"].render(branch) == plain
+    (team,) = built["team"].render_chat(doc, events)
+    assert team.context == author_context("Ada Example", plain.context)
+    assert built["main"].render_chat(doc, events) == [plain]
 
 
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
@@ -1877,7 +1902,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
 
 
 def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FailingDeleteSink("knowledge"))
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     (r,) = runs(db)
     assert (r.command, r.rc) == ("delete", 2) and r.finished_at is not None
@@ -2064,7 +2089,7 @@ def test_run_record_keeps_the_codes_of_its_texts(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_missing_tag_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: the tag list is missing, then invalid. Only the sink with a tags filter
+    """The tag list is missing, then invalid. Only the sink with a tags filter
     needs it: it reports the error and is skipped (rc 2). The real Hindsight sink, which only
     uses tags, still runs and parks the chat; the radar, which needs nothing, delivers."""
     from spine import wiring
@@ -2210,7 +2235,8 @@ def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, cap
     in: an unknown --sink (and no sink at all:
     test_sync_and_run_refuse_a_config_without_a_sink)."""
     db = tmp_path / "k.db"
-    head = f'db = "{db}"\n[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
+    head = (f'db = "{db}"\n[[sources]]\npath = "{copy_to(tmp_path, FIX, "in")}"\n'
+            'format = "perplexity"\n')
     one = toml(tmp_path, head + ONE_SINK)
     capsys.readouterr()
     assert main(["run", "--sink", "nope", "--config", str(one)]) == 2
@@ -2302,7 +2328,7 @@ approval = "manual"
 @pytest.mark.parametrize("kind", ["file", "folder"])
 def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, capsys, argv,
                                                       kind):
-    """Review Focus 3: one line, rc 2, and the database left as it was (no -wal, -shm,
+    """One line, rc 2, and the database left as it was (no -wal, -shm,
     journal, run record)."""
     monkeypatch.chdir(tmp_path)
     toml(tmp_path, _MANUAL_SINK)
@@ -2334,7 +2360,8 @@ def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, cap
         assert list(db.iterdir()) == []
 
 
-_RECORDED = [["ingest", str(BASE), "--source", "perplexity"], ["sync"], ["run"], ["enrich"],
+_A_COPY = "<a copy of BASE>"
+_RECORDED = [["ingest", _A_COPY, "--source", "perplexity"], ["sync"], ["run"], ["enrich"],
              ["delete", "x:y"], ["wiki", "regen"]]
 
 
@@ -2346,6 +2373,7 @@ def test_a_read_only_database_stops_every_recorded_command(tmp_path, monkeypatch
     assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
                  "--db", str(db)]) == 0
     db.chmod(0o444)
+    argv = [str(copy_to(tmp_path, BASE)) if a == _A_COPY else a for a in argv]
     capsys.readouterr()
     try:
         assert main([*argv, "--db", str(db)]) == 2
@@ -2704,12 +2732,6 @@ def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
         "fail  sink 'nope': no such sink in spine.toml; defined: main, b, c", "1 problem(s)"]
 
 
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
-
-
 def _archive_setup(tmp_path, archive=True):
     """A spine.toml in tmp_path with a perplexity folder (BASE), a Claude Code project folder
     (a copy of the fixtures) and, with `archive`, `[archive] path = "arc"`; returns (config,
@@ -2807,7 +2829,7 @@ def test_ingest_name_flag(tmp_path, capsys):
                  "home", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[0].startswith("  [home] ")
     with closing(EventLog(db)) as log:
-        names = {ev.meta["source_name"] for ev in log.read()}
+        names = {ev.meta["source_name"] for ev in read_events(log)}
     assert names == {"home"}
 
     assert main(["ingest", "--name", "home", "--db", str(db)]) == 2
@@ -2849,7 +2871,7 @@ format = "perplexity"
 def test_unarchived_file_ends_with_rc_2(tmp_path, capsys, monkeypatch):
     cfg, upload, cc = _archive_setup(tmp_path)
     [src] = upload.iterdir()
-    monkeypatch.setattr(Archive, "keep", _raise(OSError(28, "No space left on device")))
+    monkeypatch.setattr(Archive, "keep", raising(OSError(28, "No space left on device")))
     assert main(["ingest", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
     reason = "OSError: [Errno 28] No space left on device"

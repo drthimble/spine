@@ -14,6 +14,7 @@ from spine.branches import Branch, enumerate_branches
 from spine import probe
 from spine.config import SinkConfig
 from spine.log import content_fingerprint
+from spine.messages import messages_of
 from spine.probe import INVALID_URL, Notice, ProbeError
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
@@ -31,11 +32,11 @@ ING = "2026-06-06T00:00:00+00:00"
 
 @pytest.fixture
 def posted(monkeypatch):
-    return capture_posts(monkeypatch, hindsight)
+    return capture_posts(monkeypatch)
 
 
 def test_upsert_posts_one_item_to_the_banks_memories_with_bearer(posted):
-    sink = HindsightSink("http://h:8888/", "kb", api_key="secret", timeout=7.0)
+    sink = HindsightSink("http://h:8888/", "kb", namespace="c/kb", api_key="secret", timeout=7.0)
     sink.upsert(SinkDocument("perplexity:a", "transcript", "Title", "2026-01-01T10:00:00+00:00",
                              ("ai", "homelab")), async_=True)
     assert posted == [{"url": "http://h:8888/v1/default/banks/kb/memories", "method": "POST",
@@ -48,7 +49,8 @@ def test_upsert_posts_one_item_to_the_banks_memories_with_bearer(posted):
 
 
 def test_upsert_leaves_out_what_is_empty(posted):
-    HindsightSink("http://h", "kb").upsert(SinkDocument("perplexity:a", "t", None, None))
+    HindsightSink("http://h", "kb", namespace="c/kb").upsert(
+        SinkDocument("perplexity:a", "t", None, None))
     (call,) = posted
     assert call["auth"] is None
     assert call["body"] == {"async": False,
@@ -63,15 +65,16 @@ def test_upsert_raises_when_hindsight_refuses(monkeypatch):
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", refuse)
     with pytest.raises(urllib.error.HTTPError):
-        HindsightSink("http://h", "kb").upsert(SinkDocument("perplexity:a", "t", None, None))
+        HindsightSink("http://h", "kb", namespace="c/kb").upsert(
+            SinkDocument("perplexity:a", "t", None, None))
 
 
 def test_registered_builder_passes_every_resolved_value(posted):
     resolved = ResolvedSink(SinkConfig(name="h", provider="hindsight", base_url="http://h",
-                                       bank="kb", api_key="k", timeout=30.0),
+                                       bank="kb", connection="mini", api_key="k", timeout=30.0),
                             author="Ada Example")
     sink = SINK_BUILDERS["hindsight"](resolved, {})
-    assert sink.namespace == "kb"
+    assert sink.namespace == "mini/kb"          # the cursor's; the API takes the bare bank
     sink.upsert(SinkDocument("perplexity:a", "t", None, None))
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \
         ("http://h/v1/default/banks/kb/memories", "Bearer k", 30.0)
@@ -80,8 +83,8 @@ def test_registered_builder_passes_every_resolved_value(posted):
                               ts_source="original", meta={"title": "T"}),
                      prev_id=None, ingested_at=ING)
     branch = Branch(fork_doc_id="perplexity:a", turns=[event])
-    assert sink.render(branch).context == \
-        author_context("Ada Example", render_branch(branch).context)
+    (doc,) = sink.render_chat("perplexity:a", [event])
+    assert doc.context == author_context("Ada Example", render_branch(branch).context)
 
 
 def _no_open_operations(fake_urlopen):
@@ -104,7 +107,8 @@ def test_hindsight_delete_encodes_ids_and_tolerates_404(monkeypatch):
         return FakeResponse()
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
-    HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:abc#" + "0" * 16])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete(
+        ["perplexity:abc", "perplexity:abc#" + "0" * 16])
     assert [m for m, _ in seen] == ["DELETE", "DELETE", "DELETE"]
     assert seen[0][1] == "http://h:1/v1/default/banks/kb/documents/perplexity%3Aabc"
     assert seen[1][1].endswith("/documents/perplexity%3Aabc%23" + "0" * 16)
@@ -122,7 +126,7 @@ def test_hindsight_delete_closes_the_error_response(monkeypatch):
         raise errors[-1]
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
-    HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:def"])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete(["perplexity:abc", "perplexity:def"])
     assert len(errors) == 4 and all(err.fp.closed for err in errors)    # and both summaries
 
 
@@ -132,7 +136,7 @@ def test_hindsight_delete_raises_on_server_error(monkeypatch):
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
     with pytest.raises(RuntimeError, match=r"delete failed for perplexity:abc: HTTP 500"):
-        HindsightSink("http://h:1", "kb").delete(["perplexity:abc"])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete(["perplexity:abc"])
 
 
 def test_hindsight_delete_sends_the_api_key(monkeypatch):
@@ -149,7 +153,7 @@ def test_hindsight_delete_sends_the_api_key(monkeypatch):
         return _no_open_operations(fake_urlopen)(req, timeout)
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", recording)
-    HindsightSink("http://h:1", "kb", api_key="k").delete(["perplexity:abc"])
+    HindsightSink("http://h:1", "kb", namespace="c/kb", api_key="k").delete(["perplexity:abc"])
     assert headers == [("GET", "Bearer k"), ("GET", "Bearer k"), ("DELETE", "Bearer k"),
                        ("DELETE", "Bearer k")]                     # the chat, then its summary
 
@@ -201,7 +205,7 @@ def test_hindsight_delete_refuses_while_a_retain_for_a_branch_is_open(monkeypatc
         _op(status, branch, task_type="retain", op_id="f68b7e56-0000-0000-0000-000000000000")]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     with pytest.raises(RuntimeError) as err:
-        HindsightSink("http://h:1", "kb").delete([_DOC, branch])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC, branch])
     message = str(err.value)
     assert message.startswith(f"Hindsight still has open operations for {branch} (")
     assert f"retain f68b7e56-0000-0000-0000-000000000000 {status}" in message   # cancellable by hand
@@ -215,7 +219,7 @@ def test_hindsight_delete_proceeds_when_open_operations_concern_other_documents(
         "pending": [_op("pending", "claude-code:other")],
         "processing": [_op("processing", None, task_type="consolidation")]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
-    HindsightSink("http://h:1", "kb").delete([_DOC])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert [u for m, u in seen if m == "DELETE"] == [
         "http://h:1/v1/default/banks/kb/documents/claude-code%3Ac81dc3d0ae1c14802c53985db4884a15",
         "http://h:1/v1/default/banks/kb/documents/claude-code%3Ac81dc3d0ae1c14802c53985db4884a15"
@@ -227,7 +231,7 @@ def test_hindsight_delete_ignores_finished_operations_even_if_the_filter_is_igno
     fake, seen = _fake_hindsight({"pending": [_op("completed", _DOC)],
                                   "processing": [_op("failed", _DOC)]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
-    HindsightSink("http://h:1", "kb").delete([_DOC])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert [m for m, _ in seen if m == "DELETE"] == ["DELETE", "DELETE"]
 
 
@@ -237,7 +241,7 @@ def test_hindsight_delete_finds_an_open_retain_on_a_later_page(monkeypatch):
     fake, seen = _fake_hindsight({"pending": queue}, page_size=2)
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     with pytest.raises(RuntimeError, match="open operations for"):
-        HindsightSink("http://h:1", "kb").delete([_DOC])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert [m for m, _ in seen if m == "DELETE"] == []
 
 
@@ -253,7 +257,7 @@ def test_hindsight_delete_fails_loud_when_operations_cannot_be_listed(monkeypatc
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(RuntimeError, match=r"cannot list open operations: HTTP 500"):
-        HindsightSink("http://h:1", "kb").delete([_DOC])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert "DELETE" not in seen
     assert errors and all(err.fp.closed for err in errors)
 
@@ -272,7 +276,7 @@ def test_hindsight_delete_before_the_bank_exists_is_done(monkeypatch):
         raise errors[-1]
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
-    HindsightSink("http://h:1", "kb").delete([_DOC])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert seen == ["GET", "DELETE", "DELETE"]      # pending ends it: the bank is not there
     assert all(err.fp.closed for err in errors)
 
@@ -292,7 +296,7 @@ def test_hindsight_delete_fails_loud_on_another_404_of_the_operations(monkeypatc
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(RuntimeError, match=r"^cannot list open operations: HTTP 404$"):
-        HindsightSink("http://h:1", "kb").delete([_DOC])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert seen == ["GET"]
     assert all(err.fp is None or err.fp.closed for err in errors)
 
@@ -316,7 +320,7 @@ def test_hindsight_delete_fails_loud_on_an_unexpected_operations_response(monkey
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(RuntimeError, match=r"cannot list open operations: unexpected response"):
-        HindsightSink("http://h:1", "kb").delete([_DOC])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert "DELETE" not in seen
 
 
@@ -325,7 +329,7 @@ def test_hindsight_delete_stops_paging_on_an_empty_page_when_total_is_stale(monk
     # counts them (the server serves fewer than it announced).
     fake, seen = _fake_hindsight({"pending": [_op("pending", "claude-code:other")]}, total=5)
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
-    HindsightSink("http://h:1", "kb").delete([_DOC])
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert [m for m, _ in seen].count("GET") <= 4 and [m for m, _ in seen][-1] == "DELETE"
 
 
@@ -335,7 +339,7 @@ def test_hindsight_delete_also_removes_each_chats_summary_once(monkeypatch):
     # then one summary per chat (the part before the first `#`), each id once.
     fake, seen = _fake_hindsight({})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
-    HindsightSink("http://h:1", "kb").delete(
+    HindsightSink("http://h:1", "kb", namespace="c/kb").delete(
         ["a:1", "a:1#0123456789abcdef", "b:2", "b:2#summary", "a:1#fedcba9876543210"])
     assert [urllib.parse.unquote(u.rsplit("/", 1)[1]) for m, u in seen if m == "DELETE"] == [
         "a:1", "a:1#0123456789abcdef", "b:2", "b:2#summary", "a:1#fedcba9876543210",
@@ -348,7 +352,7 @@ def test_hindsight_delete_waits_for_an_open_retain_of_a_chats_summary(monkeypatc
     fake, seen = _fake_hindsight({"processing": [_op("processing", _DOC + "#summary")]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     with pytest.raises(RuntimeError, match=rf"open operations for {_DOC}#summary "):
-        HindsightSink("http://h:1", "kb").delete([_DOC])
+        HindsightSink("http://h:1", "kb", namespace="c/kb").delete([_DOC])
     assert [m for m, _ in seen if m == "DELETE"] == []
 
 
@@ -389,7 +393,7 @@ def _home_file(home, events, *, content_fp=None, body="# Caddy\r\n\r\nSummary te
 def test_summary_render_chat_sends_the_home_files_body_once_per_chat(tmp_path):
     events = _chat_events()
     home_text = _home_file(tmp_path, events)
-    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
     (doc,) = sink.render_chat(_CHAT, events, ("garden",))
     assert doc == SinkDocument("claude-chat:abc#summary", chat_file_body(home_text),
                                summary_context(None, _TITLE),
@@ -401,7 +405,8 @@ def test_summary_render_chat_sends_the_home_files_body_once_per_chat(tmp_path):
 def test_summary_render_chat_names_the_author_in_the_context(tmp_path):
     events = _chat_events()
     _home_file(tmp_path, events)
-    sink = HindsightSummarySink("http://h", "team", home=str(tmp_path), author="Ada")
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=str(tmp_path),
+                                author="Ada")
     (doc,) = sink.render_chat(_CHAT, events)
     assert doc.context == summary_context("Ada", _TITLE) and doc.tags == ()
 
@@ -415,21 +420,24 @@ def test_summary_render_chat_raises_while_the_home_wiki_lacks_the_current_file(t
         _home_file(tmp_path, events)
         path = tmp_path / chat_paths(_CHAT, min(event.ts for event in events))[0]
         path.write_bytes(b"no front matter\n")
-    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
     with pytest.raises(RuntimeError, match=r"^claude-chat:abc: ") as err:
         sink.render_chat("claude-chat:abc", events)
-    assert str(err.value) == f"{_CHAT}: {home_chat_file(tmp_path, _CHAT, events)[1]}"
+    reason = home_chat_file(tmp_path, _CHAT, events)[1]
+    assert str(err.value) == f"{_CHAT}: {reason}"
+    assert messages_of(err.value) == reason.messages         # the runner keeps the code
 
 
 def test_summary_render_chat_of_no_events_is_empty(tmp_path):
-    assert HindsightSummarySink("http://h", "team", home=tmp_path).render_chat(_CHAT, []) == []
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
+    assert sink.render_chat(_CHAT, []) == []
 
 
-def test_summary_sink_requires_the_summary_and_takes_the_constructors_defaults(tmp_path,
-                                                                                posted):
-    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
-    assert sink.requires == frozenset({"summary"}) and sink.home == tmp_path
-    assert sink.namespace == "team"
+def test_summary_sink_requires_the_enrichment_and_takes_the_constructors_defaults(tmp_path,
+                                                                                   posted):
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
+    assert sink.enrichment == "required" and sink.home == tmp_path
+    assert sink.namespace == "c/team"
     sink.upsert(SinkDocument("x:1#summary", "s", None, None))
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \
         ("http://h/v1/default/banks/team/memories", None, 120.0)
@@ -447,7 +455,7 @@ def test_summary_delete_removes_the_chats_branch_documents_and_its_summary_once(
         return FakeResponse()
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
-    HindsightSummarySink("http://h:1", "team", home="/w").delete(
+    HindsightSummarySink("http://h:1", "team", namespace="c/team", home="/w").delete(
         ["claude-chat:abc", "claude-chat:abc#0123456789abcdef"])
     base = "http://h:1/v1/default/banks/team/documents/claude-chat%3Aabc"
     assert seen == [("DELETE", base), ("DELETE", base + "%230123456789abcdef"),
@@ -461,7 +469,8 @@ def test_summary_delete_waits_for_an_open_retain_of_any_of_the_chats_documents(m
     fake, seen = _fake_hindsight({"pending": [_op("pending", open_id)]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     with pytest.raises(RuntimeError, match=rf"open operations for {open_id} "):
-        HindsightSummarySink("http://h:1", "team", home="/w").delete(["claude-chat:abc"])
+        HindsightSummarySink("http://h:1", "team", namespace="c/team", home="/w").delete(
+            ["claude-chat:abc"])
     assert [m for m, _ in seen if m == "DELETE"] == []
 
 
@@ -484,7 +493,7 @@ def _fake_documents(items, *, total=None, seen=None):
 
 
 def _summary_sink(**kwargs):
-    return HindsightSummarySink("http://h:1", "team", home="/w", **kwargs)
+    return HindsightSummarySink("http://h:1", "team", namespace="c/team", home="/w", **kwargs)
 
 
 def test_delivered_lists_the_summary_documents_with_their_hash_across_pages(monkeypatch):
@@ -691,11 +700,11 @@ def test_outdated_fails_loud_on_http_error(monkeypatch):
 
 def test_builder_builds_the_summary_sink_for_content_summary():
     resolved = ResolvedSink(SinkConfig(name="team", provider="hindsight", base_url="http://h",
-                                       bank="team", content="summary"),
+                                       bank="team", connection="mini", content="summary"),
                             author="Ada", home=SinkConfig(name="wiki", provider="wiki", repo="/w"))
     sink = SINK_BUILDERS["hindsight"](resolved, {})
     assert isinstance(sink, HindsightSummarySink) and sink.home == Path("/w")
-    assert sink.namespace == "team" and sink._author == "Ada"
+    assert sink.namespace == "mini/team" and sink._author == "Ada"
     for content in (None, "chat"):
         plain = SINK_BUILDERS["hindsight"](ResolvedSink(replace(resolved.config, content=content),
                                                         author="Ada"), {})
@@ -715,8 +724,10 @@ def short_probe(monkeypatch):
 
 
 @pytest.mark.parametrize("make", [
-    lambda: HindsightSink("http://h:8888/", "team", api_key=KEY, timeout=120.0),
-    lambda: HindsightSummarySink("http://h:8888/", "team", home="/w", api_key=KEY),
+    lambda: HindsightSink("http://h:8888/", "team", namespace="c/team", api_key=KEY,
+                          timeout=120.0),
+    lambda: HindsightSummarySink("http://h:8888/", "team", namespace="c/team", home="/w",
+                                 api_key=KEY),
 ], ids=["chat", "summary"])
 def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch, short_probe,
                                                                      make):
@@ -730,7 +741,7 @@ def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch
 
 def test_probe_of_a_bank_not_created_yet(monkeypatch, short_probe):
     calls = answer_probes(monkeypatch, 404, NO_BANK)
-    finding = HindsightSink("http://h", "team").probe()
+    finding = HindsightSink("http://h", "team", namespace="c/team").probe()
     assert finding == "bank team does not exist yet (the first delivery creates it)"
     assert isinstance(finding, Notice)                 # spine check shows it as warn
     assert calls[0]["auth"] is None and calls[0]["error"].fp.closed
@@ -742,7 +753,7 @@ def test_probe_fails_on_another_404(monkeypatch, short_probe, body):
     """A 404 that is not Hindsight's missing bank, e.g. from a wrong base_url."""
     calls = answer_probes(monkeypatch, 404, body)
     with pytest.raises(ProbeError, match=r"^Hindsight answered HTTP 404$"):
-        HindsightSink("http://h", "team").probe()
+        HindsightSink("http://h", "team", namespace="c/team").probe()
     assert calls[0]["error"].fp.closed
 
 
@@ -750,14 +761,14 @@ def test_probe_fails_on_another_404(monkeypatch, short_probe, body):
 def test_probe_fails_when_hindsight_refuses_the_key(monkeypatch, short_probe, status):
     calls = answer_probes(monkeypatch, status, b'{"detail": "invalid token"}')
     with pytest.raises(ProbeError, match=rf"^Hindsight refused the key \(HTTP {status}\)$"):
-        HindsightSink("http://h", "team", api_key=KEY).probe()
+        HindsightSink("http://h", "team", namespace="c/team", api_key=KEY).probe()
     assert calls[0]["error"].fp.closed
 
 
 def test_probe_fails_on_another_http_status(monkeypatch, short_probe):
     calls = answer_probes(monkeypatch, 500, b"store unavailable")
     with pytest.raises(ProbeError, match=r"^Hindsight answered HTTP 500$"):
-        HindsightSink("http://h", "team").probe()
+        HindsightSink("http://h", "team", namespace="c/team").probe()
     assert calls[0]["error"].fp.closed
 
 
@@ -766,7 +777,7 @@ def test_probe_fails_on_another_http_status(monkeypatch, short_probe):
 def test_probe_fails_on_an_answer_that_is_no_document_listing(monkeypatch, short_probe, body):
     answer_probes(monkeypatch, 200, body)
     with pytest.raises(ProbeError, match=r"^Hindsight's answer is no document listing$"):
-        HindsightSink("http://h", "team").probe()
+        HindsightSink("http://h", "team", namespace="c/team").probe()
 
 
 def test_probe_fails_with_the_reason_when_hindsight_cannot_be_reached(monkeypatch, short_probe):
@@ -775,7 +786,7 @@ def test_probe_fails_with_the_reason_when_hindsight_cannot_be_reached(monkeypatc
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(ProbeError, match=r"^\[Errno 61\] Connection refused$"):
-        HindsightSink("http://h", "team").probe()
+        HindsightSink("http://h", "team", namespace="c/team").probe()
 
 
 @pytest.mark.parametrize("base_url", ["h:8888", "http://user:s3cret@h:8888"],
@@ -784,7 +795,7 @@ def test_probe_fails_on_an_invalid_base_url_without_repeating_it(monkeypatch, sh
                                                                   base_url):
     calls = answer_probes(monkeypatch, 200, LISTING)
     with pytest.raises(ProbeError) as exc_info:
-        HindsightSink(base_url, "team", api_key=KEY).probe()
+        HindsightSink(base_url, "team", namespace="c/team", api_key=KEY).probe()
     assert str(exc_info.value) == INVALID_URL and calls == []
     assert "s3cret" not in str(exc_info.value)
 
@@ -793,7 +804,7 @@ def test_probe_times_out_on_a_silent_endpoint(short_probe):
     with silent_endpoint() as base_url:
         start = time.monotonic()
         with pytest.raises(ProbeError, match="timed out"):
-            HindsightSink(base_url, "team", api_key=KEY).probe()
+            HindsightSink(base_url, "team", namespace="c/team", api_key=KEY).probe()
         assert time.monotonic() - start < 2
 
 
@@ -804,7 +815,7 @@ def test_probe_times_out_on_a_silent_endpoint(short_probe):
 def test_probe_messages_hold_no_key(monkeypatch, short_probe, status, body):
     answer_probes(monkeypatch, status, body)
     try:
-        message = HindsightSink("http://h", "team", api_key=KEY).probe()
+        message = HindsightSink("http://h", "team", namespace="c/team", api_key=KEY).probe()
     except ProbeError as exc:
         message = str(exc)
     assert KEY not in message and "Bearer" not in message and "Authorization" not in message

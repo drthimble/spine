@@ -5,22 +5,6 @@ from pathlib import Path
 
 from spine.log import connect
 
-_DDL = """
-CREATE TABLE IF NOT EXISTS sink_cursors (
-  provider  TEXT NOT NULL,
-  namespace TEXT NOT NULL DEFAULT '',
-  offset    INTEGER NOT NULL,
-  PRIMARY KEY (provider, namespace)
-);
-CREATE TABLE IF NOT EXISTS sink_failures (
-  provider    TEXT NOT NULL,
-  namespace   TEXT NOT NULL DEFAULT '',
-  document_id TEXT NOT NULL,
-  PRIMARY KEY (provider, namespace, document_id)
-);
-"""
-
-
 class CursorStore:
     """Per-(provider, namespace) offset cursor, plus a per-(provider, namespace) pending list
     (the retry list, the table `sink_failures`): chats whose upsert failed, chats that wait for
@@ -28,11 +12,11 @@ class CursorStore:
     events table is append-only); never store derived sink state in events. The cursor advances
     on every run; a pending chat is tracked by id and looked at again on every run until it
     leaves the list, so a single bad document can't wedge the read window and re-send healthy
-    ones. `namespace` is the provider's sub-target (e.g. a Hindsight bank); '' for sinks without
-    one."""
+    ones. `namespace` is the provider's sub-target (e.g. a Hindsight `<connection>/<bank>`,
+    spine.config.cursor_namespace); '' for sinks without one."""
 
     def __init__(self, db_path: str | Path):
-        self._con = connect(db_path, _DDL)
+        self._con = connect(db_path)
 
     def get(self, provider: str, namespace: str = "") -> int:
         row = self._con.execute(

@@ -7,6 +7,8 @@ local = "lokal"
 # Der Titel der Release-Nummer unter dem Namen; die Build-Nummer steht nur in der Karte Instanz.
 version_hint = "Release {release} von Spine. Die Build-Nummer steht unter Einstellungen › Daten & Instanz."
 quit = "Beenden"
+# Der Titel von Beenden, ein- oder ausgeklappt: was ein Klick tut (session.quit_app: ein Lauf fragt zuerst).
+quit_hint = "Beendet Spine; während eines Laufs fragt es zuerst, was aus dem Lauf wird."
 language = "Sprache"
 fold = "Seitenleiste einklappen"
 unfold = "Seitenleiste ausklappen"
@@ -82,15 +84,15 @@ thalamus = "[app] thalamus muss true oder false sein"
 # Einstellungen und die Übersicht von ihm sprechen.
 [thalamus]
 not_installed = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
-# Die Karte „Agenten-Zugang“ der Übersicht (overview.html): ob Thalamus läuft (ohne Antwort in
-# kurzer Zeit gilt er als nicht laufend) oder die App ihn gerade startet, was er tut, ihr Link
-# und ihre Knöpfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp
-# von dort scheiterte (ohne Ausgabe ein kurzer Grund).
+# Die Zeile von Thalamus in der Karte „Begleit-Apps“ der Übersicht (overview.html): was er ist,
+# ob er läuft (ohne Antwort in kurzer Zeit gilt er als nicht laufend) oder die App ihn gerade
+# startet, sein Link und seine Knöpfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein
+# Start oder Stopp von dort scheiterte (ohne Ausgabe ein kurzer Grund).
 running = "Thalamus läuft."
 starting = "Thalamus wird gerade gestartet …"
 not_running = "Thalamus läuft nicht oder antwortet nicht."
-reads = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
-open = "Thalamus öffnen ↗"
+purpose = "MCP-Server für das Gedächtnis deiner Agenten"
+open = "Öffnen ↗"
 start = "Starten"
 stop = "Stoppen"
 not_started = "Thalamus ist nicht gestartet:"
@@ -269,7 +271,7 @@ reasons = "Gründe"
 sources = "Quellen"
 sinks = "Ziele"
 none = "Keine eingetragen"
-thalamus = "Agenten-Zugang"
+apps = "Begleit-Apps"
 
 [overview.approvals_open]
 one = "{count} Freigabe offen"
@@ -560,7 +562,7 @@ other = "{names} sind nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zi
 title = "Einstellungen"
 crumb = "Einrichtung"
 tabs = "Seiten der Einstellungen"
-attention_title = "Hier fehlt noch etwas"
+attention_title = "Braucht Aufmerksamkeit"
 locked = "Bis die Datei von Hand repariert ist, sind die Formulare gesperrt."
 app_error_html = 'Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Aktualisierung“ (beim <a href="{href}">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.'
 no_source = "Zuerst eine Quelle eintragen"
@@ -649,7 +651,7 @@ export_hint = "Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und of
 script = "Skript zum Kopieren"
 script_label = "Skript für die Browser-Konsole eines angemeldeten claude.ai-Tabs"
 files = "Dateien für diese Quelle"
-add_files = "Datei hinzufügen"
+add_files = "Dateien hinzufügen"
 pattern_html = "Name nach dem Muster <code>{pattern}</code>"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Dateien bleiben"
 source = "Quelle"
@@ -666,14 +668,14 @@ api_key = "API-Key"
 fetches_from = "Holt bei jedem Lauf alle Chats von {url}"
 upload_only = "Ohne URL: nur hochgeladene Exporte"
 fetch_hint = "URL leer lassen: nur hochgeladene Exporte. Key leer lassen: der gesetzte bleibt."
-sources_help = "Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest Spine dort, wo Claude Code sie ablegt."
-more_export_html = "<b>{name}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Anhänge enthält dieser Export nicht."
-more_console_html = "<b>{name}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die Quelle eingetragen ist."
+sources_help = "Jede Quelle außer Claude Code bekommt ihre Dateien über „Dateien hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest Spine dort, wo Claude Code sie ablegt."
+more_export_html = "<b>{name}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Dateien hinzufügen“ hinein. Anhänge enthält dieser Export nicht."
+more_console_html = "<b>{name}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Dateien hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die Quelle eingetragen ist."
 more_code_config_dir_html = "<b>{name}</b>: Spine liest <code>{path}</code> (der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>) direkt, ohne etwas zu kopieren."
 more_code_html = '<b>{name}</b>: Spine liest <code>{path}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>) direkt, ohne etwas zu kopieren.'
 more_code_cleanup_html = "Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{settings}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an."
-more_hermes_html = "<b>{name}</b>: Den Export schreibt <code>hermes sessions export --format jsonl --redact</code> auf dem Rechner, auf dem Hermes läuft; die Datei kommt mit einem Namen nach dem Muster <code>session_export*.jsonl</code> über „Datei hinzufügen“ hinein. Cron- und Subagenten-Sitzungen lässt Spine weg. Exporte dürfen sich überschneiden: Beiträge, die Spine schon hat, kommen nicht doppelt hinein."
-more_openwebui_html = "<b>{name}</b>: Zwei Wege, auch gemischt. Den Export aus OpenWebUI (<code>chat-export-….json</code>) lädst du über „Datei hinzufügen“ hoch. Oder du gibst die URL der Instanz und einen API-Key an: Dann holt jeder Lauf alle Chats samt Text-Anhängen. Dafür muss die Instanz API-Keys erlauben (<code>ENABLE_API_KEYS=true</code>; mit <code>ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS=true</code> muss <code>API_KEYS_ALLOWED_ENDPOINTS</code> <code>/api/v1/chats,/api/v1/files</code> enthalten), und wer kein Admin ist, braucht in seiner Gruppe die Berechtigung „API Keys“. Zwei Instanzen sind zwei Quellen mit je eigenem Namen."
+more_hermes_html = "<b>{name}</b>: Den Export schreibt <code>hermes sessions export --format jsonl --redact</code> auf dem Rechner, auf dem Hermes läuft; die Datei kommt mit einem Namen nach dem Muster <code>session_export*.jsonl</code> über „Dateien hinzufügen“ hinein. Cron- und Subagenten-Sitzungen lässt Spine weg. Exporte dürfen sich überschneiden: Beiträge, die Spine schon hat, kommen nicht doppelt hinein."
+more_openwebui_html = "<b>{name}</b>: Zwei Wege, auch gemischt. Den Export aus OpenWebUI (<code>chat-export-….json</code>) lädst du über „Dateien hinzufügen“ hoch. Oder du gibst die URL der Instanz und einen API-Key an: Dann holt jeder Lauf alle Chats samt Text-Anhängen. Dafür muss die Instanz API-Keys erlauben (<code>ENABLE_API_KEYS=true</code>; mit <code>ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS=true</code> muss <code>API_KEYS_ALLOWED_ENDPOINTS</code> <code>/api/v1/chats,/api/v1/files</code> enthalten), und wer kein Admin ist, braucht in seiner Gruppe die Berechtigung „API Keys“. Zwei Instanzen sind zwei Quellen mit je eigenem Namen."
 more_older_html = "<b>Ältere Formate</b> (fallen wahrscheinlich weg): {chatgpt}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {perplexity}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {hermes_legacy}: <code>session_export*.jsonl</code> im alten Format, aus der Zeit vor dem offiziellen Export."
 archive = "Rohdaten archivieren"
 archive_on = "an"
@@ -692,7 +694,7 @@ other = "{count} Einträge des Manifests wurden nicht angezeigt (kein Link von c
 # Warum eine Quelle, ein Upload oder ein Manifest abgelehnt wurde (spine_app/web/settings/sources.py).
 [settings.sources.errors]
 no_format = "Bitte eine Quelle wählen."
-no_other_folder = "Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen ihre Dateien per „Datei hinzufügen“."
+no_other_folder = "Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen ihre Dateien per „Dateien hinzufügen“."
 no_home_folder = "Der Ordner {path} lässt sich nicht finden: das ~ am Anfang lässt sich nicht auflösen (kein solcher Benutzer oder kein Benutzerordner)."
 stale = "Die Quellen in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
 taken = "Den Namen {name} hat schon eine Quelle; gib dieser Quelle einen eigenen Namen."
@@ -817,7 +819,7 @@ folder_broken = "Der Ordner der eigenen Sprachpakete ist kaputt: {why}"
 [settings.sinks]
 help = "Wohin deine Chats gehen: in Wikis (das Home-Wiki und weitere, etwa ein Team-Wiki) und in Hindsight-Banken. Jedes Ziel legt fest, welche Chats es bekommt; der Autor gilt für alle."
 shared = "Was beide Formulare gemeinsam haben"
-shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt. Umbenennen geht dann nicht, denn die Freigaben hängen am Namen.'
+shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt.'
 shared_tags_html = "<b>Tags</b> (<code>tags</code>): Nur Chats, denen das Sprachmodell ein angehaktes Tag gibt, kommen hinein, mit „auch Chats ohne Tag“ auch die ohne; keines angehakt heißt alle. Schon Übertragenes bleibt."
 shared_author_html = '<b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus <a href="{href}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.'
 shared_secrets_html = "<b>Token und Schlüssel</b> liegen in <code>secrets/</code> der Instanz (das Token eines Wikis in <code>secrets/wiki-&lt;name&gt;-token</code>, der Schlüssel einer Bank in <code>secrets/hindsight-&lt;name&gt;-key</code>), nie in der spine.toml, und werden nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
@@ -825,6 +827,8 @@ author = "Autor"
 no_author = "kein Autor"
 author_remove_title = "Entfernt author und author_email aus der spine.toml"
 name = "Name"
+# Am schreibgeschützten Namen eines bestehenden Ziels, und die Ablehnung eines trotzdem geschickten anderen Namens.
+name_kept = "Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen Namen entferne es und lege ein neues an."
 author_placeholder = "Vorname Nachname"
 author_email = "E-Mail (optional)"
 author_email_placeholder = "vorname@example.org"
@@ -874,7 +878,7 @@ direct = "direkt in den Zweig"
 pr = "als {pr}"
 maintain_pages = "Seitenpflege"
 help_html = "Das Home-Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; es bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa ein Team-Wiki."
-name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys. Ein neuer Name behält Arbeitskopie und Token-Datei."
+name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys."
 more_setup_html = "<b>Einrichten:</b> Ein weiteres Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse im Browser eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Spine klont von dieser Adresse (mit <code>.git</code> dahinter). Adresse, Forge, Branch und Token kommen in die Verbindung des Wikis <code>[wikis.&lt;name&gt;]</code>, der Rest in sein Ziel <code>[sinks.&lt;name&gt;]</code>. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository; bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es liegt in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: ein Token mit der Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit der Arbeitskopie selbst; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request."
@@ -904,7 +908,7 @@ remove_title = "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei ble
 empty = "Keine Bank."
 add = "Bank hinzufügen"
 help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus dem Home-Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt."
-name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight. Ein neuer Name behält die Schlüsseldatei."
+name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight."
 more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann das Home-Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
 more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>. Server-URL und Schlüssel kommen in die Verbindung der Bank <code>[hindsight.&lt;name&gt;]</code>, der Rest in ihr Ziel <code>[sinks.&lt;name&gt;]</code>."
 
@@ -917,7 +921,7 @@ other = "{count} Banken"
 name_rule = "Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit einem Buchstaben beginnen und darf höchstens 40 Zeichen lang sein."
 for_example = "Zum Beispiel: „{name}“."
 taken = "Der Name „{name}“ ist schon vergeben: Jedes Ziel braucht einen eigenen Namen."
-# Eine Verbindung ({table}: etwa [hindsight.mini]), die der neue Name eines Ziels übernähme.
+# Eine Verbindung ({table}: etwa [hindsight.mini]), die ein neues Ziel ihres Namens übernähme.
 connection_taken = "In der spine.toml steht schon eine Verbindung {table} (von Hand, vielleicht für ein anderes Programm); ein Ziel dieses Namens würde sie überschreiben. Bitte wähle einen anderen Namen."
 no_enrich = "Das Sprachmodell ist in der spine.toml nicht mehr eingerichtet; ohne es gibt es keine Zusammenfassungen. Bitte die Seite neu laden."
 no_home_removal = "Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus der spine.toml, legt die App es beim nächsten Start wieder an."
@@ -925,7 +929,6 @@ no_local_edit = "Dieses Wiki hat keine Verbindung: Das Formular richtet Wikis mi
 unknown_forge = "Unbekannte Forge: Die App richtet Wikis mit {forges} ein."
 no_author = "Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel „mit Autor“ hat)."
 no_tag_list = "Ein Tag-Filter braucht eine gültige Tag-Liste: zuerst die Tags speichern (Abschnitt „Tags“)."
-no_manual_rename = "Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben."
 unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abschnitt „Tags“ eintragen."
 
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten
@@ -1052,10 +1055,11 @@ no_entry = "{path} hat im Teil {part} kein '{name}'"
 # Ein gewählter Teil ({part}), den die Sicherung nicht hat.
 part_not_in_backup = "Die Sicherung hat keinen Teil {part}"
 # Der Teil config einer Sicherung, der nicht wiederhergestellt wird ({why}: der Fehler der
-# Konfiguration, wie er ist) oder nach einem Fehler nicht rückgängig gemacht ({why}: der
-# Fehler, {copies}: die .before-restore-Kopien mit der guten Fassung).
+# Konfiguration, wie er ist) oder der scheiterte, nachdem schon Dateien geschrieben waren
+# ({why}: der Fehler, {written}: die geschriebenen Dateien, die bleiben; die spine.toml, zuletzt
+# geschrieben, ist nicht darunter).
 config_invalid = "Die spine.toml der Sicherung ist hier keine gültige Konfiguration: {why}"
-config_not_undone = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}) und ließ sich nicht rückgängig machen: die guten Fassungen liegen in {copies}"
+config_partial = "Das Wiederherstellen der Konfiguration ist gescheitert ({why}); schon geschrieben: {written}, die alte Fassung jeder ersetzten Datei liegt daneben mit .before-restore; die spine.toml ist unverändert"
 # Der Teil wiki einer Sicherung, der nicht wiederhergestellt wird ({why}: warum es kein
 # Home-Wiki gibt, in das er zurückkann, wie der Kern es sagt; {repo}: seine Arbeitskopie; {name}: eine
 # Datei, die er schreiben oder entfernen würde).
@@ -1112,6 +1116,7 @@ web_url = "{where} {why}"
 not_a_branch = "{where} branch {branch} ist kein Branch-Name"
 pr_only = "{where} mode = \"pr_only\" braucht eine Wiki-Verbindung mit Token (token_env oder token_file in ihrem [wikis.NAME])"
 forge_keys_unused = "{where} {keys} ohne Wiki-Verbindung (wiki) nicht genutzt"
+page_keys_unused = "{where} {keys} mit maintain_pages = false nicht genutzt (keine Themenseiten)"
 bad_name = "Name '{name}' ({kind}): ein Kleinbuchstabe, dann bis zu 39 Kleinbuchstaben, Ziffern oder '_'"
 sinks_not_tables = "{key} muss je Name eine Tabelle enthalten ([{key}.NAME])"
 connection_keys = "{where} unbekannte Schlüssel: {keys}; gültig: {valid} (was ein Ziel mit ihr tut, gehört in sein [sinks.NAME])"
@@ -1135,7 +1140,6 @@ no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einem setzen (deinem H
 two_homes = "[sinks.{name}]: home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
 only_wiki_not_home = "[sinks.{name}]: Das einzige Wiki-Ziel ist das Home-Wiki; home = false entfernen"
 summary_without_wiki = "[sinks.{name}]: content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien des Home-Wikis)"
-chat_template_not_home = "[sinks.{name}]: chat_template gehört zum Home-Wiki '{home}': Dieses Wiki kopiert seine Chatdateien"
 wiki_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Wiki einen Tag-Filter darin geben"
 sink_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Ziel einen Tag-Filter darin geben"
 tags_not_home = "[sinks.{name}]: Tags {outside} nicht im Home-Wiki '{home}' (tags {tags})"
@@ -1154,8 +1158,8 @@ source_no_fetch = "[[sources]] #{number}: Format '{format}' ruft nichts ab; `url
 source_fetch_needs_url = "[[sources]] #{number}: {key} braucht `url`"
 source_url_needs_key = "[[sources]] #{number}: `url` braucht api_key_env oder api_key_file"
 source_name_taken = "[[sources]] #{number}: Name '{name}' hat schon [[sources]] #{other}; gib jeder Quelle eines Formats einen eigenen `name`"
-summary_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit content = \"summary\" braucht eine eigene Bank"
-manual_bank_shared = "[sinks.{name}]: derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
+summary_bank_shared = "[sinks.{name}]: dieselbe Bank wie '{other}'; ein Ziel mit content = \"summary\" braucht eine eigene Bank"
+manual_bank_shared = "[sinks.{name}]: dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
 author_needed = "[sinks.{name}]: with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
 app_not_table = "[app] muss eine Tabelle sein"
 unknown_language = "{where} Sprache '{language}' ist kein Sprachpaket; vorhanden: {valid}"
@@ -1165,6 +1169,9 @@ invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {w
 [core.chat]
 unknown = "Unbekannter Chat: {document_id}"
 deleted = "{document_id} ist gelöscht"
+# Warum ein Chat noch keine Zusammenfassung zum Schreiben hat.
+no_enrichment = "Noch keine Zusammenfassung"
+enrichment_stale = "Die gespeicherte Zusammenfassung ist veraltet"
 
 # Warum die Chatdatei des Home-Wikis zum Chat, wie er jetzt ist, fehlt ({why}: der Grund, wie
 # er ist).
@@ -1172,6 +1179,12 @@ deleted = "{document_id} ist gelöscht"
 unreadable = "Die Chatdatei des Home-Wikis lässt sich nicht lesen ({why})"
 missing = "Noch keine Chatdatei im Home-Wiki"
 stale = "Die Chatdatei des Home-Wikis ist von einem älteren Stand des Chats"
+
+# Die Zeilen der Vorschau eines Chats, solange sich das Ziel noch nicht zeigen lässt ({reason}:
+# warum, in der Sprache der Seite, wenn es selbst kodiert ist).
+[core.preview]
+not_summarized = "(noch nicht zusammengefasst: {document_id}: {reason})"
+not_in_home = "(noch nicht im Home-Wiki: {document_id}: {reason})"
 
 # Was das Speichern einer korrigierten Zusammenfassung (`spine wiki edit`) ablehnt.
 [core.wiki.edit]

@@ -64,7 +64,7 @@ What deletion does **not** reach (accepted limits):
   refreshed.
 - git history and backups (older `spine backup` zips, `spine.db.before-restore`, `spine export`
   dumps) keep what they already hold — the wiki's git history and its clones (a forge, the
-  knowledge-proxy's mirror) too. The home wiki's history can be purged with a backup, see
+  Thalamus' mirror) too. The home wiki's history can be purged with a backup, see
   [below](#purging-a-chat-from-the-home-wikis-history).
 - The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
   only the delete list keeps it out of the SSOT. The raw-file archive keeps the chat too, if

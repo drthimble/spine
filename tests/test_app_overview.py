@@ -19,6 +19,7 @@ from spine.sink.runner import SyncSummary
 from spine_app.instance import open_instance
 from spine_app.queries.overview import (Failure, Overview, SinkInfo, SinkRunInfo, chat_titles,
                                         failed_chats, read_overview, run_outcome)
+from tests.helpers import table_names
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 TODAY = date(2026, 11, 14)
@@ -37,11 +38,6 @@ def _ingested(tmp_path: Path) -> Path:
                             f'[[sources]]\npath = "{FIX_CLAUDE_CODE}"\nformat = "claude-code"\n')
     assert main(["ingest", "--config", str(cfg)]) == 0
     return cfg
-
-
-def _tables(db: Path) -> set[str]:
-    with closing(sqlite3.connect(db)) as con:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
 def test_overview_counts_chats_and_last_run(tmp_path):
@@ -95,11 +91,11 @@ def test_corrupt_db_reports_error(tmp_path):
 def test_overview_leaves_the_db_unchanged(tmp_path):
     cfg = _ingested(tmp_path)
     db = tmp_path / "spine.db"
-    tables = _tables(db)
+    tables = table_names(db)
     before = db.read_bytes()
     assert read_overview(cfg, today=TODAY).chats_total > 0
     assert db.read_bytes() == before
-    assert _tables(db) == tables
+    assert table_names(db) == tables
 
 
 def test_empty_db_file_counts_as_an_empty_database_and_stays_empty(tmp_path):
@@ -120,7 +116,7 @@ def test_db_from_before_the_run_log_counts_chats_without_a_last_run(tmp_path):
         con.commit()
     ov = read_overview(cfg, today=TODAY)
     assert ov.db_error is None and ov.chats_total > 0 and ov.last_run is None
-    assert "runs" not in _tables(db)
+    assert "runs" not in table_names(db)
 
 
 def test_malformed_stored_json_reports_error(tmp_path):
@@ -251,7 +247,7 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (None, {"warnings": ["w"]}, "warnings"),
 ])
 def test_run_outcome(rc, details, outcome):
-    # Review Focus 5: rc 0 is "ok"; else the run's own record says whether it had errors or only
+    # rc 0 is "ok"; else the run's own record says whether it had errors or only
     # warnings, and a run without any sign of either (a check's rc 2) had errors.
     assert run_outcome(rc, details) == outcome
 
@@ -478,19 +474,17 @@ def test_enrich_says_whether_enrich_is_configured(tmp_path):
 
 
 def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
-    # A first run that fails before it reads anything in leaves a spine.db with only the run log:
-    # no chats yet, and the run (with its error) is shown, not "no such table: events".
+    # A first run that fails before it reads anything in leaves a spine.db with only the run:
+    # no chats yet, and the run (with its error) is shown.
     cfg = _config(tmp_path, 'db = "spine.db"\n')
     db = tmp_path / "spine.db"
     with closing(RunLog(db)) as runs:
         run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
         runs.finish(run_id, "2026-11-14T08:01:00+00:00", 2, {"error": "run: boom"})
-    assert "events" not in _tables(db)
     ov = read_overview(cfg, today=TODAY)
     assert ov.db_error is None and not ov.db_missing
     assert ov.chats_total == 0 and ov.chats_this_week == 0
     assert ov.last_run.command == "run" and ov.last_run.error == "run: boom"
-    assert "events" not in _tables(db)
 
 
 _FORGE_WIKI = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'

@@ -18,8 +18,6 @@ from spine.enrich.vocabulary import Vocabulary
 ENRICH_VERSION = 7
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
-# The names sinks may list in `requires`/`uses`; all of them come from the same call.
-ENRICHMENT_PARTS = frozenset({"tags", "topics", "summary"})
 # tag/topic[/subtopic...]: a tag, then one or more segments, each a lowercase slug. Any depth
 # is a topic path; how deep the enrichment may go is NEW_TOPIC_SEGMENTS.
 TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)+$")

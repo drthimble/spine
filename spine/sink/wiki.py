@@ -23,15 +23,15 @@ from pathlib import Path
 
 from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.log import content_fingerprint
-from spine.messages import coded
+from spine.messages import Message, coded
 from spine.schema import Event
-from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths, home_chat_file,
-                                 keep_split_labels, keep_ticks, parse_front_matter,
+from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_labels, chat_paths,
+                                 home_chat_file, keep_split_labels, keep_ticks, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
-from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
+from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
 from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
@@ -54,10 +54,10 @@ class PublishError(RuntimeError):
 
 
 class WikiSink:
-    """Writes one chat file per chat (`render_chat` instead of one item per branch) into the git
+    """Writes one chat file per chat (`render_chat`: one item per chat, not per branch) into the git
     repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
     document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
-    current). `chat_template` is the text of a checked chat template (load_chat_template), which
+    current). `chat_template` is the text of a checked chat template (its language pack's), which
     the home wiki renders its chat files with; None for a wiki that renders none (another wiki
     copies them, a sink built to delete or check delivers nothing): render_chat then fails.
     `today()` gives the date (YYYY-MM-DD) that decides dormant topics and dates rebuilt pages; by
@@ -84,7 +84,7 @@ class WikiSink:
     author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
     the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
     for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema)."""
-    requires = frozenset({"summary", "topics"})
+    enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
                  enrichment_of: Callable[[str], Enrichment | None],
@@ -146,13 +146,13 @@ class WikiSink:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
         (home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
         (_as_copy) with the labels of the stored enrichment (chat_labels: labels belong to each
-        wiki). Its names are the chat's (chat_paths), not the home file's. Raises RuntimeError
-        "<document_id>: <reason>" when the home wiki has no file of the chat, cannot read one
-        under its names, or has one of an older state of the chat (another content fingerprint
-        than `events`), and without an enrichment."""
+        wiki). Its names are the chat's (chat_paths), not the home file's. Raises ChatNotRendered (a
+        RuntimeError "<document_id>: <reason>", the reason's code kept) when the home wiki has
+        no file of the chat, cannot read one under its names, or has one of an older state of
+        the chat (another content fingerprint than `events`), and without an enrichment."""
         home_text, reason = home_chat_file(self.home, document_id, events)
         if home_text is None:
-            raise RuntimeError(f"{document_id}: {reason}")
+            raise ChatNotRendered(document_id, reason)
         text = self._as_copy(home_text, chat_labels(self._enrichment(document_id)))
         path, *fallbacks = chat_paths(document_id, min(event.ts for event in events))
         return ChatFile(path, document_id, content_fingerprint([event.id for event in events]),
@@ -166,10 +166,10 @@ class WikiSink:
         return text if self._author is None else set_author(text, self._author)
 
     def _enrichment(self, document_id: str) -> Enrichment:
-        """The chat's stored enrichment; RuntimeError without one."""
+        """The chat's stored enrichment; ChatNotRendered (chat.no_enrichment) without one."""
         enrichment = self.enrichment_of(document_id)
         if enrichment is None:
-            raise RuntimeError(f"{document_id}: no enrichment to write")
+            raise ChatNotRendered(document_id, Message("chat.no_enrichment", {}))
         return enrichment
 
     def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> None:
@@ -257,8 +257,7 @@ class WikiSink:
         """Rebuild the pages of `topics` from all their chats (None: every generated page), then
         finish the run as `finish` does. Each topic is normalised like a label and follows
         topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page, on one whose page is the user's own (pages.is_own_page), and without a
-        page setup."""
+        without a page, and without a page setup."""
         self._require_pages()
         if topics is None:
             return self._finish(ALL)
@@ -271,9 +270,6 @@ class WikiSink:
                 found = canonical(normalize_label(topic), state.topics)
                 if found not in pages:
                     raise ValueError(f"{topic!r} has no page (only promoted topics have one)")
-                if is_own_page(root, found):
-                    raise ValueError(f"{topic!r} has an own page (no synthesized: true); spine "
-                                     f"does not regenerate it")
                 force.append(found)
         except BaseException:
             self._reset()

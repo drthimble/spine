@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -22,6 +23,7 @@ from typing import Iterator
 import pytest
 
 from spine.ingest import IngestSummary, ingest_path
+from spine.log import EventLog, document_title
 from spine.schema import Event, RawEvent, finalize
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -61,6 +63,47 @@ needs_an_unlistable_folder = pytest.mark.skipif(
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
 
+def chat_title(db, document_id: str) -> str:
+    """The title of the chat `document_id` of the SSOT `db`, as spine.log.document_title
+    gives it from its first event."""
+    log = EventLog(db)
+    try:
+        first = log.events_for_document(document_id)[0]
+        return document_title(first.meta, first.content)
+    finally:
+        log.close()
+
+
+def table_names(db) -> set[str]:
+    """The names of the tables of the SQLite file `db`, read-only."""
+    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        con.close()
+
+
+def alive(pid: int) -> bool:
+    """Whether the process `pid` still runs."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def raising(exc: BaseException):
+    """A function that takes any arguments and raises `exc`: a stand-in to monkeypatch."""
+    def fail(*args, **kwargs):
+        raise exc
+    return fail
+
+
+def read_events(log) -> list[Event]:
+    """Every event of the EventLog `log`, in offset order."""
+    return [ev for _, ev in log.read_with_offsets()]
+
+
 def make_event(document_id: str, content: str, prev: str | None = None, *,
                role: str | None = "user", ts: str | None = None, meta: dict | None = None,
                source: str = "perplexity", ingested_at: str = "2026-11-11T00:00:00+00:00") -> Event:
@@ -96,8 +139,8 @@ def auth_follows_redirect(req: urllib.request.Request) -> bool:
     return new.has_header("Authorization")
 
 
-def capture_posts(monkeypatch, module) -> list[dict]:
-    """Patch `module.urllib.request.urlopen`; every request is recorded as {"url", "method",
+def capture_posts(monkeypatch) -> list[dict]:
+    """Patch `urllib.request.urlopen`; every request is recorded as {"url", "method",
     "auth", "ctype", "body" (the parsed JSON), "timeout"} and answered with FakeResponse()."""
     calls = []
 
@@ -108,7 +151,7 @@ def capture_posts(monkeypatch, module) -> list[dict]:
                       "body": json.loads(req.data), "timeout": timeout})
         return FakeResponse()
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     return calls
 
 

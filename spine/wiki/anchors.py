@@ -12,7 +12,7 @@ Slug = Callable[[str, dict[str, int]], str]
 
 
 def slug(heading: str, seen: dict[str, int]) -> str:
-    """The anchor of `heading` as Forgejo and the knowledge-proxy make it, the rule of a wiki on
+    """The anchor of `heading` as Forgejo and Thalamus make it, the rule of a wiki on
     Forgejo or without a forge: its word characters joined by `-`, lowercase. `seen` counts the
     anchors of the page's headings so far (H1 included, in order) and is updated; a repeat gets
     `-1`, `-2`, …"""

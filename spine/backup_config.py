@@ -11,21 +11,20 @@ from __future__ import annotations
 
 import os
 import shutil
-from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from spine.backup import REPLACED_SUFFIX, SIDE_FILES
 from spine.backup_zip import BackupError, BackupZip, plain_relative
 from spine.config import CONNECTIONS, Config, ConfigError, chosen_languages, config_from_text
-from spine.fsio import missing_folders, replace_atomically
+from spine.fsio import replace_atomically
 from spine.wiki.language import PACK_FILES, is_pack_id
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
 # The settings whose files come along: of [enrich], and of each wiki sink (provider "wiki").
 NAMED_FILE_KEYS: dict[str, tuple[str, ...]] = {
     "enrich": ("tags", "prompt", "merge_prompt", "thinking_off"),
-    "wiki": ("chat_template", "page_template", "page_prompt", "split_prompt"),
+    "wiki": ("page_prompt", "split_prompt"),
 }
 # The config's name in the part; a restore writes it to the config path it is given.
 _CONFIG_NAME = "spine.toml"
@@ -147,71 +146,42 @@ def config_restore_preview(z: BackupZip, config_path: Path) -> ConfigPreview:
 
 def restore_config(z: BackupZip, config_path: Path) -> tuple[str, ...]:
     """Restore the part `config` of `z` to the config `config_path`, after the check of
-    config_restore_preview (whose BackupError leaves everything as it was). Writes the files it
-    replaces and creates, spine.toml last, each atomically and never through a link (a link on
-    the way raises LinkedFileError, undone as below). A file it replaces is copied to
-    `<file>.before-restore` first (an earlier copy is replaced).
+    config_restore_preview (whose BackupError leaves everything as it was). Every file is
+    first checked not to lie behind a link (LinkedFileError, before anything is written). Then
+    it writes the files it replaces and creates, spine.toml last, each atomically and never
+    through a link. A file it replaces is copied to `<file>.before-restore` first (an earlier
+    copy is replaced).
 
-    Whatever fails or interrupts (any BaseException), what it did is undone: the files it
-    created are removed; the files it replaced get their
-    copies back; the folders it made are removed when empty. Then the error goes on, unless a
-    replaced file cannot be put back: then BackupError `restore.config_not_undone` (raised from
-    the error) names the copies that hold the good version. Returns the names written, in the
-    preview's order."""
+    An error after a file was written is BackupError `restore.config_partial` (raised from the
+    error) naming the files written: they stay, the replaced ones with their copies, and
+    spine.toml, written last, is as it was. An error before any is written goes on as it is.
+    Returns the names written, in the preview's order."""
     config_path = Path(config_path)
     preview = config_restore_preview(z, config_path)
     folder = config_path.resolve().parent
-    names = {*preview.replaced, *preview.created}
-    done = _Done()
+    names = sorted({*preview.replaced, *preview.created},
+                   key=lambda name: (name == _CONFIG_NAME, name))           # spine.toml last
+    targets = {name: _target(name, config_path, folder) for name in names}
+    for name in names:
+        if name != _CONFIG_NAME:
+            refuse_linked(folder, targets[name], name=True)
+    written: list[str] = []
     try:
-        for name in sorted(names, key=lambda name: name == _CONFIG_NAME):   # spine.toml last
+        for name in names:
             data = z.read("config", name)
-            target = _target(name, config_path, folder)
-            if name != _CONFIG_NAME:
-                refuse_linked(folder, target, name=True)    # before its copy and its folders
-            done.folders += missing_folders(target.parent)
+            target = targets[name]
             if name in preview.replaced:
                 copy = Path(f"{target}{REPLACED_SUFFIX}")
                 replace_atomically(copy, lambda temp, src=target: shutil.copy2(src, temp),
                                    follow_symlinks=False)
-                done.kept.append((target, copy))
-            else:
-                done.made.append(target)
             _write(target, data)
-    except BaseException as exc:
-        lost = done.undo()
-        if lost:
-            raise BackupError("restore.config_not_undone", why=str(exc) or type(exc).__name__,
-                              copies=", ".join(str(copy) for copy in lost)) from exc
+            written.append(name)
+    except Exception as exc:
+        if written:
+            raise BackupError("restore.config_partial", why=str(exc) or type(exc).__name__,
+                              written=", ".join(written)) from exc
         raise
     return tuple(name for name in _ordered(z.names("config")) if name in names)
-
-
-@dataclass
-class _Done:
-    """What restore_config did so far, to undo: the files it replaced (with their copies), the
-    files it created and the folders it made."""
-    kept: list[tuple[Path, Path]] = field(default_factory=list)
-    made: list[Path] = field(default_factory=list)
-    folders: list[Path] = field(default_factory=list)
-
-    def undo(self) -> list[Path]:
-        """Undo it all, as far as it goes: the copies of the replaced files that could not be
-        put back (they hold the good version)."""
-        for target in self.made:
-            with suppress(OSError):
-                target.unlink(missing_ok=True)
-        lost = []
-        for target, copy in reversed(self.kept):
-            try:
-                replace_atomically(target, lambda temp, src=copy: shutil.copy2(src, temp),
-                                   follow_symlinks=False)
-            except OSError:
-                lost.append(copy)
-        for made in sorted(set(self.folders), key=lambda p: len(p.parts), reverse=True):
-            with suppress(OSError):
-                made.rmdir()                     # only when empty: else it is not ours alone
-        return lost
 
 
 def _zip_config(z: BackupZip, config_path: Path) -> Config:

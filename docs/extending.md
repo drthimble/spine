@@ -1,11 +1,11 @@
 # Extending Spine
 
 Spine has four extension points: a **normalizer** (a source format), a **sink** (a provider), an
-**LLM provider** and a **forge** (a wiki's host). Each is a small Protocol, a concrete class and
-one registry entry; a generic engine does the rest (the table is in
-[architecture.md](architecture.md#the-big-picture)). Keep the core **standard library only**. Two
-smaller recipes follow: [a coded message of the core](#adding-a-coded-message) and
-[a text of the app](#adding-a-ui-text).
+**LLM client** and a **forge** (a wiki's host). Each is a small Protocol and a concrete class,
+the normalizer, sink and forge also one registry entry; a generic engine does the rest (the table is in
+[architecture.md](architecture.md#the-big-picture)). Keep the core **standard library only**. Three
+smaller recipes follow: [a coded message of the core](#adding-a-coded-message),
+[a text of the app](#adding-a-ui-text) and [the app's look](#changing-the-apps-look).
 
 ---
 
@@ -62,8 +62,9 @@ Four members are optional, so not in the Protocol (ingest asks with `getattr` or
   (`FETCH_FORMATS`); the add-source form shows these fields by a CSS rule in `app.css` that
   names `openwebui`, which a new format extends. Before ingest reads such an entry's folder,
   `IngestRun` calls it with the base URL, the key (read by `read_secret`) and the timeout in
-  seconds; it writes one file on the format's `files_glob` into `folder` and returns its path,
-  or None when there was nothing to fetch. It must raise `openwebui_api.FetchError`, whose text
+  seconds (None when the entry sets none: the fetch applies its own default); it writes one
+  file on the format's `files_glob` into `folder` and returns its path, or None when there was
+  nothing to fetch. It must raise `spine.normalizer.base.FetchError`, whose text
   never holds the key, for every failure: that is one rejection of the URL, and the folder is
   still read. Any other exception stops the run, as a bug. A one-off `spine ingest <path>` never
   fetches.
@@ -128,23 +129,24 @@ runner sets for a sink's `async_sources`; a provider without an async mode accep
 and leaves `async_sources` out of its keys (step 2), as the radar does.
 
 `namespace` is the sub-target the sync cursor is kept by, beside the provider name:
-`HindsightSink` gives its bank, `WikiSink` its repo's resolved path. It lets one provider sync to
-two targets without their cursors colliding; `""` for a provider without sub-targets.
+`HindsightSink` gives `<connection>/<bank>` (`spine.config.cursor_namespace`), `WikiSink` its
+repo's resolved path. It lets one provider sync to two targets without their cursors colliding;
+`""` for a provider without sub-targets. `spine.config.cursor_namespace` gives the same key from
+a `SinkConfig`, for what reads the cursors without building the sink (the restore preview).
 
 **Optional hooks.** The runner and the CLI look for them with `getattr`; the docstring of `Sink`
 in `spine/sink/base.py` is their contract.
 
 | Hook | What it does | Example |
 |---|---|---|
-| `render(branch, tags)` | another shape per branch; `upsert` gets what it returns | `RadarSink` (the user turns); `HindsightSink` with `with_author` (only the `context`) |
-| `render_chat(document_id, events, tags) -> list` | one or more items per chat instead of per branch; wins over `render`; a raise fails the chat | `WikiSink`, `HindsightSummarySink` |
+| `render_chat(document_id, events, tags) -> list` | the items `upsert` gets for the chat instead of `render_branch`'s one per branch: another shape per branch, or one per chat; a raise fails the chat | `RadarSink` (the user turns per branch); `HindsightSink` with `with_author` (only the `context`); `WikiSink`, `HindsightSummarySink` (one per chat) |
 | `home` (attribute) | the home wiki's working copy: the chat waits until the home wiki has its file for the chat as it is now | `WikiSink` of another wiki, `HindsightSummarySink` |
 | `delivered()`, `outdated(doc, content_hash)` | a correction pass at the end of every sync: items whose copy differs are sent again | `HindsightSummarySink` |
 | `delete(document_ids)` | `spine delete` and `spine reject` remove the chat; sync never calls it | `HindsightSink`, `WikiSink` |
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
-| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"tags"}` |
+| `enrichment` (class attribute) | `"required"` or `"used"`: how the sink depends on the enrichment | `HindsightSink.enrichment = "used"` |
 
 What to mind with them:
 
@@ -169,10 +171,10 @@ What to mind with them:
   (ok), a `Notice` for a state that is fine but worth a note (warn: a bank not created yet), or
   raise `ProbeError` with the reason (fail). Neither may hold the key, a header, the URL or the
   response body.
-- **`requires`** and **`uses`** are `frozenset`s of `ENRICHMENT_PARTS` (`spine/enrich/schema.py`:
-  `tags`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
-  (the non-LLM mode); with `[enrich]` a sink that requires or uses one waits for a current
-  enrichment. A `tags` filter adds `tags` to what any sink requires. See
+- **`enrichment`**: the enrichment is all or nothing (one call makes its tags, topics and
+  summary). Without `[enrich]` a sink with `"required"` is not synced (the non-LLM mode); with
+  `[enrich]` a sink with `"required"` or `"used"` waits for a current enrichment. A `tags` filter
+  makes any sink require it. See
   [Preconditions & the non-LLM mode](architecture.md#preconditions--the-non-llm-mode).
 
 **2. Register it** in `SINK_BUILDERS` (`spine/sink/__init__.py`):
@@ -207,7 +209,7 @@ SINK_BUILDERS = {
   `_parse_sink`. A secret never stands in `spine.toml`: take `api_key_env` and `api_key_file`.
 - `load_config` requires what `_SINK_NEEDS` lists for a provider (the radar: `base_url` and
   `bank`). A provider without banks still takes `bank`, as its `namespace` (the radar:
-  `bank = "radar"`). A provider whose address the knowledge-proxy should read too gets a
+  `bank = "radar"`). A provider whose address Thalamus should read too gets a
   connection table of its own, as Hindsight has (`CONNECTIONS`, `_parse_hindsight_connection`).
 - A default that the CLI or the app needs too is a module constant that `load_config` fills in
   (`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in
@@ -237,11 +239,13 @@ an agent's chat answer about it.
 
 ---
 
-## Adding an LLM provider (a new enrichment backend)
+## Adding an LLM client (a new enrichment backend)
 
-The enrichment talks to an LLM through a `ChatClient`. The built-in `openai` provider
-(`OpenAIChatClient`) speaks any OpenAI-compatible `/chat/completions` endpoint, so a new provider
-is needed only for an API of another shape.
+The enrichment talks to an LLM through a `ChatClient`. The one Spine has, `OpenAIChatClient`,
+speaks any OpenAI-compatible `/chat/completions` endpoint, so `[enrich] base_url` reaches most
+local and hosted models without code: Ollama (`http://localhost:11434/v1`), a llama.cpp server
+(`http://localhost:8080/v1`), vLLM, a LiteLLM proxy (which also fronts APIs of another shape).
+A new client is needed only for an API of another shape that none of them covers.
 
 **1. Implement the `ChatClient` Protocol** (`spine/enrich/llm.py`):
 
@@ -249,6 +253,7 @@ is needed only for an API of another shape.
 class ChatClient(Protocol):
     model: str
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
+    def probe(self) -> str | Notice: ...
 
 # Completion(content, finish_reason, input_tokens, output_tokens, thinking=False)
 ```
@@ -270,24 +275,16 @@ class ChatClient(Protocol):
   exceeded"; `spine check --enrich` reads `status` to tell a refusal (400, 422). It sends a
   request once more at once when the connection dropped, never after an HTTP error or a timeout.
 - `model` is stored with every enrichment.
+- `probe()` is `spine check`'s one read-only request, with the rules of a sink's probe above.
+  After a finding that is no `Notice`, `spine check` asks the model a test question through
+  `complete`; see [Thinking models](enrichment.md#thinking-models).
 - Optional, outside the Protocol: `max_output_tokens` (the limit the client sends; the failure of
-  a cut-off answer names it) and `probe()` for `spine check`, with the rules of a sink's probe
-  above. After a probe finding that is no `Notice`, `spine check` asks the model a test question
-  through `complete`; see [Thinking models](enrichment.md#thinking-models).
+  a cut-off answer names it).
 
-**2. Register it** in `LLM_PROVIDERS` (same file):
-
-```python
-LLM_PROVIDERS = {
-    "openai":  _openai,
-    "yourapi": lambda cfg: YourChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, ...),
-}
-```
-
-`[enrich] provider = "yourapi"` picks it (default `"openai"`). The builder gets the whole
-`EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without them);
-pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`, `max_output_tokens`,
-`extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
+**2. Build it** in `build_llm_client` (`spine/wiring.py`) instead of `OpenAIChatClient`. It gets
+the whole `EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without
+them); pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`,
+`max_output_tokens`, `extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
 free TOML table that `OpenAIChatClient` merges into every request body; give it the meaning that
 fits your API, or raise on a non-empty one rather than drop it silently.
 
@@ -441,3 +438,18 @@ Python, templates and `app.js` hold no text of their own (`test_no_german_left_i
    (`language.STRICT`), so a page that renders a key without a text fails its test; in use the
    page would show the English text instead and log a warning. A page's test in English uses
    `english_page` of `tests/app_html.py`, which also finds an umlaut left on the page.
+
+---
+
+## Changing the app's look
+
+The app's pages load two stylesheets from `spine_app/web/static/`: `base.css`, the look Spine and
+Thalamus share, and then `app.css`, Spine's own rules. `base.css` is the same byte for byte in
+Thalamus (`src/thalamus/interfaces/web/static/base.css`): change both copies, as Dr.Thimble
+builds no zip while they differ. A rule only Spine needs goes into `app.css`.
+
+Every colour is a token in a `:root` block of `base.css`, once for light and once for dark
+(`prefers-color-scheme: dark`); rules, templates and scripts use the tokens only, so dark mode
+reaches every page (`test_every_colour_is_a_token`; `bye.html`, which loads no stylesheet, holds
+the few tokens it needs). A new colour is a new token with a value
+for each mode, readable on the backgrounds it stands on.

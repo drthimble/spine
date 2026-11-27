@@ -18,7 +18,7 @@ from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeSink
-from tests.helpers import capture_posts, ingest_copy
+from tests.helpers import capture_posts, ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -196,7 +196,7 @@ def test_failed_document_is_retried_without_resending_healthy_docs(tmp_path, clo
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     ingest_path(FIX_CLAUDE_CODE / "linear.jsonl",
                 source="claude-code", log=log, now=ING)
-    docs = sorted({e.document_id for e in log.read(0)})
+    docs = sorted({e.document_id for e in read_events(log)})
     fail_id = docs[0]
     cur = close_after(CursorStore(db))
 
@@ -223,7 +223,7 @@ def test_persistent_failure_retries_each_run_but_never_resends_healthy(tmp_path,
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    docs = sorted({e.document_id for e in log.read(0)})
+    docs = sorted({e.document_id for e in read_events(log)})
     fail_id = docs[0]
     cur = close_after(CursorStore(db))
     # A poison document that 500s on every run must never drag the healthy docs along with it.
@@ -239,7 +239,7 @@ def test_failure_list_is_isolated_per_namespace(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    fail_id = sorted({e.document_id for e in log.read(0)})[0]
+    fail_id = sorted({e.document_id for e in read_events(log)})[0]
     cur = close_after(CursorStore(db))
 
     # bank_a records a failure for fail_id.
@@ -300,7 +300,7 @@ def test_sync_attaches_the_chats_tags(tmp_path, close_after):
 
 
 def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path, close_after):
-    """Review Focus 1: a chat grows after it was enriched and delivered."""
+    """A chat grows after it was enriched and delivered."""
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -503,7 +503,7 @@ def test_the_verdict_waits_only_for_what_stops_the_gate(tmp_path, close_after):
 
 
 def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
-    """Review Focus 5: a chat that waits for the home wiki is not blamed on the enrichment."""
+    """A chat that waits for the home wiki is not blamed on the enrichment."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
     put_enrichment(db, log, "s:med", tags=("medical",))         # s:gar never enriched
@@ -538,7 +538,7 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
 
 
 def test_a_sync_asks_each_precondition_once_per_chat(tmp_path, close_after):
-    """Review Focus 1: sync asks gate once per chat and counts the warnings from its verdicts,
+    """sync asks gate once per chat and counts the warnings from its verdicts,
     so no precondition is asked twice for a chat (a home wiki's precondition reads its file)."""
     db = tmp_path / "t.db"
     log = _two_docs(db)                                         # s:med, s:gar
@@ -725,19 +725,21 @@ def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path, close_after)
     log.close()
 
 
-# --- a sink that renders a branch itself gets its own render's output, not render_branch's ---
+# --- a sink with render_chat gets its own rendering, not render_branch's ---
 
 class _SelfRenderingSink(FakeSink):
-    """The RadarSink shape: render(branch, tags) builds the payload upsert receives."""
+    """The RadarSink shape: render_chat(document_id, events, tags) builds the payload upsert
+    receives, one per branch."""
 
     def __init__(self, namespace=""):
         super().__init__(namespace=namespace)
         self.received: list = []
         self.rendered_tags: list = []
 
-    def render(self, branch, tags=()):
+    def render_chat(self, document_id, events, tags=()):
+        from spine.branches import enumerate_branches
         self.rendered_tags.append(tags)
-        return [t.id for t in branch.turns]
+        return [[t.id for t in b.turns] for b in enumerate_branches(events)]
 
     def upsert(self, payload, *, async_=False):
         self.received.append(payload)
@@ -751,7 +753,7 @@ def test_sink_with_render_receives_its_own_rendering(tmp_path, close_after):
     sink = _SelfRenderingSink()
     summary = SinkRunner(log, close_after(CursorStore(db)), sink, provider="radar").sync()
     expected = [[t.id for t in b.turns]
-                for doc in sorted({e.document_id for e in log.read(0)})
+                for doc in sorted({e.document_id for e in read_events(log)})
                 for b in enumerate_branches(log.events_for_document(doc))]
     assert sink.received == expected            # one payload per branch, straight from render
     assert summary.n_items == len(expected) and len(expected) > 2   # fork -> more than 1 per doc
@@ -769,13 +771,17 @@ def test_sink_render_gets_the_documents_tags(tmp_path, close_after):
     log.close()
 
 
-class _ChatRenderingSink(_SelfRenderingSink):
-    """The WikiSink shape: render_chat(document_id, events, tags) builds the items of a whole
-    chat; it wins over render."""
+class _ChatRenderingSink(FakeSink):
+    """The WikiSink shape: render_chat(document_id, events, tags) builds the one item of a
+    whole chat."""
 
     def __init__(self, namespace=""):
         super().__init__(namespace=namespace)
+        self.received: list = []
         self.chats: list = []
+
+    def upsert(self, payload, *, async_=False):
+        self.received.append(payload)
 
     def render_chat(self, document_id, events, tags=()):
         self.chats.append((document_id, [e.id for e in events], tags))
@@ -799,25 +805,24 @@ def test_render_chat_hook_gives_one_item_per_chat(tmp_path, close_after):
     assert sink.received == [f"chat {doc}"]          # one upsert for the chat
     assert summary.n_items == 1 and summary.n_failed == 0
     assert sink.chats == [(doc, [e.id for e in events], ("ai",))]   # all events, its tags
-    assert sink.rendered_tags == []                  # render is not used
     assert render_items(sink, doc, events, ("ai",)) == [f"chat {doc}"]
     log.close()
 
 
 def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypatch, close_after):
-    """The render hook must leave the Hindsight path as it was: a sink without render gets
-    render_branch's SinkDocument, and HindsightSink posts that transcript as one item."""
+    """Without an author HindsightSink posts render_branch's SinkDocument, the transcript, as
+    one item."""
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
-    posted = capture_posts(monkeypatch, hindsight)
+    posted = capture_posts(monkeypatch)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    (doc_id,) = {e.document_id for e in log.read(0)}
+    (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
-    _runner(db, log, hindsight.HindsightSink("http://h", "knowledge"), close_after,
-            tags_of=close_after(EnrichStore(db)).tags).sync()
+    sink = hindsight.HindsightSink("http://h", "knowledge", namespace="c/knowledge")
+    _runner(db, log, sink, close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert [call["body"] for call in posted] == [{"async": False, "items": [
@@ -827,19 +832,19 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
 
 
 def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, close_after):
-    """with_author: the runner renders through HindsightSink.render, so the posted item names the
+    """with_author: the runner renders through HindsightSink.render_chat, so the posted item names the
     author in its context; content, id, timestamp and tags stay render_branch's."""
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
-    posted = capture_posts(monkeypatch, hindsight)
+    posted = capture_posts(monkeypatch)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    (doc_id,) = {e.document_id for e in log.read(0)}
+    (doc_id,) = {e.document_id for e in read_events(log)}
     put_enrichment(db, log, doc_id, tags=("ai",))
-    _runner(db, log, hindsight.HindsightSink("http://h", "team", author="Ada Example"),
-            close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
+    sink = hindsight.HindsightSink("http://h", "team", namespace="c/team", author="Ada Example")
+    _runner(db, log, sink, close_after, tags_of=close_after(EnrichStore(db)).tags).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert doc.context                                  # the chat's title

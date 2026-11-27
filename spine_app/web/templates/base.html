@@ -12,12 +12,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{% block title %}{% endblock %} · Spine</title>
 {# The logo as the tab's icon; the .ico (made from it by icon/build_app_icons.py) for browsers
    without SVG favicons. #}
 <link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="any">
 <link rel="icon" href="{{ url_for('static', filename='spine-logo.svg') }}" type="image/svg+xml">
-{% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
 {% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
 </head>
@@ -25,7 +27,7 @@
 {% block page %}
 {# Folded (sidebar.template_context), the sidebar is a rail of icons: the texts of the links and
    of "Quit" are for screen readers only, a link names itself in its title, the language
-   switcher waits until it is unfolded again (app.css). #}
+   switcher waits until it is unfolded again (base.css). #}
 <div class="window{% if folded %} folded{% endif %}">
   <aside class="side">
     <div class="brand">
@@ -58,7 +60,7 @@
        start for a page a form's POST showed: language.template_context). #}
     <div class="side-foot">
       <form method="post" action="{{ url_for('session.quit') }}">
-        <button class="btn plain quit" type="submit"{% if folded %} title="{{ t('base.quit') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
+        <button class="btn plain quit" type="submit" title="{{ t('base.quit_hint') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
       </form>
       <form class="lang" method="post" action="{{ url_for('language.switch') }}" aria-label="{{ t('base.language') }}">
         <input type="hidden" name="next" value="{{ here }}">

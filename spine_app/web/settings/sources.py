@@ -8,8 +8,8 @@ its exports (a format whose normalizer has `fetch`, today OpenWebUI) its key fil
 (source_key_name). The name whose folder is ARCHIVE_FOLDER is the archive's, never a source's.
 The key is written by write_secret, never into spine.toml, never shown again: a refusal says only
 that it was not saved. A new source that takes a key file already there under its name (left by
-a removed source, say) is told so on saving (KEY_KEPT, kept_key_file), so that key is never sent
-to a new host unnoticed.
+a removed source, say) is told so on saving (settings.DONE's `key_kept`, kept_key_file), so that
+key is never sent to a new host unnoticed.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's official export
@@ -40,14 +40,13 @@ from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, write_secret
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
-                                        SourceForm, anchored, instance_folder,
-                                        named_file_is_set, non_empty_file, read_settings,
-                                        source_key_name)
+                                        SourceForm, anchored, instance_folder, masked_url,
+                                        non_empty_file, read_settings, source_key_name)
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _secret_not_kept, _Stale,
-                                    form_values, render, saved, upload_limit)
+                                    form_values, name_secret, render, saved, upload_limit)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sources", __name__)
@@ -79,9 +78,6 @@ KEY_NEEDS_URL = text_key("settings.sources.errors.key_needs_url")
 # spine.config takes them), which go together once the URL is emptied.
 FETCH_FORMATS = tuple(fmt for fmt in FORMAT_NAMES if hasattr(NORMALIZERS[fmt], "fetch"))
 FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
-# The confirmation of a new source that takes the key file already there under its name (with
-# {file}): settings.DONE's `key_kept`, its source named by `?item=`.
-KEY_KEPT = text_key("settings.done.key_kept")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
@@ -132,6 +128,7 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
+    new_source.open = not view.sources or new_source.refusal is not None
     fetch_forms = {source.index: form_values(refusal, "sources", f"source-{source.index}",
                                              dict(url=source.url))
                    for source in view.sources if source.format in FETCH_FORMATS}
@@ -178,7 +175,7 @@ def add_source():
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
     kept = dict(format=fmt, path=given, name=form.get("name", ""),
-                url="" if "@" in url else url)
+                url=masked_url(url))
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
         return render(422, "sources", _secret_not_kept(message, api_key, "key"),
@@ -237,9 +234,9 @@ def add_source():
 
 
 def kept_key_file(view, name: str) -> str | None:
-    """The key file (`secrets/<source_key_name>`) KEY_KEPT names for the source `name` of `view`
-    (the address's `?item=`), or None when no source of a format that fetches has that name: no
-    text of the address goes into the page."""
+    """The key file (`secrets/<source_key_name>`) settings.DONE's `key_kept` names for the
+    source `name` of `view` (the address's `?item=`), or None when no source of a format that
+    fetches has that name: no text of the address goes into the page."""
     if not any(source.name == name and source.format in FETCH_FORMATS for source in view.sources):
         return None
     return f"secrets/{source_key_name(name)}"
@@ -254,9 +251,8 @@ def save_fetch(index: int):
     form = flask.request.form
     url = form.get("url", "").strip()
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
-    kept = dict(url="" if "@" in url else url)
+    kept = dict(url=masked_url(url))
     instance = app_state().instance
-    config_dir = instance.config_path.parent
     view = read_settings(instance)
     at = f"source-{index}"
 
@@ -286,13 +282,7 @@ def save_fetch(index: int):
         entry["url"] = url
         # A key typed in replaces one from the environment; else the key stays as it is, but
         # the form's file placed by hand is named while no other key is set (as a sink's).
-        if api_key:
-            entry.pop("api_key_env", None)
-            entry["api_key_file"] = f"secrets/{key_name}"
-        elif ("api_key_env" not in entry
-              and not named_file_is_set(entry.get("api_key_file"), config_dir)
-              and non_empty_file(instance.secrets_dir / key_name)):
-            entry["api_key_file"] = f"secrets/{key_name}"
+        name_secret(entry, "api_key", key_name, bool(api_key), instance)
 
     response = _edit("sources", change, kept, typed=api_key, what="key", stale=STALE, at=at)
     if response is not None:

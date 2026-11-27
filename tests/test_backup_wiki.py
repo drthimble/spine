@@ -234,6 +234,20 @@ def test_restore_removes_files_not_in_the_zip_and_keeps_ignored(repo, tmp_path):
     assert _head_files(repo) == [".gitignore", "SCHEMA.md", "new.md"]
 
 
+def test_restore_keeps_a_folder_that_holds_an_ignored_file(repo, tmp_path):
+    """A removed file's folder (and the folders above it) stay when an ignored file is left in
+    it; its empty siblings go."""
+    _write(repo / "pages" / "deep" / "p.md", "page\n")
+    _write(repo / "pages" / "flat" / "q.md", "page\n")
+    commit_everything(repo, "pages")
+    _write(repo / "pages" / "deep" / ".cache" / "y", "ignored\n")
+    with _backup(tmp_path, {"SCHEMA.md": "schema\n", ".gitignore": ".cache/\n"}) as z:
+        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    assert _disk(repo) == {"SCHEMA.md": b"schema\n", ".gitignore": b".cache/\n",
+                           ".cache/x": b"ignored\n", "pages/deep/.cache/y": b"ignored\n"}
+    assert not (repo / "pages" / "flat").exists() and not (repo / "chats").exists()
+
+
 def test_restore_skips_every_chat_file_of_a_deleted_chat(repo, tmp_path):
     (repo / "chats" / "2026" / "a.md").unlink()        # the chat was deleted since the backup
     commit_everything(repo, "delete A")

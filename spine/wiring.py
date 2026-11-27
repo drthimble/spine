@@ -20,8 +20,8 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
                           wiki_language)
-from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
-                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
+                          PROMPT_REQUIRED, ChatClient, EnrichStore, OpenAIChatClient,
                           load_prompt)
 from spine.enrich.enricher import EnrichError
 from spine.enrich.runner import PreviousFn
@@ -35,11 +35,11 @@ from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, Re
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
-from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file, load_chat_template
+from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.language import LanguagePack, PackError, find_pack
-from spine.wiki.pagefile import load_page_template, page_template_findings
+from spine.wiki.pagefile import page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
 from spine.wiki.repo import MissingWorkingCopy, check_repo
@@ -235,17 +235,16 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     every other one is a WikiSink keyword); for another wiki than the home wiki, the home
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
-    (another wiki renders none): its own `chat_template`, else the chat template of the pack of
-    [enrich] language, as the chat files hold the summary (without [enrich] none: the wiki
-    cannot deliver, see below). With maintain_pages, the wiki's pack (wiki_language: its
-    `language`, else the summaries' language), the page template (its own `page_template`, else the
-    pack's), the page prompt and the split prompt (each configured or shipped) readable and
-    valid, the page template also in the structure of the page it renders
+    (another wiki renders none): that of the pack of [enrich] language, as the chat files hold
+    the summary (without [enrich] none: the wiki cannot deliver, see below). With
+    maintain_pages, the wiki's pack (wiki_language: its `language`, else the summaries'
+    language), the page prompt and the split prompt (each configured or shipped) readable and
+    valid, the pack's page template also in the structure of the page it renders
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
     Forgejo's without one). Packs are found among the own ones in `languages`
     (Config.languages) or the shipped ones; one that is none or broken is
     `sink '<name>': <why>`. The chat files come from the stored enrichments (`enrichment_of`).
-    With maintain_pages and [enrich] (`enrich`), its provider must be known (llm_client), and
+    With maintain_pages and [enrich] (`enrich`), its key must be readable (llm_client), and
     `pages` is the PageSetup the page step writes with: through its LLM, with the wiki's pack
     (the LLM writes in its llm_language), with its token estimate, the sink's page_rules
     and the forge's anchor rule, printing a progress line per page fold or rebuild and per split
@@ -270,17 +269,11 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     files, texts = [], {}
     if home is not None:
         check_home(resolved)
-    elif c.chat_template is not None:
-        files.append(("chat template", c.chat_template, load_chat_template, "chat_template"))
     elif enrich is not None:
         texts["chat_template"] = pack_of(enrich.language).chat
     if maintain_pages:
         pack = pack_of(wiki_language(c, enrich))
-        if c.page_template is not None:
-            files.append(("page template", c.page_template, load_page_template,
-                          "page_template"))
-        else:
-            texts["page_template"] = pack.page
+        texts["page_template"] = pack.page
         files += [
             ("page prompt", c.page_prompt or str(DEFAULT_PAGE_PROMPT),
              partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), "page_prompt"),
@@ -304,9 +297,8 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     anchor_rule = slug if forge is None else forge.slug
     findings = page_template_findings(texts["page_template"], slug=anchor_rule)
     if findings:
-        path = c.page_template or str(pack.folder / "page.md")
-        raise SinkSetupError(f"sink {name!r}: the page template is invalid: {path}: "
-                             f"{'; '.join(findings)}")
+        raise SinkSetupError(f"sink {name!r}: the page template is invalid: "
+                             f"{pack.folder / 'page.md'}: {'; '.join(findings)}")
     if enrich is not None:
         try:
             client = llm_client(enrich)
@@ -327,18 +319,18 @@ def build_sink(resolved: ResolvedSink, prepared: dict):
 
 
 def build_llm_client(cfg: EnrichConfig) -> ChatClient:
-    """The LLM client of `[enrich] provider` (which llm_client has checked). Tests patch this."""
-    return LLM_PROVIDERS[cfg.provider](cfg)
+    """The LLM client of [enrich]: an OpenAIChatClient, for any OpenAI-compatible endpoint (the
+    rest of EnrichConfig, tags, language, max_input_tokens, belongs to the enricher). Tests
+    patch this."""
+    return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, timeout=cfg.timeout,
+                            max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)
 
 
 def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
     """`enrich` with its api_key read from api_key_env or api_key_file by read_secret (None
     without either), as build_llm_client takes it. Raises SinkSetupError, its text without the
-    caller's prefix, when `[enrich] provider` is unknown or the key's source is missing, empty
-    or unreadable (the message names the source, never the key)."""
-    if enrich.provider not in LLM_PROVIDERS:
-        raise SinkSetupError(f"unknown LLM provider {enrich.provider!r}; "
-                             f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+    caller's prefix, when the key's source is missing, empty or unreadable (the message names
+    the source, never the key)."""
     try:
         key = read_secret("api_key", enrich.api_key_env, enrich.api_key_file)
     except ValueError as exc:
@@ -442,34 +434,25 @@ def previous_summary(home_repo: Path | None, store: EnrichStore) -> PreviousFn:
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
                       tag_error: Message | None) -> list[Precondition]:
-    """The preconditions the Gate checks for this (built) sink. Needed = the sink type's
-    `requires`, plus "tags" when a tags filter is set; used = its `uses`. Available are the
-    ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else nothing. Raises
-    SinkSetupError when a needed part is not available (without [enrich]: the non-LLM mode),
-    or a tags filter is set and the effective tag list cannot be read or is invalid; that it
-    names tags in no list is only a warning (spine.enrich.tags.stale_tags), the caller's to
-    print. A needed or used, available part makes the sink wait for a current enrichment (a sink
-    that only uses it waits too, so a chat is not sent without and right after with it).
-    Without [enrich], a sink that only uses tags pushes at once. `tag_error` comes from
+    """The preconditions the Gate checks for this (built) sink, from the sink type's
+    `enrichment` ("required", "used" or None); a tags filter makes it required. Raises
+    SinkSetupError when it is required and no [enrich] (`enrich`) is configured (the non-LLM
+    mode), or a tags filter is set and the effective tag list cannot be read or is invalid; that
+    it names tags in no list is only a warning (spine.enrich.tags.stale_tags), the caller's to
+    print. With [enrich], a sink that requires or uses the enrichment waits for a current one (a
+    sink that only uses it waits too, so a chat is not sent without and right after with its
+    tags). Without [enrich], a sink that only uses it pushes at once. `tag_error` comes from
     spine.enrich.tags.tag_list; the error holds its code (spine.messages.coded)."""
     name, tags = resolved.config.name, resolved.config.tags
-    needed = set(getattr(sink, "requires", frozenset()))
-    if tags:
-        needed.add("tags")
-    used = set(getattr(sink, "uses", frozenset()))
-    available = ENRICHMENT_PARTS if enrich is not None else frozenset()
-    missing = needed - available
-    if missing:
-        if enrich is None:
-            raise SinkSetupError(
-                f"sink {name!r}: needs {', '.join(sorted(missing))} from the enrichment "
-                f"but no [enrich] is configured (non-LLM mode)")
-        raise SinkSetupError(
-            f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
-            f"does not provide")
+    own = getattr(sink, "enrichment", None)
+    depends = "required" if tags else own
+    if depends == "required" and enrich is None:
+        why = "" if own == "required" else " for its tags filter"
+        raise SinkSetupError(f"sink {name!r}: needs the enrichment{why} but no [enrich] is "
+                             f"configured (non-LLM mode)")
     if tags and tag_error is not None:
         raise SinkSetupError(coded(f"sink {name!r}: {tag_error.text}", tag_error))
-    if (needed | used) & available:
+    if depends is not None and enrich is not None:
         return [EnrichmentCurrent(log, enrich_store)]
     return []
 

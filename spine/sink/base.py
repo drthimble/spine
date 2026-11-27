@@ -19,19 +19,17 @@ class SinkDocument:
 class Sink(Protocol):
     """Per-provider seam (analog of normalizer.Normalizer). A provider implements
     upsert: write/replace one document under its document_id. `namespace` is the provider's
-    cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target.
+    cursor sub-identity (e.g. a Hindsight `<connection>/<bank>`, spine.config.cursor_namespace);
+    '' for sinks without a sub-target.
     `async_` is a per-document hint to submit without blocking on processing (the runner
     sets it for sources listed in its async_sources).
     Optional hooks, duck-typed (the runner checks with getattr):
-    - `render(branch, tags)`: a sink that needs another shape than render_branch's one transcript
-      per branch; the runner then hands upsert whatever render returns (RadarSink: the branch's
-      user turns) instead of a SinkDocument. It may also return render_branch's SinkDocument
-      with one field changed (HindsightSink with an author: the context).
-    - `render_chat(document_id, events, tags) -> list`: a sink that takes the whole chat instead
-      of one item per branch (WikiSink: one chat file per chat; HindsightSummarySink: one
-      summary document per chat). The runner hands it all of the chat's events and hands upsert
-      each item it returns; it wins over `render`. A raise counts the chat as failed, like a
-      failed upsert.
+    - `render_chat(document_id, events, tags) -> list`: what upsert gets for the chat, when it
+      is not render_branch's one SinkDocument per branch. The runner hands it all of the chat's
+      events and hands upsert each item it returns: one per branch in another shape (RadarSink:
+      the branch's user turns; HindsightSink with an author: render_branch's document with
+      another context) or one per chat (WikiSink: the chat file; HindsightSummarySink: the
+      summary document). A raise counts the chat as failed, like a failed upsert.
     - `delete(document_ids: list[str]) -> None`: remove these provider documents (branch ids). An
       id the provider does not have counts as done; raise on a real failure. Called by deletion
       and rejection, never by the sync runner. WikiSink removes the chat's file (the main branch
@@ -54,11 +52,12 @@ class Sink(Protocol):
     Optional attribute `home` (read with getattr, default None): the home wiki's working copy of
     a sink that takes the home wiki's chat files (WikiSink of another wiki, HindsightSummarySink);
     wiring.gate_for then gives its gate HomeWikiCurrent as a delivery precondition.
-    Optional class attributes (read with getattr, default: empty) naming the parts of the
-    enrichment the sink type depends on, from ENRICHMENT_PARTS ("tags", "topics", "summary"):
-    - `requires: frozenset[str]`: the sink cannot work without them; with no [enrich]
-      configured the CLI refuses to sync it (non-LLM mode).
-    - `uses: frozenset[str]`: the sink uses them when they exist; with [enrich] configured, a
-      conversation waits until its enrichment is current (HindsightSink: uses {"tags"})."""
+    Optional class attribute `enrichment` (read with getattr; default None: the sink does not
+    depend on it), how the sink type depends on the chat's enrichment, which one call makes
+    whole (tags, topics, summary), so it is all or nothing:
+    - "required": the sink cannot work without it (WikiSink, HindsightSummarySink); with no
+      [enrich] configured the CLI refuses to sync it (non-LLM mode).
+    - "used": the sink uses it when it exists (HindsightSink: the tags); with [enrich]
+      configured, a conversation waits until its enrichment is current."""
     namespace: str
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...

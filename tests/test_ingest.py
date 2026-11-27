@@ -15,8 +15,8 @@ from spine.log import EventLog
 from spine.schema import NormalizationError
 from spine.normalizer import NORMALIZERS
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, copy_to, dir_with_a_latin1_file,
-                           ingest_copy, needs_an_unlistable_folder, unlistable_folder,
-                           unsearchable_folder)
+                           ingest_copy, needs_an_unlistable_folder, raising, read_events,
+                           unlistable_folder, unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -68,7 +68,7 @@ def test_source_name_in_meta(tmp_path, name, expected):
             export = copy_to(tmp_path, FIX_CHATGPT / "linear.json", f"{db}.json")
             assert ingest_path(export, source="chatgpt", log=log, now=ING,
                                **(kwargs if db == "named" else {})).n_new == 4
-            events = list(log.read())
+            events = read_events(log)
         ids.append([ev.id for ev in events])
         if db == "named":
             assert [ev.meta["source_name"] for ev in events] == [expected] * 4
@@ -118,7 +118,7 @@ def test_a_file_that_is_not_utf8_is_rejected_and_the_rest_ingested(tmp_path):
 
 
 def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
-    """Review Focus 2: a conversations.json whose second element is not an object."""
+    """A conversations.json whose second element is not an object."""
     conversations = tmp_path / "conversations.json"
     linear = json.loads((FIX_CHATGPT / "linear.json").read_text(encoding="utf-8"))
     conversations.write_text(json.dumps([*linear, 5]), encoding="utf-8")
@@ -131,7 +131,7 @@ def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
 
 
 def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):
-    """Review Focus 2: a Claude Code record with `message` as a string."""
+    """A Claude Code record with `message` as a string."""
     folder = tmp_path / "cc"
     folder.mkdir()
     shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", folder / "good.jsonl")
@@ -211,7 +211,7 @@ def test_a_named_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
 
 @needs_an_unlistable_folder
 def test_a_subfolder_that_cannot_be_listed_is_rejected_under_a_recursive_glob(tmp_path):
-    """Review Focus 5: claude-code searches its folder recursively (`**/*.jsonl`)."""
+    """claude-code searches its folder recursively (`**/*.jsonl`)."""
     cc = tmp_path / "cc"
     cc.mkdir()
     shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", cc)
@@ -242,7 +242,7 @@ def test_a_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
 
 @needs_an_unlistable_folder
 def test_a_flat_glob_does_not_look_into_subfolders(tmp_path):
-    """Review Focus 5: perplexity's `*.md` reads only the folder itself, so a subfolder that
+    """perplexity's `*.md` reads only the folder itself, so a subfolder that
     cannot be listed is none of its business."""
     folder = tmp_path / "in"
     folder.mkdir()
@@ -271,9 +271,11 @@ def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):
 
     monkeypatch.setattr(NORMALIZERS["perplexity"], "parse", parse)
     log = EventLog(tmp_path / "db")
-    s = ingest_path(BASE, source="perplexity", log=log, now=NOW)     # rejected: the file stays
+    src = copy_to(tmp_path, BASE)
+    s = ingest_path(src, source="perplexity", log=log, now=NOW)
     log.close()
-    assert s.rejected == [(str(BASE), "RuntimeError")]
+    assert s.rejected == [(str(src), "RuntimeError")]
+    assert src.exists()                                             # rejected: the file stays
 
 
 def test_ingest_summaries_add_up():
@@ -382,12 +384,6 @@ def test_which_formats_consume_their_files():
     assert not getattr(NORMALIZERS["claude-code"], "consume", False)
 
 
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
-
-
 def _upload(tmp_path) -> Path:
     """A copy of BASE (perplexity, a format that consumes its files) in `tmp_path/in`."""
     folder = tmp_path / "in"
@@ -426,7 +422,7 @@ def test_a_file_whose_content_is_archived_already_counts_as_archived(tmp_path):
 ])
 def test_file_that_cannot_be_archived_stays(tmp_path, monkeypatch, exc, reason):
     src = _upload(tmp_path)
-    monkeypatch.setattr(Archive, "keep", _raise(exc))
+    monkeypatch.setattr(Archive, "keep", raising(exc))
     log = EventLog(tmp_path / "db")
     s = ingest_path(src, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
     log.close()

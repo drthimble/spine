@@ -26,10 +26,9 @@ spine.toml
 /app.json
 /app.lock
 
-# Virtual environment and lock file of uv run --extra app (the app ships as a wheel; no lock),
-# and the metadata setuptools writes when uv or pip installs the project from here.
+# Virtual environment of uv run --extra app, and the metadata setuptools writes when uv or pip
+# installs the project from here. uv.lock is committed: Dr.Thimble pins every install to it.
 .venv/
-uv.lock
 *.egg-info/
 
 # What uv build leaves in the repository: dist/ the sdist and the wheel, build/ what a build

@@ -5,8 +5,9 @@ import shutil
 import pytest
 
 from spine.cli import main
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, chat_files,
-                               delete_setup, enrich_block, fake_bank, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, delete_setup,
+                               enrich_block, fake_bank, log_state, runs, toml)
+from tests.fakes import NoDeleteSink
 from tests.helpers import ingest_copy, needs_git, text
 
 
@@ -232,10 +233,17 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     finally:
         log.close()
     before = commits(repo)
-    for chat, why in ((lora, "no enrichment to write"),
-                      (doc, "the stored enrichment is not current")):
+    from spine import approval_view
+    from spine.config import load_config
+    from spine.messages import messages_of
+    for chat, why, code in ((lora, "no enrichment to write", "chat.no_enrichment"),
+                            (doc, "the stored enrichment is not current",
+                             "chat.enrichment_stale")):
         assert main(["approvals", "--sink", "wiki", "--show", chat, "--config", str(cfg)]) == 0
         assert capsys.readouterr().out == f"(not summarized yet: {chat}: {why})\n"
+        # Coded, the reason too, so the app shows the line in its language.
+        (text,) = approval_view.preview(load_config(cfg), "wiki", db, chat)
+        assert [m.code for m in messages_of(text)] == ["preview.not_summarized", code]
     assert commits(repo) == before and path.read_text(encoding="utf-8") == shown
     assert [client.calls for client in llm.clients] == [[]] * len(llm.clients)
 
@@ -287,30 +295,6 @@ def test_cli_wiki_regen_unknown_topic_is_rc2(tmp_path, monkeypatch, capsys):
         assert runs(db)[0].details == {"error": error}
     assert all(client.calls == [] for client in llm.clients)
     assert commits(repo) == before
-
-
-@needs_git
-def test_cli_wiki_regen_own_page_is_rc2(tmp_path, monkeypatch, capsys):
-    """A topic whose page is the user's own (no `synthesized: true`) is never regenerated: an
-    error with rc 2, no LLM call, nothing written or committed."""
-    from tests.wiki_helpers import commits, git, page_reply
-    db, doc, repo, cfg = _wiki_setup(tmp_path)
-    llm = _LLM(monkeypatch)
-    llm.replies = [page_reply(_TOPIC, _ref(doc))]
-    assert main(["sync", "--config", str(cfg)]) == 0
-    page = repo / "pages" / "ai" / "topic-layer.md"
-    page.write_text('---\ntype: "topic"\ntitle: "Mine"\n---\n\n# Mine\n', encoding="utf-8")
-    git(repo, "commit", "-q", "-am", "my page")
-    before = commits(repo)
-    capsys.readouterr()
-    assert main(["wiki", "regen", _TOPIC, "--config", str(cfg)]) == 2
-    error = (f"wiki regen: {_TOPIC!r} has an own page (no synthesized: true); spine does not "
-             f"regenerate it")
-    assert capsys.readouterr().out.splitlines() == [error]
-    assert runs(db)[0].details == {"error": error}
-    assert llm.clients[-1].calls == []
-    assert page.read_text(encoding="utf-8").endswith("# Mine\n") and commits(repo) == before
-    assert git(repo, "status", "--porcelain").stdout == ""
 
 
 def test_cli_wiki_regen_needs_topics_or_all(tmp_path, capsys):
@@ -636,24 +620,6 @@ def test_cli_wiki_regen_repo_error_is_finish_failed(tmp_path, monkeypatch, capsy
 
 
 @needs_git
-def test_cli_wiki_unknown_llm_provider_is_rc2(tmp_path, capsys):
-    """An unknown [enrich] provider skips the wiki in sync and stops the wiki command, with a
-    message instead of a KeyError."""
-    from tests.wiki_helpers import commits
-    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='provider = "nope"\n')
-    error = "sink 'wiki': unknown LLM provider 'nope'; valid: openai"
-    capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [error]
-    assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    for argv in (["regen", "--all"], ["relabel"]):
-        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert runs(db)[0].details == {"error": error}
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
-
-
-@needs_git
 def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     """Spec §5.6: without [enrich] the wiki sink is skipped with the existing non-LLM message
     (rc 2). The repo is checked first, so this one is a valid repo; nothing is written to it."""
@@ -663,8 +629,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    error = ("sink 'wiki': needs summary, topics from the enrichment but no [enrich] is "
-             "configured (non-LLM mode)")
+    error = "sink 'wiki': needs the enrichment but no [enrich] is configured (non-LLM mode)"
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
     assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
@@ -672,7 +637,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
 
 @needs_git
 def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys):
-    """Review Focus 1: a repo path inside another git repo (the pipeline's checkout, a dotfiles
+    """A repo path inside another git repo (the pipeline's checkout, a dotfiles
     repo under $HOME) is an error for the wiki sink alone: rc 2, nothing written or committed
     in the other repo, and the other sink still runs."""
     from tests.wiki_helpers import commits, git, init_repo
@@ -696,75 +661,31 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
 
 
 @needs_git
-def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
-    """A chat template that cannot be read or whose placeholders are wrong skips the wiki sink
-    (rc 2) before anything is written; once it is fixed, the chat files use it."""
-    from tests.wiki_helpers import commits, init_repo
-    db, _ = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + 'chat_template = "chat.md"\n'
-                         + enrich_block(tmp_path))
-    template = tmp_path / "chat.md"
-    for content, error in [
-            (None, f"sink 'wiki': the chat template {str(template)!r} cannot be read "
-                   f"(No such file or directory)"),
-            ("Grüße $summary".encode("latin-1"),
-             f"sink 'wiki': the chat template {str(template)!r} cannot be read ('utf-8' codec "
-             f"can't decode byte 0xfc in position 2: invalid start byte)"),
-            (b"# $title\n", f"sink 'wiki': the chat template is invalid: {template}: "
-                            f"$summary is missing")]:
-        if content is not None:
-            template.write_bytes(content)
-        capsys.readouterr()
-        assert main(["sync", "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
-
-    template.write_text("$summary\n\n(my template)\n", encoding="utf-8")
-    assert main(["sync", "--config", str(cfg)]) == 0
-    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
-    assert path.read_text(encoding="utf-8").endswith("(my template)\n")
-
-
-@needs_git
-def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, capsys):
-    """A page template, page prompt or split prompt that cannot be read or is invalid skips the
-    wiki sink (rc 2) before anything is written; the other sinks still run. Once the files are
-    fixed, the pages use them, and the page thresholds reach the wiki: with split_tokens = 1 the
-    new page is checked for a split at once."""
+def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, capsys):
+    """A page prompt or split prompt that cannot be read or is invalid skips the wiki sink (rc 2)
+    before anything is written; the other sinks still run. Once the files are fixed, the pages
+    use them, and the page thresholds reach the wiki: with split_tokens = 1 the new page is
+    checked for a split at once."""
     import json
     from spine import wiring
     from tests.fakes import FakeSink
     from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
-    from tests.wiki_helpers import PAGE_TEMPLATE, commits, init_repo, page_reply
+    from tests.wiki_helpers import commits, init_repo, page_reply
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
     cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI + _PROMOTE
-                         + 'page_template = "page.md"\npage_prompt = "page-prompt.md"\n'
+                         + 'page_prompt = "page-prompt.md"\n'
                            'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
                          + enrich_block(tmp_path))
     real_build, main_sink = wiring.build_sink, FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         main_sink if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
     llm = _LLM(monkeypatch)
-    template, page_prompt, split_prompt = (tmp_path / name for name in (
-        "page.md", "page-prompt.md", "split-prompt.md"))
-    shipped = {template: PAGE_TEMPLATE,
-               page_prompt: DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8"),
+    page_prompt, split_prompt = (tmp_path / name for name in (
+        "page-prompt.md", "split-prompt.md"))
+    shipped = {page_prompt: DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8"),
                split_prompt: DEFAULT_SPLIT_PROMPT.read_text(encoding="utf-8")}
     cases = [
-        (template, None, f"sink 'wiki': the page template {str(template)!r} cannot be read "
-                         f"(No such file or directory)"),
-        (template, "Grüße $overview".encode("latin-1"),
-         f"sink 'wiki': the page template {str(template)!r} cannot be read ('utf-8' codec "
-         f"can't decode byte 0xfc in position 2: invalid start byte)"),
-        (template, b"# $title\n\n$state\n$sections\n$sources\n",
-         f"sink 'wiki': the page template is invalid: {template}: $overview is missing"),
-        # Its structure is checked on an empty page, before any LLM call.
-        (template, shipped[template].replace("# $title\n", "$title\n", 1).encode("utf-8"),
-         f"sink 'wiki': the page template is invalid: {template}: expected exactly one H1, "
-         f"found 0"),
         (page_prompt, None, f"sink 'wiki': the page prompt {str(page_prompt)!r} cannot be read "
                             f"(No such file or directory)"),
         (page_prompt, b"Write the page.\n",
@@ -792,9 +713,7 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     assert main_sink.calls == 1                  # the main sink ran
     assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
 
-    # Fixed: an own template and prompt are used.
-    template.write_text(shipped[template].replace("$overview", "$overview\n\n(my template)"),
-                        encoding="utf-8")
+    # Fixed: the own prompts are used.
     split_prompt.write_text("My split.\n", encoding="utf-8")
     page_prompt.write_text("My prompt, in $language.\n", encoding="utf-8")
     llm.replies = [page_reply(_TOPIC, _ref(doc)), json.dumps({"subtopics": []})]
@@ -803,15 +722,13 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     out = capsys.readouterr().out.splitlines()
     assert [line for line in out if line.startswith("page ")] == [
         f"page {_TOPIC}: rebuild new (1 chats)", f"page {_TOPIC}: split check (1 chats)"]
-    assert "(my template)" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
-        encoding="utf-8")
     page_call, split_call = llm.clients[-1].calls
     assert page_call[0][0]["content"] == "My prompt, in German.\n"
     assert split_call[0][0]["content"] == "My split.\n"
 
 
 def test_cli_delete_preview_names_a_sink_that_cannot_delete(tmp_path, monkeypatch, capsys):
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, NoDeleteSink())
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, NoDeleteSink("r"))
     capsys.readouterr()
     assert main(["delete", doc, "--config", str(cfg)]) == 2
     assert "sinks: main (cannot delete)" in capsys.readouterr().out.splitlines()
@@ -1056,7 +973,7 @@ def test_cli_sync_pulls_then_pushes(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
-    """Review Focus 3: a token source that is missing, empty or holds no token skips the wiki
+    """A token source that is missing, empty or holds no token skips the wiki
     with a message naming the source, never a token: rc 2, nothing written, committed or
     pushed, and the other sink still runs."""
     import json
@@ -1098,7 +1015,7 @@ def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: the same line changed here and in the forge. The pull aborts the merge
+    """The same line changed here and in the forge. The pull aborts the merge
     and leaves the tree clean; the message names the file, the wiki is skipped (rc 2) and
     nothing is pushed; the other sink still runs."""
     from tests.wiki_helpers import commits, git
@@ -1304,13 +1221,14 @@ def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
-    """maintain_pages = false: sync writes and publishes the chat files without reading the page
-    template or the prompts and without an LLM client; `spine wiki regen` and `relabel` are an
-    error (rc 2, no traceback) before anything is pulled or written: named by --sink, this wiki's
-    refusal (without --sink there is no wiki that maintains pages, test_relabel_no_page_wiki)."""
+    """maintain_pages = false: sync writes and publishes the chat files without reading the
+    shipped page template or the prompts and without an LLM client (a page key of its own is a
+    config error, test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds); `spine wiki
+    regen` and `relabel` are an error (rc 2, no traceback) before anything is pulled or written:
+    named by --sink, this wiki's refusal (without --sink there is no wiki that maintains pages,
+    test_relabel_no_page_wiki)."""
     from tests.wiki_helpers import committed_files
-    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n'
-                                                    'page_template = "missing.md"\n')
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n')
     llm = _LLM(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(w.cfg)]) == 0
@@ -1650,22 +1568,6 @@ def test_prepare_wiki_falls_back_to_the_summary_pack(tmp_path, monkeypatch, clos
 
 
 @needs_git
-def test_an_own_page_template_wins_over_the_pack(tmp_path, monkeypatch, close_after):
-    # page_template and chat_template of the sink win; the pack still gives the language.
-    from spine.wiki.pagefile import template_headings
-    (tmp_path / "mine.md").write_text("# $title\n\n$overview\n\n## Mine\n\n$state\n\n"
-                                      "$sections\n\n$sources\n", encoding="utf-8")
-    (tmp_path / "chat.md").write_text("$summary\n\n(my template)\n", encoding="utf-8")
-    prepared, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
-                                   language="en", page_template=str(tmp_path / "mine.md"),
-                                   chat_template=str(tmp_path / "chat.md"))
-    assert prepared["pages"].pack.id == "en"
-    assert template_headings(prepared["pages"].template) == ("Mine",)
-    assert prepared["chat_template"] == "$summary\n\n(my template)\n"
-    assert "all text is in English" in _page_system(prepared, llm)
-
-
-@needs_git
 def test_the_home_wikis_chat_files_follow_the_summary_language(tmp_path, monkeypatch, capsys):
     # The chat files hold the summary: their headings are in [enrich] language, not the wiki's.
     from tests.wiki_helpers import page_reply
@@ -1749,27 +1651,20 @@ def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch
 @needs_git
 def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_path, monkeypatch,
                                                                        close_after):
-    """A template linking its punctuated heading by GitLab's anchor passes for a GitLab wiki and
-    is refused for a wiki without a forge (Forgejo's rule). A pack's page template is checked
-    the same way: one linking by Forgejo's anchor (as the pack's own check does) is refused for
-    a GitLab wiki, the message naming the pack's page.md."""
+    """A pack's page template linking its punctuated heading by Forgejo's anchor (as the pack's
+    own check does) passes for a wiki without a forge and is refused for a GitLab wiki, the
+    message naming the pack's page.md; the GitLab wiki's pages take the forge's anchor rule."""
     from spine.wiring import SinkSetupError
     from tests.wiki_helpers import PAGE_TEMPLATE, copy_pack
-    template = tmp_path / "page.md"
-    template.write_text(PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n",
-                        encoding="utf-8")
     gitlab = {"forge": "gitlab", "web_url": "https://gitlab.example/g/p"}
-    prepared, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de",
-                                 page_template=str(template), **gitlab)
+    prepared, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de", **gitlab)
     assert prepared["forge"].full_name == "g/p"
     assert prepared["pages"].slug is prepared["forge"].slug
-    with pytest.raises(SinkSetupError) as refused:
-        _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
-                       page_template=str(template))
-    assert refused.value.text == (f"sink 'wiki': the page template is invalid: {template}: "
-                                  "anchor #faq--hinweise not found")
     pack = copy_pack(tmp_path / "languages" / "fr", "de", **{
         "page.md": PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"})
+    prepared, _ = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
+                                 language="fr", languages=str(tmp_path / "languages"))
+    assert prepared["pages"].pack.id == "fr"
     with pytest.raises(SinkSetupError) as refused:
         _prepared_wiki(tmp_path / "pack", monkeypatch, close_after, "de",
                        language="fr", languages=str(tmp_path / "languages"), **gitlab)
@@ -1992,7 +1887,7 @@ def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: `spine sync --sink team` before the home wiki has the chat: it waits
+    """`spine sync --sink team` before the home wiki has the chat: it waits
     (deferred, on the retry list), nothing is rendered from the SSOT, and the run says what it
     waits for (rc 0: waiting is no failure). Once the home wiki ran, the next `--sink team`
     delivers it from the retry list, from the home wiki as its last run left it."""
@@ -2028,7 +1923,7 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
 
 @needs_git
 def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypatch, capsys):
-    """Review Focus 1 end to end: you correct a shared summary in your home wiki and the chat does
+    """End to end: you correct a shared summary in your home wiki and the chat does
     not change. The next sync takes the correction into the team wiki (its own commit), without
     an LLM call; a second sync changes nothing."""
     from spine.wiki.chatfile import set_author
@@ -2230,7 +2125,7 @@ def test_a_chat_outside_the_team_tags_is_excluded_not_deferred(tmp_path, monkeyp
 
 @needs_git
 def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypatch, capsys):
-    """Review Focus 5 in a full sync: the home wiki's pull hits a conflict and is skipped (rc
+    """In a full sync: the home wiki's pull hits a conflict and is skipped (rc
     2); the team wiki still runs, and a new chat, which the home wiki has no file of, waits for
     it (deferred, with the warning) instead of being rendered from the SSOT."""
     from spine.log import EventLog

@@ -15,10 +15,11 @@ from spine.cli import main
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, StrictAbort, ingest_path
 from spine.log import EventLog
 from spine.normalizer.openwebui import OpenWebUINormalizer
-from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FETCH_FILE, FetchError
+from spine.normalizer.base import FetchError
+from spine.normalizer.openwebui_api import FETCH_FILE
 from spine.schema import compute_document_id
 from tests.cli_helpers import hindsight_sink
-from tests.helpers import FakeResponse, ScriptedServer, copy_to, scripted_reply
+from tests.helpers import FakeResponse, ScriptedServer, copy_to, read_events, scripted_reply
 
 FIX = Path(__file__).parent / "fixtures" / "openwebui"
 ING = "2026-11-25T00:00:00+00:00"
@@ -190,7 +191,7 @@ def _run(tmp_path, entry, strict=False):
     with closing(EventLog(tmp_path / "t.db")) as log:
         run = IngestRun([entry], log=log, strict=strict, now=ING)
         summaries = [s for _, s in run.ingest()]
-        return summaries, list(log.read())
+        return summaries, read_events(log)
 
 
 def _entry(folder, env="OWUI_KEY", file=None, timeout=None):
@@ -203,7 +204,7 @@ def test_fetch_runs_before_the_folder_is_read(tmp_path, monkeypatch, fetches):
     folder = tmp_path / "home"
     folder.mkdir()
     [s], events = _run(tmp_path, _entry(folder))
-    assert fetches.calls == [(URL, KEY, DEFAULT_TIMEOUT, folder)]
+    assert fetches.calls == [(URL, KEY, None, folder)]     # None: the fetch's own default
     assert (s.n_files, s.n_new, s.n_rejected, s.n_removed) == (1, 10, 0, 1)
     assert len(events) == 10 and {e.meta["source_name"] for e in events} == {"home"}
     assert list(folder.iterdir()) == []          # the fetched file is in: removed
@@ -252,7 +253,7 @@ def test_fetch_failure_strict_aborts(tmp_path, monkeypatch, fetches):
         run = IngestRun([_entry(folder)], log=log, strict=True, now=ING)
         with pytest.raises(StrictAbort) as exc:
             list(run.ingest())
-        assert list(log.read()) == []            # stopped before the folder
+        assert read_events(log) == []            # stopped before the folder
         assert run.total.n_files == 0
     assert str(exc.value) == (f"strict abort [home {folder}]: {URL}: cannot fetch {URL}: "
                               f"HTTP 500 Internal Server Error")
@@ -380,7 +381,7 @@ def test_a_file_as_path_with_url_is_a_rejection(tmp_path, monkeypatch, fetches, 
         with closing(EventLog(tmp_path / "t.db")) as log:
             with pytest.raises(StrictAbort) as exc:
                 list(IngestRun([entry], log=log, strict=True, now=ING).ingest())
-            assert list(log.read()) == []
+            assert read_events(log) == []
         assert str(exc.value) == f"strict abort [home {file}]: {URL}: {reason}"
     else:
         [s], events = _run(tmp_path, entry)

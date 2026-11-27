@@ -13,7 +13,7 @@ from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
-from spine.normalizer.openwebui_api import DEFAULT_TIMEOUT, FetchError
+from spine.normalizer.base import FetchError
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
 from spine.secret import read_secret
 
@@ -62,8 +62,8 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _iter_files(path: Path,
-                normalizer: Normalizer) -> tuple[list[Path], list[tuple[Path, OSError]]]:
+def iter_files(path: Path,
+               normalizer: Normalizer) -> tuple[list[Path], list[tuple[Path, OSError]]]:
     """The regular files of the folder `path` that match the source's `files_glob`, sorted, and
     the places that cannot be read, each with its OSError: `path` itself when it cannot be
     listed; for a recursive `files_glob` (`**`) every folder below it that cannot be listed; every
@@ -163,7 +163,7 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
     place that cannot be read counts as a file and is rejected with `cannot read <place>:
     <OSError>`, before the files are read: `path` when not even its kind can be told (it is
     missing, or a folder above it cannot be searched), and in a directory the places
-    `_iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
+    `iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
     cannot be listed; a file in a folder that cannot be searched). In a directory scan a file the
     source does not recognize is skipped, not rejected. Events of a chat on the delete list are
     dropped (`n_deleted`). For a format that `consume`s its files, each file is removed once its
@@ -193,7 +193,7 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
     except OSError as exc:                       # missing, or a folder above it cannot be searched
         is_dir, files, unreadable = False, [], [(path, exc)]
     else:
-        files, unreadable = _iter_files(path, normalizer) if is_dir else ([path], [])
+        files, unreadable = iter_files(path, normalizer) if is_dir else ([path], [])
     for place, exc in unreadable:
         summary.n_files += 1
         _reject(summary, place, NormalizationError(f"cannot read {place}: {exc}"), strict)
@@ -311,7 +311,7 @@ class IngestRun:
 
     def _fetch(self, entry: IngestEntry) -> IngestSummary:
         """Fetch the exports of an entry with `fetch` into its folder (its normalizer's `fetch`,
-        with the key read_secret reads, within its timeout or DEFAULT_TIMEOUT), before its
+        with the key read_secret reads, within its timeout or else the fetch's own), before its
         folder is read: a source may hold uploads beside the fetch, so a failed fetch stops
         nothing. A key that cannot be read (read_secret's ValueError, which names where it is)
         or a failed fetch (FetchError) is one rejection of the place `url`, counted as one file;
@@ -334,8 +334,7 @@ class IngestRun:
                     raise ValueError("no api_key_env or api_key_file")
             except ValueError as exc:
                 raise FetchError(str(exc)) from exc
-            NORMALIZERS[entry.format].fetch(settings.url, key,
-                                            settings.timeout or DEFAULT_TIMEOUT,
+            NORMALIZERS[entry.format].fetch(settings.url, key, settings.timeout,
                                             Path(entry.path))
         except FetchError as exc:
             if self.strict:

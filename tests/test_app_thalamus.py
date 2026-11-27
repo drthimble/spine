@@ -15,8 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from spine_app import thalamus
-from spine_app.thalamus import (LOG_NAME, ThalamusError, ensure_running, find_thalamus,
-                                running_url, start, stop)
+from spine_app.thalamus import LOG_NAME, ThalamusError, find_thalamus, running_url, start, stop
 from tests.app_helpers import fake_thalamus, thalamus_scenario  # noqa: F401
 
 EXE_NAME = "thalamus.exe" if sys.platform == "win32" else "thalamus"
@@ -116,11 +115,12 @@ def test_status_of_an_empty_answer(fake):
 
 @pytest.mark.skipif(sys.platform == "win32",
                     reason="killing the fake's thalamus.cmd leaves its python holding the pipes")
-def test_status_times_out(fake):
+def test_status_times_out(fake, monkeypatch):
     _scenario(fake, hang_url=True)
+    monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.2)
     began = time.monotonic()
     assert running_url(fake) is None
-    assert time.monotonic() - began < 4
+    assert time.monotonic() - began < 2
 
 
 def test_start_returns_the_url(fake, tmp_path):
@@ -300,20 +300,20 @@ def test_windows_start_that_fails_both_ways(windows):
     assert len(windows.calls) == 2
 
 
-def test_ensure_running_starts_one_when_none_runs(fake, tmp_path):
+def test_start_starts_one_when_none_runs(fake, tmp_path):
     config, logs = tmp_path / "spine.toml", tmp_path / "logs"
-    url = ensure_running(fake, config, logs)
+    url = start(fake, config, logs)
     assert url == running_url(fake)
     assert _starts(fake) == 1 and _handovers(fake) == []
 
 
-def test_ensure_running_hands_the_include_to_a_running_one(fake, tmp_path):
+def test_start_hands_the_include_to_a_running_one(fake, tmp_path):
     # One that runs already (say, started by hand without Spine's spine.toml) still gets
     # `app --include <spine.toml>`, which it takes over: Spine's wikis are seen. No second one.
     url = start(fake, tmp_path / "by hand.toml", tmp_path / "logs")
     pid = _state(fake)["pid"]
     config = tmp_path / "spine.toml"
-    assert ensure_running(fake, config, tmp_path / "logs") == url
+    assert start(fake, config, tmp_path / "logs") == url
     assert _handovers(fake) == [["app", "--include", str(config), "--no-browser"]]
     assert _starts(fake) == 1 and _state(fake)["pid"] == pid
     assert "handed over" in (tmp_path / "logs" / LOG_NAME).read_text(encoding="utf-8")
@@ -373,7 +373,7 @@ def test_stop_failure_without_output_names_the_exit_code(fake, tmp_path):
 
 @pytest.mark.parametrize("outcome", ["started", "failed", "crashed"])
 def test_start_in_background_is_starting_until_it_ended(monkeypatch, tmp_path, caplog, outcome):
-    # Until ensure_running has ended, also by an error, starting() is True and wait_for_start
+    # Until start has ended, also by an error, starting() is True and wait_for_start
     # waits; afterwards it says so in the log when the start failed.
     release, began = threading.Event(), threading.Event()
 
@@ -386,7 +386,7 @@ def test_start_in_background_is_starting_until_it_ended(monkeypatch, tmp_path, c
             raise RuntimeError("boom")
         return "http://127.0.0.1:47300/start"
 
-    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    monkeypatch.setattr(thalamus, "start", ensure)
     assert not thalamus.starting()
     thalamus.start_in_background(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path)
     assert thalamus.starting()                  # at once, before the thread ran

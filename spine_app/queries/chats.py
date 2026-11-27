@@ -32,7 +32,7 @@ from spine.wiki.versions import ChatVersions, chat_versions
 from spine.wiring import SinkSetupError, sink_for
 from spine_app.app_table import DEFAULT_SUMMARY_VERSIONS
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, Ssot, checked_ssot, db_message,
-                                    missing_table, read_only)
+                                    read_only)
 
 MAX_ROWS = 200      # the chats the list shows at most (the newest); the filter narrows the rest
 DELETE_RUNS = 1000  # the newest `delete` runs searched for the sinks that still have a chat
@@ -159,8 +159,6 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
                     _home_text(home_repo, log, info.document_id) is not None,
                     pending.of(info.document_id) if log.is_deleted(info.document_id) else None))
     except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return ChatsView()
         return ChatsView(db_error=db_message(exc), db_path=ssot.path)
     return ChatsView(rows=tuple(rows), listed=listed)
 
@@ -200,8 +198,6 @@ def read_chat_page(config_path: Path, document_id: str, sink: str | None = None,
                           max(event.ts for event in events), text is not None,
                           _Pending(ssot.path).of(document_id) if deleted else None)
     except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return ChatPage(missing=unknown)
         return ChatPage(error=db_message(exc), db_path=ssot.path)
     branches = enumerate_branches(events)
     main = next((b for b in branches if b.fork_doc_id == document_id), branches[0])
@@ -260,13 +256,8 @@ def editable_chat(config_path: Path, document_id: str) -> bool:
     ssot = checked_ssot(config_path)
     if not ssot.exists:
         return False
-    try:
-        with read_only(EventLog, ssot.path) as log:
-            return chat_error(log, document_id) is None
-    except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return False
-        raise
+    with read_only(EventLog, ssot.path) as log:
+        return chat_error(log, document_id) is None
 
 
 @dataclass(frozen=True)
@@ -306,13 +297,8 @@ def deletable(config_path: Path) -> frozenset[str]:
     ssot = checked_ssot(config_path)
     if not ssot.exists:
         return frozenset()
-    try:
-        with read_only(EventLog, ssot.path) as log:
-            return frozenset(log.document_ids())
-    except DB_ERRORS as exc:
-        if missing_table(exc, "events"):
-            return frozenset()
-        raise
+    with read_only(EventLog, ssot.path) as log:
+        return frozenset(log.document_ids())
 
 
 class _Pending:
@@ -340,13 +326,8 @@ class _Pending:
         return self._found.get(document_id, ())
 
     def _runs(self):
-        try:
-            with read_only(RunLog, self._db_path) as runs:
-                return runs.last(DELETE_RUNS, command="delete")
-        except DB_ERRORS as exc:
-            if missing_table(exc, "runs"):
-                return []
-            raise
+        with read_only(RunLog, self._db_path) as runs:
+            return runs.last(DELETE_RUNS, command="delete")
 
 
 def _deleted_chats(details: object) -> list[dict]:

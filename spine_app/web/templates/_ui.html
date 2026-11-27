@@ -52,10 +52,9 @@
 {%- endmacro %}
 
 {# A card: its head with the title (and "Copy" of the element `copy` names), the caller its
-   body. With `poll` (a URL; the card needs its `id`) it fetches that page every second and
-   takes the card of the same id from it in its place (htmx), until one comes without `poll`. #}
-{% macro card(title, card=none, id=none, copy=none, poll=none) -%}
-<section class="card"{% if id %} id="{{ id }}"{% endif %}{% if card %} data-card="{{ card }}"{% endif %}{% if poll %} hx-get="{{ poll }}" hx-trigger="every 1s" hx-select="#{{ id }}" hx-swap="outerHTML"{% endif %}>
+   body. #}
+{% macro card(title, card=none, id=none, copy=none) -%}
+<section class="card"{% if id %} id="{{ id }}"{% endif %}{% if card %} data-card="{{ card }}"{% endif %}>
   {% if title %}<div class="card-h"><h3>{{ title }}</h3>{% if copy %}{{ copy_button(copy) }}{% endif %}</div>{% endif %}
 {{ caller() }}
 </section>

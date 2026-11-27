@@ -1,6 +1,6 @@
 """The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links, the rights
 on a branch and pull requests (GitLab: merge requests). FORGES lists the known types, Forgejo and
-GitLab, as in the knowledge-proxy; `forge` in a wiki connection [wikis.<name>] names the entry.
+GitLab, as in Thalamus; `forge` in a wiki connection [wikis.<name>] names the entry.
 The API goes over urllib, the token only in a header, and never into a message."""
 from __future__ import annotations
 

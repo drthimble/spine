@@ -7,6 +7,7 @@ from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import compute_document_id
+from tests.helpers import read_events
 
 FIX = Path(__file__).parent / "fixtures" / "claude_code"
 ING = "2026-06-10T00:00:00+00:00"
@@ -45,7 +46,7 @@ def test_dir_ingest_finds_sessions_and_skips_subagents(tmp_path):
     assert summary.n_rejected == 0
     # No event of subagents/agent-deadbeef.jsonl is in the SSOT. It shares its session, and so
     # its document_id, with forks.jsonl: each event names the file it came from.
-    assert {e.meta["source_file"] for e in log.read()} == {"forks.jsonl", "linear.jsonl",
+    assert {e.meta["source_file"] for e in read_events(log)} == {"forks.jsonl", "linear.jsonl",
                                                           "messy.jsonl"}
     assert summary.n_new > 0
     log.close()

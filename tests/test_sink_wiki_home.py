@@ -11,6 +11,7 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import SinkConfig
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
+from spine.messages import messages_of
 from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
@@ -161,7 +162,7 @@ def test_a_copy_takes_the_labels_of_the_enrichment(wikis):
 
 
 def test_without_a_home_file_the_chat_fails_and_is_not_ready(wikis):
-    """Review Focus 5: the home wiki has not run yet. Nothing is rendered from the SSOT; the chat
+    """The home wiki has not run yet. Nothing is rendered from the SSOT; the chat
     waits on the retry list and goes out once the home wiki has its file."""
     doc = wikis.chat("ai/x")
     home = HomeWikiCurrent(wikis.log, wikis.home_repo)
@@ -252,10 +253,14 @@ def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
     try:
         wikis.render(wikis.team, doc)
     except RuntimeError as exc:
-        copied, why = False, str(exc)
+        copied, why, error = False, str(exc), exc
     else:
-        copied, why = True, None
+        copied, why, error = True, None, None
     assert ready == copied == (state == "current")
+    if state != "current":                                  # the reason's code kept (messages_of)
+        assert [m.code for m in messages_of(error)] == [
+            {"missing": "chat_file.missing", "unreadable": "chat_file.unreadable",
+             "older": "chat_file.stale"}[state]]
     reasons = {"missing": "no chat file in the home wiki yet",
                "unreadable": "the home wiki's chat file cannot be read (",
                "older": "the home wiki's chat file is of an older state of the chat"}
@@ -331,7 +336,7 @@ def _head(repo: Path) -> str:
 
 
 def test_a_correction_in_the_home_is_synced_and_rebuilds_the_page(wikis):
-    """Review Focus 1: you correct a shared summary in your home wiki, the chat does not change.
+    """You correct a shared summary in your home wiki, the chat does not change.
     The team wiki's next run takes the correction over, its own author kept, and rebuilds the
     page the chat is on (its body changed): one call, which sees the correction. A second run
     changes nothing and calls no LLM."""
@@ -446,7 +451,7 @@ def test_a_colleagues_edit_of_the_copy_is_overwritten(wikis):
 
 
 def test_a_grown_chat_is_not_synced(wikis):
-    """Review Focus 2: the shared chat grows, the team wiki has approval = "manual". The home wiki
+    """The shared chat grows, the team wiki has approval = "manual". The home wiki
     rewrites its file; the team wiki's copy stays the old one (another fingerprint: the sync
     leaves it) until the chat is approved again and delivered."""
     store = ApprovalStore(wikis.db)
@@ -481,7 +486,7 @@ def test_a_grown_chat_is_not_synced(wikis):
 
 
 def test_the_copys_topics_line_is_kept(wikis):
-    """Review Focus 3: the maintaining instance splits a team page and rewrites the labels of your
+    """The maintaining instance splits a team page and rewrites the labels of your
     copy; the home wiki split the topic its own way. The sync takes the home file's text (its
     CRLF line ends too) with the copy's labels, and the next sync keeps them: no flip-flop."""
     doc = wikis.chat("ai/x", "ai/y")
@@ -640,7 +645,7 @@ def test_a_copy_wiki_takes_ticks_from_home_only(wikis):
     wikis.home_runner.sync()
     wikis.team_runner.sync()
     copy = wikis.team_repo / wikis.names(doc)[0]
-    line = "- [ ] `ai/x` llama.cpp reranker: `30009` (port; mini; confirmed; observed)"
+    line = "- [ ] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed)"
     assert line in text(copy)
     copy.write_text(text(copy).replace(line, line.replace("[ ]", "[x]") + " team"),
                     encoding="utf-8")
@@ -656,7 +661,7 @@ def test_a_copy_wiki_takes_ticks_from_home_only(wikis):
 
 
 def test_forced_upsert_commits_an_uncommitted_edit_first(wikis):
-    """Review Focus 3: a correction by hand in the home wiki, not committed yet, and the chat
+    """A correction by hand in the home wiki, not committed yet, and the chat
     enriched anew from the same content: the forced upsert commits the correction alone first
     (the keep commit), then writes the new text."""
     doc = wikis.chat("ai/x")

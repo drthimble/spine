@@ -1,4 +1,6 @@
-# Knowledge Pipeline
+<img src="spine_app/web/static/spine-logo.svg" alt="Spine logo" width="96">
+
+# Spine
 
 **Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
@@ -22,19 +24,35 @@ See [the app](docs/app.md).
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 
+## Spine, Thalamus and Dr.Thimble
+
+Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/knowledge-proxy)
+lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
+Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
+own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
+`[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
+alone, in a container. [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble) is the
+package that installs Spine and Thalamus together for colleagues.
+
 ## Install
 
-**For colleagues: Dr.Thimble.** Colleagues install Spine with
-[Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble), the package that installs Spine
-and Thalamus together. The data stay in the instance folder (macOS
-`~/Library/Application Support/spine`, Windows `%LOCALAPPDATA%\spine`).
+- **Colleagues:** the Dr.Thimble zip. Its [README](https://git.example.com/tcgoellnitz/drthimble)
+  says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
+- **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
-**For development: `uv`** from the repository root. `uv run spine …` runs the CLI,
-`uv run --extra app spine-app` the app, and
-`uv run --extra app --with pytest pytest -q` the whole test suite (without `--extra app` the
-app's tests are skipped).
+  ```bash
+  git clone https://git.example.com/tcgoellnitz/knowledge-pipeline.git
+  cd knowledge-pipeline
+  uv sync --locked --extra app
+  ```
+
+[docs/install.md](docs/install.md) has the details: the app and the command line, the tests,
+Thalamus.
 
 ## Quick start
+
+In the app, start on its settings page **Sources** and follow the pages. From the command line
+(drop `uv run` where Dr.Thimble installed the commands):
 
 ```bash
 cp spine.toml.example spine.toml   # then set your folders and sinks in it
@@ -68,6 +86,9 @@ the file `--config` names; `--db` overrides the database.
 
 ## Documentation
 
+- [docs/install.md](docs/install.md): Dr.Thimble, from source with uv, the app and the command
+  line.
+- [docs/app.md](docs/app.md): the local app.
 - [docs/sources.md](docs/sources.md): where each export comes from and how to import it;
   [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
 - [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
@@ -75,9 +96,9 @@ the file `--config` names; `--db` overrides the database.
   banks, `spine check`.
 - [docs/wiki.md](docs/wiki.md): the wikis, the home wiki, topics and pages, forges.
 - [docs/deleting.md](docs/deleting.md): deleting chats.
-- [docs/app.md](docs/app.md): the local app.
 - [docs/architecture.md](docs/architecture.md): how it fits together, the glossary, the
   invariants.
-- [docs/extending.md](docs/extending.md): adding a normalizer, a sink, an LLM provider or a
-  forge (the four extension points), a coded message or an app text.
+- [docs/extending.md](docs/extending.md): adding a normalizer, a sink, an LLM client or a
+  forge (the four extension points), a coded message, an app text or the app's look.
+- [`spine.toml.example`](spine.toml.example): every key of the configuration, with its default.
 - [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).

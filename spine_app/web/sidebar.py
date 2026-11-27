@@ -1,7 +1,7 @@
 """Whether the sidebar is folded to a rail of icons: the browser's cookie, set by the button in
 the sidebar (POST /sidebar), as the language (language.py). The page is rendered folded or not,
 so it does not jump while it loads; a window too narrow for the sidebar shows it as a bar on top
-either way (app.css). Like every form, the button passes the guard (security.install_guard)."""
+either way (base.css). Like every form, the button passes the guard (security.install_guard)."""
 from __future__ import annotations
 
 import flask

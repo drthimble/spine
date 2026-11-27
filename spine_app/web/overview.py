@@ -1,6 +1,6 @@
 """The overview (GET /) with "Update now" (POST /update), which runs as a job in the
-page's run panel, and, while [app] thalamus is on, the card "Agent access", which opens, starts
-(POST /thalamus/start) and stops (POST /thalamus/stop) Thalamus, and the sidebar's item
+page's run panel, and, while [app] thalamus is on, the card "Companion apps", whose row Thalamus
+opens, starts (POST /thalamus/start) and stops (POST /thalamus/stop) it, and the sidebar's item
 "Thalamus" (thalamus_nav), which opens it through GET /thalamus. An instance the core rejects, or
 one without a source, is not set up yet: the overview sends the browser to the settings page."""
 from __future__ import annotations
@@ -23,7 +23,7 @@ from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("overview", __name__)
 
-# What the last run did, by its command, on the card "Letzter Lauf"; a command not named here
+# What the last run did, by its command, on the card "Last run"; a command not named here
 # shows as it is.
 COMMAND_LABELS = {
     "run": text_key("overview.commands.run"),
@@ -53,7 +53,7 @@ def page():
 
 
 def _overview(thalamus_error: str = ""):
-    """The overview, with `thalamus_error` in the card "Agent access" (422 then: a start or stop
+    """The overview, with `thalamus_error` in Thalamus' row of "Companion apps" (422 then: a start or stop
     of Thalamus failed). The start logic: an instance the core rejects, or one without a source,
     is not set up yet; the settings page shows why and has the forms. A known error code goes
     along."""
@@ -80,7 +80,7 @@ def _overview(thalamus_error: str = ""):
 
 
 def _thalamus_card(config_path: Path) -> dict | None:
-    """The card "Agent access": None while [app] thalamus is off (nothing asked of Thalamus then);
+    """Thalamus' row of the card "Companion apps": None while [app] thalamus is off (nothing asked of Thalamus then);
     else whether Thalamus is installed, the start URL of the running one (None when it does
     not run or does not answer in time: the card cannot tell the two apart), asked once, and
     whether the app's own start of it has not ended yet (`starting`, thalamus.starting: the card
@@ -124,7 +124,7 @@ def open_thalamus():
 @bp.post("/thalamus/start")
 def start_thalamus():
     """Start Thalamus with spine.toml included (a running one takes it over:
-    thalamus.ensure_running), back to the card."""
+    thalamus.start), back to the card."""
     return _thalamus_action(start=True)
 
 

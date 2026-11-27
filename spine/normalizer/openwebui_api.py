@@ -23,6 +23,7 @@ from pathlib import Path
 
 from spine.errtext import os_reason, typed_text
 from spine.fsio import replace_atomically
+from spine.normalizer.base import FetchError
 from spine.request import bearer_request
 
 # The file the fetch writes into the source's folder: on the normalizer's files_glob, and always
@@ -39,16 +40,11 @@ _KEY_HINT = ("; check ENABLE_API_KEYS=true, ENABLE_API_KEYS_ENDPOINT_RESTRICTION
              "the key is valid")
 
 
-class FetchError(Exception):
-    """The fetch failed: `cannot fetch <url>: <why>` (or `cannot write <file>: <why>`). Safe to
-    print: it never holds the key."""
-
-
-def fetch(url: str, api_key: str, timeout: float, folder: Path) -> Path | None:
+def fetch(url: str, api_key: str, timeout: float | None, folder: Path) -> Path | None:
     """Fetch the chats of the OpenWebUI instance at the base URL `url` with `api_key` (a bearer
     token that does not follow a redirect), with `timeout` as each request's socket timeout (the
-    longest wait for one blocking step, connecting or a read, not a limit on the whole fetch),
-    set the text
+    longest wait for one blocking step, connecting or a read, not a limit on the whole fetch;
+    None: DEFAULT_TIMEOUT), set the text
     of every referenced file into them, and write them as a JSON array (UTF-8, atomically:
     spine.fsio.replace_atomically) to `folder / FETCH_FILE`, replacing an earlier one; returns
     that path. None, and nothing written, when the instance has no chats for the key (a new
@@ -60,6 +56,8 @@ def fetch(url: str, api_key: str, timeout: float, folder: Path) -> Path | None:
     JSON objects or JSON array; a file request that fails other than with 404, or whose answer
     is no JSON (a 404 or a record without a text string leaves the reference as it is); a
     write that fails. Then nothing is written and an earlier file stays as it was."""
+    if timeout is None:
+        timeout = DEFAULT_TIMEOUT
     base = url.rstrip("/")
     chats = _get(base + "/api/v1/chats/all", api_key, timeout, f"cannot fetch {url}: ", "chat",
                  _CHAT_TYPES, _read_chats)

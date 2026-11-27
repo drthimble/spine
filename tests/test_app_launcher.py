@@ -30,6 +30,7 @@ from spine_app.instance import (MINIMAL_CONFIG, InstanceLock, load_or_create_sec
                                 open_instance, try_lock)
 from spine_app.thalamus import ThalamusError, running_url
 from tests.app_helpers import fake_thalamus, wait_until  # noqa: F401
+from tests.helpers import alive
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -73,14 +74,6 @@ def _free_port() -> int:
 def _write_app_json(inst, port, pid=12345):
     inst.app_json.write_text(json.dumps({"port": port, "pid": pid, "instance": inst.instance_id}),
                              encoding="utf-8")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _must_not_serve(*args, **kwargs):
@@ -335,6 +328,7 @@ def test_start_url():
 
 def test_wait_for_turn_hands_over_once_the_holder_answers(tmp_path, monkeypatch):
     inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
     calls = []
 
     def answers_on_the_third_call(instance, secret):
@@ -344,8 +338,28 @@ def test_wait_for_turn_hands_over_once_the_holder_answers(tmp_path, monkeypatch)
     monkeypatch.setattr(launcher, "find_running", answers_on_the_third_call)
     with try_lock(inst) as held:
         assert held is not None
-        assert launcher.wait_for_turn(inst, "s3cret", timeout=5, interval=0.01) == (None, 4711)
-    assert calls == ["s3cret"] * 3
+        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
+    assert calls == [secret] * 3
+
+
+def test_wait_for_turn_asks_no_app_before_the_holder_made_the_secret(tmp_path, monkeypatch):
+    # The start that holds the lock creates the secret; until then no app of the instance can
+    # answer, and a waiting start asks none and creates none.
+    inst = open_instance(None, home=tmp_path / "inst")
+    path = inst.secrets_dir / "app.secret"
+    calls = []
+
+    def answers_once_asked(instance, secret):
+        calls.append(secret)
+        return 4711
+
+    monkeypatch.setattr(launcher, "find_running", answers_once_asked)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.wait_for_turn(inst, timeout=0.1, interval=0.01) == (None, None, None)
+        assert calls == [] and not path.exists()
+        secret = load_or_create_secret(inst)            # the holder's, under its lock
+        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
 
 
 def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch):
@@ -359,8 +373,9 @@ def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch
             held.release()          # the other start quits: it answers no more and lets go
         return None
 
+    load_or_create_secret(inst)
     monkeypatch.setattr(launcher, "find_running", ends_on_the_second_call)
-    lock, port = launcher.wait_for_turn(inst, "s3cret", timeout=5, interval=0.01)
+    lock, port, _ = launcher.wait_for_turn(inst, timeout=5, interval=0.01)
     try:
         assert port is None and isinstance(lock, InstanceLock)
         assert len(calls) == 2
@@ -389,6 +404,24 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
     assert f"ERROR spine_app.launcher: {message}" in log
     assert secret not in captured.out + captured.err + log
+
+
+def test_main_creates_the_secret_only_with_the_lock(tmp_path, monkeypatch):
+    # The first start of an instance whose lock another start holds creates no secret: the
+    # holder does, once (no two starts write one each).
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    monkeypatch.setattr(launcher, "START_TIMEOUT", 0.2)
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.main(["--config", str(config), "--no-browser"]) == 2
+    assert not (inst.secrets_dir / "app.secret").exists()
+    served = []
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(kwargs))
+    _needs_the_extra()
+    assert launcher.main(["--config", str(config), "--no-browser"]) == 0
+    assert [kwargs["secret"] for kwargs in served] == [load_or_create_secret(inst)]
 
 
 def test_simultaneous_starts_make_one_server(tmp_path):
@@ -838,7 +871,7 @@ def test_quit_cancels_a_running_job(tmp_path, monkeypatch):
     thread.join(timeout=5)
     assert not thread.is_alive() and outcome == [0]
     assert job.wait(0) and job.state == "cancelled"
-    assert not _alive(pid)
+    assert not alive(pid)
 
 
 def test_quit_sends_nothing_without_the_proof(tmp_path, monkeypatch):
@@ -947,7 +980,7 @@ def test_serve_starts_thalamus_when_switched_on(tmp_path, monkeypatch):
         return "http://127.0.0.1:47300/start"
 
     monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
-    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    monkeypatch.setattr(thalamus, "start", ensure)
     thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
                                  on_ready=ready.put)
     port = ready.get(timeout=5)
@@ -990,7 +1023,7 @@ def test_serve_starts_when_thalamus_fails(tmp_path, monkeypatch, caplog, exe, er
         raise error
 
     monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
-    monkeypatch.setattr(thalamus, "ensure_running", ensure)
+    monkeypatch.setattr(thalamus, "start", ensure)
     ready = queue.Queue()
     thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
                                  on_ready=ready.put)
@@ -1093,7 +1126,7 @@ def test_serve_shuts_the_runner_down_after_ctrl_c(tmp_path, monkeypatch):
     assert "waiting" in job.tail(100)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
     assert job.wait(0) and job.state == "cancelled"     # shut down within serve
-    assert not _alive(pid)
+    assert not alive(pid)
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
 
@@ -1150,7 +1183,7 @@ def test_serve_shuts_the_runner_down_on_sigterm_and_sighup(tmp_path, monkeypatch
     assert "waiting" in job.tail(100)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
     assert job.wait(0) and job.state == "cancelled"     # shut down within serve
-    assert not _alive(pid)
+    assert not alive(pid)
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
 

@@ -34,7 +34,7 @@ from spine.messages import MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog, RunRecord
 from spine_app.queries.overview import failed_chats
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, load_checked,
-                                    missing_table, read_only)
+                                    read_only)
 
 SPINE = (sys.executable, "-m", "spine")
 BUFFER_LINES = 2000          # lines kept in memory per job
@@ -387,24 +387,19 @@ class Runner:
 
     def _last_runs(self, n: int) -> list[RunRecord]:
         """The last `n` records of the run log of the spine.toml, read-only; [] when the
-        spine.toml is rejected, or without SSOT file or runs table. One of DB_ERRORS when it
-        cannot be read."""
+        spine.toml is rejected, or without SSOT file. One of DB_ERRORS when it cannot be
+        read."""
         try:
             ssot = checked_ssot(self._config_path)
         except ConfigUnusable:
             return []
         if not ssot.exists:
             return []
-        try:
-            with read_only(RunLog, ssot.path) as runlog:
-                return runlog.last(n)
-        except DB_ERRORS as exc:
-            if missing_table(exc, "runs"):
-                return []
-            raise
+        with read_only(RunLog, ssot.path) as runlog:
+            return runlog.last(n)
 
     def _last_run_id(self) -> int | None:
-        """The highest run_id in the run log; 0 without SSOT file or runs table (a step may create
+        """The highest run_id in the run log; 0 without SSOT file or runs (a step may create
         them), None when it cannot be read."""
         try:
             last = self._last_runs(1)

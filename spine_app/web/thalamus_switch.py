@@ -25,7 +25,7 @@ class Switched(NamedTuple):
 
 def switch_thalamus(start: bool, not_started: str, not_stopped: str) -> Switched:
     """Find Thalamus and start it, a running one taking spine.toml over (`start`,
-    thalamus.ensure_running), or stop the running one (thalamus.stop). A start or stop that
+    thalamus.start), or stop the running one (thalamus.stop). A start or stop that
     fails is "failed" with the text of the key `not_started` or `not_stopped` over Thalamus'
     output (NO_OUTPUT when there is none)."""
     exe = thalamus.find_thalamus()
@@ -34,7 +34,7 @@ def switch_thalamus(start: bool, not_started: str, not_stopped: str) -> Switched
     state = app_state()
     try:
         if start:
-            thalamus.ensure_running(exe, state.config_path, state.instance.logs_dir)
+            thalamus.start(exe, state.config_path, state.instance.logs_dir)
             return Switched("running")
         return Switched("stopped" if thalamus.stop(exe) else "not_running")
     except thalamus.ThalamusError as exc:

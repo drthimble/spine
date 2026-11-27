@@ -64,7 +64,7 @@ class SyncSummary:
 class Gate:
     """What decides whether sync delivers a chat (`verdict`): the delete list of `log`, the
     `preconditions` (a document reaches the sink only once every one is ready; wiring gives
-    them from the sink type's requires/uses and its tags filter), the sink tags
+    them from the sink type's `enrichment` and its tags filter), the sink tags
     include-filter (`tags_filter`, () for none, with `include_untagged`) on the tags
     `tags_of` reads (document_id -> the chat's tags, which a delivery carries; None: no tags),
     the `delivery_preconditions` (checked past the filter: what a delivery needs besides, for
@@ -142,16 +142,13 @@ class Gate:
 
 
 def render_items(sink: Sink, document_id: str, events: list, tags: tuple[str, ...]) -> list:
-    """What `sink.upsert` receives for this chat (`events`, all of it), one item per branch. A
-    sink that needs another shape than one transcript per branch renders the branch itself
-    (`render`, e.g. RadarSink: the user turns); otherwise it is render_branch's SinkDocument. A
-    sink with `render_chat` renders the whole chat instead (WikiSink: one chat file per
-    chat)."""
+    """What `sink.upsert` receives for this chat (`events`, all of it): what the sink's
+    `render_chat` returns (RadarSink: the user turns per branch; WikiSink: one chat file per
+    chat), else render_branch's SinkDocument per branch."""
     render_chat = getattr(sink, "render_chat", None)
     if render_chat is not None:
         return render_chat(document_id, events, tags)
-    render = getattr(sink, "render", render_branch)
-    return [render(branch, tags=tags) for branch in enumerate_branches(events)]
+    return [render_branch(branch, tags) for branch in enumerate_branches(events)]
 
 
 class SinkRunner:

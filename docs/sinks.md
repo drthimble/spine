@@ -9,7 +9,7 @@ is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
 its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
 `hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `forge`, `branch` and token)
-for a wiki's `wiki = "<name>"`. The knowledge-proxy reads the same tables, so one `spine.toml`
+for a wiki's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
 tells both where things are. Several sinks may name one connection (two banks on one server), and
 a connection no sink names is fine. The radar keeps its address in its sink.
 
@@ -48,10 +48,16 @@ holds it (relative to the config file's folder), `token_env` (`api_key_env`) an 
 variable, not both. A key that cannot be read is that sink's error when it is built; the message
 names the source, never the key.
 
-Each sink keeps its own sync cursor and retry list, keyed by its provider and its bank (a wiki:
-its repo), not by its name. So give every sink a bank of its own: two sinks on one bank share a
-cursor, and `sync` warns; when one of them has `approval = "manual"` or `content = "summary"` it
-is a config error.
+Each sink keeps its own sync cursor and retry list, keyed by its provider and its target, not by
+its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
+name on another server keeps a cursor of its own), a radar's bank, a wiki's repo. So give every
+sink a bank of its own. Two sinks on the same bank (for Hindsight: the same server address,
+whichever connection names it and however it is spelled: scheme and host in any case, with or
+without the default port and a trailing slash) make `sync` warn: on one connection they share a
+cursor and the second gets nothing, through two connections a chat both take goes into the bank
+twice. When one of them has `approval = "manual"` or `content = "summary"`, it is a config
+error. Renaming a connection starts its sinks' cursors over: their next sync sends every chat
+again, and Hindsight extracts each one again (time and language model tokens).
 
 ## Routing by tag
 

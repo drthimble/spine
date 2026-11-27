@@ -27,7 +27,7 @@ TOPICS = parse_topics('[topics."ai/y"]\n[topics."garden/y"]\n'
                       '[topics."homelab/dns"]\naliases = ["ai/dns"]\n')
 
 
-def status(topic: str, title: str = "", description: str = "", *, own: bool = False,
+def status(topic: str, title: str = "", description: str = "", *,
            regenerated: str | None = None, reason: str | None = None,
            split_on: str | None = None, split_into: tuple[str, ...] = (),
            tokens: float | None = None, split_checked: int | None = None,
@@ -35,9 +35,9 @@ def status(topic: str, title: str = "", description: str = "", *, own: bool = Fa
     """The status of the page of `topic` after a run; a generated page has page data when it
     has a `regenerated` date, and by default its page exists then."""
     if linkable is None:
-        linkable = own or regenerated is not None
+        linkable = regenerated is not None
     return PageStatus(topic=topic, title=title or topic, description=description,
-                      path=f"pages/{topic}.md", own=own, regenerated=regenerated, reason=reason,
+                      path=f"pages/{topic}.md", regenerated=regenerated, reason=reason,
                       split_on=split_on, split_into=split_into, tokens=tokens,
                       split_checked=split_checked, behind=behind, linkable=linkable)
 
@@ -69,7 +69,8 @@ def review_chats():
 
 @pytest.fixture
 def tree():
-    """A model with pages in three tags, a subpage, an own page, a dormant page, two topics
+    """A model with pages in three tags, a subpage, a page without a description, a dormant
+    page, two topics
     without a page and a candidate: (model, chats, pages)."""
     chats = [
         record("c:01", "2025-01-01", "garden/old"), record("c:02", "2025-01-10", "garden/old"),
@@ -100,7 +101,7 @@ def tree():
                          reason="new"),
         "garden/old": status("garden/old", "Old garden", "Beds.", regenerated="2025-01-20",
                              reason="new"),
-        "homelab/x": status("homelab/x", "My notes", "Mine.", own=True),
+        "homelab/x": status("homelab/x", "My notes", regenerated="2026-04-20", reason="new"),
     }
     return model, chats, pages
 
@@ -109,7 +110,7 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
     model, chats, pages = tree
     # Per tag (alphabetically, only tags with a topic) the tree of the pages, a subpage
     # indented below its parent (ai/v/s under ai/v, before its sibling ai/v-w): a generated
-    # page by its title and description, an own page by its id, a topic whose page does not
+    # page by its title and description (if it has one), a topic whose page does not
     # exist (no data yet, or a first rebuild that failed after a batch) as plain text. The
     # chats are on the pages now. The candidates follow under a heading of their own.
     assert render_index(model, chats, pages, Rules(), EN) == (
@@ -134,7 +135,7 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
         "\n"
         "## homelab\n"
         "\n"
-        "- [homelab/x](pages/homelab/x.md)\n"
+        "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20\n"
         "\n"
         "## Candidates\n"
         "\n"
@@ -215,7 +216,7 @@ def test_index_links_are_relative_to_the_repo_root():
     chats = [record("c:1", "2026-05-01", "ai/x y"), record("c:2", "2026-05-02", "ai/x y")]
     model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
                         TODAY)
-    pages = {"ai/x-y": PageStatus("ai/x-y", "X", "", "pages/ai/my x.md", False, TODAY, "new",
+    pages = {"ai/x-y": PageStatus("ai/x-y", "X", "", "pages/ai/my x.md", TODAY, "new",
                                   None, (), None, None, 0, True)}
     text = render_index(model, chats, pages, Rules(), EN)
     # INDEX.md lies at the repo root, so the page's path relative to the repo is the link,
@@ -276,14 +277,14 @@ def test_readme_is_a_short_entry(tree):
         "- [Skills](pages/ai/v/s.md) · 25.05.2026\n\n"
         "## ai\n\n[Hermes Agent](pages/ai/v.md) · [V \\[w\\]](pages/ai/v-w.md)\n\n"
         "## garden\n\n[Old garden](pages/garden/old.md)\n\n"
-        "## homelab\n\n[homelab/x](pages/homelab/x.md)\n")
+        "## homelab\n\n[My notes](pages/homelab/x.md)\n")
     # By default up to ten; the same date goes by id.
     recent = render_readme("team-ada", model, chats, pages, Rules(), EN)
     assert ("## Recently added\n\n"
             "- [Hermes Agent](pages/ai/v.md) · 2026-05-25\n"
             "- [Skills](pages/ai/v/s.md) · 2026-05-25\n"
             "- [V \\[w\\]](pages/ai/v-w.md) · 2026-04-22\n"
-            "- [homelab/x](pages/homelab/x.md) · 2026-04-20\n"
+            "- [My notes](pages/homelab/x.md) · 2026-04-20\n"
             "- [Old garden](pages/garden/old.md) · 2025-01-20\n\n## ai\n") in recent
 
 
@@ -569,7 +570,6 @@ def test_review_links_unreadable_files_and_written_pages():
         "ai/a": status("ai/a", regenerated="2026-05-01", reason="new"),
         # Page data, but no page file (its first rebuild failed after a batch): no history.
         "ai/u": status("ai/u", regenerated="2026-05-02", reason="new", linkable=False),
-        "homelab/own": status("homelab/own", own=True),
         "web/e": status("web/e", behind=3),
     }
     unreadable = [("chats/2026/b%c.md", "no front matter"), ("chats/2026/a.md", "bad\ntopics")]
@@ -599,12 +599,12 @@ def test_review_has_the_page_sections():
         "ai/a/b": status("ai/a/b", regenerated="2026-05-01", reason="new"),
         "ai/d": status("ai/d", regenerated="2026-05-03", reason="late chat", tokens=5200.0,
                        behind=1),
-        "homelab/own": status("homelab/own", own=True),
         "web/e": status("web/e", behind=3),
     }
     problems = ["see_also 'x' of 'ai/a': no page for this topic",
                 "_meta/pages/ai/d.json: not valid JSON\n(char 1); the page is rebuilt",
-                "pages/homelab/own.md: cannot read its front matter; spine leaves it alone"]
+                "chats/x.md: the file name does not fit chats/<year>/<name>.md; it is left "
+                "out of the pages"]
     text = render_review(model, [], [], Rules(review_limit=2), pages, problems)
     # After the seven sections of M2: the pages written (by their last rebuild, newest first),
     # the splits, the pages too large (largest first; a page not yet checked says so), the
@@ -639,6 +639,7 @@ def test_review_has_the_page_sections():
         "## Page problems (3)\n"
         "\n"
         "- _meta/pages/ai/d.json: not valid JSON (char 1); the page is rebuilt\n"
-        "- pages/homelab/own.md: cannot read its front matter; spine leaves it alone\n"
+        "- chats/x.md: the file name does not fit chats/<year>/<name>.md; it is left out of "
+        "the pages\n"
         "- see_also 'x' of 'ai/a': no page for this topic\n"
     )

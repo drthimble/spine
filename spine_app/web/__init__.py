@@ -6,8 +6,7 @@ Each page has a module with its blueprint: `session` (the start URL, the health 
 (the run panel of every page with a job), `approvals`, `chats` (the list and the one page of a
 chat) and the package `settings` (its four pages, a blueprint each: settings.BLUEPRINTS). Their
 routes are plain functions that read what the app shares from its AppState (`state`); `filters`
-are the templates' filters, `summary_edit` the save of a corrected summary behind a chat's page,
-`security` the guards."""
+are the templates' filters, `security` the guards."""
 from __future__ import annotations
 
 import secrets
@@ -71,6 +70,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     # The texts of the request's language: t() a global, so imported macros have it as well.
     app.jinja_env.globals["t"] = language.t
     app.jinja_env.globals["core_text"] = language.core_text
+    app.jinja_env.globals["preview_text"] = language.preview_text
     app.jinja_env.globals["language_names"] = LANGUAGE_NAMES
     app.context_processor(language.template_context)
     app.context_processor(sidebar.template_context)

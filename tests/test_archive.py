@@ -12,6 +12,7 @@ import pytest
 
 import spine.archive as archive_mod
 from spine.archive import Archive, _extended_length, _relation, anchor
+from tests.helpers import raising
 
 
 def _file(tmp_path, rel, data):
@@ -19,12 +20,6 @@ def _file(tmp_path, rel, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
-
-
-def _raise(exc):
-    def fail(*args, **kwargs):
-        raise exc
-    return fail
 
 
 def test_keep_writes_packed_copy_named_by_hash(tmp_path):
@@ -48,7 +43,7 @@ def test_keep_same_content_twice_writes_once(tmp_path):
     assert kept.name.endswith("-conversations-000.zip.xz")      # the first name stays
 
 
-def test_keep_same_name_other_content_keeps_both(tmp_path):          # Review Focus 5
+def test_keep_same_name_other_content_keeps_both(tmp_path):
     arc = Archive(tmp_path / "arc")
     arc.keep("claude-chat-export", _file(tmp_path, "a/conversations-000.zip", b"one"))
     arc.keep("claude-chat-export", _file(tmp_path, "b/conversations-000.zip", b"two"))
@@ -56,7 +51,7 @@ def test_keep_same_name_other_content_keeps_both(tmp_path):          # Review Fo
 
 
 def test_keep_leaves_no_temp_file_when_writing_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(os, "fsync", _raise(OSError(28, "No space left on device")))
+    monkeypatch.setattr(os, "fsync", raising(OSError(28, "No space left on device")))
     with pytest.raises(OSError):
         Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert list((tmp_path / "arc" / "hermes").iterdir()) == []
@@ -314,7 +309,7 @@ def test_deleted_source_stays_in_the_archive(tmp_path):
     assert (tmp_path / "arc/claude-code" / _PROJ / "img.jpg.xz").exists()
 
 
-def test_archive_inside_the_root_is_skipped(tmp_path):              # Review Focus 1
+def test_archive_inside_the_root_is_skipped(tmp_path):
     root = _projects(tmp_path); arc = Archive(root / "archive")
     first = arc.mirror("claude-code", root)
     second = arc.mirror("claude-code", root)
@@ -408,7 +403,7 @@ def test_symlinks_are_not_followed(tmp_path):
     assert not (out / "link.jsonl.xz").exists() and not (out / "linkdir").exists()
 
 
-def test_changed_mtime_after_mirror_is_compared_again(tmp_path):    # Review Focus 2
+def test_changed_mtime_after_mirror_is_compared_again(tmp_path):
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     arc.mirror("claude-code", root)
     _bump_mtime(root / _PROJ / "s1.jsonl")                # same bytes, new date
@@ -418,7 +413,7 @@ def test_changed_mtime_after_mirror_is_compared_again(tmp_path):    # Review Foc
     assert _versions(tmp_path / "arc/claude-code" / _PROJ) == ["s1.jsonl.xz"]
 
 
-def test_mtime_is_taken_before_the_source_is_read(tmp_path, monkeypatch):   # Review Focus 2
+def test_mtime_is_taken_before_the_source_is_read(tmp_path, monkeypatch):
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     s1 = root / _PROJ / "s1.jsonl"
     before = s1.stat().st_mtime_ns
@@ -438,7 +433,7 @@ def test_mtime_is_taken_before_the_source_is_read(tmp_path, monkeypatch):   # Re
     assert r.n_archived == 0 and r.failed == []
 
 
-def test_broken_main_is_reported_kept_dated_and_replaced(tmp_path):  # Review Focus 4
+def test_broken_main_is_reported_kept_dated_and_replaced(tmp_path):
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     arc.mirror("claude-code", root)
     out = tmp_path / "arc/claude-code" / _PROJ

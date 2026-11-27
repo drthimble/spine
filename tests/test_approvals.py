@@ -30,7 +30,7 @@ def test_status_new_approved_then_changed_when_the_chat_grows(tmp_path):
     store = ApprovalStore(db)
     gate = ApprovalGate(log, store, "team")
     assert gate.status(doc) == "new" and not gate.approved(doc)
-    assert gate.decide(doc, "approved", ING) is None
+    gate.decide(doc, "approved", ING)
     assert gate.status(doc) == "approved" and gate.approved(doc)
     ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     assert gate.status(doc) == "changed" and not gate.approved(doc)
@@ -52,14 +52,14 @@ def test_rejected_stays_rejected_until_the_chat_changes(tmp_path):
     log.close()
 
 
-def test_decide_returns_the_previous_decision(tmp_path):
+def test_decide_replaces_the_previous_decision(tmp_path):
     log, db, doc = _one_chat(tmp_path)
     store = ApprovalStore(db)
     gate = ApprovalGate(log, store, "team")
     fp = content_fingerprint(log.event_ids_for_document(doc))
     gate.decide(doc, "approved", ING)
-    previous = gate.decide(doc, "rejected", LATER)
-    assert previous == Approval("team", doc, "approved", fp, ING)
+    assert store.get("team", doc) == Approval("team", doc, "approved", fp, ING)
+    gate.decide(doc, "rejected", LATER)
     assert store.get("team", doc) == Approval("team", doc, "rejected", fp, LATER)
     store.close()
     log.close()
@@ -101,34 +101,25 @@ def test_forget_drops_the_rows_of_every_sink(tmp_path):
     for gate in (team, team2):
         gate.decide(doc, "approved", ING)
     team.decide(other, "approved", ING)
-    assert store.forget(doc) == 2
+    store.forget(doc)
     assert team.status(doc) == "new" and team2.status(doc) == "new"
     assert team.status(other) == "approved"                  # other chats keep theirs
-    assert store.forget(doc) == 0
+    store.forget(doc)                                        # nothing left: no error
+    assert team.status(doc) == "new"
     store.close()
     log.close()
 
 
-def _tables(db) -> set[str]:
-    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    finally:
-        con.close()
-
-
 def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
-    """A read-only store makes nothing: in a file without the approvals table every chat is
-    undecided ("new"); once a writer has made it and decided, the same store reads the
-    decision. Every write fails."""
-    log, db, doc = _one_chat(tmp_path)                 # an EventLog alone: no approvals table
+    """A read-only store writes nothing: undecided, every chat is "new"; once a writer has
+    decided, the store reads the decision. Every write fails."""
+    log, db, doc = _one_chat(tmp_path)
     ro = ApprovalStore(db, readonly=True)
     gate = ApprovalGate(log, ro, "team")
     assert ro.get("team", doc) is None and gate.status(doc) == "new"
-    assert "approvals" not in _tables(db)
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
         gate.decide(doc, "approved", ING)
-    assert "approvals" not in _tables(db)
+    assert ro.get("team", doc) is None
 
     writer = ApprovalStore(db)
     ApprovalGate(log, writer, "team").decide(doc, "approved", ING)

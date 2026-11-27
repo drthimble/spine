@@ -4,29 +4,12 @@ derived state, rebuilt by re-enriching, and not part of `spine export`."""
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from spine.enrich.schema import ENRICH_VERSION
-from spine.log import connect, no_such_table
-
-_DDL = """
-CREATE TABLE IF NOT EXISTS enrichments (
-  document_id    TEXT PRIMARY KEY,
-  content_fp     TEXT NOT NULL,     -- content_fingerprint the result was made from
-  enrich_version INTEGER NOT NULL,  -- the code version (ENRICH_VERSION) of the result
-  chat_date      TEXT NOT NULL,     -- ts of the last turn of the enriched branch
-  model          TEXT NOT NULL,
-  enriched_at    TEXT NOT NULL,
-  parts          INTEGER NOT NULL,  -- 1, or the number of parts of a split chat
-  input_tokens   INTEGER,           -- summed over every call; NULL if the endpoint reports none
-  output_tokens  INTEGER,
-  seconds        REAL NOT NULL,     -- wall time of the calls for this chat
-  result         TEXT NOT NULL      -- the validated result (v2-wiki-team-app-design §5.2) as JSON
-);
-"""
+from spine.log import connect
 
 _COLUMNS = ("document_id", "content_fp", "enrich_version", "chat_date", "model", "enriched_at",
             "parts", "input_tokens", "output_tokens", "seconds", "result")
@@ -83,28 +66,17 @@ class EnrichStore:
     old one."""
 
     def __init__(self, db_path: str | Path, *, readonly: bool = False):
-        """The enrichments in the SSOT file `db_path`, their table created when missing.
+        """The enrichments in the SSOT file `db_path` (spine.log.connect creates its tables).
         `readonly` is for readers (spine.approval_view): the file is opened read-only
         (spine.log.connect: nothing is created or altered, every write fails, a missing file is
-        an sqlite3.OperationalError), and while it has no enrichments table (a file never
-        enriched) it reads as a store without enrichments."""
-        self._con = connect(db_path, _DDL, readonly=readonly)
-        self._readonly = readonly
-
-    def _rows(self, sql: str, params: tuple = ()) -> list:
-        """The rows of a read; none from a read-only store whose file has no enrichments
-        table."""
-        try:
-            return self._con.execute(sql, params).fetchall()
-        except sqlite3.OperationalError as exc:
-            if not (self._readonly and no_such_table(exc, "enrichments")):
-                raise
-            return []
+        an sqlite3.OperationalError)."""
+        self._con = connect(db_path, readonly=readonly)
 
     def get(self, document_id: str) -> Enrichment | None:
-        rows = self._rows(f"SELECT {', '.join(_COLUMNS)} FROM enrichments WHERE document_id = ?",
-                          (document_id,))
-        return _row_to_enrichment(rows[0]) if rows else None
+        row = self._con.execute(
+            f"SELECT {', '.join(_COLUMNS)} FROM enrichments WHERE document_id = ?",
+            (document_id,)).fetchone()
+        return _row_to_enrichment(row) if row else None
 
     def put(self, e: Enrichment) -> None:
         self._con.execute(
@@ -120,11 +92,10 @@ class EnrichStore:
         e = self.get(document_id)
         return () if e is None else e.tags
 
-    def forget(self, document_id: str) -> int:
-        """Drop the chat's enrichment (it was deleted); returns the number of rows removed."""
-        cur = self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
+    def forget(self, document_id: str) -> None:
+        """Drop the chat's enrichment (it was deleted)."""
+        self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
         self._con.commit()
-        return cur.rowcount
 
     def close(self) -> None:
         self._con.close()

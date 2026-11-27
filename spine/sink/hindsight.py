@@ -12,13 +12,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from spine.branches import Branch
+from spine.branches import enumerate_branches
 from spine.probe import Notice, ProbeError, probe_get
-from spine.request import bearer_request
+from spine.request import bearer_request, post_json
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
-from spine.wiki.chatfile import chat_file_body, home_chat_file
+from spine.wiki.chatfile import ChatNotRendered, chat_file_body, home_chat_file
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).
 _OPEN_STATUSES = ("pending", "processing")
@@ -36,32 +36,37 @@ _ERROR_BODY_LIMIT = 64 * 1024
 
 
 class HindsightSink:
-    """Hindsight memory-bank provider. render => render_branch's document; with an `author`
+    """Hindsight memory-bank provider. render_chat => render_branch's documents; with an `author`
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
     (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
     replaces on document_id (verified, see docs/architecture.md). delete => the given documents
-    and each of their chats' summary documents, in both modes (see delete)."""
+    and each of their chats' summary documents, in both modes (see delete). The API takes the
+    bare `bank`; `namespace` keys the sync cursor (spine.config.cursor_namespace:
+    `<connection>/<bank>`, so the same bank name on two servers keeps two cursors)."""
 
     # Uses the conversation's tags when they exist: with [enrich] configured it waits
     # for a current enrichment, so a new chat is not sent first without tags and again right
     # after with them.
-    uses = frozenset({"tags"})
+    enrichment = "used"
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
-                 timeout: float = 120.0, author: str | None = None) -> None:
+                 timeout: float = 120.0, author: str | None = None, *, namespace: str) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
         self._documents_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/documents"
         self._operations_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/operations"
-        self.namespace = bank
+        self._bank = bank
+        self.namespace = namespace
         self._api_key = api_key
         self._timeout = timeout
         self._author = author
 
-    def render(self, branch: Branch, tags: tuple[str, ...] = ()) -> SinkDocument:
-        doc = render_branch(branch, tags)
+    def render_chat(self, document_id: str, events: list[Event],
+                    tags: tuple[str, ...] = ()) -> list[SinkDocument]:
+        """render_branch's document per branch; with an author only its context changes."""
+        docs = [render_branch(branch, tags) for branch in enumerate_branches(events)]
         if self._author is None:
-            return doc                     # exactly render_branch's document, context included
-        return replace(doc, context=author_context(self._author, doc.context))
+            return docs                    # exactly render_branch's documents, context included
+        return [replace(doc, context=author_context(self._author, doc.context)) for doc in docs]
 
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         entry: dict = {"content": doc.content, "document_id": doc.document_id}
@@ -73,17 +78,8 @@ class HindsightSink:
             entry["tags"] = list(doc.tags)
         # async_=True => Hindsight returns immediately and extracts in the background
         # (the docs' recommendation for large content; avoids blocking the POST).
-        req = bearer_request(self._url, "POST", api_key=self._api_key,
-                             payload={"async": async_, "items": [entry]})
-        # urllib raises HTTPError for any status outside 2xx that it does not follow. It goes on
-        # to the runner as it is (which records only its code and reason), its open response
-        # body closed first.
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout):
-                pass
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            raise
+        post_json(self._url, {"async": async_, "items": [entry]}, api_key=self._api_key,
+                  timeout=self._timeout)
 
     def delete(self, document_ids: list[str]) -> None:
         """Remove `document_ids` (a chat's branch ids) and then, for each chat among them (the
@@ -181,7 +177,7 @@ class HindsightSink:
         query = urllib.parse.urlencode({"limit": 1, "offset": 0})
         status, body = probe_get(f"{self._documents_url}?{query}", self._api_key)
         if status == 404 and _NO_BANK.fullmatch(_detail(body)):
-            return Notice(f"bank {self.namespace} does not exist yet "
+            return Notice(f"bank {self._bank} does not exist yet "
                           f"(the first delivery creates it)")
         if status in (401, 403):
             raise ProbeError(f"Hindsight refused the key (HTTP {status})")
@@ -212,7 +208,7 @@ class HindsightSummarySink(HindsightSink):
     whether one differs from the home wiki's file."""
 
     # Needs the enrichment's summary: the home wiki's chat file is made from it.
-    requires = frozenset({"summary"})
+    enrichment = "required"
 
     def __init__(self, base_url: str, bank: str, *, home: str | Path, **kwargs) -> None:
         super().__init__(base_url, bank, **kwargs)
@@ -222,15 +218,15 @@ class HindsightSummarySink(HindsightSink):
                     tags: tuple[str, ...] = ()) -> list[SinkDocument]:
         """The chat's one summary document, [] without events: the body of the home wiki's
         chat file as content, summary_context (with the sink's author, the chat's title) as
-        context, the chat's newest turn as timestamp, `tags`. Raises RuntimeError
-        "<document_id>: <reason>" while the home wiki has no readable file of the chat as it
-        is now (home_chat_file's reason): the runner counts the chat as failed and retries
-        it."""
+        context, the chat's newest turn as timestamp, `tags`. Raises ChatNotRendered (a
+        RuntimeError "<document_id>: <reason>", the reason's code kept) while the home wiki has
+        no readable file of the chat as it is now (home_chat_file's reason): the runner counts
+        the chat as failed and retries it."""
         if not events:
             return []
         text, reason = home_chat_file(self.home, document_id, events)
         if text is None:
-            raise RuntimeError(f"{document_id}: {reason}")
+            raise ChatNotRendered(document_id, reason)
         return [SinkDocument(document_id + SUMMARY_SUFFIX, chat_file_body(text),
                              summary_context(self._author, events[0].meta.get("title")),
                              max(event.ts for event in events), tuple(tags))]

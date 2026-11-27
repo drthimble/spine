@@ -67,6 +67,37 @@ def session_gitconfig(tmp_path_factory):
         yield config
 
 
+@pytest.fixture(scope="session", autouse=True)
+def shared_template_code():
+    """Every app a test makes (spine_app.web.create_app) has a Jinja environment of its own, which
+    compiled the app's templates anew for each test. One in-memory bytecode cache for the session
+    lets them share the compiled templates (Jinja checks each against its template's source).
+    Without Flask (the app's extra) there is nothing to share."""
+    try:
+        import flask
+        import jinja2
+    except ImportError:
+        yield
+        return
+
+    class SessionCache(jinja2.BytecodeCache):
+        def __init__(self) -> None:
+            self.codes: dict[str, bytes] = {}
+
+        def load_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
+            code = self.codes.get(bucket.key)
+            if code is not None:
+                bucket.bytecode_from_string(code)
+
+        def dump_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
+            self.codes[bucket.key] = bucket.bytecode_to_string()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(flask.Flask, "jinja_options",
+                      {**flask.Flask.jinja_options, "bytecode_cache": SessionCache()})
+        yield
+
+
 @pytest.fixture
 def loopback(monkeypatch, session_gitconfig):
     """git talks to 127.0.0.1 and localhost directly, without the user's system and global

@@ -18,26 +18,14 @@ from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
                                NoSource, Progress, Runner, StepProgress, next_progress, one_step,
                                redo_plan, redo_steps, run_spine, update_command, update_plan_for,
                                update_progress)
-from tests.app_helpers import FAKE, TIMEOUT, wait_until
+from tests.app_helpers import FAKE, TIMEOUT, output_value, wait_until
+from tests.helpers import alive
 
 
 
 def _finished(job):
     assert job.wait(TIMEOUT), "the job did not end in time"
     return job
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def _value(job, prefix: str) -> str:
-    """The rest of the first buffer line that starts with `prefix`."""
-    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
 
 
 def _steps(*argvs):
@@ -76,9 +64,9 @@ def make_runner(instance):
 
 def test_child_runs_in_the_config_folder_with_utf8(make_runner, instance):
     job = _finished(make_runner().start("t", _steps(["ingest"])))
-    assert _value(job, "cwd ") == str(instance.parent)
-    assert _value(job, "PYTHONUTF8=") == "1"
-    assert json.loads(_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
+    assert output_value(job, "cwd ") == str(instance.parent)
+    assert output_value(job, "PYTHONUTF8=") == "1"
+    assert json.loads(output_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
 
 
 def test_output_reaches_buffer_and_log(make_runner, instance):
@@ -194,10 +182,10 @@ def test_cancel_terminates_the_child(make_runner):
     runner = make_runner([{"sleep": 60}])
     job = runner.start("t", _steps(["run"], ["run"]))
     wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
-    pid = int(_value(job, "pid "))
+    pid = int(output_value(job, "pid "))
     runner.cancel()
     _finished(job)
-    assert not _alive(pid)
+    assert not alive(pid)
     assert job.state == "cancelled" and job.rc is None
     assert [s.rc for s in job.steps] == [None]           # no further step
     assert job.log_path.read_text(encoding="utf-8").splitlines()[-1] == "cancelled"
@@ -208,10 +196,10 @@ def test_cancel_also_ends_grandchildren(make_runner):
     runner = make_runner([{"grandchild": True, "sleep": 60}])
     job = runner.start("t", _steps(["wiki", "init"]))
     wait_until(lambda: any(line.startswith("grandchild ") for line in job.tail(100)))
-    grandchild = int(_value(job, "grandchild "))
+    grandchild = int(output_value(job, "grandchild "))
     runner.cancel()
     _finished(job)
-    wait_until(lambda: not _alive(grandchild))          # reaped by init once it is dead
+    wait_until(lambda: not alive(grandchild))          # reaped by init once it is dead
     assert job.state == "cancelled"
 
 
@@ -235,16 +223,16 @@ def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_r
     job = runner.start("t", _steps(["run"]))
     wait_until(lambda: (instance.parent / "closed").exists())
     wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
-    pid = int(_value(job, "pid "))
+    pid = int(output_value(job, "pid "))
     try:
         # Deterministic: the worker has read the end of the output before the cancel.
         wait_until(lambda: job._exited is not None and job._exited.is_set())
         runner.cancel()
         assert job.wait(5), "the job did not end: the child was not killed"
         assert job.state == "cancelled" and job.steps[0].rc is None
-        assert not _alive(pid)
+        assert not alive(pid)
     finally:
-        if _alive(pid):
+        if alive(pid):
             os.kill(pid, signal.SIGKILL)
 
 
@@ -255,9 +243,9 @@ def test_cancel_leaves_a_restore_running(make_runner, instance):
     job = runner.start("restore", _steps(["restore", "b.zip", "--yes"]), cancellable=False)
     assert not job.cancellable
     wait_until(lambda: "waiting" in job.tail(100))
-    pid = int(_value(job, "pid "))
+    pid = int(output_value(job, "pid "))
     runner.cancel()
-    assert job.state == "running" and not job.wait(0.3) and _alive(pid)
+    assert job.state == "running" and not job.wait(0.3) and alive(pid)
     (instance.parent / "go").touch()
     _finished(job)
     assert job.state == "done" and job.rc == 0
@@ -285,8 +273,8 @@ def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):
     monkeypatch.chdir(instance.parent.parent)
     relative = Path(instance.parent.name) / instance.name
     job = _finished(make_runner(config=relative).start("t", _steps(["ingest"])))
-    assert _value(job, "cwd ") == str(instance.parent)
-    assert json.loads(_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
+    assert output_value(job, "cwd ") == str(instance.parent)
+    assert json.loads(output_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
 
 
 def _start_update(runner: Runner, config: Path, batch: int):
@@ -556,7 +544,7 @@ def _no_message_line(lines) -> bool:
 
 def test_the_child_gets_messages_as_json(make_runner):
     job = _finished(make_runner([{"env": MESSAGES_ENV}]).start("t", _steps(["run"])))
-    assert _value(job, f"{MESSAGES_ENV}=") == "json"
+    assert output_value(job, f"{MESSAGES_ENV}=") == "json"
 
 
 def test_message_lines_go_to_the_jobs_messages(make_runner):
@@ -679,7 +667,7 @@ def test_update_runs_one_portion_however_many_chats_are_left(make_runner, instan
     assert job.title == "Update now"
     assert job.state == "done" and job.rc == 0
     assert [s.argv for s in job.steps] == [PORTION]
-    assert json.loads(_value(job, "argv "))[:5] == [*PORTION, "--config"]   # no --skip
+    assert json.loads(output_value(job, "argv "))[:5] == [*PORTION, "--config"]   # no --skip
     assert update_progress(job) == Progress(enriched=25, left=50, failed=1, batch=25,
                                             failures=(("A", "HTTP 500"),))
 
@@ -714,7 +702,7 @@ def test_update_without_sinks_is_ingest(make_runner, instance):
     runner = make_runner([{"run": {"command": "ingest", "details": {}}}, _portion(25, 0)])
     job = _finished(_start_update(runner, _update_config(instance, sinks=False), 25))
     assert [s.argv for s in job.steps] == [("ingest",)]
-    assert json.loads(_value(job, "argv ")) == ["ingest", "--config", str(instance)]
+    assert json.loads(output_value(job, "argv ")) == ["ingest", "--config", str(instance)]
     assert job.state == "done" and job.rc == 0
 
 

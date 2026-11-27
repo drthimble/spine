@@ -25,8 +25,8 @@ from spine.backup_run import (RestorePlan, make_backup, record_restore, restore_
                               restore_preview_all, skipped_line)
 from spine.backup_zip import BackupError, open_backup, parse_parts
 from spine.check import iter_checks
-from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, home_wiki,
-                          load_config)
+from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, bank_of,
+                          home_wiki, load_config)
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
                           refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
@@ -36,7 +36,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.fsio import nothing_at
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
-from spine.log import EventLog, document_title, no_such_table
+from spine.log import EventLog, document_title
 from spine.messages import Message, coded, coded_text, emit, record_messages, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
@@ -674,7 +674,7 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         overall_rc = 0
         if filtered and not tag_warnings_shown:
             overall_rc = _warn(args, [coded_text(warning) for warning in effective.warnings])
-        seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
+        seen_targets: dict[tuple, dict[str, str]] = {}  # bank_of -> {namespace: first sink}
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
@@ -684,11 +684,12 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
 
 
 def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
-              effective: EffectiveTags, seen_targets: dict[tuple, str], progress) -> int:
+              effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]],
+              progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
     enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
-    summary, or its error, under the run's "sinks". `seen_targets` maps (provider, namespace) to
-    the first sink of this run that claimed it. Returns 2 when the sink failed in any way or
+    summary, or its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its
+    cursor namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink failed in any way or
     warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
     try:
@@ -707,17 +708,22 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
         say(coded(f"  WARNING: {warning}", warning))   # under the sink's header, so not _warn
         args._run_details.setdefault("warnings", []).append(warning)
         rc = 2
-    # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by the
-    # sink's name — so two sinks with the same provider and namespace share one cursor/retry
-    # set, and the second would process nothing.
-    provider = resolved.config.provider
-    target = (provider, runner.sink.namespace)
-    if target in seen_targets:
-        print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
-              f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this "
-              f"run likely projects nothing for it (give it a distinct bank)")
-    else:
-        seen_targets[target] = sink_cfg.name
+    # A second sink on one bank (bank_of): on the same cursor (provider and namespace: a Hindsight
+    # sink's <connection>/<bank>, a radar's bank, a wiki's repo; not the sink's name) it would
+    # process nothing; on a cursor of its own (another connection to the server) a chat both
+    # sinks take goes into the bank twice.
+    provider, namespace = resolved.config.provider, runner.sink.namespace
+    bank = bank_of(resolved.config)
+    cursors = seen_targets.setdefault(bank, {})
+    if namespace in cursors:
+        print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/{namespace} as "
+              f"{cursors[namespace]!r}; they share one cursor, so this run likely projects "
+              f"nothing for it (give it a distinct bank)")
+    elif cursors:
+        print(f"  WARNING: sink {sink_cfg.name!r} writes into the same bank as "
+              f"{next(iter(cursors.values()))!r} ({' · '.join(bank[1:])}); chats both sinks take "
+              f"are delivered there twice (give it a distinct bank)")
+    cursors.setdefault(namespace, sink_cfg.name)
     summary = runner.replay() if args.replay else runner.sync()
     details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
     if stale:
@@ -740,7 +746,7 @@ def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
     for w in summary.warnings:
         print(f"  WARNING: {w}")
     for document_id, reason in summary.failed:
-        print(f"  FAILED {document_id}: {reason}")
+        say(coded(f"  FAILED {document_id}: {reason}", reason))
     if summary.n_failed:
         rc = 2
     if summary.finish_error is not None:
@@ -1306,19 +1312,13 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _cmd_docs(args) -> int:
-    """One line per chat, read-only: a missing database is refused, one from before the events
-    table has no chats."""
+    """One line per chat, read-only: a missing database is refused."""
     db = _resolve_db(args)
     refused = _refuse_database("docs", db)
     if refused is not None:
         return refused
     with closing(EventLog(db, readonly=True)) as log:
-        try:
-            infos = log.document_overview(match=args.match, source=args.source)
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "events"):
-                raise
-            infos = []
+        infos = log.document_overview(match=args.match, source=args.source)
     for i in infos:
         print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
     return 0
@@ -1358,8 +1358,8 @@ def _cmd_run(args) -> int:
 
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
     """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
-    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own tag
-    list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
+    yet; `cmd` starts each): no [enrich] (the non-LLM mode), a key that cannot be read, an own
+    tag list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
     pack (`[enrich] language`, from Config.languages or shipped) that is none or broken, or a
     home wiki whose tag list or vocabulary cannot be read. The Enricher writes in the pack's
     llm_language. The tags are the effective list (tag_list); the vocabulary comes from the
@@ -1501,26 +1501,15 @@ def _cmd_enrich(args) -> int:
 
 
 def _cmd_stats(args) -> int:
-    """The counts of the SSOT and its last run, read-only: a missing database is refused, one
-    from before the events table or the run log counts as without events or runs."""
+    """The counts of the SSOT and its last run, read-only: a missing database is refused."""
     db = _resolve_db(args)
     refused = _refuse_database("stats", db)
     if refused is not None:
         return refused
     with closing(EventLog(db, readonly=True)) as log:
-        try:
-            st = log.stats()
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "events"):
-                raise
-            st = {"count": 0, "max_offset": 0, "sources": {}}
+        st = log.stats()
     with closing(RunLog(db, readonly=True)) as runlog:
-        try:
-            last = runlog.last()
-        except sqlite3.OperationalError as exc:
-            if not no_such_table(exc, "runs"):
-                raise
-            last = []
+        last = runlog.last()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
     if last:
         run = last[0]
@@ -1779,7 +1768,7 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="only chats enriched at or after WHEN (ISO 8601 with a time zone)")
     pe = wiki_command("edit", func=_cmd_wiki_edit, sink=None,
                       help="replace the body of a chat's file in the home wiki (a corrected "
-                           "summary; the front matter stays, nothing is committed)")
+                           "summary; the front matter stays) and commit it at once (no push)")
     pe.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
     pe.add_argument("--file", required=True, metavar="PATH",
                     help="the new body, UTF-8 (`-`: read it from stdin)")

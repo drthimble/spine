@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from spine.config import SinkConfig, is_summary_sink
+from spine.config import SinkConfig, cursor_namespace, is_summary_sink
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
@@ -44,9 +44,10 @@ def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:
     """A HindsightSink of the resolved sink; with content = "summary" a HindsightSummarySink,
     which reads the home wiki's chat files from `resolved.home`'s repo (load_config guarantees
     a summary sink its home wiki). Any other content (None: the default, "chat") is the
-    transcript."""
+    transcript. Its namespace is cursor_namespace's: the connection and the bank."""
     c = resolved.config
     keywords = _given(api_key=c.api_key, timeout=c.timeout, author=resolved.author)
+    keywords["namespace"] = cursor_namespace(c)
     if is_summary_sink(c):
         return HindsightSummarySink(c.base_url, c.bank, home=resolved.home.repo, **keywords)
     return HindsightSink(c.base_url, c.bank, **keywords)

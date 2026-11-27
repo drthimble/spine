@@ -72,8 +72,8 @@ def t(key: str, /, count: int | None = None, **params) -> str:
 # What the core puts before a coded message to say where it stands, which the page says itself
 # (a card names its sink, a form its command): `sink '<name>': ` (the name as its repr), `config
 # error: `, `<command> failed: `, `delete: `, `wiki: `, `wiki edit: ` (and the chat's id), the
-# key `[enrich] thinking_off: `, and a run's command (`run: `, `sync: `, …: the card "Letzter
-# Lauf" names the command itself). A message after anything else (`the home wiki 'x':
+# key `[enrich] thinking_off: `, and a run's command (`run: `, `sync: `, …: the card "Last run"
+# names the command itself). A message after anything else (`the home wiki 'x':
 # <message>`) is shown as the core says it: what stands before it may matter.
 _PLACE = re.compile("|".join((
     "",
@@ -98,6 +98,27 @@ def core_text(text: str) -> str:
         return t(text.key, **text.params)
     message = _shown_message(text)
     return text if message is None else t(f"core.{message.code}", **message.params)
+
+
+def preview_text(texts: Sequence[str]) -> str:
+    """The core's preview of a chat (spine.approval_view.preview's texts) as the chat's page
+    shows it, a blank line between the texts as `spine approvals --show` prints them: a line
+    for a chat whose item cannot be shown yet (code preview.*, its reason's code after it when
+    the reason is coded) in the request's language, its newline kept; what the sink would get
+    as it is."""
+    return "\n".join(_preview_line(text) for text in texts)
+
+
+def _preview_line(text: str) -> str:
+    """One text of preview_text."""
+    held = messages_of(text)
+    if not held or not held[0].code.startswith("preview."):
+        return text
+    line, *reason = held
+    params = dict(line.params)
+    if reason:
+        params["reason"] = t(f"core.{reason[0].code}", **reason[0].params)
+    return t(f"core.{line.code}", **params) + "\n"
 
 
 def _shown_message(text: str) -> Message | None:
@@ -126,6 +147,20 @@ def run_refusal(output: str, run_messages: Sequence[Message]) -> str:
     if "\n" in shown:
         return shown
     return core_text(coded(shown, *run_messages))
+
+
+def question_preview(rc: int, output: str, run_messages: Sequence[Message],
+                     ask: Message) -> list[str] | None:
+    """The lines of a `spine` run's preview (actions.run_spine's rc, output and messages) that
+    ends with the core's question `ask` (it asks for --yes, rc 2), without that question; None
+    for any other run. A preview is known by the code of its question; the question is its last
+    line (a line after it, say a database error at the end of the run, makes the output no
+    preview), and the preview is the lines before it. A last line that merely reads like it is
+    none."""
+    lines = output.strip().splitlines()
+    if rc != 2 or not lines or ask not in run_messages or lines[-1] != ask.text:
+        return None
+    return lines[:-1]
 
 
 def template_context() -> dict[str, str]:

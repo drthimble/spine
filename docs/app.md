@@ -1,7 +1,8 @@
 # The local app
 
 `spine-app` is a small web app on your own machine. It serves one instance on `127.0.0.1`, opens
-it in your browser and speaks English or German ([Language](#language)). Its pages:
+it in your browser and speaks English or German ([Language](#language)). It is light or dark as
+your system is set; it has no switch of its own for that. Its pages:
 
 - **Overview**: the instance at a glance, and **Update now**, which brings it up to date.
 - **Approvals**: which chats go to a sink that takes only the chats you approve.
@@ -33,11 +34,10 @@ terminal; what a start reports is in [the log](#the-log).
 
 ```bash
 uv run --extra app spine-app                # from the repository root
-pip install '.[app]'                        # or install the core and the app
 ```
 
-`python -m spine_app` is the same as `spine-app`. Without the extra the app stops with
-`spine-app needs the app extra: pip install 'spine[app]'` (rc 2).
+Installing from source (uv and the committed `uv.lock`, the tests, pip) is in
+[install.md](install.md).
 
 ## Starting
 
@@ -78,7 +78,7 @@ stops nothing and goes into `logs/app.log`.
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
 you can repair the file while the app runs. Until `[app]` is repaired, its switch `thalamus` acts
-as off: the app does not start Thalamus, and the overview's card **Agent access** and the
+as off: the app does not start Thalamus, and the overview's card **Companion apps** and the
 sidebar's **Thalamus ↗** are missing.
 
 Once `spine.toml` has `[enrich]`, the app sets up the home wiki, the home of the summaries,
@@ -117,12 +117,12 @@ The main labels:
 | Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
-| Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Datei hinzufügen · Manifest hochladen · Skript zum Kopieren |
+| Add source · Add files · Upload manifest · Script to copy | Quelle hinzufügen · Dateien hinzufügen · Manifest hochladen · Skript zum Kopieren |
 | Add wiki · Add bank · Approval: automatic (all chats) / by me (approved chats only) | Wiki hinzufügen · Bank hinzufügen · Freigabe: automatisch (alle Chats) / durch mich (nur freigegebene) |
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
-| Overview card Agent access: Open Thalamus ↗ · Start · Stop | Karte Agenten-Zugang: Thalamus öffnen ↗ · Starten · Stoppen |
+| Overview card Companion apps: Thalamus: MCP server for your agents' memory · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten · Öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## The overview
@@ -172,18 +172,19 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
-- **Agent access**, only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
-  [Data & instance](#data--instance)): "Claude Desktop and Claude Code read your wikis and banks
-  through Thalamus." Each load of the overview asks Thalamus once whether it runs (`thalamus app
-  --url`, waiting at most 3 seconds). **Thalamus is running.** comes with **Open Thalamus ↗**,
-  which opens Thalamus' page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is
-  not running or does not answer.** comes with **Start**, which starts it as the switch does and
-  waits until it answers. The app opens its overview at once, before Thalamus it starts with
-  itself answers: until that start has ended the card says **Thalamus is starting …**, without a
-  button, and updates itself every second. The buttons do not change the switch: it decides whether Thalamus
-  starts with Spine. A start or stop that fails shows Thalamus' output in the card ("no output,
-  see logs/thalamus.log" when it printed nothing). Without Thalamus (a development install) the
-  card says it is not installed. Quitting Spine never ends Thalamus. On Windows this is built
+- **Companion apps**, the apps that come with Spine, one row each. Thalamus' row, and with it
+  the card, shows only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
+  [Data & instance](#data--instance)): "**Thalamus**: MCP server for your agents' memory". Each
+  load of the overview asks Thalamus once whether it runs (`thalamus app --url`, waiting at most
+  3 seconds). **Thalamus is running.** comes with **Open ↗**, which opens Thalamus' page in a new
+  tab, and **Stop** (`thalamus app --quit`). **Thalamus is not running or does not answer.**
+  comes with **Start**, which starts it as the switch does and waits until it answers. The app
+  opens its overview at once, before Thalamus it starts with itself answers: until that start has
+  ended the row says **Thalamus is starting …**, without a button, and updates itself every
+  second. The buttons do not change the switch: it decides whether Thalamus starts with Spine. A
+  start or stop that fails shows Thalamus' output in its row ("no output, see logs/thalamus.log"
+  when it printed nothing). Without Thalamus (a development install) the row says it is not
+  installed. Quitting Spine never ends Thalamus. On Windows this is built
   but not yet tried out, as Thalamus itself.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
@@ -265,7 +266,7 @@ the next run, without a new approval.
 
 The decisions are kept in the SSOT under the sink's name. A sink removed and added again under
 the same name gets them back; to start afresh, give it another name. That is also why a sink
-with **Approval: by me** cannot be renamed in its form.
+keeps its name (see **Sinks**).
 
 ## Chats
 
@@ -284,8 +285,9 @@ summary, and **Delete …**. Below:
 - **Approvals** (while a sink has **Approval: by me**): the chat's state for each such sink
   ("new", "changed", "approved", "rejected", or "not up for approval"), with **Approve** and
   **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**
-  (a manual wiki's preview shows `- [ ]` where the write ticks a hard fact kept from the chat
-  file's previous version). **View** on the approvals page opens the chat with that preview.
+  (a manual home wiki's preview shows `- [ ]` where the write keeps a ticked hard fact of the
+  chat file's previous version; another wiki's preview is the home wiki's file, ticks included).
+  **View** on the approvals page opens the chat with that preview.
 - **Summary**: the summary from the home wiki in a field. Correct it and **Save** (it runs
   `spine wiki edit`). The summary belongs to the chat, not to a sink: every sink of summaries
   gets the corrected text, those that have the chat already with the next run, without a new
@@ -336,10 +338,12 @@ deleting does in the core is in [deleting.md](deleting.md).
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
 | **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
 
-**Settings** in the sidebar opens the first page where something is still missing (marked
-**incomplete** in the tab bar), else **Sources**. Each card but **Instance** folds to its title and one
-line of state, and is open where the setup needs something, after its form was refused or saved, or
-when a link leads to it. Each page starts with a short help, and the cards have their own.
+**Settings** in the sidebar opens the first page where something is still missing (its tab has a
+red chip that says what, titled **Needs attention**), else **Sources**. Each card but **Instance**
+folds to its title and one line of state, and is open where the setup needs something, after its
+form was refused or saved, or when a link leads to it. A form that adds a source, a wiki or a bank
+folds under **Add …** (open while there is none yet) and is sent with **Save**, as every other
+form. Each page starts with a short help, and the cards have their own.
 
 A form changes its section of `spine.toml` only. The app reads the file afresh, applies the
 change, has the core check the result, and only then puts it in place, keeping your comments and
@@ -520,7 +524,7 @@ common:
 - **with author** (`with_author`): the sink sends the name of the card **Author** with every
   chat. It needs an author.
 - A sink's **name** is its name in Spine (lowercase letters, digits and `_`, starting with a
-  letter, at most 40; the rule the knowledge-proxy shares), not the repository's or the bank's.
+  letter, at most 40; the rule Thalamus shares), not the repository's or the bank's.
   A name the rule refuses gets a valid one proposed (`Team Bank` → `team_bank`).
 - **Sink and connection**: a form writes the sink as `[sinks.<name>]` and where it connects to
   as a connection of the same name, a wiki's remote in `[wikis.<name>]` (named by the sink's
@@ -615,10 +619,11 @@ the home wiki.
 
 **Remove** of a wiki or bank takes its sink out of `spine.toml`, and its connection unless
 another sink names it too; its key or token file, its working copy and its approvals stay. A
-new name moves the sink, and its connection along when that has the sink's old name and no other
-sink names it; the working copy and the token or key file it names stay (a token or key typed
-in then goes into the file of the new name). A sink with **Approval: by me** cannot be renamed,
-since its approvals are kept under its name. A radar sink has no form and does not show on this
+sink keeps its name, whatever it is: the name is its identity, as a bank's is in Hindsight, and
+its approvals are kept under it. Its form shows the name read-only; for another name, remove the
+sink and add a new one. A new bank gets a new connection, and a bank's sync cursor is kept by its
+connection and bank: its next run sends every chat again, and Hindsight extracts each one again,
+which costs time and language model tokens. A radar sink has no form and does not show on this
 page: it is written into `spine.toml` by hand.
 
 ### Data & instance
@@ -632,7 +637,7 @@ page: it is written into `spine.toml` by hand.
   history (`.git`).
 - **Configuration (spine.toml)**: `spine.toml` as it is on disk, each file it names as a
   setting of its own (`[enrich]` `tags`, `prompt`, `merge_prompt` and `thinking_off`; a wiki
-  sink's `chat_template`, `page_template`, `page_prompt` and `split_prompt`) that lies in the
+  sink's `page_prompt` and `split_prompt`) that lies in the
   folder of `spine.toml` or below it, and the files of each own
   [language pack](wiki.md#languages) in `languages/<id>/` that `spine.toml` chooses. An own pack
   nothing chooses stays out.
@@ -687,6 +692,9 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
   commits all of it as `Restore from backup <time of the backup>` (no commit when nothing
   changed).
   **Cancel** on the preview discards the upload.
+- The configuration is written file by file, `spine.toml` last: an error on the way leaves the
+  files written so far and names them (`written already: …`), each replaced one with its
+  `.before-restore` copy, and `spine.toml` as it was.
 - A part that fails after others were restored leaves those restored: the output ends with
   `restore stopped after <parts>: <reason>`. Restore the rest by uploading the backup again and
   ticking only those parts (or `spine restore <file> --only <parts>`).
@@ -711,11 +719,11 @@ app writes `thalamus = true` into `[app]` and starts Thalamus at once
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
 no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
-every start of the app starts it too, and the card **Agent access** on
+every start of the app starts it too, and its row in the card **Companion apps** on
 [the overview](#the-overview) opens, starts and stops it. While the switch is on, the sidebar
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
 when Thalamus is not installed, does not run or does not answer within a few seconds, the card
-**Agent access**, which says which (with **Start** when it is installed). Only the click asks
+**Companion apps**, which says which (with **Start** when it is installed). Only the click asks
 Thalamus (`thalamus app --url`), after the app's own start of it has ended; a page reads just the
 switch for it. Unticked and saved, the
 key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
@@ -731,9 +739,9 @@ Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
-release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc1 ·
+release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc2 ·
 Build 26k26p07**); run from the source code, it names the release alone. The sidebar of every
-page names the release alone under **Spine** (**2.0.0rc1**), as Thalamus' sidebar does; the
+page names the release alone under **Spine** (**2.0.0rc2**), as Thalamus' sidebar does; the
 build number is here only.
 
 #### A new computer
@@ -748,7 +756,8 @@ home wiki, so it has to fit the new computer.
 #### A template for a colleague
 
 Download a backup with **Configuration** alone (CLI: `spine backup <file> --only config`). It
-holds `spine.toml` and the files it names (prompts, templates, tag lists), but no chats, no
+holds `spine.toml`, the files it names (prompts, tag lists) and the own language packs it
+chooses (their templates), but no chats, no
 wiki and no keys. Your colleague uploads it and restores it; the preview shows the `author` it
 enters and the keys and sources their computer lacks. Their database and home wiki stay as they
 are; their own `spine.toml` is kept as `spine.toml.before-restore`. Then they enter their own
@@ -768,14 +777,12 @@ These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 - a radar sink, a wiki without a forge, which wiki is your own (`home`);
 - `[enrich]` keys beyond the form, such as `timeout`, `max_output_tokens`, `max_input_tokens`
   and `extra_body`;
-- a wiki's `page_template` or `push_attempts`, a bank's `timeout` or `async_sources`.
+- a wiki's `page_prompt` or `push_attempts`, a bank's `timeout` or `async_sources`.
 
 Some changes the forms cannot make well:
 
-- A sink with **Approval: by me** cannot be renamed (its approvals are kept under its name):
-  add a new one and approve its chats again.
-- Renaming a wiki that publishes as a pull request leaves the branch of its old name on the
-  forge: merge or delete it there.
+- A sink keeps its name (its approvals are kept under it): for another name, remove it and add
+  a new one, then approve its chats again.
 - A `spine.toml` that is a symbolic link becomes a regular file when a form saves it; the file
   the link pointed to stays unchanged.
 - Removing the last source can take a comment just before the next table with it.
@@ -787,7 +794,8 @@ refused at the form: repair it by hand.
 
 **Quit** in the sidebar or `spine-app --quit` quits the app. During a run **Quit** asks first:
 **Cancel the run and quit**, or **Let it run**; during a restore, which cannot be cancelled,
-**Quit once it is done**. Closing the tab quits nothing: the app runs on, and starting
+**Quit once it is done**. Its title says so: "Stops Spine; during a run it first asks what
+becomes of the run." Closing the tab quits nothing: the app runs on, and starting
 `spine-app` (the shortcut Dr.Thimble) again opens it. Where it runs in a terminal, Ctrl-C quits
 it as well (on Windows only `python -m spine_app` runs in one).
 

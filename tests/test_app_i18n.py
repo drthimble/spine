@@ -222,11 +222,11 @@ def test_a_catalog_value_is_text_a_table_or_a_list_of_texts(value):
 
 
 @pytest.fixture
-def test_catalogs(monkeypatch):
+def fake_catalogs(monkeypatch):
     monkeypatch.setattr(language, "catalog", {"en": TEST_EN, "de": TEST_DE}.__getitem__)
 
 
-def test_param_is_escaped_in_html_key(app, test_catalogs):
+def test_param_is_escaped_in_html_key(app, fake_catalogs):
     with in_request(app, "en"):
         html = language.t("test.note_html", name="<script>")
         assert html == "<b>&lt;script&gt;</b> said"
@@ -239,7 +239,7 @@ def test_param_is_escaped_in_html_key(app, test_catalogs):
         assert page == "Hello &lt;i&gt;|<b>&lt;i&gt;</b> said"
 
 
-def test_missing_key_raises_in_testing(app, test_catalogs):
+def test_missing_key_raises_in_testing(app, fake_catalogs):
     app.testing = True
     with in_request(app, "de"):
         assert language.t("test.hello", name="Ada") == "Hallo Ada"
@@ -249,7 +249,7 @@ def test_missing_key_raises_in_testing(app, test_catalogs):
             flask.render_template_string("{{ t('test.nothing') }}")
 
 
-def test_missing_key_raises_in_strict_mode(app, test_catalogs):
+def test_missing_key_raises_in_strict_mode(app, fake_catalogs):
     # The app tests' apps are strict (app_helpers.strict), without Flask's testing mode.
     assert app.config[STRICT] and not app.testing and not app.debug
     with in_request(app, "de"):
@@ -269,7 +269,7 @@ def test_a_page_with_a_missing_key_fails_in_strict_mode(client, monkeypatch, cap
     assert "base.nav.chats" in page.one("nav").text            # in use: the key, not a 500
 
 
-def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
+def test_missing_key_falls_back_in_production(app, fake_catalogs, caplog):
     app.config[STRICT] = False
     assert not app.testing and not app.debug
     with in_request(app, "de"):
@@ -285,7 +285,7 @@ SAME_BANK = messages.Message("config.manual_bank_shared", {"name": "c", "other":
 
 
 def test_core_text_shows_a_coded_message_in_the_page_language(app):
-    german = ("[sinks.c]: derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
+    german = ("[sinks.c]: dieselbe Bank wie 'm'; ein Ziel mit approval = "
               "\"manual\" braucht eine eigene Bank")
     with in_request(app, "de"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == german
@@ -297,7 +297,7 @@ def test_core_text_shows_a_coded_message_in_the_page_language(app):
             assert language.core_text(held) == german, place
     with in_request(app, "en"):
         assert language.core_text(messages.coded_text(SAME_BANK)) == (
-            "[sinks.c]: same provider and bank as 'm'; a sink with approval = \"manual\" "
+            "[sinks.c]: same bank as 'm'; a sink with approval = \"manual\" "
             "needs a bank of its own")
 
 
@@ -311,6 +311,19 @@ def test_core_text_of_a_sink_error_with_its_place_taken_off(app):
     with in_request(app, "de"):
         assert language.core_text(error) == german
         assert language.core_text(messages.coded(error.removeprefix("sink 'x': "), error)) == german
+
+
+def test_a_chats_failure_shows_its_reason_in_the_page_language(app):
+    # A sink names the chat before why it failed ("<id>: <reason>", spine.wiki.chatfile); the
+    # page names the chat itself, so failed_chats takes the id off and keeps the code.
+    from spine_app.queries.overview import failed_chats
+    reason = messages.coded_text(messages.Message("chat_file.missing", {}))
+    recorded = messages.record_messages(
+        {"failed": [["a:1", messages.coded(f"a:1: {reason}", reason)], ["b:2", "HTTP 500"]]})
+    shown = failed_chats(recorded["failed"], recorded["messages"])
+    assert shown == (("a:1", "no chat file in the home wiki yet"), ("b:2", "HTTP 500"))
+    with in_request(app, "de"):
+        assert language.core_text(shown[0][1]) == "Noch keine Chatdatei im Home-Wiki"
 
 
 def test_core_text_takes_off_the_command_before_a_message(app):

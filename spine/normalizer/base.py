@@ -20,13 +20,19 @@ class Normalizer(Protocol):
     `parse` get, for a file that is not the text itself (a zip; else ingest reads the file as
     UTF-8); `consume: bool`, true when ingest removes each file once its events are in the log;
     `fetch(url, api_key, timeout, folder)`, which fetches the exports of a source with a `url`
-    into its folder before it is read (spine.ingest.IngestRun); and `covers(old, new) -> bool`,
+    into its folder before it is read (spine.ingest.IngestRun; `timeout` None: the fetch's own
+    default) and raises FetchError for a failure; and `covers(old, new) -> bool`,
     for a format whose every file holds the whole account, which the archive asks whether a new
     download still holds everything of the old one (spine.archive.Archive.keep_latest)."""
     source: str
     files_glob: str  # glob used to discover this source's files inside a directory
     def detect(self, path: Path | None, text: str) -> bool: ...
     def parse(self, path: Path | None, text: str) -> Iterator: ...
+
+
+class FetchError(Exception):
+    """A normalizer's `fetch` failed: `cannot fetch <url>: <why>` (or `cannot write <file>:
+    <why>`). Safe to print: it never holds the key."""
 
 
 def json_lines(text: str) -> Iterator[tuple[int, dict | None]]:

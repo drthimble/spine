@@ -14,12 +14,12 @@ from spine.config import load_config
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, is_current
 from spine.ingest import ingest_path
-from spine.log import EventLog, content_fingerprint, document_title
+from spine.log import EventLog, content_fingerprint
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
-from tests.cli_helpers import enrich_now, hindsight_sink
+from tests.cli_helpers import enrich_beside, enrich_now, hindsight_sink
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import ingest_copy
+from tests.helpers import chat_title, ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -70,12 +70,6 @@ def _config(tmp_path, db, sinks, extra="", name="spine.toml"):
     return load_config(path)
 
 
-def _enrich(tmp_path, tags="ai\nmedical\ngarden\n"):
-    """An [enrich] table (to append) whose tag list sits next to the spine.toml."""
-    (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
-    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
-
-
 def _decide(db, doc, decision, sink="team"):
     log, store = EventLog(db), ApprovalStore(db)
     try:
@@ -89,15 +83,6 @@ def _ingest(db, path):
     log = EventLog(db)
     try:
         ingest_copy(path, source="perplexity", log=log, now=ING)
-    finally:
-        log.close()
-
-
-def _title(db, doc):
-    log = EventLog(db)
-    try:
-        first = log.events_for_document(doc)[0]
-        return document_title(first.meta, first.content)
     finally:
         log.close()
 
@@ -136,7 +121,7 @@ def test_list_chats_gives_the_open_chats_newest_first_and_the_decided_ones_on_re
     chats = approval_view.list_chats(cfg, "team", db)
     assert _ids(chats) == newest_first and len(chats) == 2
     assert chats[newest_first.index(base)] == ApprovalChat(base, "perplexity", ING, 4, "new",
-                                                           _title(db, base), None)
+                                                           chat_title(db, base), None)
     assert all(chat.is_open for chat in chats)
 
     _decide(db, base, "approved")
@@ -176,8 +161,8 @@ def _titles(chats):
 def test_list_chats_gives_a_chat_its_own_title_and_its_enrichment_title(tmp_path):
     cfg, db, base, lora = _enriched_base(tmp_path)
     chats = _titles(approval_view.list_chats(cfg, "team", db))
-    assert chats[base] == (_title(db, base), "Perplexity-Export einrichten")
-    assert chats[lora] == (_title(db, lora), None)
+    assert chats[base] == (chat_title(db, base), "Perplexity-Export einrichten")
+    assert chats[lora] == (chat_title(db, lora), None)
 
 
 def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
@@ -185,7 +170,7 @@ def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
     newlines included, become one space, as in a chat's own title."""
     cfg, db, base, lora = _enriched_base(tmp_path, title="Perplexity-Export\n  einrichten ")
     chats = _titles(approval_view.list_chats(cfg, "team", db))
-    assert chats[base] == (_title(db, base), "Perplexity-Export einrichten")
+    assert chats[base] == (chat_title(db, base), "Perplexity-Export einrichten")
 
 
 def test_list_chats_gives_the_enrichment_title_also_when_it_is_stale(tmp_path):
@@ -208,13 +193,13 @@ def test_list_chats_gives_the_enrichment_title_also_when_it_is_stale(tmp_path):
         store.close()
         log.close()
     chats = _titles(approval_view.list_chats(cfg, "team", db))
-    assert chats == {base: (_title(db, base), "Perplexity-Export einrichten"),
-                     lora: (_title(db, lora), "LoRA-Anleitung")}
+    assert chats == {base: (chat_title(db, base), "Perplexity-Export einrichten"),
+                     lora: (chat_title(db, lora), "LoRA-Anleitung")}
 
 
 def test_list_chats_matches_both_titles_and_the_document_id(tmp_path):
     cfg, db, base, lora = _enriched_base(tmp_path)
-    own = _title(db, base)[:20]                       # only in the chat's own title
+    own = chat_title(db, base)[:20]                       # only in the chat's own title
     assert own.casefold() not in "Perplexity-Export einrichten".casefold()
     assert _ids(approval_view.list_chats(cfg, "team", db, match="EXPORT EINRICHTEN")) == [base]
     assert _ids(approval_view.list_chats(cfg, "team", db, match=base)) == [base]
@@ -224,14 +209,15 @@ def test_list_chats_matches_both_titles_and_the_document_id(tmp_path):
 def test_list_chats_titles_fall_back_without_an_enrichment_table(tmp_path):
     cfg, db, base, lora = _ssot(tmp_path)             # events tables only
     chats = approval_view.list_chats(cfg, "team", db, readonly=True)
-    assert _titles(chats) == {base: (_title(db, base), None), lora: (_title(db, lora), None)}
+    assert _titles(chats) == {base: (chat_title(db, base), None),
+                              lora: (chat_title(db, lora), None)}
 
 
 def test_list_chats_leaves_out_deleted_deferred_and_excluded_chats(tmp_path):
     """Only a chat sync would deliver once approved is listed (gate "unapproved" or "deliver"):
     one the tags filter routes elsewhere, one waiting for its enrichment and one on the delete
     list are not."""
-    cfg, db, base, lora = _ssot(tmp_path, extra='tags = ["garden"]\n' + _enrich(tmp_path))
+    cfg, db, base, lora = _ssot(tmp_path, extra='tags = ["garden"]\n' + enrich_beside(tmp_path))
     enrich_now(db, ("garden",), base)
     enrich_now(db, ("medical",), lora)
     assert _ids(approval_view.list_chats(cfg, "team", db, include_decided=True)) == [base]
@@ -278,7 +264,7 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
              'bank = "r"\napproval = "manual"\n'
              + hindsight_sink("keyed", "keyed", 'token_file = "no-such-key"\n')
              + 'approval = "manual"\n')
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
+    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=enrich_beside(tmp_path))
     wiki = _config(tmp_path, db, ('\n[sinks.wiki]\nprovider = "wiki"\n'
                                   'repo = "wiki"\napproval = "manual"\n'), name="wiki.toml")
     refused = {
@@ -309,7 +295,7 @@ def test_a_filter_naming_an_tag_in_no_list_still_builds_the_sink(tmp_path):
     the old tag still takes the chats whose enrichment carries it."""
     sinks = _SINKS.replace('bank = "team"\napproval = "manual"\n',
                            'bank = "team"\napproval = "manual"\ntags = ["nope"]\n')
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
+    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=enrich_beside(tmp_path))
     enrich_now(db, ("nope",), base)
     enrich_now(db, ("ai",), lora)
     assert [chat.document_id for chat in approval_view.list_chats(cfg, "team", db)] == [base]
@@ -319,12 +305,11 @@ def test_a_filter_naming_an_tag_in_no_list_still_builds_the_sink(tmp_path):
 
 
 def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
-    """With readonly the SSOT is only read, also while another process holds its write lock: no
-    table is made (a missing approvals or enrichments table reads as empty), no row written."""
+    """With readonly the SSOT is only read, also while another process holds its write lock:
+    nothing is made, no row written."""
     cfg, db, base, lora = _ssot(tmp_path)
-    with_enrich = _config(tmp_path, db, _SINKS, _enrich(tmp_path), name="enrich.toml")
+    with_enrich = _config(tmp_path, db, _SINKS, enrich_beside(tmp_path), name="enrich.toml")
     before = _dump(db)
-    assert _tables(db) == {"events", "deleted_documents", "sqlite_sequence"}
     writer = sqlite3.connect(db)
     writer.execute("BEGIN IMMEDIATE")                 # a CLI run writing meanwhile
     try:
@@ -333,7 +318,7 @@ def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
         assert approval_view.open_counts(cfg, db) == {"team": 2}
         (text,) = approval_view.preview(cfg, "team", db, base, readonly=True)
         assert text.startswith(f"=== {base} ===\n") and "\ntags: (none)\n" in text
-        # With [enrich] the sink waits for a current enrichment: none in a file without the table.
+        # With [enrich] the sink waits for a current enrichment: there is none yet.
         assert approval_view.list_chats(with_enrich, "team", db, readonly=True) == []
         assert approval_view.open_counts(with_enrich, db) == {"team": 0}
         (text,) = approval_view.preview(with_enrich, "team", db, base, readonly=True)
@@ -347,7 +332,7 @@ def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
 def test_open_counts_counts_the_open_chats_of_every_manual_sink(tmp_path):
     sinks = _SINKS + ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\n'
                       'bank = "r"\napproval = "manual"\n')
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
+    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=enrich_beside(tmp_path))
     enrich_now(db, ("ai",), base)                     # team waits for lora's enrichment
     _decide(db, base, "approved", sink="radar")
     counts = approval_view.open_counts(cfg, db)
@@ -369,14 +354,16 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
                       'bank = "r"\napproval = "manual"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks)
     log = EventLog(db)
-    (branch,) = enumerate_branches(log.events_for_document(base))
+    log_events = log.events_for_document(base)
+    (branch,) = enumerate_branches(log_events)
     log.close()
     plain = render_branch(branch)
     assert approval_view.preview(cfg, "team", db, base) == [
         f"=== {base} ===\ncontext: {plain.context}\ntimestamp: {plain.timestamp}\n"
         f"tags: (none)\n\n{plain.content}\n"]
     assert approval_view.preview(cfg, "radar", db, base) == [
-        json.dumps(RadarSink("http://r", "r").render(branch), ensure_ascii=False, indent=2)
+        json.dumps(RadarSink("http://r", "r").render_chat(base, log_events)[0],
+                   ensure_ascii=False, indent=2)
         + "\n"]
 
     _ingest(db, GROW)

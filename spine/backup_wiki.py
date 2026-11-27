@@ -3,7 +3,7 @@
 are on disk, without history. Backing up takes what git sees in its working copy (tracked and
 new files, ignored ones left out); restoring puts exactly that back over the working copy, in a
 commit of its own, after a commit of what was not committed yet. A chat deleted since the backup
-stays deleted: its chat files in the zip are left out (Review Focus 1)."""
+stays deleted: its chat files in the zip are left out."""
 from __future__ import annotations
 
 import os
