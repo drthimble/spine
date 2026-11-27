@@ -1364,8 +1364,8 @@ def _cmd_run(args) -> int:
 
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
     """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
-    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own tag
-    list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
+    yet; `cmd` starts each): no [enrich] (the non-LLM mode), a key that cannot be read, an own
+    tag list or a prompt file (configured or shipped) that cannot be read or is invalid, a language
     pack (`[enrich] language`, from Config.languages or shipped) that is none or broken, or a
     home wiki whose tag list or vocabulary cannot be read. The Enricher writes in the pack's
     llm_language. The tags are the effective list (tag_list); the vocabulary comes from the

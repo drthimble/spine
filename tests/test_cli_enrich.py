@@ -145,15 +145,6 @@ def test_enrich_without_enrich_block_is_the_non_llm_error(tmp_path, capsys):
     assert (r.command, r.rc, r.details) == ("enrich", 2, {"error": f"enrich: {NON_LLM}"})
 
 
-def test_enrich_with_an_unknown_llm_provider_is_rc2(tmp_path, capsys):
-    db = tmp_path / "t.db"
-    cfg = _config(tmp_path, f'db = "{db}"\n')
-    cfg.write_text(cfg.read_text(encoding="utf-8") + 'provider = "bogus"\n', encoding="utf-8")
-    assert main(["enrich", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "enrich: unknown LLM provider 'bogus'; valid: openai"]
-
-
 def test_enrich_names_a_missing_llm_key_file(tmp_path, monkeypatch, capsys):
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n')

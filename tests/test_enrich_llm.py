@@ -11,7 +11,7 @@ import urllib.request
 import pytest
 
 from spine.config import EnrichConfig
-from spine.enrich.llm import (LLM_PROVIDERS, Completion, EndpointError, LLMCallError, LLMTally,
+from spine.enrich.llm import (Completion, EndpointError, LLMCallError, LLMTally,
                               OpenAIChatClient, ask_json, strict_object)
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError
@@ -371,11 +371,12 @@ def test_fake_client_replays_strings_completions_and_exceptions():
         FakeChatClient([{"content": "x"}]).complete(messages, None)
 
 
-def test_openai_provider_is_registered(monkeypatch):
+def test_build_llm_client_builds_the_openai_client(monkeypatch):
+    from spine.wiring import build_llm_client
     cfg = EnrichConfig(base_url="http://llm/v1/", model="m", tags="tags.txt", api_key="k",
                        timeout=30.0, max_output_tokens=256,
                        extra_body={"chat_template_kwargs": {"enable_thinking": False}})
-    client = LLM_PROVIDERS["openai"](cfg)
+    client = build_llm_client(cfg)
     assert isinstance(client, OpenAIChatClient)
     assert client.model == "m"
     # The builder passes the client's fields through (the request shows each of them).

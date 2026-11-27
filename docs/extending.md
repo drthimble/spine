@@ -1,8 +1,8 @@
 # Extending Spine
 
 Spine has four extension points: a **normalizer** (a source format), a **sink** (a provider), an
-**LLM provider** and a **forge** (a wiki's host). Each is a small Protocol, a concrete class and
-one registry entry; a generic engine does the rest (the table is in
+**LLM client** and a **forge** (a wiki's host). Each is a small Protocol and a concrete class,
+the normalizer, sink and forge also one registry entry; a generic engine does the rest (the table is in
 [architecture.md](architecture.md#the-big-picture)). Keep the core **standard library only**. Two
 smaller recipes follow: [a coded message of the core](#adding-a-coded-message) and
 [a text of the app](#adding-a-ui-text).
@@ -239,11 +239,13 @@ an agent's chat answer about it.
 
 ---
 
-## Adding an LLM provider (a new enrichment backend)
+## Adding an LLM client (a new enrichment backend)
 
-The enrichment talks to an LLM through a `ChatClient`. The built-in `openai` provider
-(`OpenAIChatClient`) speaks any OpenAI-compatible `/chat/completions` endpoint, so a new provider
-is needed only for an API of another shape.
+The enrichment talks to an LLM through a `ChatClient`. The one Spine has, `OpenAIChatClient`,
+speaks any OpenAI-compatible `/chat/completions` endpoint, so `[enrich] base_url` reaches most
+local and hosted models without code: Ollama (`http://localhost:11434/v1`), a llama.cpp server
+(`http://localhost:8080/v1`), vLLM, a LiteLLM proxy (which also fronts APIs of another shape).
+A new client is needed only for an API of another shape that none of them covers.
 
 **1. Implement the `ChatClient` Protocol** (`spine/enrich/llm.py`):
 
@@ -251,6 +253,7 @@ is needed only for an API of another shape.
 class ChatClient(Protocol):
     model: str
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
+    def probe(self) -> str | Notice: ...
 
 # Completion(content, finish_reason, input_tokens, output_tokens, thinking=False)
 ```
@@ -272,24 +275,16 @@ class ChatClient(Protocol):
   exceeded"; `spine check --enrich` reads `status` to tell a refusal (400, 422). It sends a
   request once more at once when the connection dropped, never after an HTTP error or a timeout.
 - `model` is stored with every enrichment.
+- `probe()` is `spine check`'s one read-only request, with the rules of a sink's probe above.
+  After a finding that is no `Notice`, `spine check` asks the model a test question through
+  `complete`; see [Thinking models](enrichment.md#thinking-models).
 - Optional, outside the Protocol: `max_output_tokens` (the limit the client sends; the failure of
-  a cut-off answer names it) and `probe()` for `spine check`, with the rules of a sink's probe
-  above. After a probe finding that is no `Notice`, `spine check` asks the model a test question
-  through `complete`; see [Thinking models](enrichment.md#thinking-models).
+  a cut-off answer names it).
 
-**2. Register it** in `LLM_PROVIDERS` (same file):
-
-```python
-LLM_PROVIDERS = {
-    "openai":  _openai,
-    "yourapi": lambda cfg: YourChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, ...),
-}
-```
-
-`[enrich] provider = "yourapi"` picks it (default `"openai"`). The builder gets the whole
-`EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without them);
-pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`, `max_output_tokens`,
-`extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
+**2. Build it** in `build_llm_client` (`spine/wiring.py`) instead of `OpenAIChatClient`. It gets
+the whole `EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without
+them); pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`,
+`max_output_tokens`, `extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
 free TOML table that `OpenAIChatClient` merges into every request body; give it the meaning that
 fits your API, or raise on a non-empty one rather than drop it silently.
 

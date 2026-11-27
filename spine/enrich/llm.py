@@ -1,6 +1,6 @@
 """The LLM seam of the enrichment, which the wiki shares: a ChatClient sends one chat completion
-request and returns the answer as a Completion. LLM_PROVIDERS builds the client named by
-`[enrich] provider`. On top of it, ask_json is the JSON call with one repair round that the
+request and returns the answer as a Completion; OpenAIChatClient is the one spine builds
+(spine.wiring.build_llm_client). On top of it, ask_json is the JSON call with one repair round that the
 enrichment and the wiki's page and split calls make."""
 from __future__ import annotations
 
@@ -50,11 +50,14 @@ class Completion:
 class ChatClient(Protocol):
     """Sends one chat completion request. `response_format` is an OpenAI-style structured-output
     spec (or None). Raises on any failure; never returns an empty Completion for an error.
+    `probe` is `spine check`'s one read-only request (spine/probe.py), before its test question.
     Optional, outside the Protocol: `max_output_tokens`, the max_tokens it sends, which the
     message of a cut-off answer names (ask_json)."""
     model: str
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
+
+    def probe(self) -> str | Notice: ...
 
 
 class EndpointError(RuntimeError):
@@ -112,8 +115,8 @@ class OpenAIChatClient:
             exc.close()                    # the error carries the open response body
             raise EndpointError(exc.code, reason) from None
 
-    def probe(self) -> str:
-        """The optional probe hook (spine/probe.py): GET <base_url>/models with the key, once,
+    def probe(self) -> str | Notice:
+        """The probe (spine/probe.py): GET <base_url>/models with the key, once,
         within PROBE_TIMEOUT. "reachable; model <model> listed", or the Notice "… not listed",
         from an OpenAI-style model list, "reachable (no /models)" on a 404 (not every endpoint has
         one; a base_url with a wrong path prefix answers 404 too, which cannot be told apart).
@@ -191,16 +194,6 @@ def _token_count(value: object) -> int | None:
     """A usage figure if it is an integer, else None: the counts are summed up. A bool is no
     count, although Python makes it an int."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _openai(cfg: EnrichConfig) -> ChatClient:
-    return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, timeout=cfg.timeout,
-                            max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)
-
-
-# `[enrich] provider` names the entry. The rest of EnrichConfig (tags, language,
-# max_input_tokens) belongs to the enricher, not the client.
-LLM_PROVIDERS: dict[str, Callable[[EnrichConfig], ChatClient]] = {"openai": _openai}
 
 
 class LLMCallError(Exception):

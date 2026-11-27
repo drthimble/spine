@@ -64,7 +64,7 @@ A wiki with topic pages, local or on a forge, is then usually a further wiki sin
   is configured (non-LLM mode)`, rc 2. With it, a chat gets its file
   once its enrichment is current.
 - A template or prompt that cannot be read or is invalid, and, for a wiki that maintains pages,
-  an unknown `[enrich] provider`, skip the wiki before anything is written (rc 2); the other
+  an LLM key that cannot be read, skip the wiki before anything is written (rc 2); the other
   sinks still run.
 - The sync cursor is keyed by the repo's path: another `repo` starts from the first chat.
 
@@ -531,7 +531,7 @@ spine wiki relabel                    # the labels of the current enrichment, th
 Both need a wiki that maintains pages and `[enrich]`. Without `--sink` they take the one wiki
 with `maintain_pages = true`, whether it is the home wiki or not; with none or several they stop
 and say so (several: `name one with --sink`), rc 2. The wiki is checked as in `sync` (the repo,
-the token and the forge, the templates, the prompts, the LLM provider) before the first call;
+the token and the forge, the templates, the prompts, the LLM key) before the first call;
 with a forge, its branch is pulled first. Then they finish a wiki run as `sync` does (a wiki that
 copies from the home wiki first takes in its corrections), with the same `PAGE FAILED`,
 `finish:`, `NOTE` and `PUBLISH FAILED` lines and rc 2 when a page or publishing failed. A broken

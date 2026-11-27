@@ -159,7 +159,7 @@ def _check_tags(cfg: Config) -> CheckResult:
 def _check_enrich(cfg: Config) -> CheckResult:
     """[enrich] of `cfg`, step by step, the first failure ending it: the tag list (the
     effective one, tag_list), the prompts, the list of ways to turn thinking off, the
-    LLM client (its provider and key source), then the client's probe and, after a finding that
+    LLM client (its key source), then the client's probe and, after a finding that
     is no Notice, the test question (probe_thinking), whose finding follows the probe's on the
     line (_thinking_result)."""
     subject = "[enrich]"
@@ -186,12 +186,8 @@ def _check_enrich(cfg: Config) -> CheckResult:
     if error is not None:
         return CheckResult("fail", subject, error)
     client = wiring.build_llm_client(keyed)
-    probe = getattr(client, "probe", None)
-    if probe is None:
-        return CheckResult("ok", subject, f"tag list and prompts readable; no reachability "
-                                          f"check for provider {enrich.provider!r}")
     try:
-        found = probe()
+        found = client.probe()
         if isinstance(found, Notice):         # e.g. the model not listed: its calls would fail
             return CheckResult("warn", subject, str(found))
         # A client per test question: wiring.build_llm_client, as tests patch it.

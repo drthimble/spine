@@ -20,9 +20,10 @@ the SSOT file, never in `events`. How a run goes, step by step, is in
    list (see
    [The tags a wiki brings along](wiki.md#the-tags-a-wiki-brings-along-_metatagstxt)).
 2. **`[enrich]` in `spine.toml`.** `base_url`, `model` and `tags` are required; every other key
-   and its default is in [`spine.toml.example`](../spine.toml.example). The one provider,
-   `openai`, speaks any OpenAI-compatible `/chat/completions` endpoint (a LiteLLM proxy, vLLM,
-   Ollama). There are no CLI flags for it. The endpoint's key never stands in `spine.toml`:
+   and its default is in [`spine.toml.example`](../spine.toml.example). Spine speaks to any
+   OpenAI-compatible `/chat/completions` endpoint, so `base_url` picks it: Ollama
+   (`http://localhost:11434/v1`), a llama.cpp server (`http://localhost:8080/v1`), vLLM, a
+   LiteLLM proxy. There are no CLI flags for it. The endpoint's key never stands in `spine.toml`:
    `api_key_file` names a file that holds it (relative to the config file's folder),
    `api_key_env` an environment variable, not both. A key that cannot be read stops the command
    before the first LLM call; the message names the source, never the key.

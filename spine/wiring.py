@@ -20,8 +20,8 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
                           wiki_language)
-from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, LLM_PROVIDERS,
-                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
+                          PROMPT_REQUIRED, ChatClient, EnrichStore, OpenAIChatClient,
                           load_prompt)
 from spine.enrich.enricher import EnrichError
 from spine.enrich.runner import PreviousFn
@@ -245,7 +245,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     Forgejo's without one). Packs are found among the own ones in `languages`
     (Config.languages) or the shipped ones; one that is none or broken is
     `sink '<name>': <why>`. The chat files come from the stored enrichments (`enrichment_of`).
-    With maintain_pages and [enrich] (`enrich`), its provider must be known (llm_client), and
+    With maintain_pages and [enrich] (`enrich`), its key must be readable (llm_client), and
     `pages` is the PageSetup the page step writes with: through its LLM, with the wiki's pack
     (the LLM writes in its llm_language), with its token estimate, the sink's page_rules
     and the forge's anchor rule, printing a progress line per page fold or rebuild and per split
@@ -327,18 +327,18 @@ def build_sink(resolved: ResolvedSink, prepared: dict):
 
 
 def build_llm_client(cfg: EnrichConfig) -> ChatClient:
-    """The LLM client of `[enrich] provider` (which llm_client has checked). Tests patch this."""
-    return LLM_PROVIDERS[cfg.provider](cfg)
+    """The LLM client of [enrich]: an OpenAIChatClient, for any OpenAI-compatible endpoint (the
+    rest of EnrichConfig, tags, language, max_input_tokens, belongs to the enricher). Tests
+    patch this."""
+    return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, timeout=cfg.timeout,
+                            max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)
 
 
 def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
     """`enrich` with its api_key read from api_key_env or api_key_file by read_secret (None
     without either), as build_llm_client takes it. Raises SinkSetupError, its text without the
-    caller's prefix, when `[enrich] provider` is unknown or the key's source is missing, empty
-    or unreadable (the message names the source, never the key)."""
-    if enrich.provider not in LLM_PROVIDERS:
-        raise SinkSetupError(f"unknown LLM provider {enrich.provider!r}; "
-                             f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+    caller's prefix, when the key's source is missing, empty or unreadable (the message names
+    the source, never the key)."""
     try:
         key = read_secret("api_key", enrich.api_key_env, enrich.api_key_file)
     except ValueError as exc:

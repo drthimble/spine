@@ -78,6 +78,6 @@ the file `--config` names; `--db` overrides the database.
 - [docs/app.md](docs/app.md): the local app.
 - [docs/architecture.md](docs/architecture.md): how it fits together, the glossary, the
   invariants.
-- [docs/extending.md](docs/extending.md): adding a normalizer, a sink, an LLM provider or a
+- [docs/extending.md](docs/extending.md): adding a normalizer, a sink, an LLM client or a
   forge (the four extension points), a coded message or an app text.
 - [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).

@@ -430,21 +430,6 @@ def test_an_unreadable_list_of_ways_fails_before_the_client_is_built(tmp_path, m
     assert built == []
 
 
-def test_a_client_without_a_probe_gets_no_test_question(tmp_path, monkeypatch):
-    built = []
-
-    class Bare:
-        def complete(self, messages, response_format):
-            raise AssertionError("no test question without a probe")
-
-    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or Bare())
-    cfg = _config(tmp_path, enrich_block(tmp_path))
-    result = _one(_enrich_checks(tmp_path, cfg))
-    assert result == CheckResult("ok", "[enrich]", "tag list and prompts readable; no "
-                                                   "reachability check for provider 'openai'")
-    assert len(built) == 1
-
-
 def test_an_invalid_prompt_fails(tmp_path, monkeypatch):
     prompt = tmp_path / "prompt.md"
     prompt.write_text("no placeholders at all", encoding="utf-8")

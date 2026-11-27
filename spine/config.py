@@ -108,7 +108,6 @@ class EnrichConfig:
     base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
     model: str
     tags: str                         # tag-list file, anchored to the config file's directory
-    provider: str = "openai"          # LLM adapter; checked when the client is built
     api_key_env: str | None = None    # the api_key's environment variable ...
     api_key_file: str | None = None   # ... or file, anchored like tags
     api_key: str | None = None        # the key itself: set by spine.wiring, not load_config
@@ -332,7 +331,7 @@ _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 _SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank")}
 # The [enrich] keys: EnrichConfig's fields but api_key, which spine.wiring reads from api_key_env
 # or api_key_file (the key itself never stands in spine.toml).
-_ENRICH_KEYS = frozenset({"base_url", "model", "tags", "provider", "api_key_env", "api_key_file",
+_ENRICH_KEYS = frozenset({"base_url", "model", "tags", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
                           "thinking_off"})
@@ -702,16 +701,15 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     http(s)://host[:port][/path] without a user or password, _check_base_url), model and tags;
     a relative `tags`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
-    _secret_source) names where the key is. The provider name is not checked here but
-    where the client is built, as for a sink; the files are not read here either, nor is the
-    key (spine.wiring.llm_client reads it), nor the language pack (load_config checks it)."""
+    _secret_source) names where the key is. The files are not read here, nor is the key
+    (spine.wiring.llm_client reads it), nor the language pack (load_config checks it)."""
     if not isinstance(e, dict):
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
     _reject_unknown_keys(e, _ENRICH_KEYS, "config.unknown_keys", where=f"{where}:")
     for key in ("base_url", "model", "tags"):
         _str(e, key, where, required=True)
-    for key in ("provider", "language", "prompt", "merge_prompt", "thinking_off"):
+    for key in ("language", "prompt", "merge_prompt", "thinking_off"):
         _str(e, key, where)
     _check_base_url(e["base_url"], where)
     api_key_source = _secret_source(e, "api_key", where, config_dir)

@@ -800,8 +800,8 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert PageRules(**wiki.page_rules) == PageRules()  # the defaults, too
     e = cfg.enrich
     assert e is not None and e.tags == str(tmp_path / "tags.txt")
-    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
-        "openai", "de", 100_000, 8192, 900.0)
+    assert (e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
+        "de", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert e.thinking_off == str(tmp_path / "ways.json")
     # A secret never stands in spine.toml: the example names the file that holds it.
@@ -1602,8 +1602,8 @@ def test_enrich_block_parses_with_defaults(tmp_path):
     p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n',
                  encoding="utf-8")
     e = load_config(p).enrich
-    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
-            e.extra_body) == ("openai", "de", 100_000, 8192, 900.0, {})
+    assert (e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
+            e.extra_body) == ("de", 100_000, 8192, 900.0, {})
     assert e.tags == str(tmp_path / "tags.txt")
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
@@ -1618,14 +1618,14 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 
 def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
-        tags='"/abs/tags.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
+        tags='"/abs/tags.txt"', api_key_file='"secrets/llm.key"',
         language='"en"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
         merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", tags="/abs/tags.txt",     # absolute: kept
-        provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
+        api_key_file=str(tmp_path / "secrets" / "llm.key"),
         language="en", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
@@ -1661,7 +1661,7 @@ def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
     for key in ("base_url", "tags"):                       # the other two required keys
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
-    for key in ("base_url", "model", "tags", "provider", "language", "prompt", "merge_prompt",
+    for key in ("base_url", "model", "tags", "language", "prompt", "merge_prompt",
                 "api_key_env", "api_key_file", "thinking_off"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
@@ -1713,13 +1713,16 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 _ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
-                 "provider, tags, thinking_off, timeout")
+                 "tags, thinking_off, timeout")
 
 
-def test_enrich_unknown_key_is_an_error(tmp_path):
-    # A character budget is no key: [enrich] sizes its input in tokens.
-    assert (_config_error(tmp_path, _enrich_block(max_chars="4000"))
-            == f"[enrich]: unknown key(s): max_chars; valid: {_ENRICH_VALID}")
+@pytest.mark.parametrize("key, value", [
+    ("max_chars", "4000"),        # a character budget is no key: [enrich] sizes its input in tokens
+    ("provider", '"openai"'),     # there is one LLM client; base_url picks the endpoint
+])
+def test_enrich_unknown_key_is_an_error(tmp_path, key, value):
+    assert (_config_error(tmp_path, _enrich_block(**{key: value}))
+            == f"[enrich]: unknown key(s): {key}; valid: {_ENRICH_VALID}")
 
 
 def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):

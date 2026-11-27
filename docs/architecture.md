@@ -19,14 +19,15 @@ describes the system as built; the reasons behind it are in the design specs in
                                                                           └─ wiki (git) ─▶ Forge
 ```
 
-Four engines each drive a pluggable implementation, chosen by name from a registry; these are
-the four extension points ([extending.md](extending.md)):
+Three engines each drive a pluggable implementation, chosen by name from a registry; with the
+LLM client, which has one implementation and no registry, these are the four extension points
+([extending.md](extending.md)):
 
 | Engine | Drives | Registry | Seam |
 |---|---|---|---|
 | `spine/ingest.py` | a **normalizer** per source format | `NORMALIZERS` | `normalizer.base.Normalizer` |
 | `spine/sink/runner.py` | a **sink** per provider | `SINK_BUILDERS` | `sink.base.Sink` |
-| `spine/enrich/runner.py` | an **LLM provider** | `LLM_PROVIDERS` | `enrich.llm.ChatClient` |
+| `spine/enrich/runner.py` | an **LLM client** | (one: `OpenAIChatClient`) | `enrich.llm.ChatClient` |
 | `spine/wiki/publish.py` | a **forge** for a wiki's remote | `FORGES` | `wiki.forge.Forge` |
 
 Ingest, the enrichment and the sinks share no state: they meet only in the SSOT file. Ingest

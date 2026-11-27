@@ -644,24 +644,6 @@ def test_cli_wiki_regen_repo_error_is_finish_failed(tmp_path, monkeypatch, capsy
 
 
 @needs_git
-def test_cli_wiki_unknown_llm_provider_is_rc2(tmp_path, capsys):
-    """An unknown [enrich] provider skips the wiki in sync and stops the wiki command, with a
-    message instead of a KeyError."""
-    from tests.wiki_helpers import commits
-    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='provider = "nope"\n')
-    error = "sink 'wiki': unknown LLM provider 'nope'; valid: openai"
-    capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [error]
-    assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    for argv in (["regen", "--all"], ["relabel"]):
-        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert runs(db)[0].details == {"error": error}
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
-
-
-@needs_git
 def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     """Spec §5.6: without [enrich] the wiki sink is skipped with the existing non-LLM message
     (rc 2). The repo is checked first, so this one is a valid repo; nothing is written to it."""
