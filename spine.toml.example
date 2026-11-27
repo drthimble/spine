@@ -229,9 +229,9 @@ timeout = 120                            # seconds per request (default 120)
 # The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
 # endpoint gives its title, tags, topics, summary, decisions and facts.
 # `spine enrich`, and `--enrich` on ingest, import and run, use it. Without [enrich] nothing is
-# enriched, and a wiki or a sink with `tags` is a config error. A new `language` applies to new
-# and growing chats. To redo every summary after changing the model, `language`, the tag list
-# or a prompt: `spine enrich --all`, then `spine sync --replay --sink NAME`.
+# enriched, and a sync skips a wiki or a sink with `tags` with an error. A new `language`
+# applies to new and growing chats. To redo every summary after changing the model, `language`,
+# the tag list or a prompt: `spine enrich --all`, then `spine sync --replay --sink NAME`.
 # The endpoint is any OpenAI-compatible one: Ollama http://localhost:11434/v1, a llama.cpp
 # server http://localhost:8080/v1, vLLM, a LiteLLM proxy.
 # [enrich]
