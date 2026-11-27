@@ -21,19 +21,21 @@
   --text:#1d1d1f; --note-text:#3a3a3c; --muted:#636368; --faint:#6e6e73;
   --chip:#f2f2f5; --red:#c4281c; --red-soft:#fdf0ef; --green-soft:#ebf8ef;
   --accent:#0071e3; --on-accent:#ffffff; --link:#0068d1; --focus:#0071e3;
-  --hover:rgba(0,0,0,.065); --logo-shadow:0 1px 2px rgba(0,0,0,.18);
+  --hover:rgba(0,0,0,.065); --logo-shadow:none; --logo-scale:1.2;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 /* Dark, while the system is: the same tokens, the same contrasts. The accent stays (white on it
-   keeps 4.7:1); links and the focus ring turn lighter; the logo, dark at its edges, gets a thin
-   light ring instead of its shadow. */
+   keeps 4.7:1); links and the focus ring turn lighter. The logo: light, base.html shows the day
+   icon, a white tile with its own margin and shadow, so it gets no shadow and is scaled until the
+   tile is as large as the night logo (52 of 64 units: 30px x 1.2 x 52/64); dark, the painted
+   night logo, dark at its edges, at its size with a thin light ring. */
 @media (prefers-color-scheme:dark){
   :root{
     --win:#1c1c1e; --side:#161618; --soft:#232326; --line:#3a3a3e; --line2:#2f2f33;
     --text:#f2f2f7; --note-text:#d8d8dd; --muted:#a8a8ae; --faint:#9d9da3;
     --chip:#2c2c30; --red:#ff7a6e; --red-soft:#3d2321; --green-soft:#1d3526;
     --link:#5aa9ff; --focus:#5aa9ff;
-    --hover:rgba(255,255,255,.08); --logo-shadow:0 0 0 1px rgba(255,255,255,.16);
+    --hover:rgba(255,255,255,.08); --logo-shadow:0 0 0 1px rgba(255,255,255,.16); --logo-scale:1;
   }
 }
 
@@ -53,7 +55,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .window{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 .side{background:var(--side);border-right:1px solid var(--line);padding:18px 12px 14px;display:flex;flex-direction:column}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
-.logo{width:30px;height:30px;flex:none;border-radius:6px;box-shadow:var(--logo-shadow)}
+.logo{width:30px;height:30px;flex:none;border-radius:6px;box-shadow:var(--logo-shadow);transform:scale(var(--logo-scale))}
 .brand b{font-size:14px;font-weight:600;display:block}
 .brand small{display:block;color:var(--faint);font-size:11px}
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
