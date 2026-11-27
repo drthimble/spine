@@ -276,20 +276,27 @@ class SinkRunner:
         """The correction pass of a sink with `delivered` (a summary sink), after the cursor: what
         the sink already holds is compared with the chat as rendered now, and sent again where it
         differs (a correction in the home wiki's chat file reaches the bank although the chat
-        appended no event). It looks at every chat `delivered()` lists, in sorted order, that
+        appended no event). With `async_sources`, a sink with `extracting` (HindsightSink) names
+        the documents its provider is still writing (an open async operation): their listed hash
+        may be the old one, so they are left alone until it has finished (without, nothing is
+        sent async and it is not asked). It is asked before `delivered()`, so
+        an operation that finishes in between has its new hash in the listing. The pass looks
+        at every chat `delivered()` lists, in sorted order, that
         this run did not handle (`handled`), that has events in this SSOT (another instance's
         documents in a shared bank do not) and that the gate would deliver: a chat grown since
         its approval and not approved again is never sent from here. Each item of it goes out
         again (synchronously) where `outdated(item, <its listed hash>)` holds; `n_synced`
         counts the chats with one. A chat that fails counts in `n_failed`/`failed` and goes on
-        the retry list, as in the delivery loop (_deliver). A listing that fails, with any
-        exception, ends the pass in `finish_error`: the cursor is already past this run's
+        the retry list, as in the delivery loop (_deliver). A listing that fails (either), with
+        any exception, ends the pass in `finish_error`: the cursor is already past this run's
         deliveries."""
         delivered = getattr(self.sink, "delivered", None)
         if delivered is None:
             return
+        extracting = getattr(self.sink, "extracting", None) if self.async_sources else None
         summary.n_synced = 0
         try:
+            busy = extracting() if extracting is not None else set()
             stored = delivered()
         except Exception as exc:
             summary.finish_error = (f"cannot sync from the home wiki: "
@@ -308,7 +315,8 @@ class SinkRunner:
                 continue
             listed = stored[document_id]
             sent, _ = self._deliver(summary, document_id, events, verdict.tags, async_=False,
-                                    keep=lambda item: self.sink.outdated(item, listed))
+                                    keep=lambda item: (item.document_id not in busy
+                                                       and self.sink.outdated(item, listed)))
             if sent:
                 summary.n_synced += 1
 

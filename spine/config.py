@@ -35,6 +35,9 @@ DEFAULT_DB = "knowledge/spine.db"
 CONTENTS = ("chat", "summary")
 # config.not_a_choice names two choices (_choice): each choice of a sink's key has two.
 assert len(CONTENTS) == len(MODES) == 2, "config.not_a_choice names two choices"
+# The sources of the chats' events (a normalizer's `source`), sorted: what a Hindsight sink's
+# async_sources may name. Not always the format name: claude-chat-export files give claude-chat.
+EVENT_SOURCES = tuple(sorted({normalizer.source for normalizer in NORMALIZERS.values()}))
 # Whether a wiki writes its pages when its [sinks.<name>] names no maintain_pages (load_config
 # fills it in).
 DEFAULT_MAINTAIN_PAGES = True
@@ -671,8 +674,7 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     api_key_env and api_key_file non-empty strings, not both (_secret_source; spine.wiring reads
     the key). A relative path of WIKI_PATH_KEYS (`repo`, the prompts) and
     `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept), like the [enrich]
-    files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given; with
-    content = "summary" it takes no `async_sources` (the key counts, not its value); its
+    files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given; its
     `create_bank`, where given, a boolean (default true). A wiki's
     `language`, where given, is a non-empty string, kept as given (like [enrich] language;
     load_config checks the pack). A wiki's connection and switches are checked by _parse_forge;
@@ -711,16 +713,14 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
         _check_base_url(base_url, where)
         api_key_source = _secret_source(s, "api_key", where, config_dir)
     async_sources = _names(s, "async_sources", where, "config.not_event_sources")
-    # The runner compares the source of a chat's events, which is not always the format name
-    # (claude-chat-export files give source claude-chat).
-    sources = sorted({normalizer.source for normalizer in NORMALIZERS.values()})
+    # The runner compares the source of a chat's events (EVENT_SOURCES), not the format name.
     for src in async_sources:
-        if src in NORMALIZERS and src not in sources:
+        if src in NORMALIZERS and src not in EVENT_SOURCES:
             raise ConfigError("config.format_not_source", where=where, source=src,
-                              chat_source=NORMALIZERS[src].source, valid=", ".join(sources))
-        if src not in sources:
+                              chat_source=NORMALIZERS[src].source, valid=", ".join(EVENT_SOURCES))
+        if src not in EVENT_SOURCES:
             raise ConfigError("config.unknown_source", where=where, source=src,
-                              valid=", ".join(sources))
+                              valid=", ".join(EVENT_SOURCES))
     timeout = _number(s, "timeout", where, seconds=True)
     tags = _names(s, "tags", where, "config.not_tag_names")
     include_untagged = bool(_bool(s, "include_untagged", where))
@@ -730,8 +730,6 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     with_author = bool(_bool(s, "with_author", where))
     content = _choice(s, "content", where, CONTENTS)
     create_bank = _bool(s, "create_bank", where) is not False
-    if content == "summary" and "async_sources" in s:
-        raise ConfigError("config.summary_async", where=where)
     language = _str(s, "language", where)
     paths = {key: anchor_path(_str(s, key, where), config_dir)
              for key in WIKI_PATH_KEYS if key in s}
@@ -890,8 +888,8 @@ def load_config(path) -> Config:
     sink without its connection (`hindsight`) and bank, a radar without base_url and bank, a
     `wiki` or `hindsight` that names no connection, a radar base_url that is no such address,
     a radar's api_key_env and api_key_file together, a mistyped sink key, an async_sources name
-    that is no source, a content other than "chat" or "summary", async_sources on a summary
-    sink (content = "summary"), a summary sink without a wiki sink, a sink with content =
+    that is no source, a content other than "chat" or "summary", a summary sink without a wiki
+    sink, a sink with content =
     "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
     one forge branch, several wiki sinks without exactly one home = true, home = false on the
     only wiki sink, another wiki or a

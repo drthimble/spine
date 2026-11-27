@@ -139,11 +139,24 @@ class HindsightSink:
             if status != 404 and not 200 <= status < 300:
                 raise RuntimeError(f"delete failed for {document_id}: HTTP {status}")
 
+    def extracting(self) -> set[str]:
+        """The ids of the documents an open (pending or processing) async operation will still
+        (re)write, from _open_operations; set() for a bank Hindsight has not created yet. The
+        correction pass (SinkRunner._sync_delivered) leaves them alone: while Hindsight extracts
+        a document sent async, the listing still shows its old hash. Raises _page's
+        RuntimeError "cannot list open operations: …"."""
+        return {op["document_id"] for op in self._open_operations()
+                if isinstance(op.get("document_id"), str)}
+
     def _open_operations_for(self, document_ids: set[str]) -> list[dict]:
-        """The pending or processing async operations that will (re)write one of `document_ids`.
-        Pending is read before processing, so an operation that starts between the two reads is
-        still seen. The status is checked here too: a server that ignored the filter cannot let a
-        finished operation block the delete. A bank Hindsight has not created yet has none."""
+        """The open operations (_open_operations) that will (re)write one of `document_ids`."""
+        return [op for op in self._open_operations() if op.get("document_id") in document_ids]
+
+    def _open_operations(self) -> list[dict]:
+        """The pending or processing async operations of the bank. Pending is read before
+        processing, so an operation that starts between the two reads is still seen. The status
+        is checked here too: a server that ignored the filter cannot let a finished operation
+        block a delete. A bank Hindsight has not created yet has none."""
         found: dict[str, dict] = {}
         for status in _OPEN_STATUSES:
             offset = 0
@@ -156,7 +169,7 @@ class HindsightSink:
                     return []
                 operations, total = page
                 for op in operations:
-                    if op.get("status") in _OPEN_STATUSES and op.get("document_id") in document_ids:
+                    if op.get("status") in _OPEN_STATUSES:
                         found[op.get("id")] = op
                 offset += len(operations)
                 if not operations or offset >= total:   # an empty page ends a stale `total`

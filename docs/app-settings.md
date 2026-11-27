@@ -299,7 +299,12 @@ chats; a team bank the summaries with **Approval: by me**, so you approve exactl
 the home wiki. **Do not create the bank** (`create_bank = false`): Spine delivers
 only once the bank exists in Hindsight, for example after you imported its template; unticked
 (the default), the first delivery creates a missing bank with Hindsight's default settings
-([sinks.md](sinks.md#a-bank-that-must-exist-first-create_bank)).
+([sinks.md](sinks.md#a-bank-that-must-exist-first-create_bank)). **Send async** has a box per
+source of the chats (chatgpt, claude-chat, claude-code, hermes, openwebui, perplexity): the
+chats of the ticked ones go out last and Hindsight extracts them in the background
+(`async_sources`), for whole chats and summaries alike; worth it for sources with long chats,
+such as claude-code. None ticked writes no key. A save from a page without the boxes (one
+loaded before an update) leaves `async_sources` as written.
 
 **Remove** of a wiki or bank takes its sink out of `spine.toml`, and its connection unless
 another sink names it too; its key or token file, its working copy and its approvals stay. A
@@ -353,7 +358,7 @@ These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 - a radar sink, a wiki without a forge, which wiki is your own (`home`);
 - `[enrich]` keys beyond the form, such as `timeout`, `max_output_tokens`, `max_input_tokens`
   and `extra_body` (the sampling parameters are under **Advanced**);
-- a wiki's `page_prompt` or `push_attempts`, a bank's `timeout` or `async_sources`.
+- a wiki's `page_prompt` or `push_attempts`, a bank's `timeout`.
 
 Some changes the forms cannot make well:
 

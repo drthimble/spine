@@ -835,6 +835,7 @@ author_help_html = "The name every sink with “with author” adds, wiki or ban
 edit = "Edit"
 # By hand in a sink's [sinks.<name>] ({a}, {b}: two of its keys).
 by_hand_html = "<b>By hand</b> in spine.toml: other keys of the sink's <code>[sinks.&lt;name&gt;]</code> (such as <code>{a}</code> or <code>{b}</code>) or of its connection; the form leaves them as they are."
+by_hand_one_html = "<b>By hand</b> in spine.toml: other keys of the sink's <code>[sinks.&lt;name&gt;]</code> (such as <code>{a}</code>) or of its connection; the form leaves them as they are."
 # “Forgejo or GitLab”: a list of names whose last one is joined with “or”.
 either = "{items} or {last}"
 
@@ -902,6 +903,7 @@ content = "Content"
 content_chat = "whole chats"
 content_summary = "summaries"
 no_create_bank = "Do not create the bank"
+async = "Send async"
 remove_title = "Removes the entry from spine.toml; the key file stays"
 empty = "No banks."
 add = "Add bank"
@@ -909,6 +911,7 @@ help_content_html = "<b>Content:</b> your own bank is best given whole chats, a 
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as personal), not the bank's name in Hindsight."
 more_content_html = '<b>Whole chats</b> (<code>content = "chat"</code>): Hindsight recommends keeping the richest form. <b>Summaries</b> (<code>content = "summary"</code>) are available once the language model is set up, as the app then creates the home wiki. A sink with summaries or with “Approval: by me” needs a bank of its own.'
 more_create_bank_html = "<b>Do not create the bank</b> (<code>create_bank = false</code>): if the bank is missing, Hindsight otherwise creates it on the first delivery, with its default settings: no missions, entity labels or directives. With the box ticked, Spine delivers only once the bank exists, for example after you imported its template into Hindsight; until then every run skips this sink, and nothing is lost."
+more_async_html = "<b>Send async</b> (<code>async_sources</code>): the chats of the ticked sources go out last, and Hindsight processes them in the background. The run does not wait for it, so a long chat cannot run into the timeout; worth it for sources with long chats, such as claude-code. The same for whole chats and summaries: a summary Hindsight is still processing is compared only in the next run after that. With no box ticked everything goes out synchronously."
 more_key_html = "<b>Key:</b> the API key of the Hindsight instance, if it requires one; it is kept in <code>secrets/hindsight-&lt;name&gt;-key</code>. The server URL and the key go into the bank's connection <code>[hindsight.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>."
 
 [settings.sinks.hindsight.banks]
@@ -1125,7 +1128,6 @@ sink_without_keys = "{where} provider '{provider}' needs {keys}"
 unknown_source = "{where} async_sources unknown source '{source}'; valid: {valid}"
 format_not_source = "{where} async_sources unknown source '{source}' (a format; its chats have the source '{chat_source}'); valid: {valid}"
 untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
-summary_async = "{where} async_sources is not used with content = \"summary\" (a summary is sent synchronously)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
 number_from_to = "{where} {key} must be a number from {low} to {high}"

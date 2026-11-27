@@ -251,8 +251,6 @@ CODES: dict[str, str] = {
     "config.format_not_source": ("{where} async_sources unknown source {source!r} (a format; its "
                                  "chats have the source {chat_source!r}); valid: {valid}"),
     "config.untagged_without_tags": "{where} include_untagged needs a tags filter (tags)",
-    "config.summary_async": ('{where} async_sources is not used with content = "summary" (a '
-                             'summary is sent synchronously)'),
     "config.enrich_not_table": "[enrich] must be a table",
     "config.extra_body_not_table": "[enrich] extra_body must be a table",
     # A sampling parameter out of its range (spine.config.SAMPLING_RANGES): from `low` (allowed)

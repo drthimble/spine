@@ -247,7 +247,8 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
    never holds back the others.
 5. A sink with `delivered` (a summary sink) sends again every chat whose copy in the bank differs
    from what it would render now, so a corrected summary reaches the bank without a new event or
-   approval.
+   approval. With `async_sources`, a document Hindsight is still extracting (an open operation)
+   waits for the next run: its listed hash may be the old one.
 6. A sink with `finish` runs it once, after the cursor; a failure there is reported (rc 2) and
    caught up on the next run.
 

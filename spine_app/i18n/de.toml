@@ -843,6 +843,7 @@ author_help_html = "Der Name, den jedes Ziel mit „mit Autor“ nennt, Wiki wie
 edit = "Ändern"
 # Von Hand im [sinks.<name>] eines Ziels ({a}, {b}: zwei seiner Schlüssel).
 by_hand_html = "<b>Von Hand</b> in der spine.toml: weitere Schlüssel des Ziels <code>[sinks.&lt;name&gt;]</code> (etwa <code>{a}</code> oder <code>{b}</code>) oder seiner Verbindung; das Formular lässt sie stehen."
+by_hand_one_html = "<b>Von Hand</b> in der spine.toml: weitere Schlüssel des Ziels <code>[sinks.&lt;name&gt;]</code> (etwa <code>{a}</code>) oder seiner Verbindung; das Formular lässt sie stehen."
 # „Forgejo oder GitLab“: eine Liste von Namen, deren letzter mit „oder“ angefügt ist.
 either = "{items} oder {last}"
 
@@ -911,6 +912,7 @@ content = "Inhalt"
 content_chat = "ganze Chats"
 content_summary = "Zusammenfassungen"
 no_create_bank = "Bank nicht selbst anlegen"
+async = "Asynchron senden"
 remove_title = "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt"
 empty = "Keine Bank."
 add = "Bank hinzufügen"
@@ -918,6 +920,7 @@ help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chat
 name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight."
 more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann das Home-Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
 more_create_bank_html = "<b>Bank nicht selbst anlegen</b> (<code>create_bank = false</code>): Fehlt die Bank, legt Hindsight sie sonst bei der ersten Lieferung an, mit seinen Standard-Einstellungen, also ohne Missionen, Entity-Labels und Direktiven. Mit dem Haken liefert Spine erst, wenn es die Bank gibt, etwa nachdem du ihr Template in Hindsight importiert hast; bis dahin überspringt jeder Lauf dieses Ziel, und nichts geht verloren."
+more_async_html = "<b>Asynchron senden</b> (<code>async_sources</code>): Die Chats der angehakten Quellen gehen zuletzt hinaus, und Hindsight verarbeitet sie im Hintergrund. Der Lauf wartet nicht darauf, ein langer Chat läuft so nicht in den Timeout; lohnt sich für Quellen mit langen Chats, etwa claude-code. Gilt für ganze Chats und Zusammenfassungen gleich: Eine Zusammenfassung, die Hindsight noch verarbeitet, gleicht Spine erst im nächsten Lauf danach ab. Ohne Haken geht alles synchron hinaus."
 more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>. Server-URL und Schlüssel kommen in die Verbindung der Bank <code>[hindsight.&lt;name&gt;]</code>, der Rest in ihr Ziel <code>[sinks.&lt;name&gt;]</code>."
 
 [settings.sinks.hindsight.banks]
@@ -1136,7 +1139,6 @@ sink_without_keys = "{where} Der Anbieter '{provider}' braucht {keys}"
 unknown_source = "{where} async_sources: unbekannte Quelle '{source}'; gültig: {valid}"
 format_not_source = "{where} async_sources: unbekannte Quelle '{source}' (ein Format; seine Chats haben die Quelle '{chat_source}'); gültig: {valid}"
 untagged_without_tags = "{where} include_untagged braucht einen Tag-Filter (tags)"
-summary_async = "{where} async_sources gilt nicht mit content = \"summary\" (eine Zusammenfassung wird synchron gesendet)"
 enrich_not_table = "[enrich] muss eine Tabelle sein"
 extra_body_not_table = "[enrich] extra_body muss eine Tabelle sein"
 number_from_to = "{where} {key} muss eine Zahl von {low} bis {high} sein"

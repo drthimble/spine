@@ -46,7 +46,7 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, NAME
+from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME
 from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
@@ -184,15 +184,17 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
     adds one)."""
     if bank is None:
         values = dict(original_name="", name="", url="", bank="", content="chat",
-                      no_create_bank=False, **_routing_values(None))
+                      no_create_bank=False, async_sources=(), **_routing_values(None))
     else:
         values = dict(original_name=bank.name, name=bank.name, url=bank.url,
                       bank=bank.bank, content=bank.content or "chat",
-                      no_create_bank=not bank.create_bank, **_routing_values(bank))
+                      no_create_bank=not bank.create_bank, async_sources=bank.async_sources,
+                      **_routing_values(bank))
     form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
                        values)
     if bank is not None:
         form.name = bank.name                      # read-only: a sink keeps its name
+    form.event_sources = EVENT_SOURCES             # a box each (async_sources)
     return _with_boxes(form, bank, names, add_first or (bank is not None and saved == bank.name))
 
 
@@ -354,11 +356,20 @@ def save_hindsight():
     content = form.get("content", "").strip() or "chat"
     # The box says "do not create the bank": unticked (sent as nothing) is the default.
     no_create_bank = "no_create_bank" in form
+    # A box per source (async_sources), in the order of EVENT_SOURCES; a name the core does not
+    # know is written as sent, and the core refuses it. Only a page that showed the boxes sends
+    # async_editable: an unticked box sends nothing, so a save from a page without them keeps
+    # the key as written.
+    sent = dict.fromkeys(source.strip() for source in form.getlist("async_sources"))
+    sent.pop("", None)
+    async_sources = (tuple(s for s in EVENT_SOURCES if s in sent)
+                     + tuple(s for s in sent if s not in EVENT_SOURCES))
+    async_editable = form.get("async_editable") == "1"
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
     routing = _Routing.of(form)
     kept = dict(name=form.get("name", ""), original_name=original,
                 url=masked_url(url), bank=bank, content=content,
-                no_create_bank=no_create_bank, **routing.kept())
+                no_create_bank=no_create_bank, async_sources=async_sources, **routing.kept())
 
     at = f"sink-{original}" if original else "hindsight-new"
 
@@ -386,6 +397,10 @@ def save_hindsight():
             table["create_bank"] = False
         else:
             table.pop("create_bank", None)        # the default: no key
+        if async_editable and async_sources:
+            table["async_sources"] = list(async_sources)   # chats and summaries alike
+        elif async_editable:
+            table.pop("async_sources", None)      # none ticked: no key
         routing.apply(table, names)
         secret["name"] = hindsight_key_name(connection_name)
         name_secret(connection, "token", secret["name"], bool(api_key), instance)

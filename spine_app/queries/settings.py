@@ -170,6 +170,7 @@ class HindsightForm:
     include_untagged: bool = False
     stale_tags: tuple[str, ...] = ()   # as WikiForm.stale_tags
     create_bank: bool = True           # false only as written: create_bank = false
+    async_sources: tuple[str, ...] = ()   # its str entries as written; () without the key
 
 
 @dataclass(frozen=True)
@@ -632,9 +633,15 @@ def _hindsight(name: str, table: dict, connections: dict[str, dict[str, dict]],
     return HindsightForm(name=name, url=_url(connection, "url"), bank=_str(table, "bank"),
                          content=_str(table, "content", "chat"),
                          create_bank=table.get("create_bank") is not False,
+                         async_sources=_strings(table.get("async_sources")),
                          approval=_str(table, "approval", "auto"), key_set=key_set,
                          key_env=key_env,
                          stale_tags=stale_tags(routing["tags"], effective.tags), **routing)
+
+
+def _strings(value) -> tuple[str, ...]:
+    """The str entries of a list as written, () for anything else (the core refuses it)."""
+    return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
 
 
 def _routing(table: dict) -> dict:

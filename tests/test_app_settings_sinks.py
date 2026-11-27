@@ -777,6 +777,55 @@ def test_the_box_that_keeps_a_sync_from_creating_the_bank(client, inst):
     assert load_config(inst.config_path).sinks["own"].create_bank is True
 
 
+SOURCES = ["chatgpt", "claude-chat", "claude-code", "hermes", "openwebui", "perplexity"]
+
+
+def _async_boxes(node: Node) -> list[str]:
+    return [box["value"] for box in node.all("input[name=async_sources]")]
+
+
+@pytest.mark.parametrize("content", ["chat", "summary"])
+def test_the_boxes_that_send_a_source_async(client, inst, content):
+    """One box per source of the chats (the core's EVENT_SOURCES), for whole chats and
+    summaries alike: ticked they write async_sources in the order of the boxes, none ticked
+    takes the key away."""
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    if content == "summary":
+        assert _wiki(client).status_code == 303           # a summary bank needs a wiki
+    new = _form_of(_card(_page(client), "hindsight"))
+    assert _async_boxes(new) == SOURCES
+    assert fields(new)["async_editable"] == "1"
+    assert new.all("input[name=async_sources][checked]") == []
+    assert _bank(client, content=content, async_editable="1",
+                 async_sources=["hermes", "claude-code"]).status_code == 303
+    assert _toml(inst)["sinks"]["own"]["async_sources"] == ["claude-code", "hermes"]
+    assert load_config(inst.config_path).sinks["own"].async_sources == ("claude-code", "hermes")
+    form_ = _form_of(_card(_page(client), "hindsight"), "own")
+    assert fields(form_)["async_sources"] == ["claude-code", "hermes"]
+    assert _bank(client, original_name="own", content=content,
+                 async_editable="1").status_code == 303
+    assert "async_sources" not in _toml(inst)["sinks"]["own"]
+
+
+def test_a_post_without_the_boxes_keeps_async_sources(client, inst):
+    """A page from before the boxes sends no async_editable: an unticked box sends nothing, so
+    such a save must not take away an async_sources written by hand."""
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client).status_code == 303
+    _edit(inst, 'content = "chat"\n', 'content = "chat"\nasync_sources = ["claude-code"]\n')
+    assert _bank(client, original_name="own", async_editable=None).status_code == 303
+    assert _toml(inst)["sinks"]["own"]["async_sources"] == ["claude-code"]
+
+
+def test_an_unknown_async_source_is_refused_by_the_core(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _bank(client, async_editable="1", async_sources=["claude-chat-export"])
+    assert response.status_code == 422
+    assert "claude-chat-export" in " ".join(_warns(_card(_parsed(response), "hindsight")))
+    assert inst.config_path.read_bytes() == before
+
+
 def test_a_new_sink_never_takes_over_a_connection_of_that_name(client, inst):
     # A connection written by hand (for Thalamus, say) is no sink's: a new sink of its
     # name would overwrite it, so the form refuses.

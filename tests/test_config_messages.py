@@ -191,10 +191,6 @@ CASES = {
     "untagged_without_tags": (_hs("h", "include_untagged = true\n"),
                               "config.untagged_without_tags",
                               "[sinks.h]: include_untagged needs a tags filter (tags)"),
-    "summary_async": (_wiki("w", "w") + _hs("s", 'content = "summary"\nasync_sources = []\n'),
-                      "config.summary_async", "[sinks.s]: async_sources is not used with "
-                                              "content = \"summary\" (a summary is sent "
-                                              "synchronously)"),
     "enrich_not_table": ("enrich = 1\n", "config.enrich_not_table", "[enrich] must be a table"),
     "extra_body_not_table": (ENRICH + "extra_body = 1\n", "config.extra_body_not_table",
                              "[enrich] extra_body must be a table"),

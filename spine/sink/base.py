@@ -41,6 +41,10 @@ class Sink(Protocol):
       (HindsightSummarySink: the summary documents of its bank). SinkRunner.sync's correction
       pass calls them at the end of every run, after the cursor and before finish(): an item
       that differs is upserted again (SinkRunner._sync_delivered).
+    - `extracting() -> set[str]`: with `delivered`, the ids of the items the provider is still
+      writing (an async upload being extracted; HindsightSink: its bank's open operations). The
+      correction pass of a sink with async_sources asks it first and leaves those items alone:
+      their listed hash may be old.
     - `finish() -> dict | None`: called once at the end of every SinkRunner.sync()/replay(),
       after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
       SyncSummary.finish. A raise is reported (SyncSummary.finish_error), not retried
