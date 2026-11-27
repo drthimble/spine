@@ -48,7 +48,7 @@ of their file there.
 
 ## Topic pages
 
-A page under `pages/` with `synthesized: true` is generated. Its content lies in
+Every page under `pages/` is generated: `pages/` is spine's alone. Its content lies in
 `_meta/pages/<topic>.json`; spine renders the Markdown page from it and from the topics on every
 run, so links, subpages, the contents line and the sources are always current. Hand changes to a
 generated page are lost on the next run: correct the summaries in the chat files, or the topics
@@ -60,8 +60,7 @@ The front matter of a page has `type: "topic"`, `topic_id`, `title`, `descriptio
 of chats), `sources_since_regen`, `regenerated` and `regen_reason` (when and why the page was last
 built from scratch).
 
-Your own pages belong in `notes/`. A page under `pages/` without `synthesized: true` is left
-alone as well, but spine then writes no page for that topic.
+Your own pages belong in `notes/`; a file you put under `pages/` is overwritten or removed.
 
 ## Topics: `_meta/topics.toml`
 

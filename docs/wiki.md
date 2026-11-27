@@ -394,7 +394,7 @@ which show all:
 - **Large pages**: pages larger than `split_tokens`, and when a split was last checked;
 - **Pages behind**: pages that do not yet hold all their chats (a page that failed, or one
   waiting for a chat file that cannot be read);
-- **Page problems**: page data or an own page that cannot be read, a `see_also` entry that leads
+- **Page problems**: page data that cannot be read, a `see_also` entry that leads
   nowhere, a chat file under a name that is no chat file.
 
 With a forge, review.md links the forge: every unreadable chat file to the forge's editor (✎),
@@ -478,10 +478,8 @@ same run. A change to `_meta/topics.toml` reaches a page with `spine wiki regen 
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
-`see_also`. A page under `pages/` without `synthesized: true` in its front matter is yours too
-and never touched (also one whose front matter cannot be read, listed under "Page problems"),
-but spine then writes no page for that topic: its chats flow into the nearest generated page
-above it, and `spine wiki regen` refuses the topic.
+`see_also`. `pages/` is spine's alone: a file you put there is overwritten (or removed with its
+topic's page), and in a merge conflict spine's side of a page wins.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
 entry ending in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a
@@ -1085,13 +1083,13 @@ changes on both sides. A pull that fails skips the wiki before anything is writt
 (`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
-`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages it
-wrote (`synthesized: true` on both sides) with their page data, `SCHEMA.md` and
+`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages
+below `pages/` with their page data, `SCHEMA.md` and
 `wiki-schema.toml`, and commits the merge. This happens when the forge squash-merged an older
 state of spine's pull request, so merge spine's pull requests with "Create merge commit" rather
 than squash.
 
-Any other conflict (the same lines changed here and on the forge in a chat file, an own page,
+Any other conflict (the same lines changed here and on the forge in a chat file,
 `_meta/topics.toml` or `notes/`) needs you. The merge is aborted and the tree left as it was:
 `sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in
 /home/you/wiki by hand`. Resolve it in the repo (`git merge origin/main`, fix the files,

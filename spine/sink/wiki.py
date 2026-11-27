@@ -31,7 +31,7 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_la
                                  rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
-from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
+from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
 from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
@@ -257,8 +257,7 @@ class WikiSink:
         """Rebuild the pages of `topics` from all their chats (None: every generated page), then
         finish the run as `finish` does. Each topic is normalised like a label and follows
         topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page, on one whose page is the user's own (pages.is_own_page), and without a
-        page setup."""
+        without a page, and without a page setup."""
         self._require_pages()
         if topics is None:
             return self._finish(ALL)
@@ -271,9 +270,6 @@ class WikiSink:
                 found = canonical(normalize_label(topic), state.topics)
                 if found not in pages:
                     raise ValueError(f"{topic!r} has no page (only promoted topics have one)")
-                if is_own_page(root, found):
-                    raise ValueError(f"{topic!r} has an own page (no synthesized: true); spine "
-                                     f"does not regenerate it")
                 force.append(found)
         except BaseException:
             self._reset()

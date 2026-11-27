@@ -722,11 +722,10 @@ def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
         assert head_commit(b) == local and _status(b) == "" and not _merging(b)
 
 
-def test_conflict_in_an_own_page_is_never_resolved(tmp_path):
-    """A page counts as spine's only with `synthesized: true` on each side that has it: an own
-    page on either side (the user's, never written by spine), one whose front matter cannot be
-    read, or one spine deleted while the forge holds an own page, aborts the merge beside
-    generated files, naming the page; both sides stay."""
+def test_conflict_in_a_page_takes_spines_side_whatever_it_holds(tmp_path):
+    """pages/ is spine's alone: a page without `synthesized: true` on either side, one whose
+    front matter cannot be read, or one spine deleted while the forge holds such a page, takes
+    this side, as spine's generated files do."""
     own = "title: Mine"
     for name, base, remote, local in (
             ("own on both sides", _page("base\n", own), _page("remote\n", own),
@@ -747,12 +746,9 @@ def test_conflict_in_an_own_page_is_never_resolved(tmp_path):
         else:
             local_head = _commit(b, "local page", {"pages/ai/x.md": local})
         fetch(b, None)
-        with pytest.raises(WikiRepoError) as exc:
-            merge_remote(b, "main")
-        assert str(exc.value) == ("merging origin/main failed (conflict in README.md, "
-                                  f"pages/ai/x.md); resolve it in {b} by hand"), name
-        assert head_commit(b) == local_head and _status(b) == "" and not _merging(b), name
-        assert git(b, "show", "origin/main:pages/ai/x.md").stdout == remote, name
+        assert merge_remote(b, "main") == "merged", name
+        assert head_commit(b) != local_head and _status(b) == "" and not _merging(b), name
+        assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
         if local is None:
             assert not (b / "pages/ai/x.md").exists(), name
         else:

@@ -297,30 +297,6 @@ def test_cli_wiki_regen_unknown_topic_is_rc2(tmp_path, monkeypatch, capsys):
     assert commits(repo) == before
 
 
-@needs_git
-def test_cli_wiki_regen_own_page_is_rc2(tmp_path, monkeypatch, capsys):
-    """A topic whose page is the user's own (no `synthesized: true`) is never regenerated: an
-    error with rc 2, no LLM call, nothing written or committed."""
-    from tests.wiki_helpers import commits, git, page_reply
-    db, doc, repo, cfg = _wiki_setup(tmp_path)
-    llm = _LLM(monkeypatch)
-    llm.replies = [page_reply(_TOPIC, _ref(doc))]
-    assert main(["sync", "--config", str(cfg)]) == 0
-    page = repo / "pages" / "ai" / "topic-layer.md"
-    page.write_text('---\ntype: "topic"\ntitle: "Mine"\n---\n\n# Mine\n', encoding="utf-8")
-    git(repo, "commit", "-q", "-am", "my page")
-    before = commits(repo)
-    capsys.readouterr()
-    assert main(["wiki", "regen", _TOPIC, "--config", str(cfg)]) == 2
-    error = (f"wiki regen: {_TOPIC!r} has an own page (no synthesized: true); spine does not "
-             f"regenerate it")
-    assert capsys.readouterr().out.splitlines() == [error]
-    assert runs(db)[0].details == {"error": error}
-    assert llm.clients[-1].calls == []
-    assert page.read_text(encoding="utf-8").endswith("# Mine\n") and commits(repo) == before
-    assert git(repo, "status", "--porcelain").stdout == ""
-
-
 def test_cli_wiki_regen_needs_topics_or_all(tmp_path, capsys):
     db = tmp_path / "k.db"
     cfg = toml(tmp_path, f'db = "{db}"\n')

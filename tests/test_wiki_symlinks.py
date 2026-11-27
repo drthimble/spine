@@ -150,7 +150,9 @@ def test_a_linked_year_folder_never_loses_its_readme(tmp_path, wiki):
 
 # --- pages/**.md and _meta/pages/**.json (the page step) ---
 
-def test_linked_page_is_left_alone_unread(tmp_path):
+def test_linked_page_is_never_written_through(tmp_path):
+    """A page that is a symbolic link is never read and never written through: its page fails,
+    its target stays as it was."""
     wiki = tmp_path / "wiki"
     chats(wiki, "x", "ai/x")
     target = _outside(tmp_path, "page.md", SECRET_CHAT)
@@ -158,8 +160,7 @@ def test_linked_page_is_left_alone_unread(tmp_path):
     (wiki / "pages" / "ai" / "x.md").symlink_to(target)
     bot = PageBot()
     report, _ = run(wiki, bot)
-    assert report.problems == [f"pages/ai/x.md: cannot read its front matter ({LINKED_FILE}); "
-                               f"spine leaves it alone"]
+    assert report.failures == [("ai/x", LINKED_FILE)]
     assert SECRET not in repr(report) and SECRET not in repr(bot.calls)
     assert target.read_text(encoding="utf-8") == SECRET_CHAT
 

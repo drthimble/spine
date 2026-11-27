@@ -183,12 +183,12 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
     assert not (tmp_path / "_meta" / "pages" / "web").exists()
     assert report.statuses == {
         "ai/x": PageStatus(topic="ai/x", title="Page ai/x", description="About ai/x.",
-                           path="pages/ai/x.md", own=False, regenerated=TODAY, reason="new",
+                           path="pages/ai/x.md", regenerated=TODAY, reason="new",
                            split_on=None, split_into=(), tokens=None, split_checked=None,
                            behind=0, linkable=True),
         "homelab/y": PageStatus(topic="homelab/y", title="Page homelab/y",
                                 description="About homelab/y.", path="pages/homelab/y.md",
-                                own=False, regenerated=TODAY, reason="new", split_on=None,
+                                regenerated=TODAY, reason="new", split_on=None,
                                 split_into=(), tokens=None, split_checked=None, behind=0,
                                 linkable=True)}
     assert state.model.topics["ai/x"].status == "topic"
@@ -340,9 +340,12 @@ def test_without_the_llm_a_page_with_work_fails(tmp_path):
     assert report.statuses["ai/x"].behind == 3
 
 
-def test_own_page_is_never_touched(tmp_path):
-    x = chats(tmp_path, "x", "ai/x")
-    own = chats(tmp_path, "o", "ai/x/own", ("2026-01-03", "2026-01-12", "2026-01-22"))
+def test_every_page_under_pages_is_spines(tmp_path):
+    """pages/ is spine's alone: a file found at a topic's page, whatever its front matter (none
+    at all, too), is written over with the generated page; a page edited by hand is rendered
+    anew from its data, without a call."""
+    chats(tmp_path, "x", "ai/x")
+    chats(tmp_path, "o", "ai/x/own", ("2026-01-03", "2026-01-12", "2026-01-22"))
     chats(tmp_path, "u", "homelab/u")
     mine = tmp_path / "pages" / "ai" / "x" / "own.md"
     mine.parent.mkdir(parents=True)
@@ -352,33 +355,18 @@ def test_own_page_is_never_touched(tmp_path):
     broken.write_text("Just text.\n", encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
-    # An own page is no target: its chats pass it by into the generated page above it.
-    assert bot.did() == [("page", "ai/x", (x[0], own[0], x[1], own[1], x[2], own[2]))]
-    assert mine.read_text(encoding="utf-8") == '---\ntype: note\ntitle: "My notes"\n---\n# Mine\n'
-    assert broken.read_text(encoding="utf-8") == "Just text.\n"
-    assert not (tmp_path / data_path("ai/x/own")).exists()
-    assert not (tmp_path / data_path("homelab/u")).exists()
-    assert report.problems == [
-        "pages/homelab/u.md: cannot read its front matter (no front matter (a line --- at the "
-        "top, closed by another ---)); spine leaves it alone"]
-    assert report.failures == []
-    assert (report.statuses["ai/x/own"].own, report.statuses["ai/x/own"].title) == (
-        True, "My notes")
-    assert (report.statuses["homelab/u"].own, report.statuses["homelab/u"].title) == (
-        True, "homelab/u")
-    # The generated page links the own page as a subpage, by its title.
-    assert "\n## Unterthemen\n\n- [My notes](x/own.md): (3)\n" in page(tmp_path, "ai/x")
-    assert valid(tmp_path, "ai/x") == []
-    # The user takes the generated page over: its page data goes, the page stays.
-    taken = '---\ntype: "topic"\ntitle: "X by hand"\n---\n# X\n'
-    (tmp_path / page_path("ai/x")).write_text(taken, encoding="utf-8")
+    assert sorted(call.topic for call in bot.calls) == ["ai/x", "ai/x/own", "homelab/u"]
+    assert (report.problems, report.failures) == ([], [])
+    for topic in ("ai/x/own", "homelab/u"):
+        assert "\nsynthesized: true\n" in page(tmp_path, topic)
+        assert (tmp_path / data_path(topic)).exists() and valid(tmp_path, topic) == []
+    rendered = page(tmp_path, "ai/x")
+    (tmp_path / page_path("ai/x")).write_text('---\ntype: "topic"\ntitle: "X by hand"\n---\n'
+                                              '# X\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
-    assert bot.calls == []
-    assert counts(report) == (0, 0, 0, 1, 0)
-    assert page(tmp_path, "ai/x") == taken
-    assert not (tmp_path / data_path("ai/x")).exists()
-    assert report.statuses["ai/x"].title == "X by hand"
+    assert bot.calls == [] and counts(report) == (0, 0, 0, 0, 0)
+    assert page(tmp_path, "ai/x") == rendered
 
 
 def test_source_that_cannot_be_read_keeps_the_page_until_it_is_fixed(tmp_path):
@@ -428,7 +416,7 @@ def test_page_that_cannot_be_deleted_keeps_its_data(tmp_path):
     assert not folder.exists() and not (tmp_path / "_meta" / "pages" / "web").exists()
 
 
-def test_generated_page_with_a_broken_front_matter_keeps_its_data(tmp_path):
+def test_a_page_broken_by_hand_is_rendered_anew(tmp_path):
     chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
@@ -441,19 +429,9 @@ def test_generated_page_with_a_broken_front_matter_keeps_its_data(tmp_path):
         '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
+    # The page goes on from its data, without a call; the other one goes with its data.
     assert [call.topic for call in bot.calls] == ["ai/new"]
-    # A page that cannot be read is left alone, and so is its data, for when it is fixed.
-    assert counts(report) == (1, 0, 0, 0, 0)
-    assert report.problems == [
-        f"pages/{topic}.md: cannot read its front matter (line 4: 'title Page {topic}' is not "
-        f"key: value); spine leaves it alone" for topic in ("ai/x", "web/old")]
-    assert (tmp_path / data_path("ai/x")).exists() and (tmp_path / data_path("web/old")).exists()
-    # Fixed by hand: the page goes on from its data, without a call; the other one goes.
-    for topic, text in texts.items():
-        (tmp_path / page_path(topic)).write_text(text, encoding="utf-8")
-    bot = PageBot()
-    report, _ = run(tmp_path, bot, today=LATER)
-    assert (bot.calls, report.problems, counts(report)) == ([], [], (0, 0, 0, 1, 0))
+    assert (report.problems, counts(report)) == ([], (1, 0, 0, 1, 0))
     assert page(tmp_path, "ai/x") == texts["ai/x"]
     assert not (tmp_path / "pages" / "web").exists()
     assert not (tmp_path / "_meta" / "pages" / "web").exists()
@@ -953,17 +931,13 @@ def test_see_also_links_and_findings(tmp_path):
     chat(tmp_path, "x3", "2026-01-20", "ai/x", "garden/z")
     chat(tmp_path, "y3", "2026-01-21", "homelab/y")
     chat(tmp_path, "z3", "2026-01-22", "garden/z")
-    # garden/z is an own page: no target, but linked like any other.
-    (tmp_path / "pages" / "garden").mkdir(parents=True)
-    (tmp_path / page_path("garden/z")).write_text('---\ntitle: "Z by hand"\n---\n# Z\n',
-                                                  encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
-    assert [call.topic for call in bot.calls] == ["ai/x", "homelab/y"]
+    assert [call.topic for call in bot.calls] == ["ai/x", "garden/z", "homelab/y"]
     # The see_also entries in their order, then the related pages; homelab/y is one of the
     # see_also entries and not listed twice.
     assert ("\n**Hängt zusammen mit:** [Setup notes](../../notes/setup.md) · "
-            "[Page homelab/y](../homelab/y.md) · [Z by hand](../garden/z.md) (2)\n"
+            "[Page homelab/y](../homelab/y.md) · [Page garden/z](../garden/z.md) (2)\n"
             ) in page(tmp_path, "ai/x")
     assert report.problems == ["see_also 'notes/missing.md' of 'ai/x': no such file",
                                "see_also 'web/none' of 'ai/x': no page for this topic"]

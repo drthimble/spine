@@ -37,7 +37,7 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     linked = _linked(model, pages)
     recent = sorted(linked, key=lambda topic: topic.id)
     recent.sort(key=lambda topic: topic.last, reverse=True)
-    lines = [f"- {_link(topic, pages[topic.id])} · {pack.date(topic.last)}"
+    lines = [f"- {_link(pages[topic.id])} · {pack.date(topic.last)}"
              for topic in recent[:rules.recent_limit]]
     promoted = {topic.id for topic in model.topics.values() if topic.promoted}
     top = [topic for topic in linked
@@ -45,9 +45,9 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     tags = []
     for tag in sorted({topic.tag for topic in top}):
         ordered = sorted((topic for topic in top if topic.tag == tag),
-                         key=lambda topic: (_text(topic, pages[topic.id]).casefold(), topic.id))
+                         key=lambda topic: (pages[topic.id].title.casefold(), topic.id))
         tags.append(f"## {tag}\n\n"
-                    + " · ".join(_link(topic, pages[topic.id]) for topic in ordered))
+                    + " · ".join(_link(pages[topic.id]) for topic in ordered))
     return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
                  recent="\n".join(lines) or f"- {pack.none}", tags="\n\n".join(tags))
@@ -61,8 +61,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
     enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
     and the others. A topic whose page exists after the run (`pages`, PageStatus.linkable) links
-    it relative to the repo root: a generated page by its title and description, an own page by
-    its id; any other topic is plain text. `chats` are the chats `model` was built from."""
+    it relative to the repo root by its title and description; any other topic is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]
@@ -210,15 +209,9 @@ def _linked(model: TopicModel, pages: Mapping[str, PageStatus]) -> list[Topic]:
             if topic.promoted and topic.id in pages and pages[topic.id].linkable]
 
 
-def _text(topic: Topic, status: PageStatus) -> str:
-    """The link text of a topic's page, not escaped: an own page by the topic's id, a generated
-    one by its title."""
-    return topic.id if status.own else status.title
-
-
-def _link(topic: Topic, status: PageStatus) -> str:
-    """The link to a topic's page relative to the repo root, its text escaped."""
-    return f"[{escape(_text(topic, status))}]({quote(status.path)})"
+def _link(status: PageStatus) -> str:
+    """The link to a topic's page relative to the repo root, its title escaped."""
+    return f"[{escape(status.title)}]({quote(status.path)})"
 
 
 def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:
@@ -226,9 +219,7 @@ def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: Langua
     page linked relative to the repo root if it exists after the run, then the topic's chats."""
     indent = "  " * depth
     if status is not None and status.linkable:
-        if status.own:
-            return f"{indent}- {_link(topic, status)}"
-        head = _link(topic, status)
+        head = _link(status)
         if status.description.strip():
             head += f" — {escape(status.description)}"
     else:

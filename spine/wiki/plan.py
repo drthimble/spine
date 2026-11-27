@@ -3,11 +3,8 @@ which chats flow into which page, whether a page is folded, rebuilt or kept, its
 `see_also` entries, and when and into what it is split. Pure functions: nothing here reads or writes
 a file or calls the LLM; the repo is seen only through the `exists` callable of resolve_see_also.
 
-Which `pages` a function takes: owner, wanted, labels_into, orphans and keep_promotable take the
-topics with a *generated* page. A page of the user's own (one without `synthesized: true`) is no
-target: chats pass it by and flow into the nearest generated page above it. related and
-resolve_see_also take every topic with a page, generated or own, since an own page can be
-linked."""
+`pages` are the topics with a page: every page below `pages/` is generated (the user's own pages
+live in `notes/`)."""
 from __future__ import annotations
 
 import posixpath

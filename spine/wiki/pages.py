@@ -4,8 +4,8 @@ The chats that flow into a generated page are folded onto it, or it is rebuilt f
 which rewrites the labels of the chats that move; the page data of a topic without a generated page
 is deleted; every generated page is rendered from its data and checked before it is written.
 
-A page of the user's own (`pages/<topic>.md` without `synthesized: true`) is never touched. A page
-that fails is reported and its page file stays as it was (none, for a new one); its page data
+`pages/` is spine's alone: every page there is generated (the user's own pages live in
+`notes/`), whatever its front matter says. A page that fails is reported and its page file stays as it was (none, for a new one); its page data
 keeps the batches done, so the next run goes on from there. The other pages go on. Every file
 goes through repo.write_file, so a run without changes calls no LLM and writes nothing."""
 from __future__ import annotations
@@ -78,18 +78,16 @@ class PageSetup:
 @dataclass(frozen=True)
 class PageStatus:
     """A page after the page step, for the index and review.md. `title` and `description` come
-    from the page data, the front matter of an own page, or are the topic id and "". The page
-    data's `regenerated`, `reason`, `split_on`, `split_into` and `split_checked` are None (or
-    empty) for an own page and a generated one without data. `tokens` is the estimated size of
-    a page larger than `split_tokens` (plan.oversize_tokens), None for any other. `behind`
-    counts the chats that flow into the page but are not yet among its sources. `linkable`: the
-    page file exists after the step (an own page, or a generated one written now or before), so
-    it can be linked."""
+    from the page data, or are the topic id and "". The page data's `regenerated`, `reason`,
+    `split_on`, `split_into` and `split_checked` are None (or empty) for a page without data.
+    `tokens` is the estimated size of a page larger than `split_tokens` (plan.oversize_tokens),
+    None for any other. `behind` counts the chats that flow into the page but are not yet among
+    its sources. `linkable`: the page file exists after the step (written now or before), so it
+    can be linked."""
     topic: str
     title: str
     description: str
     path: str
-    own: bool
     regenerated: str | None
     reason: str | None
     split_on: str | None
@@ -143,31 +141,13 @@ def read_front(root: Path, path: str) -> dict | None:
     return parse_front_matter(text)
 
 
-def is_own_page(root: Path, topic: str) -> bool:
-    """Whether the page of `topic` in the repo `root` is the user's own, which the page step never
-    touches: `pages/<topic>.md` exists and its front matter has no `synthesized: true`, or
-    cannot be read."""
-    try:
-        return _own(read_front(root, page_path(topic)))
-    except READ_ERRORS:
-        return True
-
-
-def _own(front: dict | None) -> bool:
-    """Whether a page with the front matter `front` (None: no page) is an own page."""
-    return front is not None and front.get("synthesized") is not True
-
-
 @dataclass
 class _View:
-    """The pages of one state of the wiki: every topic with a page, by id; the own pages with
-    their front matter ({} for one that cannot be read); the generated pages; the page data that
+    """The pages of one state of the wiki: every topic with a page, by id; the page data that
     could be read, by topic; the topics whose data could not; the topics of all data files; the
-    chats that flow into each generated page (plan.wanted)."""
+    chats that flow into each page (plan.wanted)."""
     state: WikiState
     pages: list[str]
-    own: dict[str, dict]
-    generated: list[str]
     datas: dict[str, PageData]
     invalid: set[str]
     data_topics: set[str]
@@ -192,8 +172,8 @@ class _Step:
 
     def run(self, state: WikiState, force) -> tuple[PagesReport, WikiState]:
         view = self._read(state)
-        forced = set(view.generated) if force is ALL else set(force)
-        for topic in sorted(forced - set(view.generated)):
+        forced = set(view.pages) if force is ALL else set(force)
+        for topic in sorted(forced - set(view.pages)):
             self.report.problems.append(f"{topic}: not regenerated, it has no generated page")
         self._fold_all(view, lambda topic: "command" if topic in forced else None)
         split = self._split_all(view)
@@ -224,18 +204,6 @@ class _Step:
 
     def _read(self, state: WikiState) -> _View:
         pages = page_topics(state.model)
-        own: dict[str, dict] = {}
-        for topic in pages:
-            path = page_path(topic)
-            try:
-                front = self._front(path)
-            except READ_ERRORS as exc:
-                self.report.problems.append(_unreadable_page(path, exc))
-                own[topic] = {}
-                continue
-            if _own(front):
-                own[topic] = front
-        generated = [topic for topic in pages if topic not in own]
         datas: dict[str, PageData] = {}
         invalid: set[str] = set()
         data_topics: set[str] = set()
@@ -251,7 +219,7 @@ class _Step:
                         f"{path}: topic: {data.topic!r} is not the topic of this file")
             except (PageDataError, OSError, UnicodeDecodeError) as exc:
                 invalid.add(topic)
-                if topic in generated:
+                if topic in pages:
                     message = str(exc) if isinstance(exc, PageDataError) else (
                         f"{path}: {os_reason(exc)}")
                     self.report.problems.append(f"{message}; the page is rebuilt")
@@ -262,8 +230,8 @@ class _Step:
                 self.report.problems.append(
                     f"{chat.path}: the file name does not fit chats/<year>/<name>.md; it is "
                     f"left out of the pages")
-        want = wanted(state.model, state.chats, frozenset(generated))
-        return _View(state, pages, own, generated, datas, invalid, data_topics, want)
+        want = wanted(state.model, state.chats, frozenset(pages))
+        return _View(state, pages, datas, invalid, data_topics, want)
 
     # --- step 3: fold or rebuild ---
 
@@ -271,7 +239,7 @@ class _Step:
         """Plan and fold every generated page that has not failed in this run. A page with a
         source whose chat file cannot be read is kept (plan_page); review.md lists the file."""
         unreadable = {ref for path, _ in view.state.unreadable if (ref := _ref(path)) is not None}
-        for topic in view.generated:
+        for topic in view.pages:
             if topic in self.failed:
                 continue
             forced = "invalid data" if topic in view.invalid else forced_of(topic)
@@ -321,7 +289,7 @@ class _Step:
         if text is None:
             text = read_wiki_file(self.root, self.root / chat.path)
         return SourceChat(ref_of(chat.path), chat, chat_file_body(text),
-                          labels_into(chat, topic, view.state.model, frozenset(view.generated)))
+                          labels_into(chat, topic, view.state.model, frozenset(view.pages)))
 
     # --- step 4: split ---
 
@@ -332,7 +300,7 @@ class _Step:
         fail on every run and never shrink. If it splits, its failure is dropped: pass 2 rebuilds
         it from the chats that stay."""
         done: dict[str, tuple[str, ...]] = {}
-        for topic in view.generated:
+        for topic in view.pages:
             data, want = view.datas.get(topic), view.want[topic]
             if data is None or not split_due(
                     data, len(want), content_chars(data.content), self.chars_per_token,
@@ -353,7 +321,7 @@ class _Step:
 
     def _split(self, view: _View, topic: str, data: PageData,
                want: Mapping[str, ChatRecord]) -> tuple[str, ...]:
-        """Ask for groups and move the chats of those that keep their own page: in each chat
+        """Ask for groups and move the chats of those that get a page of their own: in each chat
         file, the labels that name the page's topic itself become `<topic>/<slug>`. A label that
         brings the chat here through a subtopic without a page stays (keep_split_labels could not
         recover a sideways move), and so does one below the topic that topics.toml makes an alias
@@ -389,7 +357,7 @@ class _Step:
             return [by_id[chat_id] for chat_id in found.chats] if found else []
 
         kept = keep_promotable(topic, groups, want, self.rules, topics,
-                               frozenset(view.generated), chats_of)
+                               frozenset(view.pages), chats_of)
         rewritten = {want[ref].path: rewrite_topics(
                          texts[ref], split_labels(current[ref], moving[ref], f"{topic}/{slug}"))
                      for slug, refs in kept.items() for ref in refs}
@@ -400,23 +368,15 @@ class _Step:
     # --- step 5: page data without a page ---
 
     def _delete_orphans(self, view: _View) -> None:
-        """Delete the page data of every topic without a generated page, and its page if that
-        is generated; an own page stays. A page whose front matter cannot be read may be a
-        generated one broken by hand: it stays, and so does its data, for when it is fixed. The
-        page goes before its data, so a page that cannot be deleted keeps the data that marks it
-        for the next run."""
-        for topic in orphans(view.data_topics, frozenset(view.generated)):
-            path = page_path(topic)
-            data, md = self.root / data_path(topic), self.root / path
+        """Delete the page data of every topic without a page, and its page. The page goes
+        before its data, so a page that cannot be deleted keeps the data that marks it for the
+        next run."""
+        for topic in orphans(view.data_topics, frozenset(view.pages)):
+            data, md = self.root / data_path(topic), self.root / page_path(topic)
             try:
-                front = self._front(path)
-            except READ_ERRORS as exc:
-                self.report.problems.append(_unreadable_page(path, exc))
-                continue
-            try:
-                refuse_linked(self.root, data)    # never a file in a link's target
-                if front is not None and front.get("synthesized") is True:
-                    md.unlink()
+                for path in (md, data):
+                    refuse_linked(self.root, path)    # never a file in a link's target
+                md.unlink(missing_ok=True)
                 data.unlink(missing_ok=True)
             except OSError as exc:
                 self._fail(topic, os_reason(exc))
@@ -433,7 +393,7 @@ class _Step:
         """Render every generated page with data whose fold did not fail in this run, and write
         it if it passes validate_page; an invalid one fails and its old page stays. A page links
         what exists after the step: files on disk and the pages rendered here."""
-        rendered = {page_path(topic) for topic in view.generated
+        rendered = {page_path(topic) for topic in view.pages
                     if topic in view.datas and topic not in self.unfinished}
 
         def exists(path: str) -> bool:
@@ -442,7 +402,7 @@ class _Step:
         headings = template_headings(self.template)
         records = {ref: chat for chat in view.state.chats
                    if (ref := _ref(chat.path)) is not None}
-        for topic in view.generated:
+        for topic in view.pages:
             data = view.datas.get(topic)
             if data is None or topic in self.unfinished:
                 continue
@@ -494,7 +454,7 @@ class _Step:
         return PageStatus(
             topic=topic, title=self._title(view, topic),
             description=self._description(view, topic), path=page_path(topic),
-            own=topic in view.own, regenerated=data.regenerated if data else None,
+            regenerated=data.regenerated if data else None,
             reason=data.reason if data else None, split_on=data.split_on if data else None,
             split_into=data.split_into if data else (),
             tokens=tokens,
@@ -510,11 +470,7 @@ class _Step:
 
     @staticmethod
     def _about(view: _View, topic: str, key: str) -> str:
-        """The title or description of a page: from its data, or the front matter of an own
-        page; "" if there is none."""
-        if topic in view.own:
-            value = view.own[topic].get(key)
-            return value if isinstance(value, str) else ""
+        """The title or description of a page: from its data; "" if there is none."""
         data = view.datas.get(topic) if topic in view.want else None
         return getattr(data.content, key) if data else ""
 
@@ -563,8 +519,3 @@ def _prune(folder: Path, base: Path) -> None:
         except OSError:
             return
         folder = folder.parent
-
-
-def _unreadable_page(path: str, exc: BaseException) -> str:
-    """The problem of a page whose front matter cannot be read."""
-    return f"{path}: cannot read its front matter ({os_reason(exc)}); spine leaves it alone"
