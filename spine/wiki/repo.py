@@ -6,10 +6,8 @@ variables that would point it at another repo or change how it reads pathspecs, 
 really means that repo and WIKI_PATHS mean what they say."""
 from __future__ import annotations
 
-import functools
 import itertools
 import os
-import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -217,14 +215,13 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
 
 def _present(repo) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
-    untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names
-    unquoted, umlauts included), each listed file matched to the paths by _matches. First
-    check_case: a wiki folder or file in another letter case raises WikiRepoError."""
+    untracked one that git does not ignore: a `git ls-files` per path, so git itself decides
+    what a pathspec matches. First check_case: a wiki folder or file in another letter case
+    raises WikiRepoError."""
     check_case(repo)
-    listed = git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                        "--", *WIKI_PATHS).split("\0")
-    files = [file for file in listed if file]
-    return [spec for spec in WIKI_PATHS if any(_matches(spec, file) for file in files)]
+    return [spec for spec in WIKI_PATHS
+            if git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                          "--", spec)]
 
 
 def check_case(repo) -> None:
@@ -251,42 +248,3 @@ def check_case(repo) -> None:
             if not path.is_dir():
                 break
             folder = path
-
-
-def _matches(pathspec: str, path: str) -> bool:
-    """Whether `path` (relative to the repo, as `git ls-files` names it) belongs to `pathspec`
-    as git decides it: a literal pathspec matches itself and everything below it; a `:(glob)`
-    one the whole path, `**/` standing for zero or more folders and `*` for any characters but
-    `/`, everything else literal. Raises ValueError on the forms it would decide otherwise than
-    git (WIKI_PATHS has none of them): any other magic; `?`, `[` or `\\` in a `:(glob)`
-    pathspec, a `**` there that is not `**/` at the start or after a `/` (a trailing `/**`
-    too), and one without `*` (git takes it like a literal one); any of `*?[\\` in a literal
-    pathspec (git reads them as wildcards there); and a pathspec ending in `/`."""
-    return _pathspec_regex(pathspec).fullmatch(path) is not None
-
-
-@functools.cache
-def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
-    """The regex of _matches for `pathspec`, made once per pathspec."""
-    if pathspec.endswith("/"):
-        raise ValueError(f"a pathspec ending in / is not supported: {pathspec}")
-    if pathspec.startswith(":(glob)"):
-        glob = pathspec.removeprefix(":(glob)")
-        if any(char in glob for char in "?[\\"):
-            raise ValueError(f"glob pathspec with ?, [ or \\ is not supported: {pathspec}")
-        if "*" not in glob:
-            raise ValueError(f"glob pathspec without * is not supported: {pathspec}")
-        if "**" in re.sub(r"(?:^|(?<=/))\*\*/", "", glob):
-            raise ValueError(f"glob pathspec with ** other than a whole folder is not supported:"
-                             f" {pathspec}")
-        # re.split keeps the wildcards as parts of their own; `**/` before `*`, so it wins.
-        parts = re.split(r"(\*\*/|\*)", glob)
-        wildcards = {"**/": "(?:[^/]+/)*", "*": "[^/]*"}
-        return re.compile("".join(wildcards.get(part, re.escape(part)) for part in parts),
-                          re.DOTALL)
-    if pathspec.startswith(":"):
-        raise ValueError(f"pathspec magic other than :(glob) is not supported: {pathspec}")
-    if any(char in pathspec for char in "*?[\\"):
-        raise ValueError(f"wildcards in a pathspec without :(glob) are not supported: {pathspec}")
-    return re.compile(re.escape(pathspec) + "(?:/.*)?", re.DOTALL)
-
