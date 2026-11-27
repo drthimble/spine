@@ -49,8 +49,10 @@ PREVIOUS_HEAD = ("Previous summary of this chat (possibly corrected by the user;
 class EnrichOutcome:
     """The validated result for one chat and what it took. `chat_date` is the ts of the last turn
     of the enriched branch; `parts` is 1 unless the chat was split; `repair_errors` holds the
-    errors that triggered a repair round. The token counts are summed over all calls (None as
-    0) and are None only when no call reported any."""
+    errors that triggered a repair round; `warnings` what the check fixed on its own in the
+    answers it took (validate_result: a dropped topic, a record filed under the primary one).
+    The token counts are summed over all calls (None as 0) and are None only when no call
+    reported any."""
     result: dict
     chat_date: str
     parts: int
@@ -58,6 +60,7 @@ class EnrichOutcome:
     repair_errors: tuple[str, ...]
     input_tokens: int | None
     output_tokens: int | None
+    warnings: tuple[str, ...] = ()
 
 
 class EnrichError(Exception):
@@ -167,36 +170,46 @@ class Enricher:
         parts = split_parts([label_turn(e) for e in branch.turns], self._budget_chars)
         tally = LLMTally()
         repaired: list[str] = []          # the errors of every repair round of the chat
+        warned: list[str] = []            # the warnings of every answer taken
         if len(parts) == 1:
-            result = self._ask(tally, repaired, self._system,
+            result = self._ask(tally, repaired, warned, self._system,
                                f"{head}{prior}\n\nConversation:\n{parts[0]}")
         else:
             n = len(parts)
             partials = []
             for i, part in enumerate(parts, start=1):
                 hint = PART_HINT.format(i=i, n=n)
-                partials.append(self._ask(tally, repaired, self._system,
+                partials.append(self._ask(tally, repaired, warned, self._system,
                                           f"{head}\n\n{hint}\n\nConversation:\n{part}"))
             listed = json.dumps([_merge_input(p) for p in partials], ensure_ascii=False)
-            result = self._ask(tally, repaired, self._merge_system,
+            result = self._ask(tally, repaired, warned, self._merge_system,
                                f"{head}{prior}\n\nPartial results ({n} parts, in chat order):\n"
                                f"{listed}")
         return EnrichOutcome(result=result, chat_date=chat_date, parts=len(parts),
                              repairs=tally.repairs, repair_errors=tuple(repaired),
-                             input_tokens=tally.input_tokens, output_tokens=tally.output_tokens)
+                             input_tokens=tally.input_tokens, output_tokens=tally.output_tokens,
+                             warnings=tuple(warned))
 
-    def _ask(self, tally: LLMTally, repaired: list[str], system: str, user: str) -> dict:
+    def _ask(self, tally: LLMTally, repaired: list[str], warned: list[str], system: str,
+             user: str) -> dict:
         """One call with its repair round (ask_json); returns the validated result. `repaired`
         is the chat's list of repair errors, so a failure names every repair of the chat, earlier
-        parts included. Raises EnrichError with the tokens the chat has cost so far."""
+        parts included; `warned` gets the warnings of the answer taken (not those of an answer
+        that failed). Raises EnrichError with the tokens the chat has cost so far."""
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+        def check(data: object) -> tuple[dict, list[str]]:
+            warnings: list[str] = []
+            return validate_result(data, self._tags, self._vocabulary, warnings=warnings), warnings
+
         try:
-            return ask_json(self._client, messages, self._format,
-                            lambda data: validate_result(data, self._tags, self._vocabulary),
-                            tally, what="result", repaired=repaired)
+            result, warnings = ask_json(self._client, messages, self._format, check, tally,
+                                        what="result", repaired=repaired)
         except LLMCallError as exc:
             raise EnrichError(str(exc), input_tokens=tally.input_tokens,
                               output_tokens=tally.output_tokens) from exc
+        warned.extend(warnings)
+        return result
 
 
 def _merge_input(partial: dict) -> dict:
