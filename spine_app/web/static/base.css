@@ -14,18 +14,25 @@
    a note's) has at least 4.5:1 contrast: --muted and --faint for secondary text, --link for
    links; --on-accent on --accent (a primary button, a badge) too. The focus ring (--focus) has
    at least 3:1. color-scheme lets the browser draw its own controls (boxes, selects, progress
-   bars, scrollbars) light or dark as the page is. */
+   bars, scrollbars) light or dark as the page is.
+   --brand is the one colour to change for another accent: the mint of the day icons (ACCENT in
+   icon/day/day_icons.py in Dr.Thimble). The accent (a primary button, a badge), links and the
+   focus ring are mixed from it: darker in light, lighter for links in dark, so the contrasts
+   above hold (with the mint, --on-accent on the accent 5.2:1, a link on a chip 4.6:1, in dark
+   at least 5.5:1). Another --brand: check them again. */
 :root{
   color-scheme:light dark;
+  --brand:#12a883;
   --win:#ffffff; --side:#f6f6f8; --soft:#fafafc; --line:#e5e5ea; --line2:#eeeef1;
   --text:#1d1d1f; --note-text:#3a3a3c; --muted:#636368; --faint:#6e6e73;
   --chip:#f2f2f5; --red:#c4281c; --red-soft:#fdf0ef; --green-soft:#ebf8ef;
-  --accent:#0071e3; --on-accent:#ffffff; --link:#0068d1; --focus:#0071e3;
+  --accent:color-mix(in oklab,var(--brand) 80%,black); --on-accent:#ffffff;
+  --link:var(--accent); --focus:var(--accent);
   --hover:rgba(0,0,0,.065); --logo-scale:1.2;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 /* Dark, while the system is: the same tokens, the same contrasts. The accent stays (white on it
-   keeps 4.7:1); links and the focus ring turn lighter. The logo: light, base.html shows the day
+   keeps 5.2:1); links and the focus ring turn lighter. The logo: light, base.html shows the day
    icon, a white tile with its own margin and shadow, so it gets no shadow and is scaled until the
    tile is as large as the night logo (52 of 64 units: 30px x 1.2 x 52/64); dark, the painted
    night logo, dark at its edges, at its size, without a ring or shadow. */
@@ -34,7 +41,7 @@
     --win:#1c1c1e; --side:#161618; --soft:#232326; --line:#3a3a3e; --line2:#2f2f33;
     --text:#f2f2f7; --note-text:#d8d8dd; --muted:#a8a8ae; --faint:#9d9da3;
     --chip:#2c2c30; --red:#ff7a6e; --red-soft:#3d2321; --green-soft:#1d3526;
-    --link:#5aa9ff; --focus:#5aa9ff;
+    --link:color-mix(in oklab,var(--brand) 85%,white); --focus:var(--link);
     --hover:rgba(255,255,255,.08); --logo-scale:1;
   }
 }
