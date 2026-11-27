@@ -14,10 +14,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{% block title %}{% endblock %} · Spine</title>
-{# The logo as the tab's icon; the .ico (made from it by icon/build_app_icons.py) for browsers
-   without SVG favicons. #}
+{# The logo as the tab's icon, as the system's mode is: the day icon light, the painted night logo
+   dark (the day icons come from drthimble's icon/day/day_icons.py). The .ico (made from the night
+   logo by icon/build_app_icons.py) for browsers without SVG favicons. #}
 <link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="any">
-<link rel="icon" href="{{ url_for('static', filename='spine-logo.svg') }}" type="image/svg+xml">
+<link rel="icon" href="{{ url_for('static', filename='spine-day.svg') }}" type="image/svg+xml" media="(prefers-color-scheme: light)">
+<link rel="icon" href="{{ url_for('static', filename='spine-logo.svg') }}" type="image/svg+xml" media="(prefers-color-scheme: dark)">
 {% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
 {% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>
@@ -31,7 +33,7 @@
 <div class="window{% if folded %} folded{% endif %}">
   <aside class="side">
     <div class="brand">
-      <img class="logo" src="{{ url_for('static', filename='spine-logo.svg') }}" alt="">
+      <picture><source srcset="{{ url_for('static', filename='spine-logo.svg') }}" media="(prefers-color-scheme: dark)"><img class="logo" src="{{ url_for('static', filename='spine-day.svg') }}" alt=""></picture>
       <div class="label"><b>Spine</b><small>{{ t("base.local") }}</small>{% if spine_release %}<small title="{{ t('base.version_hint', release=spine_release) }}">{{ spine_release }}</small>{% endif %}</div>
       {% set fold_label = t("base.unfold") if folded else t("base.fold") %}
       <form class="side-fold" method="post" action="{{ url_for('sidebar.fold') }}">
