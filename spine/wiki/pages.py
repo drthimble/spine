@@ -65,7 +65,7 @@ class PageSetup:
         """The setup whose writer and splitter call `client` with the checked prompts
         `page_prompt` and `split_prompt` (synth.load_wiki_prompt), in the llm_language of
         `pack`; a section of a page may not take a heading of `template` (template_headings),
-        which is the pack's page template or the wiki's own."""
+        which is the page template of the wiki's language pack."""
         writer = PageWriter(client, page_prompt, language=pack.llm_language,
                             chars_per_token=chars_per_token,
                             batch_tokens=page_rules.batch_tokens,

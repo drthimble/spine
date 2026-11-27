@@ -1768,7 +1768,7 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="only chats enriched at or after WHEN (ISO 8601 with a time zone)")
     pe = wiki_command("edit", func=_cmd_wiki_edit, sink=None,
                       help="replace the body of a chat's file in the home wiki (a corrected "
-                           "summary; the front matter stays, nothing is committed)")
+                           "summary; the front matter stays) and commit it at once (no push)")
     pe.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
     pe.add_argument("--file", required=True, metavar="PATH",
                     help="the new body, UTF-8 (`-`: read it from stdin)")

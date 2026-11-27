@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "spine"
 version = "2.0.0rc2"
-description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
+description = "Spine: collects your AI chats into one append-only log and passes them on to memory banks and wikis"
 requires-python = ">=3.14"
 
 # The local app (spine_app) needs Flask, waitress and tomlkit (which edits spine.toml keeping its
