@@ -1083,6 +1083,11 @@ ARCHIVE_HELP = ("Für die Weiterentwicklung: Spine archiviert jede eingelesene D
                 "wenn du einen Chat löschst. Im Normalfall nicht nötig, dann bleibt der Haken aus.")
 ARCHIVE_OFF = ("Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind "
                "danach gelöscht.")
+IGNORE_HELP = ("Dateien und Ordner mit diesen Namen archiviert Spine nie, wenn es einen Ordner "
+               "direkt liest (Claude Code); die Schreibung zählt nicht, ein passender Ordner fällt "
+               "ganz weg. Eingetragen ist der übliche Müll von macOS, Windows und Linux "
+               "(.DS_Store, Thumbs.db …). Was schon im Archiv liegt, bleibt. Ist das Feld leer, "
+               "wird nichts ausgelassen.")
 
 
 def _archive(client, keep: bool):
@@ -1116,7 +1121,7 @@ def test_archive_card_switches_the_table(client, inst):
     assert _states(page)["archive"] == "an" and "archive" in _opened(page)
     assert _ok(card) == ["Gespeichert."]
     assert _keep(card) is True
-    assert _help(card).text == ARCHIVE_HELP
+    assert _help(card).text == f"{ARCHIVE_HELP} {IGNORE_HELP}"
     assert "knowledge/archive · unter 1 MB" in card.text                # empty so far
     # Without the box the table goes; the archive on disk stays.
     (folder / "x.xz").write_bytes(b"kept")
@@ -1168,3 +1173,69 @@ def test_archive_view_without_the_table(inst):
     inst.config_path.write_text("not toml [", encoding="utf-8")
     view = read_settings(inst)                               # locked: the defaults
     assert view.archive_path is None and view.archive_size is None
+
+
+# The names the archive card writes into a new [archive] (sources.ARCHIVE_IGNORE), the same as
+# spine.toml.example's: the usual junk of macOS, Windows and Linux.
+JUNK = (".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trashes", ".fseventsd",
+        ".TemporaryItems", ".DocumentRevisions-V100", "__MACOSX",
+        "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",
+        ".directory", ".Trash-*", "*~", ".nfs*")
+IGNORE_LABEL = "Nie archivieren (ein Name pro Zeile, * und ? als Platzhalter)"
+
+
+def _ignore_field(card: Node) -> Node:
+    field = form(card, "/settings/archive").one("textarea[name=ignore]")
+    assert field.closest("label").text.startswith(IGNORE_LABEL)
+    return field
+
+
+def _save_ignore(client, text: str):
+    return client.post(f"{BASE}/settings/archive", data={"keep": "on", "ignore": text},
+                       headers=OWN)
+
+
+def test_archive_card_writes_the_junk_list_when_switched_on(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert form(_card(_page(client), "archive"), "/settings/archive").all(
+        "textarea[name=ignore]") == []                                  # off: no list to edit
+    assert _archive(client, keep=True).status_code == 303
+    assert load_config(inst.config_path).archive.ignore == JUNK
+    assert _lines(inst, "ignore") == ["ignore = ["]                     # one name per line
+    card = _card(_page(client), "archive")
+    assert fields(form(card, "/settings/archive"))["ignore"] == "\n".join(JUNK)
+    _ignore_field(card)
+
+
+def test_archive_card_edits_the_ignore_line(client, inst):
+    # The field is the whole list: names added or taken out there are what spine.toml says;
+    # blank lines and spaces around a name go. The rest of the table stays as written.
+    text = SOURCE + '[archive]\npath = "/x/arc"  # elsewhere\nlevel = 9\nignore = [".DS_Store"]\n'
+    inst.config_path.write_text(text, encoding="utf-8")
+    assert fields(form(_card(_page(client), "archive"), "/settings/archive"))["ignore"] == (
+        ".DS_Store")
+    response = _save_ignore(client, " *.tmp \r\n\r\n.DS_Store\r\n")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/sources?saved=archive#archive"
+    cfg = load_config(inst.config_path)
+    assert cfg.archive.ignore == ("*.tmp", ".DS_Store")
+    assert (cfg.archive.path, cfg.archive.level) == ("/x/arc", 9)
+    assert _lines(inst, "path")[-1] == 'path = "/x/arc"  # elsewhere'
+    # Emptied, the key goes: nothing is ignored.
+    assert _save_ignore(client, "\r\n").status_code == 303
+    assert load_config(inst.config_path).archive.ignore == ()
+    assert _lines(inst, "ignore") == []
+    assert fields(form(_card(_page(client), "archive"), "/settings/archive"))["ignore"] == ""
+
+
+def test_archive_card_refuses_a_path_in_the_ignore_list(client, inst):
+    inst.config_path.write_text(SOURCE + '[archive]\npath = "/x/arc"\n', encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _save_ignore(client, "*.tmp\nsub/x")
+    assert response.status_code == 422
+    card = _card(_parsed(response), "archive")
+    assert _warns(card) == ["[archive] ignore: 'sub/x' ist kein Datei- oder Ordnername "
+                            "(leer, oder mit / oder \\)"]
+    assert fields(form(card, "/settings/archive"))["ignore"] == "*.tmp\nsub/x"   # kept
+    assert _ignore_field(card)["aria-invalid"] == "true"
+    assert inst.config_path.read_bytes() == before

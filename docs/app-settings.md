@@ -98,9 +98,15 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 ([sources.md](sources.md#keeping-the-raw-files)). It is for further development, so that chats
 can be imported again from the original once importing has been improved; normally it stays off.
 Ticked, a run packs a copy of every upload into it before deleting it, and mirrors the Claude
-Code folders; it writes `[archive]` with `path = "knowledge/archive"`. Unticked, `[archive]`
+Code folders; it writes `[archive]` with `path = "knowledge/archive"` and an `ignore` list of
+the usual junk of macOS, Windows and Linux (`.DS_Store`, `Thumbs.db`, …). Unticked, `[archive]`
 goes, but the archive on disk stays: it grows with every import and Spine never cleans it up, not
-even when a chat is deleted. The card shows the archive's folder and size.
+even when a chat is deleted. The card shows the archive's folder and size, and while it is on
+the field **Never archive** with that `ignore` list, one name per line (`*` and `?` as
+wildcards): add a name there or take one out, and **Save** writes the list; an empty field takes
+`ignore` out, and then nothing is left out. A table written by hand keeps its path and level.
+What these names mean, and how to remove junk archived before:
+[Keeping the raw files](sources.md#keeping-the-raw-files).
 
 ### Fetching the claude.ai export
 

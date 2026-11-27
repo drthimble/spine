@@ -685,6 +685,8 @@ mb = "{n} MB"
 keep = "Jede eingelesene Datei archivieren"
 archive_help = "Für die Weiterentwicklung: Spine archiviert jede eingelesene Datei gepackt, damit sich Chats nach einer Verbesserung des Einlesens aus dem Original neu einlesen lassen. Das Archiv wächst mit jedem Einlesen und wird nie aufgeräumt, auch nicht, wenn du einen Chat löschst. Im Normalfall nicht nötig, dann bleibt der Haken aus."
 archive_off_help = "Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind danach gelöscht."
+ignore_label = "Nie archivieren (ein Name pro Zeile, * und ? als Platzhalter)"
+ignore_help = "Dateien und Ordner mit diesen Namen archiviert Spine nie, wenn es einen Ordner direkt liest (Claude Code); die Schreibung zählt nicht, ein passender Ordner fällt ganz weg. Eingetragen ist der übliche Müll von macOS, Windows und Linux (.DS_Store, Thumbs.db …). Was schon im Archiv liegt, bleibt. Ist das Feld leer, wird nichts ausgelassen."
 
 # Die Einträge des Manifests ohne Link von claude.ai.
 [settings.sources.dropped]
@@ -1146,6 +1148,8 @@ number_above_to = "{where} {key} muss eine Zahl über {low} und höchstens {high
 split_budget = "[enrich] max_input_tokens * chars_per_token muss mindestens 1 Zeichen und endlich sein"
 archive_not_table = "[archive] muss eine Tabelle sein"
 archive_level = "[archive] level muss eine ganze Zahl von 0 bis 9 sein"
+archive_ignore = "[archive] ignore muss eine Liste von Datei- oder Ordnernamen sein (Muster wie \"*.tmp\")"
+archive_ignore_entry = "[archive] ignore: '{entry}' ist kein Datei- oder Ordnername (leer, oder mit / oder \\)"
 same_repo = "[sinks.{name}]: dasselbe Repo wie '{other}'; jedes Wiki braucht ein eigenes Repo"
 same_branch = "[sinks.{name}]: derselbe Forge-Branch wie '{other}' ({web_url} {branch}); jedes Wiki braucht einen eigenen Branch"
 no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einem setzen (deinem Home-Wiki, der Heimat deiner Zusammenfassungen)"

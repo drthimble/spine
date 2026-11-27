@@ -232,7 +232,7 @@ def _ingest_entries(args, entries: list[IngestEntry]) -> tuple[int, int | None]:
             return 0, _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
                                    f"(use YYYY-MM-DD or ISO-8601)")
     cfg = getattr(args, "_config", None)
-    archive = (Archive(Path(cfg.archive.path), cfg.archive.level)
+    archive = (Archive(Path(cfg.archive.path), cfg.archive.level, cfg.archive.ignore)
                if cfg is not None and cfg.archive is not None else None)
     with closing(EventLog(_resolve_db(args))) as log:
         run = IngestRun(entries, log=log, strict=args.strict, now=now, archive=archive)

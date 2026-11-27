@@ -212,6 +212,9 @@ class SettingsView:
     archive_path: str | None = None
     archive_size: int | None = None       # bytes below the anchored path (_folder_size); None
                                           # without the table or while the folder is not there
+    # Its `ignore`, the names never archived, as written (each item as text); () without the
+    # key, the table, or for a value that is no list (the core says what is wrong).
+    archive_ignore: tuple[str, ...] = ()
     # The language packs that can be chosen, (id, name), and the broken ones, (id, why), each
     # sorted by id (list_packs of the own packs' folder LANGUAGES_DIR next to spine.toml); while
     # that folder is a file or cannot be read, neither: `languages_error` says why (_languages).
@@ -264,6 +267,7 @@ def read_settings(instance: Instance) -> SettingsView:
     names = None if effective.tags is None else effective.tags.names
     archive = data.get("archive")
     archive_path = _str(archive, "path") if isinstance(archive, dict) else None
+    ignore = archive.get("ignore") if isinstance(archive, dict) else None
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
@@ -288,6 +292,7 @@ def read_settings(instance: Instance) -> SettingsView:
         hint_conflicts=_hint_conflicts(effective),
         archive_path=archive_path,
         archive_size=_folder_size(anchored(archive_path or "", config_dir)),
+        archive_ignore=tuple(str(n) for n in ignore) if isinstance(ignore, list) else (),
         **_languages(config_dir))
 
 

@@ -679,6 +679,8 @@ mb = "{n} MB"
 keep = "Archive every imported file"
 archive_help = "For further development: Spine archives a compressed copy of every imported file, so that chats can be imported again from the original once importing has been improved. The archive grows with every import and is never cleaned up, not even when you delete a chat. Normally you don't need it, so leave the box unticked."
 archive_off_help = "While the box is unticked, imported uploads do not go into the archive; once imported, they are gone."
+ignore_label = "Never archive (one name per line, * and ? as wildcards)"
+ignore_help = "Spine never archives files and folders with these names when it reads a folder in place (Claude Code); case does not matter, and a matching folder is left out whole. The list holds the usual junk of macOS, Windows and Linux (.DS_Store, Thumbs.db …). What the archive already holds stays. With the field empty, nothing is left out."
 
 # The manifest entries without a claude.ai link.
 [settings.sources.dropped]
@@ -1135,6 +1137,8 @@ number_above_to = "{where} {key} must be a number above {low} and at most {high}
 split_budget = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 archive_not_table = "[archive] must be a table"
 archive_level = "[archive] level must be an integer from 0 to 9"
+archive_ignore = "[archive] ignore must be a list of file or folder names (globs such as \"*.tmp\")"
+archive_ignore_entry = "[archive] ignore: '{entry}' is no file or folder name (empty, or with / or \\)"
 same_repo = "[sinks.{name}]: same repo as '{other}'; every wiki needs a repo of its own"
 same_branch = "[sinks.{name}]: same forge branch as '{other}' ({web_url} {branch}); every wiki needs a branch of its own"
 no_home_wiki = "wiki sinks {names}: set home = true on exactly one (the home wiki, the home of the summaries)"

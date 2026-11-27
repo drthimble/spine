@@ -161,6 +161,9 @@ class ArchiveConfig:
     Its presence switches the archive on; without the table it is off."""
     path: str                         # the archive's folder, anchored to the config's directory
     level: int = 6                    # the xz preset, 0-9
+    # Glob patterns of file or folder names a folder read in place never archives (.DS_Store);
+    # none by default: spine.toml.example and the app write the usual junk in.
+    ignore: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -367,7 +370,7 @@ _ENRICH_KEYS = frozenset({"base_url", "model", "tags", "api_key_env", "api_key_f
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
                           "thinking_off", *SAMPLING_KEYS})
 # The [archive] keys: ArchiveConfig's fields.
-_ARCHIVE_KEYS = frozenset({"path", "level"})
+_ARCHIVE_KEYS = frozenset({"path", "level", "ignore"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, code: str, **params: str) -> None:
@@ -790,8 +793,9 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 def _parse_archive(a, config_dir: Path) -> ArchiveConfig:
     """Validate the [archive] table into an ArchiveConfig. Required: path, a non-empty string,
     anchored to `config_dir` like `db` (~ expanded, absolute kept); level, the xz preset, is an
-    integer from 0 to 9 (default 6; a bool is no integer here). The folder is neither created nor
-    checked here."""
+    integer from 0 to 9 (default 6; a bool is no integer here); ignore, a list of names (glob
+    patterns, each a non-empty string without / or \\: a name, never a path; default none). The
+    folder is neither created nor checked here."""
     if not isinstance(a, dict):
         raise ConfigError("config.archive_not_table")
     _reject_unknown_keys(a, _ARCHIVE_KEYS, "config.unknown_keys", where="[archive]:")
@@ -799,7 +803,13 @@ def _parse_archive(a, config_dir: Path) -> ArchiveConfig:
     level = a.get("level", 6)
     if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 9:
         raise ConfigError("config.archive_level")
-    return ArchiveConfig(path=anchor_path(path, config_dir), level=level)
+    ignore = a.get("ignore", [])
+    if not isinstance(ignore, list) or not all(isinstance(p, str) for p in ignore):
+        raise ConfigError("config.archive_ignore")
+    for pattern in ignore:
+        if not pattern.strip() or "/" in pattern or "\\" in pattern:
+            raise ConfigError("config.archive_ignore_entry", entry=pattern)
+    return ArchiveConfig(path=anchor_path(path, config_dir), level=level, ignore=tuple(ignore))
 
 
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:

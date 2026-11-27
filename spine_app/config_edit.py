@@ -206,6 +206,14 @@ def keep_only(table, kept: dict) -> None:
             keep_only(table[key], kept[key])
 
 
+def multiline_array(values) -> tomlkit.items.Array:
+    """`values` as an array for a tomlkit document written one item per line (a long list of
+    names stays readable in spine.toml)."""
+    array = tomlkit.array()
+    array.extend(values)
+    return array.multiline(True)
+
+
 def _inline(value):
     """`value` for a tomlkit document: a dict as an inline table, all the way down."""
     if not isinstance(value, dict):
