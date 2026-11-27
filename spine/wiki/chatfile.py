@@ -600,8 +600,10 @@ def _hard_fact(f: dict) -> str:
     """A task-list line, whose box the reader ticks when correcting the summary:
     ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, the topic left
     out for a chat without topics, the scope when it is empty. The bold text is the fact's key
-    for Thalamus (`- **Key**: Value`, a box allowed before it)."""
+    for Thalamus (`- **Key**: Value`, a box allowed before it), so a `*` in it is written as the
+    entity `&#42;` (Markdown shows `*`): a star would end the bold text early, and `\\*` does too
+    when the key ends in one (`\\***`)."""
     context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
                          f["origin"]])
     key = f"{f['topic']} {f['key']}" if f["topic"] else f["key"]
-    return f"- [ ] **{key}**: `{f['value']}` ({context})"
+    return f"- [ ] **{key.replace('*', '&#42;')}**: `{f['value']}` ({context})"

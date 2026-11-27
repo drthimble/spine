@@ -422,6 +422,34 @@ def test_list_items_stay_one_line(tmp_path):
         assert line in cf.text
 
 
+# Thalamus' fact reader, the contract of a hard fact's line: copied from
+# knowledge-proxy src/thalamus/sources/wiki/page.py (_FACT). The bold text is the key.
+THALAMUS_FACT = re.compile(r"\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*(.+?)\*\*\s*:?\s*(.*)$")
+
+
+@pytest.mark.parametrize("key, read", [
+    ("port", "ai/x port"),
+    ("a**b", "ai/x a&#42;&#42;b"),
+    ("k*", "ai/x k&#42;"),
+    ("*k", "ai/x &#42;k"),
+])
+def test_a_hard_fact_reads_as_one_fact_in_thalamus(tmp_path, key, read):
+    # A `*` of the key would end or open the bold text early ("a**b" read as the key "ai/x a");
+    # it is written as the entity &#42;, which Markdown shows as `*`. (`\*` is not enough: a key
+    # ending in `*` gives `\***`, whose first two stars close the bold text.)
+    doc, events, enrichment = _chat(tmp_path)
+    fact = {"topic": "ai/x", "kind": "port", "key": key, "value": "1", "scope": "",
+            "status": "confirmed", "origin": "user"}
+    result = {**enrichment.result, "hard_facts": [fact]}
+    text = render_chat_file(dataclasses.replace(enrichment, result=result), events,
+                            _default()).text
+    [line] = [line for line in text.splitlines() if line.startswith("- [ ] ")]
+    assert THALAMUS_FACT.match(line).groups() == (read, "`1` (port; confirmed; user)")
+    # A tick and its note survive the file written anew.
+    old = _file(line.replace("- [ ] ", "- [x] ", 1) + " stimmt\n")
+    assert keep_ticks(_file(line + "\n"), old) == old
+
+
 def test_empty_struck_through_fields_render_a_dash(tmp_path):
     # `~~~~` would open a code fence in CommonMark (at the line start: without a topic) and
     # swallow the rest of the file; an empty field is `—`, not struck through.
