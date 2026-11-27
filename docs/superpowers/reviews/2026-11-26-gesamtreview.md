@@ -245,3 +245,69 @@ Meine Empfehlung steht jeweils dabei.
 - `tests/app_html.py` (eigener CSS-Selektor, 380 Zeilen) bleibt: eine Testabhängigkeit wie beautifulsoup wäre
   das Gegenteil deiner Linie.
 - Die echten Git-Tests (Remote, Publish, ~90 s) bleiben: die Mutationen zeigten, dass sie tragen.
+
+## Entscheidungen (Besprechung 2026-11-27)
+
+Leitlinien des Nutzers: KISS, möglichst viel standardisieren, wenig JavaScript, jeder sichtbare Text im Katalog.
+Alles Folgende ist umgesetzt, geprüft und liegt auf denselben Review-Zweigen (nichts gepusht).
+
+**Zum Besprechen, Punkt für Punkt**
+1. **Umbenennen verboten,** für alle Ziele (Banken und Wikis). Der Name ist die Identität: Cursor, Freigaben und
+   Thalamus' Quellenname (aus dem Sink) hängen daran. Mitverschieben der Verbindung, Hinweis und die
+   `manual`-Sonderregel sind weg; ein bestehendes Ziel zeigt seinen Namen nur lesbar.
+2. **Unterstrich-Konvention:** Ein Pfadteil, der mit `_` beginnt, ist Infrastruktur und nie Inhalt. Thalamus'
+   Vorgabe `ignore = ["**/_*", "**/_*/**"]`. `SCHEMA.md` bleibt durchsuchbar: Agenten brauchen das Schema zum
+   Suchen und, in agentischen Wikis, zum Schreiben.
+3. **Ein Fakten-Format (3b):** Chat-Dateien haben `updated` (Datum der letzten Nachricht), Fakten-Zeilen
+   ``- [ ] **<thema> <schlüssel>**: `<wert>` (…)``; Thalamus liest Fakten mit oder ohne Checkbox. Ein `*` im
+   Schlüssel wird als `&#42;` geschrieben.
+4. **Update und Thalamus:** nichts tun. Ist der Schalter aus, startet der Nutzer Thalamus selbst.
+5. **Prüfungen beim Build:** Dr.Thimble baut kein Zip, wenn den Wheels `spine`, `spine-app` (gui), `thalamus` oder
+   das Extra `app` fehlen, wenn `[wikis.*]`/`[hindsight.*]` auf beiden Seiten verschiedene Schlüssel kennen oder
+   Spines Sinks `hindsight`/`bank` verlieren (verglichen wird das Schema im Code, nicht eine Config), und wenn
+   `base.css` oder `htmx.min.js` nicht byteweise gleich sind. Die Kopie von Spines Beispiel-Config in Thalamus'
+   Testdaten ist durch eine eigene kleine Vertragsdatei ersetzt.
+6. **Kopierter Code:** nichts tun; ein drittes Paket nur bei großem Grund.
+7. **CSS:** `base.css` byteweise gleich in beiden Apps, je App eine eigene `app.css`. Dazu **Dunkelmodus** über
+   `prefers-color-scheme`, jede Farbe ein Token (Test), Kontrast überall ≥ 4,5:1.
+8. **Formular-Muster:** Config-Einträge klappen auf (`<details>`, wie Spines Ziele); große Listeneinträge bekommen
+   eine eigene Seite (Thalamus: Nutzer und Gruppen unter `/users/user/<name>`, `/users/group/<name>`). Die
+   `?open=`-Maschinerie ist weg, kein neues JavaScript.
+9. **Namen:** „Quellen“ darf sich wiederholen, aus Sicht jeder App stimmt es; ein Erklärsatz in Thalamus' Hilfe.
+   „Zugänge“ bleibt (später auch OAuth). Spines Übersichtskarte heißt **„Begleit-Apps“ / „Companion apps“**, die
+   Zeile: „**Thalamus**: MCP-Server für das Gedächtnis deiner Agenten“.
+10. **Bestätigungsseiten:** Löschen eines Nutzers (nennt seine Tokens) und einer Gruppe (nennt je Mitglied, was es
+    verliert) geht immer über eine Bestätigung; Tokens und Config-Einträge bleiben ein Klick.
+11. **Wortlaut:** „Speichern“ überall, außer „Token erzeugen“; der Chip heißt in beiden Apps „Braucht
+    Aufmerksamkeit“.
+12. **Feldhilfen** der Thalamus-Modelle stehen im Katalog (de + en), nicht mehr im Modell.
+13. **Favicon** `.ico` auch für Thalamus; **Tooltip an „Beenden“** in beiden Apps; **Dunkelmodus** siehe 7.
+14. `admin` bleibt (zeigt, was kommt). 15. Spalte „Schreibt“ bei Nutzern. 16. Marker `.git/thalamus-synced`,
+    Git-Benutzer `thalamus` (Forgejo und GitLab ignorieren ihn bei Token-Anmeldung, laut Quellcode bzw. Doku).
+17. **Icons:** je App nur das aktuelle Logo als Datei; die Generatoren erzeugen Mint (Vorgabe) und Violett
+    (`violet`), byteweise wie die alten Dateien. Spines HD-Logo ist gelöscht.
+18. StrictUndefined: bleibt. 19. `say(out=…)`: weg. 20. Der Test zum alten `Spine.app`: weg.
+
+**K-Punkte vom 24.11.**
+- **Umgesetzt:** K13 (`chat_template`/`page_template` weg, ein eigenes Sprachpaket kann dasselbe), K15 (`pages/`
+  gehört Spine, eigene Seiten in `notes/`), K16 (`git ls-files` statt nachgebauter Pathspecs), K18
+  (`enrichment = "required" | "used"`, ein `render_chat`-Hook), K20 (kein `[enrich] provider`; Ollama und
+  llama.cpp direkt als `base_url`, ohne LiteLLM), K21 (wer schreibt, legt alle Tabellen an; nur noch ein zentraler
+  Rückfall für alte Dateien beim Lesen; Schemaänderungen an Nebentabellen später per Migrationsskript), K23
+  (`spine.toml` zuletzt schreiben, kein Rückgängigmachen), K24 nur das Geheimnis (unter `app.lock` einmal erzeugt).
+- **Bleibt:** K7 (automatisches Aufteilen läuft bei jedem Lauf mit Seitenpflege und wird gebraucht), K8
+  (Denkmodus-Probleme sind häufig), K9 (**gemerkt**: GitLab ist für einige neu, Token-Rechte sind schwierig genug),
+  K10 (ein zuverlässiges Archiv), K11 (async als Option, gerade für lokale Modelle), K14 (Inhaltsverzeichnisse),
+  K24b (`--strict`/`--error-log` werden genutzt), `suggested_name`, `config_files`, `_refuse_taken`.
+- K17 hinfällig, K19 bleibt (Cursor und Bank-Prüfung haben bewusst verschiedene Schlüssel).
+
+**Dokumentation (auf Wunsch, 2026-11-27):** je README mit Logo, Produktname, was es ist, wie es zu den anderen
+passt, kürzeste Installation und Bedienung, Karte der Doku. Spine bekam `docs/install.md`; Thalamus' README
+schrumpfte von 728 auf rund 75 Zeilen, der Rest steht in `docs/` (Architektur, Installation, Konfiguration, App,
+Clients, Werkzeuge, Betrieb); Dr.Thimbles README zählt die Build-Prüfungen in ihrer Reihenfolge auf. Offen als
+Vorschlag: `docs/app.md` (Sichern/Wiederherstellen als eigene Datei) und `docs/wiki.md` (Nutzung, Referenz der
+geschriebenen Dateien, Forges) zu teilen.
+
+**Vorfall:** Eine Test-Instanz von Spine mit `[app] thalamus = true` hat ihre Config dem echten, laufenden Thalamus
+des Nutzers übergeben (11:34). Sofort zurückgenommen, Thalamus lud neu und entfernte die Test-Quellen (11:35), keine
+Reste. Seitdem gilt für jede Test-Instanz `[app] thalamus = false`, und die echten Instanzen bleiben unberührt.
