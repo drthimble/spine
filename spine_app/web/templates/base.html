@@ -45,7 +45,10 @@
        number is the open chats (approvals.approvals_nav, read once per page load). "Thalamus"
        only while [app] thalamus is on (overview.thalamus_nav, the switch alone); it opens
        GET /thalamus in a new tab, which asks Thalamus on the click. The icons draw lines only (no
-       fill), so they look the same on any background. #}
+       fill), so they look the same on any background; one exception: the link to Thalamus shows
+       Thalamus' logo, thalamus-favicon.svg, which picks day or night itself (base.css: .app-logo).
+       That file is a copy of Thalamus' src/thalamus/interfaces/web/static/thalamus-favicon.svg,
+       byte for byte: copy it again when Thalamus' icon changes. #}
     {% set open_approvals = approvals_nav() %}
     <nav class="nav">
       <a{% if nav == "overview" %} class="on" aria-current="page"{% endif %} href="{{ url_for('overview.page') }}"{% if folded %} title="{{ t('base.nav.overview') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></svg><span class="label">{{ t("base.nav.overview") }}</span></a>
@@ -55,7 +58,7 @@
       <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"{% if folded %} title="{{ t('base.nav.chats') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg><span class="label">{{ t("base.nav.chats") }}</span></a>
       <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"{% if folded %} title="{{ t('base.nav.settings') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg><span class="label">{{ t("base.nav.settings") }}</span></a>
       {% if thalamus_nav() %}
-      <a href="{{ url_for('overview.thalamus') }}" target="_blank" rel="noreferrer"{% if folded %} title="{{ t('base.nav.thalamus') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><circle cx="3.5" cy="3.5" r="1.5"/><circle cx="12.5" cy="3.5" r="1.5"/><circle cx="8" cy="13" r="1.5"/><path d="M6.6 6.6L4.6 4.6M9.4 6.6l2-2M8 10v1.5"/></svg><span class="label">{{ t("base.nav.thalamus") }}</span></a>
+      <a href="{{ url_for('overview.thalamus') }}" target="_blank" rel="noreferrer"{% if folded %} title="{{ t('base.nav.thalamus') }}"{% endif %}><img class="app-logo" src="{{ url_for('static', filename='thalamus-favicon.svg') }}" alt=""><span class="label">{{ t("base.nav.thalamus") }}</span></a>
       {% endif %}
     </nav>
     {# The switcher names each language in its own name; it returns `here` (this page, or the

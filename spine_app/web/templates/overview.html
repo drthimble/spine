@@ -156,11 +156,12 @@
     {% endfor %}
   {% endcall %}
   {# Companion apps: one row per app, so a later app is one more row. Thalamus' row, only while
-     [app] thalamus is on (`thalamus`, overview._thalamus_card): its name and what it is, then its
-     state; running, a link to its start URL in a tab of its own and "Stop"; while the app's own
-     start of it has not ended (`thalamus.starting`), that, without a button, the row fetching
-     itself anew every second from the overview until it shows another state; not running (or
-     not answering in time), "Start"; not installed, that hint alone. A start or stop that failed
+     [app] thalamus is on (`thalamus`, overview._thalamus_card): its logo (the one of the sidebar,
+     base.html), its name and what it is, then its state; running, a link to its start URL in a
+     tab of its own and "Stop"; while the app's own start of it has not ended
+     (`thalamus.starting`), that, without a button, the row fetching itself anew every second
+     from the overview until it shows another state; not running (or not answering in time),
+     "Start"; not installed, that hint alone. A start or stop that failed
      (`thalamus_error`) is a heading over Thalamus' output, shown line by line. The row's id is
      the anchor its buttons come back to. #}
   {% if thalamus %}
@@ -168,7 +169,7 @@
   {% call card(t("overview.apps"), card="apps", id="apps") %}
     <div class="row" id="thalamus" data-app="thalamus"{% if thalamus_waits %} hx-get="{{ url_for('overview.page') }}" hx-trigger="every 1s" hx-select="#thalamus" hx-swap="outerHTML"{% endif %}>
       <div class="grow">
-        <div class="t"><b>Thalamus</b>: {{ t("thalamus.purpose") }}</div>
+        <div class="t"><img class="app-logo" src="{{ url_for('static', filename='thalamus-favicon.svg') }}" alt=""><b>Thalamus</b>: {{ t("thalamus.purpose") }}</div>
         {% if thalamus_error %}{% call note("warn", inset=true, alert=true) %}<p>{{ thalamus_error.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
         {% if not thalamus.installed %}
         {{ note("info", text=t("thalamus.not_installed"), inset=true) }}
