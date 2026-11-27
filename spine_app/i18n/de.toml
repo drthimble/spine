@@ -562,7 +562,7 @@ other = "{names} sind nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zi
 title = "Einstellungen"
 crumb = "Einrichtung"
 tabs = "Seiten der Einstellungen"
-attention_title = "Hier fehlt noch etwas"
+attention_title = "Braucht Aufmerksamkeit"
 locked = "Bis die Datei von Hand repariert ist, sind die Formulare gesperrt."
 app_error_html = 'Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Aktualisierung“ (beim <a href="{href}">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.'
 no_source = "Zuerst eine Quelle eintragen"

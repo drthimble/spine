@@ -128,6 +128,7 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
+    new_source.open = not view.sources or new_source.refusal is not None
     fetch_forms = {source.index: form_values(refusal, "sources", f"source-{source.index}",
                                              dict(url=source.url))
                    for source in view.sources if source.format in FETCH_FORMATS}

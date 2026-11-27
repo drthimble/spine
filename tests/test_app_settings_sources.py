@@ -79,6 +79,19 @@ def test_the_add_source_form_offers_every_format(client, inst):
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 
+def test_the_add_source_form_folds_like_a_sinks(client, inst):
+    # Under "Quelle hinzufügen", sent with "Speichern": open while there is no source, closed
+    # once there is one, open again for a refused form.
+    fold = _page(client).one("#source-new")
+    assert fold.all("summary")[0].text == "Quelle hinzufügen" and fold.has("open")
+    assert fold.one("button[type=submit]").text == "Speichern"
+    assert _add(client, "claude-chat").status_code == 303
+    assert not _page(client).one("#source-new").has("open")
+    response = _add(client, "claude-chat", path="relative/folder")
+    assert response.status_code == 422
+    assert parse(response.get_data(as_text=True)).one("#source-new").has("open")
+
+
 @pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes",
                                  "hermes-legacy"])
 def test_upload_formats_get_their_instance_folder(client, inst, fmt):

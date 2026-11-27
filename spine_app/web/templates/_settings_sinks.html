@@ -155,7 +155,7 @@
   {{ form_note(refusal, "wiki-new") }}
   <form class="row form" method="post" action="{{ url_for('sinks.save_wiki', _anchor='wiki-new') }}"><fieldset{% if off %} disabled{% endif %}>
 {{ wiki_fields(new_wiki) }}
-    <button class="btn primary" type="submit">{{ t("settings.sinks.wiki.add") }}</button>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   {% endcall %}
   {# The language packs that cannot be chosen. #}
@@ -222,7 +222,7 @@
   {{ form_note(refusal, "hindsight-new") }}
   <form class="row form" method="post" action="{{ url_for('sinks.save_hindsight', _anchor='hindsight-new') }}"><fieldset{% if off %} disabled{% endif %}>
 {{ bank_fields(new_bank, has_wiki) }}
-    <button class="btn primary" type="submit">{{ t("settings.sinks.hindsight.add") }}</button>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   {% endcall %}
   <div class="help" data-help>

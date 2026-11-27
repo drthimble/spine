@@ -583,11 +583,11 @@ def test_state_line_says_denkmodus_aus(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = page.all("summary")
-    # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
+    # "Ändern" and "… hinzufügen" (wiki, bank, source); "Anderer Ordner…" and the console source's
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
     # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
     # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS).
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 4 + 1 + 1
+    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -651,7 +651,7 @@ def test_the_tab_chip_names_each_reason(client, complete, change, part, chip):
         tabs = _page(client, part=shown).one("[role=navigation]")
         assert {p: tabs.one(f'a[href="/settings/{p}"]').chips for p in PARTS} \
             == {p: [chip] if p == part else [] for p in PARTS}
-        assert tabs.one("[data-chip]")["title"] == "Hier fehlt noch etwas"
+        assert tabs.one("[data-chip]")["title"] == "Braucht Aufmerksamkeit"
 
 
 def test_one_reason_names_every_source_it_holds(client, inst):
@@ -994,7 +994,7 @@ def test_settings_frame_renders_in_english(client, inst):
     assert tabs["aria-label"] == "Settings pages"
     assert [link.text for link in tabs.all("a")] == ["Sources no source", "Processing", "Sinks",
                                                      "Data & instance"]
-    assert tabs.one("[data-chip]")["title"] == "Something is still missing here"
+    assert tabs.one("[data-chip]")["title"] == "Needs attention"
     assert _infos(page)[0] == (
         "Add a source first A source is a way your chats come in (claude.ai, Claude Code, …). "
         "Once one is added, the overview shows the instance, and “Update now” imports the chats.")
@@ -1037,7 +1037,10 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     assert adds.one("optgroup")["label"] == "Older formats"
     assert adds.one("details summary").text == "Other folder…"
     assert "Claude Code folder" in adds.one("details").text
-    assert adds.one("button[type=submit]").text == "Add source"
+    assert adds.one("button[type=submit]").text == "Save"
+    # It folds under "Add source", open while there is no source.
+    fold = card.one("#source-new")
+    assert fold.all("summary")[0].text == "Add source" and fold.has("open")
     help_ = _help(card)
     assert help_.text.startswith(
         "Every source except Claude Code gets its files through “Add files”; the next run "
@@ -1437,7 +1440,7 @@ def test_sinks_renders_in_english(client, complete):
     assert wiki_form.one("button[type=submit]").text == "Save"
     adds = card.one("#wiki-new")
     assert adds.one("summary").text == "Add wiki"
-    assert form(adds, "/settings/wiki").one("button[type=submit]").text == "Add wiki"
+    assert form(adds, "/settings/wiki").one("button[type=submit]").text == "Save"
     assert form(adds, "/settings/wiki").one("input[name=web_url]")["placeholder"] == (
         "https://gitlab.com/group/project")
     help_ = _help(card)

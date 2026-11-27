@@ -556,7 +556,7 @@ other = "{names} cannot be reached, so this deletion only reaches the other sink
 title = "Settings"
 crumb = "Setup"
 tabs = "Settings pages"
-attention_title = "Something is still missing here"
+attention_title = "Needs attention"
 locked = "The forms are locked until the file has been repaired by hand."
 app_error_html = 'Until then, the forms refuse any change that does not repair [app]. “Chats per update” (under <a href="{href}">Language model</a>) sets <code>enrich_batch</code>; anything else in [app] has to be repaired by hand in the file.'
 no_source = "Add a source first"

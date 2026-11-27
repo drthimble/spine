@@ -337,10 +337,12 @@ deleting does in the core is in [deleting.md](deleting.md).
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
 | **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
 
-**Settings** in the sidebar opens the first page where something is still missing (marked
-**incomplete** in the tab bar), else **Sources**. Each card but **Instance** folds to its title and one
-line of state, and is open where the setup needs something, after its form was refused or saved, or
-when a link leads to it. Each page starts with a short help, and the cards have their own.
+**Settings** in the sidebar opens the first page where something is still missing (its tab has a
+red chip that says what, titled **Needs attention**), else **Sources**. Each card but **Instance**
+folds to its title and one line of state, and is open where the setup needs something, after its
+form was refused or saved, or when a link leads to it. A form that adds a source, a wiki or a bank
+folds under **Add …** (open while there is none yet) and is sent with **Save**, as every other
+form. Each page starts with a short help, and the cards have their own.
 
 A form changes its section of `spine.toml` only. The app reads the file afresh, applies the
 change, has the core check the result, and only then puts it in place, keeping your comments and

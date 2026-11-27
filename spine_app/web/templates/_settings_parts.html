@@ -32,8 +32,8 @@
 {%- if names %} · {{ t("settings.unset", what=what) }}{% if items|length > 1 %}: {{ names|join(", ") }}{% endif %}{% endif %}
 {%- endmacro %}
 
-{# A sink's form folds under its "change" label, the one that adds a sink under "Add …" (`adds`);
-   `id` is the place of the latter (its anchor). #}
+{# A sink's form folds under its "change" label, the one that adds a sink or a source under
+   "Add …" (`adds`); `id` is the place of the latter (its anchor). #}
 {% macro form_fold(label, is_open, adds=false, id=none) -%}
 <details class="edit{% if adds %} add{% endif %}"{% if id %} id="{{ id }}"{% endif %}{% if is_open %} open{% endif %}><summary>{{ label }}</summary>
 {{ caller() }}
