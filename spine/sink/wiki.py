@@ -57,7 +57,7 @@ class WikiSink:
     """Writes one chat file per chat (`render_chat`: one item per chat, not per branch) into the git
     repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
     document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
-    current). `chat_template` is the text of a checked chat template (load_chat_template), which
+    current). `chat_template` is the text of a checked chat template (its language pack's), which
     the home wiki renders its chat files with; None for a wiki that renders none (another wiki
     copies them, a sink built to delete or check delivers nothing): render_chat then fails.
     `today()` gives the date (YYYY-MM-DD) that decides dormant topics and dates rebuilt pages; by

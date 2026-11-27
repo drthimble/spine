@@ -1137,7 +1137,6 @@ no_home_wiki = "Wiki-Ziele {names}: home = true bei genau einem setzen (deinem H
 two_homes = "[sinks.{name}]: home = true bei mehr als einem Wiki-Ziel (schon '{other}')"
 only_wiki_not_home = "[sinks.{name}]: Das einzige Wiki-Ziel ist das Home-Wiki; home = false entfernen"
 summary_without_wiki = "[sinks.{name}]: content = \"summary\" braucht ein Wiki-Ziel (seine Zusammenfassungen sind die Chatdateien des Home-Wikis)"
-chat_template_not_home = "[sinks.{name}]: chat_template gehört zum Home-Wiki '{home}': Dieses Wiki kopiert seine Chatdateien"
 wiki_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Wiki einen Tag-Filter darin geben"
 sink_without_tags = "[sinks.{name}]: Das Home-Wiki '{home}' nimmt nur die Tags {tags}; diesem Ziel einen Tag-Filter darin geben"
 tags_not_home = "[sinks.{name}]: Tags {outside} nicht im Home-Wiki '{home}' (tags {tags})"

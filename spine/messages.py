@@ -272,8 +272,6 @@ CODES: dict[str, str] = {
                                   "home = false"),
     "config.summary_without_wiki": ('[sinks.{name}]: content = "summary" needs a wiki sink '
                                     '(its summaries are the chat files of the home wiki)'),
-    "config.chat_template_not_home": ("[sinks.{name}]: chat_template belongs to the home "
-                                      "wiki {home!r}: this wiki copies its chat files"),
     "config.wiki_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "
                                  "{tags}; give this wiki a tags filter within them"),
     "config.sink_without_tags": ("[sinks.{name}]: the home wiki {home!r} takes only the tags "

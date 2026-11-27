@@ -35,11 +35,11 @@ from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, Re
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
-from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file, load_chat_template
+from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.language import LanguagePack, PackError, find_pack
-from spine.wiki.pagefile import load_page_template, page_template_findings
+from spine.wiki.pagefile import page_template_findings
 from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
 from spine.wiki.repo import MissingWorkingCopy, check_repo
@@ -235,12 +235,11 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     every other one is a WikiSink keyword); for another wiki than the home wiki, the home
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
-    (another wiki renders none): its own `chat_template`, else the chat template of the pack of
-    [enrich] language, as the chat files hold the summary (without [enrich] none: the wiki
-    cannot deliver, see below). With maintain_pages, the wiki's pack (wiki_language: its
-    `language`, else the summaries' language), the page template (its own `page_template`, else the
-    pack's), the page prompt and the split prompt (each configured or shipped) readable and
-    valid, the page template also in the structure of the page it renders
+    (another wiki renders none): that of the pack of [enrich] language, as the chat files hold
+    the summary (without [enrich] none: the wiki cannot deliver, see below). With
+    maintain_pages, the wiki's pack (wiki_language: its `language`, else the summaries'
+    language), the page prompt and the split prompt (each configured or shipped) readable and
+    valid, the pack's page template also in the structure of the page it renders
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
     Forgejo's without one). Packs are found among the own ones in `languages`
     (Config.languages) or the shipped ones; one that is none or broken is
@@ -270,17 +269,11 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     files, texts = [], {}
     if home is not None:
         check_home(resolved)
-    elif c.chat_template is not None:
-        files.append(("chat template", c.chat_template, load_chat_template, "chat_template"))
     elif enrich is not None:
         texts["chat_template"] = pack_of(enrich.language).chat
     if maintain_pages:
         pack = pack_of(wiki_language(c, enrich))
-        if c.page_template is not None:
-            files.append(("page template", c.page_template, load_page_template,
-                          "page_template"))
-        else:
-            texts["page_template"] = pack.page
+        texts["page_template"] = pack.page
         files += [
             ("page prompt", c.page_prompt or str(DEFAULT_PAGE_PROMPT),
              partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), "page_prompt"),
@@ -304,9 +297,8 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     anchor_rule = slug if forge is None else forge.slug
     findings = page_template_findings(texts["page_template"], slug=anchor_rule)
     if findings:
-        path = c.page_template or str(pack.folder / "page.md")
-        raise SinkSetupError(f"sink {name!r}: the page template is invalid: {path}: "
-                             f"{'; '.join(findings)}")
+        raise SinkSetupError(f"sink {name!r}: the page template is invalid: "
+                             f"{pack.folder / 'page.md'}: {'; '.join(findings)}")
     if enrich is not None:
         try:
             client = llm_client(enrich)

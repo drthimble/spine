@@ -265,7 +265,7 @@ def test_backup_names_config_files_it_leaves_out(instance, capsys, tmp_path_fact
     toml = instance / "spine.toml"
     toml.write_text(toml.read_text(encoding="utf-8").replace(
         'tags = "tags.txt"', f'tags = "tags.txt"\nprompt = "{elsewhere.as_posix()}"')
-        + 'page_template = "wikis/home/_meta/page.md"\n', encoding="utf-8")
+        + 'page_prompt = "wikis/home/_meta/page.md"\n', encoding="utf-8")
     out = instance / "b" / "x.zip"
     rc, lines = _run(capsys, str(out))
     assert rc == 0, lines

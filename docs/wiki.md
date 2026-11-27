@@ -594,15 +594,16 @@ the pages whose chats changed (see above).
 ### Your own templates and prompts
 
 The chat template (`chat.md`) and the page template (`page.md`) come from a
-[language pack](#languages); the prompt that writes a page (`spine/wiki/prompts/page.md`) and the
-prompt that proposes a split (`spine/wiki/prompts/split.md`) are files. To change one, copy it,
-edit it and set `chat_template`, `page_template`, `page_prompt` or `split_prompt` at the wiki's
-sink (relative to the config file's directory); a template set so goes before the pack's.
+[language pack](#languages): to change one, make an [own pack](#languages) (copy a shipped
+pack's folder to `languages/<id>/`, or use the id of a shipped one to replace it) and edit its
+file. The prompt that writes a page (`spine/wiki/prompts/page.md`) and the prompt that proposes
+a split (`spine/wiki/prompts/split.md`) are files: to change one, copy it, edit it and set
+`page_prompt` or `split_prompt` at the wiki's sink (relative to the config file's directory).
 A file that cannot be read or is invalid skips the wiki before anything is written (rc 2).
 
-- **The chat template** belongs to the home wiki; every other wiki copies its chat files and
-  takes no `chat_template` (a config error). Without one, the home wiki takes the `chat.md` of
-  the pack of `[enrich] language`, the language of the summaries. Placeholders: `$summary`
+- **The chat template** belongs to the home wiki; every other wiki copies its chat files. The
+  home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
+  summaries. Placeholders: `$summary`
   (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
   `$open_questions` and `$hard_facts`. Each hard fact is a task-list line (`- [ ] …`): whoever
   corrects the summary ticks the facts that hold and are worth looking up, and may add a note
@@ -615,17 +616,16 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   required. Its `## ` headings are the fixed sections every page has once; keep placeholders out
   of those lines. Before any LLM call spine renders an empty page with it and checks it as it
   checks every page (`sink 'wiki': the page template is invalid: <file>: expected exactly one
-  H1, found 0`). Without one, a wiki takes the `page.md` of its own language's pack. A new
-  template applies to every page on the next run.
+  H1, found 0`). A wiki takes the `page.md` of its own language's pack. A new template applies
+  to every page on the next run.
 - **A prompt** may use `$language`, the `llm_language` of the wiki's pack (the page prompt must).
   A new prompt applies to the pages written from then on (`spine wiki regen --all` rewrites all
   of them).
 - In every one of these files, `$$` is a literal `$`, and the front matter is written by spine,
   not the template.
 
-`README.md`, `INDEX.md` and the year lists have no key of their own: their templates are those of
-the wiki's pack, so another layout is an [own pack](#languages). A wiki with
-`maintain_pages = false` refuses the page template, the prompts, the page thresholds,
+`README.md`, `INDEX.md` and the year lists, too, take their templates from the wiki's pack. A
+wiki with `maintain_pages = false` refuses the prompts, the page thresholds,
 `review_limit` and `recent_limit` (`… not used with maintain_pages = false`): nothing would use
 them. Its `language` (which must still name a pack) and the other thresholds of the topic model
 are taken: the enrichment reads them.

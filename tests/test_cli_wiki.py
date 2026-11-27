@@ -685,75 +685,31 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
 
 
 @needs_git
-def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
-    """A chat template that cannot be read or whose placeholders are wrong skips the wiki sink
-    (rc 2) before anything is written; once it is fixed, the chat files use it."""
-    from tests.wiki_helpers import commits, init_repo
-    db, _ = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + 'chat_template = "chat.md"\n'
-                         + enrich_block(tmp_path))
-    template = tmp_path / "chat.md"
-    for content, error in [
-            (None, f"sink 'wiki': the chat template {str(template)!r} cannot be read "
-                   f"(No such file or directory)"),
-            ("Grüße $summary".encode("latin-1"),
-             f"sink 'wiki': the chat template {str(template)!r} cannot be read ('utf-8' codec "
-             f"can't decode byte 0xfc in position 2: invalid start byte)"),
-            (b"# $title\n", f"sink 'wiki': the chat template is invalid: {template}: "
-                            f"$summary is missing")]:
-        if content is not None:
-            template.write_bytes(content)
-        capsys.readouterr()
-        assert main(["sync", "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
-
-    template.write_text("$summary\n\n(my template)\n", encoding="utf-8")
-    assert main(["sync", "--config", str(cfg)]) == 0
-    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
-    assert path.read_text(encoding="utf-8").endswith("(my template)\n")
-
-
-@needs_git
-def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, capsys):
-    """A page template, page prompt or split prompt that cannot be read or is invalid skips the
-    wiki sink (rc 2) before anything is written; the other sinks still run. Once the files are
-    fixed, the pages use them, and the page thresholds reach the wiki: with split_tokens = 1 the
-    new page is checked for a split at once."""
+def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, capsys):
+    """A page prompt or split prompt that cannot be read or is invalid skips the wiki sink (rc 2)
+    before anything is written; the other sinks still run. Once the files are fixed, the pages
+    use them, and the page thresholds reach the wiki: with split_tokens = 1 the new page is
+    checked for a split at once."""
     import json
     from spine import wiring
     from tests.fakes import FakeSink
     from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
-    from tests.wiki_helpers import PAGE_TEMPLATE, commits, init_repo, page_reply
+    from tests.wiki_helpers import commits, init_repo, page_reply
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
     cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI + _PROMOTE
-                         + 'page_template = "page.md"\npage_prompt = "page-prompt.md"\n'
+                         + 'page_prompt = "page-prompt.md"\n'
                            'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
                          + enrich_block(tmp_path))
     real_build, main_sink = wiring.build_sink, FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         main_sink if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
     llm = _LLM(monkeypatch)
-    template, page_prompt, split_prompt = (tmp_path / name for name in (
-        "page.md", "page-prompt.md", "split-prompt.md"))
-    shipped = {template: PAGE_TEMPLATE,
-               page_prompt: DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8"),
+    page_prompt, split_prompt = (tmp_path / name for name in (
+        "page-prompt.md", "split-prompt.md"))
+    shipped = {page_prompt: DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8"),
                split_prompt: DEFAULT_SPLIT_PROMPT.read_text(encoding="utf-8")}
     cases = [
-        (template, None, f"sink 'wiki': the page template {str(template)!r} cannot be read "
-                         f"(No such file or directory)"),
-        (template, "Grüße $overview".encode("latin-1"),
-         f"sink 'wiki': the page template {str(template)!r} cannot be read ('utf-8' codec "
-         f"can't decode byte 0xfc in position 2: invalid start byte)"),
-        (template, b"# $title\n\n$state\n$sections\n$sources\n",
-         f"sink 'wiki': the page template is invalid: {template}: $overview is missing"),
-        # Its structure is checked on an empty page, before any LLM call.
-        (template, shipped[template].replace("# $title\n", "$title\n", 1).encode("utf-8"),
-         f"sink 'wiki': the page template is invalid: {template}: expected exactly one H1, "
-         f"found 0"),
         (page_prompt, None, f"sink 'wiki': the page prompt {str(page_prompt)!r} cannot be read "
                             f"(No such file or directory)"),
         (page_prompt, b"Write the page.\n",
@@ -781,9 +737,7 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     assert main_sink.calls == 1                  # the main sink ran
     assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
 
-    # Fixed: an own template and prompt are used.
-    template.write_text(shipped[template].replace("$overview", "$overview\n\n(my template)"),
-                        encoding="utf-8")
+    # Fixed: the own prompts are used.
     split_prompt.write_text("My split.\n", encoding="utf-8")
     page_prompt.write_text("My prompt, in $language.\n", encoding="utf-8")
     llm.replies = [page_reply(_TOPIC, _ref(doc)), json.dumps({"subtopics": []})]
@@ -792,8 +746,6 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     out = capsys.readouterr().out.splitlines()
     assert [line for line in out if line.startswith("page ")] == [
         f"page {_TOPIC}: rebuild new (1 chats)", f"page {_TOPIC}: split check (1 chats)"]
-    assert "(my template)" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
-        encoding="utf-8")
     page_call, split_call = llm.clients[-1].calls
     assert page_call[0][0]["content"] == "My prompt, in German.\n"
     assert split_call[0][0]["content"] == "My split.\n"
@@ -1640,22 +1592,6 @@ def test_prepare_wiki_falls_back_to_the_summary_pack(tmp_path, monkeypatch, clos
 
 
 @needs_git
-def test_an_own_page_template_wins_over_the_pack(tmp_path, monkeypatch, close_after):
-    # page_template and chat_template of the sink win; the pack still gives the language.
-    from spine.wiki.pagefile import template_headings
-    (tmp_path / "mine.md").write_text("# $title\n\n$overview\n\n## Mine\n\n$state\n\n"
-                                      "$sections\n\n$sources\n", encoding="utf-8")
-    (tmp_path / "chat.md").write_text("$summary\n\n(my template)\n", encoding="utf-8")
-    prepared, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
-                                   language="en", page_template=str(tmp_path / "mine.md"),
-                                   chat_template=str(tmp_path / "chat.md"))
-    assert prepared["pages"].pack.id == "en"
-    assert template_headings(prepared["pages"].template) == ("Mine",)
-    assert prepared["chat_template"] == "$summary\n\n(my template)\n"
-    assert "all text is in English" in _page_system(prepared, llm)
-
-
-@needs_git
 def test_the_home_wikis_chat_files_follow_the_summary_language(tmp_path, monkeypatch, capsys):
     # The chat files hold the summary: their headings are in [enrich] language, not the wiki's.
     from tests.wiki_helpers import page_reply
@@ -1739,27 +1675,20 @@ def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch
 @needs_git
 def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_path, monkeypatch,
                                                                        close_after):
-    """A template linking its punctuated heading by GitLab's anchor passes for a GitLab wiki and
-    is refused for a wiki without a forge (Forgejo's rule). A pack's page template is checked
-    the same way: one linking by Forgejo's anchor (as the pack's own check does) is refused for
-    a GitLab wiki, the message naming the pack's page.md."""
+    """A pack's page template linking its punctuated heading by Forgejo's anchor (as the pack's
+    own check does) passes for a wiki without a forge and is refused for a GitLab wiki, the
+    message naming the pack's page.md; the GitLab wiki's pages take the forge's anchor rule."""
     from spine.wiring import SinkSetupError
     from tests.wiki_helpers import PAGE_TEMPLATE, copy_pack
-    template = tmp_path / "page.md"
-    template.write_text(PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n",
-                        encoding="utf-8")
     gitlab = {"forge": "gitlab", "web_url": "https://gitlab.example/g/p"}
-    prepared, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de",
-                                 page_template=str(template), **gitlab)
+    prepared, _ = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "de", **gitlab)
     assert prepared["forge"].full_name == "g/p"
     assert prepared["pages"].slug is prepared["forge"].slug
-    with pytest.raises(SinkSetupError) as refused:
-        _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
-                       page_template=str(template))
-    assert refused.value.text == (f"sink 'wiki': the page template is invalid: {template}: "
-                                  "anchor #faq--hinweise not found")
     pack = copy_pack(tmp_path / "languages" / "fr", "de", **{
         "page.md": PAGE_TEMPLATE + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"})
+    prepared, _ = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "de",
+                                 language="fr", languages=str(tmp_path / "languages"))
+    assert prepared["pages"].pack.id == "fr"
     with pytest.raises(SinkSetupError) as refused:
         _prepared_wiki(tmp_path / "pack", monkeypatch, close_after, "de",
                        language="fr", languages=str(tmp_path / "languages"), **gitlab)

@@ -146,9 +146,9 @@ CASES = {
                           "[sinks.w]: mode, push_attempts not used without a wiki connection "
                           "(wiki)"),
     "page_keys_unused": (_wiki("w", "w", 'maintain_pages = false\nreview_limit = 5\n'
-                                         'page_template = "p.md"\nsplit_tokens = 99\n'),
+                                         'page_prompt = "p.md"\nsplit_tokens = 99\n'),
                          "config.page_keys_unused",
-                         "[sinks.w]: page_template, split_tokens, review_limit not used with "
+                         "[sinks.w]: page_prompt, split_tokens, review_limit not used with "
                          "maintain_pages = false (no topic pages)"),
     "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
                  f"sink name \"o'n\\\\x\": {RULE}"),
@@ -223,11 +223,6 @@ CASES = {
                              "config.summary_without_wiki",
                              "[sinks.s]: content = \"summary\" needs a wiki sink (its "
                              "summaries are the chat files of the home wiki)"),
-    "chat_template_not_home": (_wiki("a", "w1", "home = true\n")
-                               + _wiki("b", "w2", 'chat_template = "t.md"\n'),
-                               "config.chat_template_not_home",
-                               "[sinks.b]: chat_template belongs to the home wiki 'a': this "
-                               "wiki copies its chat files"),
     "wiki_without_tags": (_wiki("a", "w1", 'home = true\ntags = ["ai", "garden"]\n')
                           + _wiki("b", "w2"), "config.wiki_without_tags",
                           "[sinks.b]: the home wiki 'a' takes only the tags ai, garden; "

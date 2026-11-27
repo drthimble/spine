@@ -158,7 +158,7 @@
     <p>{{ t("settings.sinks.wiki.more_language_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_several_html") }}</p>
     <p>{{ t("settings.sinks.wiki.more_remove_html") }}</p>
-    <p>{{ t("settings.sinks.by_hand_html", a="push_attempts", b="page_template") }}</p>
+    <p>{{ t("settings.sinks.by_hand_html", a="push_attempts", b="page_prompt") }}</p>
     {% if wikis|rejectattr("forge")|list %}<p>{{ t("settings.sinks.wiki.more_local_html") }}</p>{% endif %}
     {% endcall %}
   </div>

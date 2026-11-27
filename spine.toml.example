@@ -181,7 +181,6 @@ timeout = 120                            # seconds per request (default 120)
 # repo           = "wikis/home"           # a git repo of its own (required)
 # home           = true
 # maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
-# chat_template  = "chat-template.md"     # the home wiki only: your copy of a pack's chat.md
 
 # Another wiki, here your own on the forge of [wikis.wiki], with topic pages written by the LLM
 # of [enrich]. It copies its chat files from the home wiki.
@@ -195,8 +194,8 @@ timeout = 120                            # seconds per request (default 120)
 # With a connection:
 # mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
 # push_attempts = 3                       # pushes in all while the branch moves on (default 3)
-# Your own copies of the shipped files; page_template goes before the language pack's page.md:
-# page_template = "page-template.md"      # spine/wiki/lang/<id>/page.md
+# Your own copies of the shipped prompts (the templates come from the language pack: an own
+# pack in languages/<id>/ changes them):
 # page_prompt   = "page-prompt.md"        # spine/wiki/prompts/page.md
 # split_prompt  = "split-prompt.md"       # spine/wiki/prompts/split.md
 # The topic model (the defaults):

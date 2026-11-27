@@ -635,7 +635,7 @@ page: it is written into `spine.toml` by hand.
   history (`.git`).
 - **Configuration (spine.toml)**: `spine.toml` as it is on disk, each file it names as a
   setting of its own (`[enrich]` `tags`, `prompt`, `merge_prompt` and `thinking_off`; a wiki
-  sink's `chat_template`, `page_template`, `page_prompt` and `split_prompt`) that lies in the
+  sink's `page_prompt` and `split_prompt`) that lies in the
   folder of `spine.toml` or below it, and the files of each own
   [language pack](wiki.md#languages) in `languages/<id>/` that `spine.toml` chooses. An own pack
   nothing chooses stays out.
@@ -771,7 +771,7 @@ These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 - a radar sink, a wiki without a forge, which wiki is your own (`home`);
 - `[enrich]` keys beyond the form, such as `timeout`, `max_output_tokens`, `max_input_tokens`
   and `extra_body`;
-- a wiki's `page_template` or `push_attempts`, a bank's `timeout` or `async_sources`.
+- a wiki's `page_prompt` or `push_attempts`, a bank's `timeout` or `async_sources`.
 
 Some changes the forms cannot make well:
 

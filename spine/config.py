@@ -79,9 +79,7 @@ class SinkConfig:
     with_author: bool = False             # render the top-level Config.author into each document
     content: str | None = None            # hindsight: what the bank gets, of CONTENTS; None: chat
     repo: str | None = None               # wiki: the git repo, anchored to the config's directory
-    chat_template: str | None = None      # wiki: chat file template, anchored like repo
     wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
-    page_template: str | None = None      # wiki: topic page template, anchored like repo
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     language: str | None = None           # wiki: its language pack's id; None: wiki_language
@@ -285,7 +283,7 @@ WIKI_CONNECTION_KEYS = frozenset({"web_url", "forge", "branch", "token_env", "to
 HINDSIGHT_CONNECTION_KEYS = frozenset({"url", "token_env", "token_file"})
 CONNECTIONS = {"wiki": "wikis", "hindsight": "hindsight"}
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
-WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
+WIKI_PATH_KEYS = ("repo", "page_prompt", "split_prompt")
 # The wiki's connection and switches: `wiki` names its [wikis.<name>]; the rest are SinkConfig
 # fields.
 WIKI_FORGE_KEYS = ("wiki", "mode", "maintain_pages", "home", "push_attempts")
@@ -307,7 +305,7 @@ PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_to
 # The wiki's keys that only its pages use (the page step, README.md and review.md): a wiki with
 # maintain_pages = false refuses them (config.page_keys_unused). Its language and the topic
 # thresholds still count: the enrichment's language and vocabulary.
-PAGE_ONLY_KEYS = ("page_template", "page_prompt", "split_prompt", *PAGE_RULE_KEYS,
+PAGE_ONLY_KEYS = ("page_prompt", "split_prompt", *PAGE_RULE_KEYS,
                   "review_limit", "recent_limit")
 # The keys every [sinks.<name>] takes, whatever its provider (its name is the table's key).
 COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"})
@@ -615,7 +613,7 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     token_env/token_file as api_key_env/api_key_file; a radar's base_url is an address
     http(s)://host[:port][/path] without a user or password (_check_base_url) and its
     api_key_env and api_key_file non-empty strings, not both (_secret_source; spine.wiring reads
-    the key). A relative path of WIKI_PATH_KEYS (`repo`, the templates, the prompts) and
+    the key). A relative path of WIKI_PATH_KEYS (`repo`, the prompts) and
     `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept), like the [enrich]
     files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given; with
     content = "summary" it takes no `async_sources` (the key counts, not its value). A wiki's
@@ -755,8 +753,8 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     fine. Among several wikis exactly one has home = true; the only one is the home wiki, so
     home = false on it is an error. A summary sink (provider "hindsight" with content =
     "summary") sends the home wiki's chat files, so it needs a wiki sink. Every other wiki copies
-    its chat files from the home wiki, so it has no chat_template; and what the home wiki lacks
-    neither another wiki nor a summary sink can copy: when the home wiki has a tags filter, each
+    its chat files from the home wiki, and what the home wiki lacks neither another wiki nor a
+    summary sink can copy: when the home wiki has a tags filter, each
     of them (in declaration order) needs one within its tags, and include_untagged only if the
     home wiki has that too (the messages say "this wiki" or "this sink"). Raises ConfigError on
     the first violation."""
@@ -795,9 +793,6 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
         return
     home = homes[0] if homes else wikis[0]           # the one, after the checks above
     others = [wiki for wiki in wikis if wiki is not home]
-    for wiki in others:
-        if wiki.chat_template is not None:
-            raise ConfigError("config.chat_template_not_home", name=wiki.name, home=home.name)
     if not home.tags:
         return                                       # the home wiki takes every tag
     tags = ", ".join(home.tags)
@@ -839,7 +834,7 @@ def load_config(path) -> Config:
     sink (content = "summary"), a summary sink without a wiki sink, a sink with content =
     "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
     one forge branch, several wiki sinks without exactly one home = true, home = false on the
-    only wiki sink, a chat_template on another wiki than the home wiki, another wiki or a
+    only wiki sink, another wiki or a
     summary sink whose tags filter does not lie within the home wiki's, an incomplete or
     mistyped [enrich] table, an [archive] that is no table, lacks its path or has a level
     outside 0-9, or an [app] that is no table (the tag list, the wiki repo and its files are

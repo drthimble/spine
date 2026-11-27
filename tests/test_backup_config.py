@@ -57,13 +57,13 @@ def test_config_from_text_anchors_to_the_given_path(tmp_path):
 
 def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:
     """spine.toml in cfg/ naming tags.txt (there), a prompt outside the folder, a missing merge
-    prompt, a key file and a page template in the home wiki: (toml, folder, outside prompt)."""
+    prompt, a key file and a page prompt in the home wiki: (toml, folder, outside prompt)."""
     folder = tmp_path / "cfg"
     elsewhere = _write(tmp_path / "elsewhere.md", "prompt\n")
     toml = _write(folder / "spine.toml",
                   ENRICH + 'tags = "tags.txt"\napi_key_file = "secrets/k"\n'
                   f'prompt = "{elsewhere.as_posix()}"\nmerge_prompt = "missing.md"\n'
-                  + HOME + 'page_template = "wikis/home/_meta/page.md"\n')
+                  + HOME + 'page_prompt = "wikis/home/_meta/page.md"\n')
     _write(folder / "tags.txt", "Arbeit\n")
     _write(folder / "secrets" / "k", "sk-secret\n")
     _write(folder / "wikis" / "home" / "_meta" / "page.md", "# {title}\n")
@@ -79,11 +79,11 @@ def test_config_files_takes_named_files_below_the_folder_and_never_secrets(tmp_p
 
 
 def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
-    # The home wiki's template and a forge wiki's prompt are that wiki's content, versioned
+    # The home wiki's and a forge wiki's prompt are that wiki's content, versioned
     # there: the part wiki carries the one, a clone brings the other.
     toml = _write(tmp_path / "spine.toml",
                   ENRICH + 'tags = "tags.txt"\n' + HOME + 'home = true\n'
-                  'page_template = "wikis/home/_meta/page.md"\n'
+                  'page_prompt = "wikis/home/_meta/page.md"\n'
                   '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\nwiki = "team"\n'
                   'page_prompt = "wikis/team/_meta/prompt.md"\n'
                   '[wikis.team]\nweb_url = "https://git.example/Karl/wiki"\n'

@@ -1454,7 +1454,7 @@ def test_sinks_renders_in_english(client, complete):
                  "Several wikis: every additional wiki copies its chat files from the home wiki",
                  "Remove only takes the entry out of spine.toml;",
                  "By hand in spine.toml: other keys of the sink's [sinks.<name>] (such as "
-                 "push_attempts or page_template) or of its connection; the form leaves them as "
+                 "push_attempts or page_prompt) or of its connection; the form leaves them as "
                  "they are.",
                  "Local: a wiki without a forge stays on this computer"):
         assert text in more, text

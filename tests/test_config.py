@@ -514,9 +514,9 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
-               "chat_template, content, dormant_days, hindsight, home, include_untagged, "
+               "content, dormant_days, hindsight, home, include_untagged, "
                "language, maintain_pages, merge_min_shared, merge_overlap, mode, "
-               "page_batch_tokens, page_prompt, page_template, promote_chats, promote_days, "
+               "page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
                "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
                "vocabulary_chats, wiki, with_author")
@@ -558,7 +558,7 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
     ("hindsight", 'wiki = "w"\nbase_url = "http://x"\n', "base_url, wiki"),
     ("hindsight", "home = true\nmaintain_pages = true\npush_attempts = 2\n",
      "home, maintain_pages, push_attempts"),
-    ("hindsight", 'page_template = "p.md"\npromote_chats = 2\n', "page_template, promote_chats"),
+    ("hindsight", 'page_prompt = "p.md"\npromote_chats = 2\n', "page_prompt, promote_chats"),
     ("hindsight", 'api_key_env = "T"\n', "api_key_env"),
     ("radar", "with_author = false\n", "with_author"),
     ("radar", 'async_sources = ["claude-code"]\n', "async_sources"),
@@ -763,14 +763,12 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     from spine.config import home_wiki
     home = cfg.sinks["home"]
     assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
-            home.approval, home.tags, home.chat_template) == (
-        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", (),
-        str(tmp_path / "chat-template.md"))
+            home.approval, home.tags) == (
+        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", ())
     assert home_wiki(cfg) is home
     # Then your wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
-    assert (wiki.provider, wiki.repo, wiki.chat_template, wiki.home) == (
-        "wiki", str(Path.home() / "wiki"), None, None)
+    assert (wiki.provider, wiki.repo, wiki.home) == ("wiki", str(Path.home() / "wiki"), None)
     # Its connection's keys and the switches (token_file is the alternative to token_env, so
     # the example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.clone_url, wiki.token_env, wiki.token_file,
@@ -781,9 +779,9 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert wiki.language == "en"
     # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team_wiki"]
-    assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
+    assert (shared.provider, shared.repo, shared.home, shared.tags,
             shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
-        "wiki", str(Path.home() / "team-wiki"), None, None, ("homelab", "ai"), "manual", True,
+        "wiki", str(Path.home() / "team-wiki"), None, ("homelab", "ai"), "manual", True,
         True, str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
@@ -791,9 +789,8 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
                                "recent_limit": 10}
     from spine.wiki.topics import Rules
     assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
-    assert (wiki.page_template, wiki.page_prompt, wiki.split_prompt) == (
-        str(tmp_path / "page-template.md"), str(tmp_path / "page-prompt.md"),
-        str(tmp_path / "split-prompt.md"))
+    assert (wiki.page_prompt, wiki.split_prompt) == (
+        str(tmp_path / "page-prompt.md"), str(tmp_path / "split-prompt.md"))
     from spine.wiki.plan import PageRules
     assert wiki.page_rules == {"batch_tokens": 20000, "split_tokens": 4000, "related_limit": 5,
                                "related_min_shared": 2, "split_excerpt_chars": 600}
@@ -863,16 +860,15 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
     assert list(load_config(p).sinks) == ["main", "team", "other"]
 
 
-# --- the wiki sink: repo, chat template and thresholds ---
+# --- the wiki sink: repo and thresholds ---
 
-def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
+def test_wiki_sink_parses_repo_and_rules(tmp_path):
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
-                         'chat_template = "~/chat.md"\npromote_chats = 4\npromote_days = 0\n'
+                         'promote_chats = 4\npromote_days = 0\n'
                          'dormant_days = 90\nvocabulary_chats = 1\nmerge_overlap = 1\n'
                          'merge_min_shared = 2\nreview_limit = 10\n')
     sink = load_config(p).sinks["wiki"]
     assert sink.repo == str(tmp_path / "wiki-repo")             # relative: next to the config
-    assert sink.chat_template == str(Path.home() / "chat.md")   # ~ expanded, not anchored
     assert sink.wiki_rules == {"promote_chats": 4, "promote_days": 0, "dormant_days": 90,
                                "vocabulary_chats": 1, "merge_overlap": 1.0,
                                "merge_min_shared": 2, "review_limit": 10}
@@ -880,14 +876,13 @@ def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
 
     # Only the thresholds given; an absolute path is kept.
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "/abs/wiki"\n'
-                         'chat_template = "templates/chat.md"\nmerge_overlap = 0.5\n')
+                         'merge_overlap = 0.5\n')
     sink = load_config(p).sinks["wiki"]
-    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (
-        "/abs/wiki", str(tmp_path / "templates" / "chat.md"), {"merge_overlap": 0.5})
+    assert (sink.repo, sink.wiki_rules) == ("/abs/wiki", {"merge_overlap": 0.5})
 
     # A sink without the keys: None and no thresholds.
     sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
-    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (None, None, {})
+    assert (sink.repo, sink.wiki_rules) == (None, {})
 
 
 def test_wiki_rule_keys_are_the_rules_fields():
@@ -925,8 +920,6 @@ def test_wiki_rule_errors(tmp_path):
         assert (_config_error(tmp_path, f'[sinks.wiki]\nprovider = "wiki"\n'
                                         f'repo = {bad}\n')
                 == "[sinks.wiki]: repo must be a non-empty string")
-        assert (error(f"chat_template = {bad}\n")
-                == "[sinks.wiki]: chat_template must be a non-empty string")
     # The smallest and largest legal values load.
     text = _wiki("promote_chats = 1\npromote_days = 0\ndormant_days = 0\nmerge_overlap = 1e-9\n"
                  "merge_min_shared = 1\n")
@@ -937,13 +930,13 @@ def test_wiki_rule_errors(tmp_path):
 
 def test_wiki_page_keys_parse_and_anchor(tmp_path):
     p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
-                         'page_template = "page.md"\npage_prompt = "~/page-prompt.md"\n'
-                         'split_prompt = "/abs/split.md"\npage_batch_tokens = 30000\n'
+                         'page_prompt = "~/page-prompt.md"\n'
+                         'split_prompt = "split.md"\npage_batch_tokens = 30000\n'
                          'split_tokens = 5000\nrelated_limit = 3\nrelated_min_shared = 1\n'
                          'split_excerpt_chars = 400\n')
     sink = load_config(p).sinks["wiki"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt) == (
-        str(tmp_path / "page.md"), str(Path.home() / "page-prompt.md"), "/abs/split.md")
+    assert (sink.page_prompt, sink.split_prompt) == (
+        str(Path.home() / "page-prompt.md"), str(tmp_path / "split.md"))
     # Under the names of PageRules (page_batch_tokens -> batch_tokens), in its order.
     assert list(sink.page_rules.items()) == [
         ("batch_tokens", 30000), ("split_tokens", 5000), ("related_limit", 3),
@@ -954,11 +947,10 @@ def test_wiki_page_keys_parse_and_anchor(tmp_path):
     # Only the values given; without the keys: None and no page rules.
     p = _write(tmp_path, _wiki("split_tokens = 1\n"))
     sink = load_config(p).sinks["wiki"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
-        None, None, None, {"split_tokens": 1})
+    assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (
+        None, None, {"split_tokens": 1})
     sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
-    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
-        None, None, None, {})
+    assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (None, None, {})
 
 
 def test_page_rule_keys_are_the_page_rules_fields():
@@ -980,7 +972,7 @@ def test_wiki_page_rule_errors(tmp_path):
                 "split_excerpt_chars"):
         for bad in ("0", "-2", "1.5", "true", '"3"'):
             assert error(f"{key} = {bad}\n") == f"[sinks.wiki]: {key} must be a positive integer"
-    for key in ("page_template", "page_prompt", "split_prompt"):
+    for key in ("page_prompt", "split_prompt"):
         for bad in ('""', '"  "', "3", "[]"):
             assert (error(f"{key} = {bad}\n")
                     == f"[sinks.wiki]: {key} must be a non-empty string")
@@ -1298,16 +1290,12 @@ def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
         assert list(load_config(_write(tmp_path, text)).sinks) == ["own", "team", "main"]
 
 
-def test_chat_template_only_on_the_home_wiki(tmp_path):
-    """Another wiki copies the home wiki's chat files: a template of its own would go unused."""
-    for text in (_wiki_on("own", 'chat_template = "chat.md"\n'),
-                 _wiki_on("team") + _wiki_on("own", 'home = true\nchat_template = "chat.md"\n')):
-        assert load_config(_write(tmp_path, text)).sinks["own"].chat_template == str(
-            tmp_path / "chat.md")
-    text = _wiki_on("own", "home = true\n") + _wiki_on("team", 'chat_template = "chat.md"\n')
-    assert _config_error(tmp_path, text) == (
-        "[sinks.team]: chat_template belongs to the home wiki 'own': this wiki copies its chat "
-        "files")
+@pytest.mark.parametrize("key", ["chat_template", "page_template"])
+def test_a_wiki_takes_no_template_of_its_own(tmp_path, key):
+    """The templates come from the language pack (an own pack changes them): a template key is
+    an unknown key, not one silently ignored."""
+    assert _config_error(tmp_path, _wiki_on("own", f'{key} = "t.md"\n')) == (
+        f"[sinks.own]: unknown key(s): {key}; valid: {_SINK_VALID}")
 
 
 _AI_GARDEN = 'tags = ["ai", "garden"]\n'

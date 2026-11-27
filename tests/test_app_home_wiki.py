@@ -149,13 +149,13 @@ def test_a_sink_named_home_is_the_message(tmp_path):
 
 
 def test_a_change_the_core_refuses_is_the_message(tmp_path):
-    # A further wiki with a chat_template: the home wiki would take it over, which the core
-    # refuses once there are two.
-    text = ENRICH + FORGE_WIKI + 'chat_template = "chat.md"\n'
+    # A further wiki on the repo the home wiki would get: two wikis on one repo, which the core
+    # refuses.
+    text = ENRICH + FORGE_WIKI.replace('repo = "wikis/team"', 'repo = "wikis/home"')
     config = _config(tmp_path, text)
     message = ensure_home_wiki(config, command=FAKE)
     assert message.startswith("cannot set up the home wiki: ")
-    assert "chat_template" in message
+    assert "same repo as 'team'" in message
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
 

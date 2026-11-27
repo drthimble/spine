@@ -1127,7 +1127,6 @@ no_home_wiki = "wiki sinks {names}: set home = true on exactly one (the home wik
 two_homes = "[sinks.{name}]: home = true on more than one wiki sink (already '{other}')"
 only_wiki_not_home = "[sinks.{name}]: the only wiki sink is the home wiki; drop home = false"
 summary_without_wiki = "[sinks.{name}]: content = \"summary\" needs a wiki sink (its summaries are the chat files of the home wiki)"
-chat_template_not_home = "[sinks.{name}]: chat_template belongs to the home wiki '{home}': this wiki copies its chat files"
 wiki_without_tags = "[sinks.{name}]: the home wiki '{home}' takes only the tags {tags}; give this wiki a tags filter within them"
 sink_without_tags = "[sinks.{name}]: the home wiki '{home}' takes only the tags {tags}; give this sink a tags filter within them"
 tags_not_home = "[sinks.{name}]: tags {outside} not in the home wiki '{home}' (tags {tags})"
