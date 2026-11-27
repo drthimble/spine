@@ -16,9 +16,10 @@
 <title>{% block title %}{% endblock %} · Spine</title>
 {# The tab's icon, as the system's mode is: spine-favicon.svg holds the day icon and the painted
    night logo and picks one itself (a `media` on the links would not do, Chrome ignores it); the
-   .ico, the day icon, for browsers without SVG favicons. icon/build_app_icons.py makes both; the
+   .ico, the day icon, for browsers without SVG favicons (sizes="32x32", not "any": with "any"
+   Chrome takes the .ico over the SVG). icon/build_app_icons.py makes both; the
    day icons come from drthimble's icon/day/day_icons.py. #}
-<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="any">
+<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="32x32">
 <link rel="icon" href="{{ url_for('static', filename='spine-favicon.svg') }}" type="image/svg+xml">
 {% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
