@@ -34,7 +34,7 @@ from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
                                 load_or_create_secret, locate_instance, open_instance,
-                                remove_ssot_copies, try_lock)
+                                read_secret, remove_ssot_copies, try_lock)
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000
@@ -57,10 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     port was taken meanwhile, app.json cannot be written). Once the log is set up, a message of
     exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no TOML, a bad
     [app]) stops nothing: its error goes to stderr and the log, and the app starts with the
-    default settings and shows the error on its pages. The lock is held from before the port is
-    chosen until the server has stopped and the app's Runner has shut down after it (a running
-    job cancelled, its child waited for): two starts at once make one server, the other hands
-    over to it.
+    default settings and shows the error on its pages. The lock is held from before the secret is
+    created (on the first start; later ones read it) and the port is chosen until the server has
+    stopped and the app's Runner has shut down after it (a running job cancelled, its child
+    waited for): two starts at once make one server and one secret, the other hands over to it.
 
     With --quit it stops the app of the instance instead (stop_running) and creates nothing, not
     even the instance folder, its log or app.lock: exit code 0 when no app of the instance runs
@@ -96,10 +96,6 @@ def main(argv: list[str] | None = None) -> int:
         configure_logging(instance)
     except (InstanceError, OSError) as exc:
         return _fail(f"spine-app: {exc}")
-    try:
-        secret = load_or_create_secret(instance)
-    except (InstanceError, OSError) as exc:
-        return _fail(f"spine-app: {exc}", logged=True)
     settings = read_app_settings(instance.config_path)
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
@@ -107,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
 
     timeout = START_TIMEOUT                 # read now, so that a test can lower it
     try:
-        lock, running = wait_for_turn(instance, secret, timeout=timeout)
-    except OSError as exc:                  # an app.lock that cannot be opened
+        lock, running, secret = wait_for_turn(instance, timeout=timeout)
+    except (InstanceError, OSError) as exc:     # a broken secret, an app.lock it cannot open
         return _fail(f"spine-app: {exc}", logged=True)
     if running is not None:
         if not args.no_browser:
@@ -119,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(f"spine-app: another start of this instance holds {instance.app_lock} "
                      f"and does not answer within {timeout:g} s", logged=True)
     with lock:
+        try:
+            secret = load_or_create_secret(instance)
+        except (InstanceError, OSError) as exc:
+            return _fail(f"spine-app: {exc}", logged=True)
         return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
 
 
@@ -173,8 +173,9 @@ def _quit(config: str | None) -> int:
     try:
         instance = locate_instance(config)
         outcome = "not running"
-        if _may_run(instance):
-            outcome = stop_running(instance, load_or_create_secret(instance), timeout=timeout)
+        secret = read_secret(instance) if _may_run(instance) else None
+        if secret is not None:
+            outcome = stop_running(instance, secret, timeout=timeout)
     except (InstanceError, OSError) as exc:
         return _fail(f"spine-app: {exc}")
     if outcome == "timeout":
@@ -189,9 +190,9 @@ def _url(config: str | None) -> int:
     nothing (main says the exit codes)."""
     try:
         instance = locate_instance(config)
-        port = secret = None
-        if _may_run(instance):
-            secret = load_or_create_secret(instance)
+        port = None
+        secret = read_secret(instance) if _may_run(instance) else None
+        if secret is not None:
             port = find_running(instance, secret)
     except (InstanceError, OSError) as exc:
         return _fail(f"spine-app: {exc}")
@@ -204,28 +205,33 @@ def _url(config: str | None) -> int:
 
 def _may_run(instance: Instance) -> bool:
     """Whether an app of `instance` may run: a running app has created both its app.lock and its
-    secret. Without either none runs, and load_or_create_secret or try_lock would create one."""
+    secret. Without either none runs, and try_lock would create the lock (read_secret, which
+    --quit and --url use, creates nothing)."""
     return instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists()
 
 
-def wait_for_turn(instance: Instance, secret: str, *, timeout: float = START_TIMEOUT,
-                  interval: float = 0.2) -> tuple[InstanceLock | None, int | None]:
+def wait_for_turn(instance: Instance, *, timeout: float = START_TIMEOUT,
+                  interval: float = 0.2) -> tuple[InstanceLock | None, int | None, str | None]:
     """Wait until this start may run the app of `instance`, for up to `timeout` seconds. Each
-    round asks find_running first, then try_lock, then sleeps `interval`: (None, port) once an
-    app of the instance answers on port, (lock, None) once the lock is this start's, (None, None)
-    when neither happened in time. The order covers both ways another start ends its turn: it
-    comes up (it answers) or goes down (it releases the lock). An app.lock that cannot be opened
-    is an OSError (try_lock)."""
+    round reads the secret (read_secret) and, when there is one, asks find_running, then tries
+    try_lock, then sleeps `interval`: (None, port, secret) once an app of the instance answers on
+    port, (lock, None, secret or None) once the lock is this start's (the holder creates a
+    missing secret: load_or_create_secret), (None, None, …) when neither happened in time.
+    Without a secret no app runs yet: the start that holds the lock has not made it. The order
+    covers both ways another start ends its turn: it comes up (it answers) or goes down (it
+    releases the lock). A secret file read_secret refuses is an InstanceError, an app.lock that
+    cannot be opened an OSError (try_lock)."""
     deadline = time.monotonic() + timeout
     while True:
-        port = find_running(instance, secret)
+        secret = read_secret(instance)
+        port = find_running(instance, secret) if secret is not None else None
         if port is not None:
-            return None, port
+            return None, port, secret
         lock = try_lock(instance)
         if lock is not None:
-            return lock, None
+            return lock, None, secret
         if time.monotonic() >= deadline:
-            return None, None
+            return None, None, secret
         time.sleep(interval)
 
 

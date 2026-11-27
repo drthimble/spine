@@ -200,38 +200,47 @@ def try_lock(instance: Instance) -> InstanceLock | None:
     return InstanceLock(fd)
 
 
-def load_or_create_secret(instance: Instance) -> str:
-    """The app's secret from secrets/app.secret, without surrounding whitespace. A missing file is
-    created with a new secrets.token_urlsafe(32): written to a draft of its own (mode 0o600 on
-    POSIX) and linked into place, so that it never overwrites one that appeared meanwhile and no
-    reader sees it half written. When another start of the instance created it first, its secret
-    counts. An empty file is an InstanceError, since an empty secret would let anyone in, and so
-    is one that is no UTF-8 text, and one that reads as missing yet blocks the link into place
-    twice in a row (a dangling symlink). Messages name the file, never the secret."""
+def read_secret(instance: Instance) -> str | None:
+    """The app's secret from secrets/app.secret, without surrounding whitespace; None while there
+    is none (no start of the instance has made it yet: load_or_create_secret). What a start reads
+    before it has the instance's lock, and `spine-app --quit` and `--url`, which never take it. An
+    empty file is an InstanceError, since an empty secret would let anyone in, and so is one that
+    is no UTF-8 text. Messages name the file, never the secret."""
     path = instance.secrets_dir / "app.secret"
-    # Two rounds: the second reads the secret another start linked into place meanwhile.
-    for _ in range(2):
-        try:
-            secret = path.read_text(encoding="utf-8").strip()
-        except UnicodeDecodeError:
-            raise InstanceError(f"{path} is not UTF-8 text") from None
-        except FileNotFoundError:
-            created = _create_secret(path)
-            if created is not None:
-                return created
-            continue
-        if not secret:
-            raise InstanceError(f"the app secret file {path} is empty; delete it to get a new one")
+    try:
+        secret = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        raise InstanceError(f"{path} is not UTF-8 text") from None
+    except FileNotFoundError:
+        return None
+    if not secret:
+        raise InstanceError(f"the app secret file {path} is empty; delete it to get a new one")
+    return secret
+
+
+def load_or_create_secret(instance: Instance) -> str:
+    """The app's secret (read_secret), created when there is none: a new
+    secrets.token_urlsafe(32), written to a draft of its own (mode 0o600 on POSIX) and linked into
+    place, so that no reader sees it half written and it never overwrites a file. Called by the
+    start that holds the instance's lock (try_lock), so no other start creates it meanwhile. A
+    file that reads as missing yet blocks the link into place (a dangling symlink) is an
+    InstanceError."""
+    secret = read_secret(instance)
+    if secret is not None:
         return secret
-    raise InstanceError(f"the app secret file {path} cannot be read, yet it is there (a symlink "
-                        "to a missing file?); delete it to get a new one")
+    path = instance.secrets_dir / "app.secret"
+    try:
+        return _create_secret(path)
+    except FileExistsError:
+        raise InstanceError(f"the app secret file {path} cannot be read, yet it is there (a "
+                            "symlink to a missing file?); delete it to get a new one") from None
 
 
-def _create_secret(path: Path) -> str | None:
-    """A new secret, written to a draft beside `path` and hard linked to `path`; None when
-    `path` exists by then (two first starts at once: the other one was quicker). The draft is
-    removed either way, as far as it can be: on Windows a virus scanner may hold it open, and a
-    draft left behind must not fail a start whose secret is in place."""
+def _create_secret(path: Path) -> str:
+    """A new secret, written to a draft beside `path` and hard linked to `path`; FileExistsError
+    when `path` is there. The draft is removed either way, as far as it can be: on Windows a
+    virus scanner may hold it open, and a draft left behind must not fail a start whose secret
+    is in place."""
     secret = secrets.token_urlsafe(32)
     draft = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
     fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -239,8 +248,6 @@ def _create_secret(path: Path) -> str | None:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(secret + "\n")
         os.link(draft, path)
-    except FileExistsError:
-        return None
     finally:
         with contextlib.suppress(OSError):
             draft.unlink(missing_ok=True)

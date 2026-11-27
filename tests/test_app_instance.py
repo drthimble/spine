@@ -2,7 +2,6 @@
 """spine_app.instance and spine_app.app_table: where an instance lives, what opening one creates,
 the app's secret, the lock per instance and the [app] table. None of it needs Flask."""
 import os
-import secrets
 import stat
 import subprocess
 import sys
@@ -16,7 +15,8 @@ from spine_app.app_table import (DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS,
                                  read_app_settings)
 from spine_app.i18n import KeyedText
 from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
-                                load_or_create_secret, locate_instance, open_instance, try_lock)
+                                load_or_create_secret, locate_instance, open_instance,
+                                read_secret, try_lock)
 
 PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,20 +162,14 @@ def test_secret_is_created_once_and_private(tmp_path):
     assert load_or_create_secret(inst) == secret
 
 
-def test_a_secret_created_meanwhile_counts(tmp_path, monkeypatch):
-    # Two first starts at once: both miss app.secret, the other one creates it first. This start
-    # takes the other's secret instead of failing or overwriting it.
+def test_read_secret_creates_none(tmp_path):
+    # What a start without the lock reads, and --quit and --url: a missing secret is None, and
+    # nothing is created.
     inst = open_instance(None, home=tmp_path)
-    path = inst.secrets_dir / "app.secret"
-    real = secrets.token_urlsafe
-
-    def the_other_start_was_quicker(nbytes):
-        path.write_text("theirs\n", encoding="utf-8")
-        return real(nbytes)
-
-    monkeypatch.setattr(secrets, "token_urlsafe", the_other_start_was_quicker)
-    assert load_or_create_secret(inst) == "theirs"
-    assert path.read_text(encoding="utf-8") == "theirs\n"
+    assert read_secret(inst) is None
+    assert list(inst.secrets_dir.iterdir()) == []
+    secret = load_or_create_secret(inst)
+    assert read_secret(inst) == secret
     assert [p.name for p in inst.secrets_dir.iterdir()] == ["app.secret"]   # no draft left
 
 
@@ -197,8 +191,7 @@ def test_a_draft_that_cannot_be_removed_does_not_fail_the_start(tmp_path, monkey
 
 @pytest.mark.skipif(os.name == "nt", reason="a symlink needs a privilege on Windows")
 def test_a_dangling_symlink_as_the_secret_file_is_refused(tmp_path):
-    # It reads as missing, yet blocks the link into place: without a bound, every round would
-    # try again.
+    # It reads as missing, yet blocks the link into place, and it is never overwritten.
     inst = open_instance(None, home=tmp_path)
     path = inst.secrets_dir / "app.secret"
     path.symlink_to(tmp_path / "gone")

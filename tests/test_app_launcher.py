@@ -328,6 +328,7 @@ def test_start_url():
 
 def test_wait_for_turn_hands_over_once_the_holder_answers(tmp_path, monkeypatch):
     inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
     calls = []
 
     def answers_on_the_third_call(instance, secret):
@@ -337,8 +338,28 @@ def test_wait_for_turn_hands_over_once_the_holder_answers(tmp_path, monkeypatch)
     monkeypatch.setattr(launcher, "find_running", answers_on_the_third_call)
     with try_lock(inst) as held:
         assert held is not None
-        assert launcher.wait_for_turn(inst, "s3cret", timeout=5, interval=0.01) == (None, 4711)
-    assert calls == ["s3cret"] * 3
+        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
+    assert calls == [secret] * 3
+
+
+def test_wait_for_turn_asks_no_app_before_the_holder_made_the_secret(tmp_path, monkeypatch):
+    # The start that holds the lock creates the secret; until then no app of the instance can
+    # answer, and a waiting start asks none and creates none.
+    inst = open_instance(None, home=tmp_path / "inst")
+    path = inst.secrets_dir / "app.secret"
+    calls = []
+
+    def answers_once_asked(instance, secret):
+        calls.append(secret)
+        return 4711
+
+    monkeypatch.setattr(launcher, "find_running", answers_once_asked)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.wait_for_turn(inst, timeout=0.1, interval=0.01) == (None, None, None)
+        assert calls == [] and not path.exists()
+        secret = load_or_create_secret(inst)            # the holder's, under its lock
+        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
 
 
 def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch):
@@ -352,8 +373,9 @@ def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch
             held.release()          # the other start quits: it answers no more and lets go
         return None
 
+    load_or_create_secret(inst)
     monkeypatch.setattr(launcher, "find_running", ends_on_the_second_call)
-    lock, port = launcher.wait_for_turn(inst, "s3cret", timeout=5, interval=0.01)
+    lock, port, _ = launcher.wait_for_turn(inst, timeout=5, interval=0.01)
     try:
         assert port is None and isinstance(lock, InstanceLock)
         assert len(calls) == 2
@@ -382,6 +404,24 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
     assert f"ERROR spine_app.launcher: {message}" in log
     assert secret not in captured.out + captured.err + log
+
+
+def test_main_creates_the_secret_only_with_the_lock(tmp_path, monkeypatch):
+    # The first start of an instance whose lock another start holds creates no secret: the
+    # holder does, once (no two starts write one each).
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    monkeypatch.setattr(launcher, "START_TIMEOUT", 0.2)
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.main(["--config", str(config), "--no-browser"]) == 2
+    assert not (inst.secrets_dir / "app.secret").exists()
+    served = []
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(kwargs))
+    _needs_the_extra()
+    assert launcher.main(["--config", str(config), "--no-browser"]) == 0
+    assert [kwargs["secret"] for kwargs in served] == [load_or_create_secret(inst)]
 
 
 def test_simultaneous_starts_make_one_server(tmp_path):
