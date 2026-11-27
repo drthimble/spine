@@ -1,5 +1,4 @@
 # tests/test_messages.py
-import io
 import json
 import string
 
@@ -141,7 +140,7 @@ def _thinking_detail(kind: str) -> str:
     return _thinking_result("[enrich]", "reachable; ", ThinkingFinding(kind), "m", []).detail
 
 
-def test_cli_output_without_env_is_the_text(tmp_path, monkeypatch):
+def test_cli_output_without_env_is_the_text(tmp_path, monkeypatch, capsys):
     from spine.enrich.llm import AnswerCutOff
     from spine.wiki.repo import check_repo
     monkeypatch.delenv(MESSAGES_ENV, raising=False)
@@ -154,9 +153,9 @@ def test_cli_output_without_env_is_the_text(tmp_path, monkeypatch):
     assert _thinking_detail("direct") == "reachable; " + DIRECT
     assert _thinking_detail("stuck") == "reachable; " + FORCED
     # A line that holds them prints as the line alone.
-    out = io.StringIO()
-    messages.say(messages.coded("x: " + str(exc.value), exc.value), out)
-    assert out.getvalue() == "x: " + NO_WORKING_COPY.format(path=missing) + "\n"
+    capsys.readouterr()
+    messages.say(messages.coded("x: " + str(exc.value), exc.value))
+    assert capsys.readouterr().out == "x: " + NO_WORKING_COPY.format(path=missing) + "\n"
 
 
 def test_codes_the_run_panel_explains_are_core_codes():
@@ -228,15 +227,14 @@ def test_a_coded_text_survives_copies(codes):
     assert json.dumps({"failed": [["id", text]]}) == '{"failed": [["id", "t"]]}'
 
 
-def test_say_prints_the_json_lines_of_what_the_line_holds(codes, monkeypatch):
+def test_say_prints_the_json_lines_of_what_the_line_holds(codes, monkeypatch, capsys):
     monkeypatch.setenv(MESSAGES_ENV, "json")
     first, second = Message("x.y", {"name": "a"}), Message("x.y", {"name": "b"})
-    out = io.StringIO()
-    messages.say(messages.CodedText("the line", (first, second)), out)
-    assert out.getvalue().splitlines() == [first.json_line(), second.json_line(), "the line"]
-    out = io.StringIO()
-    messages.say("plain", out)
-    assert out.getvalue() == "plain\n"
+    messages.say(messages.CodedText("the line", (first, second)))
+    assert capsys.readouterr().out.splitlines() == [first.json_line(), second.json_line(),
+                                                    "the line"]
+    messages.say("plain")
+    assert capsys.readouterr().out == "plain\n"
 
 
 def test_coded_text_is_the_text_holding_its_message(codes):

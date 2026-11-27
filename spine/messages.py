@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TextIO
 
 # The prefix of the extra line; the app reads it (spine_app): keep it.
 MESSAGE_LINE = "spine-message: "
@@ -406,15 +404,14 @@ def coded(text: str, *sources: object) -> str:
     return CodedText(text, held) if held else text
 
 
-def say(line: str, out: TextIO | None = None) -> None:
-    """Print `line` to `out` (stdout when none): with SPINE_MESSAGES=json the JSON line of each
-    coded message it holds (a CodedText's) first, then always the line itself, each flushed.
-    Without them, or without the variable, that is `print(line)`."""
-    out = sys.stdout if out is None else out
+def say(line: str) -> None:
+    """Print `line`: with SPINE_MESSAGES=json the JSON line of each coded message it holds (a
+    CodedText's) first, then always the line itself, each flushed. Without them, or without the
+    variable, that is `print(line)`."""
     if os.environ.get(MESSAGES_ENV) == "json":
         for message in messages_of(line):
-            print(message.json_line(), file=out, flush=True)
-    print(line, file=out, flush=True)
+            print(message.json_line(), flush=True)
+    print(line, flush=True)
 
 
 def record_messages(details: dict) -> dict:
