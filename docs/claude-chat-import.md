@@ -48,7 +48,7 @@ has no event of its own; its attachment then follows the answer before it.
 3. **Put the zips in the source's folder** and ingest (see [Into the pipeline](#into-the-pipeline)).
 
 In the app this is one guided flow: you upload the manifest, open the links one by one and upload
-the zips (see [the app](app.md#fetching-the-claudeai-export)).
+the zips (see [the app](app-settings.md#fetching-the-claudeai-export)).
 
 **Time ranges.** An export covers "all", the last 30, 60 or 90 days, or a range of your own.
 **"All" is the verified choice; the other ranges are untested.** A range that cuts off a chat's

@@ -33,7 +33,7 @@ With `--yes`, every sink must be buildable (else rc 2, nothing touched; leave it
 `--sink`), every chat id is checked (an unknown one: rc 2, nothing touched), and every wiki with
 a forge is pulled once; a failure stops the command there. Deleting never reads the home wiki, so
 `spine delete --sink <another wiki>` works without it (see
-[The home wiki](wiki.md#the-home-wiki)); what deleting does in a wiki is in
+[The home wiki](wiki-sharing.md#the-home-wiki)); what deleting does in a wiki is in
 [Deleting a chat](wiki.md#deleting-a-chat).
 
 Then each chat is deleted in this order; one whose sink fails does not stop the others:
@@ -81,7 +81,7 @@ a missing working copy makes a new repo with a single commit.
 1. Delete the chat: on the **Chats** page of the app, or with `spine delete <id> --yes`.
 2. If your home wiki maintains topic pages, run once (**Update now**, or `spine sync`): the
    pages that had the chat as a source are rebuilt without it. Make sure the run printed no
-   `PAGE FAILED` line: a failed page keeps its old text ([wiki](wiki.md)); otherwise fix it and
+   `PAGE FAILED` line: a failed page keeps its old text ([wiki](wiki-pages.md#when-a-page-is-written)); otherwise fix it and
    run again before step 3. Check `notes/` and anything else you wrote yourself for the chat's
    text; the backup takes every file git sees.
 3. Make a backup with the home wiki: **Download** on the **Backup** card with **Home wiki**

@@ -86,7 +86,7 @@ bank      = "all"         # no filter: every chat, medai included
 
 - A filter names tags of the effective tag list: `[enrich] tags` merged with the
   `_meta/tags.txt` of every wiki (see
-  [The tags a wiki brings along](wiki.md#the-tags-a-wiki-brings-along-_metatagstxt)).
+  [The tags a wiki brings along](wiki-sharing.md#the-tags-a-wiki-brings-along-_metatagstxt)).
   `include_untagged = true` also takes the chats whose enrichment has no tag.
 - A filtered sink waits for a current enrichment, since routing by stale or missing tags would
   route a chat wrongly for good (the [reason](architecture.md#preconditions--the-non-llm-mode)).
@@ -127,10 +127,10 @@ with_author = true            # context: Conversation between Ada Example ("User
 
 `with_author = true` needs the top-level `author` and is taken by Hindsight and wiki sinks only.
 Whatever `with_author` says, a wiki's commits name `author` (and `author_email`) as their git
-author ([A shared wiki](wiki.md#a-shared-wiki)).
+author ([A shared wiki](wiki-sharing.md#a-shared-wiki)).
 On Hindsight it changes only the document's `context`; the transcript keeps `User:` and
 `Assistant:`. A wiki writes the author into each chat file's front matter (see
-[A shared wiki](wiki.md#a-shared-wiki)). Instead of transcripts a team bank can get each chat's
+[A shared wiki](wiki-sharing.md#a-shared-wiki)). Instead of transcripts a team bank can get each chat's
 summary: see [`content`](#what-a-hindsight-sink-gets-content) below.
 
 ```bash
@@ -186,7 +186,7 @@ nothing reaches the team bank until you approve it again.
 
 - **`chat`** (the default): one transcript per branch.
 - **`summary`**: one document per chat, with the id `<chat id>#summary`. Its text is the chat
-  file of the [home wiki](wiki.md#the-home-wiki) without its front matter: the summary you read
+  file of the [home wiki](wiki-sharing.md#the-home-wiki) without its front matter: the summary you read
   and correct there. Its `context` is `Summary of a conversation between Ada Example ("User") and
   an AI assistant: <title>` (with `with_author`; else `between a user and an AI assistant`), its
   timestamp the chat's newest turn, its tags the chat's tags.
@@ -213,7 +213,7 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   the summary sink (rc 2) and runs the others.
 - **Waiting for the home wiki.** A chat goes out only once the home wiki has its chat file for
   the chat as it is now; until then it waits on the sink's retry list, as in another wiki (see
-  [Chats that wait for the home wiki](wiki.md#chats-that-wait-for-the-home-wiki)). `sync` runs
+  [Chats that wait for the home wiki](wiki-sharing.md#chats-that-wait-for-the-home-wiki)). `sync` runs
   the home wiki first, so one run writes the file and sends it. `approvals --show` names what the
   chat waits for, and `approve` marks such a chat `(not in the home wiki yet)`.
 - **Corrections.** At the end of every run the sink sends again every delivered chat whose chat
@@ -244,7 +244,7 @@ A sink with `provider = "wiki"` writes one Markdown file per chat into a git rep
 maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo or GitLab,
 its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
 `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
-sink. With several wikis one is the [home wiki](wiki.md#the-home-wiki), which every other wiki
+sink. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
 ## Checking the setup: `spine check`
@@ -303,7 +303,7 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   whether the repository is empty or has `branch`. While all that is in place, cloning is the
   next step: `wiki repo <repo> does not exist (run spine wiki init); the forge is ready: …`. The
   forge reports the user's permission on the repository, not the token's scopes, so a read-only
-  token can look like one that can push. See [A forge](wiki.md#a-forge-forgejo-gitlab).
+  token can look like one that can push. See [A forge](wiki-forges.md#a-forge-forgejo-gitlab).
 
 `warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
 ends it with rc 2. No line holds a key or a token: a message names a secret's source

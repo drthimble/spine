@@ -79,7 +79,7 @@ the file `--config` names; `--db` overrides the database.
 | `approvals`, `approve`, `reject` | decide which chats reach a sink with `approval = "manual"` |
 | `delete ID…` | delete whole chats from the SSOT and every sink ([deleting](docs/deleting.md)) |
 | `wiki init` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo, rebuild topic pages, relabel or rewrite chat files, correct a summary |
-| `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/app.md#data--instance)) |
+| `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/backup.md)) |
 | `export FILE`, `import FILE` | the events and the delete list as JSONL, for repair and moving (not a backup) |
 
 `spine <command> --help` gives the flags.
@@ -88,13 +88,20 @@ the file `--config` names; `--db` overrides the database.
 
 - [docs/install.md](docs/install.md): Dr.Thimble, from source with uv, the app and the command
   line.
-- [docs/app.md](docs/app.md): the local app.
+- [docs/app.md](docs/app.md): the local app: installing, starting, language, quitting;
+  [docs/app-daily-work.md](docs/app-daily-work.md): the overview, **Update now**, approvals and
+  chats; [docs/app-settings.md](docs/app-settings.md): the settings;
+  [docs/backup.md](docs/backup.md): backup and restore.
 - [docs/sources.md](docs/sources.md): where each export comes from and how to import it;
   [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
 - [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
 - [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
   banks, `spine check`.
-- [docs/wiki.md](docs/wiki.md): the wikis, the home wiki, topics and pages, forges.
+- [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
+  [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
+  [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;
+  [docs/wiki-sharing.md](docs/wiki-sharing.md): several wikis, the home wiki, a shared wiki;
+  [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo and GitLab, Thalamus.
 - [docs/deleting.md](docs/deleting.md): deleting chats.
 - [docs/architecture.md](docs/architecture.md): how it fits together, the glossary, the
   invariants.

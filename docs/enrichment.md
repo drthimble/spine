@@ -3,7 +3,7 @@
 One LLM call per chat (the whole chat, on the branch with the newest turn) yields its title,
 `tags`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions, state
 changes, rejected options, open questions and hard facts. JSON keys and slugs stay English; all
-prose is in `[enrich] language`, the id of a [language pack](wiki.md#languages): `de` (the
+prose is in `[enrich] language`, the id of a [language pack](wiki-pages.md#languages): `de` (the
 default), `en` or one of your own. The result is stored per chat in the `enrichments` table of
 the SSOT file, never in `events`. How a run goes, step by step, is in
 [architecture.md](architecture.md#enrich-path-optional).
@@ -18,7 +18,7 @@ the SSOT file, never in `events`. How a run goes, step by step, is in
    and each topic is a path `tag/topic[/subtopic]` below one of them. A wiki may bring tags of its
    own (`_meta/tags.txt`): the enrichment uses your list merged with theirs, the effective tag
    list (see
-   [The tags a wiki brings along](wiki.md#the-tags-a-wiki-brings-along-_metatagstxt)).
+   [The tags a wiki brings along](wiki-sharing.md#the-tags-a-wiki-brings-along-_metatagstxt)).
 2. **`[enrich]` in `spine.toml`.** `base_url`, `model` and `tags` are required; every other key
    and its default is in [`spine.toml.example`](../spine.toml.example). Spine speaks to any
    OpenAI-compatible `/chat/completions` endpoint, so `base_url` picks it: Ollama
@@ -64,13 +64,13 @@ model does not make an enrichment stale**, nor does a change to `language`, to t
 to a prompt file, nor a summary corrected by hand (it counts at the chat's next enrichment: see
 [The previous summary](#the-previous-summary)). A new `language` applies to new chats and chats
 that grow; the existing summaries stay as they are. To redo them all after any of these changes,
-use **Redo every summary** under Processing in the app ([app.md](app.md#processing)), or run its
+use **Redo every summary** under Processing in the app ([app-settings.md](app-settings.md#processing)), or run its
 steps yourself: note the time T (ISO 8601 with a time zone, such as `2026-11-24T10:00:00+00:00`),
 then `spine enrich --all` (`--fresh`: without the previous summary), `spine wiki rewrite --since T`
 and `spine sync`. A new enrichment of an unchanged chat appends no events, so a sync alone does not
 pick it up: `wiki rewrite` writes the home wiki's chat files anew, with `--since T` only those of
 chats summarized anew, so a chat whose new summary failed keeps its file and a correction in it
-([`spine wiki rewrite`](wiki.md#spine-wiki-rewrite)); the sync then passes the new texts on to
+([`spine wiki rewrite`](wiki-pages.md#spine-wiki-rewrite)); the sync then passes the new texts on to
 the other wikis and the banks with summaries.
 
 - `spine enrich` heads its lines with `--- enrich ---`, as `run --enrich` does. Each chat sent to
@@ -97,7 +97,7 @@ the other wikis and the banks with summaries.
   rc 2, and nothing is enriched. The exception is a wiki other than the home wiki whose
   vocabulary or tag list cannot be read, or that has no working copy: a `WARNING` names it, it
   is left out, the rest goes on, and the command ends with rc 2 (see
-  [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)).
+  [The vocabulary for the enrichment](wiki-files.md#the-vocabulary-for-the-enrichment)).
 - `enrich` writes a run record: the counts, the tokens, the failed chats and the warnings.
 
 Which sinks wait for a current enrichment, and the non-LLM mode without `[enrich]`, are in
@@ -116,8 +116,8 @@ Each chat sent to the LLM gets its previous summary along, so a summary stays st
 correction you made survives the chat's next enrichment (when it grows, or with `--all`):
 
 - **Where it comes from.** The body of the chat's file in the home wiki (see
-  [The home wiki](wiki.md#the-home-wiki)), without its front matter, as the working copy holds it
-  now: an edit by hand ([`spine wiki edit`](wiki.md#correcting-a-summary-spine-wiki-edit), the
+  [The home wiki](wiki-sharing.md#the-home-wiki)), without its front matter, as the working copy holds it
+  now: an edit by hand ([`spine wiki edit`](wiki-files.md#correcting-a-summary-spine-wiki-edit), the
   app's field or any editor) counts at once, committed or not, also when the file is of an older
   state of the chat. Without a home wiki, and while the home wiki has no file for the chat (not
   synced yet, or deleted), it is the `summary` of the chat's stored enrichment; without that too,
@@ -139,7 +139,7 @@ correction you made survives the chat's next enrichment (when it grows, or with 
   from the chat alone, for instance when a much better model should write everything anew without
   the old wording steering it. A correction by hand then does not go along: once the chat's file
   is written anew, it remains only among the file's earlier versions (see
-  [Chat files](wiki.md#chat-files)).
+  [Chat files](wiki-files.md#chat-files)).
 
 ## Thinking models
 
@@ -210,21 +210,21 @@ refuse an unknown `chat_template_kwargs` with HTTP 400. When you change `base_ur
 `spine.toml` by hand, take the way's setting out of `extra_body` yourself, then run
 `spine check --enrich` again. The local app does both when you change the model there, and its
 **Check** writes the setting it finds; so to have the model think on purpose, set `extra_body`
-by hand and do not press **Check** (see [the app](app.md#processing)). `spine check --enrich` in
+by hand and do not press **Check** (see [the app](app-settings.md#processing)). `spine check --enrich` in
 the terminal only reports and writes nothing.
 
 ## Topics, known topics and hard facts
 
 Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path
 the model makes up has at most three segments. The wiki's topics may be deeper (see
-[The wiki](wiki.md)); the model may use a deeper path only as it stands in the vocabulary, and
+[Topics](wiki-files.md#topics)); the model may use a deeper path only as it stands in the vocabulary, and
 any other path of more than three segments is an invalid answer that gets the repair round.
 
 **`$topics`** shows the model the topic vocabulary, one line per topic with its aliases
 (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic instead of
 inventing a new name for it. The vocabulary is that of every wiki sink, merged, as their last
 runs left it (see
-[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). Topics whose
+[The vocabulary for the enrichment](wiki-files.md#the-vocabulary-for-the-enrichment)). Topics whose
 tag is in no tag list are left out; without a vocabulary the model sees `(none yet)`. Every
 topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
 vocabulary. The code sets it (a `known` from the model is ignored), and it records the

@@ -299,7 +299,7 @@ raised) and records each request in `calls`.
 ## Adding a forge (a new wiki host)
 
 A wiki with a forge pulls from and publishes to a repository there (see
-[A forge](wiki.md#a-forge-forgejo-gitlab)). Fetch, merge and push are plain git, the same for
+[A forge](wiki-forges.md#a-forge-forgejo-gitlab)). Fetch, merge and push are plain git, the same for
 every forge (`spine/wiki/remote.py`), and so is the `Publisher` around them
 (`spine/wiki/publish.py`); an adapter covers what differs: the addresses, the web links, the
 heading anchors and the API for a branch's protection and for pull requests. Two are built in,

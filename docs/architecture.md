@@ -125,7 +125,7 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   (`ai/hermes`); a wiki writes one **topic page** per topic it has promoted.
 - **Approval**: a decision per sink and chat, for a sink with `approval = "manual"`.
 - **Home wiki**: the wiki every other wiki and summary bank copies from; see
-  [The home wiki](wiki.md#the-home-wiki).
+  [The home wiki](wiki-sharing.md#the-home-wiki).
 - **Chat file**: a wiki's Markdown file of one chat, its summary.
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.
@@ -195,7 +195,7 @@ the tag list and the prompts are checked before any request.
    out, `--since` and `--skip` narrow them, `--limit` caps the calls (the rest waits).
 2. A chat whose enrichment is current is skipped unless `--all`. The model, the tag list, the
    language and the prompts are not part of "current": after changing one, redo every summary
-   with the app's **Redo every summary** ([app.md](app.md#processing)) or with
+   with the app's **Redo every summary** ([app-settings.md](app-settings.md#processing)) or with
    `spine enrich --all`, `spine wiki rewrite --since <T>` (T: the time before the enrich run) and
    `spine sync` ([enrichment.md](enrichment.md#running-it)).
 3. The chat's newest branch, labelled as the sinks render it, goes to the LLM in one request with
