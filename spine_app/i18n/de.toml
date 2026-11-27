@@ -82,15 +82,15 @@ thalamus = "[app] thalamus muss true oder false sein"
 # Einstellungen und die Übersicht von ihm sprechen.
 [thalamus]
 not_installed = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
-# Die Karte „Agenten-Zugang“ der Übersicht (overview.html): ob Thalamus läuft (ohne Antwort in
-# kurzer Zeit gilt er als nicht laufend) oder die App ihn gerade startet, was er tut, ihr Link
-# und ihre Knöpfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp
-# von dort scheiterte (ohne Ausgabe ein kurzer Grund).
+# Die Zeile von Thalamus in der Karte „Begleit-Apps“ der Übersicht (overview.html): was er ist,
+# ob er läuft (ohne Antwort in kurzer Zeit gilt er als nicht laufend) oder die App ihn gerade
+# startet, sein Link und seine Knöpfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein
+# Start oder Stopp von dort scheiterte (ohne Ausgabe ein kurzer Grund).
 running = "Thalamus läuft."
 starting = "Thalamus wird gerade gestartet …"
 not_running = "Thalamus läuft nicht oder antwortet nicht."
-reads = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
-open = "Thalamus öffnen ↗"
+purpose = "MCP-Server für das Gedächtnis deiner Agenten"
+open = "Öffnen ↗"
 start = "Starten"
 stop = "Stoppen"
 not_started = "Thalamus ist nicht gestartet:"
@@ -269,7 +269,7 @@ reasons = "Gründe"
 sources = "Quellen"
 sinks = "Ziele"
 none = "Keine eingetragen"
-thalamus = "Agenten-Zugang"
+apps = "Begleit-Apps"
 
 [overview.approvals_open]
 one = "{count} Freigabe offen"

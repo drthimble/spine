@@ -83,15 +83,15 @@ thalamus = "[app] thalamus must be true or false"
 # settings and the overview speak of it.
 [thalamus]
 not_installed = "Thalamus is not installed; reinstall Spine with Dr.Thimble."
-# The overview's card “Agent access” (overview.html): whether Thalamus runs (one that does not
-# answer in a short time counts as not running) or the app is starting it, what it does, its link
-# and buttons, and the heading over Thalamus' output when a start or stop from there failed (a
-# short reason when there is none).
+# Thalamus' row in the overview's card “Companion apps” (overview.html): what it is, whether it
+# runs (one that does not answer in a short time counts as not running) or the app is starting
+# it, its link and buttons, and the heading over Thalamus' output when a start or stop from there
+# failed (a short reason when there is none).
 running = "Thalamus is running."
 starting = "Thalamus is starting …"
 not_running = "Thalamus is not running or does not answer."
-reads = "Claude Desktop and Claude Code read your wikis and banks through Thalamus."
-open = "Open Thalamus ↗"
+purpose = "MCP server for your agents' memory"
+open = "Open ↗"
 start = "Start"
 stop = "Stop"
 not_started = "Thalamus did not start:"
@@ -265,7 +265,7 @@ reasons = "Reasons"
 sources = "Sources"
 sinks = "Sinks"
 none = "None added"
-thalamus = "Agent access"
+apps = "Companion apps"
 
 [overview.approvals_open]
 one = "{count} approval open"

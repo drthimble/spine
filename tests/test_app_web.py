@@ -1036,10 +1036,10 @@ def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     assert "kein Home-Wiki" not in _page(client).text
 
 
-# --- the card "Agenten-Zugang" (Thalamus) -----------------------------------------------------
+# --- the card "Begleit-Apps", its row Thalamus ------------------------------------------------
 
 THALAMUS_ON = CONFIGURED + "[app]\nthalamus = true\n"
-THALAMUS_READS = "Claude Desktop und Claude Code lesen über Thalamus deine Wikis und Banken."
+THALAMUS_ROW = "Thalamus: MCP-Server für das Gedächtnis deiner Agenten"
 
 
 @pytest.fixture
@@ -1063,7 +1063,8 @@ def thalamus_calls(monkeypatch):
 
 
 def _thalamus_card(page: Node) -> Node:
-    return page.one("[data-card=thalamus]")
+    """Thalamus' row in the card "Begleit-Apps"."""
+    return page.one("[data-card=apps] [data-app=thalamus]")
 
 
 def _card_buttons(card: Node) -> list[tuple[str, str]]:
@@ -1076,8 +1077,8 @@ def test_no_thalamus_card_when_switched_off(client, inst, secret, thalamus_calls
     thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)     # running all the same
     thalamus_calls.url_calls = 0
     page = _page(log_in(client, secret))
-    assert page.first("[data-card=thalamus]") is None
-    assert "Agenten-Zugang" not in page.text
+    assert page.first("[data-card=apps]") is None
+    assert "Begleit-Apps" not in page.text
     assert thalamus_calls.finds == 0 and thalamus_calls.url_calls == 0
 
 
@@ -1086,22 +1087,24 @@ def test_thalamus_card_running(client, inst, secret, thalamus_calls, fake_thalam
     thalamus_calls.exe = fake_thalamus
     url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
-    card = _thalamus_card(_page(log_in(client, secret)))
+    page = _page(log_in(client, secret))
+    card = _thalamus_card(page)
     assert thalamus_calls.url_calls == 1                    # once per page load
-    assert card.one("h3").text == "Agenten-Zugang"
-    assert card.one(".t").text == "Thalamus läuft."
-    assert card.one(".d").text == THALAMUS_READS
-    link = card.one("a", text="Thalamus öffnen ↗")
+    assert page.one("[data-card=apps] h3").text == "Begleit-Apps"
+    assert card["id"] == "thalamus"                         # the anchor its buttons come back to
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus läuft."
+    link = card.one("a", text="Öffnen ↗")
     assert (link["href"], link["target"], link["rel"]) == (url, "_blank", "noreferrer")
     assert _card_buttons(card) == [("Stoppen", "/thalamus/stop#thalamus")]
     assert notes(card) == []
     # In English.
-    card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one("h3").text == "Agent access"
-    assert card.one(".t").text == "Thalamus is running."
-    assert card.one(".d").text == ("Claude Desktop and Claude Code read your wikis and banks "
-                                   "through Thalamus.")
-    assert card.one("a", text="Open Thalamus ↗")["href"] == url
+    page = english_page(in_english(client).get(f"{BASE}/"))
+    card = _thalamus_card(page)
+    assert page.one("[data-card=apps] h3").text == "Companion apps"
+    assert card.one(".t").text == "Thalamus: MCP server for your agents' memory"
+    assert card.one(".d").text == "Thalamus is running."
+    assert card.one("a", text="Open ↗")["href"] == url
     assert [text for text, _ in _card_buttons(card)] == ["Stop"]
 
 
@@ -1111,19 +1114,19 @@ def test_thalamus_card_not_running(client, inst, secret, thalamus_calls, fake_th
     thalamus_calls.exe = fake_thalamus
     card = _thalamus_card(_page(log_in(client, secret)))
     assert thalamus_calls.url_calls == 1
-    assert card.one(".t").text == "Thalamus läuft nicht oder antwortet nicht."
-    assert card.one(".d").text == THALAMUS_READS
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus läuft nicht oder antwortet nicht."
     assert card.first("a") is None
     assert _card_buttons(card) == [("Starten", "/thalamus/start#thalamus")]
     card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert [text for text, _ in _card_buttons(card)] == ["Start"]
 
 
 @pytest.mark.parametrize("running", [False, True], ids=["not_yet", "answering"])
 def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_calls,
                                                fake_thalamus, monkeypatch, running):
-    # The app opens its overview while its own start of Thalamus runs: the card says so, offers
+    # The app opens its overview while its own start of Thalamus runs: the row says so, offers
     # no "Start" and fetches itself from the overview every second; one that answers already is
     # running.
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
@@ -1132,21 +1135,21 @@ def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_ca
     monkeypatch.setattr(thalamus, "starting", lambda: True)
     card = _thalamus_card(_page(log_in(client, secret)))
     if running:
-        assert card.one(".t").text == "Thalamus läuft."
-        assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+        assert card.one(".d").text == "Thalamus läuft."
+        assert card.one("a", text="Öffnen ↗")["href"] == url
         assert card.get("hx-get") is None
         return
-    assert card.one(".t").text == "Thalamus wird gerade gestartet …"
-    assert card.one(".d").text == THALAMUS_READS
+    assert card.one(".t").text == THALAMUS_ROW
+    assert card.one(".d").text == "Thalamus wird gerade gestartet …"
     assert card.first("a") is None and card.all("button") == []
     assert (card["hx-get"], card["hx-trigger"], card["hx-select"], card["hx-swap"]) == (
         "/", "every 1s", "#thalamus", "outerHTML")
     card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is starting …"
+    assert card.one(".d").text == "Thalamus is starting …"
     # Once the start has ended, the card fetched anew shows the state, without polling.
     monkeypatch.setattr(thalamus, "starting", lambda: False)
     card = _thalamus_card(english_page(client.get(f"{BASE}/")))
-    assert card.one(".t").text == "Thalamus is not running or does not answer."
+    assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert card.get("hx-get") is None
 
 
@@ -1193,7 +1196,7 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
     assert [json.loads(line) for line in starts] == [
         ["app", "--include", str(inst.config_path), "--no-browser"]]
     card = _thalamus_card(_page(client))
-    assert card.one("a", text="Thalamus öffnen ↗")["href"] == url
+    assert card.one("a", text="Öffnen ↗")["href"] == url
     # Started once more while it runs: the include goes to the running one, no second start.
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
     assert len((fake_thalamus.parent / "starts.log").read_text(

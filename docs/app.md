@@ -78,7 +78,7 @@ stops nothing and goes into `logs/app.log`.
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
 you can repair the file while the app runs. Until `[app]` is repaired, its switch `thalamus` acts
-as off: the app does not start Thalamus, and the overview's card **Agent access** and the
+as off: the app does not start Thalamus, and the overview's card **Companion apps** and the
 sidebar's **Thalamus ↗** are missing.
 
 Once `spine.toml` has `[enrich]`, the app sets up the home wiki, the home of the summaries,
@@ -122,7 +122,7 @@ The main labels:
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
-| Overview card Agent access: Open Thalamus ↗ · Start · Stop | Karte Agenten-Zugang: Thalamus öffnen ↗ · Starten · Stoppen |
+| Overview card Companion apps: Thalamus: MCP server for your agents' memory · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten · Öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## The overview
@@ -172,18 +172,19 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
-- **Agent access**, only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
-  [Data & instance](#data--instance)): "Claude Desktop and Claude Code read your wikis and banks
-  through Thalamus." Each load of the overview asks Thalamus once whether it runs (`thalamus app
-  --url`, waiting at most 3 seconds). **Thalamus is running.** comes with **Open Thalamus ↗**,
-  which opens Thalamus' page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is
-  not running or does not answer.** comes with **Start**, which starts it as the switch does and
-  waits until it answers. The app opens its overview at once, before Thalamus it starts with
-  itself answers: until that start has ended the card says **Thalamus is starting …**, without a
-  button, and updates itself every second. The buttons do not change the switch: it decides whether Thalamus
-  starts with Spine. A start or stop that fails shows Thalamus' output in the card ("no output,
-  see logs/thalamus.log" when it printed nothing). Without Thalamus (a development install) the
-  card says it is not installed. Quitting Spine never ends Thalamus. On Windows this is built
+- **Companion apps**, the apps that come with Spine, one row each. Thalamus' row shows only
+  while **Start Thalamus with Spine** is on (`[app] thalamus`, see
+  [Data & instance](#data--instance)): "**Thalamus**: MCP server for your agents' memory". Each
+  load of the overview asks Thalamus once whether it runs (`thalamus app --url`, waiting at most
+  3 seconds). **Thalamus is running.** comes with **Open ↗**, which opens Thalamus' page in a new
+  tab, and **Stop** (`thalamus app --quit`). **Thalamus is not running or does not answer.**
+  comes with **Start**, which starts it as the switch does and waits until it answers. The app
+  opens its overview at once, before Thalamus it starts with itself answers: until that start has
+  ended the row says **Thalamus is starting …**, without a button, and updates itself every
+  second. The buttons do not change the switch: it decides whether Thalamus starts with Spine. A
+  start or stop that fails shows Thalamus' output in its row ("no output, see logs/thalamus.log"
+  when it printed nothing). Without Thalamus (a development install) the row says it is not
+  installed. Quitting Spine never ends Thalamus. On Windows this is built
   but not yet tried out, as Thalamus itself.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
@@ -715,11 +716,11 @@ app writes `thalamus = true` into `[app]` and starts Thalamus at once
 (`thalamus app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
 no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
-every start of the app starts it too, and the card **Agent access** on
+every start of the app starts it too, and its row in the card **Companion apps** on
 [the overview](#the-overview) opens, starts and stops it. While the switch is on, the sidebar
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
 when Thalamus is not installed, does not run or does not answer within a few seconds, the card
-**Agent access**, which says which (with **Start** when it is installed). Only the click asks
+**Companion apps**, which says which (with **Start** when it is installed). Only the click asks
 Thalamus (`thalamus app --url`), after the app's own start of it has ended; a page reads just the
 switch for it. Unticked and saved, the
 key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
