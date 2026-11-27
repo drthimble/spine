@@ -2266,12 +2266,23 @@ def test_runs_now_compares_the_starts_as_times():
     assert not runs_now(None, job) and not runs_now(run("2026-11-15T21:00:06+00:00"), None)
 
 
-def test_the_stylesheet_is_served(client):
-    # How the pages look is the browser's to judge; that the stylesheet comes is the app's.
-    response = client.get(f"{BASE}/static/app.css")         # a static file: no cookie needed
-    assert response.status_code == 200 and response.mimetype == "text/css"
-    assert response.get_data(as_text=True).strip()
-    response.close()
+def test_the_stylesheets_are_served(client):
+    # How the pages look is the browser's to judge; that the stylesheets come is the app's:
+    # base.css (shared with Thalamus) and app.css (Spine's own).
+    for name in ("base.css", "app.css"):
+        response = client.get(f"{BASE}/static/{name}")      # a static file: no cookie needed
+        assert response.status_code == 200 and response.mimetype == "text/css"
+        assert response.get_data(as_text=True).strip()
+        response.close()
+
+
+def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):
+    # app.css builds on base.css (its tokens, and a rule of the same weight wins when later).
+    log_in(client, secret)
+    for path in ("/", "/settings/sources", "/chats"):
+        page = client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', page) == [
+            "/static/base.css", "/static/app.css"]
 
 
 def test_the_app_script_is_served_and_every_page_loads_it(client, secret):

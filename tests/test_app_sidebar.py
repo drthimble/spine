@@ -101,6 +101,6 @@ def test_the_folded_page_names_each_link_in_its_title(client, inst):
 def test_the_sidebar_toggle_has_a_class_of_its_own():
     """The cards fold with details.fold; the sidebar's toggle has its own class, so the narrow
     layout that hides the toggle does not hide every card."""
-    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text(
-        encoding="utf-8")
+    static = Path(__file__).parent.parent / "spine_app" / "web" / "static"
+    css = "".join((static / name).read_text(encoding="utf-8") for name in ("base.css", "app.css"))
     assert re.search(r"(?<![\w.-])\.fold\b", css.replace("details.fold", "")) is None

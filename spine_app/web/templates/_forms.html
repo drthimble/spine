@@ -71,7 +71,7 @@
 {% macro tag_fields(form) -%}
 {% set boxes = form.tag_boxes %}
 {% set lock = " disabled" if boxes.locked else "" %}
-    <div class="field wide tags" role="group" aria-label="{{ t('forms.tags') }}">{{ t("forms.tags") }}
+    <div class="field wide boxes" role="group" aria-label="{{ t('forms.tags') }}">{{ t("forms.tags") }}
       {%- if not boxes.locked %}<input type="hidden" name="tags_editable" value="1">{% endif %}
       <span class="checks">
         {%- for tag in boxes.listed %}<label><input type="checkbox" name="tags" value="{{ tag }}"{% if tag in boxes.chosen %} checked{% endif %}> {{ tag }}</label>{% endfor %}

@@ -17,7 +17,8 @@
    without SVG favicons. #}
 <link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="any">
 <link rel="icon" href="{{ url_for('static', filename='spine-logo.svg') }}" type="image/svg+xml">
-{% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
 {% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
 </head>
@@ -25,7 +26,7 @@
 {% block page %}
 {# Folded (sidebar.template_context), the sidebar is a rail of icons: the texts of the links and
    of "Quit" are for screen readers only, a link names itself in its title, the language
-   switcher waits until it is unfolded again (app.css). #}
+   switcher waits until it is unfolded again (base.css). #}
 <div class="window{% if folded %} folded{% endif %}">
   <aside class="side">
     <div class="brand">
