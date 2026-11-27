@@ -190,6 +190,13 @@
       <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("settings.sinks.hindsight.content_chat") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("settings.sinks.hindsight.content_summary") }}</option></select>
     </label>
     <label class="field check"><input type="checkbox" name="no_create_bank"{% if form.no_create_bank %} checked{% endif %}> {{ t("settings.sinks.hindsight.no_create_bank") }}</label>
+    {#- async_sources: a box per source; async_editable tells the save the page showed them. #}
+    <div class="field wide boxes" role="group" aria-label="{{ t('settings.sinks.hindsight.async') }}">{{ t("settings.sinks.hindsight.async") }}
+      <input type="hidden" name="async_editable" value="1">
+      <span class="checks">
+        {%- for source in form.event_sources %}<label><input type="checkbox" name="async_sources" value="{{ source }}"{% if source in form.async_sources %} checked{% endif %}> {{ source }}</label>{% endfor %}
+      </span>
+    </div>
     {{ secret_field(t("settings.secret.key"), "api_key") }}
 {{ approval_field(form) }}
 {{ author_field(form, view.author) }}
@@ -232,8 +239,9 @@
     {% call more() %}
     <p>{{ t("settings.sinks.hindsight.more_content_html") }}</p>
     <p>{{ t("settings.sinks.hindsight.more_create_bank_html") }}</p>
+    <p>{{ t("settings.sinks.hindsight.more_async_html") }}</p>
     <p>{{ t("settings.sinks.hindsight.more_key_html") }}</p>
-    <p>{{ t("settings.sinks.by_hand_html", a="timeout", b="async_sources") }}</p>
+    <p>{{ t("settings.sinks.by_hand_one_html", a="timeout") }}</p>
     {% endcall %}
   </div>
 {% endcall %}

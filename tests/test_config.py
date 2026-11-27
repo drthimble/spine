@@ -1487,14 +1487,12 @@ def test_summary_sink_needs_a_bank_of_its_own(tmp_path):
     assert list(load_config(_write(tmp_path, text)).sinks) == ["wiki", "main", "team", "radar"]
 
 
-def test_summary_sink_takes_no_async_sources(tmp_path):
-    # The key counts, not its value: an empty list would be ignored as well.
-    for sources in ('["claude-code"]', "[]"):
-        text = WIKI_SINK + _TEAM + _SUMMARY + f"async_sources = {sources}\n"
-        with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: async_sources is not used with content = "summary" \(a summary is sent synchronously\)$"""):
-            load_config(_write(tmp_path, text))
-    text = WIKI_SINK + _TEAM + 'content = "chat"\nasync_sources = ["claude-code"]\n'
-    assert load_config(_write(tmp_path, text)).sinks["team"].async_sources == ("claude-code",)
+def test_summary_sink_takes_async_sources(tmp_path):
+    # The correction pass skips a summary Hindsight is still extracting (extracting), so a
+    # summary sink may send async like a chat sink.
+    for content in ("summary", "chat"):
+        text = WIKI_SINK + _TEAM + f'content = "{content}"\nasync_sources = ["claude-code"]\n'
+        assert load_config(_write(tmp_path, text)).sinks["team"].async_sources == ("claude-code",)
 
 
 # --- [enrich]: the LLM enrichment block ---

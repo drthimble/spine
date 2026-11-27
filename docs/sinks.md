@@ -210,8 +210,8 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
 [the research note](superpowers/specs/2026-11-14-hindsight-summary-recherche.md) (German).
 
 - **Config errors** when `spine.toml` is loaded: a summary sink without a wiki sink, one that
-  shares its bank with another sink, one with `async_sources`, and one without a `tags` filter
-  within the home wiki's when the home wiki has a filter.
+  shares its bank with another sink, and one without a `tags` filter within the home wiki's when
+  the home wiki has a filter.
 - **Errors of a run:** without `[enrich]`, and when the home wiki's repo is missing, `sync` skips
   the summary sink (rc 2) and runs the others.
 - **Waiting for the home wiki.** A chat goes out only once the home wiki has its chat file for
@@ -224,6 +224,13 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   the end of its summary line counts them. A chat that grew and is not approved again keeps its
   old document. When the bank's documents cannot be listed, the sink ends with
   `FINISH FAILED: cannot sync from the home wiki: <reason>` (rc 2); this run's deliveries stay.
+- **`async_sources`** works as on a chat sink: the chats of those sources go out last, and
+  Hindsight extracts them in the background. While it does, the bank's listing still shows the
+  summary's old hash, so the correction pass leaves alone every document with an open (pending
+  or processing) operation and compares it in the next run after Hindsight has finished. It
+  lists the open operations first, then the documents; when the operations cannot be listed, the
+  run ends with `FINISH FAILED: cannot sync from the home wiki: cannot list open operations: …`
+  as above. Deleting and rejecting wait for open operations as for a chat sink.
 - **Deleting and rejecting** a chat remove both its summary document and every transcript the
   bank holds, whatever `content` the sink has now.
 - **Switching an existing bank** from `chat` to `summary` keeps its transcripts and adds a

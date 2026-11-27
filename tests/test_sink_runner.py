@@ -1336,6 +1336,80 @@ def test_a_resend_counts_as_pushed_for_the_waiting_warning(tmp_path, close_after
     log.close()
 
 
+class _ExtractingSink(_SyncingSink):
+    """A _SyncingSink with HindsightSink's `extracting`: the item ids in `open` (raises
+    `extracting_error` if set). `calls` records "extracting" and "delivered" in call order."""
+
+    def __init__(self, namespace="team"):
+        super().__init__(namespace)
+        self.open: set[str] = set()
+        self.extracting_error: Exception | None = None
+        self.order: list[str] = []
+
+    def extracting(self):
+        self.order.append("extracting")
+        if self.extracting_error is not None:
+            raise self.extracting_error
+        return set(self.open)
+
+    def delivered(self):
+        self.order.append("delivered")
+        return super().delivered()
+
+
+def _extracting_once(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _ExtractingSink()
+    runner = _runner(db, log, sink, close_after, async_sources={"perplexity"})
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    assert runner.sync().n_items == 1
+    assert sink.async_by_doc == {f"{doc}#summary": True}
+    return log, sink, runner, doc
+
+
+def test_sync_delivered_skips_a_document_hindsight_is_still_extracting(tmp_path, close_after):
+    # Break caught: an async summary lists its old hash while Hindsight extracts it; the
+    # correction pass sent it again, run after run.
+    log, sink, runner, doc = _extracting_once(tmp_path, close_after)
+    sink.texts[doc], sink.open = "v2", {f"{doc}#summary"}
+    sink.order.clear()
+    s = runner.sync()
+    assert (s.n_synced, s.n_failed, s.finish_error) == (0, 0, None)
+    assert sink.compared == [] and sink.bank == {f"{doc}#summary": "v1"}
+    # Listed before the documents: an operation that finishes in between has its new hash there.
+    assert sink.order == ["extracting", "delivered"]
+    assert runner.cursor.pending_get("hindsight", "team") == set()
+    sink.open = set()                          # Hindsight has finished: the next run compares
+    s = runner.sync()
+    assert s.n_synced == 1 and sink.bank == {f"{doc}#summary": "v2"}
+    log.close()
+
+
+def test_sync_delivered_without_async_sources_does_not_ask_what_is_extracting(tmp_path,
+                                                                             close_after):
+    # Nothing is sent async: two GETs of the operations each run would buy nothing.
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _ExtractingSink()
+    runner = _runner(db, log, sink, close_after)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    runner.sync()
+    assert sink.order == ["delivered"]
+    log.close()
+
+
+def test_sync_delivered_reports_a_failing_operations_listing_as_finish_failed(tmp_path,
+                                                                             close_after):
+    log, sink, runner, doc = _extracting_once(tmp_path, close_after)
+    sink.extracting_error = RuntimeError("cannot list open operations: HTTP 500")
+    sink.order.clear()
+    s = runner.sync()
+    assert s.finish_error == ("cannot sync from the home wiki: cannot list open operations: "
+                              "HTTP 500")
+    assert (s.n_synced, s.n_failed) == (0, 0) and sink.order == ["extracting"]
+    log.close()
+
+
 def test_sync_of_a_sink_without_delivered_has_no_n_synced(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)

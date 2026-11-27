@@ -142,6 +142,7 @@ in `spine/sink/base.py` is their contract.
 | `render_chat(document_id, events, tags) -> list` | the items `upsert` gets for the chat instead of `render_branch`'s one per branch: another shape per branch, or one per chat; a raise fails the chat | `RadarSink` (the user turns per branch); `HindsightSink` with `with_author` (only the `context`); `WikiSink`, `HindsightSummarySink` (one per chat) |
 | `home` (attribute) | the home wiki's working copy: the chat waits until the home wiki has its file for the chat as it is now | `WikiSink` of another wiki, `HindsightSummarySink` |
 | `delivered()`, `outdated(doc, content_hash)` | a correction pass at the end of every sync: items whose copy differs are sent again | `HindsightSummarySink` |
+| `extracting() -> set[str]` | with `delivered`: the item ids the provider is still writing (an async upload); the correction pass of a sink with `async_sources` skips them | `HindsightSink` (its open operations) |
 | `delete(document_ids)` | `spine delete` and `spine reject` remove the chat; sync never calls it | `HindsightSink`, `WikiSink` |
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
@@ -164,8 +165,8 @@ What to mind with them:
   before they change anything.
 - **`outdated`** raises when the provider answers something unexpected rather than answer
   "differs": the chat then fails (rc 2) and the next run sends it in full from the retry list,
-  so a broken check never sends again silently, run after run. A raise of `delivered()` is the
-  run's `finish_error`.
+  so a broken check never sends again silently, run after run. A raise of `delivered()` or
+  `extracting()` is the run's `finish_error`.
 - **`probe`** sends one read-only request bounded by `PROBE_TIMEOUT` (`spine/probe.py`; read it
   at call time, so a test can set it small; `probe_get` does the GET). Return a short finding
   (ok), a `Notice` for a state that is fine but worth a note (warn: a bank not created yet), or

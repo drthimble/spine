@@ -132,7 +132,7 @@ bank      = "knowledge"
 # Event sources (not formats, not source names) sent with async=true: Hindsight answers at once
 # and extracts in the background. For big chats such as claude-code sessions, which would
 # otherwise run past `timeout`. They are: chatgpt, claude-chat, claude-code, hermes, openwebui,
-# perplexity.
+# perplexity. A summary sink (content = "summary") takes them too.
 async_sources = ["claude-code"]
 timeout = 120                            # seconds per request (default 120)
 # Hindsight creates a missing bank on the first delivery, with its default settings (no
@@ -171,7 +171,7 @@ timeout = 120                            # seconds per request (default 120)
 # approval    = "manual"
 # with_author = true       # names the top-level `author` in each document's context
 # The home wiki's chat file of each chat instead of its transcripts (default "chat"); needs a
-# wiki sink and takes no async_sources.
+# wiki sink.
 # content     = "summary"
 
 # The home wiki (docs/wiki-sharing.md): the summaries live here first, and every other wiki and every

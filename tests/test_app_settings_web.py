@@ -1487,7 +1487,8 @@ def test_sinks_renders_in_english(client, complete):
     for text in ('Whole chats (content = "chat"): Hindsight recommends keeping the richest form.',
                  "A sink with summaries or with “Approval: by me” needs a bank of its own.",
                  "Key: the API key of the Hindsight instance, if it requires one;",
-                 "(such as timeout or async_sources)"):
+                 "Send async (async_sources): the chats of the ticked sources go out last",
+                 "(such as timeout)"):
         assert text in more, text
     _edit(inst, local_wiki, "")
     assert _states(english_page(client.get(f"{BASE}/settings/sinks")))["wiki"].startswith(

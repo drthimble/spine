@@ -476,6 +476,40 @@ def test_summary_delete_waits_for_an_open_retain_of_any_of_the_chats_documents(m
     assert [m for m, _ in seen if m == "DELETE"] == []
 
 
+def test_extracting_lists_the_documents_of_open_operations_across_pages(monkeypatch):
+    # Break caught: an async summary showed its old hash while Hindsight extracted it, so the
+    # correction pass sent it again, run after run.
+    fake, seen = _fake_hindsight({
+        "pending": [_op("pending", f"x:{i}#summary", op_id=f"p{i}") for i in range(3)],
+        "processing": [_op("processing", "y:1#summary", op_id="q1"),
+                       _op("completed", "z:1#summary", op_id="q2"),   # a server ignoring status
+                       _op("processing", None, op_id="q3")]},        # no document: left out
+        page_size=2)
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    sink = HindsightSink("http://h:1", "team", namespace="c/team")
+    assert sink.extracting() == {"x:0#summary", "x:1#summary", "x:2#summary", "y:1#summary"}
+    assert [m for m, _ in seen] == ["GET"] * 4
+    assert seen[0][1].startswith("http://h:1/v1/default/banks/team/operations?status=pending")
+
+
+def test_extracting_of_a_bank_not_created_yet_is_empty(monkeypatch):
+    def fake_urlopen(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                     io.BytesIO(b'{"detail": "Bank \'team\' not found"}'))
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink().extracting() == set()
+
+
+def test_extracting_fails_loud_on_another_error(monkeypatch):
+    def fake_urlopen(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 500, "boom", {}, io.BytesIO(b"x"))
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match=r"^cannot list open operations: HTTP 500$"):
+        _summary_sink().extracting()
+
+
 def _fake_documents(items, *, total=None, seen=None):
     """urlopen double: GET .../documents?limit&offset answers with that page of `items` (paged
     like the server), `total` their number unless given. Records each URL in `seen`."""
