@@ -491,8 +491,8 @@ topic with a page (an alias works). An entry that leads nowhere is left out and 
 
 When a page's content grows larger than `split_tokens`, one LLM call proposes subtopics: it gets
 the page's overview, the existing subtopics and every chat of the page (its title and the first
-`split_excerpt_chars` characters of its chat file), and groups the chats under new slugs. **This
-one call carries every chat of the page**, so a very large page means one large request;
+`split_excerpt_chars` characters of its chat file's body), and groups the chats under new slugs.
+**This one call carries every chat of the page**, so a very large page means one large request;
 `split_excerpt_chars` makes it smaller. A group whose topic would not be promoted is dropped,
 unless its topic has a page already; so is one that `topics.toml` sends elsewhere. In the chat
 files of the groups kept, the labels that name the page's topic become `<topic>/<slug>` (the
@@ -539,8 +539,8 @@ rc 2.
 
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias
   works) from all their chats; `--all` rebuilds every generated page. Name topics or pass
-  `--all`, not both. A topic without a page, or whose page is your own, is an error before any
-  call: `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
+  `--all`, not both. A topic without a page is an error before any call:
+  `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
 - **`relabel`** gives every chat file the labels of its stored enrichment, where that enrichment
   is current for the file (the same content fingerprint and the current `ENRICH_VERSION`); the
   others are skipped. Only the `topics` line changes, and the labels a split gave the file are
@@ -585,8 +585,8 @@ from where you can put it back.
 It prints `--- rewrite ---`, a line per chat file (`[1/40] <chat_id> -> rewritten`, `unchanged`,
 `skipped` or `FAILED: <reason>`), then `rewrite: rewritten=… unchanged=… skipped=… failed=…`,
 and finishes the run as `sync` does (pages, one commit, publish), with the same lines. A chat that
-failed (e.g. its file could not be read, its old text not committed, the chat template is
-missing, the `topics.toml` is broken) leaves its file as it is and the others go on; the run ends
+failed (e.g. its file could not be read, its old text not committed, the `topics.toml` is
+broken) leaves its file as it is and the others go on; the run ends
 with rc 2. Writing the chat files costs no LLM call; what costs is the page step, which rebuilds
 the pages whose chats changed (see above).
 
@@ -606,9 +606,10 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
   `$open_questions` and `$hard_facts`. Each hard fact is a task-list line with its topic and key
   in bold, ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, which
-  Thalamus reads as a fact (key and value): whoever corrects the summary ticks the facts that
-  hold and are worth looking up, and may add a note behind a line; a grown chat's file written
-  anew keeps both (only for `$hard_facts` at the start of a line, not indented: see
+  Thalamus reads as a fact (key and value; a `*` in the key is written as `&#42;`, which
+  Markdown shows as `*`, so it cannot end the bold text early): whoever corrects the summary
+  ticks the facts that hold and are worth looking up, and may add a note behind a line; a grown
+  chat's file written anew keeps both (only for `$hard_facts` at the start of a line, not indented: see
   [Chat files](#chat-files)). A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
@@ -1075,9 +1076,9 @@ anything (no prompt), and a forge that stops answering fails the command after a
 
 ### Pulling before every run
 
-Every command that writes into the wiki (`sync`, `run`, `spine wiki regen` and `relabel`,
-`spine delete --yes` and `spine reject`) first **pulls**: it checks the repo, its remote `origin`
-and that it is on `branch`; commits what an aborted run left in spine's paths
+Every command that writes into the wiki (`sync`, `run`, `spine wiki regen`, `relabel` and
+`rewrite`, `spine delete --yes` and `spine reject`) first **pulls**: it checks the repo, its
+remote `origin` and that it is on `branch`; commits what an aborted run left in spine's paths
 (`spine: changes from an unfinished run`); fetches origin and merges `origin/<branch>`: a
 fast-forward when spine has no commit of its own, else a merge commit. Not a rebase: after
 spine's pull request was squash-merged a rebase would fail, while a merge recognises the same
@@ -1085,11 +1086,10 @@ changes on both sides. A pull that fails skips the wiki before anything is writt
 (`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
-`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, the pages
-below `pages/` with their page data, `SCHEMA.md` and
-`wiki-schema.toml`, and commits the merge. This happens when the forge squash-merged an older
-state of spine's pull request, so merge spine's pull requests with "Create merge commit" rather
-than squash.
+`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, every file
+below `pages/` and `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge.
+This happens when the forge squash-merged an older state of spine's pull request, so merge
+spine's pull requests with "Create merge commit" rather than squash.
 
 Any other conflict (the same lines changed here and on the forge in a chat file,
 `_meta/topics.toml` or `notes/`) needs you. The merge is aborted and the tree left as it was:
@@ -1185,6 +1185,7 @@ Every wiki command writes one row into the run log (see
 | `spine wiki init` | `action: "init"`, `sink`, `result`: `cloned`, `created` or `present` |
 | `spine wiki regen` | `action: "regen"`, `sink`, and `finish` (the counts of the `finish:` line, with `page_failures` and what publishing did) or `finish_error` |
 | `spine wiki relabel` | `action: "relabel"`, `sink`, and `finish` (as for `regen`, plus `relabeled`, `relabel_unchanged`, `relabel_skipped`) or `finish_error` |
+| `spine wiki rewrite` | `action: "rewrite"`, `sink` (the home wiki), `since` (as given, or `null`), and `finish` (as for `regen`, plus `rewrite_skipped` and `rewrite_failures`) or `finish_error` |
 | `spine wiki edit` | `action: "edit"`, `sink` (the home wiki), `document_id`, `result`: `written` or `unchanged` |
 
 A wiki command that stops before it starts its work (a missing wiki, no `[enrich]`, a failed
@@ -1200,8 +1201,9 @@ Agents read the wiki through Thalamus; spine itself never does. Give the wiki a 
 (or push the repo to one yourself). Thalamus reads the same connection `[wikis.<name>]` as spine:
 it includes `spine.toml` (each wiki there becomes a read-only source) or names the connection
 from a source of its own (`wiki = "<name>"`), as Thalamus' own documentation describes; a private
-repo needs the connection's token. Leave `_meta/**` and `SCHEMA.md` (spine's bookkeeping) out of
-search; spine is the wiki's only writer.
+repo needs the connection's token. Thalamus leaves `_meta/` (spine's bookkeeping) out of search
+by default, as every path segment that starts with `_`; `SCHEMA.md` stays searchable, since
+agents need the conventions. Spine is the wiki's only writer.
 `thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
 `_meta/`, `SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds
 heading anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).
