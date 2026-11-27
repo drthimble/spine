@@ -1,9 +1,11 @@
 """Spine logo, Vanilla-WoW style: a 64x64 painted action-bar icon.
 
-    python3 icon/spine_logo.py icon/spine-logo.svg
-    python3 icon/spine_logo.py icon/spine-logo-violet.svg violet
+    python3 icon/spine_logo.py spine_app/web/static/spine-logo.svg   # the app's logo (mint)
+    python3 icon/spine_logo.py spine-logo-violet.svg violet          # the violet one
 
-The optional second argument picks the glow: mint (default) or violet (405 nm).
+The optional second argument picks the glow: mint (default) or violet (405 nm). Only the app's
+copy is kept as a file; make the violet logo with the second line when it is needed.
+icon/build_app_icons.py makes the app's .ico and .png from the app's copy.
 """
 import sys
 
