@@ -101,6 +101,22 @@ class SinkConfig:
     push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
 
 
+# The sampling parameters of [enrich] (EnrichConfig), each sent top-level in every request of
+# the language model only when set: an unset one is the server's default (vLLM: the model's
+# generation_config.json). Per key its range (_sampling): low, high, whether low itself is
+# allowed; top_k is a whole number from 0 (0: every token). top_k, min_p and repetition_penalty
+# are no fields of OpenAI's API; vLLM takes them top-level, other servers may refuse them.
+SAMPLING_RANGES = {
+    "temperature": (0.0, 2.0, True),
+    "top_p": (0.0, 1.0, False),
+    "min_p": (0.0, 1.0, True),
+    "presence_penalty": (-2.0, 2.0, True),
+    "repetition_penalty": (0.0, 2.0, False),
+}
+SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty",
+                 "repetition_penalty")
+
+
 @dataclass(frozen=True)
 class EnrichConfig:
     base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
@@ -120,6 +136,19 @@ class EnrichConfig:
     chars_per_token: float = 3.0      # the token estimate: characters per token
     thinking_off: str | None = None   # the ways to turn thinking off (spine.enrich.thinking),
                                       # anchored like tags; None = the shipped list
+    # SAMPLING_KEYS: None = not sent, the server's default; extra_body wins over them.
+    temperature: float | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    min_p: float | None = None
+    presence_penalty: float | None = None
+    repetition_penalty: float | None = None
+
+    @property
+    def sampling(self) -> dict:
+        """The sampling parameters that are set, in the order of SAMPLING_KEYS."""
+        return {key: getattr(self, key) for key in SAMPLING_KEYS
+                if getattr(self, key) is not None}
 
 
 @dataclass(frozen=True)
@@ -332,7 +361,7 @@ _SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank")
 _ENRICH_KEYS = frozenset({"base_url", "model", "tags", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
-                          "thinking_off"})
+                          "thinking_off", *SAMPLING_KEYS})
 # The [archive] keys: ArchiveConfig's fields.
 _ARCHIVE_KEYS = frozenset({"path", "level"})
 
@@ -407,6 +436,32 @@ def _number(table: dict, key: str, where: str, *, seconds: bool = False) -> floa
         raise ConfigError("config.not_positive_seconds" if seconds
                           else "config.not_positive_number", where=where, key=key)
     return float(value)
+
+
+def _sampling(table: dict, where: str) -> dict:
+    """The sampling parameters (SAMPLING_KEYS) `table` sets: top_k a whole number from 0, every
+    other one a number in its range of SAMPLING_RANGES, as a float."""
+    values = {}
+    for key in SAMPLING_KEYS:
+        if key not in table:
+            continue
+        if key == "top_k":
+            values[key] = _int(table, key, where, least=0)
+            continue
+        low, high, low_allowed = SAMPLING_RANGES[key]
+        value = table[key]
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not low <= value <= high
+                or (value == low and not low_allowed)):
+            raise ConfigError("config.number_from_to" if low_allowed else "config.number_above_to",
+                              where=where, key=key, low=_plain(low), high=_plain(high))
+        values[key] = float(value)
+    return values
+
+
+def _plain(number: float) -> str:
+    """`number` as a message names it: 2.0 as 2, 0.5 as 0.5."""
+    return f"{number:g}"
 
 
 def _bool(table: dict, key: str, where: str) -> bool | None:
@@ -718,11 +773,12 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
                if key in e}
     if "extra_body" in e and not isinstance(e["extra_body"], dict):
         raise ConfigError("config.extra_body_not_table")
+    sampling = _sampling(e, where)
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     paths = {key: anchor_path(e[key], config_dir)
              for key in ("tags", "prompt", "merge_prompt", "thinking_off") if key in e}
-    cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths))
+    cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths | sampling))
     # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
     if not 1 <= cfg.max_input_tokens * cfg.chars_per_token < math.inf:
         raise ConfigError("config.split_budget")

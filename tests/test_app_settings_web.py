@@ -586,8 +586,9 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     # "Ändern" and "… hinzufügen" (wiki, bank, source); "Anderer Ordner…" and the console source's
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
     # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
-    # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS).
-    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1
+    # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS); "Erweitert" in the
+    # language model's form.
+    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1 + 1
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -976,8 +977,10 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
-    # the home wiki, the author's name and e-mail
-    assert len(targets) == 14
+    # the home wiki, the author's name and e-mail, the language model's six sampling fields
+    # (each also at the help of "Erweitert")
+    assert len(targets) == 14 + 6
+    assert sum("advanced_help" in target for target in targets) == 6
     for target in targets:
         assert all(part in ids for part in target.split()), target
 

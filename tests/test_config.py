@@ -1596,6 +1596,9 @@ def test_enrich_block_parses_with_defaults(tmp_path):
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
     assert (e.prompt, e.merge_prompt, e.chars_per_token, e.thinking_off) == (None, None, 3.0, None)
+    # No sampling parameter set: none is sent, the server's defaults hold.
+    assert (e.temperature, e.top_p, e.top_k, e.min_p, e.presence_penalty,
+            e.repetition_penalty, e.sampling) == (None, None, None, None, None, None, {})
 
 
 def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
@@ -1610,7 +1613,9 @@ def test_enrich_block_reads_every_key(tmp_path):
         language='"en"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
-        merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
+        merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"',
+        temperature="0.7", top_p="0.8", top_k="20", min_p="0", presence_penalty="1.5",
+        repetition_penalty="1"))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", tags="/abs/tags.txt",     # absolute: kept
         api_key_file=str(tmp_path / "secrets" / "llm.key"),
@@ -1618,8 +1623,14 @@ def test_enrich_block_reads_every_key(tmp_path):
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
         merge_prompt="/abs/merge.md", chars_per_token=4.0,
-        thinking_off=str(tmp_path / "ways.json"))
+        thinking_off=str(tmp_path / "ways.json"),
+        temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5,
+        repetition_penalty=1.0)
     assert type(load_config(p).enrich.timeout) is float           # TOML int 60 -> 60.0
+    assert type(load_config(p).enrich.repetition_penalty) is float   # TOML int 1 -> 1.0
+    assert load_config(p).enrich.sampling == {
+        "temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5,
+        "repetition_penalty": 1.0}
     assert type(load_config(p).enrich.chars_per_token) is float   # TOML int 4 -> 4.0
 
 
@@ -1673,6 +1684,27 @@ def test_enrich_rejects_bad_numbers(tmp_path):
         _write(tmp_path, _enrich_block(chars_per_token="3.7"))).enrich.chars_per_token == 3.7
 
 
+def test_enrich_sampling_parameters_take_their_ranges(tmp_path):
+    for key, good in (("temperature", ("0", "2", "1.0")), ("top_p", ("1", "0.01")),
+                      ("min_p", ("0", "1")), ("presence_penalty", ("-2", "2", "0")),
+                      ("repetition_penalty", ("0.5", "2")), ("top_k", ("0", "1", "40"))):
+        for value in good:
+            e = load_config(_write(tmp_path, _enrich_block(**{key: value}))).enrich
+            assert e.sampling == {key: float(value) if key != "top_k" else int(value)}
+    from_to = {"temperature": (0, 2), "min_p": (0, 1), "presence_penalty": (-2, 2)}
+    for key, (low, high) in from_to.items():
+        for bad in (str(low - 1), str(high + 0.5), "true", '"0.7"', "inf", "nan"):
+            assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
+                    == f"[enrich] {key} must be a number from {low} to {high}")
+    for key, high in (("top_p", 1), ("repetition_penalty", 2)):
+        for bad in ("0", "-0.1", str(high + 0.5), "false", '"1"'):
+            assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
+                    == f"[enrich] {key} must be a number above 0 and at most {high}")
+    for bad in ("-1", "1.5", "true", '"20"'):
+        assert (_config_error(tmp_path, _enrich_block(top_k=bad))
+                == "[enrich] top_k must be a non-negative integer")
+
+
 _BUDGET = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 
 
@@ -1700,8 +1732,9 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 
 _ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
-                 "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
-                 "tags, thinking_off, timeout")
+                 "language, max_input_tokens, max_output_tokens, merge_prompt, min_p, model, "
+                 "presence_penalty, prompt, repetition_penalty, tags, temperature, "
+                 "thinking_off, timeout, top_k, top_p")
 
 
 @pytest.mark.parametrize("key, value", [

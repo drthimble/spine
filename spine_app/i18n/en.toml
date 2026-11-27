@@ -752,6 +752,10 @@ more_batch_html = "<b>Chats per update</b> (<code>[app] enrich_batch</code>): at
 more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</code>, never in spine.toml, and is never shown. Leaving the field empty keeps the current value; if you'd rather not type the key into the browser, create the file yourself and save with the field empty."
 more_new_key_html = "A new key replaces the old one, including an environment variable (<code>api_key_env</code>). Other settings in <code>[enrich]</code> (such as <code>timeout</code>) are set by hand; the form leaves them as they are."
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."
+advanced = "Advanced"
+server_default = "server default"
+advanced_help_html = "How the model picks its words (sampling). Spine does not send an empty field; the server's default applies then (with vLLM, the model's <code>generation_config.json</code>). <code>temperature</code> 0 to 2, <code>top_p</code> above 0 to 1, <code>top_k</code> a whole number from 0 (0: every word), <code>min_p</code> 0 to 1, <code>presence_penalty</code> −2 to 2, <code>repetition_penalty</code> above 0 to 2 (1: none). <code>top_k</code>, <code>min_p</code> and <code>repetition_penalty</code> are not part of the OpenAI API; vLLM takes them, other servers may refuse them. What <code>extra_body</code> holds wins over these fields."
+advanced_example_html = "<b>Example Qwen</b> (the maker's values): without thinking <code>temperature</code> 0.7, <code>top_p</code> 0.8, <code>top_k</code> 20, <code>min_p</code> 0, <code>presence_penalty</code> 1.5, <code>repetition_penalty</code> 1; with thinking 1.0, 0.95, 20, 0, 0, 1. With <code>temperature</code> 0 the model always picks the most likely word; some models then repeat themselves endlessly until the answer is cut off at <code>max_output_tokens</code>."
 more_cut_off_html = "<b>If the model still cuts off answers</b> or its thinking cannot be turned off, you can still adjust <code>[enrich]</code> by hand: a higher <code>max_output_tokens</code> with a lower <code>max_input_tokens</code>, so that both fit in the context (see <code>spine.toml.example</code>), or a method the app doesn't know, in <code>extra_body</code> or in your own list of methods (<code>thinking_off</code>; see <code>docs/enrichment.md</code>)."
 
 # Why the tags or the language model were refused (processing.py).
@@ -762,6 +766,8 @@ invalid = "The tags cannot be saved like this: {problem}"
 # The line of the tag file the core's reason is about ({detail}: its number and the reason).
 line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per update”."
+sampling_number = "Please enter a number for “{key}”, such as 0.7, or leave the field empty."
+sampling_integer = "Please enter a whole number for “{key}”, such as 20, or leave the field empty."
 
 # The core's message on a tag list in the Tags card (processing.tag_message; {message}: its
 # text, core.tags.*) as a sentence.
@@ -1120,6 +1126,8 @@ untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
 summary_async = "{where} async_sources is not used with content = \"summary\" (a summary is sent synchronously)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
+number_from_to = "{where} {key} must be a number from {low} to {high}"
+number_above_to = "{where} {key} must be a number above {low} and at most {high}"
 split_budget = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 archive_not_table = "[archive] must be a table"
 archive_level = "[archive] level must be an integer from 0 to 9"

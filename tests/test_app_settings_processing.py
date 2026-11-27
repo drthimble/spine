@@ -263,6 +263,8 @@ def _shown(client) -> dict:
     '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n'
     'language = "en"\ntimeout = 99\n',
     '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "other.txt"\n',
+    '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\ntags = "tags.txt"\n'
+    'temperature = 1\ntop_k = 20\n',
 ])
 def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst, enrich):
     # The model's fields as the page shows them (a tag file written by hand stays): a save of
@@ -278,6 +280,85 @@ def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst,
     assert load_config(inst.config_path).enrich == before
     assert inst.config_path.read_text(encoding="utf-8").count("language") \
         == enrich.count("language")
+
+
+# --- "Erweitert": the sampling parameters ------------------------------------------------
+
+SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
+
+
+def _advanced(page: Node) -> Node:
+    return _enrich_form(page).one("details.advanced")
+
+
+def test_advanced_is_closed_and_empty_while_nothing_is_set(client, inst):
+    _enrich_toml(inst, "m")
+    page = _page(client, part="processing")
+    advanced = _advanced(page)
+    assert advanced.one("summary").text == "Erweitert" and not is_open(advanced)
+    sent = fields(advanced)
+    assert list(sent) == list(SAMPLING) and set(sent.values()) == {""}
+    assert {node["placeholder"] for node in advanced.all("input")} == {"Standard des Servers"}
+    assert "generation_config.json" in advanced.text and "Qwen" in advanced.text
+
+
+def test_advanced_writes_the_sampling_parameters_and_an_empty_field_takes_one_out(client, inst):
+    _enrich_toml(inst, "m", "top_k = 40\nmin_p = 0.1\n")
+    sent = _shown(client) | {"temperature": "0,7", "top_p": "0.8", "top_k": "20",
+                             "presence_penalty": "1.5", "repetition_penalty": "1", "min_p": ""}
+    response = client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    # Same address and model: saved, no check of its own.
+    assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.sampling == {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
+                               "presence_penalty": 1.5, "repetition_penalty": 1.0}
+    assert "min_p" not in inst.config_path.read_text(encoding="utf-8")
+    advanced = _advanced(_page(client, part="processing"))
+    assert is_open(advanced)
+    assert fields(advanced) == {"temperature": "0.7", "top_p": "0.8", "top_k": "20",
+                                "min_p": "", "presence_penalty": "1.5",
+                                "repetition_penalty": "1"}
+
+
+def test_a_sampling_field_the_request_lacks_stays_as_written(client, inst):
+    # A page from before "Erweitert" sends no sampling field: what is written stays.
+    _enrich_toml(inst, "m", "temperature = 0.7\n")
+    sent = {key: value for key, value in _shown(client).items() if key not in SAMPLING}
+    assert client.post(f"{BASE}/settings/enrich", data=sent | {"model": "n"},
+                       headers=OWN).status_code == 303
+    enrich = load_config(inst.config_path).enrich
+    assert (enrich.model, enrich.temperature) == ("n", 0.7)
+
+
+@pytest.mark.parametrize("key, value, message", [
+    ("temperature", "warm", "Bitte bei „temperature“ eine Zahl angeben"),
+    ("top_p", "1e-3", "Bitte bei „top_p“ eine Zahl angeben"),
+    ("top_k", "2.5", "Bitte bei „top_k“ eine ganze Zahl angeben"),
+])
+def test_a_sampling_field_that_is_no_number_is_refused(client, inst, key, value, message):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich", data=_shown(client) | {key: value},
+                           headers=OWN)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert message in " ".join(_warns(_card(page, "enrich")))
+    advanced = _advanced(page)
+    assert is_open(advanced) and fields(advanced)[key] == value          # kept
+    assert advanced.one(f"input[name={key}]")["aria-invalid"] == "true"
+    assert inst.config_path.read_bytes() == before
+
+
+def test_a_sampling_value_out_of_its_range_is_the_core_s_refusal(client, inst):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich", data=_shown(client) | {"temperature": "3"},
+                           headers=OWN)
+    assert response.status_code == 422
+    assert "temperature muss eine Zahl von 0 bis 2 sein" in " ".join(
+        _warns(_card(_parsed(response), "enrich")))
+    assert inst.config_path.read_bytes() == before
 
 
 def test_the_box_takes_the_own_tag_file(client, inst):

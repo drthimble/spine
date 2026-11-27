@@ -61,8 +61,20 @@ def test_payload_defaults_without_extra_body():
     client = OpenAIChatClient("http://llm/v1", "m",
                               transport=lambda p: seen.append(p) or _ok("{}"))
     client.complete(USER, None)
-    assert seen == [{"model": "m", "messages": USER, "temperature": 0, "max_tokens": 8192}]
+    # No temperature of its own: an unset sampling parameter is the server's default.
+    assert seen == [{"model": "m", "messages": USER, "max_tokens": 8192}]
     assert client.model == "m"
+
+
+def test_payload_sends_the_sampling_parameters_set_and_extra_body_wins():
+    seen = []
+    client = OpenAIChatClient("http://llm/v1", "m",
+                              sampling={"temperature": 0.7, "top_k": 20, "min_p": 0.0},
+                              extra_body={"top_k": 5},
+                              transport=lambda p: seen.append(p) or _ok("{}"))
+    client.complete(USER, None)
+    assert seen == [{"model": "m", "messages": USER, "max_tokens": 8192, "temperature": 0.7,
+                     "top_k": 5, "min_p": 0.0}]
 
 
 def test_completion_reads_content_finish_reason_and_usage():
@@ -201,7 +213,7 @@ def test_http_posts_to_chat_completions_with_optional_bearer(monkeypatch):
     assert req.get_method() == "POST" and req.full_url == "http://llm/v1/chat/completions"
     assert req.get_header("Authorization") == "Bearer k"
     assert req.get_header("Content-type") == "application/json"
-    assert json.loads(req.data) == {"model": "m", "messages": USER, "temperature": 0,
+    assert json.loads(req.data) == {"model": "m", "messages": USER,
                                     "max_tokens": 8192}
     assert timeout == 12.5
     OpenAIChatClient("http://llm/v1", "m").complete(USER, None)
@@ -295,7 +307,7 @@ def test_http_sends_the_request_once_more_when_the_connection_dropped(monkeypatc
     sent = [(r.get_method(), r.full_url, json.loads(r.data), r.get_header("Authorization"),
              r.get_header("Content-type")) for r in seen]
     assert sent == [("POST", "http://llm/v1/chat/completions",
-                     {"model": "m", "messages": USER, "temperature": 0, "max_tokens": 8192},
+                     {"model": "m", "messages": USER, "max_tokens": 8192},
                      "Bearer k", "application/json")] * 2
 
 

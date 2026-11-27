@@ -138,6 +138,13 @@ home wiki. Save the tags first: without a valid `tags.txt` the form is refused. 
 says so, and the box **Use tags from tags.txt** switches it to `tags.txt`. With address and
 model unchanged and no key typed in, the form changes only **Chats per update**.
 
+**Advanced** (folded) in the same form holds the sampling parameters `temperature`, `top_p`,
+`top_k`, `min_p`, `presence_penalty` and `repetition_penalty`. An empty field takes the key out
+of `[enrich]`, so the server's default applies (with vLLM, the model's
+`generation_config.json`); a decimal may have a comma. The fold is open while one of them is
+set. Its help gives the ranges and, as an example, the maker's values for Qwen; what they do and
+why `temperature = 0` can fail: [Sampling](enrichment.md#sampling).
+
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
 thinking off (in `extra_body`), or, when no known way turns it off, raises `max_output_tokens`,
@@ -342,7 +349,7 @@ These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 
 - a radar sink, a wiki without a forge, which wiki is your own (`home`);
 - `[enrich]` keys beyond the form, such as `timeout`, `max_output_tokens`, `max_input_tokens`
-  and `extra_body`;
+  and `extra_body` (the sampling parameters are under **Advanced**);
 - a wiki's `page_prompt` or `push_attempts`, a bank's `timeout` or `async_sources`.
 
 Some changes the forms cannot make well:

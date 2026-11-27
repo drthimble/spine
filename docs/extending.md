@@ -284,7 +284,8 @@ class ChatClient(Protocol):
 **2. Build it** in `build_llm_client` (`spine/wiring.py`) instead of `OpenAIChatClient`. It gets
 the whole `EnrichConfig`, its `api_key` read from `api_key_env` or `api_key_file` (`None` without
 them); pass on what the client needs: `base_url`, `model`, `api_key`, `timeout`,
-`max_output_tokens`, `extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
+`max_output_tokens`, `sampling` (the sampling parameters that are set, a dict; send only these),
+`extra_body`. `tags`, `language` and `max_input_tokens` belong to the enricher. `extra_body` is a
 free TOML table that `OpenAIChatClient` merges into every request body; give it the meaning that
 fits your API, or raise on a non-empty one rather than drop it silently.
 

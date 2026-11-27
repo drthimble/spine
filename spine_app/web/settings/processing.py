@@ -6,7 +6,11 @@ the file says (so a first save adds no [app] for the default, and a broken enric
 repaired). The form has no language: the language of the summaries ([enrich] language) is chosen
 at the home wiki (sinks.save_summary_language), and the form leaves it as written. A form whose
 address and model are as the page showed them, without a key typed in, leaves [enrich] as
-written: it writes the batch size and, with an [enrich], takes a key file placed by hand. A tag
+written: it writes the batch size and, with an [enrich], takes a key file placed by hand. Its
+fold "Advanced" holds the sampling parameters (SAMPLING_KEYS: temperature, top_p, ...): an empty
+field takes the key out of [enrich], so the server's default holds; a field the request lacks
+leaves its key as written, a number is written as one (a comma taken for the point), the core
+checks its range. A tag
 file written by hand into [enrich] stays until the form's box "Use tags from tags.txt" is
 ticked. Saving a new language model (a new [enrich], another
 base_url or model) takes the old model's ways to turn thinking off out of extra_body and starts
@@ -36,6 +40,7 @@ from pathlib import Path
 
 import flask
 
+from spine.config import SAMPLING_KEYS
 from spine.enrich.tags import TagListError, load_tags
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
@@ -69,21 +74,42 @@ log = logging.getLogger(__name__)
 # The key of why the language model cannot be saved yet (its text names TAGS_FILE: _tags_missing).
 NO_TAGS = text_key("settings.processing.errors.no_tags")
 _DIGITS = re.compile(r"[0-9]+")
+# A number of a sampling field: an integer for top_k, else a decimal (a comma taken for the
+# point), no exponent, no sign but a leading minus.
+_INTEGER = re.compile(r"-?[0-9]{1,6}")
+_DECIMAL = re.compile(r"-?[0-9]{1,6}(?:\.[0-9]{1,12})?|-?\.[0-9]{1,12}")
 
 
 def page_context(view, refusal: Refusal | None) -> dict:
     """What settings.html needs of this part: the values of its forms (the tag list, the
     language model with the batch size), a refused one's inputs in their place (form_values)."""
     enrich = view.enrich
+    sampling = (enrich.sampling or {}) if enrich else {}
     enrich_form = form_values(refusal, "enrich", "enrich", dict(
         base_url=enrich.base_url if enrich else "",
         model=enrich.model if enrich else "",
-        enrich_batch=view.batch, own_tags=False))
+        enrich_batch=view.batch, own_tags=False,
+        **{key: _shown_number(sampling.get(key)) for key in SAMPLING_KEYS}))
+    # "Advanced" stands open while one of its fields is set or refused.
+    advanced_open = any(getattr(enrich_form, key) for key in SAMPLING_KEYS) or bool(
+        enrich_form.refusal and enrich_form.refusal.field in SAMPLING_KEYS)
     return dict(tags_file=TAGS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
+                sampling_keys=SAMPLING_KEYS, advanced_open=advanced_open,
                 tags_form=form_values(refusal, "tags", "tags", dict(tags=view.tags_text)),
                 enrich_form=enrich_form,
                 tag_error=tag_message(view.tag_error),
                 tag_warnings=[text for text in map(tag_message, view.tag_warnings) if text])
+
+
+def _shown_number(value) -> str:
+    """A sampling parameter as its field shows it: "" when unset, else as written (an integer as
+    one, 0.7 as 0.7); a value written by hand that is no number as it stands, for the core to
+    refuse."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value)) if abs(value) < 1e15 else repr(value)
+    return str(value)
 
 
 # The core's message on a tag list that its row in the Tags card says already: a wiki without
@@ -130,8 +156,9 @@ def save_enrich():
     given_batch = form.get("enrich_batch", "")
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
     own_tags = "own_tags" in form     # the box beside a tag file written by hand
+    given_sampling = {key: form[key].strip() for key in SAMPLING_KEYS if key in form}
     kept = dict(base_url=masked_url(base_url), model=model,
-                enrich_batch=given_batch, own_tags=own_tags)
+                enrich_batch=given_batch, own_tags=own_tags, **given_sampling)
 
     def refused(message: str, field: str = "") -> tuple[str, int]:
         return render(422, "enrich", _secret_not_kept(message, api_key, "key"),
@@ -141,16 +168,27 @@ def save_enrich():
     if batch is None:
         return refused(t("settings.processing.errors.batch", max=MAX_ENRICH_BATCH),
                        "enrich_batch")
+    sampling = {}
+    for key, given in given_sampling.items():
+        value = _sampling_value(key, given)
+        if value is False:
+            message = (t("settings.processing.errors.sampling_integer", key=key)
+                       if key == "top_k" else
+                       t("settings.processing.errors.sampling_number", key=key))
+            return refused(message, key)
+        sampling[key] = value
     instance = app_state().instance
     view = read_settings(instance)          # what the page showed of [enrich]
     shown = view.enrich
+    shown_sampling = (shown.sampling or {}) if shown else {}
     unchanged = not api_key and not own_tags and (base_url, model) == (
-        (shown.base_url, shown.model) if shown else ("", ""))
+        (shown.base_url, shown.model) if shown else ("", "")) and all(
+        _same(shown_sampling.get(key), value) for key, value in sampling.items())
     keep_tags = view.tags_elsewhere is not None and not own_tags
     problem = None if unchanged or keep_tags else _tags_missing(instance.config_path.parent)
     if problem is not None:
         return refused(problem)
-    change = _EnrichChange(instance, base_url, model, bool(api_key), batch,
+    change = _EnrichChange(instance, base_url, model, bool(api_key), batch, sampling,
                            batch_only=unchanged, keep_tags=keep_tags)
     response = _edit("enrich", change, kept, typed=api_key, what="key")
     if response is not None:
@@ -189,6 +227,26 @@ def _batch(given: str) -> int | None:
     return batch if 1 <= batch <= MAX_ENRICH_BATCH else None
 
 
+def _sampling_value(key: str, given: str):
+    """The value of the sampling field `key` the form sent (`given`, stripped): None when empty
+    (the key goes, the server's default holds), an int for top_k, else a float (a comma taken
+    for the point); False when it is no such number. The range is the core's to check."""
+    if not given:
+        return None
+    if key == "top_k":
+        return int(given) if _INTEGER.fullmatch(given) else False
+    text = given.replace(",", ".")
+    return float(text) if _DECIMAL.fullmatch(text) else False
+
+
+def _same(written, value) -> bool:
+    """Whether a sampling parameter as written (None: unset) is the form's `value` (None:
+    empty): 1 and 1.0 are the same, a bool is no number."""
+    if written is None or value is None:
+        return written is None and value is None
+    return type(written) in (int, float) and written == value
+
+
 def _set_batch(doc, batch: int) -> None:
     """[app] enrich_batch = `batch` in the document of spine.toml, unless it says so already
     (absent: DEFAULT_ENRICH_BATCH, so the default adds no [app])."""
@@ -205,15 +263,17 @@ class _EnrichChange:
     and [enrich] with the form's base_url and model and the tag file TAGS_FILE (other keys stay
     as they are: language, chosen at the home wiki, and those by hand; `keep_tags` keeps a tag
     file written by hand), and its api_key_file once a key was typed in (`typed`) or the form's
-    key file was placed by hand.
+    key file was placed by hand, and the sampling parameters of `sampling` (a key the form sent:
+    None takes it out, else its value).
     `batch_only` (the model's fields as the page showed them) leaves [enrich] as written but for
     that key file, and a missing one out. Once applied, `has_enrich` says the document has
     [enrich], `new_model` that it is new or names another base_url or model (whose ways to turn
     thinking off then go, _strip_ways)."""
 
-    def __init__(self, instance: Instance, base_url: str, model: str, typed: bool, batch: int, *,
-                 batch_only: bool, keep_tags: bool) -> None:
+    def __init__(self, instance: Instance, base_url: str, model: str, typed: bool, batch: int,
+                 sampling: dict, *, batch_only: bool, keep_tags: bool) -> None:
         self._instance = instance
+        self._sampling = sampling
         self._values = {"base_url": base_url, "model": model,
                         **({} if keep_tags else {"tags": TAGS_FILE})}
         self._typed = typed
@@ -242,6 +302,12 @@ class _EnrichChange:
                 self.new_model = True
                 _strip_ways(enrich, self._instance.config_path.parent)
             enrich.update(values)       # other keys (by hand) stay as they are
+        if not self._batch_only:
+            for key, value in self._sampling.items():
+                if value is None:
+                    enrich.pop(key, None)
+                else:
+                    enrich[key] = value
         name_secret(enrich, "api_key", ENRICH_KEY_NAME, bool(self._typed), self._instance)
 
 

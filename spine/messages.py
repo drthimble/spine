@@ -255,6 +255,10 @@ CODES: dict[str, str] = {
                              'summary is sent synchronously)'),
     "config.enrich_not_table": "[enrich] must be a table",
     "config.extra_body_not_table": "[enrich] extra_body must be a table",
+    # A sampling parameter out of its range (spine.config.SAMPLING_RANGES): from `low` (allowed)
+    # or above `low` (not allowed) up to `high`.
+    "config.number_from_to": "{where} {key} must be a number from {low} to {high}",
+    "config.number_above_to": "{where} {key} must be a number above {low} and at most {high}",
     "config.split_budget": ("[enrich] max_input_tokens * chars_per_token must be at least 1 "
                             "character and finite"),
     "config.archive_not_table": "[archive] must be a table",

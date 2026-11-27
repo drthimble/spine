@@ -323,7 +323,8 @@ def build_llm_client(cfg: EnrichConfig) -> ChatClient:
     rest of EnrichConfig, tags, language, max_input_tokens, belongs to the enricher). Tests
     patch this."""
     return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, timeout=cfg.timeout,
-                            max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)
+                            max_output_tokens=cfg.max_output_tokens, sampling=cfg.sampling,
+                            extra_body=cfg.extra_body)
 
 
 def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:

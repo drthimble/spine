@@ -252,6 +252,17 @@ timeout = 120                            # seconds per request (default 120)
 # Placeholders: $tags (required in both), $topics (required in prompt), $language; $$ is a $.
 # prompt       = "enrich-prompt.md"
 # merge_prompt = "merge-prompt.md"
+# Sampling: how the model picks its words. Each is sent only when set; unset, the server's
+# default applies (vLLM: the model's generation_config.json). Spine sets none of its own.
+# top_k, min_p and repetition_penalty are not OpenAI fields: vLLM takes them, others may refuse.
+# temperature 0 (greedy) can make a model repeat itself until max_output_tokens cuts it off.
+# The maker's values for Qwen without thinking (with thinking: 1.0, 0.95, 20, 0, 0, 1):
+# temperature        = 0.7                # 0-2
+# top_p              = 0.8                # above 0 to 1
+# top_k              = 20                 # a whole number from 0 (0: every token)
+# min_p              = 0                  # 0-1
+# presence_penalty   = 1.5                # -2 to 2
+# repetition_penalty = 1                  # above 0 to 2 (1: none)
 # Merged into every request body; wins over the fields Spine sets. `spine check --enrich` finds
 # the setting that turns a model's thinking off, trying the ways of spine/enrich/thinking_off.json
 # or of your own list (thinking_off).

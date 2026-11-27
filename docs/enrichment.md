@@ -213,6 +213,48 @@ refuse an unknown `chat_template_kwargs` with HTTP 400. When you change `base_ur
 by hand and do not press **Check** (see [the app](app-settings.md#processing)). `spine check --enrich` in
 the terminal only reports and writes nothing.
 
+## Sampling
+
+How the model picks its words is set by six optional keys in `[enrich]`. Spine sends each one
+only when it is set; an unset one is not sent, and the server's default applies (vLLM takes it
+from the model's `generation_config.json`). Spine sets none of its own: no fixed `temperature`.
+
+| Key | Range | Note |
+|---|---|---|
+| `temperature` | 0 to 2 | 0 always takes the most likely token (greedy) |
+| `top_p` | above 0 to 1 | |
+| `top_k` | a whole number from 0 | 0: every token |
+| `min_p` | 0 to 1 | |
+| `presence_penalty` | −2 to 2 | |
+| `repetition_penalty` | above 0 to 2 | 1: none |
+
+A value out of its range is a config error. `temperature`, `top_p` and `presence_penalty` are
+fields of the OpenAI API; `top_k`, `min_p` and `repetition_penalty` are not: vLLM takes them
+top-level (also through LiteLLM), another server may refuse them with HTTP 400. What
+`extra_body` holds wins over these keys.
+
+**Why it matters.** With `temperature = 0` some models (Qwen behind vLLM, for one) fall into a
+loop, repeating a line until the answer is cut off at `max_output_tokens`; the chat then fails
+with `output cut off at max_output_tokens`, like a [thinking model](#thinking-models). Sampling
+with the maker's values avoids most of it at the same quality. For Qwen they are:
+
+```toml
+[enrich]
+# without thinking
+temperature = 0.7
+top_p = 0.8
+top_k = 20
+min_p = 0
+presence_penalty = 1.5
+repetition_penalty = 1
+# with thinking: temperature = 1.0, top_p = 0.95, top_k = 20, min_p = 0,
+# presence_penalty = 0, repetition_penalty = 1
+```
+
+When the server's defaults already are these values, leave the keys out. The local app sets them
+under **Advanced** in the card **Language model** ([the app](app-settings.md#processing)). They
+apply to the wiki's page calls as well, which use the same client.
+
 ## Topics, known topics and hard facts
 
 Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path

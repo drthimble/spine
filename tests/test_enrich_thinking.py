@@ -189,7 +189,8 @@ def _builder(answer=None):
             return reply
         return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key,
                                 timeout=cfg.timeout, max_output_tokens=cfg.max_output_tokens,
-                                extra_body=cfg.extra_body, transport=transport)
+                                sampling=cfg.sampling, extra_body=cfg.extra_body,
+                                transport=transport)
     return build, built, sent
 
 
@@ -201,7 +202,7 @@ def test_a_direct_model_needs_nothing():
                                                                   KEY)
     (payload,) = sent                        # one request, no response_format
     assert payload == {"model": "m", "messages": [{"role": "user", "content": TEST_PROMPT}],
-                       "temperature": 0, "max_tokens": TEST_MAX_TOKENS}
+                       "max_tokens": TEST_MAX_TOKENS}
 
 
 def test_the_test_values():

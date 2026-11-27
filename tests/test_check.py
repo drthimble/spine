@@ -300,7 +300,8 @@ def _thinking(tmp_path, monkeypatch, answer, extra="") -> tuple[CheckResult, lis
             return reply
         client = OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key,
                                   timeout=cfg.timeout, max_output_tokens=cfg.max_output_tokens,
-                                  extra_body=cfg.extra_body, transport=transport)
+                                  sampling=cfg.sampling, extra_body=cfg.extra_body,
+                                  transport=transport)
         client.probe = lambda: "reachable; model m listed"
         return client
 
