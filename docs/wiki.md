@@ -60,8 +60,8 @@ A wiki with topic pages, local or on a forge, is then usually a further wiki sin
   skipped the same way, with `(run spine wiki init)`.
 - A key the wiki does not take (`bank`, say) is an error when `spine.toml` is loaded, and so is a
   wiki key on another provider.
-- Without `[enrich]`, `sync` skips the wiki: `sink 'wiki': needs summary, topics from the
-  enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a chat gets its file
+- Without `[enrich]`, `sync` skips the wiki: `sink 'wiki': needs the enrichment but no [enrich]
+  is configured (non-LLM mode)`, rc 2. With it, a chat gets its file
   once its enrichment is current.
 - A template or prompt that cannot be read or is invalid, and, for a wiki that maintains pages,
   an unknown `[enrich] provider`, skip the wiki before anything is written (rc 2); the other

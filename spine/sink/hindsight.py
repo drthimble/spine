@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from spine.branches import Branch
+from spine.branches import enumerate_branches
 from spine.probe import Notice, ProbeError, probe_get
 from spine.request import bearer_request, post_json
 from spine.schema import Event
@@ -36,7 +36,7 @@ _ERROR_BODY_LIMIT = 64 * 1024
 
 
 class HindsightSink:
-    """Hindsight memory-bank provider. render => render_branch's document; with an `author`
+    """Hindsight memory-bank provider. render_chat => render_branch's documents; with an `author`
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
     (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
     replaces on document_id (verified, see docs/architecture.md). delete => the given documents
@@ -47,7 +47,7 @@ class HindsightSink:
     # Uses the conversation's tags when they exist: with [enrich] configured it waits
     # for a current enrichment, so a new chat is not sent first without tags and again right
     # after with them.
-    uses = frozenset({"tags"})
+    enrichment = "used"
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
                  timeout: float = 120.0, author: str | None = None, *, namespace: str) -> None:
@@ -60,11 +60,13 @@ class HindsightSink:
         self._timeout = timeout
         self._author = author
 
-    def render(self, branch: Branch, tags: tuple[str, ...] = ()) -> SinkDocument:
-        doc = render_branch(branch, tags)
+    def render_chat(self, document_id: str, events: list[Event],
+                    tags: tuple[str, ...] = ()) -> list[SinkDocument]:
+        """render_branch's document per branch; with an author only its context changes."""
+        docs = [render_branch(branch, tags) for branch in enumerate_branches(events)]
         if self._author is None:
-            return doc                     # exactly render_branch's document, context included
-        return replace(doc, context=author_context(self._author, doc.context))
+            return docs                    # exactly render_branch's documents, context included
+        return [replace(doc, context=author_context(self._author, doc.context)) for doc in docs]
 
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         entry: dict = {"content": doc.content, "document_id": doc.document_id}
@@ -206,7 +208,7 @@ class HindsightSummarySink(HindsightSink):
     whether one differs from the home wiki's file."""
 
     # Needs the enrichment's summary: the home wiki's chat file is made from it.
-    requires = frozenset({"summary"})
+    enrichment = "required"
 
     def __init__(self, base_url: str, bank: str, *, home: str | Path, **kwargs) -> None:
         super().__init__(base_url, bank, **kwargs)

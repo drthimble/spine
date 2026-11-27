@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from spine.branches import Branch
 from spine.config import SinkConfig
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -36,8 +35,7 @@ def test_render_keeps_only_user_turns_in_branch_order():
     note = _ev("# artifact", a1.id, None)
     q2 = _ev("Und Y?", note.id, "user", ts="2026-01-01T10:05:00Z")
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
-    turns = sink.render(Branch(fork_doc_id="claude-code:abc", turns=[q1, a1, note, q2]),
-                        tags=("IT",))
+    (turns,) = sink.render_chat("claude-code:abc", [q1, a1, note, q2], ("IT",))
     assert turns == [
         {"id": q1.id, "role": "user", "content": "Wie geht X?", "ts": "2026-01-01T10:00:00+00:00"},
         {"id": q2.id, "role": "user", "content": "Und Y?", "ts": "2026-01-01T10:05:00Z"},
@@ -50,7 +48,7 @@ def test_render_leaves_out_attachments():
     att = _ev("<file text>", q.id, "user", meta={"attachment": True, "file_name": "a.txt"})
     a = _ev("Zusammenfassung.", att.id, "assistant")
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
-    turns = sink.render(Branch(fork_doc_id="claude-code:abc", turns=[q, att, a]))
+    (turns,) = sink.render_chat("claude-code:abc", [q, att, a])
     assert [t["id"] for t in turns] == [q.id]
 
 

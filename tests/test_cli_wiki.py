@@ -671,8 +671,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    error = ("sink 'wiki': needs summary, topics from the enrichment but no [enrich] is "
-             "configured (non-LLM mode)")
+    error = "sink 'wiki': needs the enrichment but no [enrich] is configured (non-LLM mode)"
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
     assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []

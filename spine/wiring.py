@@ -20,7 +20,7 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
                           wiki_language)
-from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
                           load_prompt)
 from spine.enrich.enricher import EnrichError
@@ -442,34 +442,25 @@ def previous_summary(home_repo: Path | None, store: EnrichStore) -> PreviousFn:
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *,
                       tag_error: Message | None) -> list[Precondition]:
-    """The preconditions the Gate checks for this (built) sink. Needed = the sink type's
-    `requires`, plus "tags" when a tags filter is set; used = its `uses`. Available are the
-    ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else nothing. Raises
-    SinkSetupError when a needed part is not available (without [enrich]: the non-LLM mode),
-    or a tags filter is set and the effective tag list cannot be read or is invalid; that it
-    names tags in no list is only a warning (spine.enrich.tags.stale_tags), the caller's to
-    print. A needed or used, available part makes the sink wait for a current enrichment (a sink
-    that only uses it waits too, so a chat is not sent without and right after with it).
-    Without [enrich], a sink that only uses tags pushes at once. `tag_error` comes from
+    """The preconditions the Gate checks for this (built) sink, from the sink type's
+    `enrichment` ("required", "used" or None); a tags filter makes it required. Raises
+    SinkSetupError when it is required and no [enrich] (`enrich`) is configured (the non-LLM
+    mode), or a tags filter is set and the effective tag list cannot be read or is invalid; that
+    it names tags in no list is only a warning (spine.enrich.tags.stale_tags), the caller's to
+    print. With [enrich], a sink that requires or uses the enrichment waits for a current one (a
+    sink that only uses it waits too, so a chat is not sent without and right after with its
+    tags). Without [enrich], a sink that only uses it pushes at once. `tag_error` comes from
     spine.enrich.tags.tag_list; the error holds its code (spine.messages.coded)."""
     name, tags = resolved.config.name, resolved.config.tags
-    needed = set(getattr(sink, "requires", frozenset()))
-    if tags:
-        needed.add("tags")
-    used = set(getattr(sink, "uses", frozenset()))
-    available = ENRICHMENT_PARTS if enrich is not None else frozenset()
-    missing = needed - available
-    if missing:
-        if enrich is None:
-            raise SinkSetupError(
-                f"sink {name!r}: needs {', '.join(sorted(missing))} from the enrichment "
-                f"but no [enrich] is configured (non-LLM mode)")
-        raise SinkSetupError(
-            f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
-            f"does not provide")
+    own = getattr(sink, "enrichment", None)
+    depends = "required" if tags else own
+    if depends == "required" and enrich is None:
+        why = "" if own == "required" else " for its tags filter"
+        raise SinkSetupError(f"sink {name!r}: needs the enrichment{why} but no [enrich] is "
+                             f"configured (non-LLM mode)")
     if tags and tag_error is not None:
         raise SinkSetupError(coded(f"sink {name!r}: {tag_error.text}", tag_error))
-    if (needed | used) & available:
+    if depends is not None and enrich is not None:
         return [EnrichmentCurrent(log, enrich_store)]
     return []
 

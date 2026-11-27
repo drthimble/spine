@@ -83,8 +83,8 @@ def test_registered_builder_passes_every_resolved_value(posted):
                               ts_source="original", meta={"title": "T"}),
                      prev_id=None, ingested_at=ING)
     branch = Branch(fork_doc_id="perplexity:a", turns=[event])
-    assert sink.render(branch).context == \
-        author_context("Ada Example", render_branch(branch).context)
+    (doc,) = sink.render_chat("perplexity:a", [event])
+    assert doc.context == author_context("Ada Example", render_branch(branch).context)
 
 
 def _no_open_operations(fake_urlopen):
@@ -433,10 +433,10 @@ def test_summary_render_chat_of_no_events_is_empty(tmp_path):
     assert sink.render_chat(_CHAT, []) == []
 
 
-def test_summary_sink_requires_the_summary_and_takes_the_constructors_defaults(tmp_path,
-                                                                                posted):
+def test_summary_sink_requires_the_enrichment_and_takes_the_constructors_defaults(tmp_path,
+                                                                                   posted):
     sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
-    assert sink.requires == frozenset({"summary"}) and sink.home == tmp_path
+    assert sink.enrichment == "required" and sink.home == tmp_path
     assert sink.namespace == "c/team"
     sink.upsert(SinkDocument("x:1#summary", "s", None, None))
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \

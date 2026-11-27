@@ -221,7 +221,7 @@ replay.
 ## Sink path
 
 The sink runner drives one sink. The provider implements `upsert(doc)` and may add hooks:
-`render` (another shape per branch), `render_chat` (one item per chat instead of per branch),
+`render_chat` (its own items for a chat: another shape per branch, or one per chat),
 `delivered` and `outdated` (a correction pass), `finish` (once per run), `pull` (before a command
 writes into it) and `delete` (deleting and rejecting only). One sync:
 
@@ -236,8 +236,8 @@ writes into it) and `delete` (deleting and rejecting only). One sync:
    - *deferred* again, for a precondition checked past the filter (another wiki or a summary
      sink waiting for the home wiki's file of the chat).
    - *unapproved*: `approval = "manual"` and no approval matches the chat as it is now.
-   - *deliver*: one item per branch (or the sink's own `render`, or one per chat with
-     `render_chat`) goes to `upsert`, carrying the chat's tags. On failure the chat goes
+   - *deliver*: one item per branch (or what the sink's own `render_chat` gives) goes to
+     `upsert`, carrying the chat's tags. On failure the chat goes
      on the retry list; on success it leaves it.
 
    The events are read before the checks on purpose: turns ingested meanwhile were not checked
@@ -275,10 +275,10 @@ header, never in a URL or git's configuration files, and never prompts.
 
 ### Preconditions & the non-LLM mode
 
-A sink type names the parts of the enrichment (`tags`, `topics`, `summary`) it depends on:
-`requires`, which it cannot work without, and `uses`, which it uses when they exist. Hindsight
-uses the tags; the wiki requires the summary and topics; a summary sink requires the
-summary; the radar names none. A `tags` filter adds `tags` to what a sink requires.
+A sink type says how it depends on the enrichment (one call makes all of it: tags, topics,
+summary): `enrichment = "required"`, it cannot work without it, or `"used"`, it uses it when it
+exists. Hindsight uses it (the tags); the wiki and a summary sink require it; the radar names
+none. A `tags` filter makes a sink require it.
 
 - Required but no `[enrich]`: a config error for that sink. `sync` prints and records it, skips
   the sink with rc 2, and runs the others.

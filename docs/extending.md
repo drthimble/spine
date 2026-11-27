@@ -139,15 +139,14 @@ in `spine/sink/base.py` is their contract.
 
 | Hook | What it does | Example |
 |---|---|---|
-| `render(branch, tags)` | another shape per branch; `upsert` gets what it returns | `RadarSink` (the user turns); `HindsightSink` with `with_author` (only the `context`) |
-| `render_chat(document_id, events, tags) -> list` | one or more items per chat instead of per branch; wins over `render`; a raise fails the chat | `WikiSink`, `HindsightSummarySink` |
+| `render_chat(document_id, events, tags) -> list` | the items `upsert` gets for the chat instead of `render_branch`'s one per branch: another shape per branch, or one per chat; a raise fails the chat | `RadarSink` (the user turns per branch); `HindsightSink` with `with_author` (only the `context`); `WikiSink`, `HindsightSummarySink` (one per chat) |
 | `home` (attribute) | the home wiki's working copy: the chat waits until the home wiki has its file for the chat as it is now | `WikiSink` of another wiki, `HindsightSummarySink` |
 | `delivered()`, `outdated(doc, content_hash)` | a correction pass at the end of every sync: items whose copy differs are sent again | `HindsightSummarySink` |
 | `delete(document_ids)` | `spine delete` and `spine reject` remove the chat; sync never calls it | `HindsightSink`, `WikiSink` |
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
-| `requires`, `uses` (class attributes) | the parts of the enrichment the sink depends on | `HindsightSink.uses = {"tags"}` |
+| `enrichment` (class attribute) | `"required"` or `"used"`: how the sink depends on the enrichment | `HindsightSink.enrichment = "used"` |
 
 What to mind with them:
 
@@ -172,10 +171,10 @@ What to mind with them:
   (ok), a `Notice` for a state that is fine but worth a note (warn: a bank not created yet), or
   raise `ProbeError` with the reason (fail). Neither may hold the key, a header, the URL or the
   response body.
-- **`requires`** and **`uses`** are `frozenset`s of `ENRICHMENT_PARTS` (`spine/enrich/schema.py`:
-  `tags`, `topics`, `summary`). Without `[enrich]` a sink that requires a part is not synced
-  (the non-LLM mode); with `[enrich]` a sink that requires or uses one waits for a current
-  enrichment. A `tags` filter adds `tags` to what any sink requires. See
+- **`enrichment`**: the enrichment is all or nothing (one call makes its tags, topics and
+  summary). Without `[enrich]` a sink with `"required"` is not synced (the non-LLM mode); with
+  `[enrich]` a sink with `"required"` or `"used"` waits for a current enrichment. A `tags` filter
+  makes any sink require it. See
   [Preconditions & the non-LLM mode](architecture.md#preconditions--the-non-llm-mode).
 
 **2. Register it** in `SINK_BUILDERS` (`spine/sink/__init__.py`):

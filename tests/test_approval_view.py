@@ -355,14 +355,16 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
                       'bank = "r"\napproval = "manual"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks)
     log = EventLog(db)
-    (branch,) = enumerate_branches(log.events_for_document(base))
+    log_events = log.events_for_document(base)
+    (branch,) = enumerate_branches(log_events)
     log.close()
     plain = render_branch(branch)
     assert approval_view.preview(cfg, "team", db, base) == [
         f"=== {base} ===\ncontext: {plain.context}\ntimestamp: {plain.timestamp}\n"
         f"tags: (none)\n\n{plain.content}\n"]
     assert approval_view.preview(cfg, "radar", db, base) == [
-        json.dumps(RadarSink("http://r", "r").render(branch), ensure_ascii=False, indent=2)
+        json.dumps(RadarSink("http://r", "r").render_chat(base, log_events)[0],
+                   ensure_ascii=False, indent=2)
         + "\n"]
 
     _ingest(db, GROW)

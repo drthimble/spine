@@ -98,7 +98,7 @@ def _rows(out):
 class _UsesTagsSink(FakeSink):
     """A FakeSink that uses tags, as HindsightSink does: with [enrich] configured, a chat waits
     until its enrichment is current."""
-    uses = frozenset({"tags"})
+    enrichment = "used"
 
 
 def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_path, monkeypatch,
@@ -394,9 +394,8 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     assert [l for l in out if l.startswith("tags: ")] == ["tags: medical, ai"] * 2
 
     class _TurnsSink(FakeSink):
-        def render(self, branch, tags=()):
-            return [{"id": e.id, "content": e.content, "tags": list(tags)}
-                    for e in branch.turns[:1]]
+        def render_chat(self, document_id, events, tags=()):
+            return [[{"id": e.id, "content": e.content, "tags": list(tags)} for e in events[:1]]]
     sinks["team"] = _TurnsSink("team")
     assert main(["approvals", "--sink", "team", "--show", lora_doc, "--config", str(cfg)]) == 0
     log = EventLog(db)
@@ -409,16 +408,15 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
 
 def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path, capsys):
     """Character for character: each item as the sink gets it, one blank line between two."""
-    from spine.branches import enumerate_branches
     from spine.sink.hindsight import HindsightSink
     db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
         ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
-    branches = enumerate_branches(log.events_for_document(base_doc))
+    events = log.events_for_document(base_doc)
     log.close()
     sink = HindsightSink("http://x", "team", namespace="c/team", author="Ada Example")
-    docs = [sink.render(b) for b in branches]
+    docs = sink.render_chat(base_doc, events)
     assert len(docs) == 2 and not any(doc.content.endswith("\n") for doc in docs)
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0

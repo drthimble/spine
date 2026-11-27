@@ -725,19 +725,21 @@ def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path, close_after)
     log.close()
 
 
-# --- a sink that renders a branch itself gets its own render's output, not render_branch's ---
+# --- a sink with render_chat gets its own rendering, not render_branch's ---
 
 class _SelfRenderingSink(FakeSink):
-    """The RadarSink shape: render(branch, tags) builds the payload upsert receives."""
+    """The RadarSink shape: render_chat(document_id, events, tags) builds the payload upsert
+    receives, one per branch."""
 
     def __init__(self, namespace=""):
         super().__init__(namespace=namespace)
         self.received: list = []
         self.rendered_tags: list = []
 
-    def render(self, branch, tags=()):
+    def render_chat(self, document_id, events, tags=()):
+        from spine.branches import enumerate_branches
         self.rendered_tags.append(tags)
-        return [t.id for t in branch.turns]
+        return [[t.id for t in b.turns] for b in enumerate_branches(events)]
 
     def upsert(self, payload, *, async_=False):
         self.received.append(payload)
@@ -769,13 +771,17 @@ def test_sink_render_gets_the_documents_tags(tmp_path, close_after):
     log.close()
 
 
-class _ChatRenderingSink(_SelfRenderingSink):
-    """The WikiSink shape: render_chat(document_id, events, tags) builds the items of a whole
-    chat; it wins over render."""
+class _ChatRenderingSink(FakeSink):
+    """The WikiSink shape: render_chat(document_id, events, tags) builds the one item of a
+    whole chat."""
 
     def __init__(self, namespace=""):
         super().__init__(namespace=namespace)
+        self.received: list = []
         self.chats: list = []
+
+    def upsert(self, payload, *, async_=False):
+        self.received.append(payload)
 
     def render_chat(self, document_id, events, tags=()):
         self.chats.append((document_id, [e.id for e in events], tags))
@@ -799,14 +805,13 @@ def test_render_chat_hook_gives_one_item_per_chat(tmp_path, close_after):
     assert sink.received == [f"chat {doc}"]          # one upsert for the chat
     assert summary.n_items == 1 and summary.n_failed == 0
     assert sink.chats == [(doc, [e.id for e in events], ("ai",))]   # all events, its tags
-    assert sink.rendered_tags == []                  # render is not used
     assert render_items(sink, doc, events, ("ai",)) == [f"chat {doc}"]
     log.close()
 
 
 def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypatch, close_after):
-    """The render hook must leave the Hindsight path as it was: a sink without render gets
-    render_branch's SinkDocument, and HindsightSink posts that transcript as one item."""
+    """Without an author HindsightSink posts render_branch's SinkDocument, the transcript, as
+    one item."""
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
@@ -827,7 +832,7 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
 
 
 def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch, close_after):
-    """with_author: the runner renders through HindsightSink.render, so the posted item names the
+    """with_author: the runner renders through HindsightSink.render_chat, so the posted item names the
     author in its context; content, id, timestamp and tags stay render_branch's."""
     from spine.sink import hindsight
     from spine.branches import enumerate_branches

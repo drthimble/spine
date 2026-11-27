@@ -591,8 +591,8 @@ tags = ["garden"]
     assert sinks["garden"].calls == 0                            # non-match -> excluded
 
 
-_NON_LLM_MSG = ("sink {name!r}: needs tags from the enrichment but no [enrich] is configured "
-                "(non-LLM mode)")
+_NON_LLM_MSG = ("sink {name!r}: needs the enrichment for its tags filter but no [enrich] is "
+                "configured (non-LLM mode)")
 
 
 def test_cli_tags_filter_without_enrich_is_a_config_error(tmp_path, monkeypatch, capsys):
@@ -762,9 +762,9 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     enrich = _enrich_cfg(tags)
     hindsight, radar = HindsightSink("http://x", "k", namespace="c/k"), RadarSink("http://x", "r")
 
-    class _RequiresTags:                                   # a sink type that cannot do without
+    class _Requires:                                       # a sink type that cannot do without
         namespace = ""
-        requires = frozenset({"tags"})
+        enrichment = "required"
 
     def pre(sink, tags=(), cfg=None):
         return _pre(log, store, sink, tags, cfg)
@@ -780,8 +780,9 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     (gate,) = pre(radar, tags=("ai",), cfg=enrich)         # a tags filter needs tags
     assert isinstance(gate, EnrichmentCurrent)
     assert pre_error(radar, tags=("ai",)) == _NON_LLM_MSG.format(name="s")
-    assert pre_error(_RequiresTags()) == _NON_LLM_MSG.format(name="s")
-    (gate,) = pre(_RequiresTags(), cfg=enrich)
+    assert pre_error(_Requires()) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    (gate,) = pre(_Requires(), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
 
     gone = tmp_path / "gone.txt"                           # configured, but cannot be read
@@ -803,7 +804,7 @@ def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
     log.close(); store.close()
 
 
-def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
+def test_cli_required_enrichment_waits_and_is_an_error_without_enrich(tmp_path):
     from spine.enrich.store import EnrichStore
     from spine.log import EventLog
     from spine.sink.preconditions import EnrichmentCurrent
@@ -817,19 +818,15 @@ def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
     def sink(**declared):
         return type("_Sink", (), {"namespace": "", **declared})()
 
-    (gate,) = _pre(log, store, sink(requires=frozenset({"summary"})), cfg=enrich)
+    (gate,) = _pre(log, store, sink(enrichment="required"), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
-    (gate,) = _pre(log, store, sink(uses=frozenset({"topics"})), cfg=enrich)
+    (gate,) = _pre(log, store, sink(enrichment="used"), cfg=enrich)
     assert isinstance(gate, EnrichmentCurrent)
-    assert _pre_error(log, store, sink(requires=frozenset({"bogus", "summary"})),
-                      cfg=enrich) == "sink 's': needs bogus, which the enrichment does not provide"
-    assert _pre_error(log, store, sink(requires=frozenset({"summary"}))) == (
-        "sink 's': needs summary from the enrichment but no [enrich] is configured "
-        "(non-LLM mode)")
-    assert _pre_error(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
-        "sink 's': needs summary, tags from the enrichment but no [enrich] is configured "
-        "(non-LLM mode)")
-    assert _pre(log, store, sink(uses=frozenset({"summary"}))) == []   # non-LLM: at once
+    assert _pre_error(log, store, sink(enrichment="required")) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    assert _pre_error(log, store, sink(enrichment="required"), tags=("ai",)) == (
+        "sink 's': needs the enrichment but no [enrich] is configured (non-LLM mode)")
+    assert _pre(log, store, sink(enrichment="used")) == []   # non-LLM: at once
     log.close(); store.close()
 
 
@@ -1802,11 +1799,13 @@ with_author = true
     assert main(["sync", "--config", str(cfg)]) == 0
     assert authors == {"team": "Ada Example", "main": None}
     log = EventLog(db)
-    (branch,) = enumerate_branches(log.events_for_document(doc))
+    events = log.events_for_document(doc)
     log.close()
+    (branch,) = enumerate_branches(events)
     plain = render_branch(branch)
-    assert built["team"].render(branch).context == author_context("Ada Example", plain.context)
-    assert built["main"].render(branch) == plain
+    (team,) = built["team"].render_chat(doc, events)
+    assert team.context == author_context("Ada Example", plain.context)
+    assert built["main"].render_chat(doc, events) == [plain]
 
 
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):

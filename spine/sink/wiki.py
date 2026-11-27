@@ -54,7 +54,7 @@ class PublishError(RuntimeError):
 
 
 class WikiSink:
-    """Writes one chat file per chat (`render_chat` instead of one item per branch) into the git
+    """Writes one chat file per chat (`render_chat`: one item per chat, not per branch) into the git
     repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
     document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
     current). `chat_template` is the text of a checked chat template (load_chat_template), which
@@ -84,7 +84,7 @@ class WikiSink:
     author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
     the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
     for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema)."""
-    requires = frozenset({"summary", "topics"})
+    enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
                  enrichment_of: Callable[[str], Enrichment | None],

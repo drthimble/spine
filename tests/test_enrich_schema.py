@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from spine.enrich.schema import (ENRICHMENT_PARTS, FACT_ORIGIN, FACT_STATUS,
+from spine.enrich.schema import (FACT_ORIGIN, FACT_STATUS,
                                  NEW_TOPIC_SEGMENTS, SCHEMA_VERSION, ResultError,
                                  response_format, validate_result)
 from spine.enrich.vocabulary import Vocabulary
@@ -350,7 +350,7 @@ def test_response_format_constrains_tags_and_roles():
     json.dumps(rf)
     props = s["properties"]
     assert list(props) == list(validate_result(valid_result(), TAGS))[1:]
-    assert ENRICHMENT_PARTS <= set(props)
+    assert {"tags", "topics", "summary"} <= set(props)   # what the sinks take from it
     # strict: every object, nested ones included, requires all its keys and allows no others.
     objects = list(_objects(s))
     assert len(objects) == 6  # the result, topics, decisions, state_changes, rejected, hard_facts
