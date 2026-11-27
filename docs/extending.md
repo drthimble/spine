@@ -3,9 +3,9 @@
 Spine has four extension points: a **normalizer** (a source format), a **sink** (a provider), an
 **LLM client** and a **forge** (a wiki's host). Each is a small Protocol and a concrete class,
 the normalizer, sink and forge also one registry entry; a generic engine does the rest (the table is in
-[architecture.md](architecture.md#the-big-picture)). Keep the core **standard library only**. Two
-smaller recipes follow: [a coded message of the core](#adding-a-coded-message) and
-[a text of the app](#adding-a-ui-text).
+[architecture.md](architecture.md#the-big-picture)). Keep the core **standard library only**. Three
+smaller recipes follow: [a coded message of the core](#adding-a-coded-message),
+[a text of the app](#adding-a-ui-text) and [the app's look](#changing-the-apps-look).
 
 ---
 
@@ -438,3 +438,18 @@ Python, templates and `app.js` hold no text of their own (`test_no_german_left_i
    (`language.STRICT`), so a page that renders a key without a text fails its test; in use the
    page would show the English text instead and log a warning. A page's test in English uses
    `english_page` of `tests/app_html.py`, which also finds an umlaut left on the page.
+
+---
+
+## Changing the app's look
+
+The app's pages load two stylesheets from `spine_app/web/static/`: `base.css`, the look Spine and
+Thalamus share, and then `app.css`, Spine's own rules. `base.css` is the same byte for byte in
+Thalamus (`src/thalamus/interfaces/web/static/base.css`): change both copies, as Dr.Thimble
+builds no zip while they differ. A rule only Spine needs goes into `app.css`.
+
+Every colour is a token in a `:root` block of `base.css`, once for light and once for dark
+(`prefers-color-scheme: dark`); rules, templates and scripts use the tokens only, so dark mode
+reaches every page (`test_every_colour_is_a_token`; `bye.html`, which loads no stylesheet, holds
+the few tokens it needs). A new colour is a new token with a value
+for each mode, readable on the backgrounds it stands on.
