@@ -1,6 +1,4 @@
-<img src="spine_app/web/static/spine-logo.svg" alt="Spine logo" width="96">
-
-# Spine
+# <img src="spine_app/web/static/spine-day.svg" alt="" width="72" align="absmiddle"> Spine
 
 **Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
