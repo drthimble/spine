@@ -45,6 +45,21 @@
   </div>
 {% endcall %}
 
+{# The name of a sink's form (`form`): a field for a new sink; read-only for one that exists, with
+   the hint that a sink keeps its name (an id per form). `help` is the id of the card's help
+   paragraph Name, which every name points at. #}
+{% macro name_field(form, placeholder, help) -%}
+    {% if form.original_name %}
+    {% set kept = "name-kept-" ~ form.at %}
+    <label class="field">{{ t("settings.sinks.name") }}
+      <input type="text" name="name" value="{{ form.name }}" readonly{{ marked(form, "name", help ~ " " ~ kept) }}>
+    </label>
+    <span class="hint wide" id="{{ kept }}">{{ t("settings.sinks.name_kept") }}</span>
+    {% else %}
+    {{ text_field(form, t("settings.sinks.name"), "name", placeholder, also=help) }}
+    {% endif %}
+{%- endmacro %}
+
 {# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
    edits. Forge, address, branch and token are those of its connection ([wikis.*]),
    the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
@@ -58,7 +73,7 @@
    while its row chooses the summaries' language (form.own_language false). #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
-    {{ text_field(form, t("settings.sinks.name"), "name", "wiki", also="wiki-name-help") }}
+    {{ name_field(form, "wiki", "wiki-name-help") }}
     <label class="field">Forge
       <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ t("settings.sinks.wiki.unknown_forge", forge=form.forge) }}</option>{% endif %}</select>
     </label>
@@ -165,18 +180,10 @@
 {% endcall %}
 
 {# The fields of a bank's form (`form`: sinks._bank_form): the server's URL and the key are those
-   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. A bank that
-   exists says what a new name costs: its connection moves along, and the cursor with it (not a
-   manual one: it cannot be renamed). #}
+   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. #}
 {% macro bank_fields(form, has_wiki) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
-    {% if form.original_name and form.approval != "manual" %}
-    {% set rename_help = "bank-rename-help-" ~ form.original_name %}
-    {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help " ~ rename_help) }}
-    <span class="hint wide" id="{{ rename_help }}">{{ t("settings.sinks.hindsight.rename_hint") }}</span>
-    {% else %}
-    {{ text_field(form, t("settings.sinks.name"), "name", t("settings.sinks.hindsight.name_placeholder"), also="bank-name-help") }}
-    {% endif %}
+    {{ name_field(form, t("settings.sinks.hindsight.name_placeholder"), "bank-name-help") }}
     {{ text_field(form, t("settings.sinks.hindsight.url"), "url", "http://127.0.0.1:8888", "grow") }}
     {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
     <label class="field">{{ t("settings.sinks.hindsight.content") }}

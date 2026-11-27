@@ -916,10 +916,11 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     page = _parsed(_wiki(client, original_name=HOME, name="Bad Name"))
     place = page.one(f"#sink-{HOME}")
     [message] = place.all("[data-note=warn]")
-    assert message["role"] == "alert" and message.text.startswith("Der Name darf nur")
+    assert message["role"] == "alert" and message.text.startswith("Ein Ziel behält")
     name = _form_of(place, HOME).one("input[name=name]")
     assert name["aria-invalid"] == "true"
-    assert name["aria-describedby"].split() == [message["id"], "wiki-name-help"]
+    assert name["aria-describedby"].split() == [message["id"], "wiki-name-help",
+                                                f"name-kept-sink-{HOME}"]
     assert page.all(f'[id="{message["id"]}"]') == [message]
     assert message.pos < name.pos
     assert _warns(_card(page, "wiki")) == [message.text]     # once: not at the card's top too
@@ -1567,9 +1568,8 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         "These tags are not in the tag list: nope. Add them in the Tags section first."]
     assert _bank(client, approval="manual").status_code == 303
     assert refused(_bank(client, original_name="own", name="renamed"), "hindsight") == [
-        "Approvals are tied to the name: a sink with “Approval: by me” cannot be renamed, since "
-        "under a new name all its chats would be open again. For a new name, add a new sink and "
-        "approve its chats again."]
+        "A sink keeps its name, the one its approvals are kept under. For another name, remove it "
+        "and add a new one."]
     assert _wiki(client, name="team").status_code == 303
     assert refused(_bank(client, name="team"), "hindsight") == [
         "The name “team” is already taken: every sink needs a name of its own."]

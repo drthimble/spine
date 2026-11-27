@@ -430,7 +430,7 @@ def name_secret(table, key: str, form_file: str, typed: bool, instance: Instance
     """Point the secret `key` (api_key, token) of `table` (a source's, the language model's, a
     wiki's or Hindsight server's connection) at secrets/`form_file`: when one was typed in (it
     replaces a `<key>_env`), or when none is set and that file was placed there by hand. Else
-    the secret stays as it is (a renamed sink's keeps naming the file of its old name)."""
+    the secret stays as it is."""
     path = f"secrets/{form_file}"
     if typed:
         table.pop(f"{key}_env", None)

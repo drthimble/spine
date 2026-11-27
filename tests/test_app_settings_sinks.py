@@ -294,20 +294,22 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert sink.branch == "dev" and sink.push_attempts == 5
     assert sink.token_file == str(token_file)
     assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
-    # A name of the wrong form, or one another sink has, is refused at the form.
+    # A new wiki's name of the wrong form, or one another sink has, is refused at the form.
     assert _bank(client).status_code == 303
     before = inst.config_path.read_bytes()
     for name, message in (("Mein Wiki", "Kleinbuchstaben"), ("own", "schon vergeben")):
+        response = _wiki(client, name=name)
+        assert response.status_code == 422, name
+        card = _card(_parsed(response), "wiki")
+        assert message in " ".join(_warns(card)) and fields(_form_of(card))["name"] == name
+    # A wiki that exists keeps its name: another one is refused, its form shows its own.
+    for name in ("Mein Wiki", "own", "mine"):
         response = _wiki(client, original_name="wiki", name=name)
         assert response.status_code == 422, name
         card = _card(_parsed(response), "wiki")
-        assert message in " ".join(_warns(card)) and fields(_form_of(card, "wiki"))["name"] == name
+        assert "behält seinen Namen" in " ".join(_warns(card))
+        assert fields(_form_of(card, "wiki"))["name"] == "wiki"
     assert inst.config_path.read_bytes() == before
-    # A rename keeps the working copy and the token file it has.
-    assert _wiki(client, original_name="wiki", name="mine").status_code == 303
-    sinks = load_config(inst.config_path).sinks
-    assert "wiki" not in sinks and sinks["mine"].repo == str(inst.home / "wikis" / "wiki")
-    assert sinks["mine"].token_file == str(token_file)
 
 
 def test_wiki_init_button_runs_wiki_init(client, inst, runner):
@@ -472,21 +474,21 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     named = banks.all('[aria-describedby~="bank-name-help"]')      # "Ändern" and the new one
     assert [n.closest("form") for n in named] == [_form_of(banks, "own"), _form_of(banks)]
     assert all(n["name"] == "name" for n in named)
-    # Renaming a bank that exists resets its cursor: the hint says what that costs, at "Ändern"
+    # A sink that exists keeps its name: read-only, with the hint that says so, at "Ändern"
     # only, right after its name field.
-    rename = banks.one("#bank-rename-help-own")
-    assert rename.text == (
-        "Ein neuer Name benennt auch die gleichnamige Verbindung um, und nach ihr merkt sich "
-        "Spine, wie weit die Bank ist: Der nächste Lauf schickt jeden Chat noch einmal, und "
-        "Hindsight wertet jeden neu aus (Zeit und Tokens des Sprachmodells).")
-    assert rename.closest("form") is _form_of(banks, "own")
-    assert named[0]["aria-describedby"] == "bank-name-help bank-rename-help-own"
-    assert named[1]["aria-describedby"] == "bank-name-help"
+    kept = banks.one("#name-kept-sink-own")
+    assert kept.text == NAME_KEPT
+    assert kept.closest("form") is _form_of(banks, "own")
+    assert named[0]["aria-describedby"] == "bank-name-help name-kept-sink-own"
+    assert named[0].has("readonly")
+    assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
     # summaries), and the author's name and e-mail (their hint)
     assert len(page.all("[aria-describedby]")) == 7
 
 
+NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "
+             "Namen entferne es und lege ein neues an.")
 NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit "
              "einem Buchstaben beginnen und darf höchstens 40 Zeichen lang sein.")
 TOKEN_NOT_KEPT = ("Das eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern "
@@ -526,9 +528,10 @@ def test_bad_name_says_the_rule_and_suggests_a_name(client, inst):
 @pytest.mark.parametrize("typed", ["", "   "])
 @pytest.mark.parametrize("original", ["", "wiki"])
 def test_an_empty_wiki_name_is_refused(client, inst, original, typed):
-    # A wiki's name is never filled in for the one left blank: the form is refused with the name
-    # rule, as a bank's is, and shows the name as typed. `original` "": the form that adds a
-    # wiki (none yet); "wiki": the form of the wiki "wiki".
+    # A wiki's name is never filled in for the one left blank: the form that adds a wiki (none
+    # yet: `original` "") is refused with the name rule, as a bank's is, and shows the name as
+    # typed. The form of the wiki "wiki" keeps its name: another one, blank too, is refused so,
+    # and it shows its own.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     if original:
         assert _wiki(client, name=original).status_code == 303
@@ -536,8 +539,8 @@ def test_an_empty_wiki_name_is_refused(client, inst, original, typed):
     response = _wiki(client, name=typed, original_name=original)
     assert response.status_code == 422
     card = _card(_parsed(response), "wiki")
-    assert _warns(card) == [NAME_RULE]
-    assert fields(_form_of(card, original))["name"] == typed
+    assert _warns(card) == ([NAME_KEPT] if original else [NAME_RULE])
+    assert fields(_form_of(card, original))["name"] == (original or typed)
     assert inst.config_path.read_bytes() == before
 
 
@@ -622,10 +625,9 @@ def test_hindsight_add_edit_remove(client, inst):
     sink = load_config(inst.config_path).sinks["team"]
     assert (sink.bank, sink.approval, sink.with_author, sink.timeout) == (
         "team2", "auto", False, 30.0)
-    # A rename keeps the key file the sink names.
-    assert _bank(client, original_name="own", name="mine").status_code == 303
-    sinks = load_config(inst.config_path).sinks
-    assert "own" not in sinks and sinks["mine"].api_key_file == str(key_file)
+    # Another name is refused: a sink keeps its name, and the key file it names.
+    assert _bank(client, original_name="own", name="mine").status_code == 422
+    assert load_config(inst.config_path).sinks["own"].api_key_file == str(key_file)
     # Gone in the meantime, or a name another sink has: refused, the file unchanged.
     before = inst.config_path.read_bytes()
     for sent, message in (({"original_name": "gone", "name": "gone"}, "inzwischen geändert"),
@@ -636,7 +638,7 @@ def test_hindsight_add_edit_remove(client, inst):
     response = client.post(f"{BASE}/settings/hindsight/gone/remove", headers=OWN)
     assert response.status_code == 422
     assert inst.config_path.read_bytes() == before
-    for name in ("team", "mine"):
+    for name in ("team", "own"):
         response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
         assert response.status_code == 303
         assert response.headers["Location"] == "/settings/sinks?removed=hindsight#hindsight"
@@ -697,26 +699,26 @@ def test_secrets_never_echoed(client, inst, caplog):
                                                   _form_of(banks).one("[name=api_key]")))
 
 
-def test_rename_of_a_manual_sink_is_refused(client, inst):
-    # Approvals are kept per sink name: a renamed manual sink would see every chat open again.
-    inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
-    assert _bank(client, name="team", bank="team", approval="manual").status_code == 303
-    # So its form has no hint about what a new name costs.
-    assert _card(_page(client), "hindsight").all("#bank-rename-help-team") == []
+@pytest.mark.parametrize("approval", ["auto", "manual"])
+def test_a_sink_keeps_its_name(client, inst, approval):
+    # One rule for every sink, whatever its approval: the name is its identity (its approvals
+    # are kept under it). Another name sent anyway is refused; the form shows its own again.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client, name="team", bank="team", approval=approval).status_code == 303
+    assert _wiki(client, name="crew", approval=approval).status_code == 303
     before = inst.config_path.read_bytes()
-    response = _bank(client, original_name="team", name="team2", bank="team", approval="manual")
-    assert response.status_code == 422
-    card = _card(_parsed(response), "hindsight")
-    assert "Freigaben hängen am Namen" in " ".join(_warns(card))
-    assert fields(_form_of(card, "team"))["name"] == "team2"
+    for post, card, name, more in ((_bank, "hindsight", "team", {"bank": "team"}),
+                                   (_wiki, "wiki", "crew", {})):
+        response = post(client, original_name=name, name=name + "2", approval=approval, **more)
+        assert response.status_code == 422
+        sinks = _card(_parsed(response), card)
+        assert "behält seinen Namen" in " ".join(_warns(sinks))
+        assert fields(_form_of(sinks, name))["name"] == name
     assert inst.config_path.read_bytes() == before
-    # Unrenamed it saves; an auto sink renames.
-    response = _bank(client, original_name="team", name="team", bank="team", approval="manual",
-                     url="http://other:1")
-    assert response.status_code == 303
-    assert _bank(client).status_code == 303
-    assert _bank(client, original_name="own", name="mine").status_code == 303
-    assert set(load_config(inst.config_path).sinks) == {"team", "mine"}
+    # Its own name saves.
+    assert _bank(client, original_name="team", name="team", bank="team", approval=approval,
+                 url="http://other:1").status_code == 303
+    assert set(load_config(inst.config_path).sinks) == {"team", "crew"}
 
 
 # --- a sink and its connection ([sinks.<name>], [wikis.<name>], [hindsight.<name>]) -----------
@@ -819,45 +821,6 @@ def test_removing_a_wiki_takes_its_own_connection_along(client, inst):
     assert "sinks" not in data and "wikis" not in data
 
 
-def test_rename_moves_sink_and_its_connection(client, inst):
-    # A connection of the old name that no other sink names goes along; the reference follows.
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client, name="team", token=TOKEN).status_code == 303
-    assert _wiki(client, original_name="team", name="crew").status_code == 303
-    data = _toml(inst)
-    assert set(data["sinks"]) == {"crew"} and set(data["wikis"]) == {"crew"}
-    assert data["sinks"]["crew"]["wiki"] == "crew"
-    assert data["sinks"]["crew"]["repo"] == "wikis/team"                     # kept
-    assert data["wikis"]["crew"]["token_file"] == "secrets/wiki-team-token"  # kept
-    sink = load_config(inst.config_path).sinks["crew"]
-    assert sink.web_url == WEB and sink.token_file == str(inst.secrets_dir / "wiki-team-token")
-    # A bank, too.
-    assert _bank(client).status_code == 303
-    assert _bank(client, original_name="own", name="mine").status_code == 303
-    data = _toml(inst)
-    assert set(data["hindsight"]) == {"mine"} and data["sinks"]["mine"]["hindsight"] == "mine"
-
-
-def test_rename_leaves_a_shared_connection_where_it_is(client, inst):
-    inst.config_path.write_text(SOURCE + SHARED, encoding="utf-8")
-    assert _bank(client, original_name="own", name="mine", url="http://mini:30007").status_code \
-        == 303
-    data = _toml(inst)
-    assert set(data["sinks"]) == {"mine", "team"} and set(data["hindsight"]) == {"mini"}
-    assert data["sinks"]["mine"]["hindsight"] == "mini"
-
-
-def test_rename_never_takes_over_a_connection_of_the_new_name(client, inst):
-    inst.config_path.write_text(SOURCE + '[hindsight.mine]\nurl = "http://mini:1"\n',
-                                encoding="utf-8")
-    assert _bank(client).status_code == 303
-    before = inst.config_path.read_bytes()
-    response = _bank(client, original_name="own", name="mine")
-    assert response.status_code == 422
-    assert "[hindsight.mine]" in " ".join(_warns(_card(_parsed(response), "hindsight")))
-    assert inst.config_path.read_bytes() == before
-
-
 def test_an_old_repo_url_is_refused_and_never_shown(client, inst):
     # A hand-written repo_url (the clone URL Spine no longer takes), with credentials: the core
     # refuses spine.toml for the unknown key, the page still shows the forms, but never the
@@ -870,33 +833,6 @@ def test_an_old_repo_url_is_refused_and_never_shown(client, inst):
     view = read_settings(inst)
     assert "repo_url" in view.config_error
     assert "SECRETTOK" not in _raw(client)
-
-
-INTERLEAVED = ('[wikis.a]\nweb_url = "' + WEB + '"\n'
-               'forge = "forgejo"\n[sinks.a]\nprovider = "wiki"\nwiki = "a"\nrepo = "wikis/a"\n'
-               '[hindsight.srv]\nurl = "http://mini:1"\n'
-               '[sinks.bank]\nprovider = "hindsight"\nhindsight = "srv"\nbank = "bank"\n')
-
-
-def test_rename_in_a_file_with_interleaved_tables(client, inst):
-    # Whether another sink names the connection is asked before the sink moves: with the
-    # tables of [sinks] apart in the file, the connection goes along all the same.
-    inst.config_path.write_text(SOURCE + INTERLEAVED, encoding="utf-8")
-    assert _wiki(client, original_name="a", name="b").status_code == 303
-    data = _toml(inst)
-    assert set(data["wikis"]) == {"b"} and set(data["sinks"]) == {"b", "bank"}
-    assert data["sinks"]["b"]["wiki"] == "b"
-    assert load_config(inst.config_path).sinks["b"].web_url == WEB
-    # A bank, too: [hindsight.own] / [sinks.own] / [wikis.a] / [sinks.a].
-    own = ('[hindsight.own]\nurl = "http://mini:1"\n'
-           '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "own"\n')
-    inst.config_path.write_text(SOURCE + own + INTERLEAVED.split("[hindsight.srv]")[0],
-                                encoding="utf-8")
-    assert _bank(client, original_name="own", name="mine", url="http://mini:1").status_code \
-        == 303
-    data = _toml(inst)
-    assert set(data["hindsight"]) == {"mine"} and set(data["sinks"]) == {"mine", "a"}
-    assert data["sinks"]["mine"]["hindsight"] == "mine"
 
 
 # --- collapsible cards ------------------------------------------------------------------------
@@ -1198,14 +1134,6 @@ def test_the_approval_says_what_goes_in(client, inst, card):
     assert post(client, approval="manual").status_code == 303
     assert load_config(inst.config_path).sinks[name].approval == "manual"
     assert fields(_form_of(_card(_page(client), card), name))["approval"] == "manual"
-    # Its approvals hang on its name: no rename while manual.
-    before = inst.config_path.read_bytes()
-    response = post(client, original_name=name, name="renamed", approval="manual")
-    assert response.status_code == 422
-    sinks = _card(_parsed(response), card)
-    assert "Freigaben hängen am Namen" in " ".join(_warns(sinks))
-    assert fields(_form_of(sinks, name))["name"] == "renamed"
-    assert inst.config_path.read_bytes() == before
     assert post(client, original_name=name, name=name, approval="auto").status_code == 303
     assert load_config(inst.config_path).sinks[name].approval == "auto"
 

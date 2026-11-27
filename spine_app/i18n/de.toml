@@ -817,7 +817,7 @@ folder_broken = "Der Ordner der eigenen Sprachpakete ist kaputt: {why}"
 [settings.sinks]
 help = "Wohin deine Chats gehen: in Wikis (das Home-Wiki und weitere, etwa ein Team-Wiki) und in Hindsight-Banken. Jedes Ziel legt fest, welche Chats es bekommt; der Autor gilt für alle."
 shared = "Was beide Formulare gemeinsam haben"
-shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt. Umbenennen geht dann nicht, denn die Freigaben hängen am Namen.'
+shared_approval_html = '<b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt.'
 shared_tags_html = "<b>Tags</b> (<code>tags</code>): Nur Chats, denen das Sprachmodell ein angehaktes Tag gibt, kommen hinein, mit „auch Chats ohne Tag“ auch die ohne; keines angehakt heißt alle. Schon Übertragenes bleibt."
 shared_author_html = '<b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus <a href="{href}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.'
 shared_secrets_html = "<b>Token und Schlüssel</b> liegen in <code>secrets/</code> der Instanz (das Token eines Wikis in <code>secrets/wiki-&lt;name&gt;-token</code>, der Schlüssel einer Bank in <code>secrets/hindsight-&lt;name&gt;-key</code>), nie in der spine.toml, und werden nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
@@ -825,6 +825,8 @@ author = "Autor"
 no_author = "kein Autor"
 author_remove_title = "Entfernt author und author_email aus der spine.toml"
 name = "Name"
+# Am schreibgeschützten Namen eines bestehenden Ziels, und die Ablehnung eines trotzdem geschickten anderen Namens.
+name_kept = "Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen Namen entferne es und lege ein neues an."
 author_placeholder = "Vorname Nachname"
 author_email = "E-Mail (optional)"
 author_email_placeholder = "vorname@example.org"
@@ -874,7 +876,7 @@ direct = "direkt in den Zweig"
 pr = "als {pr}"
 maintain_pages = "Seitenpflege"
 help_html = "Das Home-Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; es bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa ein Team-Wiki."
-name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys. Ein neuer Name behält Arbeitskopie und Token-Datei."
+name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys."
 more_setup_html = "<b>Einrichten:</b> Ein weiteres Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse im Browser eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Spine klont von dieser Adresse (mit <code>.git</code> dahinter). Adresse, Forge, Branch und Token kommen in die Verbindung des Wikis <code>[wikis.&lt;name&gt;]</code>, der Rest in sein Ziel <code>[sinks.&lt;name&gt;]</code>. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>)."
 more_token_html = "<b>Token:</b> bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository; bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es liegt in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: ein Token mit der Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit der Arbeitskopie selbst; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request."
@@ -895,7 +897,6 @@ other = "{count} weitere"
 [settings.sinks.hindsight]
 none = "keine"
 name_placeholder = "eigene"
-rename_hint = "Ein neuer Name benennt auch die gleichnamige Verbindung um, und nach ihr merkt sich Spine, wie weit die Bank ist: Der nächste Lauf schickt jeden Chat noch einmal, und Hindsight wertet jeden neu aus (Zeit und Tokens des Sprachmodells)."
 url = "Server-URL (url)"
 bank = "Bank"
 content = "Inhalt"
@@ -905,7 +906,7 @@ remove_title = "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei ble
 empty = "Keine Bank."
 add = "Bank hinzufügen"
 help_content_html = "<b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus dem Home-Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt."
-name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight. Ein neuer Name behält die Schlüsseldatei."
+name_help_html = "<b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight."
 more_content_html = '<b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann das Home-Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.'
 more_key_html = "<b>Schlüssel:</b> der API-Schlüssel der Hindsight-Instanz, falls sie einen verlangt; er liegt in <code>secrets/hindsight-&lt;name&gt;-key</code>. Server-URL und Schlüssel kommen in die Verbindung der Bank <code>[hindsight.&lt;name&gt;]</code>, der Rest in ihr Ziel <code>[sinks.&lt;name&gt;]</code>."
 
@@ -918,7 +919,7 @@ other = "{count} Banken"
 name_rule = "Der Name darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, muss mit einem Buchstaben beginnen und darf höchstens 40 Zeichen lang sein."
 for_example = "Zum Beispiel: „{name}“."
 taken = "Der Name „{name}“ ist schon vergeben: Jedes Ziel braucht einen eigenen Namen."
-# Eine Verbindung ({table}: etwa [hindsight.mini]), die der neue Name eines Ziels übernähme.
+# Eine Verbindung ({table}: etwa [hindsight.mini]), die ein neues Ziel ihres Namens übernähme.
 connection_taken = "In der spine.toml steht schon eine Verbindung {table} (von Hand, vielleicht für ein anderes Programm); ein Ziel dieses Namens würde sie überschreiben. Bitte wähle einen anderen Namen."
 no_enrich = "Das Sprachmodell ist in der spine.toml nicht mehr eingerichtet; ohne es gibt es keine Zusammenfassungen. Bitte die Seite neu laden."
 no_home_removal = "Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus der spine.toml, legt die App es beim nächsten Start wieder an."
@@ -926,7 +927,6 @@ no_local_edit = "Dieses Wiki hat keine Verbindung: Das Formular richtet Wikis mi
 unknown_forge = "Unbekannte Forge: Die App richtet Wikis mit {forges} ein."
 no_author = "Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel „mit Autor“ hat)."
 no_tag_list = "Ein Tag-Filter braucht eine gültige Tag-Liste: zuerst die Tags speichern (Abschnitt „Tags“)."
-no_manual_rename = "Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben."
 unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abschnitt „Tags“ eintragen."
 
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten

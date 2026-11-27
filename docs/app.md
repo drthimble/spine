@@ -265,7 +265,7 @@ the next run, without a new approval.
 
 The decisions are kept in the SSOT under the sink's name. A sink removed and added again under
 the same name gets them back; to start afresh, give it another name. That is also why a sink
-with **Approval: by me** cannot be renamed in its form.
+keeps its name (see **Sinks**).
 
 ## Chats
 
@@ -615,13 +615,11 @@ the home wiki.
 
 **Remove** of a wiki or bank takes its sink out of `spine.toml`, and its connection unless
 another sink names it too; its key or token file, its working copy and its approvals stay. A
-new name moves the sink, and its connection along when that has the sink's old name and no other
-sink names it; the working copy and the token or key file it names stay (a token or key typed
-in then goes into the file of the new name). A sink with **Approval: by me** cannot be renamed,
-since its approvals are kept under its name. A bank's sync cursor is kept by its connection and
-bank, so a bank whose connection moves along starts from the first chat: its next run sends every
-chat again, and Hindsight extracts each one again, which costs time and language model tokens
-(the form's name field says so). A radar sink has no form and does not show on this
+sink keeps its name, whatever it is: the name is its identity, as a bank's is in Hindsight, and
+its approvals are kept under it. Its form shows the name read-only; for another name, remove the
+sink and add a new one. A new bank gets a new connection, and a bank's sync cursor is kept by its
+connection and bank: its next run sends every chat again, and Hindsight extracts each one again,
+which costs time and language model tokens. A radar sink has no form and does not show on this
 page: it is written into `spine.toml` by hand.
 
 ### Data & instance
@@ -778,14 +776,8 @@ These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 
 Some changes the forms cannot make well:
 
-- A sink with **Approval: by me** cannot be renamed (its approvals are kept under its name):
-  add a new one and approve its chats again.
-- Renaming a wiki that publishes as a pull request leaves the branch of its old name on the
-  forge: merge or delete it there.
-- Renaming a Hindsight bank whose connection has its name renames the connection too, and a
-  bank's sync cursor is kept by its connection and bank: its next run sends every chat again,
-  and Hindsight extracts each one again (time and language model tokens). To keep the cursor,
-  rename only the sink in `spine.toml` by hand and leave its `hindsight = "<old name>"`.
+- A sink keeps its name (its approvals are kept under it): for another name, remove it and add
+  a new one, then approve its chats again.
 - A `spine.toml` that is a symbolic link becomes a regular file when a form saves it; the file
   the link pointed to stays unchanged.
 - Removing the last source can take a comment just before the next table with it.

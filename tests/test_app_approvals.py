@@ -21,13 +21,11 @@ from spine.cli import main                                      # noqa: E402
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import approvals as approvals_web, chats as chats_web  # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
-from spine_app.web.settings.sinks import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
@@ -258,8 +256,7 @@ def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(cli
 def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
     # One voice: where a text names the setting, it says it as the form does, „Freigabe: durch
     # mich“; never "Freigabe durch mich" or "Freigabe durch dich".
-    pages = {"approvals": _get(client), "settings": _get(client, "/settings/sinks"),
-             "rename": catalog("de").t(NO_MANUAL_RENAME)}
+    pages = {"approvals": _get(client), "settings": _get(client, "/settings/sinks")}
     _config(inst, AUTO)
     pages["empty"] = _get(client)
     for name, text in pages.items():
@@ -270,8 +267,7 @@ def test_the_setting_is_named_in_the_words_of_the_form_in_english(client, inst):
     # The same in English: “Approval: by me”, the form's label and the start of its option.
     client = in_english(client)
     settings = _get(client, "/settings/sinks")
-    pages = {"approvals": _get(client), "settings": settings, "chats": _get(client, "/chats"),
-             "rename": catalog("en").t(NO_MANUAL_RENAME)}
+    pages = {"approvals": _get(client), "settings": settings, "chats": _get(client, "/chats")}
     _config(inst, AUTO)
     pages["empty"] = _get(client)
     for name, text in pages.items():
