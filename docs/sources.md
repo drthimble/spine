@@ -106,7 +106,7 @@ umask 077 && mkdir -p secrets && pbpaste > secrets/source-home-api-key
 ```
 
 The key never goes into `spine.toml`, the output or a log. The app's **API key** field writes the
-same file ([Sources](app.md#sources)).
+same file ([Sources](app-settings.md#sources)).
 
 ### What a fetch does
 
@@ -191,10 +191,10 @@ once it is in the SSOT, and Claude Code deletes its own transcripts after ~30 da
 normalizer drops or misreads is gone then. The archive keeps the originals, so that chats can be
 imported again from them once importing has been improved. It grows with every import, and Spine
 never cleans it up, not even when a chat is deleted. Most instances never need it, and it can
-stay off. The archive is never part of a backup ([Backup](app.md#data--instance)).
+stay off. The archive is never part of a backup ([Backup](backup.md)).
 
 With an `[archive]` table in `spine.toml` (in the app the card **Archive raw data**, see
-[The settings](app.md#the-settings)), Spine keeps every raw file it reads, each packed on its own
+[The settings](app-settings.md#the-settings)), Spine keeps every raw file it reads, each packed on its own
 with xz, on `spine ingest` and `spine run`:
 
 ```toml

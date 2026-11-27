@@ -58,7 +58,7 @@ does not read `uv.lock`: it takes the newest versions `pyproject.toml` allows.
 ## Thalamus
 
 Spine's app can start Thalamus and link to it (the overview's card **Companion apps**, see
-[Data & instance](app.md#data--instance)). It finds the command `thalamus` next to its own
+[Data & instance](app-settings.md#data--instance)). It finds the command `thalamus` next to its own
 program, where Dr.Thimble puts it, or on `PATH`; without one the app says that Thalamus is not
 installed. To run Thalamus from source, or alone in a container, see
 [its README](https://git.example.com/tcgoellnitz/knowledge-proxy).

@@ -1,0 +1,303 @@
+# The wiki's files
+
+What Spine writes into a [wiki](wiki.md)'s repo: its layout, the chat files, the end of a run,
+the topics with `_meta/topics.toml`, the generated files and `_meta/review.md`, and the
+vocabulary the wikis give the enrichment. Topic pages and language packs are in
+[Topic pages and languages](wiki-pages.md).
+
+## The repo
+
+```text
+<repo>/
+├── README.md               # the entry page, generated
+├── INDEX.md                # the full index, generated
+├── SCHEMA.md               # the wiki's conventions, generated
+├── wiki-schema.toml        # page types for Thalamus' wiki check, generated
+├── _meta/
+│   ├── topics.toml         # by hand; always wins
+│   ├── tags.txt            # by hand, optional: the tags this wiki brings along
+│   ├── mapping.toml        # where every other label went, generated
+│   ├── review.md           # the review view, generated
+│   └── pages/<topic>.json  # the content and the sources of each generated page
+├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
+├── notes/…                 # by hand, never touched
+└── chats/<year>/
+    ├── README.md           # the chats of the year, generated
+    └── <source>-<8 chars>.md
+```
+
+A wiki with `maintain_pages = false` writes only the chat files; the rest of this layout, if
+any, comes from the instance that maintains its pages.
+
+### Chat files
+
+A chat file is named by the year of the chat's oldest turn (so the path stays when the chat
+grows), its source and the first 8 characters of its id after the `:`. If another chat's file
+already lies under that name, the chat takes 12 characters, then its whole id
+(`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`, then the whole id); spine looks for a
+chat's file under all three names, in this order.
+
+Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
+`title`, `chat_date`, `updated` (the date of the chat's last message, which Thalamus shows as the
+page's date), `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the primary
+ones first) and, where a wiki sets one, `author` (see [A shared wiki](wiki-sharing.md#a-shared-wiki)).
+The body is the chat template filled in
+(see [Your own templates and prompts](wiki-pages.md#your-own-templates-and-prompts)); in another wiki than the
+home wiki the whole file is a copy of the home wiki's (see [The home wiki](wiki-sharing.md#the-home-wiki)).
+
+**A chat file is written once and rewritten only when the chat itself changes** (its content
+fingerprint) or when you ask for it ([`spine wiki rewrite`](wiki-pages.md#spine-wiki-rewrite)), so your edits
+stay, also through `spine enrich --all`, a new `ENRICH_VERSION` or `sync --replay`; another
+wiki's copies follow the home wiki's file instead, so correct a summary
+in the home wiki. An edit made with [`spine wiki edit`](#correcting-a-summary-spine-wiki-edit)
+(the app's field on a chat's page uses it) is committed at once; one made in an editor goes into
+the next spine commit. When the chat has grown and a run is about to rewrite a file that holds an
+edit git does not have yet, it first commits that file on its own (`spine: keep <file> as it was
+before rewriting it`), so the edit stays in the history; if that commit fails, the chat fails and
+its file is left as it is. With a forge the run's [pull](wiki-forges.md#pulling-before-every-run) has already
+committed such edits at its start (`spine: changes from an unfinished run`), so this commit shows
+up mainly in wikis without a forge. Its `topics` line changes in two cases only: a
+[split](wiki-pages.md#splitting-a-page) moves the chat to a subtopic, and
+[`spine wiki relabel`](wiki-pages.md#spine-wiki-regen-and-spine-wiki-relabel) gives it the labels of its
+current enrichment; a rewritten file keeps the labels a split gave it. To give every chat file
+of the home wiki the text of its current enrichment, run
+[`spine wiki rewrite`](wiki-pages.md#spine-wiki-rewrite): it takes the same way, so the old texts stay in the
+history, and ticks and splits stay too.
+
+**Ticked hard facts keep their tick and note when the file is rewritten.** The model writes the
+grown chat's summary anew from the old one (see
+[The previous summary](enrichment.md#the-previous-summary)); the ticks spine puts back itself,
+without an LLM. A hard fact of the new file whose topic, key and value are those of a fact ticked
+in the old file (`- [x]` or `- [X]`) is ticked again, whatever its kind, scope, status and origin
+say now, and gets that line's note: everything behind the parenthesis that closes the fact, as
+you wrote it; the first ticked line of the fact counts. A fact whose value changed loses tick and
+note, and so does one whose topic or key the model wrote another way. A note on a line of its own
+is not carried over, and a chat template that indents `$hard_facts` gets no ticks back: only a
+line that starts with `- [ ] ` is ticked. The old file stays in the history (above). Only the
+home wiki does this; another wiki's copy is the home wiki's file, ticks and all. With
+`approval = "manual"` the file shown for approval (`spine approvals --show`, the app's
+**Preview**) is the one rendered, every fact `- [ ]`: the ticks come back when it is written.
+
+A file under one of a chat's names whose front matter cannot be read, or a chat whose three names
+are all taken by other chats, fails that chat loudly (`FAILED <document_id>: …`, rc 2); nothing is
+overwritten, and the next sync tries again. A chat file whose front matter you broke is listed
+under "Unreadable chat files" in `review.md` and does not count until you fix or delete it; a page
+that has it among its sources keeps them and waits ("Pages behind").
+
+### Correcting a summary: `spine wiki edit`
+
+Summaries are corrected in the home wiki: every other wiki and every summary bank copies the
+corrected file at the end of its next run (see [The home wiki](wiki-sharing.md#the-home-wiki)).
+
+```bash
+spine wiki edit perplexity:bfaa5514… --file corrected.md
+spine wiki edit perplexity:bfaa5514… --file - < corrected.md
+```
+
+replaces the body of the chat's file in the home wiki's working copy with the text of `--file`
+(UTF-8 whatever the locale, a byte order mark dropped; `-` reads stdin). The front matter stays
+byte for byte, the line ends of the file stay (CRLF stays CRLF), and the file is written
+atomically. It prints `wiki edit: <file> written`, or `unchanged` when the file has that body
+already. The file is committed at once, on its own (`spine: edit chats/<year>/<file>.md`), also
+when it was `unchanged` but git does not hold it yet (an earlier commit failed); a file git holds
+as it is makes no commit. Whatever else you staged or changed stays out of that commit, and a run
+that rewrites the file for a grown chat soon after cannot overwrite an edit git does not hold.
+It needs no `[enrich]` and
+pulls and pushes nothing: the next run publishes the commit (with a forge), and the next run of
+the wiki that maintains pages rebuilds the chat's pages (see
+[Correcting a page](wiki-pages.md#correcting-a-page)). Any editor on `<home repo>/chats/<year>/<file>.md` does
+the same, except that its edit waits uncommitted for the next run's commit.
+
+`--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`, so a form that
+stayed open while a run wrote the summary anew for a grown chat cannot put the old text under the
+new front matter (`the chat changed since; its summary was written anew, reload it`).
+
+It ends with rc 2 and writes nothing when there is no home wiki, its repo is missing or not the
+top of a git work tree of its own (a plain folder inside another repo would get the commit), a
+wiki folder or file is in another letter case (`'Chats' differs from 'chats' only in case; rename
+it`: git would commit nothing of it), the chat is unknown or deleted, the home wiki has no
+readable file of the chat as it is now (it waits for its enrichment or the next run),
+`--fingerprint` differs, `--file` cannot be read or is no UTF-8, the body is empty, or the write
+fails. It ends with rc 2 too when the file is saved but git refuses the commit (no committer
+identity, a hook): `wiki edit: <file> saved, but not committed (the next run commits it): <git's
+message>`; the edit stays in the working copy, and the next run commits it.
+
+### The end of a run
+
+Every run of a wiki that maintains pages ends with `finish`: it reads `topics.toml`,
+`mapping.toml` and every chat file, maps the labels onto topics, writes the pages (see
+[Topic pages](wiki-pages.md#topic-pages)), then `mapping.toml`, `README.md`, `INDEX.md`, the year lists,
+`review.md`, `SCHEMA.md` and `wiki-schema.toml`, commits them with the chat files and, with a
+forge, publishes the commit. Spine writes a file atomically and only when its content changes,
+and commits only when something changed; a run with nothing new makes no LLM call. If `finish`
+fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or
+`mapping.toml` stops it before it writes anything. What that run left uncommitted is committed by
+the next one.
+
+- **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
+  `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and
+  `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
+  (commit those yourself), and no other file. These names are case-sensitive for git: a folder
+  or file among them in another letter case (`Chats/`), which a case-insensitive file system
+  (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
+  'chats' only in case; rename it`.
+- **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
+  `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
+  agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
+  check the wiki:
+  - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
+    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and `topic`
+    (`pages/**/*.md`);
+  - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
+    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
+    leftover markers is off for chat files;
+  - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
+    `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
+    wiki too), the same rule spine builds its own links with;
+  - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
+    into it;
+  - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
+    are checked as index pages (no front matter needed).
+- **Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to
+  it could point at a file of your machine, say a token, whose content would reach the model, a
+  message or a pushed file. A file spine reads or writes there that is a symbolic link, lies in a
+  linked folder or outside the repo is never opened, written or removed; it counts as a file that
+  cannot be read, with the reason `it is a symbolic link or lies outside the working copy` and
+  nothing of its content. A linked `topics.toml` stops `finish` as a broken one does, a linked
+  chat file is listed in `review.md` and its chat fails, and a generated file that would land in
+  a link fails the run. Replace the link with a plain file and run again.
+
+## Topics
+
+A topic is a path `tag/topic[/subtopic…]` below a tag of the tag list, such as
+`homelab/reverse-proxy`; the path is its id, and it may be of any depth. The enrichment names
+new topics with at most three segments and goes deeper only for a topic of the vocabulary (see
+[enrichment.md](enrichment.md)); a split makes deeper ones. Each label of a chat file goes to a
+topic by the first rule that fits:
+
+1. it is an id or an alias in `topics.toml`;
+2. `mapping.toml` pins it (a label stays where it was placed once);
+3. it is a known topic;
+4. its path without the tag is that of exactly one known topic (so `ai/hindsight` lands at an
+   existing `homelab/hindsight` instead of opening a second topic);
+5. a subtopic goes below the topic its parent label (the label without its last segment) went
+   to, at any depth (`ai/hindsight/tags` becomes `homelab/hindsight/tags`);
+6. else it is a new candidate.
+
+Labels are compared normalised (lowercase, kebab-case). Where the path without the tag fits
+several topics, nothing is guessed: the label stays a candidate of its own, and the topics show
+up in `review.md` under "Same path in several tags". A subtopic's chats count for every topic
+above it too.
+
+A candidate is **promoted** to a topic at `promote_chats` chats spread over at least
+`promote_days` days, and a topic whose last chat lies more than `dormant_days` days back is
+**dormant** (it keeps its page and stays in the index). These and the other thresholds are keys
+of the wiki's sink; their defaults are in [`spine.toml.example`](../spine.toml.example).
+
+### `_meta/topics.toml`
+
+Your corrections, and they always win. Each table is a topic; `aliases` are the labels (or old
+ids) that mean it:
+
+```toml
+[topics."homelab/reverse-proxy"]
+aliases = ["homelab/caddy", "homelab/nginx-proxy"]
+
+[topics."ai/knowledge-pipeline"]            # a table without keys: a canonical topic
+
+[topics."homelab/hindsight"]
+see_also = ["ai/knowledge-pipeline", "notes/hindsight-setup.md"]   # see "Correcting a page"
+```
+
+Aliases are the one kind of correction; with them you
+
+- **override**: a raw label goes to a topic: add it as an alias of that topic;
+- **rename**: give the topic its new id and keep the old id as an alias; its labels, its
+  subtopics at any depth and the entries of `mapping.toml` follow;
+- **merge**: make the other topic's id (and its aliases) aliases of the one that stays, and
+  delete the other table;
+- **split**: add single raw labels as aliases of the new topic.
+
+A `topics.toml` with invalid TOML, an unknown key, an id or alias that is no topic path, a label
+that names two topics, or a subtopic with an alias anywhere above it is invalid, and so is one
+(or a `mapping.toml`) that cannot be read: the wiki run ends with `FINISH FAILED: <file>:
+<reason>`, and the enrichment stops or warns (see
+[The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)).
+
+### Generated: `mapping.toml`, `README.md`, `INDEX.md` and the year lists
+
+`_meta/mapping.toml` lists `"label" = "topic"` for every label of the chat files that
+`topics.toml` does not cover, rewritten on every run with each label's topic as it is now.
+
+- **`README.md`** is the entry page, what a forge shows first: a head line with the date of the
+  newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
+  "recently added" the topics with a page by their newest chat, newest first, each with that
+  chat's date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
+  per tag one line with its topics of the top level that have a page, linked by their titles. A
+  topic without a page shows only in `INDEX.md`.
+- **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
+  topics with their chats and dates (a topic with a page linked by the page's title and
+  description), then the candidates with at least `vocabulary_chats` chats and, folded, the
+  others.
+- **`chats/<year>/README.md`** lists every chat of the year, newest first. A year list lies only
+  in a year folder (four digits); a `README.md` in any other folder below `chats/` is yours.
+
+So every page is linked from `INDEX.md` and every chat file from its year list. The three are in
+the wiki's language (see [Languages](wiki-pages.md#languages)). `README.md` and `INDEX.md` at the top of the
+repo belong to spine: every run writes them anew, also over one you put there (git's history
+keeps it). Do not edit the generated files; correct in `topics.toml`.
+
+### `_meta/review.md`
+
+A dated view of the wiki as it is now, rebuilt on every run; nothing needs to be ticked off. Each
+section shows at most `review_limit` lines, except "Unreadable chat files" and "Page problems",
+which show all:
+
+- **Promoted**: topics that became topics, on the day they did;
+- **Mapped by path without tag**: labels placed by rule 4;
+- **Same path in several tags**: merge them in `topics.toml` if they mean one thing;
+- **Merge?**: two promoted topics, neither above the other, sharing at least
+  `merge_min_shared` chats and at least `merge_overlap` of the smaller one's chats;
+- **New candidates (2+ chats)**: candidates by the day they reached `vocabulary_chats` chats
+  (the heading names the number);
+- **Dormant**: topics without a chat for more than `dormant_days` days;
+- **Unreadable chat files**: every one, with the reason;
+- **Pages written**: every generated page by the day it was last built from scratch, with the
+  reason (`new`, `source removed`, `changed chat`, `late chat`, `command`, `split`,
+  `invalid data`; see [When a page is written](wiki-pages.md#when-a-page-is-written));
+- **Split**: the pages split, and into which subtopics;
+- **Large pages**: pages larger than `split_tokens`, and when a split was last checked;
+- **Pages behind**: pages that do not yet hold all their chats (a page that failed, or one
+  waiting for a chat file that cannot be read);
+- **Page problems**: page data that cannot be read, a `see_also` entry that leads
+  nowhere, a chat file under a name that is no chat file.
+
+With a forge, review.md links the forge: every unreadable chat file to the forge's editor (✎),
+every page under "Pages written" to its history, always on `branch` (with `pr_only` a page that
+exists only in an open pull request is not found there until the merge).
+
+## The vocabulary for the enrichment
+
+When `spine enrich` (or `--enrich`) starts, it reads the working copy of every wiki sink
+(`topics.toml`, `mapping.toml` and the chat files) and computes each wiki's vocabulary with that
+wiki's thresholds: every topic of its `topics.toml` with its aliases, and every topic with at
+least its `vocabulary_chats` chats. The vocabularies of all wikis are merged into one, every topic
+once, with the aliases any wiki gives it, so your chats land on topics that colleagues brought
+into a shared wiki or fixed in its `topics.toml`. Topics whose tag is in no tag list are left
+out. The enrichment shows the model this list through `$topics` and marks a topic of a result
+`known` when its raw label is an id or an alias in it (see [enrichment.md](enrichment.md)).
+Without a wiki sink there is no vocabulary (`(none yet)`).
+
+What the last wiki runs wrote is what the next `spine enrich` sees; an edit to a `topics.toml`
+counts from the next `spine enrich` on. With a forge, that is the working copy as the last run
+pulled it: `spine run --enrich` enriches before its sync pulls. A grown vocabulary makes no
+enrichment stale: `spine enrich --all` re-enriches, but the chat files of unchanged chats keep
+their labels until `spine wiki relabel`.
+
+A home wiki whose repo is missing or not the top of a git work tree, or whose `topics.toml` or
+`mapping.toml` is invalid or cannot be read, stops `spine enrich` and `--enrich` with rc 2 before
+anything is read in or sent to the LLM (`enrich: sink 'home': …`). Another wiki that cannot be
+read for one of these reasons, say a colleague's typo in the shared wiki's `topics.toml`, only
+loses its vocabulary: `WARNING: enrich: sink 'team_ada': <reason>; enriching without its
+topics`. The enrichment goes on with the other wikis, reading in and the sync go on too, and the
+command ends with rc 2. With a forge, the sync pulls the fix.
