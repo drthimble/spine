@@ -44,10 +44,12 @@ def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:
     """A HindsightSink of the resolved sink; with content = "summary" a HindsightSummarySink,
     which reads the home wiki's chat files from `resolved.home`'s repo (load_config guarantees
     a summary sink its home wiki). Any other content (None: the default, "chat") is the
-    transcript. Its namespace is cursor_namespace's: the connection and the bank."""
+    transcript. Its namespace is cursor_namespace's: the connection and the bank; it creates a
+    missing bank on its first delivery unless the sink says create_bank = false."""
     c = resolved.config
     keywords = _given(api_key=c.api_key, timeout=c.timeout, author=resolved.author)
     keywords["namespace"] = cursor_namespace(c)
+    keywords["create_bank"] = c.create_bank
     if is_summary_sink(c):
         return HindsightSummarySink(c.base_url, c.bank, home=resolved.home.repo, **keywords)
     return HindsightSink(c.base_url, c.bank, **keywords)

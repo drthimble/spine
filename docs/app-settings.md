@@ -296,7 +296,10 @@ and key go into the connection `[hindsight.<name>]`, the bank and the rest into 
 one connection written by hand, each with a bank of its own. Your own bank is best given whole
 chats; a team bank the summaries with **Approval: by me**, so you approve exactly the text it gets
 ([sinks.md](sinks.md)). **Summaries** work once the language model is set up, since they come from
-the home wiki.
+the home wiki. **Do not create the bank** (`create_bank = false`): Spine delivers
+only once the bank exists in Hindsight, for example after you imported its template; unticked
+(the default), the first delivery creates a missing bank with Hindsight's default settings
+([sinks.md](sinks.md#a-bank-that-must-exist-first-create_bank)).
 
 **Remove** of a wiki or bank takes its sink out of `spine.toml`, and its connection unless
 another sink names it too; its key or token file, its working copy and its approvals stay. A

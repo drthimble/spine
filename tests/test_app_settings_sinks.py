@@ -759,6 +759,24 @@ def test_new_bank_writes_connection_and_sink(client, inst):
     assert (form["url"], form["bank"]) == ("http://hindsight:8888", "own")
 
 
+def test_the_box_that_keeps_a_sync_from_creating_the_bank(client, inst):
+    """Unticked (the default) a sync creates a missing bank, as Hindsight does on its first
+    retain; ticked it writes create_bank = false. Saving with the box unticked takes the key
+    away again, so the file holds it only where it differs from the default."""
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    box = _form_of(_card(_page(client), "hindsight")).one("input[name=no_create_bank]")
+    assert not box.has("checked")
+    assert _bank(client, no_create_bank="on").status_code == 303
+    assert _toml(inst)["sinks"]["own"]["create_bank"] is False
+    assert load_config(inst.config_path).sinks["own"].create_bank is False
+    card = _card(_page(client), "hindsight")
+    assert _form_of(card, "own").one("input[name=no_create_bank]").has("checked")
+    assert "create_bank = false" in _help(card).text
+    assert _bank(client, original_name="own").status_code == 303
+    assert "create_bank" not in _toml(inst)["sinks"]["own"]
+    assert load_config(inst.config_path).sinks["own"].create_bank is True
+
+
 def test_a_new_sink_never_takes_over_a_connection_of_that_name(client, inst):
     # A connection written by hand (for Thalamus, say) is no sink's: a new sink of its
     # name would overwrite it, so the form refuses.

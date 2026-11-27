@@ -697,6 +697,7 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
             cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
             approval_store=approval_store, tag_error=effective.error, progress=progress)
         wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
+        wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:
         say(exc.text)
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": exc.text}

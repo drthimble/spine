@@ -169,6 +169,7 @@ class HindsightForm:
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
     stale_tags: tuple[str, ...] = ()   # as WikiForm.stale_tags
+    create_bank: bool = True           # false only as written: create_bank = false
 
 
 @dataclass(frozen=True)
@@ -630,6 +631,7 @@ def _hindsight(name: str, table: dict, connections: dict[str, dict[str, dict]],
     routing = _routing(table)
     return HindsightForm(name=name, url=_url(connection, "url"), bank=_str(table, "bank"),
                          content=_str(table, "content", "chat"),
+                         create_bank=table.get("create_bank") is not False,
                          approval=_str(table, "approval", "auto"), key_set=key_set,
                          key_env=key_env,
                          stale_tags=stale_tags(routing["tags"], effective.tags), **routing)
