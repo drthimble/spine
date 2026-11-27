@@ -759,6 +759,10 @@ more_batch_html = "<b>Chats je Aktualisierung</b> (<code>[app] enrich_batch</cod
 more_key_html = "Der Schlüssel liegt in <code>secrets/{key_name}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld."
 more_new_key_html = "Ein neuer Schlüssel ersetzt den alten, auch eine Umgebungsvariable (<code>api_key_env</code>). Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen."
 more_thinking_html = "<b>Denkmodus:</b> Ein Modell, das zuerst nachdenkt, verbraucht dafür seine Ausgabe (<code>max_output_tokens</code>), und lange Chats scheitern. „Prüfen“ stellt eine kleine Testfrage; denkt das Modell zuerst, schaltet „Prüfen“ den Denkmodus ab (in <code>extra_body</code>) oder erhöht die Ausgabegrenze und trägt das in die spine.toml ein; ist er abgeschaltet, steht oben „Denkmodus aus“. „Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt. Ein neues Modell bekommt seine eigene Einstellung: Beim Wechsel von Modell oder Adresse nimmt die App die des alten aus <code>extra_body</code>, die übrigen Schlüssel bleiben. Wer das Denken will, drückt nicht auf „Prüfen“ und stellt es nach einem Modellwechsel von Hand wieder ein."
+advanced = "Erweitert"
+server_default = "Standard des Servers"
+advanced_help_html = "Wie das Modell seine Wörter wählt (Sampling). Ist ein Feld leer, schickt Spine den Wert nicht mit, und es gilt der Standard des Servers (bei vLLM die <code>generation_config.json</code> des Modells). <code>temperature</code> 0 bis 2, <code>top_p</code> über 0 bis 1, <code>top_k</code> eine ganze Zahl ab 0 (0: alle Wörter), <code>min_p</code> 0 bis 1, <code>presence_penalty</code> −2 bis 2, <code>repetition_penalty</code> über 0 bis 2 (1: keine). <code>top_k</code>, <code>min_p</code> und <code>repetition_penalty</code> gehören nicht zur OpenAI-Schnittstelle; vLLM nimmt sie an, andere Server lehnen sie womöglich ab. Was in <code>extra_body</code> steht, gilt vor diesen Feldern."
+advanced_example_html = "<b>Beispiel Qwen</b> (Werte des Herstellers): ohne Denkmodus <code>temperature</code> 0.7, <code>top_p</code> 0.8, <code>top_k</code> 20, <code>min_p</code> 0, <code>presence_penalty</code> 1.5, <code>repetition_penalty</code> 1; mit Denkmodus 1.0, 0.95, 20, 0, 0, 1. Mit <code>temperature</code> 0 wählt das Modell immer das wahrscheinlichste Wort; manche Modelle wiederholen sich dann endlos, bis die Antwort bei <code>max_output_tokens</code> abbricht."
 more_cut_off_html = "<b>Schneidet das Modell trotzdem ab</b> oder lässt sich das Denken nicht abschalten, bleibt von Hand unter <code>[enrich]</code>: ein höheres <code>max_output_tokens</code> und dafür ein kleineres <code>max_input_tokens</code>, damit beides in den Kontext passt (siehe <code>spine.toml.example</code>), oder ein Weg, den die App nicht kennt, in <code>extra_body</code> oder in einer eigenen Liste der Wege (<code>thinking_off</code>) (siehe <code>docs/enrichment.md</code>)."
 
 # Warum die Tags oder das Sprachmodell abgelehnt wurden (processing.py).
@@ -769,6 +773,8 @@ invalid = "Die Tags lassen sich so nicht speichern: {problem}"
 # Die Zeile der Tag-Datei, um die es im Grund des Kerns geht ({detail}: ihre Nummer und der Grund).
 line = "Zeile {detail}"
 batch = "Bitte bei „Chats je Aktualisierung“ eine ganze Zahl von 1 bis {max} angeben."
+sampling_number = "Bitte bei „{key}“ eine Zahl angeben, etwa 0.7, oder das Feld leer lassen."
+sampling_integer = "Bitte bei „{key}“ eine ganze Zahl angeben, etwa 20, oder das Feld leer lassen."
 
 # Eine Meldung des Kerns zu einer Tag-Liste in der Karte „Tags“
 # (processing.tag_message; {message}: ihr Text, core.tags.*) als Satz.
@@ -1131,6 +1137,8 @@ untagged_without_tags = "{where} include_untagged braucht einen Tag-Filter (tags
 summary_async = "{where} async_sources gilt nicht mit content = \"summary\" (eine Zusammenfassung wird synchron gesendet)"
 enrich_not_table = "[enrich] muss eine Tabelle sein"
 extra_body_not_table = "[enrich] extra_body muss eine Tabelle sein"
+number_from_to = "{where} {key} muss eine Zahl von {low} bis {high} sein"
+number_above_to = "{where} {key} muss eine Zahl über {low} und höchstens {high} sein"
 split_budget = "[enrich] max_input_tokens * chars_per_token muss mindestens 1 Zeichen und endlich sein"
 archive_not_table = "[archive] muss eine Tabelle sein"
 archive_level = "[archive] level muss eine ganze Zahl von 0 bis 9 sein"

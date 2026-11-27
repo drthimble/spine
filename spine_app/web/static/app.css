@@ -97,3 +97,11 @@ table.list td.title .sub.red{color:var(--red)}   /* a chat whose deletion is inc
 @media (max-width:760px){
   .row.sink:has(>.acts)>.grow,.row.chat-head:has(>.acts)>.grow{flex-basis:100%}
 }
+
+/* "Advanced" in the language model's form (details.advanced, no JavaScript): the sampling
+   parameters, a narrow field each, wrapping; its help below them. */
+details.advanced{flex:1 1 100%}
+details.advanced>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+details.advanced .fields{display:flex;flex-wrap:wrap;gap:10px}
+details.advanced .field.num input{width:130px}
+details.advanced p{margin:8px 0 0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}

@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path,
-                          home_of, load_config)
+from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, SAMPLING_KEYS, ConfigError,
+                          anchor_path, home_of, load_config)
 from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
@@ -116,6 +116,8 @@ class EnrichForm:
     key_set: bool
     key_env: str | None     # an api_key_env written by hand
     thinking_off: bool      # extra_body holds a way to turn thinking off (holds_way)
+    # The sampling parameters (SAMPLING_KEYS) [enrich] sets, as written; an unset one is absent.
+    sampling: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -465,7 +467,8 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
                       language=_str(table, "language", DEFAULT_LANGUAGE),
                       tags=_str(table, "tags"),
                       key_set=key_set, key_env=key_env,
-                      thinking_off=_thinking_off(table, instance.config_path.parent))
+                      thinking_off=_thinking_off(table, instance.config_path.parent),
+                      sampling={key: table[key] for key in SAMPLING_KEYS if key in table})
 
 
 def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:

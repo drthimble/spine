@@ -80,6 +80,17 @@ diy: home improvement, crafts, materials, tools, household repairs{% endset %}
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
     </label>
     {% if view.tags_elsewhere %}<label class="field check"><input type="checkbox" name="own_tags"{% if form.own_tags %} checked{% endif %}> {{ t("settings.processing.own_tags", file=tags_file) }}</label>{% endif %}
+    {# The sampling parameters ([enrich] temperature, top_p, ...): an empty field is the
+       server's default; open while one is set or refused. #}
+    <details class="advanced"{% if advanced_open %} open{% endif %}><summary>{{ t("settings.processing.advanced") }}</summary>
+      <div class="fields">
+      {%- for key in sampling_keys %}
+        {{ text_field(form, key, key, t("settings.processing.server_default"), "num", also="advanced_help") }}
+      {%- endfor %}
+      </div>
+      <p id="advanced_help">{{ t("settings.processing.advanced_help_html") }}</p>
+      <p>{{ t("settings.processing.advanced_example_html") }}</p>
+    </details>
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   <div class="help" data-help>

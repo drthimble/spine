@@ -72,15 +72,18 @@ class EndpointError(RuntimeError):
 
 class OpenAIChatClient:
     """Any OpenAI-compatible /chat/completions endpoint (a LiteLLM proxy, vLLM, Ollama, ...) over
-    urllib, so the runtime stays stdlib-only. `extra_body` is merged into every request and wins
-    over the default fields. `transport` is injectable for tests: it takes the request body and
-    returns the parsed response (default: a real HTTP POST, sent once more when the connection
-    dropped; an injected transport is not retried). `probe` checks the endpoint over HTTP, also
-    with an injected transport."""
+    urllib, so the runtime stays stdlib-only. `sampling` (EnrichConfig.sampling: temperature,
+    top_p, ... that are set) goes top-level into every request; a parameter it lacks is not sent,
+    so the server's default holds. `extra_body` is merged into every request and wins over the
+    default fields and `sampling`. `transport` is injectable for tests: it takes the request
+    body and returns the parsed response (default: a real HTTP POST, sent once more when the
+    connection dropped; an injected transport is not retried). `probe` checks the endpoint over
+    HTTP, also with an injected transport."""
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None,
                  timeout: float = EnrichConfig.timeout,
                  max_output_tokens: int = EnrichConfig.max_output_tokens,
+                 sampling: dict | None = None,
                  extra_body: dict | None = None,
                  transport: Callable[[dict], dict] | None = None):
         self.model = model
@@ -89,6 +92,7 @@ class OpenAIChatClient:
         self._api_key = api_key
         self._timeout = timeout
         self.max_output_tokens = max_output_tokens
+        self._sampling = dict(sampling or {})
         self._extra_body = dict(extra_body or {})
         self._transport = transport or self._http
 
@@ -141,8 +145,8 @@ class OpenAIChatClient:
         return Notice(f"reachable; model {self.model} not listed")    # the calls would fail
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
-        payload = {"model": self.model, "messages": messages, "temperature": 0,
-                   "max_tokens": self.max_output_tokens}
+        payload = {"model": self.model, "messages": messages,
+                   "max_tokens": self.max_output_tokens, **self._sampling}
         if response_format is not None:
             payload["response_format"] = response_format
         payload.update(self._extra_body)
