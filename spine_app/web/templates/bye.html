@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ t("bye.title") }}{% endblock %}
 {# The server stops right after this page, so a stylesheet asked for afterwards may not come:
-   the few rules this page needs are inline, and it loads no script. #}
+   the few rules this page needs are inline, with the few tokens of base.css they use (light and
+   dark, the same values), and it loads no script. #}
 {% block script %}{% endblock %}
 {% block style %}<style>
-body{margin:0;background:#fff;color:#1d1d1f;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
+:root{color-scheme:light dark;--win:#ffffff;--text:#1d1d1f;--faint:#6e6e73}
+@media (prefers-color-scheme:dark){:root{--win:#1c1c1e;--text:#f2f2f7;--faint:#9d9da3}}
+body{margin:0;background:var(--win);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
 .notice{max-width:560px;margin:14vh auto 0;padding:0 24px}
 .notice h2{font-size:26px;letter-spacing:-.022em;margin:0 0 8px;font-weight:600}
-.notice p{color:#6e6e73;margin:0}
+.notice p{color:var(--faint);margin:0}
 </style>{% endblock %}
 {% block page %}
 <main class="notice">

@@ -2285,6 +2285,23 @@ def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):
             "/static/base.css", "/static/app.css"]
 
 
+def test_every_colour_is_a_token():
+    # Dark mode overrides base.css's tokens; a colour named anywhere else would stay light. So a
+    # colour (hex, rgb(), rgba()) is only allowed inside a :root{…} block, the tokens.
+    web = Path(__file__).parent.parent / "spine_app" / "web"
+    files = [web / "static" / "base.css", web / "static" / "app.css", web / "static" / "app.js",
+             web / "static" / "claude_chat_export.js", *sorted((web / "templates").glob("*.html"))]
+    colour = re.compile(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?(?:[0-9a-fA-F]{2})?\b|\brgba?\(")
+    found = {path.name: colour.findall(re.sub(r":root\{[^}]*\}", "", path.read_text(encoding="utf-8")))
+             for path in files}
+    assert {name: hits for name, hits in found.items() if hits} == {}
+    # base.css names the tokens for light and for dark; bye.html, which loads no stylesheet, the
+    # few it needs.
+    for name in ("static/base.css", "templates/bye.html"):
+        text = (web / name).read_text(encoding="utf-8")
+        assert "color-scheme:light dark" in text and "@media (prefers-color-scheme:dark){" in text
+
+
 def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     response = client.get(f"{BASE}/static/app.js")       # a static file: no cookie needed
     assert response.status_code == 200

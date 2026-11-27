@@ -9,14 +9,32 @@
    the sidebar, narrow windows. */
 
 /* --- tokens ---------------------------------------------------------------------------------
-   Text on any background of the page (white, the sidebar's, a chip's, a note's) has at least
-   4.5:1 contrast: --muted and --faint for secondary text, --link for links. */
+   Every colour of both apps is one of these tokens; no other rule, template or script names a
+   colour. Text on any background of the page (the window's, the sidebar's, a tile's, a chip's,
+   a note's) has at least 4.5:1 contrast: --muted and --faint for secondary text, --link for
+   links; --on-accent on --accent (a primary button, a badge) too. The focus ring (--focus) has
+   at least 3:1. color-scheme lets the browser draw its own controls (boxes, selects, progress
+   bars, scrollbars) light or dark as the page is. */
 :root{
+  color-scheme:light dark;
   --win:#ffffff; --side:#f6f6f8; --soft:#fafafc; --line:#e5e5ea; --line2:#eeeef1;
   --text:#1d1d1f; --note-text:#3a3a3c; --muted:#636368; --faint:#6e6e73;
   --chip:#f2f2f5; --red:#c4281c; --red-soft:#fdf0ef; --green-soft:#ebf8ef;
-  --accent:#0071e3; --link:#0068d1;
+  --accent:#0071e3; --on-accent:#ffffff; --link:#0068d1; --focus:#0071e3;
+  --hover:rgba(0,0,0,.065); --logo-shadow:0 1px 2px rgba(0,0,0,.18);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+/* Dark, while the system is: the same tokens, the same contrasts. The accent stays (white on it
+   keeps 4.7:1); links and the focus ring turn lighter; the logo, dark at its edges, gets a thin
+   light ring instead of its shadow. */
+@media (prefers-color-scheme:dark){
+  :root{
+    --win:#1c1c1e; --side:#161618; --soft:#232326; --line:#3a3a3e; --line2:#2f2f33;
+    --text:#f2f2f7; --note-text:#d8d8dd; --muted:#a8a8ae; --faint:#9d9da3;
+    --chip:#2c2c30; --red:#ff7a6e; --red-soft:#3d2321; --green-soft:#1d3526;
+    --link:#5aa9ff; --focus:#5aa9ff;
+    --hover:rgba(255,255,255,.08); --logo-shadow:0 0 0 1px rgba(255,255,255,.16);
+  }
 }
 
 /* --- base ---------------------------------------------------------------------------------- */
@@ -35,11 +53,11 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .window{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
 .side{background:var(--side);border-right:1px solid var(--line);padding:18px 12px 14px;display:flex;flex-direction:column}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
-.logo{width:30px;height:30px;flex:none;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.logo{width:30px;height:30px;flex:none;border-radius:6px;box-shadow:var(--logo-shadow)}
 .brand b{font-size:14px;font-weight:600;display:block}
 .brand small{display:block;color:var(--faint);font-size:11px}
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
-.nav a.on{background:rgba(0,0,0,.065);font-weight:500}
+.nav a.on{background:var(--hover);font-weight:500}
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
 .side-foot form{margin:0}
@@ -50,7 +68,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 /* The button that folds the sidebar, beside the brand; "Quit" shows its icon only folded. */
 .side-fold{margin:0 0 0 auto}
 .icon{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;cursor:default}
-.icon:hover{background:rgba(0,0,0,.065)}
+.icon:hover{background:var(--hover)}
 .icon svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .quit svg{display:none;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 /* Folded: a rail of icons. The texts stay for screen readers (as .sr), the language switcher is
@@ -84,7 +102,7 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 
 /* --- controls ------------------------------------------------------------------------------ */
 .btn{border:0;border-radius:980px;padding:7px 16px;font:inherit;font-size:13px;font-weight:500;cursor:default;white-space:nowrap}
-.btn.primary{background:var(--accent);color:#fff}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
 .btn.plain{background:var(--chip);color:var(--text)}
 a.btn{display:inline-block;text-decoration:none}
 .btn:disabled{opacity:.4}
@@ -95,7 +113,7 @@ a.btn{display:inline-block;text-decoration:none}
 .chip.red{background:var(--red-soft);color:var(--red)}
 a.chip{color:var(--link);text-decoration:none}
 .hint{font-size:12px;color:var(--faint)}
-summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 
 /* --- cards and rows -------------------------------------------------------------------------- */
 .card{border:1px solid var(--line2);border-radius:12px;background:var(--win)}
