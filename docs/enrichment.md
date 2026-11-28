@@ -190,7 +190,8 @@ fail  [enrich]: the endpoint answered a test request with HTTP 503
 - **set max_output_tokens = 16384**: no way works, so leave room for the reasoning. It is
   recommended only when the configured value is lower: 16384 leaves room in a 128K context next
   to the default `max_input_tokens`. A model that needs more is your call (raise
-  `max_output_tokens` and lower `max_input_tokens` so that both fit the context).
+  `max_output_tokens` and lower `max_input_tokens` so that both fit the context; in the app
+  both are fields of the language model's **Advanced**, [app-settings.md](app-settings.md#processing)).
 - **no known way turns it off**: `max_output_tokens` is 16384 or more already; the reasoning
   still costs time and tokens.
 

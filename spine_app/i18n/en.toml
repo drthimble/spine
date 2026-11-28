@@ -606,6 +606,8 @@ removed = "Removed."
 tags_removed = "Tags removed."
 checking = "Saved. The language model is being checked now."
 unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
+cloning = "Saved. The working copy is being created now (spine wiki init); the run shows how it goes."
+not_cloned = "Saved. The app does not create the working copy by itself, as a run or another action is in progress; press “Create working copy” later."
 key_kept = "Saved. The source takes the key from {file}, which was already there; if it belongs to another instance, enter the right one here."
 # The Thalamus switch, saved on or off, and Thalamus started or stopped with it; saved off
 # while none runs or answers: nothing stopped.
@@ -756,9 +758,11 @@ more_new_key_html = "A new key replaces the old one, including an environment va
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."
 advanced = "Advanced"
 server_default = "server default"
+default = "default {value}"
+tokens_help_html = "How many tokens one call gets at most (<code>max_input_tokens</code>: longer chats are split into parts) and returns (<code>max_output_tokens</code>: a longer answer is cut off, and the chat or topic page fails). An empty field takes the default. So that both fit the model's context: <code>max_input_tokens</code> = context − 2 × <code>max_output_tokens</code> − about 4096 for the prompt; a context of 131072 with <code>max_output_tokens</code> 32768 gives about <code>max_input_tokens</code> 61440. Large topic pages need more output: a wiki of almost 1000 chats needed 32768 for its largest page."
 advanced_help_html = "How the model picks its words (sampling). Spine does not send an empty field; the server's default applies then (with vLLM, the model's <code>generation_config.json</code>). <code>temperature</code> 0 to 2, <code>top_p</code> above 0 to 1, <code>top_k</code> a whole number from 0 (0: every word), <code>min_p</code> 0 to 1, <code>presence_penalty</code> −2 to 2, <code>repetition_penalty</code> above 0 to 2 (1: none). <code>top_k</code>, <code>min_p</code> and <code>repetition_penalty</code> are not part of the OpenAI API; vLLM takes them, other servers may refuse them. What <code>extra_body</code> holds wins over these fields."
 advanced_example_html = "<b>Example Qwen</b> (the maker's values): without thinking <code>temperature</code> 0.7, <code>top_p</code> 0.8, <code>top_k</code> 20, <code>min_p</code> 0, <code>presence_penalty</code> 1.5, <code>repetition_penalty</code> 1; with thinking 1.0, 0.95, 20, 0, 0, 1. With <code>temperature</code> 0 the model always picks the most likely word; some models then repeat themselves endlessly until the answer is cut off at <code>max_output_tokens</code>."
-more_cut_off_html = "<b>If the model still cuts off answers</b> or its thinking cannot be turned off, you can still adjust <code>[enrich]</code> by hand: a higher <code>max_output_tokens</code> with a lower <code>max_input_tokens</code>, so that both fit in the context (see <code>spine.toml.example</code>), or a method the app doesn't know, in <code>extra_body</code> or in your own list of methods (<code>thinking_off</code>; see <code>docs/enrichment.md</code>)."
+more_cut_off_html = "<b>If the model still cuts off answers</b> or its thinking cannot be turned off, raise <code>max_output_tokens</code> under “Advanced” and lower <code>max_input_tokens</code>, so that both fit in the context; or add by hand a method the app doesn't know, in <code>extra_body</code> or in your own list of methods (<code>thinking_off</code>; see <code>docs/enrichment.md</code>)."
 
 # Why the tags or the language model were refused (processing.py).
 [settings.processing.errors]
@@ -770,6 +774,7 @@ line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per update”."
 sampling_number = "Please enter a number for “{key}”, such as 0.7, or leave the field empty."
 sampling_integer = "Please enter a whole number for “{key}”, such as 20, or leave the field empty."
+tokens_integer = "Please enter a whole number for “{key}”, such as 16384, or leave the field empty."
 
 # The core's message on a tag list in the Tags card (processing.tag_message; {message}: its
 # text, core.tags.*) as a sentence.
@@ -861,7 +866,7 @@ init_clone = "Clones the repository from {forge} into the working copy (spine wi
 init_local = "Creates the working copy as a git repository (spine wiki init)"
 remove_title = "Removes the entry from spine.toml; the token file and the working copy stay"
 remove_local_title = "Removes the entry from spine.toml; the working copy stays"
-next_clone = "Next: “Create working copy” clones the repository; only then does “Update now” write to this wiki. Until then, the tags it brings are missing too."
+next_clone = "Without a working copy, “Update now” does not write to this wiki, and the tags it brings are missing. The app clones the repository itself on saving; if that fails (the run says why), “Create working copy” tries again."
 next_local = "Next: “Create working copy” sets it up as a git repository; only then does “Update now” write to this wiki. Until then, the tags it brings are missing too."
 empty = "No home wiki yet. The app creates it once the language model is set up."
 add = "Add wiki"
@@ -877,9 +882,10 @@ publish = "Publish"
 direct = "directly to the branch"
 pr = "as a {pr}"
 maintain_pages = "Maintain pages"
+pages_help_html = "The thresholds of the topic pages, in tokens estimated as for the language model; an empty field takes the default. <code>page_batch_tokens</code>: this many chats are folded onto a page per call. <code>split_tokens</code>: a larger page is split into subpages. <code>related_limit</code> and <code>related_min_shared</code>: at most this many related topics per page, each sharing this many chats. <code>split_excerpt_chars</code>: this many characters of each chat go to the call that splits a page. Rule of thumb: <code>split_tokens</code> about a third of <code>max_output_tokens</code> (card “Language model”, “Advanced”), as the model answers with the whole page as JSON; with {max_output}, about {third}."
 help_html = "The app creates the home wiki once the language model is set up: the instance's <code>wikis/home</code>, a git repository without a forge and without pages, the home of your summaries; it stays on this computer. Add other wikis here, such as a team wiki."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as wiki), not the repository's name."
-more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address in the browser (without <code>.git</code>, without user name or password), and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included. Spine clones from that address (with <code>.git</code> appended). The address, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. Then “Create working copy” clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>)."
+more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo or GitLab (gitlab.com or self-hosted). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address in the browser (without <code>.git</code>, without user name or password), and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included. Spine clones from that address (with <code>.git</code> appended). The address, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. On saving, the app clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>, shown in the run); if that fails, say with a wrong address or without a token, “Create working copy” tries again once the error is fixed."
 more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>api</code> and <code>write_repository</code> (<code>read_api</code> is not enough). It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
 more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers, so changes then come as a merge request."
 more_publish_html = "<b>Publish:</b> “directly to the branch” writes every change straight into it; if the branch is protected, the change comes as a pull request. “as a pull request” proposes every change from the branch <code>spine/&lt;name&gt;</code>, which you or your team merge on the forge; this needs the token. GitLab calls it a merge request."
@@ -922,6 +928,7 @@ other = "{count} banks"
 
 # Why a sink or the author was refused (sinks.py).
 [settings.sinks.errors]
+whole_number = "Please enter a whole number for “{key}”, or leave the field empty."
 name_rule = "The name may only contain lowercase letters, digits and underscores, must start with a letter, and can be at most 40 characters long."
 for_example = "For example: “{name}”."
 taken = "The name “{name}” is already taken: every sink needs a name of its own."

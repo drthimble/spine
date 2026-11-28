@@ -80,9 +80,16 @@ diy: home improvement, crafts, materials, tools, household repairs{% endset %}
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
     </label>
     {% if view.tags_elsewhere %}<label class="field check"><input type="checkbox" name="own_tags"{% if form.own_tags %} checked{% endif %}> {{ t("settings.processing.own_tags", file=tags_file) }}</label>{% endif %}
-    {# The sampling parameters ([enrich] temperature, top_p, ...): an empty field is the
-       server's default; open while one is set or refused. #}
+    {# The token limits ([enrich] max_output_tokens, max_input_tokens: an empty field is the
+       core's default, its placeholder) and the sampling parameters ([enrich] temperature,
+       top_p, ...: an empty field is the server's default); open while one is set or refused. #}
     <details class="advanced"{% if advanced_open %} open{% endif %}><summary>{{ t("settings.processing.advanced") }}</summary>
+      <div class="fields">
+      {%- for key, default in token_defaults.items() %}
+        {{ text_field(form, key, key, t("settings.processing.default", value=default), "num", also="tokens_help") }}
+      {%- endfor %}
+      </div>
+      <p id="tokens_help">{{ t("settings.processing.tokens_help_html") }}</p>
       <div class="fields">
       {%- for key in sampling_keys %}
         {{ text_field(form, key, key, t("settings.processing.server_default"), "num", also="advanced_help") }}

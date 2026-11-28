@@ -79,6 +79,10 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "tags_removed": text_key("settings.done.tags_removed"),
         "checking": text_key("settings.done.checking"),
         "unchecked": text_key("settings.done.unchecked"),
+        # a wiki saved without its working copy: its clone started, or left for later
+        # (sinks._clone_if_missing)
+        "cloning": text_key("settings.done.cloning"),
+        "not_cloned": text_key("settings.done.not_cloned"),
         # a new source took the key file already there (sources.kept_key_file), with `?item=`
         "key_kept": text_key("settings.done.key_kept"),
         # the Thalamus switch saved, and Thalamus started or stopped with it, or switched off

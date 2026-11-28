@@ -107,7 +107,8 @@ fold failed in the run (say, cut off at `[enrich] max_output_tokens`) is checked
 content as stored; if it is split, the rebuild after the split takes the place of the failed
 fold. Keep `split_tokens` at about a third of
 `max_output_tokens`: the LLM answers with the whole page as JSON, which takes more tokens than
-its text. A failed split call is a failure of the page (`PAGE FAILED`).
+its text. In the app, the thresholds of a wiki with pages are fields of its form's **Advanced**
+([app-settings.md](app-settings.md#sinks)). A failed split call is a failure of the page (`PAGE FAILED`).
 
 `topics.toml` always wins: an alias moves a split label wherever you want it. To undo a split,
 make the subtopic an alias of the page's topic:

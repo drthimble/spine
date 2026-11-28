@@ -587,8 +587,8 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
     # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
     # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS); "Erweitert" in the
-    # language model's form.
-    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1 + 1
+    # language model's form, and in the forms of the wiki and of a new one (with pages).
+    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1 + 1 + 2
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -977,9 +977,11 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
-    # the home wiki, the author's name and e-mail, the language model's six sampling fields
-    # (each also at the help of "Erweitert")
-    assert len(targets) == 14 + 6
+    # the home wiki, the author's name and e-mail, the language model's two token limits and
+    # six sampling fields (each also at its help in "Erweitert"), and the five page rules of
+    # each wiki form with pages (team, wiki, the one that adds; not the home wiki)
+    assert len(targets) == 14 + 2 + 6 + 3 * 5
+    assert sum("tokens_help" in target for target in targets) == 2
     assert sum("advanced_help" in target for target in targets) == 6
     for target in targets:
         assert all(part in ids for part in target.split()), target
@@ -1412,8 +1414,9 @@ def test_sinks_renders_in_english(client, complete):
     assert init["title"] == (
         "Clones the repository from GitLab into the working copy (spine wiki init)")
     assert _infos(row)[0] == (
-        "Next: “Create working copy” clones the repository; only then does “Update now” write "
-        "to this wiki. Until then, the tags it brings are missing too.")
+        "Without a working copy, “Update now” does not write to this wiki, and the tags it "
+        "brings are missing. The app clones the repository itself on saving; if that fails "
+        "(the run says why), “Create working copy” tries again.")
     assert "No longer in the list: old" in row.text
     local = card.one("#sink-local")
     assert [chip.text for chip in local.all("[data-chip]")][:2] == ["local", "no working copy"]
@@ -1442,7 +1445,7 @@ def test_sinks_renders_in_english(client, complete):
             ) in wiki_form.text
     assert wiki_form.one("button[type=submit]").text == "Save"
     adds = card.one("#wiki-new")
-    assert adds.one("summary").text == "Add wiki"
+    assert adds.first("summary").text == "Add wiki"
     assert form(adds, "/settings/wiki").one("button[type=submit]").text == "Save"
     assert form(adds, "/settings/wiki").one("input[name=web_url]")["placeholder"] == (
         "https://gitlab.com/group/project")

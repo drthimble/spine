@@ -284,6 +284,7 @@ def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst,
 
 # --- "Erweitert": the sampling parameters ------------------------------------------------
 
+TOKENS = ("max_output_tokens", "max_input_tokens")
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
 
 
@@ -297,9 +298,63 @@ def test_advanced_is_closed_and_empty_while_nothing_is_set(client, inst):
     advanced = _advanced(page)
     assert advanced.one("summary").text == "Erweitert" and not is_open(advanced)
     sent = fields(advanced)
-    assert list(sent) == list(SAMPLING) and set(sent.values()) == {""}
-    assert {node["placeholder"] for node in advanced.all("input")} == {"Standard des Servers"}
+    assert list(sent) == [*TOKENS, *SAMPLING] and set(sent.values()) == {""}
+    assert {node["placeholder"] for node in advanced.all("input")
+            if node["name"] in SAMPLING} == {"Standard des Servers"}
+    # The token limits show their defaults; the help gives the budget rule.
+    assert [advanced.one(f"input[name={key}]")["placeholder"] for key in TOKENS] == [
+        "Standard 8192", "Standard 100000"]
+    assert "2 × max_output_tokens" in advanced.text and "4096" in advanced.text
     assert "generation_config.json" in advanced.text and "Qwen" in advanced.text
+
+
+def test_advanced_writes_the_token_limits_and_an_empty_field_takes_one_out(client, inst):
+    _enrich_toml(inst, "m", "max_input_tokens = 50000\n")
+    sent = _shown(client) | {"max_output_tokens": "32768", "max_input_tokens": ""}
+    response = client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
+    enrich = load_config(inst.config_path).enrich
+    assert (enrich.max_output_tokens, enrich.max_input_tokens) == (32768, 100_000)
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "max_output_tokens = 32768" in text and "max_input_tokens" not in text
+    advanced = _advanced(_page(client, part="processing"))
+    assert is_open(advanced)
+    assert {key: fields(advanced)[key] for key in TOKENS} == {"max_output_tokens": "32768",
+                                                               "max_input_tokens": ""}
+
+
+def test_a_token_field_the_request_lacks_stays_as_written(client, inst):
+    _enrich_toml(inst, "m", "max_output_tokens = 16384\n")
+    sent = {key: value for key, value in _shown(client).items() if key not in TOKENS}
+    assert client.post(f"{BASE}/settings/enrich", data=sent | {"model": "n"},
+                       headers=OWN).status_code == 303
+    assert load_config(inst.config_path).enrich.max_output_tokens == 16384
+
+
+@pytest.mark.parametrize("value", ["8k", "16384.5", "-1", "1e4"])
+def test_a_token_field_that_is_no_whole_number_is_refused(client, inst, value):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"max_output_tokens": value}, headers=OWN)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert "Bitte bei „max_output_tokens“ eine ganze Zahl angeben" in " ".join(
+        _warns(_card(page, "enrich")))
+    advanced = _advanced(page)
+    assert is_open(advanced) and fields(advanced)["max_output_tokens"] == value
+    assert inst.config_path.read_bytes() == before
+
+
+def test_a_token_limit_of_zero_is_the_core_s_refusal(client, inst):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"max_output_tokens": "0"}, headers=OWN)
+    assert response.status_code == 422
+    assert "max_output_tokens" in " ".join(_warns(_card(_parsed(response), "enrich")))
+    assert inst.config_path.read_bytes() == before
 
 
 def test_advanced_writes_the_sampling_parameters_and_an_empty_field_takes_one_out(client, inst):
@@ -316,7 +371,8 @@ def test_advanced_writes_the_sampling_parameters_and_an_empty_field_takes_one_ou
     assert "min_p" not in inst.config_path.read_text(encoding="utf-8")
     advanced = _advanced(_page(client, part="processing"))
     assert is_open(advanced)
-    assert fields(advanced) == {"temperature": "0.7", "top_p": "0.8", "top_k": "20",
+    assert fields(advanced) == {"max_output_tokens": "", "max_input_tokens": "",
+                                "temperature": "0.7", "top_p": "0.8", "top_k": "20",
                                 "min_p": "", "presence_penalty": "1.5",
                                 "repetition_penalty": "1"}
 

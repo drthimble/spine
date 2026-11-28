@@ -144,12 +144,16 @@ home wiki. Save the tags first: without a valid `tags.txt` the form is refused. 
 says so, and the box **Use tags from tags.txt** switches it to `tags.txt`. With address and
 model unchanged and no key typed in, the form changes only **Chats per update**.
 
-**Advanced** (folded) in the same form holds the sampling parameters `temperature`, `top_p`,
-`top_k`, `min_p`, `presence_penalty` and `repetition_penalty`. An empty field takes the key out
-of `[enrich]`, so the server's default applies (with vLLM, the model's
-`generation_config.json`); a decimal may have a comma. The fold is open while one of them is
-set. Its help gives the ranges and, as an example, the maker's values for Qwen; what they do and
-why `temperature = 0` can fail: [Sampling](enrichment.md#sampling).
+**Advanced** (folded) in the same form holds the token limits `max_output_tokens` and
+`max_input_tokens` (whole numbers; empty: the default, 8192 and 100000, shown in the field) and
+the sampling parameters `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty` and
+`repetition_penalty`. An empty field takes the key out of `[enrich]`, so the default applies
+(for sampling the server's, with vLLM the model's `generation_config.json`); a decimal may have
+a comma. The fold is open while one of them is set. Its help gives the budget rule of the token
+limits (`max_input_tokens` = context − 2 × `max_output_tokens` − about 4096 for the prompt; large
+topic pages need more output, a wiki of almost 1000 chats needed 32768), the sampling ranges and,
+as an example, the maker's values for Qwen; what they do and why `temperature = 0` can fail:
+[Sampling](enrichment.md#sampling).
 
 **Check** of the language model asks it a test question. A model that thinks first spends its
 output limit on thinking, and long chats fail. **Check** finds the setting that turns the
@@ -230,12 +234,13 @@ needed. **Remove** removes both, once no sink has **with author** any more.
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
 copy** (while its working copy is missing), **Remove** and **Edit**. The home wiki says **Home of
-your summaries; stays on this computer**; it has no **Edit**, and **Remove** only while there is
-no language model (with one, the app would set it up again). What the home wiki is, and how
+your summaries; stays on this computer**; its **Edit** holds only the language of the summaries
+(below), and **Remove** shows only while there is no language model (with one, the app would set
+it up again). What the home wiki is, and how
 several wikis share the chat files, is in [the wiki](wiki-sharing.md#the-home-wiki).
 
-With a language model, the home wiki's row has **Language of the summaries and the home wiki**
-(`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki-pages.md#languages) by
+With a language model, the home wiki's row has, folded under **Edit** as every wiki's form,
+**Language of the summaries and the home wiki** (`[enrich] language`) with its own **Save**: a choice of the [language packs](wiki-pages.md#languages) by
 their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
 `languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
 summaries of new and growing chats, and existing summaries stay as they are. Only for a home wiki
@@ -262,15 +267,27 @@ file or cannot be read. Without a language model there are no summaries and no c
    `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
    `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
    for the first push.
-3. **Create working copy** clones `web_url` + `.git` into `wikis/<name>` of the instance
-   (`spine wiki init`); the working copy's `origin` must be exactly that URL. Only then does
-   **Update now** write into that wiki.
+3. Saving clones `web_url` + `.git` into `wikis/<name>` of the instance by itself
+   (`spine wiki init`, shown in the run panel), so a wrong address or a missing token shows at
+   once; the working copy's `origin` must be exactly that URL. Only then does **Update now**
+   write into that wiki. While a run or another action is in progress the save only says so,
+   and while the working copy is missing (a failed clone, say) **Create working copy** tries
+   again, as does the next save of the wiki. A save of a wiki that has its working copy clones
+   nothing.
 
 **Publish**: **directly to the branch** pushes every change to it (as a pull request when the
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
 change from the branch `spine/<name>`, for you or your team to merge on the forge.
 Unticking **Maintain pages** makes the wiki write only its chat files, no topic pages, as when
 another instance maintains the pages of a team wiki.
+
+A wiki with **Maintain pages** has the thresholds of its topic pages under **Advanced** (folded,
+open while one is set): `page_batch_tokens`, `split_tokens`, `related_limit`,
+`related_min_shared` and `split_excerpt_chars`, whole numbers ([Topic pages](wiki-pages.md)). An
+empty field takes the key out, so the default applies (shown in the field). Its help gives the
+rule of thumb: `split_tokens` about a third of `max_output_tokens`, with the value the language
+model has. Unticking **Maintain pages** takes the thresholds the form shows out of the sink: the
+core refuses them without pages.
 
 **Language of the wiki** (`language`) is a choice of the language packs, first **as the
 summaries (…)**, which names the language of the summaries and leaves `language` out of the
@@ -352,9 +369,9 @@ Windows this is built but not yet tried out, as Thalamus itself.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
-release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0rc2 ·
+release and the build number of the Dr.Thimble package it was installed from (**Spine 2.0.0 ·
 Build 26k26p07**); run from the source code, it names the release alone. The sidebar of every
-page names the release alone under **Spine** (**2.0.0rc2**), as Thalamus' sidebar does; the
+page names the release alone under **Spine** (**2.0.0**), as Thalamus' sidebar does; the
 build number is here only.
 
 ## What the forms leave to you
@@ -362,8 +379,8 @@ build number is here only.
 These are changed in `spine.toml` by hand (each is in `spine.toml.example`):
 
 - a radar sink, a wiki without a forge, which wiki is your own (`home`);
-- `[enrich]` keys beyond the form, such as `timeout`, `max_output_tokens`, `max_input_tokens`
-  and `extra_body` (the sampling parameters are under **Advanced**);
+- `[enrich]` keys beyond the form, such as `timeout`, `chars_per_token` and `extra_body` (the
+  token limits and the sampling parameters are under **Advanced**);
 - a wiki's `page_prompt` or `push_attempts`, a bank's `timeout`.
 
 Some changes the forms cannot make well:

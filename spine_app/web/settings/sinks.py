@@ -16,7 +16,10 @@ itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [
 the app would set it up again). The form Wiki writes a further wiki, always with a connection and
 its forge (the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki
 gets NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>`
-makes that, as a job: a clone, or for a wiki without a connection a git repository. A wiki without a
+makes that, as a job: a clone, or for a wiki without a connection a git repository. A save of a
+wiki whose working copy is missing starts that job itself (_clone_if_missing), so a clone that
+fails shows at once in the run panel; its row's button "Create working copy" stays as the retry
+while the working copy is missing. A wiki without a
 connection is shown, checked and given its working copy, but has no form. A form names the sink it
 edits by `original_name` and changes only the keys it has fields for. A secret typed in goes into
 the file of the connection's name (the sink's, unless written by hand otherwise). Both
@@ -32,10 +35,17 @@ compute the tags anew first: other ones than shown (another tab, a changed file)
 The home wiki has neither: its filter exists only by hand, the app never edits it.
 
 The language of the summaries ([enrich] language) is chosen at the home wiki's row, as long as there
-is an [enrich] (save_summary_language): the home wiki follows it, and its own form (with a
+is an [enrich] (save_summary_language), in its fold "Edit" as every wiki's form (with the home
+wiki's own form, when it has a forge): the home wiki follows it, and its own form (with a
 connection, by hand) then has no language. A `language` of its own, by hand, counts only for its
 pages (with maintain_pages): the row says so then, and no form changes it. The form of the language
 model has no language.
+
+A wiki with pages has the thresholds of its topic pages (PAGE_RULE_KEYS: split_tokens, ...) in
+its form's fold "Advanced", each a whole number: an empty field takes the key out (the core's
+default, PAGE_DEFAULTS, holds), a field the request lacks leaves its key as written, the core
+checks the range. A form that unticks the pages takes out those it sent, which the core refuses
+without pages (config.page_keys_unused).
 
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
@@ -46,18 +56,20 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME
+from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
 from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
+from spine.wiki.plan import PageRules
 from spine_app.actions import one_step
 from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, set_named,
                                    write_secret)
 from spine_app.i18n import text_key
-from spine_app.queries.settings import (hindsight_key_name, masked_url, read_settings, tag_names,
-                                        wiki_token_name)
+from spine_app.queries.settings import (TOKEN_DEFAULTS, hindsight_key_name, masked_url,
+                                        read_settings, tag_names, wiki_token_name)
 from spine_app.web.filters import forge_name
 from spine_app.web.language import t
+from spine_app.web.run_panel import start_job
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
                                     _wikis, form_values, language_choices, name_secret, render,
                                     saved)
@@ -96,6 +108,9 @@ NAME_KEPT = text_key("settings.sinks.name_kept")
 NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
 # The place of the form of the summaries' language in the home wiki's row (its anchor).
 SUMMARY_LANGUAGE_AT = "summary-language"
+# The thresholds of the topic pages in a wiki form's "Advanced", each with the core's default.
+PAGE_DEFAULTS = {key: getattr(PageRules, keyword) for key, keyword in PAGE_RULE_KEYS.items()}
+_DIGITS = re.compile(r"[0-9]{1,9}")
 # The forges of the wiki form, (key, name) in the order of the field: those the core knows.
 FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
 
@@ -116,7 +131,11 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     home = view.wiki
     home_pages = home is not None and home.maintain_pages
     home_language = home.language if home_pages else ""
+    max_output = (view.enrich.tokens or {}).get("max_output_tokens") if view.enrich else None
+    if type(max_output) is not int or max_output < 1:     # unset, or one the core refuses
+        max_output = TOKEN_DEFAULTS["max_output_tokens"]
     return dict(
+        page_defaults=PAGE_DEFAULTS, max_output=max_output, split_third=max_output // 3,
         summary_form=summary_form,
         home_language=dict(view.languages).get(home_language, home_language),
         home_pages_follow=home_pages and not home_language,
@@ -159,12 +178,15 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
                       branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
                       maintain_pages=DEFAULT_MAINTAIN_PAGES,
-                      **_routing_values(None))
+                      **dict.fromkeys(PAGE_RULE_KEYS, ""), **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
                       mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
+                      **{key: "" if value is None else str(value)
+                         for key in PAGE_RULE_KEYS
+                         for value in ((wiki.page_rules or {}).get(key),)},
                       **_routing_values(wiki))
     form = form_values(refusal, "wiki", f"sink-{wiki.name}" if wiki else "wiki-new", values)
     if wiki is not None:
@@ -175,6 +197,9 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     same, packs = languages
     form.languages = [same, *language_choices(packs, form.language)]
     form.own_language = own_language
+    # "Advanced" stands open while one of its fields is set or refused.
+    form.pages_open = any(getattr(form, key, "") for key in PAGE_RULE_KEYS) or bool(
+        form.refusal and form.refusal.field in PAGE_RULE_KEYS)
     return _with_boxes(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
 
 
@@ -269,8 +294,13 @@ def save_summary_language():
             raise ConfigRejected.coded("config.enrich_not_table")
         enrich["language"] = language
 
-    return (_edit("wiki", change, {"language": sent}, stale=NO_ENRICH, at=SUMMARY_LANGUAGE_AT,
-                  field="language") or saved("wiki"))
+    response = _edit("wiki", change, {"language": sent}, stale=NO_ENRICH, at=SUMMARY_LANGUAGE_AT,
+                     field="language")
+    if response is not None:
+        return response
+    # The home wiki's fold "Edit", which holds the form, stays open (`item`).
+    home = read_settings(app_state().instance).wiki
+    return saved("wiki", item=home.name if home is not None else "")
 
 
 # --- the wikis -----------------------------------------------------------------------------------
@@ -292,6 +322,9 @@ def save_wiki():
         return refused(bad_name(wiki.name), "name")
     if wiki.forge is not None and wiki.forge not in FORGES:
         return refused(_unknown_forge(), "forge")
+    bad = wiki.bad_page_rule()
+    if bad is not None:
+        return refused(t("settings.sinks.errors.whole_number", key=bad), bad)
     instance = app_state().instance
     names = tag_names(instance.config_path)
     secret = {}                 # the secret file of the connection saved
@@ -318,7 +351,24 @@ def save_wiki():
             write_secret(instance, secret["name"], token)
         except OSError as exc:
             return refused(t("settings.secret.token_not_saved", reason=os_reason(exc)))
-    return saved("wiki", item=wiki.name)
+    return _clone_if_missing(wiki.name)
+
+
+def _clone_if_missing(name: str) -> flask.Response:
+    """Back to the wiki `name` just saved; when it has a forge and no working copy yet, with its
+    `spine wiki init` started (DONE "cloning", the run in the run panel), or said to be left for
+    later while a job runs or a short action holds the runner (DONE "not_cloned"), or why the
+    job did not start (`error`)."""
+    view = read_settings(app_state().instance)
+    wiki = next((w for w in _wikis(view) if w.name == name), None)
+    if wiki is None or not wiki.forge or wiki.repo_exists:
+        return saved("wiki", item=name)
+    code = start_job(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", name)))
+    if code is None:
+        return saved("wiki", "cloning", item=name)
+    if code in ("busy", "held"):
+        return saved("wiki", "not_cloned", item=name)
+    return saved("wiki", item=name, error=code)
 
 
 @bp.post("/settings/wiki/<name>/init")
@@ -605,6 +655,7 @@ class _WikiInput:
     language: str | None        # None from a page without the field (no pages): kept as it is
     mode: str
     maintain_pages: bool
+    page_rules: dict            # the fields of PAGE_RULE_KEYS sent, stripped
     routing: _Routing
     raw_name: str               # the name and the branch as typed, for a refused form
     raw_branch: str
@@ -620,7 +671,9 @@ class _WikiInput:
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
                    mode=form.get("mode", "").strip() or DEFAULT_MODE,
-                   maintain_pages="maintain_pages" in form, routing=_Routing.of(form),
+                   maintain_pages="maintain_pages" in form,
+                   page_rules={key: form[key].strip() for key in PAGE_RULE_KEYS if key in form},
+                   routing=_Routing.of(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
                    raw_language=language)
 
@@ -631,7 +684,16 @@ class _WikiInput:
                     web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
-                    maintain_pages=self.maintain_pages, **self.routing.kept())
+                    maintain_pages=self.maintain_pages, **self.page_rules,
+                    **self.routing.kept())
+
+    def bad_page_rule(self) -> str | None:
+        """The first page rule sent that is neither empty nor a whole number (digits only);
+        None when there is none, or when the form unticks the pages (they go anyway)."""
+        if not self.maintain_pages:
+            return None
+        return next((key for key, given in self.page_rules.items()
+                     if given and not _DIGITS.fullmatch(given)), None)
 
     def write(self, table, connection, *, new: bool) -> None:
         """Set the form's keys in the wiki's sink `table` and its `connection` (`new`: a new
@@ -659,6 +721,13 @@ class _WikiInput:
             table.pop("maintain_pages", None)
         else:
             table["maintain_pages"] = self.maintain_pages
+        # The page rules sent (bad_page_rule checked them): an empty one, or any without pages,
+        # goes; the core checks the range.
+        for key, given in self.page_rules.items():
+            if given and self.maintain_pages:
+                table[key] = int(given)
+            else:
+                table.pop(key, None)
 
 
 @dataclass(frozen=True)

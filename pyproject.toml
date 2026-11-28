@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spine"
-version = "2.0.0rc8"
+version = "2.0.0"
 description = "Spine: collects your AI chats into one append-only log and passes them on to memory banks and wikis"
 requires-python = ">=3.14"
 
