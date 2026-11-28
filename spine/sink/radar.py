@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import json
-import urllib.request
-
-from spine.sink.branches import Branch
+from spine.branches import enumerate_branches
+from spine.request import post_json
+from spine.schema import Event
 
 
 class RadarSink:
     """News-radar intake provider (~/PycharmProjects/radar, `radar mcp`). The radar proposes new
-    questions from the user's own turns, so this sink renders a branch itself: render => the
-    branch's role "user" events minus attachments; upsert => POST them to <base_url>/intake.
+    questions from the user's own turns, so this sink renders a branch itself: render_chat => per
+    branch, its role "user" events minus attachments; upsert => POST them to <base_url>/intake.
     The radar skips an id it already stores (id = the Event's content hash), so re-sending a
     grown conversation, or turns shared between branches, is harmless. 400/401/500 raise
     (urllib's HTTPError), so the runner records the document and retries it next sync."""
@@ -21,19 +20,15 @@ class RadarSink:
         self._api_key = api_key
         self._timeout = timeout
 
-    def render(self, branch: Branch, tags: tuple[str, ...] = ()) -> list[dict]:
-        # Only his own words: an attachment (claude-chat, claude-code) is a role "user" event too.
-        return [{"id": e.id, "role": "user", "content": e.content, "ts": e.ts}
-                for e in branch.turns if e.role == "user" and not e.meta.get("attachment")]
+    def render_chat(self, document_id: str, events: list[Event],
+                    tags: tuple[str, ...] = ()) -> list[list[dict]]:
+        """Per branch, its user turns. Only his own words: an attachment (claude-chat,
+        claude-code) is a role "user" event too."""
+        return [[{"id": e.id, "role": "user", "content": e.content, "ts": e.ts}
+                 for e in branch.turns if e.role == "user" and not e.meta.get("attachment")]
+                for branch in enumerate_branches(events)]
 
     def upsert(self, turns: list[dict], *, async_: bool = False) -> None:
         if not turns:
             return
-        body = json.dumps({"turns": turns}).encode("utf-8")
-        req = urllib.request.Request(self._url, data=body, method="POST")
-        req.add_header("Content-Type", "application/json")
-        if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-            if resp.status >= 300:
-                raise RuntimeError(f"intake failed: HTTP {resp.status}")
+        post_json(self._url, {"turns": turns}, api_key=self._api_key, timeout=self._timeout)

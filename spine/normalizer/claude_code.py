@@ -1,27 +1,14 @@
 # spine/normalizer/claude_code.py
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import (first_json_line, json_lines, nearest_anchor, source_file,
+                                   ts_fields)
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "claude-code"
-
-
-def _first_json_line(text: str) -> dict | None:
-    """Parse the first non-empty line as JSON; None on empty/invalid."""
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except (ValueError, TypeError):
-            return None
-        return d if isinstance(d, dict) else None
-    return None
 
 
 def _text_from_content(content) -> str:
@@ -86,11 +73,11 @@ def _kept_user_text(d: dict, text: str) -> str | None:
     return text
 
 
-DEFAULT_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events (overridable)
+_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events
 
 
-def _write_artifacts(content, exts: tuple[str, ...]) -> list[tuple[str, str]]:
-    """(file_path, text) for each Write tool_use whose target ends in one of `exts`."""
+def _write_artifacts(content) -> list[tuple[str, str]]:
+    """(file_path, text) for each Write tool_use whose target ends in one of _ARTIFACT_EXTS."""
     out = []
     if not isinstance(content, list):
         return out
@@ -100,7 +87,7 @@ def _write_artifacts(content, exts: tuple[str, ...]) -> list[tuple[str, str]]:
         inp = b.get("input") or {}
         fp = inp.get("file_path")
         md = inp.get("content")
-        if (isinstance(fp, str) and fp.lower().endswith(exts)
+        if (isinstance(fp, str) and fp.lower().endswith(_ARTIFACT_EXTS)
                 and isinstance(md, str) and md.strip()):
             out.append((fp, md))
     return out
@@ -158,7 +145,67 @@ def _attachment_text(att) -> tuple[str, str] | None:
         return None
 
 
-def _base_meta(d: dict, source_file: str) -> dict:
+def _chat_title(records: list[dict]) -> str | None:
+    """The chat's name as set in Claude Code: the `customTitle` of the file's last
+    `custom-title` record. Claude Code repeats that record through the session and appends
+    a new one on a rename, so the last one is current. Empty or non-string values are
+    skipped (they name nothing). Kept as written -- `document_title` in spine/log.py
+    collapses whitespace for display."""
+    title = None
+    for r in records:
+        t = r.get("customTitle")
+        if r.get("type") == "custom-title" and isinstance(t, str) and t.strip():
+            title = t
+    return title
+
+
+def _is_boundary(d: dict) -> bool:
+    """A compaction boundary: `parentUuid` null, the record before it in `logicalParentUuid`."""
+    return d.get("type") == "system" and d.get("subtype") == "compact_boundary"
+
+
+def _reaches(start, target: str, parent_of) -> bool:
+    """Whether the chain from `start` up through `parent_of` passes `target` (cycle-safe)."""
+    seen: set[str] = set()
+    while isinstance(start, str) and start not in seen:
+        if start == target:
+            return True
+        seen.add(start)
+        start = parent_of(start)
+    return False
+
+
+def _is_reattached_file(d: dict, by_uuid: dict[str, dict]) -> bool:
+    """A file Claude Code attaches again after a compaction: the nearest ancestor that is no
+    attachment is the boundary, the summary, or the stdout of `/compact`. Those are the files it
+    had read (tool output, dropped as tool_result before the compaction), not the operator's."""
+    seen: set[str] = set()
+    rec = d
+    while rec.get("type") == "attachment":
+        p = rec.get("parentUuid")
+        if not isinstance(p, str) or p in seen or p not in by_uuid:
+            return False
+        seen.add(p)
+        rec = by_uuid[p]
+    if _is_boundary(rec) or rec.get("isCompactSummary"):
+        return True
+    return (rec.get("type") == "user" and _text_from_content(
+        (rec.get("message") or {}).get("content")).startswith("<local-command-stdout"))
+
+
+def _top(u: str, parent_of, present) -> str:
+    """The root of `u`'s chain: its topmost ancestor in `present` (the file's uuids), cycle-safe.
+    A parent missing from the file ends the chain, as it does for attaching (nearest_anchor)."""
+    seen = {u}
+    p = parent_of(u)
+    while isinstance(p, str) and p in present and p not in seen:
+        seen.add(p)
+        u = p
+        p = parent_of(u)
+    return u
+
+
+def _base_meta(d: dict, source_file: str, title: str | None) -> dict:
     return {
         "sessionId": d.get("sessionId"),
         "uuid": d.get("uuid"),
@@ -170,6 +217,9 @@ def _base_meta(d: dict, source_file: str) -> dict:
         "entrypoint": d.get("entrypoint"),
         "source_file": source_file,
         "record_type": d.get("type"),
+        # on every event, like the other sources' titles: the first event is what
+        # `document_title` reads, and sinks/enrichment see it whichever event they get.
+        "title": title,
     }
 
 
@@ -177,17 +227,12 @@ class ClaudeCodeNormalizer:
     source = SOURCE
     files_glob = "**/*.jsonl"  # recursive: finds <id>.jsonl under a project dir or the root
 
-    def __init__(self, artifact_exts: tuple[str, ...] = DEFAULT_ARTIFACT_EXTS):
-        # which Write targets become artifact events; the registry uses the default (.md),
-        # construct with e.g. (".md", ".txt", ".rst") to capture more generated docs.
-        self.artifact_exts = tuple(e.lower() for e in artifact_exts)
-
     def detect(self, path: Path | None, text: str) -> bool:
         # Subagent transcripts live in <id>/subagents/agent-*.jsonl — reject by path.
         if path is not None:
             if "subagents" in path.parts or path.name.startswith("agent-"):
                 return False
-        d = _first_json_line(text)
+        d = first_json_line(text)
         if d is None:
             return False
         # sessionId + type are present on EVERY record type (incl. leading
@@ -195,19 +240,12 @@ class ClaudeCodeNormalizer:
         return "sessionId" in d and "type" in d
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
-        source_file = path.name if path is not None else ""
+        file_name = source_file(path)
         records: list[dict] = []
         by_uuid: dict[str, dict] = {}
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                d = json.loads(line)
-            except (ValueError, TypeError):
+        for _, d in json_lines(text):
+            if d is None:
                 continue  # skip a malformed line (partial last line / version drift)
-            if not isinstance(d, dict):
-                continue
             u = d.get("uuid")
             if isinstance(u, str):
                 if u in by_uuid:
@@ -219,32 +257,55 @@ class ClaudeCodeNormalizer:
                            if isinstance(r.get("sessionId"), str)), None)
         if not session_id:
             raise NormalizationError("claude-code session missing sessionId")
-        document_id = compute_document_id(SOURCE, session_id)
+        title = _chat_title(records)
+
+        def raw_parent(u: str):
+            rec = by_uuid.get(u)
+            return rec.get("parentUuid") if rec else None
+
+        # A compaction boundary goes on from the record before it (`logicalParentUuid`), unless
+        # that record's chain leads back to the boundary: a fork after a compaction copies the
+        # preserved messages behind the summary, and the boundary then stays a root.
+        logical: dict[str, str] = {}
+        for u, d in by_uuid.items():
+            lp = d.get("logicalParentUuid")
+            if (_is_boundary(d) and d.get("parentUuid") is None and isinstance(lp, str)
+                    and not _reaches(lp, u, raw_parent)):
+                logical[u] = lp
+
+        def parent_of(u: str):
+            return logical.get(u) or raw_parent(u)
+
+        # (record, its events) for each record that yields any, in file order.
+        emitting = []
+        for d in records:
+            if not isinstance(d.get("uuid"), str):
+                continue
+            if d.get("type") == "attachment" and _is_reattached_file(d, by_uuid):
+                continue
+            emitted = self._emit(d)  # list of (sub_key, role, content, extra_meta)
+            if emitted:
+                emitting.append((d, emitted))
+        if not emitting:
+            return
+
+        # One conversation, one chat: Claude Code copies a conversation it continues in a new file
+        # (a fork, a resume, a move to another project) with the same uuids, parents and content,
+        # often under a new sessionId. The chat is therefore named by the root of its first event,
+        # not by the session: the copy's events coincide with the original's, and what is new
+        # extends the chat or forks it. A file only grows at its end, so the root stays.
+        document_id = compute_document_id(
+            SOURCE, _top(emitting[0][0]["uuid"], parent_of, by_uuid))
 
         child_anchor: dict[str, str] = {}  # uuid -> key that descendants attach to
 
-        def nearest_kept(parent_uuid) -> str | None:
-            p = parent_uuid
-            seen: set[str] = set()
-            while isinstance(p, str) and p not in seen:
-                seen.add(p)
-                if p in child_anchor:
-                    return child_anchor[p]
-                rec = by_uuid.get(p)
-                p = rec.get("parentUuid") if rec else None
-            return None
-
-        for d in records:
-            u = d.get("uuid")
-            if not isinstance(u, str):
-                continue
-            emitted = self._emit(d)  # list of (sub_key, role, content, extra_meta)
-            if not emitted:
-                continue
-            ts = d.get("timestamp")
-            ts_source = "original" if isinstance(ts, str) and ts else "ingest"
-            base = _base_meta(d, source_file)
-            prev_key = nearest_kept(d.get("parentUuid"))
+        # File order, not a tree walk: a record's parent may come later in the file (or be
+        # missing); then it attaches further up, or becomes a root.
+        for d, emitted in emitting:
+            u = d["uuid"]
+            ts, ts_source = ts_fields(d.get("timestamp"))
+            base = _base_meta(d, file_name, title)
+            prev_key = nearest_anchor(parent_of(u), parent_of, child_anchor)
             first_key = None
             for sub_key, role, content, extra in emitted:
                 key = f"{session_id}:{u}{sub_key}"
@@ -253,7 +314,7 @@ class ClaudeCodeNormalizer:
                     document_id=document_id,
                     role=role,
                     content=content,
-                    ts=ts if ts_source == "original" else None,
+                    ts=ts,
                     ts_source=ts_source,
                     meta={**base, **extra},
                     key=key,
@@ -262,6 +323,10 @@ class ClaudeCodeNormalizer:
                 if first_key is None:
                     first_key = key
                 prev_key = key
+            # Descendants attach to the record's first event. A record holding only a Write
+            # therefore lets the chat go on after its artifact; a record yielding more than one
+            # event (text and a Write, or several Writes) forks: the chat goes on from its first
+            # event, and its other events form a side branch that ends in a leaf.
             child_anchor[u] = first_key
 
     def _emit(self, d: dict):
@@ -276,7 +341,7 @@ class ClaudeCodeNormalizer:
             if text:
                 out.append(("", t, text, {}))
         if t == "assistant":
-            for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"), self.artifact_exts)):
+            for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"))):
                 out.append((f":art:{n}", "assistant", md,
                             {"artifact": True, "tool": "Write", "file_path": fp}))
         if t == "attachment":

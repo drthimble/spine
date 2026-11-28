@@ -1,0 +1,64 @@
+# Installing
+
+Spine has two commands, and every way of installing it brings both:
+
+- **`spine`**, the command line. It is the core: ingest, enrich, sync, check, backup. It needs
+  Python 3.14 or later and no other package; a wiki also needs git.
+- **`spine-app`**, the local app in your browser ([app.md](app.md)). It needs the extra `app`
+  (Flask, waitress, tomlkit). It sets up `spine.toml` through forms and runs the `spine` commands
+  itself, so the app and the command line work on the same `spine.toml` and database.
+
+## For colleagues: Dr.Thimble
+
+Colleagues install Spine with [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble), a
+zip that installs Spine and [Thalamus](https://git.example.com/tcgoellnitz/knowledge-proxy)
+together on macOS and Windows (and on Linux, without a shortcut). Its installer fetches uv and
+a Python 3.14 of uv's own, installs each program with exactly the package versions its zip
+names, makes the shortcut **Dr.Thimble** and starts Spine. From then on the shortcut starts the
+app. The commands `spine`, `spine-app` and `thalamus` land in uv's folder for tools. Dr.Thimble's
+README says how to install, update and uninstall.
+
+The app keeps its data in its instance folder (macOS `~/Library/Application Support/spine`,
+Windows `%LOCALAPPDATA%\spine`); an update or an uninstall leaves it alone. See
+[Starting](app.md#starting) for the instance folder.
+
+## From source, with uv
+
+For development, or to run Spine from a checkout:
+
+```bash
+git clone https://git.example.com/tcgoellnitz/knowledge-pipeline.git
+cd knowledge-pipeline
+uv sync --locked --extra app          # exactly the versions in uv.lock, the app included
+uv run spine --help                   # the command line
+uv run --extra app spine-app          # the app, with the instance in your user folder
+uv run --extra app spine-app --config spine.toml   # or the instance of this spine.toml
+```
+
+[uv](https://docs.astral.sh/uv/) fetches a Python 3.14 when the machine has none. `uv.lock` is
+committed: `--locked` installs exactly its versions and stops when it no longer fits
+`pyproject.toml` instead of changing it. Dr.Thimble builds its zips from the same lock. To
+update the dependencies, run `uv lock --upgrade`, run the tests and commit `uv.lock`.
+
+`python -m spine_app` is the same as `spine-app`. Without the extra `app` the app stops with
+`spine-app needs the app extra: pip install 'spine[app]'` (rc 2); the command line runs without it.
+
+**The tests:**
+
+```bash
+uv run --extra app --with pytest pytest -q
+```
+
+Without `--extra app` the app's tests are skipped; `--with pytest` brings pytest, which the
+project does not list.
+
+**Without uv**, `pip install '.[app]'` in a Python 3.14 environment installs both commands. pip
+does not read `uv.lock`: it takes the newest versions `pyproject.toml` allows.
+
+## Thalamus
+
+Spine's app can start Thalamus and link to it (the overview's card **Companion apps**, see
+[Data & instance](app-settings.md#data--instance)). It finds the command `thalamus` next to its own
+program, where Dr.Thimble puts it, or on `PATH`; without one the app says that Thalamus is not
+installed. To run Thalamus from source, or alone in a container, see
+[its README](https://git.example.com/tcgoellnitz/knowledge-proxy).

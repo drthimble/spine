@@ -1,0 +1,71 @@
+{# The settings' page Data & instance (web.settings.data): its help, the Backup card, the
+   Thalamus card and the Instance card. "Download" waits for `spine backup --only <the ticked
+   parts>` and sends the zip; the tick of the home wiki is greyed, and not ticked, with the
+   core's reason when the instance has none to save (`no_wiki_part`); without a tick app.js
+   locks the button (data-needs-tick), and the server refuses it too. "Upload" takes a backup
+   zip to restore and shows the preview of `spine restore` (restore.html). Both locked while a
+   job runs, the upload also while tomllib cannot parse spine.toml (as every form: the core
+   cannot run then); the core's refusal, and an upload above the app's limit, stand at the card.
+   The Instance card names Spine's version first ("Spine <release> · Build <build>", without a
+   build only the release, "–" without metadata), then, once in the app, the files of the
+   instance (data.page_context): its folder, spine.toml, the SSOT ("–" while the core rejects
+   spine.toml) and the logs. #}
+{% from "_ui.html" import card, note %}
+{% from "_settings_parts.html" import settings_card, section_note with context %}
+{# A tick of the download: the part's name in the core (`part`), its label, and the line under
+   it (`why` it is greyed, else a `hint`). #}
+{% macro part_tick(part, label, why=none, hint=none) -%}
+<div class="tick"><label class="field check"><input type="checkbox" name="parts" value="{{ part }}"{% if why %} disabled{% else %} checked{% endif %}> {{ label }}</label>
+{%- if why or hint %}<div class="d list">{{ why or hint }}</div>{% endif %}</div>
+{%- endmacro %}
+<div class="help plain" data-help>
+  <p>{{ t("settings.data.help") }}</p>
+</div>
+{% call settings_card("backup", t("settings.data.backup"), t("settings.data.backup_state")) %}
+  {{ section_note("backup") }}
+  <div class="row"><div class="grow"><div class="d list">{{ t("settings.data.backup_text") }}</div></div></div>
+  <form class="row form" method="post" action="{{ url_for('data.backup', _anchor='backup') }}" data-needs-tick><fieldset{% if running %} disabled{% endif %}>
+    <div class="ticks">
+      {{ part_tick("db", t("settings.data.parts.db")) }}
+      {{ part_tick("wiki", t("settings.data.parts.wiki"), why=no_wiki_part) }}
+      {{ part_tick("config", t("settings.data.parts.config"), hint=t("settings.data.parts.config_hint")) }}
+    </div>
+    <button class="btn primary" type="submit">{{ t("settings.data.download") }}</button>
+  </fieldset></form>
+  <div class="row">
+    <div class="grow"><div class="t">{{ t("settings.data.restore") }}</div><div class="d">{{ t("settings.data.restore_text") }}</div></div>
+    <div class="acts">
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('data.restore', _anchor='backup') }}"><fieldset{% if running or off %} disabled{% endif %}>
+        <input type="file" name="file" accept=".zip" required aria-label="{{ t('settings.data.restore_file') }}">
+        <button class="btn plain" type="submit">{{ t("settings.data.upload") }}</button>
+      </fieldset></form>
+    </div>
+  </div>
+  <div class="help" data-help>
+    <p>{{ t("settings.data.file_html") }}</p>
+    <p>{{ t("settings.data.limit_html", limit=upload_limit) }}</p>
+  </div>
+{% endcall %}
+{# The Thalamus switch ([app] thalamus: `thalamus_on`): the box sends `on` only while ticked.
+   Without Thalamus (`thalamus_installed`) the card says so (unless a refusal stands there: it
+   says so already, or says what else is wrong), and the box is greyed unless it is on (it can
+   always be switched off). What a start or stop could not do is Thalamus' output
+   under its heading, the first line of the refusal: shown line by line. #}
+{% call settings_card("thalamus", t("settings.thalamus.title"), t("settings.thalamus.on") if thalamus_installed and thalamus_on else t("settings.thalamus.off") if thalamus_installed else t("settings.thalamus.not_installed")) %}
+  {% if refusal and refusal.at == "thalamus" %}{% call note("warn", inset=true, id="thalamus_error", alert=true) %}<p>{{ refusal.message.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
+  {%- if done.thalamus %}{{ note("ok", text=done.thalamus, inset=true) }}{% endif %}
+  {% if not thalamus_installed and not (refusal and refusal.at == "thalamus") %}{{ note("info", text=t("thalamus.not_installed"), inset=true) }}{% endif %}
+  <form class="row form" method="post" action="{{ url_for('data.save_thalamus', _anchor='thalamus') }}"><fieldset{% if off or not (thalamus_installed or thalamus_on) %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="on"{% if thalamus_on %} checked{% endif %}> {{ t("settings.thalamus.switch") }}</label>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>{{ t("settings.thalamus.help") }}</p>
+  </div>
+{% endcall %}
+{% call card(t("settings.data.instance"), card="instance", id="instance") %}
+  <div class="row"><div class="grow"><div class="t">{{ t("settings.data.version.title") }}</div><div class="d list">{{ t("settings.data.version.text") }}</div><div class="d list">{{ "–" if spine_release is none else t("settings.data.version.build", release=spine_release, build=spine_build) if spine_build else t("settings.data.version.release", release=spine_release) }}</div></div></div>
+  {% for label, path, what in ((t("settings.data.files.home"), instance_home, t("settings.data.files.home_text")), (t("settings.data.files.config"), config_path, t("settings.data.files.config_text")), (t("settings.data.files.db"), db_path, t("settings.data.files.db_text")), (t("settings.data.files.logs"), logs_dir, t("settings.data.files.logs_text"))) %}
+  <div class="row"><div class="grow"><div class="t">{{ label }}</div><div class="d list">{{ what }}</div><div class="d list"><code>{{ path if path is not none else "–" }}</code></div></div></div>
+  {% endfor %}
+{% endcall %}

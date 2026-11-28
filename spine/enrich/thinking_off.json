@@ -1,0 +1,10 @@
+[
+  {"name": "chat_template_kwargs.enable_thinking",
+   "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}},
+  {"name": "chat_template_kwargs.thinking",
+   "extra_body": {"chat_template_kwargs": {"thinking": false}}},
+  {"name": "reasoning_effort=none",
+   "extra_body": {"reasoning_effort": "none"}},
+  {"name": "reasoning_effort=minimal",
+   "extra_body": {"reasoning_effort": "minimal"}}
+]

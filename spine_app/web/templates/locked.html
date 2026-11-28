@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ t("locked.title") }}{% endblock %}
+{# A request without the cookie of this start: no sidebar, no script. #}
+{% block script %}{% endblock %}
+{% block page %}
+<main class="notice">
+  <h2>{{ t("locked.heading") }}</h2>
+  <p>{{ t("locked.text") }}</p>
+</main>
+{% endblock %}

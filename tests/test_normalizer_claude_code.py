@@ -68,9 +68,11 @@ def test_linear_key_and_parent_chain():
     assert [e.parent_key for e in evs] == [None] + keys[:-1]
 
 
-def test_linear_document_id_anchored_on_session_id():
+def test_linear_document_id_anchored_on_the_root_message():
+    # One conversation, one chat: named by the uuid of its root, not by the session, which
+    # Claude Code renews when it continues a conversation in a new file.
     evs = _parse("linear.jsonl")
-    expected = compute_document_id("claude-code", LINEAR_SID)
+    expected = compute_document_id("claude-code", "u1")
     assert all(e.document_id == expected for e in evs)
 
 
@@ -164,6 +166,26 @@ def test_messy_followup_user_threads_to_assistant_not_artifact():
     a1_main = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
     u2 = next(e for e in evs if e.meta["uuid"] == "u2")
     assert u2.parent_key == a1_main.key           # descendants attach to the main turn
+
+
+def test_a_write_in_its_own_record_stays_linear():
+    # Claude Code writes the assistant's text and its tool call as separate records.
+    from spine.ingest import build_events
+    from spine.branches import enumerate_branches
+    sid = _sid(20)
+    recs = [_rec(sid, "u1", None, "Write the spec"),
+            _rec(sid, "a1", "u1", [{"type": "text", "text": "Writing it now."}], type_="assistant"),
+            _rec(sid, "a2", "a1", [{"type": "tool_use", "name": "Write",
+                                    "input": {"file_path": "/x/spec.md", "content": "# Spec"}}],
+                 type_="assistant"),
+            _rec(sid, "t1", "a2", [{"type": "tool_result", "content": "ok"}]),
+            _rec(sid, "a3", "t1", "Done.", type_="assistant")]
+    evs = _parse_recs(recs)
+    art = next(e for e in evs if e.meta.get("artifact"))
+    a3 = next(e for e in evs if e.meta["uuid"] == "a3")
+    assert art.parent_key == f"{sid}:a1"
+    assert a3.parent_key == art.key               # the chat goes on after the artifact
+    assert len(enumerate_branches(build_events(evs, "2026-06-05T10:00:00+00:00"))) == 1
 
 
 def test_only_md_writes_become_artifacts_and_chain():
@@ -282,8 +304,7 @@ def test_duplicate_uuid_drift_keeps_first_no_crash():
     build_events(raws, "2026-06-10T00:00:00+00:00")  # must not raise duplicate-key
 
 
-def test_artifact_exts_are_configurable():
-    # the registry uses the .md default; a custom-exts instance captures more.
+def test_only_markdown_writes_become_artifacts():
     import json as _json
     sid = "dddddddd-dddd-dddd-dddd-dddddddddddd"
     rec = {"type": "assistant", "sessionId": sid, "uuid": "a", "parentUuid": None,
@@ -293,9 +314,9 @@ def test_artifact_exts_are_configurable():
                 "input": {"file_path": "/x/notes.txt", "content": "plain notes"}}]}}
     text = _json.dumps(rec)
     assert not any(e.meta.get("artifact") for e in ClaudeCodeNormalizer().parse(None, text))
-    nz = ClaudeCodeNormalizer(artifact_exts=(".md", ".txt"))
-    arts = [e for e in nz.parse(None, text) if e.meta.get("artifact")]
-    assert [a.meta["file_path"] for a in arts] == ["/x/notes.txt"]
+    arts = [e for e in ClaudeCodeNormalizer().parse(None, text.replace("notes.txt", "Notes.MD"))
+            if e.meta.get("artifact")]
+    assert [a.meta["file_path"] for a in arts] == ["/x/Notes.MD"]
     assert arts[0].content == "plain notes"
 
 
@@ -347,8 +368,8 @@ def test_ismeta_continue_message_is_dropped():
 
 
 def test_compact_summary_is_dropped():
-    # The summary summarizes content that is already in the corpus as a session of
-    # its own; it is assistant text under the user role.
+    # The summary summarizes the part before the compaction, which the chat holds itself; it is
+    # assistant text under the user role.
     sid = _sid(3)
     recs = [
         _rec(sid, "c1", None, "This session is being continued from a previous conversation…",
@@ -450,7 +471,7 @@ def test_kept_user_text_strips_before_prefix_check():
     # strips, so a parse()-level test would not exercise _kept_user_text at all -- it
     # would stay green even if the strip inside _kept_user_text were deleted. The
     # function's contract is that it tolerates unstripped input (that is how
-    # hermes._kept_text is called too).
+    # hermes_legacy._kept_text is called too).
     from spine.normalizer.claude_code import _kept_user_text
     assert _kept_user_text({}, "\n\n  <task-notification>x</task-notification>") is None
     assert _kept_user_text({}, "   \n  ") is None
@@ -579,3 +600,189 @@ def test_all_harness_document_yields_no_events():
     # is rejected by ingest_path with "no events parsed" -- visibly, not silently. This
     # never fires on the measured corpus (Spec 5.5), so nothing else reaches this path.
     assert _parse_recs([_rec(_sid(30), "m1", None, "skill body", isMeta=True)]) == []
+
+
+def _title_rec(sid, title):
+    """A `custom-title` record as Claude Code writes it: no uuid, repeated through the file."""
+    return {"type": "custom-title", "customTitle": title, "sessionId": sid}
+
+
+def test_title_is_the_last_custom_title_on_every_event():
+    sid = _sid(40)
+    recs = [
+        _title_rec(sid, "Alt"),
+        _rec(sid, "u1", None, "Question"),
+        _rec(sid, "a1", "u1", [{"type": "text", "text": "Answer"}], type_="assistant"),
+        _title_rec(sid, "Neu"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1"]
+    assert [e.meta["title"] for e in evs] == ["Neu", "Neu"]
+
+
+def test_title_skips_empty_and_non_string_custom_titles():
+    sid = _sid(41)
+    recs = [
+        _title_rec(sid, "Gut"),
+        _rec(sid, "u1", None, "Question"),
+        _title_rec(sid, ""),
+        _title_rec(sid, "  "),
+        _title_rec(sid, None),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["title"] for e in evs] == ["Gut"]
+
+
+def test_no_custom_title_gives_no_title():
+    from spine.log import document_title
+    evs = _parse("linear.jsonl")
+    assert all(e.meta.get("title") is None for e in evs)
+    assert document_title(evs[0].meta, evs[0].content) == "First question"
+
+
+# --- Compaction (Spec 2026-11-26 ein Gespräch, ein Chat) -----------------------------
+
+
+def _boundary(sid, uuid, logical, ts="2026-06-05T10:00:00.000Z"):
+    """A `compact_boundary` as Claude Code writes it: no parentUuid, the last record before the
+    compaction in `logicalParentUuid`."""
+    return {"type": "system", "subtype": "compact_boundary", "sessionId": sid, "uuid": uuid,
+            "parentUuid": None, "logicalParentUuid": logical, "timestamp": ts,
+            "content": "Conversation compacted", "compactMetadata": {"trigger": "auto"}}
+
+
+def _file_att(sid, uuid, parent, path="/x/read.py", body="print(1)"):
+    return {"type": "attachment", "sessionId": sid, "uuid": uuid, "parentUuid": parent,
+            "timestamp": "2026-06-05T10:00:00.000Z",
+            "attachment": {"type": "file", "filename": path.rsplit("/", 1)[-1],
+                           "displayPath": path,
+                           "content": {"type": "text", "file": {"filePath": path,
+                                                                 "content": body}}}}
+
+
+def _compacted(sid):
+    return [_rec(sid, "u1", None, "Q1"),
+            _rec(sid, "a1", "u1", "A1", type_="assistant"),
+            _boundary(sid, "b1", "a1"),
+            _rec(sid, "s1", "b1", "This session is being continued…", isCompactSummary=True),
+            _rec(sid, "u2", "s1", "Q2"),
+            _rec(sid, "a2", "u2", "A2", type_="assistant")]
+
+
+def test_after_a_compaction_the_chat_goes_on_from_the_part_before():
+    evs = _parse_recs(_compacted(_sid(50)))
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1", "u2", "a2"]   # summary still dropped
+    assert [e.parent_key for e in evs] == [None] + [e.key for e in evs[:-1]]
+
+
+def test_a_compaction_whose_logical_parent_is_missing_starts_a_root():
+    recs = [_boundary(_sid(51), "b1", "gone"),
+            _rec(_sid(51), "u2", "b1", "Q2")]
+    evs = _parse_recs(recs)
+    assert [(e.meta["uuid"], e.parent_key) for e in evs] == [("u2", None)]
+
+
+def test_a_fork_after_a_compaction_does_not_loop_back_to_its_boundary():
+    # Forking a compacted session copies boundary, summary and the preserved messages, and hangs
+    # the preserved ones BEHIND the summary; the boundary's logicalParentUuid then points at a later
+    # record whose chain leads back to the boundary. The boundary stays the root (measured: two
+    # radar sessions, 2026-11-26).
+    sid = _sid(52)
+    recs = [_boundary(sid, "b1", "p2"),
+            _rec(sid, "s1", "b1", "This session is being continued…", isCompactSummary=True),
+            _rec(sid, "p1", "s1", "Preserved question"),
+            _rec(sid, "p2", "p1", "Preserved answer", type_="assistant"),
+            _rec(sid, "u3", "p2", "Next question")]
+    evs = _parse_recs(recs)
+    assert [(e.meta["uuid"], e.parent_key) for e in evs] == [
+        ("p1", None), ("p2", f"{sid}:p1"), ("u3", f"{sid}:p2")]
+    # without the guard the walk from p1 would run b1 -> p2 -> p1 and name the chat after p2
+    assert {e.document_id for e in evs} == {compute_document_id("claude-code", "b1")}
+
+
+def test_files_claude_code_attaches_again_after_a_compaction_are_dropped():
+    # After a compaction Claude Code re-attaches the files it had read: tool output, not the
+    # operator's. They hang under the summary (auto) or under the stdout of /compact (manual).
+    sid = _sid(53)
+    recs = _compacted(sid)[:4] + [
+        _file_att(sid, "f1", "s1"),
+        _file_att(sid, "f2", "f1", path="/x/other.md", body="# other"),
+        _rec(sid, "c1", "f2", "<command-name>/compact</command-name>"),
+        _rec(sid, "o1", "c1", "<local-command-stdout>Compacted </local-command-stdout>"),
+        {"type": "attachment", "sessionId": sid, "uuid": "r1", "parentUuid": "o1",
+         "timestamp": "2026-06-05T10:00:00.000Z", "attachment": {"type": "compact_file_reference"}},
+        _file_att(sid, "f3", "r1"),
+        _rec(sid, "u2", "f3", "Q2")]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1", "u2"]
+    assert evs[2].parent_key == f"{sid}:a1"
+
+
+def test_a_file_attached_right_under_the_boundary_is_dropped():
+    sid = _sid(55)
+    recs = _compacted(sid)[:3] + [_file_att(sid, "f1", "b1"),
+                                  _rec(sid, "u2", "f1", "Q2")]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1", "u2"]
+
+
+def test_a_file_attached_by_the_operator_after_a_compaction_stays():
+    sid = _sid(54)
+    recs = _compacted(sid)[:5] + [_file_att(sid, "f1", "u2", path="/x/brief.md", body="# Brief")]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1", "u2", "f1"]
+    assert evs[3].meta["attachment"] is True
+
+
+# --- A conversation continued in another file -----------------------------------------
+
+
+def _events_of(recs, ingested_at="2026-06-10T00:00:00+00:00"):
+    from spine.ingest import build_events
+    return build_events(_parse_recs(recs), ingested_at)
+
+
+def _conversation(sid):
+    """The first part of a conversation as Claude Code starts it: a hook attachment (no event) is
+    the root, the operator's first message hangs under it."""
+    return [{"type": "attachment", "sessionId": sid, "uuid": "h1", "parentUuid": None,
+             "timestamp": "2026-06-05T10:00:00.000Z", "attachment": {"type": "hook_success"}},
+            _rec(sid, "u1", "h1", "Q1"),
+            _rec(sid, "a1", "u1", "A1", type_="assistant"),
+            _rec(sid, "u2", "a1", "Q2"),
+            _rec(sid, "a2", "u2", "A2", type_="assistant")]
+
+
+def test_the_chat_is_named_by_the_root_of_its_first_event():
+    evs = _parse_recs(_conversation(_sid(60)))
+    assert {e.document_id for e in evs} == {compute_document_id("claude-code", "h1")}
+
+
+def test_a_conversation_continued_in_a_new_file_extends_the_same_chat():
+    # Claude Code copies the conversation into the new session's file (same uuids, parents and
+    # content, the new sessionId) and goes on there. Measured: 22 such groups, 2026-11-26.
+    original = _events_of(_conversation(_sid(61)))
+    copied = [dict(r, sessionId=_sid(62)) for r in _conversation(_sid(61))]
+    continued = _events_of(copied + [_rec(_sid(62), "u3", "a2", "Q3"),
+                                     _rec(_sid(62), "a3", "u3", "A3", type_="assistant")])
+    assert {e.document_id for e in continued} == {original[0].document_id}
+    assert [e.id for e in continued[:4]] == [e.id for e in original]      # same events
+    assert continued[4].prev_id == original[-1].id                         # the chat goes on
+
+
+def test_a_fork_in_a_new_file_is_a_branch_of_the_same_chat():
+    from spine.branches import enumerate_branches
+    first = _events_of(_conversation(_sid(63)) + [_rec(_sid(63), "u3", "a2", "Here")])
+    fork = _events_of([dict(r, sessionId=_sid(64)) for r in _conversation(_sid(63))]
+                      + [_rec(_sid(64), "u4", "a2", "There")])
+    merged = {e.id: e for e in first + fork}       # INSERT OR IGNORE by id, offset order
+    branches = enumerate_branches(list(merged.values()))
+    assert {b.turns[-1].content for b in branches} == {"Here", "There"}
+    assert len({e.document_id for e in merged.values()}) == 1
+
+
+def test_the_chat_name_stays_while_the_file_grows():
+    recs = _conversation(_sid(65))
+    for n in range(2, len(recs) + 1):
+        evs = _parse_recs(recs[:n])
+        assert {e.document_id for e in evs} == {compute_document_id("claude-code", "h1")}

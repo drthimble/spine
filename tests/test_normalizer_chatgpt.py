@@ -1,11 +1,14 @@
 # tests/test_normalizer_chatgpt.py
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.normalizer import NORMALIZERS
-from spine.schema import compute_document_id
+from spine.schema import NormalizationError, compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
 
@@ -145,3 +148,144 @@ def test_document_id_stable_across_retitle(tmp_path):
     retitled = list(ChatGPTNormalizer().parse(p, p.read_text(encoding="utf-8")))
     assert base[0].document_id == retitled[0].document_id   # anchor ignores title
     assert base[0].meta["title"] != retitled[0].meta["title"]
+
+
+def test_orphan_nodes_reject_the_file():
+    """A node whose parent is neither None nor a node of its mapping (messages are missing): its
+    subtree could never be reached, so the whole file is rejected, counted over all its
+    conversations, before any event."""
+    convs = json.loads(_text("linear.json"))
+    second = json.loads(json.dumps(convs[0]))
+    second["conversation_id"] = second["id"] = "22222222-2222-2222-2222-222222222222"
+    convs[0]["mapping"]["u2"]["parent"] = "gone"              # u2 -> a2 hang below it
+    second["mapping"]["u1"]["parent"] = "lost"
+    second["mapping"]["a2"]["parent"] = "lost"
+    with pytest.raises(NormalizationError) as exc:
+        list(ChatGPTNormalizer().parse(None, json.dumps([convs[0], second])))
+    assert str(exc.value) == (
+        "nodes whose parent is not in their conversation's mapping: 3 (in conversations: 2; "
+        "messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
+        "update")
+
+
+def test_siblings_follow_create_time_not_mapping_order():
+    """The oldest sibling comes first (the trunk) whatever order the mapping lists them in; a
+    node without a create_time goes last."""
+    convs = json.loads(_text("forks.json"))
+    for conv in convs:
+        conv["mapping"] = dict(reversed(list(conv["mapping"].items())))
+    reordered = list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+    assert [e.key for e in reordered] == [e.key for e in _parse("forks.json")]
+    q3 = next(c for c in convs if "q3" in c["mapping"])["mapping"]["q3"]
+    q3["message"]["create_time"] = None                       # q3 is listed first now
+    keys = [e.key.split(":")[1] for e in ChatGPTNormalizer().parse(None, json.dumps(convs))]
+    assert keys[-3:] == ["q1", "q2", "q3"]
+
+
+def test_parent_cycle_rejects_the_file():
+    """Nodes whose parents form a cycle (every parent is in the mapping, so no orphan) are never
+    reached from the root: the file is rejected, not consumed with them lost."""
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["u2"]["parent"] = "a2"               # u2 <-> a2: a cycle of two
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 2 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+
+
+def test_self_parent_rejects_the_file():
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["a2"]["parent"] = "a2"
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 1 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+
+
+# Web search: ChatGPT marks citations, entities and highlights with private-use characters
+# (U+E200 type U+E202 data U+E201; U+E203 ... U+E204; U+E206 alone) and keeps the sources in
+# metadata.content_references. websearch.json has invented text in the measured export shape.
+
+def _websearch(node_id):
+    return next(e for e in _parse("websearch.json") if e.meta["node_id"] == node_id).content
+
+
+def test_cite_marker_removed():
+    assert _websearch("a1") == "Fakt."
+
+
+def test_entity_marker_becomes_name():
+    assert _websearch("a2") == "Acme GmbH baut Ambosse."
+
+
+def test_unreadable_entity_marker_dropped():
+    assert _websearch("a6") == "Vor Rest."
+
+
+def test_highlight_unwrapped_and_e206_dropped():
+    assert _websearch("a3") == "wichtig"
+
+
+def test_sources_appended_from_content_references():
+    """grouped_webpages items and sources_footnote sources, each URL once, in order of first
+    appearance; supporting_websites, images and the other reference types are not listed."""
+    assert _websearch("a4") == (
+        "Ambosse sind schwer. Sie halten lange.\n\n"
+        "**Gewicht**:\n\n"
+        "Ein Amboss wiegt viel.\n\n"
+        "- Modell A (Hersteller):\n"
+        "- Preis (Liste).  \nEnde."
+        "\n\nSources:\n- [Titel A](https://a.example)\n- [Titel B](https://b.example)")
+
+
+def test_markers_without_references_no_sources_block():
+    assert "Sources:" not in _websearch("a1")     # no content_references
+    assert "Sources:" not in _websearch("a3")     # only a hidden reference
+
+
+def test_references_without_markers_still_list_sources():
+    """A model-predicted fallback group with title and url counts like grouped_webpages."""
+    assert _websearch("a5") == (
+        "Ohne Marker.\n\nSources:\n- [Titel C](https://c.example)\n- [Titel D](https://d.example)")
+
+
+def test_no_private_use_chars_left():
+    evs = _parse("websearch.json")
+    assert len(evs) == 12
+    assert not [e.key for e in evs if re.search("[\ue000-\uf8ff]", e.content)]
+
+
+def test_source_without_title_shows_its_url():
+    convs = json.loads(_text("websearch.json"))
+    a5 = convs[0]["mapping"]["a5"]["message"]
+    a5["metadata"]["content_references"][1]["items"][0]["title"] = ""
+    evs = ChatGPTNormalizer().parse(None, json.dumps(convs))
+    content = next(e for e in evs if e.meta["node_id"] == "a5").content
+    assert content.endswith("- [https://d.example](https://d.example)")
+
+
+def _with_parts(node_id, text):
+    """websearch.json with the node's text replaced and its content_references dropped."""
+    convs = json.loads(_text("websearch.json"))
+    msg = convs[0]["mapping"][node_id]["message"]
+    msg["content"]["parts"] = [text]
+    (msg.get("metadata") or {}).pop("content_references", None)
+    evs = ChatGPTNormalizer().parse(None, json.dumps(convs))
+    return next(e for e in evs if e.meta["node_id"] == node_id).content
+
+
+def test_unclosed_marker_does_not_eat_the_text_after_it():
+    """A marker without its U+E201 ends at the next marker's U+E200: its text stays visible
+    (without the delimiters), nothing up to the next marker's end is lost."""
+    text = ("A \ue200cite\ue202turn0search1 B keeps this text. "
+            "More \ue200cite\ue202turn0search2\ue201 end.")
+    assert _with_parts("a1", text) == "A citeturn0search1 B keeps this text. More end."
+
+
+def test_unclosed_marker_without_data_does_not_eat_the_text_after_it():
+    text = "A \ue200cite B keeps this. More \ue200cite\ue202turn0search2\ue201 end."
+    assert _with_parts("a1", text) == "A cite B keeps this. More end."
+
+
+def test_other_private_use_chars_kept():
+    """Only the marker characters U+E200-U+E206 are web-search markup; the Apple logo (U+F8FF)
+    or a Nerd-Font glyph (U+E0B0) a user typed stays."""
+    text = "Mein \uf8ff Mac zeigt \ue0b0 im Prompt."
+    assert _with_parts("u1", text) == text
+    assert _with_parts("a1", text) == text

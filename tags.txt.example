@@ -1,8 +1,11 @@
-# One domain tag per line. Optional steering hint after a colon.
-# Flat, multi-label: a conversation may get several tags (or none).
-# Keep these to real domains you care about — do NOT add a catch-all
-# "other"/"misc" tag (untagged is handled at routing time, not here).
-IT: software, programming, infrastructure, devops
-Gardening: plants, soil, vegetables, landscaping
-Medical: health, symptoms, treatment, medication
-AI: machine learning, LLMs, models, prompting
+# The tag list of [enrich] (`tags` in spine.toml): one tag per line, a lowercase slug (a-z and
+# 0-9, words joined by single hyphens), optionally followed by a colon and a hint for the LLM.
+# Blank lines and lines starting with '#' are skipped; a duplicate tag is an error.
+# Tags are the fixed top level: broad domains, around 8-12 of them. A chat may carry several;
+# facets (testing, design) and projects are topics under a tag, not tags of their own.
+# A wiki may bring tags of its own in its _meta/tags.txt (same format); the enrichment uses
+# this list merged with those (docs/wiki-sharing.md).
+homelab: self-hosted servers, network, containers, Kubernetes, reverse proxy, backups
+ai: LLMs, agents, prompting, memory systems
+gaming: video games, game mechanics, quests, professions
+diy: home improvement, crafts, materials, tools, household repairs

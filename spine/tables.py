@@ -1,0 +1,85 @@
+"""Every table of the SSOT file, in one place, so every connection that writes creates all of them
+at once (spine.log.connect): the event log and its delete list, the approvals, the run log, the
+sink cursors and retry list and the enrichments. A store finds its table there however the file
+came about; a read-only connection to a file from before one of them gets an empty stand-in
+(spine.log.connect)."""
+from __future__ import annotations
+
+import re
+
+# The delete list sits next to `events`: DELETE on `events` is only allowed for a chat that is
+# listed here first, UPDATE stays forbidden. Listed chats are never appended again.
+# The other tables are the mutable side state of the stores (spine.approvals, spine.runlog,
+# spine.sink.cursor, spine.enrich.store): never part of the append-only events.
+DDL = """CREATE TABLE IF NOT EXISTS events (
+  offset         INTEGER PRIMARY KEY AUTOINCREMENT,
+  id             TEXT    NOT NULL UNIQUE,
+  source         TEXT    NOT NULL,
+  document_id    TEXT    NOT NULL,
+  prev_id        TEXT,
+  role           TEXT,
+  content        TEXT    NOT NULL,
+  ts             TEXT    NOT NULL,
+  ts_source      TEXT    NOT NULL CHECK(ts_source IN ('original','ingest')),
+  ingested_at    TEXT    NOT NULL,
+  meta           TEXT    NOT NULL DEFAULT '{}',
+  schema_version INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_document ON events(document_id, offset);
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TABLE IF NOT EXISTS deleted_documents (
+  document_id TEXT PRIMARY KEY,
+  branch_ids  TEXT NOT NULL,   -- JSON array: branch document ids at deletion time
+  deleted_at  TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS events_delete_only_listed BEFORE DELETE ON events
+  WHEN NOT EXISTS (SELECT 1 FROM deleted_documents WHERE document_id = OLD.document_id)
+  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TABLE IF NOT EXISTS approvals (
+  sink        TEXT NOT NULL,      -- sink name
+  document_id TEXT NOT NULL,
+  decision    TEXT NOT NULL CHECK(decision IN ('approved', 'rejected')),
+  content_fp  TEXT NOT NULL,      -- content_fingerprint of the chat when decided
+  decided_at  TEXT NOT NULL,
+  PRIMARY KEY (sink, document_id)
+);
+CREATE TABLE IF NOT EXISTS runs (
+  run_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  command     TEXT NOT NULL,
+  started_at  TEXT NOT NULL,
+  finished_at TEXT,
+  rc          INTEGER,
+  details     TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS sink_cursors (
+  provider  TEXT NOT NULL,
+  namespace TEXT NOT NULL DEFAULT '',
+  offset    INTEGER NOT NULL,
+  PRIMARY KEY (provider, namespace)
+);
+CREATE TABLE IF NOT EXISTS sink_failures (
+  provider    TEXT NOT NULL,
+  namespace   TEXT NOT NULL DEFAULT '',
+  document_id TEXT NOT NULL,
+  PRIMARY KEY (provider, namespace, document_id)
+);
+CREATE TABLE IF NOT EXISTS enrichments (
+  document_id    TEXT PRIMARY KEY,
+  content_fp     TEXT NOT NULL,     -- content_fingerprint the result was made from
+  enrich_version INTEGER NOT NULL,  -- the code version (ENRICH_VERSION) of the result
+  chat_date      TEXT NOT NULL,     -- ts of the last turn of the enriched branch
+  model          TEXT NOT NULL,
+  enriched_at    TEXT NOT NULL,
+  parts          INTEGER NOT NULL,  -- 1, or the number of parts of a split chat
+  input_tokens   INTEGER,           -- summed over every call; NULL if the endpoint reports none
+  output_tokens  INTEGER,
+  seconds        REAL NOT NULL,     -- wall time of the calls for this chat
+  result         TEXT NOT NULL      -- the validated result (v2-wiki-team-app-design §5.2) as JSON
+);
+"""
+
+# Each table's CREATE statement in DDL, by name: what a read-only connection creates as an empty
+# TEMP table in place of one the file does not have.
+TABLES = {match.group(1): match.group(0)
+          for match in re.finditer(r"CREATE TABLE IF NOT EXISTS (\w+) \(.*?\n\);", DDL, re.S)}

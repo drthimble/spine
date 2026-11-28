@@ -1,0 +1,265 @@
+{# The settings' page Sinks (web.settings.sinks): its help, which says once what both sink
+   forms share (approval, tags, "with author"; where a token or key lives), then the
+   cards Author, Wiki and Hindsight.
+   Wikis and banks are rows (sink_row); each sink is a place of its own (sink-<name>: its row,
+   the notes on it, its form folded under "Edit", and the messages of its forms), the form that
+   adds one folds under "Add …" (wiki-new, hindsight-new). Each row says what its sink does
+   (sink_chips, as on the overview); the wiki's state line names how the home wiki publishes. Both
+   sink forms take the approval, the tag filter and "with author" (approval_field, tag_fields,
+   author_field, explained once in the page's help); the name "with author" sends is set in the
+   card Author, for every sink. A sink's row says which tags of its wiki its filter lacks and which
+   of its filter stand in no list, each with its button (tag_notes). #}
+{% from "_ui.html" import note, more, remove_button %}
+{% from "_forms.html" import form_note, marked, text_field, select_field, secret_field, approval_field, author_field, tag_fields, sink_row with context %}
+{% from "_sink_chips.html" import publish_mode with context %}
+{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, tag_notes, broken_languages with context %}
+
+<div class="help plain" data-help>
+  <p>{{ t("settings.sinks.help") }}</p>
+  {% call more(t("settings.sinks.shared")) %}
+    <p>{{ t("settings.sinks.shared_approval_html") }}</p>
+    <p>{{ t("settings.sinks.shared_tags_html") }}</p>
+    <p>{{ t("settings.sinks.shared_author_html", href=url_for('sinks.page', open='author', _anchor='author')) }}</p>
+    <p>{{ t("settings.sinks.shared_secrets_html") }}</p>
+  {% endcall %}
+</div>
+
+{# Name and e-mail side by side (short fields; the fieldset wraps them on a narrow window), the
+   hint both point at once under the row. #}
+{% call settings_card("author", t("settings.sinks.author"), view.author or view.author_email or t("settings.sinks.no_author")) %}
+  {{ section_note("author") }}
+  {% if view.author or view.author_email %}
+  <div class="row">
+    <div class="grow"><div class="t">{{ view.author }}{% if view.author and view.author_email %} · {% endif %}{{ view.author_email }}</div></div>
+    {{ remove_button(url_for('sinks.remove_author', _anchor='author'), t("settings.sinks.author_remove_title"), off) }}
+  </div>
+  {% endif %}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_author', _anchor='author') }}"><fieldset{% if off %} disabled{% endif %}>
+    {{ text_field(author_form, t("settings.sinks.name"), "author", t("settings.sinks.author_placeholder"), also="author-commits") }}
+    {{ text_field(author_form, t("settings.sinks.author_email"), "author_email", t("settings.sinks.author_email_placeholder"), also="author-commits") }}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+    <span class="hint wide" id="author-commits">{{ t("settings.sinks.author_commits") }}</span>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>{{ t("settings.sinks.author_help_html") }}</p>
+  </div>
+{% endcall %}
+
+{# The name of a sink's form (`form`): a field for a new sink; read-only for one that exists, with
+   the hint that a sink keeps its name (an id per form). `help` is the id of the card's help
+   paragraph Name, which every name points at. #}
+{% macro name_field(form, placeholder, help) -%}
+    {% if form.original_name %}
+    {% set kept = "name-kept-" ~ form.at %}
+    <label class="field">{{ t("settings.sinks.name") }}
+      <input type="text" name="name" value="{{ form.name }}" readonly{{ marked(form, "name", help ~ " " ~ kept) }}>
+    </label>
+    <span class="hint wide" id="{{ kept }}">{{ t("settings.sinks.name_kept") }}</span>
+    {% else %}
+    {{ text_field(form, t("settings.sinks.name"), "name", placeholder, also=help) }}
+    {% endif %}
+{%- endmacro %}
+
+{# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
+   edits. Forge, address, branch and token are those of its connection ([wikis.*]),
+   the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
+   "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
+   the first choice. Every form's name points at the one help paragraph Name (an id stands
+   once, aria-describedby may name it from several fields). The language (form.languages: "as the
+   summaries" first) only for a wiki with pages (as saved, or as sent): without the field a save
+   leaves it as it is. Its hint, what a switch does, is the form's own (an id per form,
+   none of the sink-<name> ids of the rows). A refused form that also unticked the pages hides
+   it too: its next save sends no language, which stays as stored. So does the home wiki's form
+   while its row chooses the summaries' language (form.own_language false). #}
+{% macro wiki_fields(form) -%}
+    <input type="hidden" name="original_name" value="{{ form.original_name }}">
+    {{ name_field(form, "wiki", "wiki-name-help") }}
+    <label class="field">Forge
+      <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ t("settings.sinks.wiki.unknown_forge", forge=form.forge) }}</option>{% endif %}</select>
+    </label>
+    {% set web_url_help = "web-url-help-" ~ form.at %}
+    {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow", also=web_url_help) }}
+    <span class="hint wide" id="{{ web_url_help }}">{{ t("settings.sinks.wiki.web_url_hint") }}</span>
+    {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
+    {% if form.maintain_pages and form.own_language %}
+    {% set help_id = "language-help-" ~ form.at %}
+    {{ select_field(form, t("settings.sinks.wiki.language"), "language", form.languages, also=help_id) }}
+    <span class="hint wide" id="{{ help_id }}">{{ t("settings.sinks.wiki.language_change_html") }}</span>
+    {% endif %}
+    {{ secret_field(t("settings.secret.token"), "token") }}
+    <label class="field">{{ t("settings.sinks.wiki.publish") }}
+      <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.direct") }}</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.pr", pr=form.forge|pr_term) }}</option></select>
+    </label>
+    <label class="field check"><input type="checkbox" name="maintain_pages"{% if form.maintain_pages %} checked{% endif %}> {{ t("settings.sinks.wiki.maintain_pages") }}</label>
+    {#- The thresholds of the topic pages (PAGE_RULE_KEYS), only with pages: an empty field is
+       the core's default, its placeholder; open while one is set or refused. #}
+    {% if form.maintain_pages %}
+    {% set pages_help = "pages-help-" ~ form.at %}
+    <details class="advanced"{% if form.pages_open %} open{% endif %}><summary>{{ t("settings.processing.advanced") }}</summary>
+      <div class="fields">
+      {%- for key, default in page_defaults.items() %}
+        {{ text_field(form, key, key, t("settings.processing.default", value=default), "num", also=pages_help) }}
+      {%- endfor %}
+      </div>
+      <p id="{{ pages_help }}">{{ t("settings.sinks.wiki.pages_help_html", max_output=max_output, third=split_third) }}</p>
+    </details>
+    {% endif %}
+{{ approval_field(form) }}
+{{ author_field(form, view.author) }}
+{{ tag_fields(form) }}
+{%- endmacro %}
+
+{# Every wiki is a row, the home wiki first ("home wiki" once there are several), with its
+   buttons; a wiki with a forge has its form under "Edit", one without (local) none and no token
+   state: the form sets up wikis with a forge only. The home wiki (home = true), which the app sets
+   up itself, says what it is and has "Remove" only without [enrich] (with it, the app would set
+   it up again); with [enrich] its row chooses the language of the summaries. The language packs
+   that cannot be chosen stand once, below the card's forms. #}
+{% set wiki = view.wiki %}
+{% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.sinks.wiki.working_copy") if wiki.repo_exists else t("settings.sinks.wiki.no_working_copy") }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}{{ t("settings.sinks.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.sinks.wiki.others", count=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
+{% call settings_card("wiki", t("settings.sinks.wiki.title"), wiki_state) %}
+  {{ section_note("wiki") }}
+  {% for each in wikis %}
+  {% set at = "sink-" ~ each.name %}
+  {% set badges = ([t("settings.sinks.wiki.home")] if each is sameas wiki and wikis|length > 1 else []) + ([] if each.forge else [t("settings.sinks.wiki.local")]) + ([t("settings.sinks.wiki.working_copy")] if each.repo_exists else ([t("settings.sinks.wiki.no_working_copy")] if each.repo else [])) %}
+  {% set desc %}{% if each.home %}{{ t("settings.sinks.wiki.home_line") }}{% else %}{{ each.web_url or "–" }}{% endif %}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}{% endset %}
+  {% set init %}{% if not each.repo_exists %}{% if each.forge %}{{ t("settings.sinks.wiki.init_clone", forge=each.forge|forge_name) }}{% else %}{{ t("settings.sinks.wiki.init_local") }}{% endif %}{% endif %}{% endset %}
+  {% set remove = (url_for('sinks.remove_wiki', name=each.name, _anchor=at), t("settings.sinks.wiki.remove_title") if each.forge else t("settings.sinks.wiki.remove_local_title")) if not each.home or not view.enrich else none %}
+  <div class="sink-item" id="{{ at }}">
+  {{ sink_row(each, "wiki", desc, badges, t("settings.secret.token") if each.forge else none, init|trim or none, remove, off, checks_locked) }}
+  {{ form_note(refusal, at) }}
+  {% if not each.repo_exists %}
+  {{ note("info", text=t("settings.sinks.wiki.next_clone") if each.forge else t("settings.sinks.wiki.next_local"), inset=true) }}
+  {% endif %}
+{{ tag_notes(each, off) }}
+  {# The home wiki's row chooses the language of the summaries ([enrich] language; with
+     [enrich]: without it there are no summaries), a form of its own (summary-language, its
+     anchor and the place of its message), folded under "Edit" as every wiki's form, together
+     with the home wiki's own form when it has a forge; open after a save of either (`item`) or
+     a refusal of either. The packs, and what a switch does right after the field; its files
+     only for a home wiki with pages that follows it (home_pages_follow). A `language` of its
+     own, by hand, wins for its pages, and the row says so (home_language: its pack's name,
+     only with pages: without, it does nothing). #}
+  {% set chooses = each is sameas wiki and view.enrich %}
+  {% if chooses or each.forge %}
+  {% set wiki_form = wiki_forms[each.name] %}
+  {% call form_fold(t("settings.sinks.edit"), wiki_form.open or (chooses and summary_form.refusal is not none)) %}
+  {% if chooses %}
+  {% set form = summary_form %}
+  <div id="summary-language">
+  {{ form_note(refusal, "summary-language") }}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_summary_language', _anchor='summary-language') }}"><fieldset{% if off %} disabled{% endif %}>
+    {{ select_field(form, t("settings.sinks.wiki.summary_language"), "language", form.languages, also="summary-language-help") }}
+    <span class="hint wide" id="summary-language-help">{{ t("settings.sinks.wiki.summary_language_change") }}{% if home_pages_follow %} {{ t("settings.sinks.wiki.summary_language_pages_html") }}{% endif %}</span>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% if home_language %}{{ note("info", text=t("settings.sinks.wiki.home_language_by_hand", name=home_language), inset=true) }}{% endif %}
+  </div>
+  {% endif %}
+  {% if each.forge %}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_wiki', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+{{ wiki_fields(wiki_form) }}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% endif %}
+  {% endcall %}
+  {% endif %}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">{{ t("settings.sinks.wiki.empty") }}</div></div>
+  {% endfor %}
+  {% call form_fold(t("settings.sinks.wiki.add"), new_wiki.open, adds=true, id="wiki-new") %}
+  {{ form_note(refusal, "wiki-new") }}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_wiki', _anchor='wiki-new') }}"><fieldset{% if off %} disabled{% endif %}>
+{{ wiki_fields(new_wiki) }}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% endcall %}
+  {# The language packs that cannot be chosen. #}
+  {{ broken_languages(view) }}
+  <div class="help" data-help>
+    <p>{{ t("settings.sinks.wiki.help_html") }}</p>
+    <p id="wiki-name-help">{{ t("settings.sinks.wiki.name_help_html") }}</p>
+    {% call more() %}
+    {% if view.enrich and wiki %}<p>{{ t("settings.sinks.wiki.more_summary_language_html") }}</p>{% endif %}
+    <p>{{ t("settings.sinks.wiki.more_setup_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_token_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_gitlab_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_publish_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_pages_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_language_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_several_html") }}</p>
+    <p>{{ t("settings.sinks.wiki.more_remove_html") }}</p>
+    <p>{{ t("settings.sinks.by_hand_html", a="push_attempts", b="page_prompt") }}</p>
+    {% if wikis|rejectattr("forge")|list %}<p>{{ t("settings.sinks.wiki.more_local_html") }}</p>{% endif %}
+    {% endcall %}
+  </div>
+{% endcall %}
+
+{# The fields of a bank's form (`form`: sinks._bank_form): the server's URL and the key are those
+   of its connection ([hindsight.*]), the rest the sink's. "summaries" needs a wiki. #}
+{% macro bank_fields(form, has_wiki) -%}
+    <input type="hidden" name="original_name" value="{{ form.original_name }}">
+    {{ name_field(form, t("settings.sinks.hindsight.name_placeholder"), "bank-name-help") }}
+    {{ text_field(form, t("settings.sinks.hindsight.url"), "url", "http://127.0.0.1:8888", "grow") }}
+    {{ text_field(form, t("settings.sinks.hindsight.bank"), "bank") }}
+    <label class="field">{{ t("settings.sinks.hindsight.content") }}
+      <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>{{ t("settings.sinks.hindsight.content_chat") }}</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}{{ t("settings.sinks.hindsight.content_summary") }}</option></select>
+    </label>
+    <label class="field check"><input type="checkbox" name="no_create_bank"{% if form.no_create_bank %} checked{% endif %}> {{ t("settings.sinks.hindsight.no_create_bank") }}</label>
+    {#- async_sources: a box per source; async_editable tells the save the page showed them. #}
+    <div class="field wide boxes" role="group" aria-label="{{ t('settings.sinks.hindsight.async') }}">{{ t("settings.sinks.hindsight.async") }}
+      <input type="hidden" name="async_editable" value="1">
+      <span class="checks">
+        {%- for source in form.event_sources %}<label><input type="checkbox" name="async_sources" value="{{ source }}"{% if source in form.async_sources %} checked{% endif %}> {{ source }}</label>{% endfor %}
+      </span>
+    </div>
+    {{ secret_field(t("settings.secret.key"), "api_key") }}
+{{ approval_field(form) }}
+{{ author_field(form, view.author) }}
+{{ tag_fields(form) }}
+{%- endmacro %}
+
+{% set banks = view.hindsight|length %}
+{% set hindsight_state %}{{ t("settings.sinks.hindsight.none") if not banks else t("settings.sinks.hindsight.banks", count=banks) }}{{ unset(t("settings.secret.key_word"), view.hindsight) }}{% endset %}
+{% call settings_card("hindsight", "Hindsight", hindsight_state) %}
+  {{ section_note("hindsight") }}
+  {% set has_wiki = view.wiki is not none %}
+  {% for bank in view.hindsight %}
+  {% set at = "sink-" ~ bank.name %}
+  {% set desc %}{{ bank.url or "–" }} · {{ bank.bank or "–" }}{% endset %}
+  <div class="sink-item" id="{{ at }}">
+  {{ sink_row(bank, "hindsight", desc, (), t("settings.secret.key"), none, (url_for('sinks.remove_hindsight', name=bank.name, _anchor=at), t("settings.sinks.hindsight.remove_title")), off, checks_locked) }}
+  {{ form_note(refusal, at) }}
+{{ tag_notes(bank, off) }}
+  {% set form = bank_forms[bank.name] %}
+  {% call form_fold(t("settings.sinks.edit"), form.open) %}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_hindsight', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+{{ bank_fields(form, has_wiki) }}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% endcall %}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">{{ t("settings.sinks.hindsight.empty") }}</div></div>
+  {% endfor %}
+  {% call form_fold(t("settings.sinks.hindsight.add"), new_bank.open, adds=true, id="hindsight-new") %}
+  {{ form_note(refusal, "hindsight-new") }}
+  <form class="row form" method="post" action="{{ url_for('sinks.save_hindsight', _anchor='hindsight-new') }}"><fieldset{% if off %} disabled{% endif %}>
+{{ bank_fields(new_bank, has_wiki) }}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% endcall %}
+  <div class="help" data-help>
+    <p>{{ t("settings.sinks.hindsight.help_content_html") }}</p>
+    <p id="bank-name-help">{{ t("settings.sinks.hindsight.name_help_html") }}</p>
+    {% call more() %}
+    <p>{{ t("settings.sinks.hindsight.more_content_html") }}</p>
+    <p>{{ t("settings.sinks.hindsight.more_create_bank_html") }}</p>
+    <p>{{ t("settings.sinks.hindsight.more_async_html") }}</p>
+    <p>{{ t("settings.sinks.hindsight.more_key_html") }}</p>
+    <p>{{ t("settings.sinks.by_hand_one_html", a="timeout") }}</p>
+    {% endcall %}
+  </div>
+{% endcall %}

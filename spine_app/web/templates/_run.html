@@ -1,0 +1,83 @@
+{# The run panel: the current job of the runner, or the last one (`run`: run_panel.run_context).
+   base.html shows it under the head of every page with the sidebar; while the job runs, htmx
+   fetches it anew every second (GET /run, run_panel.panel renders this macro alone) and
+   replaces it (app.js holds that back while text in it is selected); the output is text,
+   autoescaped like everything else. `run.back` names the page the panel is on and
+   `run.back_args` its parameters (run_panel.RUN_BACK: a chat's page by its id): the poll and
+   the buttons return there. While the job runs a bar shows how far its running step got
+   (run_panel.run_bar): with a value once the step counts, else a bar without one that only says
+   it runs. The output folds under "Output": closed while the job runs (app.js keeps it as the
+   user set it across the poll); once it ended, open after an error, a cancel or a check, whose
+   output is its result (run_context's out_open). "Cancel" is there while a job that can be
+   cancelled runs (not a restore: Job.cancellable). "Copy" copies the output as shown, folded
+   or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
+   stay where they are. The hints explain the core's coded messages and the app's notes of
+   the job (run_panel.RUN_HINTS); they stay outside the fold. The state reads as the overview's
+   last run (state_text; run_panel.job_outcome), with the return code only in its title. An
+   "Update now" (or "Redo every summary") names the chats it summarized of those that needed it
+   (nothing when none did) and those that failed, with their reasons folded under "Reasons" (by
+   title, else by id: run.failure_titles); once it ended with chats past its --limit, a note says
+   how many are not summarized yet and how many the next click takes (run.progress.left,
+   run.progress.batch). #}
+{% from "_ui.html" import copy_button, note %}
+{% macro back_fields(run) -%}
+<input type="hidden" name="back" value="{{ run.back }}">
+{%- for name, value in run.back_args.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{%- endmacro %}
+{# A run's state in words, the same on the overview and in the panel: `state` is "running",
+   "cancelled", "unfinished" (RunInfo.state: still going on, or killed), "ok", "warnings" or
+   "errors" (queries.overview.run_outcome). #}
+{% macro state_text(state) -%}
+{%- set words = {"running": t("run.state.running"), "cancelled": t("run.state.cancelled"),
+                 "unfinished": t("run.state.unfinished"), "ok": t("run.state.ok"),
+                 "warnings": t("run.state.warnings"), "errors": t("run.state.errors")} -%}
+{{ words[state] }}
+{%- endmacro %}
+{# The state of the job of `run` in the words of the overview (state_text: once done, how it
+   went, run.outcome), with the time it started. #}
+{% macro run_state(run) -%}
+{%- set job = run.job -%}
+{{ state_text("running" if run.running else "cancelled" if job.state == "cancelled" else run.outcome) }} · {{ t("run.started", time=job.started_at|local_time) }}
+{%- endmacro %}
+{% macro run_panel(run) -%}
+{% set job = run.job %}
+{% if job %}
+<section class="card run" id="run" data-card="run"{% if run.running %} hx-get="{{ url_for('run.panel', back=run.back, **run.back_args) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <div class="card-h">
+    <h3>{{ job.title }}</h3>
+    <div class="run-head">
+      <div class="run-state" data-state{% if job.rc %} title="{{ t('run.state.rc_title', rc=job.rc) }}"{% endif %}>{{ run_state(run) }}</div>
+      {{ copy_button("run-out") }}
+    </div>
+  </div>
+  {% if run.progress and run.progress.total %}
+  <div class="run-progress">{{ t("run.progress", enriched=run.progress.enriched, count=run.progress.total) }}{% if run.progress.failed %} · <span class="err" data-mark="error">{{ t("run.enrich_failed", count=run.progress.failed) }}</span>{% endif %}</div>
+  {% if run.progress.failures %}
+  <details class="reasons" data-reasons="enrich"><summary>{{ t("overview.reasons") }}</summary>
+    <ul>{% for doc, reason in run.progress.failures %}<li>{{ run.failure_titles.get(doc) or doc }}: {{ core_text(reason) }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% endif %}
+  {% if run.bar %}
+  <div class="run-bar"><progress aria-label="{{ t('run.bar') }}"{% if run.bar.total %} max="{{ run.bar.total }}" value="{{ run.bar.done }}"{% endif %}></progress>{% if run.bar.text %}<span>{{ run.bar.text }}</span>{% endif %}</div>
+  {% endif %}
+  <details class="run-out"{% if run.out_open %} open{% endif %}><summary>{{ t("run.output") }}</summary>
+    <div class="out{% if run.running %} running{% endif %}"><pre id="run-out">{{ run.lines|join("\n") }}</pre></div>
+  </details>
+  {% if run.running and job.cancellable %}
+  <div class="run-actions">
+    <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="{{ t('run.cancel_title') }}">{{ t("run.cancel") }}</button></form>
+  </div>
+  {% endif %}
+  {# Only a step with --limit leaves chats (update_command always gives one with [enrich]). #}
+  {% if run.progress and run.progress.left and run.progress.batch %}
+  {{ note("info", text=t("run.left", count=run.progress.left, batch=run.progress.batch), cls="run-hint run-left") }}
+  {% endif %}
+  {% for hint in run.hints %}
+  {{ note("info", text=hint, cls="run-hint") }}
+  {% endfor %}
+</section>
+{% else %}
+<section id="run"></section>
+{% endif %}
+{%- endmacro %}

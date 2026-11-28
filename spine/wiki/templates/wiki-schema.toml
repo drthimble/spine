@@ -1,0 +1,14 @@
+# wiki-schema.toml – written by spine on every wiki run, for Thalamus' wiki check
+base = 1
+anchors = "{anchors}"
+managed_by = "spine"
+ignore = ["_meta/**", "SCHEMA.md", "notes/**"]
+
+[types.chat]
+paths = ["chats/*/*.md"]
+frontmatter = { required = ["type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags", "topics"], properties = { type = { const = "chat" } } }
+skip_rules = ["PLACEHOLDER"]
+
+[types.topic]
+paths = ["pages/**/*.md"]
+frontmatter = { required = ["type", "title"], properties = { type = { const = "topic" } } }

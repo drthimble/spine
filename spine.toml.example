@@ -1,108 +1,298 @@
-# spine.toml.example — copy to spine.toml and fill in. spine.toml is gitignored
-# (it holds a token + private paths). All commands auto-read ./spine.toml; override
-# the location with --config PATH.
+# spine.toml.example: every key spine.toml takes. Copy it to spine.toml (gitignored) and fill it
+# in; the local app writes the same file through its settings.
+#
+# Every command reads ./spine.toml, or the file --config PATH names. A key the parser does not
+# know is a config error that names the valid keys; so is a key written below a table's header
+# that was meant for the top level (TOML puts it into that table). Every relative path in this
+# file is taken below this file's folder, with ~ expanded (a --db flag stays relative to the
+# current folder). No secret stands here: a key or token is read from a file (`*_file`) or an
+# environment variable (`*_env`), never both.
 
-# Path/name of the SQLite SSOT. Built-in default: knowledge/spine.db (gitignored).
-# A relative `db` is resolved against THIS config file's directory (so spine.toml is
-# cwd-independent). [[knowledge]] paths below are relative to the current directory —
-# run commands from the repo root, or use absolute paths.
+# The SSOT, one SQLite file (default knowledge/spine.db).
 db = "knowledge/spine.db"
 
-# Knowledge folders to import. Each entry: a path (folder or file) + its format.
-# A folder is scanned by the format's discovery glob (perplexity: *.md,
-# chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
-# hermes: session_export*.jsonl).
-# Convention: drop import sources into ./knowledge/<source>/ (contents are gitignored).
-[[knowledge]]
-path   = "knowledge/perplexity"          # Perplexity *.md exports
+# Your name as the author of this instance's chats. Only a sink with `with_author = true` sends
+# it, and such a sink needs it. Every commit spine makes in a wiki names it as its git author
+# (self-declared, not checked; the committer stays this machine's git identity), and
+# `author_email` as the author's email (else git's own). No line breaks, `<` or `>` in either.
+# author = "Your Name"
+# author_email = "you@example.org"
+
+# --- Sources: [[sources]] ----------------------------------------------------------------------
+# The folders to import, each with its format. A folder is searched by the format's pattern:
+# perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
+# claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl,
+# hermes-legacy (the old Hermes export) session_export*.jsonl, openwebui chat-export-*.json.
+# Every format but claude-code deletes a file once its chats are in the SSOT, so point those at a
+# folder of their own, not at a single file. Where each export comes from: docs/sources.md.
+# Every source has a name: its `name`, else its format. A name is a lowercase letter, then up to
+# 39 lowercase letters, digits, `_` or `-`, and unique over all sources, so two sources of one
+# format need a `name` each. It marks the source's lines in the output and is carried by its
+# events as `source_name`; the source an event records (what sinks compare) stays the format's.
+[[sources]]
+name   = "perplexity"                     # optional: the format's name is the default
+path   = "knowledge/perplexity"
 format = "perplexity"
 
-[[knowledge]]
-path   = "knowledge/chatgpt-export"      # folder containing conversations.json
+[[sources]]
+path   = "knowledge/chatgpt"
 format = "chatgpt"
 
-[[knowledge]]
-path   = "knowledge/claude-code"          # Claude Code *.jsonl (or point at ~/.claude/projects)
-format = "claude-code"                     # main session <id>.jsonl; subagents skipped
+[[sources]]
+path   = "knowledge/claude-code"          # or ~/.claude/projects: claude-code only reads
+format = "claude-code"
 
-[[knowledge]]
-path   = "knowledge/claude-chat"          # folder of claude-export*.json deltas (browser-console export)
+# claude.ai chats: "claude-chat" reads the browser-console fetch (with text attachments),
+# "claude-chat-export" the official export (no attachments). Both import as source claude-chat,
+# so a chat that comes both ways is not doubled.
+[[sources]]
+path   = "knowledge/claude-chat"
 format = "claude-chat"
 
-[[knowledge]]
-path   = "knowledge/hermes"               # Hermes session_export_*.jsonl (one session per line)
+[[sources]]
+path   = "knowledge/hermes"
 format = "hermes"
 
-# Memory sink(s) — the brain(s) to project into. Declare one or more [[sink]] tables, each
-# with a unique `name`. `sync`/`run` fan out to EVERY sink by default (each keeps its own sync
-# cursor, retry set, and tag-routing); pass `--sink NAME` to target just one. When more than one
-# sink is defined, the field/routing override flags (--provider/--bank/--base-url/--api-key/
-# --timeout/--tags/--require-tags/--include-untagged) require --sink NAME (they patch one sink,
-# not all). With NO [[sink]] at all, a single sink is taken entirely from those flags (handy for
-# one-off `sync` without a config file).
-[[sink]]
-name     = "main"
-provider = "hindsight"
-base_url = "http://192.0.2.10:8989"
-bank     = "knowledge"
-api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated sink
-# Sources whose (large) documents are submitted with async=true — Hindsight returns at once
-# and extracts in the background (recommended for claude-code, whose sessions are big; the
-# sink would otherwise block past `timeout`). Valid names: the [[knowledge]] formats
-# (perplexity, chatgpt, claude-code, claude-chat, hermes).
+# OpenWebUI: uploads of its browser export (no attachment texts), and with `url` and a key a
+# fetch of all your chats, with their text attachments, on every ingest and run. Without `url`
+# the source takes uploads only. The instance's settings, the key file and two instances:
+# docs/sources.md.
+# [[sources]]
+# name         = "home"
+# path         = "knowledge/home"
+# format       = "openwebui"
+# url          = "https://openwebui.example.org"  # the base URL: http(s), no user or password
+# api_key_file = "secrets/source-home-api-key"    # needed with url; never the key itself here
+#   api_key_env = "OPENWEBUI_KEY"                 # or the variable that holds it
+# timeout      = 300                              # seconds per request of the fetch (default 300)
+
+# --- Names -------------------------------------------------------------------------------------
+# Everything with a name is a table with the name as its key: a connection says where a wiki
+# ([wikis.<name>]) or a Hindsight server ([hindsight.<name>]) is, a sink ([sinks.<name>]) what
+# Spine does with it. A name is a lowercase letter, then up to 39 lowercase letters, digits or
+# `_` (Thalamus takes it as it is, as a source's name and its tools' prefix).
+
+# --- Connections: [hindsight.<name>], [wikis.<name>] -------------------------------------------
+# Where a server or a wiki is, in the form Thalamus reads too. A sink names its
+# connection; several sinks may name one, and a connection no sink names is fine (Thalamus may
+# read it). A token is read from token_file or token_env.
+
+# A Hindsight server. Spine talks to its REST API at `url`.
+[hindsight.server]
+url        = "http://hindsight.example:8989"   # http(s)://host[:port][/path], no user or password
+token_file = "secrets/hindsight.key"           # omit for an open endpoint
+#   token_env = "HINDSIGHT_KEY"                 # or the variable that holds it
+
+# A wiki on a forge has one address, `web_url`: `spine wiki init` clones `web_url` + ".git" into
+# its sink's `repo`, and origin must then be exactly that URL; every command that writes into the
+# wiki pulls first and publishes after. The token's rights: docs/wiki-forges.md.
+# [wikis.wiki]
+# web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
+#   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
+# forge       = "forgejo"                 # or
+#   forge     = "gitlab"
+# branch      = "main"                    # default main; two wikis on one repo need two branches
+# token_env   = "SPINE_WIKI_TOKEN"        # the variable that holds the token; or
+#   token_file = ".forgejo-token"
+# description = "My notes, written from my chats"   # read by Thalamus only
+
+# A wiki shared with colleagues. Each colleague gives the same forge repo a connection and a sink
+# of their own: their own token and `author`, and maintain_pages = false (one instance writes the
+# pages).
+# [wikis.team_wiki]
+# web_url    = "https://git.example/team/wiki"
+# forge      = "forgejo"
+# token_file = ".team-wiki-token"
+# branch     = "main"
+
+# --- Sinks: [sinks.<name>] ---------------------------------------------------------------------
+# Where the SSOT goes. Each has a `provider` (hindsight, radar, wiki) and takes only that
+# provider's keys. `spine sync` and `spine run` sync every sink, the home wiki first, then in this
+# order; `--sink NAME` syncs one. Without any sink they refuse.
+# A sink's sync cursor is keyed by its target, not by its name: a Hindsight sink's connection and
+# bank (<connection>/<bank>), a radar's bank, a wiki's repo. Give every sink a bank of its own;
+# renaming a connection sends its sinks every chat again. Sinks: docs/sinks.md; the wiki:
+# docs/wiki.md.
+#
+# Keys every sink takes:
+#   tags             = [...]  only chats with one of these tags (needs [enrich]); a filter
+#                             that names a tag in no tag list is a warning, the sink runs
+#   include_untagged = true   with `tags`: also chats whose enrichment has no tag
+#   approval         = "manual"  only chats approved for this sink (`spine approvals`,
+#                             `spine approve`, `spine reject`); default "auto"
+# A filter added later removes nothing the bank holds already; for a clean bank, give the sink a
+# new one.
+
+# Hindsight, a memory bank on the server its `hindsight` names. With [enrich] it waits until a
+# chat's enrichment is current and attaches its tags.
+[sinks.main]
+provider  = "hindsight"
+hindsight = "server"
+bank      = "knowledge"
+# Event sources (not formats, not source names) sent with async=true: Hindsight answers at once
+# and extracts in the background. For big chats such as claude-code sessions, which would
+# otherwise run past `timeout`. They are: chatgpt, claude-chat, claude-code, hermes, openwebui,
+# perplexity. A summary sink (content = "summary") takes them too.
 async_sources = ["claude-code"]
-timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
-# Tag-routing (optional, per sink). A `tags` include-filter pushes only conversations carrying
-# one of these tags; it IMPLIES require_tags. `require_tags` alone (no filter) makes a catch-all
-# bank accept only already-tagged conversations. A conversation is held back until its tags are
-# "settled" (tagged AND current) so the advance-only cursor can't mis-route it permanently.
-# tags = ["Medical"]                      # only push Medical conversations (implies require_tags)
-# include_untagged = false                # with `tags`: also push conversations that ended up untagged
-# require_tags = true                     # standalone: defer until tags are settled (no filter)
+timeout = 120                            # seconds per request (default 120)
+# Hindsight creates a missing bank on the first delivery, with its default settings (no
+# missions, entity labels or directives). false: a sync skips this sink until the bank exists
+# (e.g. once its template is imported into Hindsight); nothing is lost meanwhile.
+# create_bank = false                     # default true
+# tags = ["medai"]                        # see "Keys every sink takes" above
+# include_untagged = false
 
-# The news radar (~/PycharmProjects/radar): `radar mcp` takes your own chat turns (role "user",
-# attachments left out) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
-# them — so sync before Monday morning. The radar skips a turn it already stores, so re-sending
-# a grown conversation is harmless. `bank` only names this sink's sync cursor (the radar has no
-# banks). The radar listens on mcp_host:mcp_port (default 127.0.0.1:8765): to reach it from
-# another machine its mcp_host must not be 127.0.0.1.
-# [[sink]]
-# name     = "radar"
+# The news radar (a separate project): it gets your own turns (attachments left out) at
+# POST <base_url>/intake. `bank` only names the sync cursor; the radar takes no async_sources.
+# Its address and key stand in the sink itself.
+# [sinks.radar]
 # provider = "radar"
-# base_url = "http://192.0.2.10:8765"
+# base_url = "http://radar.example:8765"
 # bank     = "radar"
-# api_key  = "YOUR_INTAKE_KEY_HERE"      # the radar's intake.key (NOT its MCP key)
-# No `tags`: every conversation's user turns go to the radar. To narrow it later:
-# tags     = ["IT", "AI"]                 # implies require_tags; needs [tagger] + `spine tag`
+# api_key_file = "secrets/radar.key"     # the radar's intake key
+#   api_key_env = "RADAR_KEY"             # or the variable that holds it
+# timeout  = 120                          # seconds per request (default 120)
 
-# Add more [[sink]] tables to route into several banks in ONE `sync`/`run`. Each carries its own
-# bank + filter, so a single fan-out projects each conversation to the right place. Give every
-# sink a DISTINCT (provider, bank): the cursor is keyed by that pair, so two sinks sharing it
-# share one cursor (the second projects nothing, and `sync` warns). The `main` sink above has no
-# filter, so it still receives everything — including the Medical conversations the sink below
-# also takes. Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-
-# only) — point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
-# [[sink]]
-# name     = "med"
-# provider = "hindsight"
-# base_url = "http://192.0.2.10:8989"
-# bank     = "med"
-# tags     = ["Medical"]                  # implies require_tags; needs [tagger] + `spine tag`
+# A second bank for one tag, on the same server: one `spine sync` routes each chat to every sink
+# whose filter it passes (`main` above has none, so it gets these chats too).
+# [sinks.med]
+# provider  = "hindsight"
+# hindsight = "server"
+# bank      = "med"
+# tags      = ["medai"]
 
-# Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
-# Computes coarse domain tags once in the Spine and caches them; sync attaches
-# them to the brain's native tags field. Leave the whole block out to disable.
-# The classifier requests a structured-output schema (response_format) that constrains the
-# model to valid JSON and on-taxonomy tags, so the endpoint must support structured outputs
-# (Ollama, llama.cpp, ...). Use a capable instruct model: qwen2.5:14b-instruct works well;
-# 7B-Q4 and smaller emit too few / wrong tags. After changing `model`, re-tag with `tag --all`
-# (the model is not part of the staleness check, so a normal run skips already-tagged docs).
-# [tagger]
-# taxonomy = "tags.txt"                 # path to the tag-list file (relative to the config file's directory)
-# base_url = "http://localhost:11434/v1"  # OpenAI-compatible / litellm endpoint
-# model = "qwen2.5:14b-instruct"
-# api_key = ""                          # optional bearer token
-# min_confidence = 0.5                  # read-time: attach tags at/above this confidence (0-confidence tags are never stored)
-# max_tags = 3                          # read-time: keep at most N tags (by confidence)
-# max_chars = 4000                      # prefix budget sent to the classifier
-# timeout = 60                          # per-request HTTP timeout to the classifier in seconds (default 60; raise for slow local models)
+# A team bank: only approved chats, with your name, and the home wiki's summaries instead of the
+# transcripts. A bank with approval = "manual" or content = "summary" must be its own: no other
+# sink may use it.
+# [sinks.team]
+# provider    = "hindsight"
+# hindsight   = "server"
+# bank        = "team"
+# approval    = "manual"
+# with_author = true       # names the top-level `author` in each document's context
+# The home wiki's chat file of each chat instead of its transcripts (default "chat"); needs a
+# wiki sink.
+# content     = "summary"
+
+# The home wiki (docs/wiki-sharing.md): the summaries live here first, and every other wiki and every
+# summary bank copies them. With several wiki sinks exactly one has `home = true`; a single one
+# is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
+# bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
+# timeout, content; it needs [enrich]. Without `wiki` it is a local repo, which
+# `spine wiki init --sink home` creates.
+# [sinks.home]
+# provider       = "wiki"
+# repo           = "wikis/home"           # a git repo of its own (required)
+# home           = true
+# maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
+
+# Another wiki, here your own on the forge of [wikis.wiki], with topic pages written by the LLM
+# of [enrich]. It copies its chat files from the home wiki.
+# [sinks.wiki]
+# provider      = "wiki"
+# wiki          = "wiki"                  # its connection; `repo` is then a clone of it
+# repo          = "~/wiki"
+# approval      = "manual"
+# maintain_pages = true                   # false: chat files only; another instance writes the pages
+# language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich])
+# With a connection:
+# mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
+# push_attempts = 3                       # pushes in all while the branch moves on (default 3)
+# Your own copies of the shipped prompts (the templates come from the language pack: an own
+# pack in languages/<id>/ changes them):
+# page_prompt   = "page-prompt.md"        # spine/wiki/prompts/page.md
+# split_prompt  = "split-prompt.md"       # spine/wiki/prompts/split.md
+# The topic model (the defaults):
+# promote_chats    = 3                    # a label becomes a topic at this many chats ...
+# promote_days     = 14                   # ... over at least this many days
+# dormant_days     = 182                  # no chat for longer: the topic is dormant
+# vocabulary_chats = 2                    # topics with this many chats go into the vocabulary
+# merge_overlap    = 0.6                  # suggest a merge from this share of shared chats (0 < x <= 1)
+# merge_min_shared = 5                    # ... and from this many shared chats
+# review_limit     = 30                   # lines per section of _meta/review.md
+# recent_limit     = 10                   # topics under "recently added" in README.md
+# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). With
+# maintain_pages = false these, the page files above, review_limit and recent_limit are refused:
+# page_batch_tokens   = 20_000            # chats folded onto a page per LLM call
+# split_tokens        = 4000              # a larger page is split into subpages
+# related_limit       = 5                 # at most this many related topics on a page ...
+# related_min_shared  = 2                 # ... each sharing this many chats
+# split_excerpt_chars = 600               # characters of each chat the split call sees
+
+# The wiki shared with colleagues, on [wikis.team_wiki].
+# [sinks.team_wiki]
+# provider       = "wiki"
+# wiki           = "team_wiki"
+# repo           = "~/team-wiki"          # every wiki has a repo of its own
+# tags           = ["homelab", "ai"]
+# approval       = "manual"
+# with_author    = true                   # author: "<author>" in every chat file's front matter
+# maintain_pages = true                   # this instance writes the pages
+
+# --- The enrichment: [enrich] ------------------------------------------------------------------
+# The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
+# endpoint gives its title, tags, topics, summary, decisions and facts.
+# `spine enrich`, and `--enrich` on ingest, import and run, use it. Without [enrich] nothing is
+# enriched, and a sync skips a wiki or a sink with `tags` with an error. A new `language`
+# applies to new and growing chats. To redo every summary after changing the model, `language`,
+# the tag list or a prompt: `spine enrich --all`, then `spine sync --replay --sink NAME`.
+# The endpoint is any OpenAI-compatible one: Ollama http://localhost:11434/v1, a llama.cpp
+# server http://localhost:8080/v1, vLLM, a LiteLLM proxy.
+# [enrich]
+# base_url = "http://localhost:4000/v1"   # required
+# model    = "qwen3-32b"                  # required
+# tags     = "tags.txt"                   # required: the tag list, see tags.txt.example
+# api_key_file = "secrets/llm.key"        # omit for an open endpoint
+#   api_key_env = "LLM_KEY"               # or the variable that holds it
+# language = "de"                         # its prose: a language pack (de, en, or languages/<id>/)
+# Budget per call: a chat above max_input_tokens is split into parts, one call each plus one that
+# merges them. Tokens are estimated as characters / chars_per_token (no tokenizer). To fit a
+# model: its context minus 2 * max_output_tokens minus about 4096 for the prompt.
+# max_input_tokens  = 100_000             # default 100_000
+# chars_per_token   = 3.0                 # default 3.0, on the safe side
+# max_output_tokens = 8192                # default 8192; an answer cut off at it fails the chat
+# timeout  = 900                          # seconds per call (default 900)
+# Your own copies of the prompts (default spine/enrich/prompts/enrich.md and merge.md).
+# Placeholders: $tags (required in both), $topics (required in prompt), $language; $$ is a $.
+# prompt       = "enrich-prompt.md"
+# merge_prompt = "merge-prompt.md"
+# Sampling: how the model picks its words. Each is sent only when set; unset, the server's
+# default applies (vLLM: the model's generation_config.json). Spine sets none of its own.
+# top_k, min_p and repetition_penalty are not OpenAI fields: vLLM takes them, others may refuse.
+# temperature 0 (greedy) can make a model repeat itself until max_output_tokens cuts it off.
+# The maker's values for Qwen without thinking (with thinking: 1.0, 0.95, 20, 0, 0, 1):
+# temperature        = 0.7                # 0-2
+# top_p              = 0.8                # above 0 to 1
+# top_k              = 20                 # a whole number from 0 (0: every token)
+# min_p              = 0                  # 0-1
+# presence_penalty   = 1.5                # -2 to 2
+# repetition_penalty = 1                  # above 0 to 2 (1: none)
+# Merged into every request body; wins over the fields Spine sets. `spine check --enrich` finds
+# the setting that turns a model's thinking off, trying the ways of spine/enrich/thinking_off.json
+# or of your own list (thinking_off).
+# extra_body = { chat_template_kwargs = { enable_thinking = false } }
+# thinking_off = "ways.json"
+
+# --- The raw-file archive: [archive] -----------------------------------------------------------
+# Keep a packed copy (xz) of every raw file Spine reads, before an upload is deleted.
+# Spine never deletes there. Without the table nothing is archived.
+# ignore: names a folder read in place (Claude Code) never archives: glob patterns (* ?), matched
+# in any case against each file or folder name below it, never a path; a folder is skipped
+# whole. Without the key nothing is ignored. What the archive already has stays.
+# [archive]
+# path   = "knowledge/archive"            # required
+# level  = 6                              # xz preset 0-9 (default 6)
+# ignore = [
+#   ".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trashes", ".fseventsd",
+#   ".TemporaryItems", ".DocumentRevisions-V100", "__MACOSX",          # macOS
+#   "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",         # Windows
+#   ".directory", ".Trash-*", "*~", ".nfs*",                           # Linux
+# ]
+
+# --- The local app: [app] ----------------------------------------------------------------------
+# The local app's settings (docs/app.md); the app checks these keys.
+# [app]
+# port = 47117                            # on 127.0.0.1, 1024-65535 (default 47117); if busy, a free one
+# enrich_batch = 25                       # chats one click on "Update now" enriches, 1-10000 (default 25)
+# summary_versions = 10                   # earlier versions a chat's page lists, 1-100 (default 10)
+# thalamus = false                        # start Thalamus (agents' access to your wikis and banks) with the app (default false)

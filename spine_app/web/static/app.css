@@ -1,0 +1,109 @@
+/* Spine's own rules, after base.css (the look both apps share, the same file in Thalamus).
+   Sections: frame, cards and rows, the run panel, the overview, forms (the settings), the chat's
+   page, tables, narrow windows. */
+
+/* --- frame: a link's badge (the approvals waiting); folded, it sits on the link's icon -------- */
+.nav .badge{margin-left:auto;background:var(--accent);color:var(--on-accent);border-radius:980px;font-size:11px;font-weight:600;line-height:18px;padding:0 7px}
+@media (min-width:761px){
+  .folded .nav .badge{position:absolute;top:1px;right:-2px;line-height:15px;padding:0 5px;font-size:10px}
+}
+
+/* --- cards and rows -------------------------------------------------------------------------- */
+.row.top-aligned{align-items:flex-start}
+/* A wiki's or bank's row, and the head of a chat's page: its controls (acts, the decide-one
+   form) wrap below its facts, as one group, rather than squeeze them. */
+.row.sink,.row.chat-head{flex-wrap:wrap}
+.row.sink .grow,.row.chat-head .grow{flex-basis:300px}
+.row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
+form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}
+/* A chat's row of a manual sink: the sink whose preview the page shows is marked. */
+.row.sink a[aria-current]{font-weight:600;text-decoration:none;color:var(--text)}
+
+/* --- the run panel (base.css), Spine's parts: the job's progress, the bar of its running step
+   (native <progress>; without a value it shows that something runs), its buttons and the hints
+   on the output. */
+.run-progress{font-size:12px;color:var(--muted);padding:0 16px 8px}
+.run-bar{display:flex;align-items:center;gap:10px;padding:0 16px 10px;font-size:12px;color:var(--muted)}
+.run-bar progress{flex:1;min-width:0}
+.run-actions{display:flex;gap:10px;padding:10px 16px;border-top:1px solid var(--line2)}
+.run-actions form{margin:0}
+.note.run-hint{margin:10px 16px}
+/* A text as a sink would get it, a preview, a chat's turns: from its top, whole. */
+.card .out.preview{display:block;max-height:none}
+.out.transcript pre+pre{border-top:1px solid var(--line2)}
+
+/* --- the overview: the tiles (base.css), then the sources and the targets side by side -------- */
+.stat a.v{color:inherit;text-decoration:none}   /* the tile "Chats" leads to the chats */
+.stat a.v:hover{text-decoration:underline}
+.stat .wait{color:var(--faint)}
+/* The last run's warnings and the reasons of what failed fold out under their line. */
+.stat details.reasons{font-size:12px;color:var(--faint)}
+.stat details.reasons>summary{cursor:pointer;color:var(--muted)}
+.stat details.reasons ul{margin:2px 0 4px;padding-left:18px;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.cols>*{min-width:0}
+
+/* The card "Companion apps": an app's logo before its name, on the line of the text. */
+.row[data-app] .t .app-logo{display:inline-block;vertical-align:-3px;margin-right:8px}
+
+/* --- forms: the settings' cards. The Backup card's ticks, one under the other, each with its
+   line (why greyed, or a hint) under its label. */
+.ticks{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ticks .field.check{padding-bottom:0;font-size:13px;color:var(--text)}
+.ticks .d{margin-left:22px}
+/* The add-source form's "Other folder…" (no JavaScript): Claude Code's alone, so it shows while
+   Claude Code is chosen; and while its field holds text, so a text left from Claude Code, which
+   any other format refuses, can be seen and cleared. */
+.other-folder{display:none}
+form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-folder input:not(:placeholder-shown)) .other-folder{display:block;flex:1;min-width:180px}
+.other-folder>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+/* The add-source form's URL and API key (no JavaScript): OpenWebUI's alone, as "Other folder…"
+   Claude Code's, so they show while OpenWebUI is chosen; and while the URL holds text, so a URL
+   left from OpenWebUI, which any other format refuses, can be seen and cleared. */
+.fetch-fields{display:none}
+form:has(option[value="openwebui"]:checked) .fetch-fields,form:has(.fetch-fields input[name=url]:not(:placeholder-shown)) .fetch-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;flex:1;min-width:180px}
+/* The console source's "Script to copy": the script in a field, "Copy" below it. */
+.script{margin-top:6px}
+.script>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+.script>button{margin-top:6px}
+
+/* --- the chat's page: its summary in a field, saved below it ---------------------------------- */
+.edit-summary{padding:12px 16px;border-top:1px solid var(--line2)}
+.edit-summary .note{margin:0 0 10px}
+.edit-summary .row{padding:10px 0 0;border-top:0;flex-wrap:wrap}
+/* Its earlier versions (details, no JavaScript) beside the field on a wide window (the field
+   the wider one), below it on a narrow one; each folds on its own, its text read-only,
+   scrolling within its box. */
+.summary-cols{display:grid;gap:16px}
+.summary-cols>*{min-width:0}
+@media (min-width:1021px){.summary-cols:has(>.versions){grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.versions>details>summary{font-size:13px;font-weight:500;cursor:pointer}
+.versions .hint{margin:6px 0 0}
+.versions details.version{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2)}
+.versions details.version>summary{font-size:12.5px;color:var(--muted);cursor:pointer}
+.versions pre{margin:6px 0 8px;padding:8px 10px;max-height:28em;overflow:auto;background:var(--soft);border:1px solid var(--line2);border-radius:6px;font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.versions .note{margin:0}
+
+/* --- tables (base.css): the approvals and the chats, the buttons below the list --------------- */
+table.list td.title .sub.red{color:var(--red)}   /* a chat whose deletion is incomplete */
+.decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
+
+/* --- narrow windows ---------------------------------------------------------------------------- */
+@media (max-width:1020px){
+  .cols{grid-template-columns:1fr}
+}
+/* Narrow: base.css puts a row's buttons below its facts; a sink's row and a chat's head set the
+   width of their facts above, with the same weight, so it is said again after them. */
+@media (max-width:760px){
+  .row.sink:has(>.acts)>.grow,.row.chat-head:has(>.acts)>.grow{flex-basis:100%}
+}
+
+/* "Advanced" in the language model's form and in a wiki's (details.advanced, no JavaScript):
+   the token limits and the sampling parameters, or a wiki's page rules, a narrow field each,
+   wrapping; the help of each group below it. */
+details.advanced{flex:1 1 100%}
+details.advanced>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+details.advanced .fields{display:flex;flex-wrap:wrap;gap:10px}
+details.advanced .field.num input{width:130px}
+details.advanced p{margin:8px 0 0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+details.advanced p+.fields{margin-top:12px}

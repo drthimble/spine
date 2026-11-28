@@ -1,184 +1,109 @@
-# Knowledge Pipeline
+# <img src="spine_app/web/static/spine-day.svg" alt="" width="72" align="absmiddle"> Spine
 
-A **local-first, event-sourced knowledge pipeline**. It captures conversations into an
-append-only **system of record (SSOT)** and projects them into pluggable memory "brains"
-(currently [Hindsight](https://github.com/vectorize-io/hindsight); Honcho planned) that an
-agent recalls from — **read-only**. Only the pipeline ever writes to a brain, so every brain
-is a *rebuildable projection* of the log. A second kind of sink feeds the user's own chat turns
-to the news radar (`~/PycharmProjects/radar`, `POST /intake`), which proposes new questions
-from them.
+**Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
+OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
+[Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
+a news radar (a separate project) that proposes questions from your own turns, and git
+[wikis](docs/wiki.md): your home wiki, one on a Forgejo or GitLab forge, one shared with colleagues.
+An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
+summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
-> **Status:** Phase 0 (Hindsight spike), Phase 1 (Spine), and Phase 2 (lineage model +
-> HindsightSink) are complete and verified. Live project status & next steps:
-> [`docs/STATE.md`](docs/STATE.md).
+The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
+`spine.toml` through forms, runs updates, and shows the approvals and the chats.
+See [the app](docs/app.md).
 
-## Why
+- **Why.** One memory across every tool, and memory systems to compare and switch: the same
+  log replays into any number of sinks, so a new one starts with everything.
+- **The log is the truth.** It is append-only; a bank is a projection of it that a replay
+  rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
+- **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
+  extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
+  pages writes them through the same LLM when it syncs.
+- **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
+  needs Flask, waitress and tomlkit (the extra `app`).
 
-Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-design.md`](docs/specs/2026-06-03-knowledge-pipeline-design.md)):
+## Spine, Thalamus and Dr.Thimble
 
-- **Cross-tool memory** — recall knowledge discussed *anywhere*, in any tool.
-- **Experimentation platform** — compare memory systems ("brains") without lock-in. Because
-  the SSOT is the truth and brains are projections, you can rebuild or A/B brains by *replaying*
-  the log — nothing is lost.
+Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/knowledge-proxy)
+lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
+Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
+own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
+`[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
+alone, in a container. [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble) is the
+package that installs Spine and Thalamus together for colleagues.
 
-## Architecture at a glance
+## Install
 
+- **Colleagues:** the Dr.Thimble zip. Its [README](https://git.example.com/tcgoellnitz/drthimble)
+  says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
+- **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
+
+  ```bash
+  git clone https://git.example.com/tcgoellnitz/knowledge-pipeline.git
+  cd knowledge-pipeline
+  uv sync --locked --extra app
+  ```
+
+[docs/install.md](docs/install.md) has the details: the app and the command line, the tests,
+Thalamus.
+
+## Quick start
+
+In the app, start on its settings page **Sources** and follow the pages. From the command line
+(drop `uv run` where Dr.Thimble installed the commands):
+
+```bash
+cp spine.toml.example spine.toml   # then set your folders and sinks in it
+uv run spine check                 # read-only: config, database, sources, sinks
+uv run spine run                   # ingest every source, sync every sink
+uv run --extra app spine-app       # or the same from the browser
 ```
-  source files            ┌─────────────── the Spine (this repo) ───────────────┐
- (Perplexity .md, …)      │                                                       │
-        │                 │   Normalizer      Ingest engine     append-only SSOT  │
-        └──────────────────▶  (per-format)  ─▶ (validate +    ─▶  SQLite, events  │
-                          │   detect/parse     thread prev_id)    (immutable)      │
-                          │                                          │            │
-                          │                              EventLog.read(offset)     │
-                          │                                          │            │
-                          │   Sink engine (generic)  ◀───────────────┘            │
-                          │   cursor → branches → render → Sink.upsert            │
-                          └───────────────────┬───────────────────────────────────┘
-                                              │ (one document per conversation branch)
-                                              ▼
-                              memory brain (Hindsight | Honcho…)
-                                              │ read-only recall
-                                              ▼
-                                     agent (e.g. Hermes)
-```
 
-The **runtime data path is deterministic and LLM-free** — all the LLM work (fact extraction,
-recall) lives inside the brains. The Spine only normalizes, stores, and moves data.
+For the enrichment, `cp tags.txt.example tags.txt`, uncomment and fill in `[enrich]` in
+`spine.toml`, and run `uv run spine run --enrich`. `spine.toml.example` lists every key, with
+its default where it has one. Every command reads `./spine.toml` or
+the file `--config` names; `--db` overrides the database.
 
-## Components
+## Commands
 
-| Module | Responsibility |
+| Command | What it does |
 |---|---|
-| `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
-| `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent), `read(from_offset)`, `events_for_document`, `stats`. WAL + immutability triggers. |
-| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
-| `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
-| `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
-| `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `tag` (and `--tag` on `run`/`ingest`/`import`). |
+| `ingest [PATH --source FORMAT [--name NAME]]` | read every `[[sources]]` folder (an OpenWebUI source fetches its chats first), or one path, into the SSOT |
+| `enrich [ID…]` | enrich the chats whose enrichment is missing or stale (needs `[enrich]`) |
+| `sync [--sink NAME] [--replay]` | pass the SSOT on to every sink, or one; `--replay` from the start |
+| `run [--enrich]` | `ingest`, optionally `enrich`, then `sync` |
+| `check` | check the configuration and what it reaches, read-only |
+| `stats`, `docs` | counts and the last run; the list of chats |
+| `approvals`, `approve`, `reject` | decide which chats reach a sink with `approval = "manual"` |
+| `delete ID…` | delete whole chats from the SSOT and every sink ([deleting](docs/deleting.md)) |
+| `wiki init` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo, rebuild topic pages, relabel or rewrite chat files, correct a summary |
+| `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/backup.md)) |
+| `export FILE`, `import FILE` | the events and the delete list as JSONL, for repair and moving (not a backup) |
 
-Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
-per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
+`spine <command> --help` gives the flags.
 
-## Key properties
+## Documentation
 
-- **Event-sourcing.** The append-only `events` table is the system of record; brains are
-  projections rebuilt by replay.
-- **Every-fork-wins lineage.** Events form a per-conversation *tree* via `prev_id`; identity is
-  `sha256(source, document_id, role, content, prev_id)` (a chain). Edits/forks are preserved as
-  branches, never silently overwritten. (Details: [`docs/architecture.md`](docs/architecture.md).)
-- **Idempotent.** Re-ingesting the same export is a no-op; growth appends; a re-sync replaces
-  the brain document for that conversation (relies on the brain's replace-on-`document_id`,
-  verified for Hindsight — see [`spike/RESULTS.md`](spike/RESULTS.md)).
-- **stdlib-only runtime.** No third-party runtime dependencies (`sqlite3`, `hashlib`, `json`,
-  `urllib`, …). `pytest` is the only dev dependency.
-
-## Quickstart
-
-```bash
-# (run from the repo root — the `spine/` package sits there, so `python -m spine` just works)
-# (after `pip install`, `spine …` is equivalent to `python -m spine …`; `python -m spine` still works)
-# The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
-python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
-python -m spine stats
-python -m spine export dump.jsonl                      # faithful raw dump (all branches)
-python -m spine import dump.jsonl --db knowledge/fresh.db   # round-trip restore into a new DB
-
-# project the SSOT into a memory brain (replace-upserts one doc per conversation branch):
-python -m spine sync --provider hindsight --bank knowledge \
-    --base-url http://HOST:PORT --api-key "$TOKEN"            # incremental (from cursor)
-python -m spine sync --provider hindsight --bank knowledge \
-    --base-url http://HOST:PORT --api-key "$TOKEN" --replay   # rebuild from offset 0
-
-# Or: configure once in spine.toml (copy spine.toml.example), then:
-python -m spine ingest          # ingest every [[knowledge]] entry
-python -m spine sync            # project into every configured [[sink]] (--sink NAME for one)
-python -m spine run             # both: ingest-all, then sync
-```
-
-`spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
-
-### Tagging (optional)
-
-Classify each conversation into coarse domain tags (e.g. `IT`, `Gardening`, `Medical`, `AI`) with
-a small local LLM, cached in the SSOT DB and passed through to the brain's `tags` field at sync.
-Tags are brain-agnostic and replay-stable — they survive onto any future brain.
-
-```bash
-# define your taxonomy once (copy the example)
-cp tags.txt.example tags.txt
-
-# tag stale conversations (first run tags everything; later runs only re-tag changed
-# conversations or after the taxonomy changes):
-python -m spine tag --taxonomy tags.txt \
-    --base-url http://localhost:11434/v1 --model qwen2.5:3b
-python -m spine tag --all          # force re-tag everything
-python -m spine tag --prune        # drop cached tags for document_ids no longer in the log
-                                   #   (orphan cleanup; stand-alone — no taxonomy/LLM/base-url/model)
-
-# or configure [tagger] in spine.toml and activate inline:
-python -m spine run --tag          # ingest -> tag -> sync
-python -m spine ingest <path> --source <name> --tag   # intake, then tag
-```
-
-Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine tag`, behavior is
-unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
-(just re-sync). Per-sink tag routing builds on this — see the next section.
-
-### Tag-routing into separate banks
-
-Tags also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its own
-`bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting each
-conversation into the sink(s) it matches:
-
-    [[sink]]
-    name = "med"
-    provider = "hindsight"
-    base_url = "http://HOST:PORT"
-    bank = "med"
-    tags = ["Medical"]        # only Medical conversations
-
-    [[sink]]
-    name = "all"
-    provider = "hindsight"
-    base_url = "http://HOST:PORT"
-    bank = "all"              # no filter -> full catch-all (incl. Medical)
-
-A `tags` filter implies `require_tags`: a conversation is **deferred** until its tags are *settled*
-(tagged **and** current), because the sync cursor advances unconditionally and tagging appends no
-events — pushing un-settled tags would mis-route a conversation permanently. Each sink keeps its
-own cursor, keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a
-bank share a cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME`
-targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …) require
-`--sink NAME`, since they patch a single sink.
-
-If `require_tags` is on but nothing is tagged yet, sync defers everything and prints a warning
-telling you to run `spine tag` (it is not treated as a failure). Adding a filtered sink never
-retracts already-pushed conversations (the sink is cleanup-only); point it at a fresh bank — or
-`sync --replay` to rebuild — for clean routing.
-
-### Getting the data to import
-
-| Source | Where to get it | Import as |
-|---|---|---|
-| **Perplexity** | Export **per chat** — each conversation saves as one Markdown file. Collect them in a folder. Exports carry **no native timestamp**, so pass `--ingested-at YYYY-MM-DD` to backdate them (it sets both `ingested_at` and `ts`). | `--source perplexity` · `format = "perplexity"` — point at the folder of `*.md` |
-| **ChatGPT** | Settings → **Data controls → Export data**; the emailed zip contains a single `conversations.json` with *all* chats. | `--source chatgpt` · `format = "chatgpt"` — point at the folder holding `conversations.json` |
-| **Claude Code** | Session logs live in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. ⚠️ Claude Code **deletes them after ~30 days** (a desktop update has wiped history before) — import promptly; this importer doubles as a backup. | `--source claude-code` · `format = "claude-code"` — point at one project folder or the whole `~/.claude/projects` |
-| **Claude (web)** | Paste [`tools/claude_chat_export.js`](tools/claude_chat_export.js) into the DevTools console on a logged-in **claude.ai** tab → it calls the internal API and downloads one `claude-export.json` (all chats, full branch tree). ⚠️ It paces deliberately (the API is rate-limited) — let it finish. No admin/full-export needed. **Full step-by-step: [`docs/claude-chat-import.md`](docs/claude-chat-import.md).** | `--source claude-chat` · `format = "claude-chat"` — point at the folder holding `claude-export.json` |
-| **Hermes** | Your own assistant's session export — one `session_export_*.jsonl` with **one JSON session per line** (`{"session": …, "messages": […]}`). | `--source hermes` · `format = "hermes"` — point at the file, or a folder of `session_export*.jsonl` |
-
-Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
-
-Run the tests: `python -m pytest -q`.
-
-## Documentation map
-
-- [`docs/STATE.md`](docs/STATE.md) — live project status, environment, next steps (the session anchor).
-- [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
-- [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer** or a new **sink**.
-- [`docs/claude-chat-import.md`](docs/claude-chat-import.md) — step-by-step: export claude.ai web chats (browser console) and import them.
-- [`docs/specs/`](docs/specs/) — design specs (German): architecture, Phase-1 spine, Phase-2 lineage+sink, read-only gateway.
-- [`docs/plans/`](docs/plans/) — executed implementation plans (TDD).
-- [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).
+- [docs/install.md](docs/install.md): Dr.Thimble, from source with uv, the app and the command
+  line.
+- [docs/app.md](docs/app.md): the local app: installing, starting, language, quitting;
+  [docs/app-daily-work.md](docs/app-daily-work.md): the overview, **Update now**, approvals and
+  chats; [docs/app-settings.md](docs/app-settings.md): the settings;
+  [docs/backup.md](docs/backup.md): backup and restore.
+- [docs/sources.md](docs/sources.md): where each export comes from and how to import it;
+  [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
+- [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
+- [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
+  banks, `spine check`.
+- [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
+  [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
+  [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;
+  [docs/wiki-sharing.md](docs/wiki-sharing.md): several wikis, the home wiki, a shared wiki;
+  [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo and GitLab, Thalamus.
+- [docs/deleting.md](docs/deleting.md): deleting chats.
+- [docs/architecture.md](docs/architecture.md): how it fits together, the glossary, the
+  invariants.
+- [docs/extending.md](docs/extending.md): adding a normalizer, a sink, an LLM client or a
+  forge (the four extension points), a coded message, an app text or the app's look.
+- [`spine.toml.example`](spine.toml.example): every key of the configuration, with its default.
+- [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).

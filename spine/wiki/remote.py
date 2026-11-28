@@ -1,0 +1,254 @@
+"""The wiki repo and its remote `origin` (v2-wiki-team-app-design §5.5, step 6; §5.5.4): fetch,
+merge and push over the git command line, as spine/wiki/git.py runs it (the token only in git's
+environment; no prompt, no redirect, English messages). A failure is a WikiRepoError with git's own
+message, which never holds the token."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from spine.wiki import git
+from spine.wiki.git import WikiRepoError
+from spine.wiki.repo import commit_all
+
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files; pages/ is spine's
+# alone): a merge whose conflicts all lie in them takes spine's side. Never a chat file,
+# _meta/topics.toml or notes/, which are the user's too.
+_GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
+                        r"|_meta/review\.md|chats/[0-9]{4}/README\.md|pages/.+|_meta/pages/.+")
+# git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
+# first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
+# never one a hook prints ("remote: …"), and never "[remote rejected]".
+_BEHIND = re.compile(r"^\s*! \[rejected\] .*\((?:fetch first|non-fast-forward)\)\s*$",
+                     re.MULTILINE)
+# git's words when the forge refuses the token: the HTTP status 401 or 403 (a number of its
+# own, not digits inside a path such as a temp folder pytest-403, or inside a commit id),
+# "Authentication failed", and "could not read Username" (the forge asked for a login git may
+# not prompt for).
+_AUTH_FAILURE = re.compile(
+    r"(?<![\w./-])40[13](?![\w./-])|Authentication failed|could not read Username")
+
+
+@dataclass(frozen=True)
+class Pushed:
+    """The outcome of a push: whether the remote took it, and git's report."""
+    ok: bool
+    stderr: str
+
+
+def has_origin(repo: Path) -> bool:
+    """Whether `repo` has a remote named origin. Raises WikiRepoError when git fails."""
+    return "origin" in git.output(repo, "remote").splitlines()
+
+
+def require_origin(repo: Path) -> None:
+    """Raise WikiRepoError `wiki repo <repo> has no remote 'origin' (forge needs one)` unless
+    `repo` has a remote origin (has_origin): a wiki with a forge publishes there."""
+    if not has_origin(repo):
+        raise WikiRepoError(f"wiki repo {repo} has no remote 'origin' (forge needs one)")
+
+
+def check_origin(repo: Path, clone_url: str) -> None:
+    """Make sure origin of `repo` is `clone_url`, the URL its wiki connection clones
+    (spine.wiki.forge.clone_url): the URL git fetches from and every URL it pushes to, each
+    exactly as given (no form of it counts as the same: without ".git", another host name, ssh
+    for https). Otherwise a WikiRepoError that names `clone_url` (from web_url, which holds no
+    credentials), never origin's URL, which may. Reads git's configuration only (`git remote
+    get-url`)."""
+    urls = (git.output(repo, "remote", "get-url", "origin").splitlines()
+            + git.output(repo, "remote", "get-url", "--push", "--all", "origin").splitlines())
+    if any(url != clone_url for url in urls):
+        raise WikiRepoError(f"wiki repo {repo}: origin is not {clone_url}, the clone URL of its "
+                            f"wiki connection; clone it (spine wiki init)")
+
+
+def check_branch(repo: Path, branch: str) -> None:
+    """Make sure `HEAD` of `repo` is on `branch`. An unborn HEAD of another name (a fresh
+    `git init` or the clone of an empty repo, on init.defaultBranch) is pointed at `branch` while
+    no such branch exists, which moves nothing; the first commit then lands on `branch`. Another
+    branch (an orphan one beside an existing `branch` too) or a detached HEAD is a
+    WikiRepoError."""
+    # The full ref: the short name of refs/heads/main is "heads/main" while a tag main exists.
+    done = git.run(repo, "symbolic-ref", "-q", "HEAD")
+    if done.returncode not in (0, 1):
+        raise git.error(done)
+    if done.returncode == 1:
+        raise WikiRepoError(f"wiki repo {repo} has a detached HEAD, not branch {branch!r}")
+    ref, wanted = done.stdout.strip(), f"refs/heads/{branch}"
+    if ref == wanted:
+        return
+    if head_commit(repo) is None and _commit_of(repo, wanted) is None:
+        git.output(repo, "symbolic-ref", "HEAD", wanted)
+        return
+    name = ref.removeprefix("refs/heads/")
+    raise WikiRepoError(f"wiki repo {repo} is on branch {name!r}, not {branch!r}")
+
+
+def fetch(repo: Path, token: str | None) -> None:
+    """Fetch the branches of origin into `repo` (origin/*, dropping those the remote no longer
+    has). Raises WikiRepoError with git's message when that fails."""
+    git.output(repo, "fetch", "--quiet", "--prune", "origin", token=token)
+
+
+def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -> str:
+    """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
+    branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
+    in spine's generated files alone (_GENERATED; after the forge squash-merged an older state
+    of spine's pull request) takes spine's side and commits the merge: "merged". Any other
+    conflict aborts the merge, leaving
+    the tree as before, and raises WikiRepoError naming the files; so does a merge left
+    unfinished in `repo`, which stays as it is. Any other failure raises WikiRepoError with
+    git's message. A merge commit names `author` (git.Author; None: git's identity) as its
+    author."""
+    files = _unfinished_merge(repo)
+    if files is not None:
+        raise _conflict(repo, branch, files)
+    if remote_commit(repo, branch) is None:
+        return "no remote branch"
+    before = head_commit(repo)
+    # --ff: a fast-forward when possible, a merge commit otherwise, whatever merge.ff says.
+    done = git.run(repo, "merge", "--ff", "--no-edit", f"origin/{branch}", author=author)
+    if done.returncode != 0:
+        files = _unfinished_merge(repo)
+        if files is None:
+            # Refused before merging (unrelated histories, local changes in the way).
+            raise git.error(done)
+        failure = None
+        if files and all(_GENERATED.fullmatch(name) for name in files):
+            try:
+                _take_ours(repo, files, author)
+                return "merged"
+            except WikiRepoError as exc:
+                failure = str(exc)
+        abort = git.run(repo, "merge", "--abort")
+        if abort.returncode != 0:
+            raise WikiRepoError(
+                f"merging origin/{branch} failed (conflict in {_names(files)}) and git merge "
+                f"--abort failed: {git.message(abort)}; resolve it in {repo} by hand")
+        if not files:
+            # Stopped without a conflict (a hook refused the merge commit).
+            raise git.error(done)
+        if failure is not None:
+            raise WikiRepoError(
+                f"merging origin/{branch} failed (conflict in {_names(files)}); taking spine's "
+                f"side failed: {failure}; resolve it in {repo} by hand")
+        raise _conflict(repo, branch, files)
+    return "up to date" if head_commit(repo) == before else "merged"
+
+
+def _take_ours(repo: Path, files: list[str], author: git.Author | None) -> None:
+    """Resolve the conflict of a merge in `repo` in `files` (all of _GENERATED) with the current
+    branch's side (removed where it deleted the file) and commit the merge with git's message and
+    `author`. Raises WikiRepoError with git's message when a step fails; the caller aborts the
+    merge."""
+    # Each path literally: a page's name may hold a glob character.
+    specs = [f":(literal){name}" for name in files]
+    # "<mode> <object> <stage>\t<path>" per entry: stage 2 is the current branch's side, 3 the
+    # merged one's; a side that deleted the file has none.
+    stages: dict[str, set[str]] = {}
+    for entry in git.output(repo, "ls-files", "-u", "-z", "--", *specs).split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            stages.setdefault(name, set()).add(meta.split()[2])
+    kept = [spec for name, spec in zip(files, specs) if "2" in stages.get(name, ())]
+    gone = [spec for name, spec in zip(files, specs) if "2" not in stages.get(name, ())]
+    steps = []
+    if kept:
+        steps += [("checkout", "--ours", "--", *kept), ("add", "--", *kept)]
+    if gone:
+        steps.append(("rm", "-q", "--", *gone))
+    # --cleanup=strip: without it --no-edit keeps git's "# Conflicts:" lines in the message.
+    steps.append(("commit", "-q", "--no-edit", "--cleanup=strip"))
+    for args in steps:
+        git.output(repo, *args, author=author if args[0] == "commit" else None)
+
+
+def head_commit(repo: Path) -> str | None:
+    """The commit `HEAD` of `repo` points at; None before the first commit."""
+    return _commit_of(repo, "HEAD")
+
+
+def remote_commit(repo: Path, branch: str) -> str | None:
+    """The commit of origin/`branch` as last fetched; None when there is no such branch."""
+    return _commit_of(repo, f"origin/{branch}")
+
+
+def differs(repo: Path, branch: str) -> bool:
+    """Whether the tree of `HEAD` differs from that of origin/`branch`: the content, not the
+    commits (after a squash-merged pull request HEAD is commits ahead with the same tree). True
+    without the remote branch, False without a commit. The trees' ids decide, not `git diff`,
+    which the user's diff tools (diff.external, a textconv) could sway."""
+    if head_commit(repo) is None:
+        return False
+    if remote_commit(repo, branch) is None:
+        return True
+    ours, theirs = git.output(repo, "rev-parse", "HEAD^{tree}",
+                              f"origin/{branch}^{{tree}}").split()
+    return ours != theirs
+
+
+def commit_pending(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
+    """Commit the WIKI_PATHS changed in `repo` (what an aborted run left) like commit_all, with
+    `author` as its author (None: git's identity); False when nothing changed. Raises
+    WikiRepoError while a merge is unfinished, before staging anything: staging would mark the
+    conflicts resolved, their markers in the files."""
+    files = _unfinished_merge(repo)
+    if files is not None:
+        detail = f" (conflict in {_names(files)})" if files else ""
+        raise WikiRepoError(f"wiki repo {repo} has an unfinished merge{detail}; "
+                            f"resolve it by hand")
+    return commit_all(repo, message, author=author)
+
+
+def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pushed:
+    """Push `HEAD` of `repo` to the branch `ref` of origin, with `force` over a history that
+    does not contain the remote's. A refused or failed push is Pushed(ok=False) with git's
+    report; the caller decides what follows."""
+    done = git.run(repo, "push", *(["--force"] if force else []), "origin",
+                   f"HEAD:refs/heads/{ref}", token=token)
+    return Pushed(ok=done.returncode == 0, stderr=done.stderr.strip())
+
+
+def behind(pushed: Pushed) -> bool:
+    """Whether git refused the push because origin has commits `HEAD` lacks (another push came
+    first): a line `! [rejected] … (fetch first)` or `(non-fast-forward)` in its report (git runs
+    in the C locale). A refusal by the remote (`[remote rejected]`: a hook, a protected branch,
+    a ref another push held) never is."""
+    return _BEHIND.search(pushed.stderr) is not None
+
+
+def auth_refused(message: str) -> bool:
+    """Whether `message` (git's report, or the forge API's error) says the forge refused the
+    token (_AUTH_FAILURE)."""
+    return _AUTH_FAILURE.search(message) is not None
+
+
+def _commit_of(repo: Path, rev: str) -> str | None:
+    """The commit `rev` names in `repo`, or None when it names none. Raises WikiRepoError when
+    git fails otherwise (no repo)."""
+    done = git.run(repo, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
+    if done.returncode == 0:
+        return done.stdout.strip()
+    if done.returncode == 1:
+        return None
+    raise git.error(done)
+
+
+def _unfinished_merge(repo: Path) -> list[str] | None:
+    """None unless `repo` is in the middle of a merge or has unmerged files; then the files with
+    a conflict, in git's order ([] when all were resolved but the merge is not committed)."""
+    merging = git.run(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+    names = git.output(repo, "diff", "--name-only", "-z", "--diff-filter=U").split("\0")
+    files = [name for name in names if name]
+    return files if merging or files else None
+
+
+def _names(files: list[str]) -> str:
+    return ", ".join(files) or "an unfinished merge"
+
+
+def _conflict(repo: Path, branch: str, files: list[str]) -> WikiRepoError:
+    return WikiRepoError(f"merging origin/{branch} failed (conflict in {_names(files)}); "
+                         f"resolve it in {repo} by hand")
+

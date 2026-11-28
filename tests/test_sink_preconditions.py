@@ -1,0 +1,39 @@
+# tests/test_sink_preconditions.py
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore
+from spine.log import EventLog
+from spine.sink.preconditions import EnrichmentCurrent
+from tests.enrich_helpers import put_enrichment
+from tests.helpers import make_event
+
+TS = "2026-01-01T00:00:00+00:00"
+
+
+def _turn(content, prev_id=None):
+    return make_event("s:x", content, prev_id, ts=TS, meta={"title": "T"}, source="s",
+                      ingested_at=TS)
+
+
+def test_enrichment_current_follows_fingerprint_and_version(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    first = _turn("hi")
+    log.append([first])
+    store = EnrichStore(db)
+    gate = EnrichmentCurrent(log, store)
+    assert gate.name == "enrichment"
+    assert gate.ready("s:x") is False                          # never enriched
+
+    put_enrichment(db, log, "s:x", tags=())
+    assert gate.ready("s:x") is True                           # current, even without tags
+    put_enrichment(db, log, "s:x", content_fp="other content")
+    assert gate.ready("s:x") is False                          # made from other content
+
+    put_enrichment(db, log, "s:x", version=ENRICH_VERSION - 1)
+    assert gate.ready("s:x") is False                          # made by an older code version
+    put_enrichment(db, log, "s:x")
+    assert gate.ready("s:x") is True
+
+    log.append([_turn("more", prev_id=first.id)])              # the chat grew: content drift
+    assert gate.ready("s:x") is False
+    log.close(); store.close()

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note %}
+{% block title %}{{ t("quit.title") }}{% endblock %}
+{# Quitting while `job` runs (session.quit_app). The button posts cancel=1: a job that can be
+   cancelled is cancelled; one that cannot (a restore, Job.cancellable) runs on, and the app
+   quits once it is done (Runner.shutdown), which is what the page says then. #}
+{% block head %}{{ page_head(t("quit.title")) }}{% endblock %}
+{% block main %}
+{% call note("info", t("quit.running", title=job.title)) %}
+  <p>{% if job.cancellable %}{{ t("quit.cancels") }}{% else %}{{ t("quit.waits") }}{% endif %}</p>
+  <p>{{ t("quit.keeps") }}</p>
+{% endcall %}
+<div class="actions">
+  <form method="post" action="{{ url_for('session.quit') }}">
+    <input type="hidden" name="cancel" value="1">
+    <button class="btn primary" type="submit">{% if job.cancellable %}{{ t("quit.cancel") }}{% else %}{{ t("quit.wait") }}{% endif %}</button>
+  </form>
+  <a class="btn plain" href="{{ url_for('overview.page') }}">{{ t("quit.keep") }}</a>
+</div>
+{% endblock %}

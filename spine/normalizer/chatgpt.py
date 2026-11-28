@@ -2,19 +2,73 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import re
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import (epoch_iso, nearest_anchor, source_file, ts_fields,
+                                   walk_tree)
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 _VISIBLE_RECIPIENTS = (None, "all")
 
 
+# Web-search answers carry markers in private-use characters: U+E200 type U+E202 data U+E201
+# (type e.g. `cite`, `entity`, `i`; an `i` marker has several data fields, also split by
+# U+E202), U+E203 ... U+E204 around a highlight, U+E206 alone after a paragraph. A marker ends
+# before the next U+E200, so an unclosed one keeps its text (only its delimiters go). Only
+# U+E200-U+E206 are removed: other private-use characters (the Apple logo, icon-font glyphs)
+# are text a user typed.
+_MARKER = re.compile("([ \t]*)\ue200([^\ue200-\ue202]*)(?:\ue202([^\ue200\ue201]*))?\ue201")
+_MARKER_CHARS = re.compile("[\ue200-\ue206]")
+_SOURCE_GROUPS = ("grouped_webpages", "grouped_webpages_model_predicted_fallback")
+
+
+def _marker(m: re.Match) -> str:
+    """An entity marker becomes the entity's name (its data is a JSON list: type, name, ...);
+    any other marker, or an entity whose data is not readable, goes with the blanks before it."""
+    if m[2] == "entity":
+        try:
+            data = json.loads(m[3] or "")
+        except ValueError:
+            data = None
+        if isinstance(data, list) and len(data) > 1 and isinstance(data[1], str):
+            return m[1] + data[1]
+    return ""
+
+
+def _sources(msg: dict) -> list[tuple[str, str]]:
+    """(title, url) of the web-search sources in metadata.content_references: the items of the
+    grouped_webpages groups (also model-predicted ones) and the sources of sources_footnote,
+    each URL once, in order of first appearance. A source without a title shows its URL."""
+    found: dict[str, str] = {}
+    for ref in (msg.get("metadata") or {}).get("content_references") or []:
+        if not isinstance(ref, dict):
+            continue
+        if ref.get("type") in _SOURCE_GROUPS:
+            entries = ref.get("items")
+        elif ref.get("type") == "sources_footnote":
+            entries = ref.get("sources")
+        else:
+            continue
+        for entry in entries or []:
+            url = entry.get("url") if isinstance(entry, dict) else None
+            if isinstance(url, str) and url and url not in found:
+                title = entry.get("title")
+                found[url] = title if isinstance(title, str) and title else url
+    return [(title, url) for url, title in found.items()]
+
+
 def _text(msg: dict) -> str:
-    """Join the str elements of content.parts; skip non-str parts (e.g. image pointers)."""
+    """Join the str elements of content.parts; skip non-str parts (e.g. image pointers). Strip
+    the web-search markers and append the sources as a list of links."""
     parts = (msg.get("content") or {}).get("parts") or []
-    return "\n".join(p for p in parts if isinstance(p, str)).strip()
+    text = "\n".join(p for p in parts if isinstance(p, str))
+    text = _MARKER_CHARS.sub("", _MARKER.sub(_marker, text)).strip()
+    sources = _sources(msg)
+    if text and sources:
+        text += "\n\nSources:\n" + "\n".join(f"- [{t}]({u})" for t, u in sources)
+    return text
 
 
 def _keep(node: dict) -> bool:
@@ -33,15 +87,31 @@ def _keep(node: dict) -> bool:
     return bool(_text(msg))
 
 
-def _iso(create_time) -> str | None:
-    if isinstance(create_time, (int, float)):
-        return datetime.fromtimestamp(create_time, tz=timezone.utc).isoformat()
-    return None
+def _check_orphans(data: list) -> None:
+    """Reject a file with a node whose parent is neither None nor a node of its conversation's
+    mapping, counted over all conversations before any event: messages are missing, and the
+    node's subtree, which the walk from the root never reaches, would be lost with the
+    consumed file."""
+    n_nodes = n_convs = 0
+    for conv in data:
+        mapping = conv.get("mapping") or {}
+        orphans = sum(1 for node in mapping.values()
+                      if node.get("parent") is not None and node.get("parent") not in mapping)
+        n_nodes += orphans
+        n_convs += bool(orphans)
+    if n_nodes:
+        raise NormalizationError(
+            f"nodes whose parent is not in their conversation's mapping: {n_nodes} (in "
+            f"conversations: {n_convs}; messages are missing): the export is incomplete, or the "
+            f"chatgpt normalizer needs an update")
 
 
 class ChatGPTNormalizer:
+    """The `conversations.json` of a ChatGPT data export. Ingest removes each file once its events
+    are in the log, so the next run does not read it again (a rejected file stays)."""
     source = "chatgpt"
     files_glob = "conversations.json"
+    consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
         try:
@@ -56,60 +126,53 @@ class ChatGPTNormalizer:
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         data = json.loads(text)
-        source_file = path.name if path is not None else ""
-        for conv in data:
-            yield from self._parse_conversation(conv, source_file)
+        _check_orphans(data)
+        walks = [(conv, _walk(conv)) for conv in data]   # a parent cycle rejects before any event
+        file_name = source_file(path)
+        for conv, order in walks:
+            yield from self._parse_conversation(conv, order, file_name)
 
-    def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
+    def _parse_conversation(self, conv: dict, order: list[str],
+                            file_name: str) -> Iterator[RawEvent]:
         conv_id = conv.get("conversation_id") or conv.get("id")
         if not conv_id:
             raise NormalizationError("chatgpt conversation missing conversation_id/id")
         document_id = compute_document_id(self.source, conv_id)
         title = conv.get("title") or ""
         mapping = conv.get("mapping") or {}
+        anchors: dict[str, str] = {}  # node id -> key of its event (kept nodes only)
 
-        # invert parent -> children; root's parent is None
-        index = {nid: i for i, nid in enumerate(mapping)}
-        children: dict[str | None, list[str]] = {}
-        for nid, node in mapping.items():
-            children.setdefault(node.get("parent"), []).append(nid)
-
-        def sort_key(nid: str):
-            ct = (mapping[nid].get("message") or {}).get("create_time")
-            return (ct if isinstance(ct, (int, float)) else float("inf"), index[nid])
-
-        for sibs in children.values():
-            sibs.sort(key=sort_key)
-
-        def nearest_kept_key(nid: str) -> str | None:
-            p = mapping[nid].get("parent")
-            while p is not None:
-                if _keep(mapping[p]):
-                    return f"{conv_id}:{p}"
-                p = mapping[p].get("parent")
-            return None
-
-        # iterative pre-order DFS (explicit stack avoids Python's recursion-depth
-        # limit on very long conversations); push children reversed so siblings
-        # pop in sorted order -> oldest sibling is emitted first (the trunk).
-        stack = list(reversed(children.get(None, [])))
-        while stack:
-            nid = stack.pop()
+        for nid in order:
             node = mapping[nid]
-            if _keep(node):
-                msg = node["message"]
-                ts = _iso(msg.get("create_time"))
-                yield RawEvent(
-                    source=self.source,
-                    document_id=document_id,
-                    role=(msg.get("author") or {}).get("role"),
-                    content=_text(msg),
-                    ts=ts,
-                    ts_source="original" if ts else "ingest",
-                    meta={"title": title, "conversation_id": conv_id,
-                          "source_file": source_file, "node_id": nid},
-                    key=f"{conv_id}:{nid}",
-                    parent_key=nearest_kept_key(nid),
-                )
-            for child in reversed(children.get(nid, [])):
-                stack.append(child)
+            if not _keep(node):
+                continue
+            msg = node["message"]
+            ts, ts_source = ts_fields(epoch_iso(msg.get("create_time")))
+            key = f"{conv_id}:{nid}"
+            yield RawEvent(
+                source=self.source,
+                document_id=document_id,
+                role=(msg.get("author") or {}).get("role"),
+                content=_text(msg),
+                ts=ts,
+                ts_source=ts_source,
+                meta={"title": title, "conversation_id": conv_id,
+                      "source_file": file_name, "node_id": nid},
+                key=key,
+                parent_key=nearest_anchor(node.get("parent"),
+                                          lambda p: mapping[p].get("parent"), anchors),
+            )
+            anchors[nid] = key
+
+
+def _walk(conv: dict) -> list[str]:
+    """The node ids of the conversation's mapping in walk order (`walk_tree`): siblings by
+    `create_time`, a node without one last, ties in mapping order."""
+    mapping = conv.get("mapping") or {}
+
+    def sort_key(nid: str) -> float:
+        ct = (mapping[nid].get("message") or {}).get("create_time")
+        return ct if isinstance(ct, (int, float)) else float("inf")
+
+    return walk_tree(list(mapping), lambda nid: nid, lambda nid: mapping[nid].get("parent"),
+                     sort_key)

@@ -13,6 +13,33 @@ knowledge/*
 *.db
 *.db-wal
 *.db-shm
+*.db.before-restore*
 
-# Local config: holds a token + private paths. Commit spine.toml.example instead.
+# Local config: holds private paths (its secrets sit in files of their own, e.g. under secrets/).
+# Commit spine.toml.example instead.
 spine.toml
+
+# The local app's files next to a spine.toml in the repo root (spine-app --config spine.toml):
+# the secrets folder, the logs, the running app's app.json and the lock of its starts.
+/secrets/
+/logs/
+/app.json
+/app.lock
+
+# Virtual environment of uv run --extra app, and the metadata setuptools writes when uv or pip
+# installs the project from here. uv.lock is committed: Dr.Thimble pins every install to it.
+.venv/
+*.egg-info/
+
+# What uv build leaves in the repository: dist/ the sdist and the wheel, build/ what a build
+# straight from the tree (pip, uv build --wheel) leaves behind.
+/dist/
+/build/
+
+# Brainstorming companion: local mockup server state (finished mockups live in docs/)
+.superpowers/
+
+# Coverage data and reports (pytest --cov, coverage html).
+.coverage
+.coverage.*
+htmlcov/

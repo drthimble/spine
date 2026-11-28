@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note, card %}
+{% set nav = "settings" %}
+{% block title %}{{ t("settings.redo.title") }}{% endblock %}
+{# The confirmation of "Redo every summary" (web.settings.processing.redo): what the job costs and
+   does, as the instance has it (`view`, queries.redo.RedoView: the chats it summarizes anew; the
+   home wiki's chat files with a home wiki, the topic pages with a wiki that maintains them, the
+   sync with a sink that takes the new texts over: `followers`), and the choice of the basis, the
+   previous summary preselected. The button (processing.start_redo) is there only while the page
+   `offered` it: spine.toml and the SSOT read, [enrich], a chat; locked while a job runs
+   (`running`). A refused start stands at the top (`refusal`). The crumb leads back to the card
+   under Processing (#redo). #}
+{# A choice of the basis: its value, its label and the line on when it fits. #}
+{% macro basis_choice(value, label, hint, checked=false) -%}
+<div class="tick"><label class="field check"><input type="radio" name="basis" value="{{ value }}"{% if checked %} checked{% endif %}> {{ label }}</label>
+  <div class="d list">{{ hint }}</div></div>
+{%- endmacro %}
+{% block head %}{{ page_head(t("settings.redo.title"), crumbs=[(t("settings.title"), url_for('processing.page', _anchor='redo')), (t("settings.parts.processing"), none)]) }}{% endblock %}
+{% block main %}
+{% if refusal %}{{ note("warn", text=refusal, alert=true) }}{% endif %}
+{% if view.error %}
+{{ note("warn", text=core_text(view.error)) }}
+{% elif not view.enrich %}
+{{ note("info", text=t("settings.redo.no_enrich")) }}
+{% elif not view.chats %}
+{{ note("info", text=t("settings.redo.no_chats")) }}
+{% endif %}
+{% if offered %}
+{% call note("info") %}
+  <p>{{ t("settings.redo.chats", count=view.chats) }}</p>
+  {% if view.home_wiki %}<p>{{ t("settings.redo.files") }}</p>{% endif %}
+  {% if view.pages %}<p>{{ t("settings.redo.pages") }}</p>{% endif %}
+  {% if view.followers %}<p>{{ t("settings.redo.sync") }}</p>{% endif %}
+  {% if view.home_wiki %}<p>{{ t("settings.redo.versions_html") }}</p>{% endif %}
+{% endcall %}
+<form method="post" action="{{ url_for('processing.start_redo') }}">
+{% call card(t("settings.redo.basis"), card="basis") %}
+  <div class="row">
+    <div class="ticks" role="radiogroup" aria-label="{{ t('settings.redo.basis') }}">
+      {{ basis_choice("previous", t("settings.redo.previous"), t("settings.redo.previous_hint"), checked=true) }}
+      {{ basis_choice("fresh", t("settings.redo.fresh"), t("settings.redo.fresh_hint")) }}
+    </div>
+  </div>
+{% endcall %}
+{{ note("info", text=t("settings.redo.cancel_note")) }}
+<div class="actions"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>{{ t("settings.redo.start") }}</button></div>
+</form>
+{% endif %}
+{% endblock %}

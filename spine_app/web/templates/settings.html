@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note, config_error_note %}
+{% set nav = "settings" %}
+{% set part_title = t(parts[part][0]) %}
+{% block title %}{{ part_title }} · {{ t("settings.title") }}{% endblock %}
+{# One page of the settings (`part`, a key of settings.PARTS), below the tab bar that links the
+   four (plain links; the page shown is aria-current, a page with a card that needs something
+   carries a red chip that names what, its title the general sentence: `attention`,
+   settings._attention_parts): _settings_sources.html (Sources, Archive raw data),
+   _settings_processing.html (Tags, Language model), _settings_sinks.html (Author, Wiki,
+   Hindsight) and _settings_data.html (Backup, Instance); what they share is
+   _settings_parts.html. Each page starts with its help (data-help): what the group does, and
+   what its cards share, once. Above it on every page: why the core rejects spine.toml, why [app]
+   cannot be used, and that a source is missing. A form's fieldset is disabled while the file is
+   no TOML (`off`: it must be repaired by hand first); "Check" is disabled while the core rejects
+   the file or a job runs. A secret shows only as "set" or "not set", never its value.
+   Each form's action carries the anchor of its place (settings.Refusal.at): a refused form's
+   page opens there, the message right at the form, its field marked; a saved form goes back to
+   its card, which says so (`done`) and what the save could not do (`notes`).
+   A card folds (settings_card: <details>, no JavaScript); closed, its summary shows the title and
+   one line of state; a key or token "not set" opens no card, so the line says it (unset).
+   `opened` names the open cards (settings.open_cards: where the setup needs something, a refused
+   or saved form, ?open=). A card's help (div.help) shows one or two sentences, what filling in
+   the form needs; the rest (set-up steps, the details, what is set by hand) folds under
+   "More". #}
+{% block head %}
+{{ page_head(t("settings.title"), crumbs=[(t("settings.crumb"), none)]) }}
+<div class="tabs" role="navigation" aria-label="{{ t('settings.tabs') }}">
+  {%- for key, (title, _) in parts.items() %}
+  <a href="{{ url_for(key ~ '.page') }}"{% if key == part %} aria-current="page"{% endif %}>{{ t(title) }}{% if key in attention %}<span class="chip red" data-chip title="{{ t('settings.attention_title') }}">{{ attention[key] }}</span>{% endif %}</a>
+  {%- endfor %}
+</div>
+{% endblock %}
+{% block main %}
+{% if view.config_error %}
+{% call config_error_note(view.config_error, config_path) %}
+  {% if not view.editable %}<p>{{ t("settings.locked") }}</p>{% endif %}
+{% endcall %}
+{% endif %}
+{% if view.app_error and view.editable and view.app_error != view.config_error %}
+{% call config_error_note(view.app_error, config_path, "app") %}
+  <p>{{ t("settings.app_error_html", href=url_for('processing.page', open='enrich', _anchor='enrich')) }}</p>
+{% endcall %}
+{% endif %}
+{% if not view.config_error and not view.sources %}
+{% call note("info", t("settings.no_source")) %}<p>{% if part == "sources" %}{{ t("settings.no_source_text") }}{% else %}{{ t("settings.no_source_elsewhere_html", href=url_for('sources.page', open='sources', _anchor='sources')) }}{% endif %}</p>{% endcall %}
+{% endif %}
+{% set off = not view.editable %}
+<div class="stack" data-part="{{ part }}">
+{% include "_settings_" ~ part ~ ".html" %}
+</div>
+{% endblock %}

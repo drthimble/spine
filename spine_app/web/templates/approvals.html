@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note, db_state_note, fold, more, filter_form, listed_note %}
+{% from "_chat.html" import chat_status, chat_title_cell, reject_hint with context %}
+{% set nav = "approvals" %}
+{% block title %}{{ t("approvals.title") }}{% endblock %}
+{# One card per sink with approval = "manual" (queries.approvals), id="sink-<name>" (a chip of
+   the sink elsewhere links there): its open count and the chats of its list, at most MAX_ROWS,
+   each with a checkbox. The buttons run `spine approve|reject <ids> --sink <name>` as a job
+   (web.approvals), locked while a job runs; the run panel shows it, and the page loads anew once
+   it ended. The filter (match, the decided ones) holds for every card; the count is always that
+   of the open chats. A chat's title cell has its own title and, below it, the title of its
+   enrichment when it has one that differs; the filter matches either and the id. A sink that
+   cannot be built shows the core's message instead of its list. The reject hint says what
+   "Reject" does to the sink. A card folds as in the settings (details.fold): open while its
+   sink has open chats or an error, and every card while a filter is set, so the filter's answer
+   shows in each; folded, its head keeps the kind and "N approvals open". The help above shows
+   what an approval does in one sentence; how it binds and what the list leaves out fold below
+   it. #}
+{% block head %}{{ page_head(t("approvals.title"), crumbs=[(t("approvals.crumb"), none)]) }}{% endblock %}
+{% block main %}
+<div class="help plain" data-help>
+  <p>{{ t("approvals.help") }}</p>
+  {% call more(t("approvals.how")) %}
+  <p>{{ t("approvals.binds") }}</p>
+  <p>{{ t("approvals.listed") }}</p>
+  <p>{{ t("approvals.terminal_html") }}</p>
+  {% endcall %}
+</div>
+{% if not view.sinks %}
+{% call note("info", t("approvals.no_sink")) %}
+  <p>{{ t("approvals.no_sink_text_html", wiki_href=url_for('sinks.page', open='wiki', _anchor='wiki'), hindsight_href=url_for('sinks.page', open='hindsight', _anchor='hindsight')) }}</p>
+{% endcall %}
+{% else %}
+{{ db_state_note(view.db_missing, view.db_error, view.db_path) }}
+{% call filter_form(url_for('approvals.page'), t("approvals.filter"), match, t("approvals.reset"), match or include_decided) %}
+  <label class="field check"><input type="checkbox" name="all" value="1"{% if include_decided %} checked{% endif %}> {{ t("approvals.include_decided") }}</label>
+{% endcall %}
+<div class="stack">
+{% for sink in view.sinks %}
+{% set chips = [sink.provider|provider_name] + ([t("approvals.open", count=sink.open)] if sink.open is not none else []) %}
+{% call fold(sink.name, open=sink.error or sink.open or match or include_decided, id="sink-" ~ sink.name, sink=sink.name, chips=chips) %}
+  {% if sink.error %}
+  {{ note("warn", text=core_text(sink.error), inset=true) }}
+  {% elif sink.chats %}
+  <form method="post" action="{{ url_for('approvals.decide', command='approve') }}">
+    <input type="hidden" name="sink" value="{{ sink.name }}">
+    <div class="table-wrap"><table class="list">
+      <thead><tr><th><span class="sr">{{ t("chat.select") }}</span></th><th>{{ t("chat.title") }}</th><th class="minor">{{ t("chat.source") }}</th><th class="minor">{{ t("chat.date") }}</th><th>{{ t("approvals.state") }}</th><th><span class="sr">{{ t("approvals.preview") }}</span></th></tr></thead>
+      <tbody>
+      {% for chat in sink.chats %}
+      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="{{ t('chat.select_one', title=chat.title) }}"></td>{{ chat_title_cell(chat.document_id, chat.title, chat.summary_title, url_for('chats.chat', id=chat.document_id, sink=sink.name)) }}<td class="minor">{{ chat.source|format_name }}</td><td class="minor">{{ chat.last_ts|local_time }}</td><td data-state>{{ chat_status(chat.status) }}</td><td><a href="{{ url_for('chats.chat', id=chat.document_id, sink=sink.name) }}">{{ t("chat.view") }}</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {{ listed_note(sink.listed, sink.chats|length) }}
+    <div class="decide">
+      <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>{{ t("approvals.approve_selected") }}</button>
+      <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("approvals.reject_selected") }}</button>
+      {{ reject_hint(sink.provider) }}
+    </div>
+  </form>
+  {% elif match %}
+  <div class="row"><div class="d">{{ t("approvals.no_match") }}</div></div>
+  {% elif not view.db_error %}
+  <div class="row"><div class="d">{{ t("approvals.no_chats") if include_decided else t("approvals.no_open") }}</div></div>
+  {% endif %}
+{% endcall %}
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

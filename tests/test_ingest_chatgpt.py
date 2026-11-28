@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from spine.normalizer.chatgpt import ChatGPTNormalizer
-from spine.cli import main
+from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError, compute_document_id
-from spine.sink.branches import enumerate_branches
+from tests.helpers import ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
 ING = "2026-06-06T00:00:00+00:00"
@@ -72,25 +72,6 @@ def test_conversation_without_id_is_rejected():
         list(ChatGPTNormalizer().parse(None, text))
 
 
-def test_cli_ingest_then_stats(tmp_path, capsys):
-    db = tmp_path / "db"
-    rc = main(["ingest", str(FIX / "linear.json"), "--source", "chatgpt", "--db", str(db)])
-    assert rc == 0
-    assert "n_new=4" in capsys.readouterr().out
-    rc = main(["stats", "--db", str(db)])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "count=4" in out and "sources={'chatgpt': 4}" in out
-
-
-def test_reingest_same_file_is_noop(tmp_path):
-    log = EventLog(tmp_path / "t.db")
-    s1 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
-    s2 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
-    assert s1.n_new == 4 and s2.n_new == 0
-    log.close()
-
-
 def test_growth_appends_only_new_turns(tmp_path):
     # base = linear.json (4 turns); grown = same conversation + one extra Q/A round
     grown = json.loads((FIX / "linear.json").read_text(encoding="utf-8"))
@@ -106,11 +87,11 @@ def test_growth_appends_only_new_turns(tmp_path):
     grown_path.write_text(json.dumps(grown), encoding="utf-8")
 
     log = EventLog(tmp_path / "t.db")
-    b = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
+    b = ingest_copy(FIX / "linear.json", source="chatgpt", log=log, now=ING)
     g = ingest_path(grown_path, source="chatgpt", log=log, now=ING)
     assert b.n_new == 4
     assert g.n_new == 2                       # only the two new turns
     assert g.n_duplicate == 4                 # unchanged prefix deduped
-    roots = [e for e in log.read(0) if e.prev_id is None]
+    roots = [e for e in read_events(log) if e.prev_id is None]
     assert len(roots) == 1                    # still one root
     log.close()

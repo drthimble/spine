@@ -1,0 +1,436 @@
+[
+ {
+  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Listing files",
+  "updated_at": 1793620000,
+  "created_at": 1793619900,
+  "share_id": null,
+  "archived": false,
+  "pinned": true,
+  "meta": {
+   "tags": [
+    "shell",
+    "dev"
+   ]
+  },
+  "variables": {},
+  "folder_id": "folder-1",
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "a-a4",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Listing files",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "a-a4",
+    "messages": {
+     "a-u1": {
+      "id": "a-u1",
+      "parentId": null,
+      "childrenIds": [
+       "a-a2",
+       "a-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "How do I list files?",
+      "timestamp": 1793619962,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "a-a2": {
+      "id": "a-a2",
+      "parentId": "a-u1",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "Try ls -la.",
+      "done": true,
+      "model": "other-model",
+      "timestamp": 1793619990,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     },
+     "a-a1": {
+      "id": "a-a1",
+      "parentId": "a-u1",
+      "childrenIds": [
+       "a-u2"
+      ],
+      "role": "assistant",
+      "content": "Use ls.",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793619963,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": [],
+      "output": [
+       {
+        "type": "reasoning",
+        "id": "rs_1",
+        "status": "completed",
+        "start_tag": "<think>",
+        "end_tag": "</think>",
+        "attributes": {},
+        "content": [
+         {
+          "type": "output_text",
+          "text": "Thinking about ls."
+         }
+        ],
+        "summary": null,
+        "started_at": 1.0,
+        "ended_at": 2.0,
+        "duration": 1
+       },
+       {
+        "type": "function_call",
+        "id": "fc_1",
+        "call_id": "call_1",
+        "name": "terminal",
+        "arguments": "{\"cmd\": \"ls\"}",
+        "status": "completed"
+       },
+       {
+        "type": "function_call_output",
+        "id": "fco_1",
+        "call_id": "call_1",
+        "output": [
+         {
+          "type": "input_text",
+          "text": "a.txt\nb.txt"
+         }
+        ],
+        "status": "completed"
+       },
+       {
+        "type": "message",
+        "id": "msg_1",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+         {
+          "type": "output_text",
+          "text": "Use ls (from output)."
+         }
+        ]
+       }
+      ]
+     },
+     "a-u2": {
+      "id": "a-u2",
+      "parentId": "a-a1",
+      "childrenIds": [
+       "a-a3"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Thanks, and hidden files?",
+      "timestamp": 1793620002,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "a-a3": {
+      "id": "a-a3",
+      "parentId": "a-u2",
+      "childrenIds": [
+       "a-u3"
+      ],
+      "role": "assistant",
+      "content": "",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793620003,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": [],
+      "error": {
+       "content": "generation thread died"
+      }
+     },
+     "a-u3": {
+      "id": "a-u3",
+      "parentId": "a-a3",
+      "childrenIds": [
+       "a-a4"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Hello?",
+      "timestamp": 1793620100,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "a-a4": {
+      "id": "a-a4",
+      "parentId": "a-u3",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "  Use ls -a.  ",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793620101,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "a-u1",
+     "parentId": null,
+     "childrenIds": [
+      "a-a2",
+      "a-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "How do I list files?",
+     "timestamp": 1793619962,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1793619900000
+  }
+ },
+ {
+  "id": "bbbbbbbb-0000-4000-8000-000000000002",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "Archived talk",
+  "updated_at": 1793000090,
+  "created_at": 1792999990,
+  "share_id": null,
+  "archived": true,
+  "pinned": false,
+  "meta": {
+   "tags": [
+    "old",
+    "notes"
+   ]
+  },
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "b-a1",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "Archived talk",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "b-a1",
+    "messages": {
+     "b-u1": {
+      "id": "b-u1",
+      "parentId": null,
+      "childrenIds": [
+       "b-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Old question",
+      "timestamp": 1793000000,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "b-a1": {
+      "id": "b-a1",
+      "parentId": "b-u1",
+      "childrenIds": [],
+      "role": "assistant",
+      "content": "Old answer",
+      "done": true,
+      "model": "synthetic-model",
+      "timestamp": 1793000001,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "b-u1",
+     "parentId": null,
+     "childrenIds": [
+      "b-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "Old question",
+     "timestamp": 1793000000,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1792999990000
+  }
+ },
+ {
+  "id": "cccccccc-0000-4000-8000-000000000003",
+  "user_id": "00000000-0000-4000-8000-0000000000aa",
+  "title": "New Chat",
+  "updated_at": 1793700090,
+  "created_at": 1793699990,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "variables": {},
+  "folder_id": null,
+  "tasks": null,
+  "summary": null,
+  "current_message_id": "c-u2",
+  "context_usage": null,
+  "chat": {
+   "id": "",
+   "title": "New Chat",
+   "models": [
+    "synthetic-model"
+   ],
+   "history": {
+    "currentId": "c-u2",
+    "messages": {
+     "c-u1": {
+      "id": "c-u1",
+      "parentId": null,
+      "childrenIds": [
+       "c-a1"
+      ],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Still writing?",
+      "timestamp": 1793700000,
+      "models": [
+       "synthetic-model"
+      ]
+     },
+     "c-a1": {
+      "id": "c-a1",
+      "parentId": "c-u1",
+      "childrenIds": [
+       "c-u2"
+      ],
+      "role": "assistant",
+      "content": "Half an ans",
+      "done": false,
+      "model": "synthetic-model",
+      "timestamp": 1793700001,
+      "modelIdx": 0,
+      "meta": {},
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 5
+      },
+      "followUps": []
+     },
+     "c-u2": {
+      "id": "c-u2",
+      "parentId": "c-a1",
+      "childrenIds": [],
+      "role": "user",
+      "user": {
+       "id": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "user_id": "00000000-0000-4000-8000-0000000000aa",
+      "content": "Next question",
+      "timestamp": 1793700050,
+      "models": [
+       "synthetic-model"
+      ]
+     }
+    }
+   },
+   "messages": [
+    {
+     "id": "c-u1",
+     "parentId": null,
+     "childrenIds": [
+      "c-a1"
+     ],
+     "role": "user",
+     "user": {
+      "id": "00000000-0000-4000-8000-0000000000aa"
+     },
+     "user_id": "00000000-0000-4000-8000-0000000000aa",
+     "content": "Still writing?",
+     "timestamp": 1793700000,
+     "models": [
+      "synthetic-model"
+     ]
+    }
+   ],
+   "files": [],
+   "tags": [],
+   "timestamp": 1793699990000
+  }
+ }
+]

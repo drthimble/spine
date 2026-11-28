@@ -19,7 +19,8 @@ class RawEvent:
     """What a Normalizer emits at the ingestion seam: content fields + lineage *intent*.
     key/parent_key are file-local, temporary handles the normalizer uses to express
     structure (chains, forks, splits); ingest translates parent_key into the parent's
-    content-hash prev_id and then discards them — they are NOT persisted. Identity
+    content-hash prev_id and then discards them — they are NOT persisted. key must be unique
+    within the file (the default "" only serves a file with a single event). Identity
     (id, prev_id), ingested_at and the offset are added later (finalize / log).
     Constructors outside the normalizer path (export/import, test helpers) leave
     key/parent_key at their defaults — they are only read by ingest.build_events()."""
@@ -64,7 +65,7 @@ def normalize_anchor(text: str) -> str:
     # Decoration-stripping is a parser concern (done before this is called). Here we
     # only canonicalize Unicode representation (NFC). We deliberately do NOT casefold /
     # strip whitespace / strip punctuation: case, spacing and operators are
-    # meaning-bearing (esp. German). See spec §3.4.
+    # meaning-bearing (esp. German). See phase2-lineage-sink-design §3.4.
     return nfc(text)
 
 
@@ -73,8 +74,10 @@ def compute_document_id(source: str, anchor: str) -> str:
     return f"{source}:{h}"
 
 
-_VALID_ROLES = {None, "user", "assistant"}
-_VALID_TS_SOURCE = {"original", "ingest"}
+# Tuples, not sets: the membership test must not hash the value, which may be any JSON value
+# (a list, from an edited dump).
+_VALID_ROLES = (None, "user", "assistant")
+_VALID_TS_SOURCE = ("original", "ingest")
 
 
 def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
@@ -99,7 +102,18 @@ def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
     )
 
 
+def _is_iso8601(value: object) -> bool:
+    try:
+        datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 def validate_event(ev: Event) -> None:
+    """Raise NormalizationError naming the first bad field. Also checks the fields outside the
+    id hash (ts_source, ts, ingested_at, meta), whose change the id check of an import cannot
+    see."""
     if not ev.source:
         raise NormalizationError("empty source")
     if not ev.document_id:
@@ -114,7 +128,9 @@ def validate_event(ev: Event) -> None:
         raise NormalizationError(f"invalid ts_source: {ev.ts_source!r}")
     if not ev.ts:
         raise NormalizationError("empty ts")
-    try:
-        datetime.fromisoformat(ev.ts)
-    except ValueError:
+    if not _is_iso8601(ev.ts):
         raise NormalizationError(f"ts not ISO8601: {ev.ts!r}")
+    if not _is_iso8601(ev.ingested_at):
+        raise NormalizationError(f"ingested_at not ISO8601: {ev.ingested_at!r}")
+    if not isinstance(ev.meta, dict):
+        raise NormalizationError(f"meta is not an object: {type(ev.meta).__name__}")

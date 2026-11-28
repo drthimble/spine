@@ -1,0 +1,88 @@
+{# Every page: the sidebar with the navigation, "Quit" and the language switcher, and the main
+   column: the page's head (block head), why an action did not happen (`error`, a text of the
+   route's fixed table), the run panel of the runner's job (run_panel.page_run, under the head of
+   every page with the sidebar; while the job runs, the live region after it tells a screen
+   reader the job's state when the poll changes it, app.js: it starts with the state the page
+   shows) and the page (block main). A page without the sidebar (the refused request, the locked
+   page, the goodbye) replaces block page and loads no script (block script). #}
+{% from "_ui.html" import note %}
+{% from "_run.html" import run_panel, run_state %}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{% endblock %} · Spine</title>
+{# The tab's icon, as the system's mode is: spine-favicon.svg holds the day icon and the painted
+   night logo and picks one itself (a `media` on the links would not do, Chrome ignores it); the
+   .ico, the day icon, for browsers without SVG favicons (sizes="32x32", not "any": with "any"
+   Chrome takes the .ico over the SVG). icon/build_app_icons.py makes both; the
+   day icon spine-day.svg comes from icon/spine_day.py. #}
+<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="32x32">
+<link rel="icon" href="{{ url_for('static', filename='spine-favicon.svg') }}" type="image/svg+xml">
+{% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
+{% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
+</head>
+<body>
+{% block page %}
+{# Folded (sidebar.template_context), the sidebar is a rail of icons: the texts of the links and
+   of "Quit" are for screen readers only, a link names itself in its title, the language
+   switcher waits until it is unfolded again (base.css). #}
+<div class="window{% if folded %} folded{% endif %}">
+  <aside class="side">
+    <div class="brand">
+      <picture><source srcset="{{ url_for('static', filename='spine-logo.svg') }}" media="(prefers-color-scheme: dark)"><img class="logo" src="{{ url_for('static', filename='spine-day.svg') }}" alt=""></picture>
+      <div class="label"><b>Spine</b><small>{{ t("base.local") }}</small>{% if spine_release %}<small title="{{ t('base.version_hint', release=spine_release) }}">{{ spine_release }}</small>{% endif %}</div>
+      {% set fold_label = t("base.unfold") if folded else t("base.fold") %}
+      <form class="side-fold" method="post" action="{{ url_for('sidebar.fold') }}">
+        <input type="hidden" name="next" value="{{ here }}">
+        <button class="icon" type="submit" name="folded" value="{{ '0' if folded else '1' }}" aria-label="{{ fold_label }}" title="{{ fold_label }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
+      </form>
+    </div>
+    {# "Approvals" only while a sink of a spine.toml the core accepts has approval = "manual"; its
+       number is the open chats (approvals.approvals_nav, read once per page load). "Thalamus"
+       only while [app] thalamus is on (overview.thalamus_nav, the switch alone); it opens
+       GET /thalamus in a new tab, which asks Thalamus on the click. The icons draw lines only (no
+       fill), so they look the same on any background; one exception: the link to Thalamus shows
+       Thalamus' logo, thalamus-favicon.svg, which picks day or night itself (base.css: .app-logo).
+       That file is a copy of Thalamus' src/thalamus/interfaces/web/static/thalamus-favicon.svg,
+       byte for byte: copy it again when Thalamus' icon changes. #}
+    {% set open_approvals = approvals_nav() %}
+    <nav class="nav">
+      <a{% if nav == "overview" %} class="on" aria-current="page"{% endif %} href="{{ url_for('overview.page') }}"{% if folded %} title="{{ t('base.nav.overview') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></svg><span class="label">{{ t("base.nav.overview") }}</span></a>
+      {% if open_approvals is not none %}
+      <a{% if nav == "approvals" %} class="on" aria-current="page"{% endif %} href="{{ url_for('approvals.page') }}"{% if folded %} title="{{ t('base.nav.approvals') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/></svg><span class="label">{{ t("base.nav.approvals") }}</span>{% if open_approvals %}<span class="badge" data-chip title="{{ t('base.nav.approvals_open', count=open_approvals) }}">{{ open_approvals }}</span>{% endif %}</a>
+      {% endif %}
+      <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"{% if folded %} title="{{ t('base.nav.chats') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg><span class="label">{{ t("base.nav.chats") }}</span></a>
+      <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"{% if folded %} title="{{ t('base.nav.settings') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg><span class="label">{{ t("base.nav.settings") }}</span></a>
+      {% if thalamus_nav() %}
+      <a href="{{ url_for('overview.thalamus') }}" target="_blank" rel="noreferrer"{% if folded %} title="{{ t('base.nav.thalamus') }}"{% endif %}><img class="app-logo" src="{{ url_for('static', filename='thalamus-favicon.svg') }}" alt=""><span class="label">{{ t("base.nav.thalamus") }}</span></a>
+      {% endif %}
+    </nav>
+    {# The switcher names each language in its own name; it returns `here` (this page, or the
+       start for a page a form's POST showed: language.template_context). #}
+    <div class="side-foot">
+      <form method="post" action="{{ url_for('session.quit') }}">
+        <button class="btn plain quit" type="submit" title="{{ t('base.quit_hint') }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5"/><path d="M5 4.3a5 5 0 1 0 6 0"/></svg><span class="label">{{ t("base.quit") }}</span></button>
+      </form>
+      <form class="lang" method="post" action="{{ url_for('language.switch') }}" aria-label="{{ t('base.language') }}">
+        <input type="hidden" name="next" value="{{ here }}">
+        {% for code, name in language_names.items() %}<button class="btn small{% if code == lang %} on{% endif %}" type="submit" name="lang" value="{{ code }}" lang="{{ code }}" aria-pressed="{{ 'true' if code == lang else 'false' }}">{{ name }}</button>{% endfor %}
+      </form>
+    </div>
+  </aside>
+  <main class="main">
+{% block head %}{% endblock %}
+{% if error %}{{ note("warn", error, alert=true) }}{% endif %}
+{% set panel = page_run() %}
+{{ run_panel(panel) }}
+{% if panel.running %}<div class="sr" id="run-live" role="status" aria-live="polite">{{ run_state(panel) }}</div>{% endif %}
+{% block main %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
+</body>
+</html>

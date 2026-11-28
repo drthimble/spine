@@ -1,0 +1,72 @@
+{# What the cards of the settings share. Import with context: the macros read the page's
+   `opened` (the open cards), `done` and `notes` (a saved form's confirmation and what the save
+   could not do) and `refusal` (a refused form, settings.Refusal). #}
+{% from "_ui.html" import fold, note %}
+{% from "_forms.html" import form_note %}
+
+{# A card of the page: it folds (details.fold, no JavaScript), open while `opened` names it;
+   closed, its summary shows the title and one line of `state`, never an address or a secret.
+   "Check" of a card stands in its body (card-tools, shown in the head's row): a control inside
+   <summary> would be invalid. #}
+{% macro settings_card(id, title, state) -%}
+{% set body = caller() %}
+{% call fold(title, open=id in opened, id=id, card=id, state=state) %}
+{{ body }}
+{% endcall %}
+{%- endmacro %}
+
+{# What stands at the top of the card of `section`: a refusal whose place is the card (a form
+   of its own: the card's only one; else a sink or source gone meanwhile), or a saved form's
+   confirmation and below it what the save could not do. #}
+{% macro section_note(section, card=none) -%}
+{{ form_note(refusal, card or section) }}
+{%- if done[section] %}{{ note("ok", text=done[section], inset=true) }}
+{%- if notes[section] %}{{ note("warn", text=notes[section], inset=true) }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# " · <what> not set" for a card's state line while a key or token of `items` is unset (`what`:
+   the secret's word, "token" or "key", in the page's language): the names only when the card has
+   several. #}
+{% macro unset(what, items) -%}
+{% set names = items|rejectattr("key_set")|map(attribute="name")|list %}
+{%- if names %} · {{ t("settings.unset", what=what) }}{% if items|length > 1 %}: {{ names|join(", ") }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# A sink's form folds under its "change" label, the one that adds a sink or a source under
+   "Add …" (`adds`); `id` is the place of the latter (its anchor). #}
+{% macro form_fold(label, is_open, adds=false, id=none) -%}
+<details class="edit{% if adds %} add{% endif %}"{% if id %} id="{{ id }}"{% endif %}{% if is_open %} open{% endif %}><summary>{{ label }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}
+
+{# The tags at a sink's row (settings.sinks: take_in_tags, remove_tags): those of a wiki's own
+   _meta/tags.txt its filter lacks, with "Add", and those of its filter in no list, with
+   "Remove"; each button sends the tags shown. When none would be left, the filter goes: the
+   note says so before the button. `off` locks the forms as the page's others. #}
+{% macro tag_notes(sink, off) -%}
+  {% if sink.missing_tags %}
+  {% call note("info", inset=true) %}<p>{{ t("settings.tag_notes.missing", tags=sink.missing_tags|join(", ")) }}</p>
+    <form class="inline" method="post" action="{{ url_for('sinks.take_in_tags', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+      {%- for tag in sink.missing_tags %}<input type="hidden" name="tags" value="{{ tag }}">{% endfor %}
+      <button class="btn plain" type="submit" title="{{ t('settings.tag_notes.take_in_title') }}">{{ t("settings.tag_notes.take_in") }}</button>
+    </fieldset></form>{% endcall %}
+  {% endif %}
+  {% if sink.stale_tags %}
+  {% set left = sink.tags|reject("in", sink.stale_tags)|list %}
+  {% call note("info", inset=true) %}<p>{{ t("settings.tag_notes.stale", tags=sink.stale_tags|join(", ")) }}</p>
+    {%- if not left %}<p>{{ t("settings.tag_notes.all_after") }}</p>{% endif %}
+    <form class="inline" method="post" action="{{ url_for('sinks.remove_tags', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+      {%- for tag in sink.stale_tags %}<input type="hidden" name="tags" value="{{ tag }}">{% endfor %}
+      <button class="btn plain" type="submit" title="{{ t('settings.tag_notes.remove_title') }}">{{ t("ui.remove") if left else t("settings.tag_notes.remove_filter") }}</button>
+    </fieldset></form>{% endcall %}
+  {% endif %}
+{%- endmacro %}
+
+{# The language packs that cannot be chosen (view: a SettingsView), a warning each with why: the
+   broken ones (broken_languages), or the own packs' folder when it is a file (languages_error),
+   named as the folder, not as a pack. #}
+{% macro broken_languages(view) -%}
+{% if view.languages_error %}{{ note("warn", text=t("settings.languages.folder_broken", why=view.languages_error), inset=true) }}{% endif %}
+{%- for id, why in view.broken_languages %}{{ note("warn", text=t("settings.languages.broken", id=id, why=why), inset=true) }}{% endfor %}
+{%- endmacro %}

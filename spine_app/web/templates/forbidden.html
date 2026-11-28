@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ t("forbidden.title") }}{% endblock %}
+{# A request the guard refused: no sidebar, no script. #}
+{% block script %}{% endblock %}
+{% block page %}
+<main class="notice">
+  <h2>{{ t("forbidden.heading") }}</h2>
+  {% if reason %}<p>{{ reason }}</p>{% endif %}
+  <p>{{ t("forbidden.text") }}</p>
+</main>
+{% endblock %}

@@ -1,0 +1,152 @@
+{# The settings' page Sources (web.settings.sources): its help, the cards Sources and Raw
+   data. #}
+{% from "_ui.html" import more, check_button, copy_button, remove_button %}
+{% from "_forms.html" import form_note, marked, secret_state, source_line, text_field with context %}
+{% from "_settings_parts.html" import settings_card, section_note, form_fold with context %}
+
+<div class="help plain" data-help>
+  <p>{{ t("settings.sources.help") }}</p>
+</div>
+
+{# The sources by their titles (source_label), one per source. A source in its folder of the
+   instance (source.in_instance) shows no folder: its files are there only until the next run has
+   read them; when that folder is missing, its "missing" chip names it. Each source's row is the
+   place of its forms (source-<index>: upload, manifest, URL and key, remove) and their messages.
+   The add-source form (source-new) folds under "Add source", as a sink's does (open while there
+   is no source, and when refused); it takes a path only under "Other folder…", which shows (CSS, no
+   JavaScript) while Claude Code is chosen, and a URL and key only in the fields that show while
+   OpenWebUI is chosen; those fields have no value (a value would be sent with any format), except
+   what a refused save sent (never a key). The name field is blank as well: a value could not
+   follow the chosen format, and a blank name is the format's. #}
+{% set source_names = view.sources|map("source_label")|map("default", "?", true)|list %}
+{% call settings_card("sources", t("settings.sources.sources"), source_names|join(", ") if source_names else t("settings.sources.no_sources")) %}
+  <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
+  {{ section_note("sources") }}
+  {% for source in view.sources %}
+  {% set at = "source-" ~ source.index %}
+  <div class="row top-aligned" id="{{ at }}" data-source="{{ source.path }}">
+    <div class="grow">
+      {{ source_line(source, files=true) }}
+      {{ form_note(refusal, at) }}
+      {% if source.format == export_format %}
+      {# The official export: its manifest gives the links of the chat files (read, never stored;
+         only links to claude.ai/export/, escaped like any text), the zips go in below. #}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('sources.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="manifest" accept=".json,application/json" required aria-label="{{ t('settings.sources.manifest_file') }}">
+        <button class="btn plain" type="submit">{{ t("settings.sources.upload_manifest") }}</button>
+      </fieldset></form>
+      {% if export_index == source.index %}
+      <div class="export-links">
+        <p class="hint">{{ t("settings.sources.export_hint") }}</p>
+        {% if export_links %}<ul>{% for filename, url in export_links %}<li><a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ filename }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if export_dropped %}<p class="hint">{{ t("settings.sources.dropped", count=export_dropped) }}</p>{% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
+      {% if source.format == console_format %}
+      {# The console script, as the app ships it: "Copy" copies the field (app.js); where it
+         cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
+      <details class="script"><summary>{{ t("settings.sources.script") }}</summary>
+        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="{{ t('settings.sources.script_label') }}">{{ console_script }}</textarea>
+        {{ copy_button("console-script-" ~ source.index, small=false) }}
+      </details>
+      {% endif %}
+      {% if source.index in fetch_forms %}
+      {# A source that fetches its exports: where from (or that it takes uploads only), its key's
+         state, and the form that changes both; the key is never filled in. #}
+      {% set fetch = fetch_forms[source.index] %}
+      <div class="d">{% if source.url %}{{ t("settings.sources.fetches_from", url=source.url) }}{% else %}{{ t("settings.sources.upload_only") }}{% endif %}<span class="chip" data-chip>{{ t("settings.sources.api_key") }} {{ secret_state(source) }}</span></div>
+      <form class="inline" method="post" action="{{ url_for('sources.save_fetch', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        {{ text_field(fetch, t("settings.sources.url"), "url", placeholder=t("settings.sources.url_placeholder"), cls="grow") }}
+        <label class="field">{{ t("settings.sources.api_key") }}
+          <input type="password" name="api_key" autocomplete="new-password"{{ marked(fetch, "api_key") }}>
+        </label>
+        <button class="btn plain" type="submit">{{ t("settings.save") }}</button>
+        <span class="hint wide">{{ t("settings.sources.fetch_hint") }}</span>
+      </fieldset></form>
+      {% endif %}
+      {% if source.upload_dir and source.pattern %}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('sources.upload_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="file" multiple required aria-label="{{ t('settings.sources.files') }}">
+        <button class="btn plain" type="submit">{{ t("settings.sources.add_files") }}</button>
+        <span class="hint">{{ t("settings.sources.pattern_html", pattern=source.pattern) }}</span>
+      </fieldset></form>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('sources.remove_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+      <input type="hidden" name="path" value="{{ source.path }}">
+      <button class="btn plain" type="submit" title="{{ t('settings.sources.remove_title') }}">{{ t("ui.remove") }}</button>
+    </fieldset></form>
+  </div>
+  {% endfor %}
+  {% set form = new_source %}
+  {% call form_fold(t("settings.sources.add_source"), form.open, adds=true, id="source-new") %}
+  {{ form_note(refusal, "source-new") }}
+  <form class="row form" method="post" action="{{ url_for('sources.add_source', _anchor='source-new') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field">{{ t("settings.sources.source") }}
+      <select name="format"{{ marked(form, "format") }}>
+        {%- for format in main_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor -%}
+        <optgroup label="{{ t('settings.sources.older_formats') }}">{% for format in older_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor %}</optgroup>
+      </select>
+    </label>
+    <label class="field">{{ t("settings.sources.name") }}
+      <input type="text" name="name" placeholder="{{ t('settings.sources.name_placeholder') }}"{% if form.name %} value="{{ form.name }}"{% endif %}{{ marked(form, "name") }}>
+    </label>
+    <details class="other-folder"{% if form.path %} open{% endif %}><summary>{{ t("settings.sources.other_folder") }}</summary>
+      <label class="field grow">{{ t("settings.sources.claude_code_folder") }}
+        <input type="text" name="path" placeholder="{{ claude_code.projects }}"{% if form.path %} value="{{ form.path }}"{% endif %}{{ marked(form, "path") }}>
+      </label>
+    </details>
+    <div class="fetch-fields">
+      <label class="field grow">{{ t("settings.sources.url") }}
+        <input type="text" name="url" placeholder="{{ t('settings.sources.url_placeholder') }}"{% if form.url %} value="{{ form.url }}"{% endif %}{{ marked(form, "url") }}>
+      </label>
+      <label class="field">{{ t("settings.sources.api_key") }}
+        <input type="password" name="api_key" autocomplete="new-password"{{ marked(form, "api_key") }}>
+      </label>
+    </div>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% endcall %}
+  <div class="help" data-help>
+    <p>{{ t("settings.sources.sources_help") }}</p>
+    <p>{{ t("settings.sources.name_help") }}</p>
+    {% call more() %}
+    <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>
+    <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=claude_code.projects) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=claude_code.projects) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
+    <p>{{ t("settings.sources.more_hermes_html", name="hermes"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_openwebui_html", name="openwebui"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name, hermes_legacy="hermes-legacy"|format_name) }}</p>
+    {% endcall %}
+  </div>
+{% endcall %}
+
+{# The raw-file archive ([archive]): on while the table is there (archive_path is not none). Ticked,
+   the row names the folder as written and its size in whole MB (decimal, rounded down; below 1 MB,
+   or while the folder is not there yet, "under 1 MB"). The box sends `keep` only while ticked; while
+   the archive is on, the field `ignore` shows its names never archived, one per line. #}
+{% set archive_on = view.archive_path is not none %}
+{% call settings_card("archive", t("settings.sources.archive"), t("settings.sources.archive_on") if archive_on else t("settings.sources.archive_off")) %}
+  {{ section_note("archive") }}
+  {% if archive_on %}
+  {% set size = view.archive_size or 0 %}
+  <div class="row"><div class="grow"><div class="d"><code>{{ view.archive_path }}</code> · {% if size < 1000000 %}{{ t("settings.sources.under_mb") }}{% else %}{{ t("settings.sources.mb", n=size // 1000000) }}{% endif %}</div></div></div>
+  {% endif %}
+  <form class="row form" method="post" action="{{ url_for('sources.save_archive', _anchor='archive') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="keep"{% if archive_on %} checked{% endif %}> {{ t("settings.sources.keep") }}</label>
+    {% if archive_on %}{% set form = archive_form %}
+    <label class="field wide">{{ t("settings.sources.ignore_label") }}
+      <textarea name="ignore" rows="8" spellcheck="false" aria-label="{{ t('settings.sources.ignore_label') }}"{{ marked(form, "ignore") }}>{{ form.ignore }}</textarea>
+    </label>
+    {% endif %}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>{{ t("settings.sources.archive_help") }}</p>
+    {% if archive_on %}<p>{{ t("settings.sources.ignore_help") }}</p>{% else %}<p>{{ t("settings.sources.archive_off_help") }}</p>{% endif %}
+  </div>
+{% endcall %}

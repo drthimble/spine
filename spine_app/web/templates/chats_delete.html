@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note, card %}
+{% set nav = "chats" %}
+{% block title %}{{ t("chats.delete_page.title") }}{% endblock %}
+{# The preview of deleting the chats `ids` (web.chats.delete): `spine delete <ids…>` without
+   --yes as the core printed it (`preview`: its lines without the last, which asks for --yes),
+   each sink of spine.toml with what it does (queries.chats.delete_targets: it deletes, it cannot
+   delete, it cannot be reached and why), and what stays wherever the chat went (the limits of the
+   spec, Teil 4). The button posts the ids and the reachable sinks (`reach`) to
+   web.chats.confirm_delete: "Delete permanently" when every sink is reachable (or there is
+   none), "Delete from the reachable sinks" when one is not; none when no sink is reachable.
+   Only an unreachable sink that could delete keeps the chat there and the deletion incomplete;
+   one that cannot delete (a radar) keeps its copy either way, and the core purges the chat.
+   `failed` is the core's output when the preview did not come about: no button then.
+   "Cancel" goes to `cancel` (the chat's page the preview came from, else the list). #}
+{% block head %}{{ page_head(t("chats.delete_page.heading", count=ids|length), crumbs=[(t("chats.title"), url_for('chats.page'))]) }}{% endblock %}
+{% block main %}
+{% if failed %}
+{% call note("warn", t("chats.delete_page.failed")) %}
+  <div class="out preview"><pre>{{ failed }}</pre></div>
+{% endcall %}
+{% else %}
+{% set unreachable = targets|selectattr("error")|list %}
+{% set unreachable_deleting = unreachable|selectattr("can_delete")|list %}
+{% call card(t("approvals.preview"), card="preview") %}
+  <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
+{% endcall %}
+{% call card(t("overview.sinks"), card="targets") %}
+  {% for target in targets %}
+  <div class="row" data-sink="{{ target.name }}"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
+    {%- if target.error and target.can_delete %}{{ t("chats.delete_page.unreachable_skipped", error=core_text(target.error)) }}
+    {%- elif target.error %}{{ t("chats.delete_page.unreachable_keeps", error=core_text(target.error)) }}
+    {%- elif target.can_delete %}{{ t("chats.delete_page.deletes") }}
+    {%- else %}{{ t("chats.delete_page.cannot_delete") }}{% endif -%}
+  </div></div></div>
+  {% else %}
+  <div class="row"><div class="d">{{ t("chats.delete_page.no_sinks") }}</div></div>
+  {% endfor %}
+{% endcall %}
+{% call note("warn", t("chats.delete_page.stays")) %}
+  <ul>
+    <li>{{ t("chats.delete_page.stays_git") }}</li>
+    <li>{{ t("chats.delete_page.stays_radar") }}</li>
+    <li>{{ t("chats.delete_page.stays_backups", suffix=replaced_suffix) }}</li>
+    <li>{{ t("chats.delete_page.stays_sources") }}</li>
+  </ul>
+{% endcall %}
+{% if targets and not reach %}
+{{ note("warn", t("chats.delete_page.no_reach"), t("chats.delete_page.no_reach_text")) }}
+{% elif unreachable_deleting %}
+{{ note("info", text=t("chats.delete_page.partial", count=unreachable_deleting|length, names=unreachable_deleting|map(attribute="name")|join(", "))) }}
+{% endif %}
+{% endif %}
+<div class="actions">
+  {% if not failed and (reach or not targets) %}
+  <form method="post" action="{{ url_for('chats.confirm_delete') }}">
+    {%- for id in ids %}<input type="hidden" name="id" value="{{ id }}">{% endfor %}
+    {%- for name in reach %}<input type="hidden" name="reach" value="{{ name }}">{% endfor %}
+    <button class="btn primary" type="submit">{{ t("chats.delete_page.delete_reachable") if unreachable else t("chats.delete_page.delete_all") }}</button>
+  </form>
+  {% endif %}
+  <a class="btn plain" href="{{ cancel }}">{{ t("chats.delete_page.cancel") }}</a>
+</div>
+{% endblock %}

@@ -1,0 +1,177 @@
+"""spine_app.home_wiki: once spine.toml has [enrich], the app sets up the home wiki, a local wiki
+without forge and without pages, and its working copy (the real core's `spine wiki init`). None
+of it needs Flask; tomlkit comes with the app extra."""
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("tomlkit")
+
+from spine.config import home_wiki, load_config                 # noqa: E402
+from spine_app.home_wiki import HOME_SINK, ensure_home_wiki     # noqa: E402
+
+FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
+
+ENRICH = """\
+# My own spine.toml: keep this comment.
+db = "spine.db"   # next to the file
+
+[enrich]
+base_url = "http://127.0.0.1:4000"
+model = "m"
+tags = "tags.txt"
+"""
+HOME = """
+[sinks.home]
+provider = "wiki"
+repo = "wikis/home"
+home = true
+maintain_pages = false
+"""
+FORGE_WIKI = """
+[wikis.team]
+forge = "forgejo"
+web_url = "https://forge.example/team/wiki"
+
+[sinks.team]
+provider = "wiki"
+wiki = "team"
+repo = "wikis/team"
+"""
+
+
+def _config(tmp_path: Path, text: str) -> Path:
+    config = tmp_path / "spine.toml"
+    config.write_bytes(text.encode("utf-8"))
+    return config
+
+
+def _is_git_repo(path: Path) -> bool:
+    done = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"],
+                          capture_output=True, text=True)
+    return done.returncode == 0 and done.stdout.strip() == ".git"
+
+
+def _fake_calls(tmp_path: Path) -> int:
+    """How often the fake spine ran (it counts its calls in fake.count next to spine.toml)."""
+    count = tmp_path / "fake.count"
+    return int(count.read_text()) if count.exists() else 0
+
+
+def test_nothing_without_enrich(tmp_path):
+    config = _config(tmp_path, 'db = "spine.db"\n')
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert config.read_text(encoding="utf-8") == 'db = "spine.db"\n'
+    assert _fake_calls(tmp_path) == 0
+    assert not (tmp_path / "wikis").exists()
+
+
+def test_with_enrich_and_no_wiki_sets_up_the_home_wiki(tmp_path):
+    config = _config(tmp_path, ENRICH)
+    assert ensure_home_wiki(config) is None                 # the real core's `spine wiki init`
+    text = config.read_text(encoding="utf-8")
+    assert text.startswith(ENRICH)                          # the comments stay
+    cfg = load_config(config)
+    [sink] = cfg.sinks.values()
+    assert sink is home_wiki(cfg)
+    assert (sink.name, sink.provider, sink.home, sink.maintain_pages, sink.forge) == \
+        ("home", "wiki", True, False, None)
+    assert sink.repo == str(tmp_path / "wikis" / "home")
+    assert sink.approval == "auto" and sink.tags == ()
+    assert _is_git_repo(tmp_path / "wikis" / "home")
+
+
+def test_home_wiki_lands_in_sinks_home(tmp_path):
+    # The sink's name is the key of its table: [sinks.home], without a `name` key.
+    config = _config(tmp_path, ENRICH)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    text = config.read_text(encoding="utf-8")
+    assert "name" not in HOME_SINK
+    assert tomllib.loads(text)["sinks"] == {"home": HOME_SINK}
+    assert text == ENRICH + '\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n' \
+        'home = true\nmaintain_pages = false\n'
+
+
+def test_a_second_call_changes_nothing(tmp_path):
+    config = _config(tmp_path, ENRICH)
+    assert ensure_home_wiki(config) is None
+    before = config.read_bytes()
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert config.read_bytes() == before
+    assert _fake_calls(tmp_path) == 0
+
+
+def test_a_home_wiki_without_its_repo_only_gets_init(tmp_path):
+    config = _config(tmp_path, ENRICH + HOME)
+    before = config.read_bytes()
+    assert ensure_home_wiki(config) is None
+    assert config.read_bytes() == before
+    assert _is_git_repo(tmp_path / "wikis" / "home")
+
+
+def test_the_init_runs_with_the_home_wikis_name(tmp_path):
+    config = _config(tmp_path, ENRICH + HOME)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert _fake_calls(tmp_path) == 1
+
+
+def test_a_failed_init_is_the_message(tmp_path):
+    config = _config(tmp_path, ENRICH + HOME)
+    (tmp_path / "fake.json").write_text('[{"lines": ["boom"], "rc": 2}]', encoding="utf-8")
+    message = ensure_home_wiki(config, command=FAKE)
+    assert message.startswith("cannot create the home wiki's working copy: ")
+    assert "boom" in message
+    assert '"wiki", "init", "--sink", "home"' in message      # the fake prints its argv
+
+
+def test_a_forge_wiki_without_home_becomes_a_further_wiki(tmp_path):
+    config = _config(tmp_path, ENRICH + FORGE_WIKI)
+    assert ensure_home_wiki(config) is None
+    cfg = load_config(config)
+    assert list(cfg.sinks) == ["team", "home"]
+    assert home_wiki(cfg).name == "home"
+    assert cfg.sinks["team"].home is None and cfg.sinks["team"].forge == "forgejo"
+    assert _is_git_repo(tmp_path / "wikis" / "home")
+    assert not (tmp_path / "wikis" / "team").exists()       # its clone is "Arbeitskopie anlegen"
+
+
+def test_a_sink_named_home_is_the_message(tmp_path):
+    text = ENRICH + ('\n[hindsight.home]\nurl = "http://127.0.0.1:8888"\n'
+                     '[sinks.home]\nprovider = "hindsight"\nhindsight = "home"\nbank = "b"\n')
+    config = _config(tmp_path, text)
+    assert ensure_home_wiki(config, command=FAKE) == \
+        "cannot set up the home wiki: a sink is already named 'home'"
+    assert config.read_bytes() == text.encode("utf-8")
+    assert _fake_calls(tmp_path) == 0
+
+
+def test_a_change_the_core_refuses_is_the_message(tmp_path):
+    # A further wiki on the repo the home wiki would get: two wikis on one repo, which the core
+    # refuses.
+    text = ENRICH + FORGE_WIKI.replace('repo = "wikis/team"', 'repo = "wikis/home"')
+    config = _config(tmp_path, text)
+    message = ensure_home_wiki(config, command=FAKE)
+    assert message.startswith("cannot set up the home wiki: ")
+    assert "same repo as 'team'" in message
+    assert config.read_bytes() == text.encode("utf-8")
+    assert _fake_calls(tmp_path) == 0
+
+
+def test_an_unusable_spine_toml_is_left_alone(tmp_path):
+    text = ENRICH + "[sinks\n"
+    config = _config(tmp_path, text)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert config.read_bytes() == text.encode("utf-8")
+    assert _fake_calls(tmp_path) == 0
+
+
+def test_a_home_wiki_with_a_forge_is_left_to_the_settings(tmp_path):
+    # Its working copy is a clone: "Arbeitskopie anlegen" in the settings, not the start.
+    config = _config(tmp_path, ENRICH + FORGE_WIKI + "home = true\n")
+    before = config.read_bytes()
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert config.read_bytes() == before
+    assert _fake_calls(tmp_path) == 0
