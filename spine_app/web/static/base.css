@@ -167,6 +167,9 @@ form.inline fieldset{align-items:center;margin-top:8px}
 .field.check{flex-direction:row;align-items:center;gap:6px;padding-bottom:7px}
 input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{font:inherit;font-size:13px;color:var(--text);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--win);min-width:0}
 textarea{font:12.5px/1.45 var(--mono);resize:vertical;width:100%;box-sizing:border-box}
+/* One height for a line field and a select beside it: a select's line is "normal", not the page's
+   1.45, and Safari draws its own; with a border set, both browsers keep the height given. */
+input[type=text],input[type=password],input[type=number],input[type=search],select{height:33px;box-sizing:border-box;line-height:1.45}
 /* A value a form sends but does not let you change. */
 input[readonly]{background:var(--soft);color:var(--muted)}
 input[type=number]{width:90px}
