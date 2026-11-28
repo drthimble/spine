@@ -232,6 +232,12 @@ details.edit.add>summary{padding-top:10px}
 .stat .s{font-size:12px;color:var(--faint)}
 .stat .err{color:var(--red);overflow-wrap:anywhere}
 .stats>*{min-width:0}
+/* Four tiles a row with .four, on a wide window only: the narrow steps below keep two, then one. */
+@media (min-width:1021px){.stats.four{grid-template-columns:repeat(4,1fr)}}
+
+/* --- columns: two cards side by side, one below the other on a narrow window ------------------ */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.cols>*{min-width:0}
 
 /* --- tables (table.list). The filter above the list. The main cell (title) keeps a readable
    width; minor columns go on a narrow window. */
@@ -255,6 +261,7 @@ table.list td:not(.title):not(:first-child){white-space:nowrap;color:var(--muted
 @media (max-width:1020px){
   .window{grid-template-columns:200px 1fr}
   .stats{grid-template-columns:repeat(2,1fr)}
+  .cols{grid-template-columns:1fr}
 }
 /* Narrow: the sidebar becomes a bar on top, so "Quit" stays at hand; a table shows its main
    columns, not its minor ones. */
