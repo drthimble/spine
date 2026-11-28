@@ -59,6 +59,30 @@ def test_the_summary_language_is_chosen_at_the_home_wiki_s_row(client, inst):
     assert form_.one("button[type=submit]").text == "Speichern"
 
 
+def test_the_summary_language_folds_under_change_like_the_other_rows(client, inst):
+    # Closed at first, as every wiki's form; open once saved or refused.
+    _home_toml(inst)
+    card = _card(_page(client, part="sinks"), "wiki")
+    fold = _summary_form(card).closest("details")
+    assert fold.one("summary").text == "Ändern" and not is_open(fold)
+    assert fold.closest(".sink-item")["id"] == "sink-home"
+    response = _summary_language(client, "en")
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=home#wiki"
+    page = _page(client, "?saved=wiki&item=home", part="sinks")
+    assert is_open(_summary_form(page).closest("details"))
+    response = _summary_language(client, "zz")
+    assert response.status_code == 422
+    assert is_open(_summary_form(_parsed(response)).closest("details"))
+    # A home wiki with a forge (by hand) has one fold for both forms.
+    _enrich_toml(inst, "m")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(HOME_FORGE)
+    card = _card(_page(client, part="sinks"), "wiki")
+    home = card.one("#sink-home")
+    assert len(home.all("details.edit")) == 1
+    assert _summary_form(home).closest("details") is _form_of(card, "home").closest("details")
+
+
 def test_the_language_is_a_choice_of_the_packs(client, inst):
     _home_toml(inst)
     french = (SHIPPED_LANGUAGES / "en" / "pack.toml").read_text(encoding="utf-8").replace(
@@ -74,7 +98,7 @@ def test_saving_a_language_writes_its_id_into_enrich(client, inst):
     _home_toml(inst, 'timeout = 99\n')
     response = _summary_language(client, "en")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/sinks?saved=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=home#wiki"
     config = load_config(inst.config_path)
     assert config.enrich.language == "en" and config.enrich.timeout == 99
     assert config.sinks["home"].language is None                    # the home wiki follows it
@@ -248,7 +272,7 @@ def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, i
     assert "„Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt." in help_
     assert "Ein neues Modell bekommt seine eigene Einstellung" in help_
     assert "Wer das Denken will, drückt nicht auf „Prüfen“" in help_
-    assert ("bleibt von Hand unter [enrich]: ein höheres max_output_tokens und dafür ein "
+    assert ("hilft unter „Erweitert“ ein höheres max_output_tokens und dafür ein "
             "kleineres max_input_tokens") in help_
     assert "in extra_body oder in einer eigenen Liste der Wege (thinking_off)" in help_
     assert "Abgeschnittene Antworten:" not in help_          # the paragraph it replaces
@@ -257,9 +281,10 @@ def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, i
 # --- Wiki (Forgejo) and Hindsight -------------------------------------------------------------
 
 CLONE_URL = WEB + ".git"
-NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
-             "„Jetzt aktualisieren“ in dieses Wiki. Bis dahin fehlen auch die Tags, die es "
-             "mitbringt.")
+NEXT_INIT = ("Ohne Arbeitskopie schreibt „Jetzt aktualisieren“ nicht in dieses Wiki, und die Tags, "
+             "die es mitbringt, fehlen. Die App klont das Repository beim Speichern selbst; "
+             "schlägt das fehl (der Lauf sagt, warum), versucht es „Arbeitskopie anlegen“ "
+             "erneut.")
 
 
 def test_wiki_saved_with_forge_and_token_file(client, inst):
@@ -268,7 +293,8 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert "Kein Home-Wiki" in card.text and "leeres Repository" in _more(card).text
     response = _wiki(client, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=wiki#wiki"
+    # Without its working copy, the save clones it (test_saving_a_wiki_without_working_copy_…).
+    assert response.headers["Location"] == "/settings/sinks?cloning=wiki&item=wiki#wiki"
     sink = load_config(inst.config_path).sinks["wiki"]                # the default name
     assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
         "wiki", "forgejo", WEB, "main")
@@ -320,6 +346,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert "inzwischen geändert" in _text(response)
     assert runner.current() is None
     assert _wiki(client, name="team_wiki").status_code == 303
+    assert runner.current().wait(TIMEOUT)            # the clone the save started (fake: no copy)
     card = _card(_page(client), "wiki")
     row = _row(card, "team_wiki")
     init = form(row, "/settings/wiki/team_wiki/init").one("button")
@@ -341,6 +368,71 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert page.all('form[action*="/init"]') == []
     assert NEXT_INIT not in page.text
     assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
+
+
+# --- the working copy, cloned on saving ---------------------------------------------------------
+
+CLONING = ("Gespeichert. Die Arbeitskopie wird jetzt angelegt (spine wiki init); was dabei "
+           "geschieht, zeigt der Lauf.")
+NOT_CLONED = ("Gespeichert. Die Arbeitskopie legt die App nicht von selbst an, weil gerade ein "
+              "Lauf oder eine andere Aktion läuft; drück später auf „Arbeitskopie anlegen“.")
+
+
+def test_saving_a_wiki_without_working_copy_clones_it(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = _wiki(client, name="team")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/sinks?cloning=wiki&item=team#wiki"
+    job = runner.current()
+    assert job is not None and job.title == "Arbeitskopie anlegen"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "init", "--sink", "team", "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    page = _page(client, "?cloning=wiki&item=team")
+    assert _ok(_card(page, "wiki")) == [CLONING]
+    assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
+
+
+def test_saving_a_wiki_with_its_working_copy_clones_nothing(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, name="team").status_code == 303
+    assert runner.current().wait(TIMEOUT)
+    (inst.home / "wikis" / "team").mkdir(parents=True)
+    count = (inst.home / "fake.count").read_text()
+    response = _wiki(client, name="team", original_name="team", branch="dev")
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=team#wiki"
+    assert (inst.home / "fake.count").read_text() == count             # no second run
+
+
+def test_a_failed_clone_leaves_the_button_to_try_again(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    (inst.home / "fake.json").write_text(
+        '[{"lines": ["fatal: repository not found"], "rc": 1}]', encoding="utf-8")
+    assert _wiki(client, name="team").status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    page = _page(client)
+    card = _card(page, "wiki")
+    row = _row(card, "team")
+    assert "ohne Arbeitskopie" in row.chips
+    retry = form(row, "/settings/wiki/team/init").one("button")
+    assert retry.text == "Arbeitskopie anlegen" and not disabled(retry)
+    assert _infos(card) == [NEXT_INIT]
+    assert "fatal: repository not found" in _run(page).text
+    # Saving again tries again.
+    response = _wiki(client, name="team", original_name="team")
+    assert response.headers["Location"] == "/settings/sinks?cloning=wiki&item=team#wiki"
+    assert runner.current() is not job and runner.current().wait(TIMEOUT)
+
+
+def test_a_busy_runner_saves_the_wiki_and_says_to_clone_later(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    with runner.hold("backup"):
+        response = _wiki(client, name="team")
+    assert response.headers["Location"] == "/settings/sinks?not_cloned=wiki&item=team#wiki"
+    assert "team" in load_config(inst.config_path).sinks
+    assert runner.current() is None
+    assert _ok(_card(_page(client, "?not_cloned=wiki&item=team"), "wiki")) == [NOT_CLONED]
 
 
 # --- the language of a wiki: a choice of the language packs -----------------------------------
@@ -483,9 +575,10 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert named[0].has("readonly")
     assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
-    # summaries), the author's name and e-mail (their hint), and the language model's six
-    # sampling fields (the help of "Erweitert")
-    assert len(page.all("[aria-describedby]")) == 7 + 6
+    # summaries) and its five page rules (the help of its "Erweitert"), the author's name and
+    # e-mail (their hint), and the language model's two token limits and six sampling fields
+    # (their help in "Erweitert")
+    assert len(page.all("[aria-describedby]")) == 7 + 5 + 2 + 6
 
 
 NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "
@@ -1385,13 +1478,15 @@ def _remove_wiki(client, name):
     return client.post(f"{BASE}/settings/wiki/{name}/remove", headers=OWN)
 
 
-def test_several_wikis_add_change_remove(client, inst):
+def test_several_wikis_add_change_remove(client, inst, runner):
     (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
     assert _wiki(client).status_code == 303                       # a further wiki, "wiki"
+    assert runner.current().wait(TIMEOUT)                         # its clone
     response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=team#wiki"
+    assert response.headers["Location"] == "/settings/sinks?cloning=wiki&item=team#wiki"
+    assert runner.current().wait(TIMEOUT)
     # Only the home wiki has home = true; the form writes none.
     sinks = load_config(inst.config_path).sinks
     assert sinks["home"].home is True and sinks["wiki"].home is None
@@ -1403,10 +1498,11 @@ def test_several_wikis_add_change_remove(client, inst):
         str(inst.secrets_dir / "wiki-team-token"))
     assert (inst.secrets_dir / "wiki-team-token").read_text(encoding="utf-8") == TOKEN + "\n"
     # Each wiki is a row with its buttons, a further one with its form "Ändern"; the home wiki
-    # says it is one, has no form and stays.
+    # says it is one, has no wiki form (its "Ändern" holds the summaries' language) and stays.
     page = _followed(client, response)
     card = _card(page, "wiki")
-    assert _forms(card) == [("Ändern", False), ("Ändern", True), ("Wiki hinzufügen", False)]
+    assert _forms(card) == [("Ändern", False), ("Ändern", False), ("Ändern", True),
+                            ("Wiki hinzufügen", False)]
     for name in ("wiki", "team"):
         row = _row(card, name)
         for action, button in ((f"/settings/check/sink-{name}", "Prüfen"),
@@ -1498,7 +1594,10 @@ def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
     (inst.home / "wikis" / "home").mkdir(parents=True)
     assert _bank(client).status_code == 303
     assert _wiki(client).status_code == 303
+    assert runner.current().wait(TIMEOUT)                 # the clone the save started
     assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
+    last = runner.current()
+    assert last.wait(TIMEOUT)
     (inst.home / "wikis" / "wiki").mkdir()
     card = _card(_page(client), "wiki")
     assert _row(card, "wiki").all('form[action*="/init"]') == []
@@ -1509,7 +1608,7 @@ def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
         response = client.post(f"{BASE}/settings/wiki/{name}/init", headers=OWN)
         assert response.status_code == 422, name
         assert "inzwischen geändert" in _text(response)
-        assert runner.current() is None
+        assert runner.current() is last
     response = client.post(f"{BASE}/settings/wiki/team/init", headers=OWN)
     assert response.status_code == 303
     job = runner.current()
@@ -1649,6 +1748,100 @@ def test_seitenpflege_of_a_wiki(client, inst):
         fh.write("maintain_pages = true\n")
     assert _wiki(client, original_name="wiki").status_code == 303
     assert _lines(inst, "maintain_pages") == []
+
+
+# --- the page rules of a wiki: its fold "Erweitert" ------------------------------------------
+
+PAGE_KEYS = ("page_batch_tokens", "split_tokens", "related_limit", "related_min_shared",
+             "split_excerpt_chars")
+
+
+def _pages_fold(wiki_form: Node) -> Node | None:
+    found = wiki_form.all("details.advanced")
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def test_a_wiki_with_pages_has_its_page_rules_under_advanced(client, inst):
+    _enrich_toml(inst, "m", "max_output_tokens = 12000\n")
+    assert _wiki(client).status_code == 303
+    card = _card(_page(client), "wiki")
+    fold = _pages_fold(_form_of(card, "wiki"))
+    assert fold.one("summary").text == "Erweitert" and not is_open(fold)
+    sent = fields(fold)
+    assert list(sent) == list(PAGE_KEYS) and set(sent.values()) == {""}
+    assert [fold.one(f"input[name={key}]")["placeholder"] for key in PAGE_KEYS] == [
+        "Standard 20000", "Standard 4000", "Standard 5", "Standard 2", "Standard 600"]
+    # The help names the rule of thumb, with the model's max_output_tokens.
+    assert "ein Drittel" in fold.text and "12000" in fold.text and "4000" in fold.text
+    assert _pages_fold(_form_of(card)) is not None                       # the one that adds
+
+
+def test_the_page_rules_are_written_and_an_empty_field_takes_one_out(client, inst):
+    _enrich_toml(inst, "m")
+    assert _wiki(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("related_limit = 7\n")
+    sent = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+    assert sent["related_limit"] == "7"
+    response = client.post(f"{BASE}/settings/wiki", headers=OWN,
+                           data=sent | {"split_tokens": "10000", "related_limit": ""})
+    assert response.status_code == 303, _warns(_parsed(response))
+    sink = load_config(inst.config_path).sinks["wiki"]
+    assert sink.page_rules == {"split_tokens": 10000}
+    assert _lines(inst, "split_tokens") == ["split_tokens = 10000"]
+    fold = _pages_fold(_form_of(_card(_page(client), "wiki"), "wiki"))
+    assert is_open(fold) and fields(fold)["split_tokens"] == "10000"
+
+
+def test_a_page_rule_the_request_lacks_stays_as_written(client, inst):
+    _enrich_toml(inst, "m")
+    assert _wiki(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("split_tokens = 9000\n")
+    sent = {key: value for key, value in fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+            .items() if key not in PAGE_KEYS}
+    assert client.post(f"{BASE}/settings/wiki", data=sent | {"branch": "dev"},
+                       headers=OWN).status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].page_rules == {"split_tokens": 9000}
+
+
+@pytest.mark.parametrize("value", ["4k", "4000.5", "-1"])
+def test_a_page_rule_that_is_no_whole_number_is_refused(client, inst, value):
+    _enrich_toml(inst, "m")
+    assert _wiki(client).status_code == 303
+    before = inst.config_path.read_bytes()
+    sent = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+    response = client.post(f"{BASE}/settings/wiki", data=sent | {"split_tokens": value},
+                           headers=OWN)
+    assert response.status_code == 422
+    card = _card(_parsed(response), "wiki")
+    assert "Bitte bei „split_tokens“ eine ganze Zahl angeben" in " ".join(_warns(card))
+    fold = _pages_fold(_form_of(card, "wiki"))
+    assert is_open(fold) and fields(fold)["split_tokens"] == value
+    assert inst.config_path.read_bytes() == before
+    # Zero is the core's refusal.
+    response = client.post(f"{BASE}/settings/wiki", data=sent | {"split_tokens": "0"},
+                           headers=OWN)
+    assert response.status_code == 422 and "split_tokens" in " ".join(
+        _warns(_card(_parsed(response), "wiki")))
+    assert inst.config_path.read_bytes() == before
+
+
+def test_a_wiki_without_pages_has_no_page_rules_and_unticking_takes_them_out(client, inst):
+    _enrich_toml(inst, "m")
+    assert _wiki(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("split_tokens = 9000\n")
+    sent = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
+    # Unticking "Seitenpflege" takes the page rules the form shows out: the core refuses them
+    # without pages.
+    sent.pop("maintain_pages")
+    response = client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    sink = load_config(inst.config_path).sinks["wiki"]
+    assert sink.maintain_pages is False and sink.page_rules == {}
+    assert _pages_fold(_form_of(_card(_page(client), "wiki"), "wiki")) is None
 
 
 # --- wikis on GitLab --------------------------------------------------------------------------

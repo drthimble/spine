@@ -91,6 +91,19 @@
       <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.direct") }}</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.pr", pr=form.forge|pr_term) }}</option></select>
     </label>
     <label class="field check"><input type="checkbox" name="maintain_pages"{% if form.maintain_pages %} checked{% endif %}> {{ t("settings.sinks.wiki.maintain_pages") }}</label>
+    {#- The thresholds of the topic pages (PAGE_RULE_KEYS), only with pages: an empty field is
+       the core's default, its placeholder; open while one is set or refused. #}
+    {% if form.maintain_pages %}
+    {% set pages_help = "pages-help-" ~ form.at %}
+    <details class="advanced"{% if form.pages_open %} open{% endif %}><summary>{{ t("settings.processing.advanced") }}</summary>
+      <div class="fields">
+      {%- for key, default in page_defaults.items() %}
+        {{ text_field(form, key, key, t("settings.processing.default", value=default), "num", also=pages_help) }}
+      {%- endfor %}
+      </div>
+      <p id="{{ pages_help }}">{{ t("settings.sinks.wiki.pages_help_html", max_output=max_output, third=split_third) }}</p>
+    </details>
+    {% endif %}
 {{ approval_field(form) }}
 {{ author_field(form, view.author) }}
 {{ tag_fields(form) }}
@@ -120,13 +133,19 @@
   {{ note("info", text=t("settings.sinks.wiki.next_clone") if each.forge else t("settings.sinks.wiki.next_local"), inset=true) }}
   {% endif %}
 {{ tag_notes(each, off) }}
-  {% if each is sameas wiki and view.enrich %}
-  {# The language of the summaries ([enrich] language), chosen at the home wiki's row (with
+  {# The home wiki's row chooses the language of the summaries ([enrich] language; with
      [enrich]: without it there are no summaries), a form of its own (summary-language, its
-     anchor and the place of its message): the packs, and what a switch does right after the
-     field; its files only for a home wiki with pages that follows it (home_pages_follow). A
-     `language` of its own, by hand, wins for its pages, and the row says so (home_language: its
-     pack's name, only with pages: without, it does nothing). #}
+     anchor and the place of its message), folded under "Edit" as every wiki's form, together
+     with the home wiki's own form when it has a forge; open after a save of either (`item`) or
+     a refusal of either. The packs, and what a switch does right after the field; its files
+     only for a home wiki with pages that follows it (home_pages_follow). A `language` of its
+     own, by hand, wins for its pages, and the row says so (home_language: its pack's name,
+     only with pages: without, it does nothing). #}
+  {% set chooses = each is sameas wiki and view.enrich %}
+  {% if chooses or each.forge %}
+  {% set wiki_form = wiki_forms[each.name] %}
+  {% call form_fold(t("settings.sinks.edit"), wiki_form.open or (chooses and summary_form.refusal is not none)) %}
+  {% if chooses %}
   {% set form = summary_form %}
   <div id="summary-language">
   {{ form_note(refusal, "summary-language") }}
@@ -139,12 +158,11 @@
   </div>
   {% endif %}
   {% if each.forge %}
-  {% set form = wiki_forms[each.name] %}
-  {% call form_fold(t("settings.sinks.edit"), form.open) %}
   <form class="row form" method="post" action="{{ url_for('sinks.save_wiki', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
-{{ wiki_fields(form) }}
+{{ wiki_fields(wiki_form) }}
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
+  {% endif %}
   {% endcall %}
   {% endif %}
   </div>

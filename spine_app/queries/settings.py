@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, SAMPLING_KEYS, ConfigError,
-                          anchor_path, home_of, load_config)
+from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, PAGE_RULE_KEYS, SAMPLING_KEYS,
+                          ConfigError, EnrichConfig, anchor_path, home_of, load_config)
 from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
@@ -42,6 +42,10 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "openwebui": "OpenWebUI"}
 MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes", "openwebui")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
+# The token limits of [enrich] the language model's fold "Advanced" has, each with the core's
+# default (an unset key is that).
+TOKEN_KEYS = ("max_output_tokens", "max_input_tokens")
+TOKEN_DEFAULTS = {key: getattr(EnrichConfig, key) for key in TOKEN_KEYS}
 # The tag file the form "Tags" writes, in the instance's folder (spec §5.8).
 TAGS_FILE = "tags.txt"
 # The page counts a source's files on every load: it stops at COUNT_LIMIT files ("more than"), and
@@ -118,6 +122,9 @@ class EnrichForm:
     thinking_off: bool      # extra_body holds a way to turn thinking off (holds_way)
     # The sampling parameters (SAMPLING_KEYS) [enrich] sets, as written; an unset one is absent.
     sampling: dict | None = None
+    # The token limits (TOKEN_KEYS: max_output_tokens, max_input_tokens) [enrich] sets, as
+    # written; an unset one is absent.
+    tokens: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +153,9 @@ class WikiForm:
     # not know as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
+    # The thresholds of its topic pages (PAGE_RULE_KEYS) it sets, as written; an unset one is
+    # absent.
+    page_rules: dict | None = None
     home: bool = False               # home = true as written: the home wiki the app set up
     # With a `tags` filter: the tags of this wiki's own _meta/tags.txt the filter lacks.
     missing_tags: tuple[str, ...] = ()
@@ -475,7 +485,8 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
                       tags=_str(table, "tags"),
                       key_set=key_set, key_env=key_env,
                       thinking_off=_thinking_off(table, instance.config_path.parent),
-                      sampling={key: table[key] for key in SAMPLING_KEYS if key in table})
+                      sampling={key: table[key] for key in SAMPLING_KEYS if key in table},
+                      tokens={key: table[key] for key in TOKEN_KEYS if key in table})
 
 
 def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:
@@ -610,6 +621,7 @@ def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], insta
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     maintain_pages=maintain_pages,
+                    page_rules={key: table[key] for key in PAGE_RULE_KEYS if key in table},
                     home=table.get("home") is True,
                     missing_tags=() if is_home else _missing_tags(name, routing["tags"],
                                                                   effective),
