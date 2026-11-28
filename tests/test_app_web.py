@@ -2288,6 +2288,17 @@ def test_the_stylesheets_are_served(client):
         response.close()
 
 
+def test_two_cards_side_by_side_come_from_the_shared_stylesheet():
+    # The overview's cards side by side (.cols) are layout both apps use: base.css (byte-identical
+    # with Thalamus') holds it, two columns, one below 1020px; app.css no copy of it.
+    static = Path(__file__).parent.parent / "spine_app" / "web" / "static"
+    base = (static / "base.css").read_text(encoding="utf-8")
+    assert ".cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}" in base
+    narrow = base[base.index("@media (max-width:1020px){"):]
+    assert ".cols{grid-template-columns:1fr}" in narrow[:narrow.index("\n}\n")]
+    assert ".cols" not in (static / "app.css").read_text(encoding="utf-8")
+
+
 def test_thalamus_logo_is_served(client):
     # The copy of Thalamus' favicon the sidebar and the card "Companion apps" show.
     response = client.get(f"{BASE}/static/thalamus-favicon.svg")    # no cookie needed

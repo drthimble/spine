@@ -40,8 +40,6 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .stat details.reasons{font-size:12px;color:var(--faint)}
 .stat details.reasons>summary{cursor:pointer;color:var(--muted)}
 .stat details.reasons ul{margin:2px 0 4px;padding-left:18px;overflow-wrap:anywhere}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.cols>*{min-width:0}
 
 /* The card "Companion apps": an app's logo before its name, on the line of the text. */
 .row[data-app] .t .app-logo{display:inline-block;vertical-align:-3px;margin-right:8px}
@@ -89,9 +87,6 @@ table.list td.title .sub.red{color:var(--red)}   /* a chat whose deletion is inc
 .decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
 
 /* --- narrow windows ---------------------------------------------------------------------------- */
-@media (max-width:1020px){
-  .cols{grid-template-columns:1fr}
-}
 /* Narrow: base.css puts a row's buttons below its facts; a sink's row and a chat's head set the
    width of their facts above, with the same weight, so it is said again after them. */
 @media (max-width:760px){
