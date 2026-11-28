@@ -153,8 +153,11 @@ update or uninstall.
 lets a browser in, so it goes to stdout only and never into the log. When no app of the instance
 runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 as for
 `--quit`. Like `--quit` it creates nothing. Thalamus calls it, with `--config` of the `spine.toml`
-it includes, when **Spine** in its sidebar is clicked, and opens the URL. `--no-browser`,
-`--quit` and `--url` exclude each other.
+it includes, when **Spine** in its sidebar is clicked, and opens the URL; its overview's card
+**Companion apps** asks it as well. That card also starts Spine, with
+`spine-app --config <spine.toml> --no-browser`, detached: a start while the app of the instance
+runs already starts no second server, opens nothing and ends with rc 0. Thalamus never calls
+`spine-app --quit`. `--no-browser`, `--quit` and `--url` exclude each other.
 
 ## Protection
 
