@@ -161,14 +161,49 @@ def named_tables(doc: tomlkit.TOMLDocument, key: str):
 def set_named(doc: tomlkit.TOMLDocument, key: str, name: str, values: dict) -> None:
     """Set `values` in the table [key.<name>] of `doc`: a new table at the end of `[key]` (which
     named_tables starts if need be), else `values` set in the one there, whose other keys,
-    layout and comments stay. A `key` that holds no named tables is a ConfigRejected."""
+    layout and comments stay. A `key` that holds no named tables is a ConfigRejected.
+
+    tomlkit keeps the blank lines and comments between a table's last key and the next header
+    in that table: they belong to what follows. So a new key goes before them, not after the
+    comment of the next section; a new table takes them over from the table before it (which
+    keeps one blank line), so the comment stays above the section it stood above, and a new
+    table that something follows ends in a blank line, never glued to the header after it."""
     named = named_tables(doc, key)
     if name in named:
-        named[name].update(values)
+        table = named[name]
+        trailing = _trailing(table)
+        for value_key, value in values.items():
+            table[value_key] = value
+        table.value.body.extend(trailing)
         return
+    tables = [t for t in named.values() if isinstance(t, tomlkit.items.Table)]
+    trailing = _trailing(tables[-1]) if tables else []
+    if tables:
+        tables[-1].add(tomlkit.nl())
+        while trailing and isinstance(trailing[0][1], tomlkit.items.Whitespace):
+            trailing.pop(0)                 # the blank line stays with the table before
     table = tomlkit.table()
     table.update(values)
+    places = [i for i, (item_key, _) in enumerate(doc.body) if item_key is not None and item_key.key == key]
+    after = doc.body[places[-1] + 1][1] if places and places[-1] + 1 < len(doc.body) else None
+    if trailing or (after is not None and not isinstance(after, tomlkit.items.Whitespace)):
+        table.add(tomlkit.nl())             # something follows right after: a blank line before it
+    table.value.body.extend(trailing)
     named[name] = table
+
+
+def _trailing(table) -> list:
+    """Take the blank lines and comments after the last key of `table` (a tomlkit Table) out of
+    it and return them, as its body held them. Taken from the end only: the positions of its
+    keys stay as tomlkit indexed them."""
+    body = table.value.body
+    start = len(body)
+    while start and body[start - 1][0] is None and isinstance(
+            body[start - 1][1], (tomlkit.items.Whitespace, tomlkit.items.Comment)):
+        start -= 1
+    trailing = body[start:]
+    del body[start:]
+    return trailing
 
 
 def drop_named(doc: tomlkit.TOMLDocument, key: str, name: str) -> None:

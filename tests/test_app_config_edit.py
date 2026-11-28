@@ -213,6 +213,45 @@ def test_set_named_sets_a_named_table(before, after):
     assert tomlkit.dumps(doc) == after
 
 
+SPINE_TOML = """[app]
+x = 1
+
+# The full chats into Hindsight.
+[sinks.full]
+provider = "hindsight"
+hindsight = "mini"
+
+# The summaries into Hindsight.
+[sinks.summary]
+provider = "hindsight"
+
+# Hindsight servers.
+[hindsight.mini]
+url = "http://h:8888"
+"""
+
+
+def test_set_named_puts_new_keys_before_the_comment_of_the_next_table():
+    doc = tomlkit.parse(SPINE_TOML)
+    config_edit.set_named(doc, "sinks", "full", {"content": "full", "hindsight": "mini"})
+    assert ('[sinks.full]\nprovider = "hindsight"\nhindsight = "mini"\ncontent = "full"\n\n'
+            '# The summaries into Hindsight.\n[sinks.summary]\n') in tomlkit.dumps(doc)
+
+
+def test_a_new_named_table_keeps_the_next_sections_comment_above_it_and_a_blank_line():
+    doc = tomlkit.parse(SPINE_TOML)
+    config_edit.set_named(doc, "sinks", "new", {"provider": "wiki"})
+    text = tomlkit.dumps(doc)
+    assert ('[sinks.summary]\nprovider = "hindsight"\n\n[sinks.new]\nprovider = "wiki"\n\n'
+            '# Hindsight servers.\n[hindsight.mini]\n') in text
+    config_edit.set_named(doc, "hindsight", "other", {"url": "http://o:1"})
+    config_edit.set_named(doc, "wikis", "w", {"web_url": "https://f/a/w"})
+    config_edit.set_named(doc, "hindsight", "third", {"url": "http://t:1"})
+    text = tomlkit.dumps(doc)
+    assert '[hindsight.other]\nurl = "http://o:1"\n\n[hindsight.third]\nurl = "http://t:1"\n\n[wikis.w]\n' in text
+    assert text.endswith('[wikis.w]\nweb_url = "https://f/a/w"\n')  # the last one: no blank line at the end
+
+
 def test_named_tables_is_the_table_of_tables_itself():
     doc = tomlkit.parse('[wikis.a]\nweb_url = "u"\n')
     tables = config_edit.named_tables(doc, "wikis")
