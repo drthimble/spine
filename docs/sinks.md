@@ -224,6 +224,9 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   the end of its summary line counts them. A chat that grew and is not approved again keeps its
   old document. When the bank's documents cannot be listed, the sink ends with
   `FINISH FAILED: cannot sync from the home wiki: <reason>` (rc 2); this run's deliveries stay.
+  The comparison takes the text as Hindsight stores it: Hindsight drops control characters (all
+  below U+0020 but tab, line feed and carriage return, and DEL), so a summary that quotes one is
+  not sent again on every run.
 - **`async_sources`** works as on a chat sink: the chats of those sources go out last, and
   Hindsight extracts them in the background. While it does, the bank's listing still shows the
   summary's old hash, so the correction pass leaves alone every document with an open (pending
