@@ -33,6 +33,11 @@ SUMMARY_SUFFIX = "#summary"
 _NO_BANK = re.compile(r"Bank (?:'.*' )?not found")
 # The most of an error's body read to find that detail.
 _ERROR_BODY_LIMIT = 64 * 1024
+# What Hindsight removes from a document's text before it stores and hashes it (its
+# sanitize_text, hindsight_api/engine/llm_wrapper.py, 1.2.3): the C0 control characters but tab,
+# LF and CR, DEL, and lone UTF-16 surrogates. A summary that quotes a form feed comes back
+# without it, so a comparison must drop them too (_stored).
+_DROPPED_BY_HINDSIGHT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 
 
 class BankMissing(RuntimeError):
@@ -306,9 +311,10 @@ class HindsightSummarySink(HindsightSink):
 
     def outdated(self, doc: SinkDocument, content_hash: str) -> bool:
         """Whether the bank's copy of `doc` (its `content_hash`, from delivered) differs from
-        `doc`. The same SHA-256 of the content: False, without a request. Else GET
-        .../documents/<id> and compare its `original_text` with the content, both with CRLF made
-        LF and trimmed, so a hash Hindsight computes otherwise costs a GET, never a re-send.
+        `doc`, taken as Hindsight stores it (_stored: without the characters it drops). The same
+        SHA-256 of that text: False, without a request. Else GET .../documents/<id> and compare
+        its `original_text` with it, both _normalised, so a hash Hindsight computes otherwise
+        costs a GET, never a re-send.
         True for a document gone meanwhile (404) and for a JSON object without a string
         `original_text`: sending again is the safe side. Raises RuntimeError "cannot read <id>
         from the bank: HTTP <code>" on any other HTTP error and "…: unexpected response" on a
@@ -316,7 +322,8 @@ class HindsightSummarySink(HindsightSink):
         counts the chat as failed (FAILED, rc 2) and the next run delivers it in full from the
         retry list, so a broken path to Hindsight never re-sends a document silently, run after
         run."""
-        if hashlib.sha256(doc.content.encode("utf-8")).hexdigest() == content_hash:
+        content = _stored(doc.content)
+        if hashlib.sha256(content.encode("utf-8")).hexdigest() == content_hash:
             return False
         req = bearer_request(self._document_url(doc.document_id), api_key=self._api_key)
         try:
@@ -333,7 +340,7 @@ class HindsightSummarySink(HindsightSink):
         if not isinstance(document, dict):
             raise RuntimeError(f"cannot read {doc.document_id} from the bank: unexpected response")
         text = document.get("original_text")
-        return not isinstance(text, str) or _normalised(text) != _normalised(doc.content)
+        return not isinstance(text, str) or _normalised(text) != _normalised(content)
 
 
 def _error_body(exc: urllib.error.HTTPError) -> bytes:
@@ -358,6 +365,12 @@ def _detail(body: bytes) -> str:
     return detail if isinstance(detail, str) else ""
 
 
+def _stored(text: str) -> str:
+    """`text` as Hindsight stores it: without the characters it drops (_DROPPED_BY_HINDSIGHT)."""
+    return _DROPPED_BY_HINDSIGHT.sub("", text)
+
+
 def _normalised(text: str) -> str:
-    """`text` as outdated compares it: CRLF made LF, trimmed at both ends."""
-    return text.replace("\r\n", "\n").strip()
+    """`text` as outdated compares it: as Hindsight stores it (_stored), CRLF made LF, trimmed
+    at both ends."""
+    return _stored(text).replace("\r\n", "\n").strip()

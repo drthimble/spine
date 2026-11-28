@@ -697,6 +697,38 @@ def test_outdated_compares_original_text_when_hash_differs(monkeypatch):
     assert _summary_sink().outdated(doc, "other") is True
 
 
+def test_outdated_ignores_the_control_characters_hindsight_drops(monkeypatch):
+    """Hindsight stores a document without its control characters (a form feed a chat quoted:
+    seen on the Mac Mini, 2026-11-28): the copy that lacks them is the same, or the correction
+    pass would send the summary again on every run. Line breaks and tabs still count, and so
+    does any other change."""
+    doc = replace(_SUMMARY_DOC, content="# Caddy\n\nForm feed `\x0c` and a NUL \x00 here.\n")
+    seen = []
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        body={"original_text": "# Caddy\n\nForm feed `` and a NUL  here.\n"}, seen=seen))
+    assert _summary_sink().outdated(doc, "other") is False
+    for stored in ("# Caddy\n\nForm feed `` and a NUL  there.\n",       # another word
+                   "# Caddy Form feed `` and a NUL  here.\n"):           # the line breaks gone
+        monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+            body={"original_text": stored}, seen=seen))
+        assert _summary_sink().outdated(doc, "other") is True
+    tabbed = replace(_SUMMARY_DOC, content="# Caddy\n\na\tb\n")
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        body={"original_text": "# Caddy\n\nab\n"}, seen=seen))
+    assert _summary_sink().outdated(tabbed, "other") is True              # a tab is text
+
+
+def test_outdated_knows_hindsights_hash_of_a_text_with_control_characters(monkeypatch):
+    """Hindsight hashes the text it stores (its sanitize_text: C0 controls but tab, LF and CR,
+    DEL, lone surrogates removed): that hash matches without a request."""
+    requests = []
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(seen=requests))
+    doc = replace(_SUMMARY_DOC, content="# Caddy\n\nA\x0c B\x7f C\x01\ud800 D\tE\r\n")
+    stored = "# Caddy\n\nA B C D\tE\r\n"
+    assert _summary_sink().outdated(doc, hashlib.sha256(stored.encode()).hexdigest()) is False
+    assert requests == []
+
+
 def test_outdated_is_true_for_a_document_gone_meanwhile(monkeypatch):
     seen = []
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
