@@ -2,7 +2,13 @@
 table (spine.config); app_settings_of is the one place that checks its keys, so a key written
 below [app] by mistake (TOML puts a later top-level key into that table) is an error, not a silent
 default. A broken spine.toml does not stop the app: it starts with the defaults and shows the
-error, so the file can be repaired with the app running."""
+error, so the file can be repaired with the app running.
+
+One key is left out of spine.toml.example, the docs and every message listing [app]'s keys, so
+that only who knows of it sets it: `unlock`, the hidden options the app offers too (UNLOCKS). Hidden
+is all it is, not a lock: a hidden option still works where it is set, by hand or before it was
+hidden. "unsupported" offers what works but is kept up by nobody (formats that may break with
+their provider at any time), "experimental" what is not done yet."""
 from __future__ import annotations
 
 import tomllib
@@ -21,7 +27,11 @@ MAX_ENRICH_BATCH = 10000
 # The earlier versions of a summary a chat's page lists at most (its git history holds the rest).
 DEFAULT_SUMMARY_VERSIONS = 10
 MAX_SUMMARY_VERSIONS = 100
-_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus"})
+# The hidden options `unlock` may name, each a list of what it offers (unsupported_formats).
+UNLOCKS = ("unsupported", "experimental")
+# The keys a message about an unknown key names as valid: never `unlock`.
+_SHOWN_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus"})
+_APP_KEYS = _SHOWN_APP_KEYS | {"unlock"}
 
 
 @dataclass(frozen=True)
@@ -33,6 +43,8 @@ class AppSettings:
     summary_versions: int = DEFAULT_SUMMARY_VERSIONS
     # whether the app starts Thalamus (spine_app.thalamus) with itself
     thalamus: bool = False
+    # the hidden options the app offers too (UNLOCKS); none unless named
+    unlock: frozenset[str] = frozenset()
     # Why the defaults stand in for the file's [app], if they do: English, holding the core's
     # coded message (CodedText) or the app's catalog key (KeyedText), so a page shows it in its
     # language (spine_app.web.language.core_text).
@@ -69,15 +81,16 @@ def app_settings_of(data: dict) -> AppSettings:
     """The [app] table of `data`, a spine.toml as tomllib read it (for a caller that has read
     the file already); the defaults without one. An [app] that is no table, an unknown key, a
     port that is no integer from 1024 to 65535, an enrich_batch that is no integer from 1 to
-    MAX_ENRICH_BATCH, a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS, or a
-    thalamus that is no bool gives the defaults with `error` saying so."""
+    MAX_ENRICH_BATCH, a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS, a
+    thalamus that is no bool, or an unlock that is no list of UNLOCKS gives the defaults with
+    `error` saying so."""
     app = data.get("app", {})
     if not isinstance(app, dict):
         return _refused("config.app_not_table")
     unknown = set(app) - _APP_KEYS
     if unknown:
         return _refused("config.unknown_keys", where="[app]:", keys=", ".join(sorted(unknown)),
-                        valid=", ".join(sorted(_APP_KEYS)))
+                        valid=", ".join(sorted(_SHOWN_APP_KEYS)))
     port = app.get("port", DEFAULT_PORT)
     if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
         return AppSettings(error=KeyedText("app_table.port"))
@@ -92,5 +105,8 @@ def app_settings_of(data: dict) -> AppSettings:
     thalamus = app.get("thalamus", False)
     if not isinstance(thalamus, bool):
         return AppSettings(error=KeyedText("app_table.thalamus"))
+    unlock = app.get("unlock", [])
+    if not isinstance(unlock, list) or not all(isinstance(u, str) and u in UNLOCKS for u in unlock):
+        return AppSettings(error=KeyedText("app_table.unlock", valid=", ".join(UNLOCKS)))
     return AppSettings(port=port, enrich_batch=batch, summary_versions=versions,
-                       thalamus=thalamus)
+                       thalamus=thalamus, unlock=frozenset(unlock))

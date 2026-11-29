@@ -116,11 +116,11 @@
     <p>{{ t("settings.sources.name_help") }}</p>
     {% call more() %}
     <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
-    <p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>
+    {% if "claude-chat" in main_formats %}<p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>{% endif %}
     <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=claude_code.projects) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=claude_code.projects) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
     <p>{{ t("settings.sources.more_hermes_html", name="hermes"|format_name) }}</p>
     <p>{{ t("settings.sources.more_openwebui_html", name="openwebui"|format_name) }}</p>
-    <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name, hermes_legacy="hermes-legacy"|format_name) }}</p>
+    <p>{{ t("settings.sources.more_older_html", chatgpt="chatgpt"|format_name, perplexity="perplexity"|format_name) }}{% if "hermes-legacy" in older_formats %} {{ t("settings.sources.more_hermes_legacy_html", name="hermes-legacy"|format_name) }}{% endif %}</p>
     {% endcall %}
   </div>
 {% endcall %}
