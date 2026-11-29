@@ -52,11 +52,10 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 | Name | Format |
 |---|---|
 | claude.ai – official export | `claude-chat-export` |
-| claude.ai – console (with attachments) | `claude-chat` |
 | Claude Code | `claude-code` |
 | Hermes | `hermes` |
 | OpenWebUI | `openwebui` |
-| **Older formats:** ChatGPT, Perplexity, Hermes – old format | `chatgpt`, `perplexity`, `hermes-legacy` |
+| **Older formats:** ChatGPT, Perplexity | `chatgpt`, `perplexity` |
 
 [sources.md](sources.md) says what each format reads.
 
@@ -83,8 +82,6 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
   [OpenWebUI](sources.md#openwebui-upload-or-fetch).
 - **claude.ai – official export** also has **Upload manifest**: see
   [Fetching the claude.ai export](#fetching-the-claudeai-export).
-- **claude.ai – console** has **Script to copy**: the script for the browser console, with
-  **Copy**. The steps are in [claude-chat-import.md](claude-chat-import.md).
 - **Claude Code** is read where Claude Code keeps its transcripts (`~/.claude/projects`, on
   Windows `%USERPROFILE%\.claude\projects`, or the `projects` folder of `CLAUDE_CONFIG_DIR`
   when that is set in the environment the app was started in); nothing is copied. For
@@ -120,7 +117,7 @@ What these names mean, and how to remove junk archived before:
 4. **Add files** takes the downloaded zips.
 5. **Update now** reads them in and deletes them.
 
-This export holds no attachments; the console way has them.
+This export holds no attachments.
 
 ## Processing
 
