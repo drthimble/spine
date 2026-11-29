@@ -1570,7 +1570,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         f"{rule} For example: “my_wiki”. {not_kept}"]
     assert refused(_bank(client, name="___"), "hindsight") == [rule]
     assert refused(_wiki(client, forge="gitea"), "wiki") == [
-        "Unknown forge: the app sets up wikis with Forgejo or GitLab."]
+        "Unknown forge: the app sets up wikis with Forgejo, GitHub or GitLab."]
     assert refused(_wiki(client, tags="ai"), "wiki") == [
         "A tag filter needs a valid tag list: save the tags first (in the Tags section)."]
     assert _tags(client, TAGS).status_code == 303

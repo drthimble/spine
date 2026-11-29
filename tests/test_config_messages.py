@@ -123,13 +123,13 @@ CASES = {
                       "[sinks.w]: merge_overlap must be a number above 0 and at most 1"),
     "unknown_forge": ('[wikis.w]\nforge = 5\nweb_url = "https://g/o/r"\n',
                       "config.unknown_forge", "[wikis.w]: unknown forge 5; valid: forgejo, "
-                                              "gitlab"),
+                                              "github, gitlab"),
     "unknown_forge str": ('[wikis.w]\nforge = "it\'s"\nweb_url = "https://g/o/r"\n',
                           "config.unknown_forge", "[wikis.w]: unknown forge \"it's\"; valid: "
-                                                  "forgejo, gitlab"),
+                                                  "forgejo, github, gitlab"),
     "forge_missing": ('[wikis.w]\nweb_url = "https://g/o/r"\n',
                       "config.forge_missing", "[wikis.w]: forge is missing; valid: forgejo, "
-                                              "gitlab"),
+                                              "github, gitlab"),
     "web_url": ('[wikis.w]\nforge = "forgejo"\nweb_url = "x"\n',
                 "config.web_url",
                 "[wikis.w]: web_url must be the repository's address "
