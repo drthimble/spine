@@ -255,7 +255,7 @@ is not in the choice: the card names it with the reason, as it does a folder `la
 file or cannot be read. Without a language model there are no summaries and no choice (the default
 `de` applies), and the only wiki's form keeps its own language.
 
-**Add wiki** sets up a further wiki on a forge, Forgejo or GitLab:
+**Add wiki** sets up a further wiki on a forge, Forgejo, GitLab or GitHub:
 
 1. Create an empty repository on the forge (on GitLab a project), without a README.
 2. Choose the **Forge**, enter the **Repository address (https)**, the repository's page in the

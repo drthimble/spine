@@ -129,7 +129,7 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 - **Chat file**: a wiki's Markdown file of one chat, its summary.
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.
-- **Forge**: the server of a wiki's remote repository (Forgejo or GitLab).
+- **Forge**: the server of a wiki's remote repository (Forgejo, GitLab or GitHub).
 - **Delete list**: the chats deleted with `spine delete`; ingest never appends them again.
 - **Instance**: one `spine.toml` with its folder; the app keeps its database, secrets and logs
   there.

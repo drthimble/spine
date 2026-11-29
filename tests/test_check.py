@@ -728,6 +728,33 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
 
 
 @needs_git
+@pytest.mark.parametrize("answers, expected", [
+    ({"branches/main": (200, {"protected": True})},
+     CheckResult("ok", "sink 'wiki'", "main is protected: changes go as pull requests")),
+    ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": True}})},
+     CheckResult("ok", "sink 'wiki'", "can push to main")),
+    ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": False}})},
+     CheckResult("fail", "sink 'wiki'", "the token cannot push to main")),
+])
+def test_check_github_branch(tmp_path, monkeypatch, answers, expected):
+    """On GitHub a protected branch is one the token cannot push to: changes go as pull
+    requests; an unprotected one takes the user's right to push to the repository."""
+    from spine.wiki.forges.github import GitHubForge
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    api = "https://forge.invalid/api/v3/repos/o/wiki"
+    calls = []
+
+    def transport(method, url, body):
+        calls.append(url)
+        return answers[url.removeprefix(api).lstrip("/")]
+
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
+        lambda web_url, token: GitHubForge(web_url, token, transport=transport)))
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == expected
+    assert calls[0] == f"{api}/branches/main"
+
+
+@needs_git
 def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_is_ok(
         tmp_path, monkeypatch):
     """Without a token git clones and pushes with your own credentials: a private repository

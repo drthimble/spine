@@ -280,7 +280,7 @@ sending again is harmless. `bank` only names the sync cursor. A radar sink canno
 ## Wikis
 
 A sink with `provider = "wiki"` writes one Markdown file per chat into a git repo and, where it
-maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo or GitLab,
+maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo, GitLab or GitHub,
 its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
 `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
 sink. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
@@ -343,7 +343,7 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   whether the repository is empty or has `branch`. While all that is in place, cloning is the
   next step: `wiki repo <repo> does not exist (run spine wiki init); the forge is ready: …`. The
   forge reports the user's permission on the repository, not the token's scopes, so a read-only
-  token can look like one that can push. See [A forge](wiki-forges.md#a-forge-forgejo-gitlab).
+  token can look like one that can push. See [A forge](wiki-forges.md#a-forge-forgejo-gitlab-github).
 
 `warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
 ends it with rc 2. No line holds a key or a token: a message names a secret's source

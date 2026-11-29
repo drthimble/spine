@@ -284,7 +284,7 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
     requests (mode pr_only)]|no token: …>`. Without a token git clones and pushes with your own
     credentials, which the API does not see: the right to push is not asked, and a repository
     the forge does not show to an anonymous user is `…; the forge was not checked: …`. GETs
-    only while all is well (at most two on Forgejo, four on GitLab with a token), nothing
+    only while all is well (at most two on Forgejo, three on GitHub, four on GitLab with a token), nothing
     written."""
     try:
         forge, token = wiring.wiki_forge(sink)

@@ -89,8 +89,10 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # [wikis.wiki]
 # web_url     = "https://git.example/you/wiki"   # the repo's page: no ".git", no "/" at the end
 #   web_url   = "https://gitlab.com/team/docs/wiki"   # GitLab, subgroups allowed
+#   web_url   = "https://github.com/you/wiki"         # GitHub (or GitHub Enterprise)
 # forge       = "forgejo"                 # or
-#   forge     = "gitlab"
+#   forge     = "gitlab"                  # or
+#   forge     = "github"
 # branch      = "main"                    # default main; two wikis on one repo need two branches
 # token_env   = "SPINE_WIKI_TOKEN"        # the variable that holds the token; or
 #   token_file = ".forgejo-token"

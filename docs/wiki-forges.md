@@ -1,4 +1,4 @@
-# A forge (Forgejo, GitLab)
+# A forge (Forgejo, GitLab, GitHub)
 
 Part of [the wiki](wiki.md); several wikis and a wiki shared with colleagues are in
 [Several wikis](wiki-sharing.md).
@@ -6,9 +6,10 @@ Part of [the wiki](wiki.md); several wikis and a wiki shared with colleagues are
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's
 branch in (a merge), and after it publishes its commit, pushed to the branch or as a pull
 request. What changes on the forge (a merged pull request, your notes) comes in with the next
-run; a summary, though, is corrected in the home wiki. Two forges are known:
-`forge = "forgejo"` and `forge = "gitlab"` (gitlab.com or self-hosted). On GitLab a pull request
-is a **merge request**; this page says pull request for both.
+run; a summary, though, is corrected in the home wiki. Three forges are known, and each works the
+same for you: `forge = "forgejo"`, `forge = "gitlab"` (gitlab.com or self-hosted) and
+`forge = "github"` (github.com or GitHub Enterprise Server). On GitLab a pull request is a **merge
+request**; this page says pull request for all.
 
 ## Connecting a forge
 
@@ -24,6 +25,15 @@ is a **merge request**; this page says pull request for both.
      a Maintainer push the repo's first commit after a run committed it. `spine check` cannot
      see that protection beforehand, and it reports an instance admin who is no member of the
      project as unable to push (the run itself pushes all the same).
+   - GitHub: a fine-grained personal access token limited to this repository ("Only select
+     repositories"), with the repository permissions Contents and Pull requests: Read and write
+     (Metadata: Read comes by itself). A classic token with the scope `repo` works too, but for
+     all your repositories. GitHub says of a branch only whether it is protected, not whether the
+     token may push to it: a protected branch counts as one the token cannot push to, so a push
+     it refuses goes as a pull request (the [fallback](#publishing-mode-and-the-fallback)) and
+     `spine check` says "main is protected: changes go as pull requests". An admin pushes into a
+     protected branch anyway unless the rule forbids bypassing it, and on your own account you
+     are always admin. Branch protection on a private repository needs GitHub Pro or Team.
 2. Give the wiki a connection and name it in its sink:
 
    ```toml
@@ -45,13 +55,14 @@ is a **merge request**; this page says pull request for both.
 
 The keys of the connection `[wikis.<name>]` (Thalamus reads the same table):
 
-- `forge` and `web_url` are required. `web_url` is the repository's page, without
+- `forge` (`forgejo`, `gitlab` or `github`) and `web_url` are required. `web_url` is the repository's page, without
   credentials, `.git` or a `/` at the end, and the connection's one address: git clones, fetches
   and pushes `web_url` + `.git` (over https, or http), the pages link to it, and the forge's API
   address comes from it. Forgejo:
   `http(s)://host/owner/repo`; GitLab: `http(s)://host/group[/subgroup…]/project`, subgroups at
   any depth. A GitLab installed under a sub-path of its host cannot be told from a subgroup and is
-  not supported.
+  not supported. GitHub: `http(s)://host/owner/repo`; on github.com the API is
+  `https://api.github.com`, on any other host (GitHub Enterprise Server) `/api/v3` below it.
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
   credentials (a credential helper) and the forge's API none. A token that cannot

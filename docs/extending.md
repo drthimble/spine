@@ -301,14 +301,17 @@ raised) and records each request in `calls`.
 ## Adding a forge (a new wiki host)
 
 A wiki with a forge pulls from and publishes to a repository there (see
-[A forge](wiki-forges.md#a-forge-forgejo-gitlab)). Fetch, merge and push are plain git, the same for
+[A forge](wiki-forges.md#a-forge-forgejo-gitlab-github)). Fetch, merge and push are plain git, the same for
 every forge (`spine/wiki/remote.py`), and so is the `Publisher` around them
 (`spine/wiki/publish.py`); an adapter covers what differs: the addresses, the web links, the
-heading anchors and the API for a branch's protection and for pull requests. Two are built in,
-`ForgejoForge` and `GitLabForge` (gitlab.com and self-hosted, projects in subgroups), both on a
-shared REST base class in the same module.
+heading anchors and the API for a branch's protection and for pull requests. Three are built in,
+one file each in `spine/wiki/forges/`: `ForgejoForge`, `GitLabForge` (gitlab.com and
+self-hosted, projects in subgroups) and `GitHubForge` (github.com and GitHub Enterprise Server),
+all on the shared REST base class `RestForge` of `spine/wiki/forge.py`. Everything that differs
+between forges lives in the forge's file.
 
-**1. Implement the `Forge` Protocol** (`spine/wiki/forge.py`):
+**1. Implement the `Forge` Protocol** (`spine/wiki/forge.py`) in a file of its own,
+`spine/wiki/forges/<name>.py`, best on `RestForge`:
 
 ```python
 class Forge(Protocol):
@@ -323,7 +326,10 @@ class Forge(Protocol):
     def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
     def open_pull(self, head: str, base: str, title: str, body: str) -> str: ...  # its URL
 
-# and on the class, which load_config calls without an instance:
+# and on the class, which load_config, the pages and the app read without an instance:
+#     NAME = "Forgejo"                 # the forge's name on the pages and in messages
+#     ANCHORS = "forgejo"              # its anchor rule's name in wiki-schema.toml (Thalamus)
+#     PULL_TERM = "pull_request"       # or "merge_request": what the app calls a pull request
 #     @staticmethod
 #     def parse_web_url(web_url: str) -> tuple[str, str]: ...      # (API base, full_name)
 ```
@@ -336,8 +342,10 @@ class Forge(Protocol):
 - `full_name` is the repository's whole path, as messages name the repository. What git clones
   is `web_url` + `.git` for every forge (`spine.wiki.forge.clone_url`, the rule Thalamus shares):
   a forge whose https clone address has another form does not fit.
-- `slug` is a function of `spine/wiki/anchors.py` (`slug` for Forgejo, `gitlab_slug` for GitLab);
-  add one there for a forge that builds anchors otherwise.
+- `slug` is the forge's anchor rule: `anchors.slug` for Forgejo (and a wiki without a forge),
+  `gitlab_slug` and `github_slug` in their forge's file; write one there for a forge that builds
+  anchors otherwise, and the same rule under the name `ANCHORS` in Thalamus' `thalamus/forges/`,
+  which checks the wiki's links with it.
 - The links go into the pages and `review.md` as they are: quote the branch and the path.
 - `repository` raises `RepositoryNotFound` (a `ForgeError`) for a repository the forge does not
   show. `branch_rights` of a missing branch is not protected; with a token, ask `repository`
@@ -353,10 +361,10 @@ class Forge(Protocol):
 - HTTP over `urllib` only, with an injectable `transport` (`(method, url, body) -> (status,
   parsed JSON)`) for the tests.
 
-**2. Register it** in `FORGES` (same file), which today reads:
+**2. Register it** in `FORGES` (`spine/wiki/forges/__init__.py`), which today reads:
 
 ```python
-FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
+FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge, "github": GitHubForge}
 ```
 
 A wiki connection's `forge` names the entry. `load_config` checks the name and `web_url`
@@ -364,7 +372,8 @@ A wiki connection's `forge` names the entry. `load_config` checks the name and `
 wiki builder puts the `Publisher` around it, and the wiki takes the forge's `slug` for its pages.
 
 **3. Test** without the network: the adapter through its `transport`
-(`tests/test_wiki_forge.py`, `tests/test_wiki_forge_gitlab.py` record every request), the sink
+(`tests/test_wiki_forge.py`, `tests/test_wiki_forge_gitlab.py`, `tests/test_wiki_forge_github.py`
+record every request), the sink
 and the CLI with `FakeForge` (`tests/wiki_helpers.py`; the CLI tests patch `FORGES` with
 `monkeypatch.setitem`) and a local bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the
 forge tests in `tests/test_cli_wiki.py`).

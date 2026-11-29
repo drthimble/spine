@@ -5,7 +5,7 @@ its [enrichment](enrichment.md) (title, summary, decisions, facts), and, in a wi
 pages, the chats' topic labels mapped onto topics, one page per topic that the LLM writes as a
 summary of the chats' summaries, an entry page, an index and a review view, all in one commit
 per run, in the [language](wiki-pages.md#languages) you choose for it. With a
-[forge](wiki-forges.md#a-forge-forgejo-gitlab) it pulls the forge's branch before every run and publishes after
+[forge](wiki-forges.md#a-forge-forgejo-gitlab-github) it pulls the forge's branch before every run and publishes after
 it, pushed or as a pull request. Besides the sync cursor and the retry list in the SSOT, which are
 keyed by the repo's path, and, for a wiki with `approval = "manual"`, its approvals (kept in the
 SSOT by sink name), the repo is the wiki's whole state.
@@ -31,7 +31,7 @@ Thalamus).
 - [Several wikis](wiki-sharing.md#several-wikis): [the home wiki](wiki-sharing.md#the-home-wiki), a shared wiki, the tags a
   wiki brings along
 - [Approval and `maintain_pages`](#approval-and-maintain_pages)
-- [A forge (Forgejo, GitLab)](wiki-forges.md#a-forge-forgejo-gitlab)
+- [A forge (Forgejo, GitLab, GitHub)](wiki-forges.md#a-forge-forgejo-gitlab-github)
 - [Deleting a chat](#deleting-a-chat) · [The run log](#the-run-log) ·
   [Reading the wiki through Thalamus](wiki-forges.md#reading-the-wiki-through-thalamus)
 
@@ -57,7 +57,7 @@ spine sync --sink home
 ```
 
 A wiki with topic pages, local or on a forge, is then usually a further wiki sink (see
-[Several wikis](wiki-sharing.md#several-wikis) and [A forge](wiki-forges.md#a-forge-forgejo-gitlab)).
+[Several wikis](wiki-sharing.md#several-wikis) and [A forge](wiki-forges.md#a-forge-forgejo-gitlab-github)).
 
 - `repo` is required, and must be the top of a git work tree. A folder inside another repo (the
   pipeline's checkout, a dotfiles repo in your home) is refused, because the commit would land in

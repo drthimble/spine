@@ -1454,7 +1454,7 @@ def test_sinks_renders_in_english(client, complete):
                                  "up: the instance's wikis/home")
     assert help_.one("#wiki-name-help").text.startswith("Name: the sink's name in Spine")
     more = help_.one("summary", text="More").closest("details").text
-    for text in ("Setup: an additional wiki lives on a forge, Forgejo or GitLab",
+    for text in ("Setup: an additional wiki lives on a forge, Forgejo, GitLab",
                  "Token: on Forgejo, an access token with write access",
                  "GitLab: the first push to an empty project needs a Maintainer",
                  "Publish: “directly to the branch” writes every change straight into it;",
@@ -1591,7 +1591,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
         "banks copy from it. If you remove it from spine.toml by hand, the app sets it up again "
         "at the next start."]
     assert refused(_wiki(client, original_name="home", name="home"), "wiki") == [
-        "This wiki has no connection: the form sets up wikis with a forge (Forgejo or GitLab); "
+        "This wiki has no connection: the form sets up wikis with a forge (Forgejo, GitLab or GitHub); "
         "a wiki without a connection is changed by hand in spine.toml."]
     # spine.toml that cannot be written, with a key typed in.
     def broken(path, change):

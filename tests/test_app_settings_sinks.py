@@ -1471,7 +1471,7 @@ HOME_LINE = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
 NO_HOME_REMOVAL = ("Das Home-Wiki bleibt: Es ist die Heimat deiner Zusammenfassungen, die "
                    "weiteren Wikis und die Banken kopieren aus ihm. Nimmt man es von Hand aus "
                    "der spine.toml, legt die App es beim nächsten Start wieder an.")
-FORGE_ONLY = "Wikis mit einer Forge (Forgejo oder GitLab) ein"
+FORGE_ONLY = "Wikis mit einer Forge (Forgejo, GitLab oder GitHub) ein"
 
 
 def _remove_wiki(client, name):

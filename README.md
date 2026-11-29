@@ -4,7 +4,7 @@
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
 a news radar (a separate project) that proposes questions from your own turns, and git
-[wikis](docs/wiki.md): your home wiki, one on a Forgejo or GitLab forge, one shared with colleagues.
+[wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one shared with colleagues.
 An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
 summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
@@ -99,7 +99,7 @@ the file `--config` names; `--db` overrides the database.
   [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
   [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;
   [docs/wiki-sharing.md](docs/wiki-sharing.md): several wikis, the home wiki, a shared wiki;
-  [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo and GitLab, Thalamus.
+  [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo, GitLab and GitHub, Thalamus.
 - [docs/deleting.md](docs/deleting.md): deleting chats.
 - [docs/architecture.md](docs/architecture.md): how it fits together, the glossary, the
   invariants.
