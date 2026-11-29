@@ -6,7 +6,7 @@ proportions: 52 of 64 units, corner 11.6) with a soft lift, one grey (#9aa1a9), 
 glows: one disc between four vertebral bodies, set as a slanted column. Mint (default) or violet
 (405 nm), like the night logo, but more saturated so that it carries on white.
 
-Sister icons, drawn by the same rules: Thalamus (knowledge-proxy/icon/thalamus_day.py),
+Sister icons, drawn by the same rules: Thalamus (thalamus/icon/thalamus_day.py),
 Dr.Thimble (drthimble/icon/drthimble_day.py) and Colliculus
 (drthimble/icon/colliculus/colliculus_day.py).
 

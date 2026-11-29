@@ -423,7 +423,7 @@ def test_list_items_stay_one_line(tmp_path):
 
 
 # Thalamus' fact reader, the contract of a hard fact's line: copied from
-# knowledge-proxy src/thalamus/sources/wiki/page.py (_FACT). The bold text is the key.
+# Thalamus src/thalamus/sources/wiki/page.py (_FACT). The bold text is the key.
 THALAMUS_FACT = re.compile(r"\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*(.+?)\*\*\s*:?\s*(.*)$")
 
 

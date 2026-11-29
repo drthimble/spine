@@ -24,7 +24,7 @@ See [the app](docs/app.md).
 
 ## Spine, Thalamus and Dr.Thimble
 
-Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/knowledge-proxy)
+Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/thalamus)
 lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
 Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
 own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
@@ -39,8 +39,8 @@ package that installs Spine and Thalamus together for colleagues.
 - **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
   ```bash
-  git clone https://git.example.com/tcgoellnitz/knowledge-pipeline.git
-  cd knowledge-pipeline
+  git clone https://git.example.com/tcgoellnitz/spine.git
+  cd spine
   uv sync --locked --extra app
   ```
 
