@@ -41,7 +41,7 @@ def test_fork_yields_two_branches_trunk_keeps_base_id():
     ids = {b.fork_doc_id for b in branches}
     assert DOC in ids                    # trunk (first-seen A1) keeps base id
     assert len(branches) == 2
-    other = [b for b in branches if b.fork_doc_id != DOC][0]
+    other = next(b for b in branches if b.fork_doc_id != DOC)
     assert other.fork_doc_id.startswith(DOC + "#")
     assert all(b.turns[0].content == "Q1" for b in branches)
 

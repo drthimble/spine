@@ -61,7 +61,7 @@ def running_url(exe: Path) -> str | None:
     fails, prints no URL or does not answer within STATUS_TIMEOUT."""
     try:
         done = subprocess.run([str(exe), "app", "--url"], stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, encoding="utf-8",
+                              capture_output=True, check=False, text=True, encoding="utf-8",
                               errors="replace", timeout=STATUS_TIMEOUT, **_no_window())
     except (subprocess.TimeoutExpired, OSError):
         return None
@@ -147,7 +147,7 @@ def stop(exe: Path) -> bool:
         return False
     try:
         done = subprocess.run([str(exe), "app", "--quit"], stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, encoding="utf-8",
+                              capture_output=True, check=False, text=True, encoding="utf-8",
                               errors="replace", timeout=QUIT_TIMEOUT, **_no_window())
     except subprocess.TimeoutExpired as exc:
         raise ThalamusError(f"{exe} app --quit did not end within {QUIT_TIMEOUT:g} s") from exc

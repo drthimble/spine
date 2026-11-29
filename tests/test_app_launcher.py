@@ -137,7 +137,7 @@ def _in_thread(target, *args, **kwargs):
     def run():
         try:
             outcome.append(target(*args, **kwargs))
-        except BaseException as exc:     # noqa: BLE001 - reported by the test, not swallowed
+        except BaseException as exc:     # reported by the test, not swallowed
             outcome.append(exc)
 
     thread = threading.Thread(target=run, daemon=True)
@@ -371,7 +371,6 @@ def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch
         calls.append(secret)
         if len(calls) == 2:
             held.release()          # the other start quits: it answers no more and lets go
-        return None
 
     load_or_create_secret(inst)
     monkeypatch.setattr(launcher, "find_running", ends_on_the_second_call)
@@ -1229,6 +1228,6 @@ def test_secret_not_in_log(tmp_path, monkeypatch, capsys):
 
 def test_python_m_spine_app_is_the_launcher():
     out = subprocess.run([sys.executable, "-m", "spine_app", "--help"], cwd=ROOT,
-                         capture_output=True, text=True)
+                         capture_output=True, check=False, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.startswith("usage: spine-app") and "--no-browser" in out.stdout

@@ -251,7 +251,7 @@ def disabled(control: Node) -> bool:
 _COMPOUND = re.compile(r"(?P<tag>[a-zA-Z][a-zA-Z0-9-]*|\*)?"
                        r"(?P<rest>(?:#[\w-]+|\.[\w-]+|\[[^\]]+\])*)")
 _PART = re.compile(r"""\#(?P<id>[\w-]+)|\.(?P<cls>[\w-]+)|\[\s*(?P<attr>[\w:-]+)\s*
-    (?:(?P<op>[~^$*]?=)\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\]\s"']+)))?\s*\]""", re.X)
+    (?:(?P<op>[~^$*]?=)\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\]\s"']+)))?\s*\]""", re.VERBOSE)
 _TOKEN = re.compile(r"""\s*(>|(?:[^\s>\[]|\[(?:"[^"]*"|'[^']*'|[^\]])*\])+)""")
 
 

@@ -370,7 +370,7 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
     _ingest(db, FORK)                                 # grown, then forked: two branches
     texts = approval_view.preview(cfg, "team", db, base)
     assert len(texts) == 2 and all(text.endswith("\n") for text in texts)
-    assert [text.splitlines()[0] for text in texts][0] == f"=== {base} ==="
+    assert texts[0].splitlines()[0] == f"=== {base} ==="
 
 
 def test_preview_says_none_for_a_chat_without_a_context(tmp_path):

@@ -16,9 +16,10 @@ import urllib.error
 import urllib.request
 import warnings
 import zipfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Self
 
 import pytest
 
@@ -121,7 +122,7 @@ class FakeResponse:
         self.status = status
         self.body = body
 
-    def __enter__(self) -> FakeResponse:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc) -> bool:

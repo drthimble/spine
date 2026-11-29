@@ -86,7 +86,7 @@ def auth_env(token: str | None) -> dict[str, str]:
            "LC_ALL": "C", "LANGUAGE": "C"}
     config = _inherited_config(token)
     if token is not None:
-        basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
+        basic = base64.b64encode(f"spine:{token}".encode()).decode("ascii")
         config += [("http.extraHeader", ""),
                    ("http.extraHeader", f"Authorization: Basic {basic}"),
                    ("credential.helper", "")]
@@ -140,7 +140,7 @@ def run(repo: str | Path, *args: str, token: str | None = None,
     if author is not None:
         env.update(author.env())
     try:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False,
                               encoding="utf-8", errors="replace", env=env)
     except FileNotFoundError:
         raise WikiRepoError(

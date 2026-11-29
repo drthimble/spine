@@ -1,5 +1,4 @@
 import json
-import socket
 import tomllib
 import urllib.error
 from pathlib import Path
@@ -267,7 +266,7 @@ def test_a_way_refused_with_422_is_skipped_too():
     (TimeoutError("timed out"), "a test request failed: timed out"),
     (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
      "a test request failed: [Errno 61] Connection refused"),
-    (socket.timeout(), "a test request failed: TimeoutError"),
+    (TimeoutError(), "a test request failed: TimeoutError"),
     (json.JSONDecodeError("Expecting value", "<html>", 0),
      "a test request failed: Expecting value: line 1 column 1 (char 0)"),
 ])

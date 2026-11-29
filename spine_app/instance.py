@@ -18,6 +18,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 from spine.backup import COPY_SUFFIX, SIDE_FILES, UNPACKED_PREFIX, UNPACKED_SUFFIX
 from spine.config import NO_HOME
@@ -175,7 +176,7 @@ class InstanceLock:
             finally:
                 os.close(fd)
 
-    def __enter__(self) -> InstanceLock:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc_info) -> None:

@@ -63,7 +63,7 @@ class PageBot:
         user = messages[1]["content"]
         topic = user.split("\n", 1)[0].removeprefix("Topic: ")
         kind = response_format["json_schema"]["name"].removeprefix("wiki_")
-        new = tuple(re.findall(r"^### (\S+) · ", user, re.M))
+        new = tuple(re.findall(r"^### (\S+) · ", user, re.MULTILINE))
         if kind == "split":
             self.calls.append(Call(kind, topic, new, None, user))
             groups = self.splits.get(topic, {})
@@ -83,7 +83,7 @@ class PageBot:
                 return Completion(outcome, "stop", 100, 10)
             if isinstance(outcome, Completion):
                 return outcome
-        old = tuple(re.findall(r"^- (\d{4}/\S+) · \d{4}-", user, re.M))
+        old = tuple(re.findall(r"^- (\d{4}/\S+) · \d{4}-", user, re.MULTILINE))
         state = list(current["state"]) if current else []
         state += [{"text": f"Fact {ref}", "sources": [ref]} for ref in new]
         pad = "x" * 3000 + " " if topic in self.big else ""
@@ -425,8 +425,8 @@ def test_a_page_broken_by_hand_is_rendered_anew(tmp_path):
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
     texts = {topic: page(tmp_path, topic) for topic in ("ai/x", "web/old")}
-    for topic in texts:
-        (tmp_path / page_path(topic)).write_text(texts[topic].replace(
+    for topic, text in texts.items():
+        (tmp_path / page_path(topic)).write_text(text.replace(
             f'title: "Page {topic}"', f"title Page {topic}", 1), encoding="utf-8")
     # web/old loses its page: topics.toml renames it.
     (tmp_path / "_meta" / "topics.toml").write_text(

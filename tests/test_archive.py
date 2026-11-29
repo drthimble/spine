@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 import stat
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -302,7 +302,7 @@ def test_rewritten_file_keeps_the_old_version_dated(tmp_path):      # rule 5
     assert arc.mirror("claude-code", root).n_archived == 1
     [dated] = [n for n in _versions(out) if n != "s1.jsonl.xz"]
     assert _DATED.fullmatch(dated)
-    stamp = datetime.fromtimestamp(old_mtime // 1_000_000_000, timezone.utc)
+    stamp = datetime.fromtimestamp(old_mtime // 1_000_000_000, UTC)
     stamp = stamp.strftime("%Y%m%dT%H%M%S")
     assert dated == f"s1.jsonl.{stamp}.xz"                # the old main file's date, UTC
     assert _unpacked(out / dated) == old
@@ -319,7 +319,7 @@ def test_dated_name_already_taken_gets_a_counter(tmp_path):         # rule 5, na
         os.utime(s1, ns=(fixed, fixed))                   # every version carries the same date
         arc.mirror("claude-code", root)
         fixed += 1                                        # rule 1 must not hide the rewrite
-    stamp = datetime.fromtimestamp(1_800_000_000, timezone.utc).strftime("%Y%m%dT%H%M%S")
+    stamp = datetime.fromtimestamp(1_800_000_000, UTC).strftime("%Y%m%dT%H%M%S")
     assert _versions(out) == [f"s1.jsonl.{stamp}-2.xz", f"s1.jsonl.{stamp}.xz", "s1.jsonl.xz"]
     assert _unpacked(out / f"s1.jsonl.{stamp}.xz") == b"one\n"
     assert _unpacked(out / f"s1.jsonl.{stamp}-2.xz") == b"two\n"

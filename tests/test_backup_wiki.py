@@ -289,9 +289,8 @@ def test_restore_writes_a_chat_file_without_a_chat_id(repo, tmp_path):
 
 def test_preview_refuses_a_locked_index(repo, tmp_path):
     _write(repo / ".git" / "index.lock", "")
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            wiki_restore_preview(z, _cfg(tmp_path), frozenset())
+    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z, pytest.raises(BackupError) as exc:
+        wiki_restore_preview(z, _cfg(tmp_path), frozenset())
     assert _code(exc) == "restore.wiki_locked"
 
 
@@ -299,9 +298,8 @@ def test_preview_refuses_a_link_it_would_write_through(repo, tmp_path):
     _write(tmp_path / "elsewhere" / "x.md", "keep\n")
     os.symlink(tmp_path / "elsewhere", repo / "linked")
     _write(repo / ".git" / "info" / "exclude", "linked\n")    # ignored: not a file git sees
-    with _backup(tmp_path, {"linked/x.md": "evil\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
+    with _backup(tmp_path, {"linked/x.md": "evil\n"}) as z, pytest.raises(BackupError) as exc:
+        restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
     assert _code(exc) == "restore.wiki_entry"
     assert (tmp_path / "elsewhere" / "x.md").read_text() == "keep\n"
     assert _log(repo) == ["start"]
@@ -348,7 +346,6 @@ def test_restore_refuses_a_home_wiki_with_forge(tmp_path, case):
         init_local_wiki(tmp_path / "wikis")
         (tmp_path / "wikis" / "home").mkdir()
         cfg = _cfg(tmp_path)
-    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z:
-        with pytest.raises(BackupError) as exc:
-            restore_home_wiki(z, cfg, frozenset(), CREATED)
+    with _backup(tmp_path, {"SCHEMA.md": "schema\n"}) as z, pytest.raises(BackupError) as exc:
+        restore_home_wiki(z, cfg, frozenset(), CREATED)
     assert _code(exc) == "restore.wiki_target"

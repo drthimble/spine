@@ -36,11 +36,11 @@ import ntpath
 import os
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Callable
 
 from spine.errtext import typed_text
 from spine.fsio import replace_atomically
@@ -367,7 +367,7 @@ def _versions(main: Path, name: str) -> list[Path]:
 def _dated_name(main: Path, name: str) -> Path:
     """A free name for the main file as a dated version: `<name>.<YYYYMMDDTHHMMSS>.xz` from its
     modification time (UTC), with `-2`, `-3` ... before `.xz` when that name is taken."""
-    mtime = datetime.fromtimestamp(main.stat().st_mtime_ns // 1_000_000_000, timezone.utc)
+    mtime = datetime.fromtimestamp(main.stat().st_mtime_ns // 1_000_000_000, UTC)
     stem = f"{name}.{mtime.strftime('%Y%m%dT%H%M%S')}"
     candidate, n = main.parent / f"{stem}.xz", 1
     while candidate.exists():
@@ -384,7 +384,8 @@ def _relation(src: Path, packed: Path) -> str:
     `packed` cannot be opened or unpacked (OSError, lzma.LZMAError, EOFError)."""
     with src.open("rb") as a:
         try:
-            b = lzma.open(packed, "rb")
+            # opened apart from the `with` below to tell its errors from those of reading
+            b = lzma.open(packed, "rb")  # noqa: SIM115
         except _FILE_ERRORS as exc:
             raise _BrokenVersion(packed, exc) from exc
         with b:

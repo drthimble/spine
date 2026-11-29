@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer.base import (epoch_iso, nearest_anchor, source_file, ts_fields,
                                    walk_tree)

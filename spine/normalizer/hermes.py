@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer.base import epoch_iso, first_json_line, json_lines, source_file, ts_fields
 from spine.schema import NormalizationError, RawEvent, compute_document_id

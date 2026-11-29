@@ -8,7 +8,6 @@ import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeVar
 
 from spine.errtext import os_reason
 from spine.messages import CodedError
@@ -225,10 +224,8 @@ def home_wiki(config: Config) -> SinkConfig | None:
     return home_of(wikis, lambda wiki: wiki.home is True)
 
 
-T = TypeVar("T")      # a wiki sink, as home_of's caller holds it
-
-
-def home_of(wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
+# T: a wiki sink, as home_of's caller holds it
+def home_of[T](wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
     """The home wiki among the wiki sinks `wikis` (SinkConfigs, or the app's raw [sinks.<name>]
     tables): the one `is_home` (home = true), else the only one, else None."""
     return next((wiki for wiki in wikis if is_home(wiki)), wikis[0] if len(wikis) == 1 else None)

@@ -1,8 +1,8 @@
 # spine/normalizer/hermes_legacy.py
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer.base import first_json_line, json_lines, source_file, ts_fields
 from spine.normalizer.hermes import (DROPPED_SESSION_SOURCES, has_id, is_injected,

@@ -15,6 +15,7 @@ import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Self
 
 # The prefix of the extra line; the app reads it (spine_app): keep it.
 MESSAGE_LINE = "spine-message: "
@@ -362,7 +363,7 @@ class CodedText(str):
     JSON line before that line."""
     messages: tuple[Message, ...]
 
-    def __new__(cls, text: str = "", messages: tuple[Message, ...] = ()) -> CodedText:
+    def __new__(cls, text: str = "", messages: tuple[Message, ...] = ()) -> Self:
         self = super().__new__(cls, text)
         self.messages = tuple(messages)
         return self

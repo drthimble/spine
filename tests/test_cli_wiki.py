@@ -9,6 +9,7 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, dele
                                enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
 from tests.helpers import ingest_copy, needs_git, text
+from datetime import UTC
 
 
 # --- the wiki sink -----------------------------------------------------------------------------
@@ -394,7 +395,7 @@ def _rewrite_setup(tmp_path, monkeypatch):
     try:
         ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
         docs = log.document_ids()
-        put_enrichment(db, log, [d for d in docs if d != doc][0], topics=(_TOPIC,))
+        put_enrichment(db, log, next(d for d in docs if d != doc), topics=(_TOPIC,))
     finally:
         log.close()
     _LLM(monkeypatch)
@@ -537,7 +538,7 @@ def test_cli_redo_keeps_the_file_of_a_chat_whose_new_summary_failed(tmp_path, mo
     chat's new summary fails, and `wiki rewrite --since T` writes only the other chat's file
     anew; the failed chat's file keeps its correction by hand, byte for byte."""
     import json
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from spine import wiring
     from spine.log import EventLog
@@ -567,7 +568,7 @@ def test_cli_redo_keeps_the_file_of_a_chat_whose_new_summary_failed(tmp_path, mo
             return super().complete(messages, response_format)
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: PerChat([]))
-    since = datetime.now(timezone.utc).isoformat()
+    since = datetime.now(UTC).isoformat()
     assert main(["enrich", "--all", "--config", str(cfg)]) == 2
     capsys.readouterr()
     assert main(["wiki", "rewrite", "--since", since, "--config", str(cfg)]) == 0
@@ -697,9 +698,9 @@ def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, caps
          f"sink 'wiki': the split prompt is invalid: {split_prompt}: unknown placeholder(s): "
          f"$page; allowed: $language")]
     for file, content, error in cases:
-        for other in shipped:                    # the others valid
+        for other, valid in shipped.items():     # the others valid
             if other != file:
-                other.write_text(shipped[other], encoding="utf-8")
+                other.write_text(valid, encoding="utf-8")
         if content is None:
             file.unlink(missing_ok=True)
         else:

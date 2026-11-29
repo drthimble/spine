@@ -82,4 +82,4 @@ CREATE TABLE IF NOT EXISTS enrichments (
 # Each table's CREATE statement in DDL, by name: what a read-only connection creates as an empty
 # TEMP table in place of one the file does not have.
 TABLES = {match.group(1): match.group(0)
-          for match in re.finditer(r"CREATE TABLE IF NOT EXISTS (\w+) \(.*?\n\);", DDL, re.S)}
+          for match in re.finditer(r"CREATE TABLE IF NOT EXISTS (\w+) \(.*?\n\);", DDL, re.DOTALL)}

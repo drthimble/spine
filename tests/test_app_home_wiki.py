@@ -10,8 +10,8 @@ import pytest
 
 pytest.importorskip("tomlkit")
 
-from spine.config import home_wiki, load_config                 # noqa: E402
-from spine_app.home_wiki import HOME_SINK, ensure_home_wiki     # noqa: E402
+from spine.config import home_wiki, load_config
+from spine_app.home_wiki import HOME_SINK, ensure_home_wiki
 
 FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
 
@@ -51,7 +51,7 @@ def _config(tmp_path: Path, text: str) -> Path:
 
 def _is_git_repo(path: Path) -> bool:
     done = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"],
-                          capture_output=True, text=True)
+                          capture_output=True, check=False, text=True)
     return done.returncode == 0 and done.stdout.strip() == ".git"
 
 

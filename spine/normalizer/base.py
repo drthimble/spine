@@ -5,13 +5,12 @@ as ISO-8601) and its `source_file`."""
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Hashable, Iterator, Mapping, Protocol, Sequence, TypeVar
+from typing import Any, Protocol
 
 from spine.schema import NormalizationError
-
-T = TypeVar("T")
 
 
 class Normalizer(Protocol):
@@ -75,13 +74,13 @@ def epoch_iso(value: Any) -> str | None:
     """Epoch seconds (an int or a float, not a bool) as ISO-8601 in UTC, for `ts_fields`; None
     for anything else."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+        return datetime.fromtimestamp(value, tz=UTC).isoformat()
     return None
 
 
-def walk_tree(nodes: Sequence[T], node_id: Callable[[T], Hashable],
-              parent_id: Callable[[T], Hashable | None],
-              sort_key: Callable[[T], Any]) -> list[T]:
+def walk_tree[T](nodes: Sequence[T], node_id: Callable[[T], Hashable],
+                 parent_id: Callable[[T], Hashable | None],
+                 sort_key: Callable[[T], Any]) -> list[T]:
     """The nodes of a forest in pre-order: each root (`parent_id` None), then its subtree;
     siblings ordered by `sort_key` (ties keep their order in `nodes`), so the oldest sibling
     comes first (the trunk) and every parent before its children. Iterative (an explicit stack

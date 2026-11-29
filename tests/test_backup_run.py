@@ -534,8 +534,8 @@ def test_restore_uses_the_restored_config_for_db_and_wiki(tmp_path, monkeypatch,
     rc, lines = _restore(capsys, str(out))
     assert rc == 2
     other = instance / "data" / "other.db"
-    assert (f"current: none (missing) — chats deleted since the backup are not known and come "
-            f"back; delete them again by hand") in lines
+    assert ("current: none (missing) — chats deleted since the backup are not known and come "
+            "back; delete them again by hand") in lines
     assert f"home wiki {(instance / 'wikis' / 'other').resolve()}: 2 new, 0 changed, " \
            f"0 removed" in lines
     assert "working copy missing: a new repo is made" in lines
@@ -722,7 +722,7 @@ def test_broken_config_without_the_config_part_is_rc2(instance, capsys):
         rc, lines = _restore(capsys, *argv)
         assert rc == 2
         (line,) = lines
-        assert line.startswith(f"config error: invalid TOML in spine.toml")
+        assert line.startswith("config error: invalid TOML in spine.toml")
         assert_said(_restore_said(capsys, *argv), "config.invalid_toml", line)
     assert _tree(instance) == before
 
@@ -755,7 +755,6 @@ def test_restore_yes_ignores_sigterm_sigint_and_sighup(instance, capsys, monkeyp
 
 
 def test_the_unzipped_db_is_removed_and_errors_name_the_zip(instance, capsys, monkeypatch):
-    import sqlite3
     out = _backup(capsys, instance)
 
     def unzipped() -> list[str]:

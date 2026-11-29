@@ -515,7 +515,7 @@ def test_probe_times_out_on_a_silent_endpoint(short_probe):
 
 @pytest.mark.parametrize("status, body", [
     (200, MODELS), (200, b"not json"), (404, b""), (401, b""), (403, b""),
-    (500, f"echo: Authorization: Bearer {KEY}".encode("utf-8")),
+    (500, f"echo: Authorization: Bearer {KEY}".encode()),
 ], ids=["listed", "no-list", "no-models", "401", "403", "500-echoing-the-key"])
 def test_probe_messages_hold_no_key(monkeypatch, short_probe, status, body):
     answer_probes(monkeypatch, status, body)

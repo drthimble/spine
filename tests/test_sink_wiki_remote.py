@@ -1075,7 +1075,7 @@ def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
     text = wiki.text(page)
     assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
     assert "(#fragen-antworten)" not in text and "(#version-3-5)" not in text
-    exists = lambda p: (wiki.repo / p).is_file()      # noqa: E731
+    exists = lambda p: (wiki.repo / p).is_file()
     assert validate_page(text, HEADINGS, exists, page, slug=gitlab_slug) == []
 
 

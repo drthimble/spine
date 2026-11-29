@@ -391,7 +391,6 @@ def test_previous_error_fails_only_that_chat(tmp_path, close_after):
     def previous_of(document_id, events):
         if document_id == lora:
             raise EnrichError("no previous", input_tokens=None, output_tokens=None)
-        return None
 
     summary, client, progress = _run(log, store, [VALID], previous_of=previous_of)
     assert _counts(summary) == (2, 1, 0, 1, 0) and len(client.calls) == 1
