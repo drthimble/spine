@@ -20,12 +20,12 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote, unquote
 
-from spine.wiki.forges import FORGES
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
                                  one_line, parse_front_matter, struck)
+from spine.wiki.forges import FORGES
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"

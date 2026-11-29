@@ -15,10 +15,10 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import numbered
-from spine.wiki.forge import HOST, NAME, ForgeError, RestForge, ref, same_repo
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, ref, same_repo
 
 # http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path.
-_URL = re.compile(rf"(https?)://({HOST})/({NAME})/({NAME})")
+_URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
 
 
 def github_slug(heading: str, seen: dict[str, int]) -> str:
@@ -130,6 +130,17 @@ class GitHubForge(RestForge):
         return self._link("POST", url, data, "html_url")
 
     # -- helpers -------------------------------------------------------------------------------
+
+    def _check(self, method: str, url: str, status: int, data: object) -> None:
+        """As RestForge's, but a refusal for GitHub's rate limit (403 or 429 whose message says
+        "rate limit") says so first, and without a token how few requests GitHub allows then: a
+        bare 403 reads like a refused token."""
+        if status in (403, 429) and "rate limit" in self._excerpt(data).lower():
+            hint = " (without a token GitHub allows 60 requests an hour)" if not self._token else ""
+            raise ForgeError(f"{self._where(method, url)}: HTTP {status}: rate limit exceeded{hint}: "
+                             f"{self._excerpt(data)}")
+        super()._check(method, url, status, data)
+
 
     def _push_right(self) -> bool:
         """`permissions.push` of GET /repos/<owner>/<repo> for the token's user; without a token

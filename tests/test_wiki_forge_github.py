@@ -170,3 +170,33 @@ def test_github_default_transport_headers(monkeypatch):
     assert req.get_header("Accept") == "application/vnd.github+json"
     assert req.get_header("X-github-api-version") == "2022-11-28"
     assert json.loads(req.data)["head"] == "spine/wiki"
+
+
+RATE_LIMITED = {"message": "API rate limit exceeded for 192.0.2.1. (But here's the good news: "
+                           "Authenticated requests get a higher rate limit.)"}
+
+
+def test_github_rate_limit_without_a_token_names_the_cause():
+    forge, _ = _forge((403, RATE_LIMITED), token=None)
+    with pytest.raises(ForgeError) as exc:
+        forge.repository()
+    message = str(exc.value)
+    assert message.startswith("GitHub API GET /repos/example-user/wiki: HTTP 403: rate limit exceeded")
+    assert "without a token GitHub allows 60 requests an hour" in message
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_github_rate_limit_with_a_token(status):
+    forge, _ = _forge((status, {"message": "You have exceeded a secondary rate limit."}))
+    with pytest.raises(ForgeError) as exc:
+        forge.branch_rights("main")
+    message = str(exc.value)
+    assert f"HTTP {status}: rate limit exceeded" in message and "60 requests" not in message
+    assert TOKEN not in message
+
+
+def test_github_other_403_is_unchanged():
+    forge, _ = _forge((403, {"message": "Resource not accessible by personal access token"}))
+    with pytest.raises(ForgeError) as exc:
+        forge.repository()
+    assert "rate limit" not in str(exc.value) and "Resource not accessible" in str(exc.value)

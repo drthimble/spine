@@ -7,11 +7,11 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import numbered
-from spine.wiki.forge import HOST, NAME, ForgeError, RestForge, integer
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, integer
 
 # http(s)://host/group[/subgroup…]/project, the same host and characters as Forgejo's, two parts or
 # more (the whole path is the project's).
-_URL = re.compile(rf"(https?)://({HOST})/({NAME}(?:/{NAME})+)")
+_URL = re.compile(rf"(https?)://({HOST})/({NAME_PART}(?:/{NAME_PART})+)")
 # The GitLab role from which a member may push to an unprotected branch (Developer).
 _DEVELOPER = 30
 

@@ -7,10 +7,10 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import slug
-from spine.wiki.forge import HOST, NAME, ForgeError, RestForge, ref, same_repo
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, ref, same_repo
 
 # http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path.
-_URL = re.compile(rf"(https?)://({HOST})/({NAME})/({NAME})")
+_URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
 
 
 class ForgejoForge(RestForge):

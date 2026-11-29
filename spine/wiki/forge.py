@@ -36,7 +36,7 @@ Transport = Callable[[str, str, dict | None], tuple[int, object]]
 # with an optional port of digits; a name has the characters the forges allow ([0-9], not \d,
 # which takes any Unicode digit).
 HOST = r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?"
-NAME = r"[A-Za-z0-9_.-]+"
+NAME_PART = r"[A-Za-z0-9_.-]+"
 
 
 class ForgeError(Exception):
@@ -161,9 +161,11 @@ class RestForge:
     and the HTTP below the API calls. A subclass sets NAME (the forge's name in a message, as in
     "Forgejo API GET /api/v1/repos/o/r: HTTP 500"), parse_web_url (its addresses: the API base
     and `full_name` of a web_url, a ValueError for any other), _auth_header (the header that
-    carries the token), _PUSH_FIELD (the boolean of a branch's answer that says whether the user
-    may push to it), _branch_url, _branches_url and repository; has_branch, branches and
-    branch_rights are the same on both forges. `transport(method, url, body)` returns (status,
+    carries the token), _branch_url, _branches_url and repository, and either _PUSH_FIELD (the
+    boolean of a branch's answer that says whether the user may push to it: Forgejo, GitLab) or a
+    branch_rights of its own (GitHub, whose branch answer has no such field); _EXTRA_HEADERS adds
+    request headers of the forge's own (GitHub). has_branch and branches are the same on every
+    forge, and so is branch_rights where the forge sets _PUSH_FIELD. `transport(method, url, body)` returns (status,
     parsed JSON) for every HTTP status and is injectable for tests; the default goes over urllib
     with a 15 s timeout, without following redirects, and sends the token in _auth_header when
     there is one. Every failure is a ForgeError that names the method, the path (no host) and
@@ -173,7 +175,7 @@ class RestForge:
     NAME: str           # the forge's name on the pages and in messages
     ANCHORS: str        # the name of its anchor rule in wiki-schema.toml (Thalamus reads it)
     PULL_TERM: str      # what it calls a pull request: "pull_request" or "merge_request"
-    _PUSH_FIELD: str
+    _PUSH_FIELD: str    # Forgejo, GitLab; GitHub has its own branch_rights instead
     # Request headers of every API call besides the token's, (name, value) pairs.
     _EXTRA_HEADERS: tuple[tuple[str, str], ...] = ()
 
@@ -223,7 +225,7 @@ class RestForge:
 
     def branches(self) -> list[str]:
         """Reads one page (_branches_url: at most 50 branches on Forgejo, its default maximum per
-        page; 100 on GitLab, its maximum), in the forge's order. With more, the others go unseen:
+        page; 100 on GitLab and on GitHub, their maximum), in the forge's order. With more, the others go unseen:
         has_branch asks for one by name."""
         url = self._branches_url()
         status, data = self._transport("GET", url, None)
