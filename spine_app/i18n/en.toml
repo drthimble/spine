@@ -76,10 +76,6 @@ section_unusable = "The [{section}] table of spine.toml cannot be used"
 # Why the app cannot use the [app] table of spine.toml (spine_app/app_table.py), next to the
 # messages it shares with the core (core.config).
 [app_table]
-port = "[app] port must be an integer from 1024 to 65535"
-enrich_batch = "[app] enrich_batch must be a positive integer up to {max}"
-summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
-thalamus = "[app] thalamus must be true or false"
 unlock = "[app] unlock must be a list of {valid}"
 
 # Thalamus, the agents' access to the wikis and banks (spine_app/thalamus.py), where the
@@ -1142,6 +1138,7 @@ untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
 number_from_to = "{where} {key} must be a number from {low} to {high}"
+integer_from_to = "{where} {key} must be an integer from {low} to {high}"
 number_above_to = "{where} {key} must be a number above {low} and at most {high}"
 split_budget = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 archive_not_table = "[archive] must be a table"

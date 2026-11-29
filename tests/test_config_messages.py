@@ -328,7 +328,7 @@ def test_config_messages_unchanged(tmp_path, monkeypatch, capsys, toml_text,
 def test_every_config_code_is_printed_by_a_case():
     printed = {code for _, code, _ in CASES.values()} | {
         "config.not_found", "config.not_utf8", "config.unreadable", "config.invalid_toml",
-        "config.invalid_language"}
+        "config.invalid_language", "config.integer_from_to"}  # the last: [app] (test_app_instance)
     assert printed == {code for code in messages.CODES if code.startswith("config.")}
 
 
