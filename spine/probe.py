@@ -37,7 +37,7 @@ def url_problem(url: str) -> str | None:
     if "@" in parts.netloc:
         return "must not hold a user or password"
     try:
-        parts.port
+        _ = parts.port  # reading the port checks it
     except ValueError:
         return "has a port that is no number from 0 to 65535"
     if not parts.hostname:

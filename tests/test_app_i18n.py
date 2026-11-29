@@ -252,9 +252,8 @@ def test_missing_key_raises_in_testing(app, fake_catalogs):
 def test_missing_key_raises_in_strict_mode(app, fake_catalogs):
     # The app tests' apps are strict (app_helpers.strict), without Flask's testing mode.
     assert app.config[STRICT] and not app.testing and not app.debug
-    with in_request(app, "de"):
-        with pytest.raises(MissingKey):
-            language.t("test.only_en")
+    with in_request(app, "de"), pytest.raises(MissingKey):
+        language.t("test.only_en")
 
 
 def test_a_page_with_a_missing_key_fails_in_strict_mode(client, monkeypatch, caplog):
@@ -564,9 +563,9 @@ def test_a_filter_of_a_literal_follows_each_request_s_language(app):
 UMLAUT_CHAR = re.compile("[äöüÄÖÜß]")
 # German words no English text has: the commonest without an umlaut.
 GERMAN_WORDS = (" der ", " die ", " das ", " und ", " nicht ", " ist ", " eine ")
-JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
-JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
-JS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.DOTALL)
+JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.DOTALL)
+JS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 
 
 def _string_literals(path: Path):

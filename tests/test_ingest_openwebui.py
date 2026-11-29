@@ -268,9 +268,9 @@ def test_unreadable_key_is_a_rejection(tmp_path, fetches, strict):
     entry = _entry(folder, env=None, file=str(missing))
     reason = f"the api_key file {str(missing)!r} cannot be read (No such file or directory)"
     if strict:
-        with closing(EventLog(tmp_path / "t.db")) as log:
-            with pytest.raises(StrictAbort, match=re.escape(f"{URL}: {reason}")):
-                list(IngestRun([entry], log=log, strict=True, now=ING).ingest())
+        with (closing(EventLog(tmp_path / "t.db")) as log,
+              pytest.raises(StrictAbort, match=re.escape(f"{URL}: {reason}"))):
+            list(IngestRun([entry], log=log, strict=True, now=ING).ingest())
     else:
         [s], _ = _run(tmp_path, entry)
         assert s.rejected == [(URL, reason)]

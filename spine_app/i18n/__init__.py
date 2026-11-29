@@ -13,6 +13,7 @@ import tomllib
 from collections.abc import Mapping
 from functools import cache
 from importlib import resources
+from typing import Self
 
 LANGUAGES = ("en", "de")
 DEFAULT_LANGUAGE = "en"
@@ -40,7 +41,7 @@ class KeyedText(str):
     key: str
     params: dict[str, str]
 
-    def __new__(cls, key: str, /, **params) -> KeyedText:
+    def __new__(cls, key: str, /, **params) -> Self:
         params = {name: str(value) for name, value in params.items()}
         self = super().__new__(cls, catalog(DEFAULT_LANGUAGE).t(key, **params))
         self.key = key

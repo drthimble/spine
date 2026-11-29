@@ -34,7 +34,7 @@ def test_check_repo_accepts_the_top_of_a_work_tree(tmp_path):
 def test_check_repo_accepts_the_path_in_another_letter_case(tmp_path):
     # macOS: a case-insensitive file system takes `~/wiki` for `~/Wiki`; git names the top as
     # stored, which is still the same folder.
-    repo = init_repo(tmp_path / "Wiki")
+    init_repo(tmp_path / "Wiki")
     other = tmp_path / "wiki"
     if not other.exists():
         pytest.skip("the file system is case-sensitive")

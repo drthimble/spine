@@ -15,6 +15,7 @@ import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 from spine.export import write_output
 from spine.fsio import NO_MODES
@@ -123,7 +124,7 @@ class BackupZip:
             self._names[part] = sorted(name.removeprefix(folder) for name in names
                                        if name.startswith(folder))
 
-    def __enter__(self) -> BackupZip:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc) -> None:

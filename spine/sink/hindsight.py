@@ -8,9 +8,9 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable
 
 from spine.branches import enumerate_branches
 from spine.probe import Notice, ProbeError, probe_get

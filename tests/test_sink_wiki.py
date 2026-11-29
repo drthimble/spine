@@ -3,7 +3,7 @@ review and schema files and one commit per run; regenerate, relabel, rewrite and
 §5.5)."""
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -859,8 +859,8 @@ def test_hand_ticked_fact_survives_a_rewrite_and_is_an_earlier_version(wiki):
 SUMMARY = "Prose, 150-400 words, chronological within the chat."
 CORRECTED = "Corrected by hand: the export runs over the API."
 # A time after every fixture enrichment (put_enrichment: enriched at 2026-11-11), and one before.
-AFTER = datetime(2026, 11, 12, tzinfo=timezone.utc)
-BEFORE = datetime(2026, 11, 10, tzinfo=timezone.utc)
+AFTER = datetime(2026, 11, 12, tzinfo=UTC)
+BEFORE = datetime(2026, 11, 10, tzinfo=UTC)
 
 
 def _statuses(seen: list[tuple]) -> dict[str, str]:

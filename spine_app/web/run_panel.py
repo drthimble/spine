@@ -122,7 +122,7 @@ def run_hints(job: Job) -> list[str]:
     notes, in the table's order, each once, in the request's language. A code the table does not
     have (one of a newer core, say) gives none: its line shows as the core printed it. RAISE_TO
     is the parameter of the hint of NOTE_RAISED; the others have none."""
-    given = {message.code for message in list(job.messages)} | set(list(job.notes))
+    given = {message.code for message in list(job.messages)} | set(job.notes)
     keys = dict.fromkeys(key for name, key in RUN_HINTS.items() if name in given)
     return [t(key, raise_to=RAISE_TO) for key in keys]
 

@@ -37,7 +37,7 @@ def _given(**values) -> dict:
 
 def _no_enrichment(document_id: str) -> None:
     """The lookup of a wiki built to delete or check only: it reads no enrichment."""
-    return None
+    return
 
 
 def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:

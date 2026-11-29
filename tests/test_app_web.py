@@ -2088,10 +2088,10 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     # What it says for a moment once copied, and then again: the script has no text of its own.
     assert (copy["data-copied-label"], copy["data-copy-label"]) == ("Kopiert", "Kopieren")
     assert page.one("#command").text == "spine run"
-    for page in (page, _page(run_client, "/run")):
-        copy = page.one("button[data-copy=run-out]")
+    for shown in (page, _page(run_client, "/run")):
+        copy = shown.one("button[data-copy=run-out]")
         assert copy.text == "Kopieren" and copy["type"] == "button"
-        assert "hallo" in page.one("#run-out").raw_text
+        assert "hallo" in shown.one("#run-out").raw_text
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     page = _page(run_client)                                # and once it ended

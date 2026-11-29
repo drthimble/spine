@@ -10,7 +10,8 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 from spine.secret import is_secret_word, read_secret
 from spine.wiki.anchors import Slug, gitlab_slug, slug

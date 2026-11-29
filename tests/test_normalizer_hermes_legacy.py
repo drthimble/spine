@@ -6,7 +6,7 @@ import pytest
 
 from spine.normalizer.hermes_legacy import HermesLegacyNormalizer
 from spine.normalizer import NORMALIZERS
-from spine.schema import NormalizationError
+from spine.schema import NormalizationError, compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "hermes_legacy"
 
@@ -43,8 +43,6 @@ def test_detect_false_for_json_array():
 def test_detect_false_for_markdown():
     assert not HermesLegacyNormalizer().detect(None, "# Some markdown\nbody")
 
-
-from spine.schema import compute_document_id
 
 LINEAR_SID = "20260601_100000_aaa111"
 

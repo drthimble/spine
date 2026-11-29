@@ -52,7 +52,8 @@ def test_app_script_and_extra_declared():
         "import spine_app.app_table",
         "import spine_app.queries.overview",
     ])
-    out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True)
+    out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True,
+                         check=False)
     assert out.returncode == 0, out.stderr
     names = {re.match(r"[A-Za-z0-9._-]+", req).group() for req in
              data["project"]["optional-dependencies"]["app"]}
@@ -94,7 +95,7 @@ def test_wheel_ships_the_app_files(tmp_path):
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     out = subprocess.run(["uv", "build", "--wheel", "--offline",
                           "--out-dir", str(tmp_path / "dist"), str(src)],
-                         capture_output=True, text=True)
+                         capture_output=True, check=False, text=True)
     if out.returncode != 0 and _build_dependency_not_cached(out.stderr):
         pytest.skip("uv's cache lacks a build dependency (setuptools) for an offline build")
     assert out.returncode == 0, out.stderr

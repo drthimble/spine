@@ -33,8 +33,8 @@ from __future__ import annotations
 import json
 import re
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer.base import nearest_anchor, source_file, ts_fields, walk_tree
 from spine.schema import NormalizationError, RawEvent, compute_document_id

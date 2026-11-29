@@ -38,8 +38,8 @@ ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 def inner(svg: str, prefix: str) -> str:
     """What the root <svg> of a 64-unit icon holds, without its <title>, every id prefixed so that
     the day icon's and the night logo's ids cannot meet in one file."""
-    body = re.search(r"<svg\b[^>]*>(.*)</svg>", svg, re.S).group(1)
-    body = re.sub(r"<title\b[^>]*>.*?</title>", "", body, flags=re.S)
+    body = re.search(r"<svg\b[^>]*>(.*)</svg>", svg, re.DOTALL).group(1)
+    body = re.sub(r"<title\b[^>]*>.*?</title>", "", body, flags=re.DOTALL)
     body = re.sub(r'\bid="([^"]+)"', lambda m: f'id="{prefix}{m.group(1)}"', body)
     return re.sub(r"(url\(#|href=\"#)([^)\"]+)", lambda m: f"{m.group(1)}{prefix}{m.group(2)}", body)
 

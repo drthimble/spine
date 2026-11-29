@@ -181,5 +181,5 @@ def test_the_module_imports_first_without_the_config():
                   "assert 'spine.enrich' not in sys.modules, 'spine.enrich'",
                   "import spine.config, spine.wiki.language"):
         out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent,
-                             capture_output=True, text=True)
+                             capture_output=True, check=False, text=True)
         assert out.returncode == 0, out.stderr

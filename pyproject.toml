@@ -48,3 +48,36 @@ testpaths = ["tests"]
 filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 # A test hanging (a git or HTTP call that never returns) dumps every thread's stack after 120 s.
 faulthandler_timeout = 120
+
+# Ruff with its default rules. The code is wrapped at 100 columns (a few test data lines are
+# longer, and the default rules do not check the length).
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["spine", "spine_app", "tests"]  # the test helpers (fakes, app_helpers, ...) are first-party
+
+[tool.ruff.lint]
+# E402 is checked as well: the tests import after pytest.importorskip("flask") on purpose and say
+# so with `noqa: E402`, which would otherwise count as unused (RUF100).
+extend-select = ["E402"]
+ignore = [
+    "I001",    # imports wrap with a hanging indent; isort's one-name-per-line form would restyle them
+    "RUF022",  # __all__ is grouped by submodule, not sorted
+    "ISC004",  # long strings in lists are split over lines on purpose; the indent shows the join
+    "C408",    # dict(key=...) builds template contexts and form values in keyword style
+    "B023",    # the closures in loops (validators, progress, a test's calls) run within their turn
+    "BLE001",  # `except Exception` stands only at boundaries (a job, a sink, a source, a check)
+    "TRY004",  # a wrong shape of outside data (an LLM reply, a file, the bank) is no TypeError
+    "FLY002",  # a join of literal parts (regex alternatives) reads better than one f-string
+]
+
+# PageRules, Rules and TopicsFile are frozen dataclasses: safe as argument defaults.
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["spine.wiki.plan.PageRules", "spine.wiki.topics.Rules",
+                          "spine.wiki.topics.TopicsFile"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "F811",    # the shared fixtures (client, inst, runner, ...) are imported and taken as arguments
+    "RUF059",  # a test unpacks a whole result (summary, details, ...) and checks only some of it
+]

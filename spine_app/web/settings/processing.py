@@ -36,7 +36,7 @@ import logging
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import flask
@@ -423,7 +423,7 @@ def start_redo():
         return _redo_page(view, t("settings.redo.bad_basis"), 422)
     if not _redo_offered(view):
         return _redo_page(view, status=422)
-    since = datetime.now(timezone.utc).isoformat()
+    since = datetime.now(UTC).isoformat()
     try:
         plan = redo_plan(app_state().config_path, since=since, fresh=fresh)
     except ActionError:     # spine.toml changed since it was read

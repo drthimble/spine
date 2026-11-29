@@ -10,7 +10,6 @@ from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
-from spine.normalizer import NORMALIZERS
 from spine.schema import compute_document_id
 from tests.helpers import copy_to, export_zip
 

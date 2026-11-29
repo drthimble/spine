@@ -212,9 +212,9 @@ def test_restore_config_refuses_a_file_in_a_linked_folder(tmp_path):
     _write(elsewhere / "p.md", "theirs\n")
     (here / "prompts").symlink_to(elsewhere)
     toml = ENRICH + 'tags = "tags.txt"\nprompt = "prompts/p.md"\n'
-    with _backup(tmp_path, {"spine.toml": toml, "tags.txt": "A\n", "prompts/p.md": "P\n"}) as z:
-        with pytest.raises(LinkedFileError, match="prompts/p.md"):
-            restore_config(z, here / "spine.toml")
+    with (_backup(tmp_path, {"spine.toml": toml, "tags.txt": "A\n", "prompts/p.md": "P\n"}) as z,
+          pytest.raises(LinkedFileError, match="prompts/p.md")):
+        restore_config(z, here / "spine.toml")
     assert _files_in(elsewhere) == ["p.md"]                    # no .before-restore copy there
     assert (elsewhere / "p.md").read_text() == "theirs\n"
     assert not (here / "tags.txt").exists()                    # refused before any write
