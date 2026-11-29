@@ -6,7 +6,7 @@ import tomllib
 import pytest
 
 from spine.template import TemplateFileError
-from spine.wiki.anchors import gitlab_slug
+from spine.wiki.forges.gitlab import gitlab_slug
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,

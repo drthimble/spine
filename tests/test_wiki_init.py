@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.wiki.forge import ForgejoForge
+from spine.wiki.forges.forgejo import ForgejoForge
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_wiki, missing_branch_message
 from spine.wiki.remote import check_origin

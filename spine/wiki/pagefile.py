@@ -20,6 +20,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote, unquote
 
+from spine.wiki.forges import FORGES
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
@@ -36,9 +37,9 @@ _WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
 
 def render_wiki_schema(forge: str | None) -> str:
     """The wiki's `wiki-schema.toml` for Thalamus: the shipped one with `anchors`
-    set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): "gitlab"
-    on GitLab, else "forgejo" (a local wiki too, as anchors.slug builds them)."""
-    anchors = "gitlab" if forge == "gitlab" else "forgejo"
+    set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): the forge
+    class's ANCHORS, "forgejo" without a forge (a local wiki, as anchors.slug builds them)."""
+    anchors = FORGES[forge].ANCHORS if forge in FORGES else "forgejo"
     return _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
 
 
@@ -151,7 +152,7 @@ class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
     of every source by ref, and `slug`: the rule of the heading anchors, the forge's
-    (gitlab_slug on GitLab; slug on Forgejo and without a forge)."""
+    (the forge class's slug; anchors.slug without a forge)."""
     status: str
     parent: Link | None
     see_also: tuple[Link, ...]

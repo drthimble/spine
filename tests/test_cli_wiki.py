@@ -846,7 +846,7 @@ class _ForgeWiki:
                  top=""):
         from spine import wiring
         from tests.fakes import FakeSink
-        from spine.wiki.forge import FORGES
+        from spine.wiki.forges import FORGES
         from tests.wiki_helpers import FakeForge, clone_from, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
@@ -1280,7 +1280,7 @@ def test_the_wiki_builder_hands_the_wiki_its_forge(tmp_path, forge):
     anchors); a local wiki knows none."""
     from spine.config import SinkConfig
     from spine.sink import SINK_BUILDERS, ResolvedSink
-    from spine.wiki.forge import FORGES
+    from spine.wiki.forges import FORGES
     web_url = "https://forge.example/owner/wiki"
     config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), forge=forge,
                         web_url=web_url, clone_url=web_url + ".git", token_env="WIKI_TOKEN")

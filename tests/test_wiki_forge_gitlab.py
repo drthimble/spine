@@ -2,8 +2,10 @@ import re
 
 import pytest
 
-from spine.wiki.anchors import gitlab_slug, slug
-from spine.wiki.forge import ForgeError, ForgejoForge, GitLabForge, RepositoryNotFound
+from spine.wiki.anchors import slug
+from spine.wiki.forge import ForgeError, RepositoryNotFound
+from spine.wiki.forges.forgejo import ForgejoForge
+from spine.wiki.forges.gitlab import GitLabForge, gitlab_slug
 from tests.wiki_helpers import RecordingTransport, stub_https
 
 WEB = "https://gitlab.example/g/s/p"

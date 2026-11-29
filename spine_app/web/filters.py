@@ -11,12 +11,11 @@ from datetime import date, datetime
 
 from jinja2 import pass_context
 
+from spine.wiki.forges import FORGES
 from spine_app.i18n import Catalog, catalog
 from spine_app.queries.settings import FORMAT_NAMES
 from spine_app.web.language import current_language, t
 
-# A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
-FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
 # A sink's provider on the pages, by its key in [sinks.<name>] provider.
 PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
@@ -50,9 +49,9 @@ def local_time(timestamp: str, lang: str | None = None) -> str:
 
 
 def forge_name(forge: str) -> str:
-    """The name of the forge `forge` (its key in [wikis.<name>] forge); a key without a name in
-    FORGE_NAMES shows as it is."""
-    return FORGE_NAMES.get(forge, forge)
+    """The name of the forge `forge` (its key in [wikis.<name>] forge): its class's NAME; a key
+    the core does not know shows as it is."""
+    return FORGES[forge].NAME if forge in FORGES else forge
 
 
 def format_name(fmt: str) -> str:
@@ -80,9 +79,9 @@ def provider_name(provider: str) -> str:
 
 
 def pr_term(forge: str | None) -> str:
-    """What the forge `forge` calls a pull request: a merge request on GitLab, else a pull
-    request."""
-    if forge == "gitlab":
+    """What the forge `forge` calls a pull request (its class's PULL_TERM: a merge request on
+    GitLab); a pull request without a forge or for one the core does not know."""
+    if forge in FORGES and FORGES[forge].PULL_TERM == "merge_request":
         return t("format.merge_request")
     return t("format.pull_request")
 

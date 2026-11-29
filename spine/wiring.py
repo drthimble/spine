@@ -36,7 +36,8 @@ from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precond
 from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
 from spine.wiki.chatfile import READ_ERRORS, chat_file_body, find_chat_file
-from spine.wiki.forge import FORGES, Forge, read_token
+from spine.wiki.forge import Forge, read_token
+from spine.wiki.forges import FORGES
 from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.language import LanguagePack, PackError, find_pack
 from spine.wiki.pagefile import page_template_findings

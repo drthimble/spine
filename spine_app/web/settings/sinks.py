@@ -58,7 +58,8 @@ import flask
 
 from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
 from spine.errtext import os_reason
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE
+from spine.wiki.forges import FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
 from spine.wiki.plan import PageRules
 from spine_app.actions import one_step

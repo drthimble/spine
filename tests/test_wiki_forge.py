@@ -6,8 +6,10 @@ import urllib.request
 
 import pytest
 
-from spine.wiki.forge import (FORGES, ForgeError, ForgejoForge, GitLabForge, RepositoryNotFound,
-                              read_token)
+from spine.wiki.forge import ForgeError, RepositoryNotFound, read_token
+from spine.wiki.forges import FORGES
+from spine.wiki.forges.forgejo import ForgejoForge
+from spine.wiki.forges.gitlab import GitLabForge
 from tests.wiki_helpers import RecordingTransport, stub_https
 
 WEB = "https://git.example/Karl/wiki"
@@ -337,6 +339,13 @@ def test_error_prefix_names_the_forge():
 
 def test_forges_registry():
     assert FORGES == {"forgejo": ForgejoForge, "gitlab": GitLabForge}
+
+
+def test_forge_class_parts():
+    assert (ForgejoForge.NAME, ForgejoForge.ANCHORS, ForgejoForge.PULL_TERM) == (
+        "Forgejo", "forgejo", "pull_request")
+    assert (GitLabForge.NAME, GitLabForge.ANCHORS, GitLabForge.PULL_TERM) == (
+        "GitLab", "gitlab", "merge_request")
 
 
 # The default transport: urllib's real opener runs (redirect handling, error processing); only

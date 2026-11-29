@@ -20,7 +20,9 @@ from spine.config import load_config
 from spine.enrich.llm import Completion, EndpointError, OpenAIChatClient
 from spine.log import EventLog
 from spine.probe import Notice, ProbeError
-from spine.wiki.forge import FORGES, ForgeError, ForgejoForge
+from spine.wiki.forge import ForgeError
+from spine.wiki.forges import FORGES
+from spine.wiki.forges.forgejo import ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
 from tests.helpers import FakeResponse, ingest_copy, needs_git
 from tests.wiki_helpers import forgejo_stand_in

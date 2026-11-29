@@ -23,7 +23,8 @@ from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.chatfile import read_front_matter
-from spine.wiki.forge import ForgeError, ForgejoForge
+from spine.wiki.forge import ForgeError
+from spine.wiki.forges.forgejo import ForgejoForge
 from spine.wiki.language import SHIPPED_LANGUAGES, LanguagePack, find_pack
 from spine.wiki.pagefile import data_path, parse_page_data, ref_of, template_headings
 from spine.wiki.pages import PageSetup
@@ -218,8 +219,11 @@ class FakeForge:
 
 def forgejo_stand_in(build):
     """`build(web_url, token)` as a stand-in for FORGES["forgejo"]: wiring builds the forge with
-    it, while config still checks web_url with ForgejoForge's own parse_web_url."""
+    it, while config still checks web_url with ForgejoForge's own parse_web_url and the pages read
+    its class parts (NAME, ANCHORS, PULL_TERM, slug)."""
     build.parse_web_url = ForgejoForge.parse_web_url
+    for part in ("NAME", "ANCHORS", "PULL_TERM", "slug"):
+        setattr(build, part, getattr(ForgejoForge, part))
     return build
 
 

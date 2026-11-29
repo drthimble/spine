@@ -12,7 +12,7 @@ import pytest
 import spine.wiki.publish as publish_module
 from spine.delete import delete_document
 from spine.sink.wiki import WikiSink
-from spine.wiki.anchors import gitlab_slug
+from spine.wiki.forges.gitlab import gitlab_slug
 from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher

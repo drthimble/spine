@@ -13,8 +13,8 @@ from spine.errtext import os_reason
 from spine.messages import CodedError
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
-from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, FORGES, MODES,
-                              clone_url)
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, MODES, clone_url
+from spine.wiki.forges import FORGES
 from spine.wiki.language import (DEFAULT_LANGUAGE, LANGUAGES_DIR, BrokenPack, UnknownPack,
                                  find_pack)
 
@@ -92,7 +92,7 @@ class SinkConfig:
     # wiki its effective maintain_pages (DEFAULT_MAINTAIN_PAGES) and a wiki with a connection its
     # effective branch, mode and push_attempts (DEFAULT_BRANCH, DEFAULT_MODE and
     # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names them.
-    forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
+    forge: str | None = None              # wiki: a key of spine.wiki.forges.FORGES
     web_url: str | None = None            # wiki: the repo's page on the forge (FORGES)
     clone_url: str | None = None          # wiki: clone_url(web_url); origin must be exactly it
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
