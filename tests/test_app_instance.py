@@ -316,6 +316,24 @@ def test_thalamus_must_be_a_bool(tmp_path):
         assert error == "[app] thalamus must be true or false"
 
 
+def test_unlock_names_hidden_options_and_is_never_listed(tmp_path):
+    # [app] unlock, a hidden key: a list of UNLOCKS, empty unless set, never named as valid.
+    config = tmp_path / "spine.toml"
+    assert read_app_settings(config).unlock == frozenset()
+    config.write_text('[app]\nunlock = ["unsupported", "experimental"]\n', encoding="utf-8")
+    assert read_app_settings(config) == AppSettings(
+        unlock=frozenset({"unsupported", "experimental"}))
+    config.write_text("[app]\nunlock = []\n", encoding="utf-8")
+    assert read_app_settings(config) == AppSettings()
+    for bad in ('"unsupported"', '["expert"]', "[1]", "true"):
+        config.write_text(f"[app]\nport = 8123\nunlock = {bad}\n", encoding="utf-8")
+        error = _fallback(config)
+        assert isinstance(error, KeyedText) and error.key == "app_table.unlock"
+        assert error == "[app] unlock must be a list of unsupported, experimental"
+    config.write_text("[app]\nunlok = []\n", encoding="utf-8")
+    assert "unlock" not in _fallback(config).split("valid:")[1]
+
+
 def test_read_app_settings(tmp_path):
     config = tmp_path / "spine.toml"
     assert read_app_settings(config) == AppSettings(port=47117)          # no file

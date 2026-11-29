@@ -1029,6 +1029,8 @@ def test_settings_frame_renders_in_english(client, inst):
 def test_sources_renders_in_english(client, inst, monkeypatch):
     # A fresh instance: no source, no archive; the cards' forms and their help.
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    with inst.config_path.open("a", encoding="utf-8") as config:    # with the console way too
+        config.write('\n[app]\nunlock = ["unsupported"]\n')
     client = in_english(client)
     page = english_page(client.get(f"{BASE}/settings/sources"))
     assert page.all("[data-help]")[0].text == (

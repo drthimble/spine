@@ -106,7 +106,7 @@ message the app has no text for is shown in the core's English. English in eithe
   section names, counters and hints it makes of it), and the previews of a deletion and of a
   restore, which show the core's output as it is;
 - a reason inside a message (a system error, a TOML error): the sentence around it is translated;
-- the console script for claude.ai and this documentation.
+- this documentation.
 
 A run keeps the title it was started with, in the language of that moment. The language of a
 wiki's pages is a setting of that wiki, not of the app ([Sinks](app-settings.md#sinks)).

@@ -39,11 +39,13 @@ from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.normalizer.openwebui_api import FETCH_FILE
+from spine_app.app_table import read_app_settings
 from spine_app.config_edit import (ConfigRejected, append_table, multiline_array,
                                    new_hidden_file, write_secret)
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder, masked_url,
-                                        non_empty_file, read_settings, source_key_name)
+                                        non_empty_file, offered_formats, read_settings,
+                                        source_key_name)
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
@@ -134,7 +136,8 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
     exports (by index, as new_source), the archive card's form (its names never archived),
     Claude Code's folders, the console script, the upload limit, and `export` (None without a
-    manifest just read)."""
+    manifest just read). The form offers a hidden format (FORMAT_UNLOCKS) only once [app] unlock
+    names its option; its help then says how to use it too."""
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
@@ -144,7 +147,10 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
                    for source in view.sources if source.format in FETCH_FORMATS}
     archive_form = form_values(refusal, "archive", "archive",
                                dict(ignore="\n".join(view.archive_ignore)))
-    return dict(main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
+    unlock = read_app_settings(app_state().config_path).unlock
+    main_formats = offered_formats(MAIN_FORMATS, unlock, new_source.format)
+    older_formats = offered_formats(OLDER_FORMATS, unlock, new_source.format)
+    return dict(main_formats=main_formats, older_formats=older_formats,
                 new_source=new_source, fetch_forms=fetch_forms, archive_form=archive_form,
                 claude_code=claude_code_files(),
                 export_format=EXPORT_FORMAT, export_index=export.index if export else None,
