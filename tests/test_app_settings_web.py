@@ -479,13 +479,13 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
      "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"),
     ("[app]\nport = 80\n", "[app] port muss eine ganze Zahl von 1024 bis 65535 sein",
      "[app] port must be an integer from 1024 to 65535"),
-    ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine positive ganze Zahl bis 10000 sein",
-     "[app] enrich_batch must be a positive integer up to 10000"),
+    ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine ganze Zahl von 1 bis 10000 sein",
+     "[app] enrich_batch must be an integer from 1 to 10000"),
     ("[app]\nsummary_versions = 0\n",
      "[app] summary_versions muss eine ganze Zahl von 1 bis 100 sein",
      "[app] summary_versions must be an integer from 1 to 100"),
     ("[app]\nthalamus = 1\n", "[app] thalamus muss true oder false sein",
-     "[app] thalamus must be true or false")])
+     "[app] thalamus must be a boolean")])
 def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_table, german,
                                                           english):
     inst.config_path.write_text(SOURCE + app_table, encoding="utf-8")

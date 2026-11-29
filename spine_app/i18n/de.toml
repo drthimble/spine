@@ -75,10 +75,6 @@ section_unusable = "Der Abschnitt [{section}] der spine.toml lässt sich nicht v
 # Warum die App den Abschnitt [app] der spine.toml nicht verwenden kann (spine_app/app_table.py),
 # neben den Meldungen, die sie mit dem Kern teilt (core.config).
 [app_table]
-port = "[app] port muss eine ganze Zahl von 1024 bis 65535 sein"
-enrich_batch = "[app] enrich_batch muss eine positive ganze Zahl bis {max} sein"
-summary_versions = "[app] summary_versions muss eine ganze Zahl von 1 bis {max} sein"
-thalamus = "[app] thalamus muss true oder false sein"
 unlock = "[app] unlock muss eine Liste aus {valid} sein"
 
 # Thalamus, der Zugang der Agenten zu den Wikis und Banken (spine_app/thalamus.py), wo die
@@ -1154,6 +1150,7 @@ untagged_without_tags = "{where} include_untagged braucht einen Tag-Filter (tags
 enrich_not_table = "[enrich] muss eine Tabelle sein"
 extra_body_not_table = "[enrich] extra_body muss eine Tabelle sein"
 number_from_to = "{where} {key} muss eine Zahl von {low} bis {high} sein"
+integer_from_to = "{where} {key} muss eine ganze Zahl von {low} bis {high} sein"
 number_above_to = "{where} {key} muss eine Zahl über {low} und höchstens {high} sein"
 split_budget = "[enrich] max_input_tokens * chars_per_token muss mindestens 1 Zeichen und endlich sein"
 archive_not_table = "[archive] muss eine Tabelle sein"

@@ -91,20 +91,19 @@ def app_settings_of(data: dict) -> AppSettings:
     if unknown:
         return _refused("config.unknown_keys", where="[app]:", keys=", ".join(sorted(unknown)),
                         valid=", ".join(sorted(_SHOWN_APP_KEYS)))
-    port = app.get("port", DEFAULT_PORT)
-    if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
-        return AppSettings(error=KeyedText("app_table.port"))
-    batch = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
-    if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= MAX_ENRICH_BATCH:
-        return AppSettings(error=KeyedText("app_table.enrich_batch", max=MAX_ENRICH_BATCH))
-    versions = app.get("summary_versions", DEFAULT_SUMMARY_VERSIONS)
-    if isinstance(versions, bool) or not isinstance(versions, int) \
-            or not 1 <= versions <= MAX_SUMMARY_VERSIONS:
-        return AppSettings(error=KeyedText("app_table.summary_versions",
-                                           max=MAX_SUMMARY_VERSIONS))
+    numbers = {}
+    for key, default, low, high in (("port", DEFAULT_PORT, 1024, 65535),
+                                    ("enrich_batch", DEFAULT_ENRICH_BATCH, 1, MAX_ENRICH_BATCH),
+                                    ("summary_versions", DEFAULT_SUMMARY_VERSIONS, 1,
+                                     MAX_SUMMARY_VERSIONS)):
+        value = app.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            return _refused("config.integer_from_to", where="[app]", key=key, low=low, high=high)
+        numbers[key] = value
+    port, batch, versions = numbers["port"], numbers["enrich_batch"], numbers["summary_versions"]
     thalamus = app.get("thalamus", False)
     if not isinstance(thalamus, bool):
-        return AppSettings(error=KeyedText("app_table.thalamus"))
+        return _refused("config.not_a_boolean", where="[app]", key="thalamus")
     unlock = app.get("unlock", [])
     if not isinstance(unlock, list) or not all(isinstance(u, str) and u in UNLOCKS for u in unlock):
         return AppSettings(error=KeyedText("app_table.unlock", valid=", ".join(UNLOCKS)))

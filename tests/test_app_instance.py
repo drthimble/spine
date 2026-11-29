@@ -216,7 +216,7 @@ def test_a_secret_file_that_is_not_utf8_is_refused(tmp_path):
     assert str(exc.value) == f"{path} is not UTF-8 text"
 
 
-BATCH_MESSAGE = "[app] enrich_batch must be a positive integer up to 10000"
+BATCH_MESSAGE = "[app] enrich_batch must be an integer from 1 to 10000"
 
 
 def _fallback(config) -> str:
@@ -257,14 +257,18 @@ def test_read_app_settings_errors_carry_their_codes_or_keys(tmp_path):
         assert [message.code for message in messages_of(_fallback(config))] == [code]
     config.write_bytes(b'db = "\xc4.db"\n')
     assert [message.code for message in messages_of(_fallback(config))] == ["config.not_utf8"]
-    for text, key, params in (("[app]\nport = 80\n", "app_table.port", {}),
-                              ("[app]\nenrich_batch = 0\n", "app_table.enrich_batch",
-                               {"max": "10000"}),
-                              ("[app]\nsummary_versions = 0\n", "app_table.summary_versions",
-                               {"max": "100"})):
+    # A number out of its range or a bool that is none: the core's codes, as in Thalamus.
+    for text, code, params in (
+            ("[app]\nport = 80\n", "config.integer_from_to",
+             {"where": "[app]", "key": "port", "low": "1024", "high": "65535"}),
+            ("[app]\nenrich_batch = 0\n", "config.integer_from_to",
+             {"where": "[app]", "key": "enrich_batch", "low": "1", "high": "10000"}),
+            ("[app]\nsummary_versions = 0\n", "config.integer_from_to",
+             {"where": "[app]", "key": "summary_versions", "low": "1", "high": "100"}),
+            ("[app]\nthalamus = 1\n", "config.not_a_boolean",
+             {"where": "[app]", "key": "thalamus"})):
         config.write_text(text, encoding="utf-8")
-        error = _fallback(config)
-        assert isinstance(error, KeyedText) and (error.key, error.params) == (key, params)
+        assert [(m.code, m.params) for m in messages_of(_fallback(config))] == [(code, params)]
 
 
 def test_read_app_settings_enrich_batch(tmp_path):
@@ -310,10 +314,7 @@ def test_thalamus_must_be_a_bool(tmp_path):
     assert read_app_settings(config) == AppSettings()
     for bad in ("1", "0", '"true"', '"yes"'):
         config.write_text(f"[app]\nport = 8123\nthalamus = {bad}\n", encoding="utf-8")
-        error = _fallback(config)
-        assert isinstance(error, KeyedText)
-        assert (error.key, error.params) == ("app_table.thalamus", {})
-        assert error == "[app] thalamus must be true or false"
+        assert _fallback(config) == "[app] thalamus must be a boolean"
 
 
 def test_unlock_names_hidden_options_and_is_never_listed(tmp_path):

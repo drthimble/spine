@@ -257,6 +257,9 @@ CODES: dict[str, str] = {
     # A sampling parameter out of its range (spine.config.SAMPLING_RANGES): from `low` (allowed)
     # or above `low` (not allowed) up to `high`.
     "config.number_from_to": "{where} {key} must be a number from {low} to {high}",
+    # An integer out of its range ([app] port, enrich_batch, summary_versions:
+    # spine_app.app_table); the same code and words as in Thalamus.
+    "config.integer_from_to": "{where} {key} must be an integer from {low} to {high}",
     "config.number_above_to": "{where} {key} must be a number above {low} and at most {high}",
     "config.split_budget": ("[enrich] max_input_tokens * chars_per_token must be at least 1 "
                             "character and finite"),
