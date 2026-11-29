@@ -27,7 +27,7 @@ def test_github_is_registered():
 
 @pytest.mark.parametrize(("web_url", "api", "full_name"), [
     (WEB, API, "example-user/wiki"),
-    ("http://github.com/o/r", "https://api.github.com/repos/o/r", "o/r"),
+    ("http://ghe.example/o/r", "http://ghe.example/api/v3/repos/o/r", "o/r"),
     ("https://ghe.example/o/r", "https://ghe.example/api/v3/repos/o/r", "o/r"),
     ("https://github.com:8443/o/r", "https://github.com:8443/api/v3/repos/o/r", "o/r"),
 ])
@@ -37,7 +37,8 @@ def test_github_parse_web_url(web_url, api, full_name):
 
 @pytest.mark.parametrize("bad", [
     "https://github.com/o/r.git", "https://github.com/o/r/", "https://github.com/g/s/p",
-    "https://u:pw@github.com/o/r", "https://github.com/o", "https://github.com/../r"])
+    "https://u:pw@github.com/o/r", "https://github.com/o", "https://github.com/../r",
+    "http://github.com/o/r", "http://GitHub.com/o/r"])
 def test_github_rejects_other_addresses(bad):
     with pytest.raises(ValueError) as exc:
         GitHubForge.parse_web_url(bad)

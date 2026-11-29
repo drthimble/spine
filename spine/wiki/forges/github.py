@@ -44,9 +44,10 @@ class GitHubForge(RestForge):
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
         """(the API base, owner/repo) of a repository address http(s)://host/owner/repo:
-        github.com (no port) has its API on https://api.github.com (an http one only redirects),
-        any other host is a GitHub Enterprise Server with its API below /api/v3. Anything else is
-        a ValueError that does not repeat the value, which might hold credentials."""
+        github.com (no port) has its API on https://api.github.com and takes https only (over
+        http git would send the token in clear, and the redirect fails it), any other host is a
+        GitHub Enterprise Server with its API below /api/v3. Anything else is a ValueError that
+        does not repeat the value, which might hold credentials."""
         match = _URL.fullmatch(web_url)
         # "." and ".." would make the API base climb out of /repos/.
         if (match is None or match.group(4).endswith(".git")
@@ -55,6 +56,8 @@ class GitHubForge(RestForge):
                              "(no credentials, no '.git', no '/' at the end)")
         scheme, host, owner, repo = match.groups()
         if host.lower() == "github.com":
+            if scheme != "https":
+                raise ValueError("web_url on github.com must start with https://")
             return f"https://api.github.com/repos/{owner}/{repo}", f"{owner}/{repo}"
         return f"{scheme}://{host}/api/v3/repos/{owner}/{repo}", f"{owner}/{repo}"
 
