@@ -34,6 +34,10 @@ request**; this page says pull request for all.
      `spine check` says "main is protected: changes go as pull requests". An admin pushes into a
      protected branch anyway unless the rule forbids bypassing it, and on your own account you
      are always admin. Branch protection on a private repository needs GitHub Pro or Team.
+     A ruleset protects the branch for spine only with "Require a pull request before merging"
+     and nobody in its bypass list; "Restrict deletions" or "Block force pushes" alone still let
+     a plain push through. Tried against github.com on 2026-11-29: `spine wiki init`, `spine
+     check`, a push to `main`, a pull request opened and updated (`pr_only`), and the fallback.
 2. Give the wiki a connection and name it in its sink:
 
    ```toml
