@@ -291,9 +291,9 @@ def _fields(pattern: str) -> list[str] | None:
     except ValueError:
         return None
     fields = []
-    for _, field, spec, conversion in parsed:
-        if field is not None:
+    for _, name, spec, conversion in parsed:
+        if name is not None:
             if spec or conversion:
                 return None
-            fields.append(field)
+            fields.append(name)
     return fields

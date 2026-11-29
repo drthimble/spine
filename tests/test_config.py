@@ -1594,7 +1594,7 @@ def test_the_config_imports_the_language_module_without_a_cycle():
         probe = (f"import sys, {first}, spine.config\n"
                  "assert 'spine.wiki.language' in sys.modules")
         out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent,
-                             capture_output=True, text=True)
+                             capture_output=True, check=False, text=True)
         assert out.returncode == 0, (first, out.stderr)
 
 

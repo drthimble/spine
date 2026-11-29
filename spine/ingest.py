@@ -4,10 +4,11 @@ from __future__ import annotations
 import lzma
 import os
 import stat
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, ClassVar, Iterable, Iterator, Sequence
+from typing import ClassVar
 
 from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
@@ -59,7 +60,7 @@ class IngestSummary:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def iter_files(path: Path,

@@ -24,7 +24,7 @@ from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
@@ -115,7 +115,7 @@ def _utc_now() -> str:
     """Now as ISO in UTC, to the microsecond like the core's run log: the overview compares a
     job's start with a run's (web.overview.runs_now), and a run of the same second must not pass
     for one of the job."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class Job:
@@ -210,7 +210,8 @@ class Runner:
             self._logs_dir.mkdir(parents=True, exist_ok=True)
             job_id = self._next_id
             log_path = self._logs_dir / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{job_id}.log"
-            log = open(log_path, "w", encoding="utf-8", buffering=1)
+            # the job's thread closes it (_work: `with log`)
+            log = open(log_path, "w", encoding="utf-8", buffering=1)  # noqa: SIM115
             self._next_id += 1
             job = Job(job_id, title, log_path, self._lock, log, cancellable=cancellable)
             self._job = job
@@ -497,8 +498,8 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
         done = subprocess.run(
             [*command, *argv, "--config", str(config_path)], cwd=config_path.parent,
             env=dict(os.environ, **_CHILD_ENV), input=stdin.replace("\r\n", "\n"),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-            **kwargs)
+            capture_output=True, check=False, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, **kwargs)
     except subprocess.TimeoutExpired:
         return 2, f"spine did not answer within {timeout:g} s", []
     except OSError as exc:

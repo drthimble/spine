@@ -176,7 +176,8 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
     def fill(extra):
         return subprocess.run(["git", "-C", str(repo), "credential", "fill"],
                               input="protocol=https\nhost=forge.invalid\n\n",
-                              capture_output=True, text=True, env={**os.environ, **extra})
+                              capture_output=True, check=False, text=True,
+                              env={**os.environ, **extra})
 
     assert "password=stale" in fill({"GIT_TERMINAL_PROMPT": "0"}).stdout   # the helper works
     refused = fill(auth_env(TOKEN))

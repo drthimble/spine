@@ -35,8 +35,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer import openwebui_api
 from spine.normalizer.base import epoch_iso, nearest_anchor, source_file, ts_fields, walk_tree
@@ -48,7 +48,7 @@ _ROLES = frozenset({"user", "assistant"})
 _PLACEHOLDER_TITLE = "New Chat"
 # the blocks older OpenWebUI versions wrote into an answer's content, removed with their content
 _KNOWN_DETAILS = re.compile(
-    r'<details type="(reasoning|tool_calls|code_interpreter)"[^>]*>.*?</details>', re.S)
+    r'<details type="(reasoning|tool_calls|code_interpreter)"[^>]*>.*?</details>', re.DOTALL)
 # any other details block left in an answer after the known ones are removed: rejected
 _UNKNOWN_DETAILS = re.compile(r'<details type="([^"]*)"')
 # control characters (Unicode Cc: C0, DEL, C1) other than \t \n \f \r: text with one is

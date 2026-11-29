@@ -172,9 +172,8 @@ def test_a_folder_that_cannot_be_listed_is_rejected(tmp_path):
 @needs_an_unlistable_folder
 def test_strict_stops_at_a_folder_that_cannot_be_listed(tmp_path):
     log = EventLog(tmp_path / "db")
-    with unlistable_folder(tmp_path, BASE) as folder:
-        with pytest.raises(NormalizationError) as exc:
-            ingest_path(folder, source="perplexity", log=log, strict=True, now=NOW)
+    with unlistable_folder(tmp_path, BASE) as folder, pytest.raises(NormalizationError) as exc:
+        ingest_path(folder, source="perplexity", log=log, strict=True, now=NOW)
     log.close()
     assert str(exc.value).startswith(f"{folder}: cannot read {folder}: [Errno 13] ")
 

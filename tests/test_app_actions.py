@@ -103,9 +103,8 @@ def test_a_hold_refuses_job_starts_and_other_holds_until_it_ends(make_runner):
     with runner.hold("backup"):
         with pytest.raises(Held, match="backup"):
             runner.start("t", _steps(["run"]))
-        with pytest.raises(Held, match="backup"):
-            with runner.hold("summary"):
-                pass
+        with pytest.raises(Held, match="backup"), runner.hold("summary"):
+            pass
         # A hold is no job: the run panel and the quit page show none.
         assert not runner.busy and runner.current() is None
     _finished(runner.start("t", _steps(["ingest"])))
@@ -113,9 +112,8 @@ def test_a_hold_refuses_job_starts_and_other_holds_until_it_ends(make_runner):
 
 def test_a_hold_ends_with_an_exception_too(make_runner):
     runner = make_runner()
-    with pytest.raises(RuntimeError):
-        with runner.hold("backup"):
-            raise RuntimeError("the action failed")
+    with pytest.raises(RuntimeError), runner.hold("backup"):
+        raise RuntimeError("the action failed")
     with runner.hold("again"):
         pass
     _finished(runner.start("t", _steps(["ingest"])))
@@ -125,9 +123,8 @@ def test_a_running_job_refuses_a_hold(make_runner, instance):
     runner = make_runner([{"wait_for": "go"}])
     job = runner.start("first", _steps(["run"]))
     wait_until(lambda: "waiting" in job.tail(100))
-    with pytest.raises(Busy, match="a job is running: first") as refused:
-        with runner.hold("backup"):
-            pytest.fail("the hold's block ran beside a job")
+    with pytest.raises(Busy, match="a job is running: first") as refused, runner.hold("backup"):
+        pytest.fail("the hold's block ran beside a job")
     assert not isinstance(refused.value, Held)
     (instance.parent / "go").touch()
     _finished(job)

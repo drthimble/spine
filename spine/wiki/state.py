@@ -4,7 +4,7 @@ keeps no state of its own elsewhere; the enrichment takes its vocabulary from he
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from spine.enrich.vocabulary import Vocabulary
@@ -26,7 +26,7 @@ class WikiState:
 
 def utc_today() -> str:
     """Today's date in UTC, YYYY-MM-DD."""
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(UTC).date().isoformat()
 
 
 def read_state(repo: Path, rules: Rules, today: str) -> WikiState:

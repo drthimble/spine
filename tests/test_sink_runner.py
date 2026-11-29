@@ -239,7 +239,7 @@ def test_failure_list_is_isolated_per_namespace(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    fail_id = sorted({e.document_id for e in read_events(log)})[0]
+    fail_id = min({e.document_id for e in read_events(log)})
     cur = close_after(CursorStore(db))
 
     # bank_a records a failure for fail_id.

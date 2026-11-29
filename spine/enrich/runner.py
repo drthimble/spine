@@ -4,8 +4,8 @@ newest chat first. A current chat costs no LLM call."""
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Callable, Sequence
 
 from spine.enrich.enricher import EnrichError, Enricher
 from spine.enrich.schema import ENRICH_VERSION

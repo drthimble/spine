@@ -1,8 +1,8 @@
 # spine/normalizer/claude_code.py
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from spine.normalizer.base import (first_json_line, json_lines, nearest_anchor, source_file,
                                    ts_fields)
@@ -229,9 +229,8 @@ class ClaudeCodeNormalizer:
 
     def detect(self, path: Path | None, text: str) -> bool:
         # Subagent transcripts live in <id>/subagents/agent-*.jsonl — reject by path.
-        if path is not None:
-            if "subagents" in path.parts or path.name.startswith("agent-"):
-                return False
+        if path is not None and ("subagents" in path.parts or path.name.startswith("agent-")):
+            return False
         d = first_json_line(text)
         if d is None:
             return False

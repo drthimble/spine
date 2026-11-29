@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from spine.backup import (SIDE_FILES, UNPACKED_PREFIX, UNPACKED_SUFFIX, RestorePreview,
@@ -80,7 +80,7 @@ def make_backup(out: Path, *, db: str, cfg: Config | None, config_path: Path | N
     side files are forbidden in every part, besides forbidden_paths(cfg) (--db may name another
     than the config's)."""
     out = Path(out)
-    created = datetime.now(timezone.utc).isoformat()
+    created = datetime.now(UTC).isoformat()
     if _same(out, db):
         raise BackupError("database.is_output", out=out, db=db)
     side = next((db + suffix for suffix in SIDE_FILES if _same(out, db + suffix)), None)
@@ -299,7 +299,7 @@ def record_restore(db: str | Path, src: str | Path, plan: RestorePlan, *, starte
     record = {"restore": details} if error is None else {"restore": details, "error": error}
     with closing(RunLog(db)) as runlog:
         runlog.finish(runlog.start("restore", started_at),
-                      datetime.now(timezone.utc).isoformat(), rc, record)
+                      datetime.now(UTC).isoformat(), rc, record)
 
 
 def _open(src: Path) -> BackupZip:

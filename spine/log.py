@@ -5,9 +5,9 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator
 
 from spine.schema import Event
 from spine.tables import DDL, TABLES
@@ -93,7 +93,7 @@ def content_fingerprint(event_ids: list[str]) -> str:
     return hashlib.sha256("\n".join(event_ids).encode("utf-8")).hexdigest()
 
 
-_LEADING_REMINDER = re.compile(r"\s*<system-reminder\b[^>]*>.*?</system-reminder>", re.S)
+_LEADING_REMINDER = re.compile(r"\s*<system-reminder\b[^>]*>.*?</system-reminder>", re.DOTALL)
 
 
 def document_title(meta: dict, content: str) -> str:

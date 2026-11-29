@@ -2,7 +2,6 @@
 as the forge: the branch, an existing folder, a failure that leaves nothing behind, and the
 token, which reaches git only in its environment."""
 import base64
-import os
 from pathlib import Path
 
 import pytest

@@ -325,7 +325,7 @@ def test_fake_hands_over_like_thalamus(fake, tmp_path):
     start(fake, tmp_path / "spine.toml", tmp_path / "logs")
     before = _state(fake)
     done = subprocess.run([str(fake), "app", "--include", str(tmp_path / "other.toml"),
-                           "--no-browser"], capture_output=True, text=True, timeout=10)
+                           "--no-browser"], capture_output=True, check=False, text=True, timeout=10)
     assert (done.returncode, done.stdout.strip()) == (0, "handed over")
     assert _state(fake) == before and _starts(fake) == 1
     assert running_url(fake) == before["url"]

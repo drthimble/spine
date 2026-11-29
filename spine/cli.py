@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
 from dataclasses import asdict
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from spine import approval_view, wiring
@@ -155,9 +155,9 @@ def _parse_ingested_at(value: str) -> str:
     input (caught by the caller)."""
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     else:
-        dt = dt.astimezone(timezone.utc)
+        dt = dt.astimezone(UTC)
     return dt.isoformat()
 
 
@@ -346,7 +346,7 @@ def _cmd_backup(args) -> int:
         if refused is not None:
             return refused
     config_path = Path(args.config or DEFAULT_CONFIG) if cfg is not None else None
-    started_at = datetime.now(timezone.utc).isoformat()
+    started_at = datetime.now(UTC).isoformat()
     try:
         result = make_backup(Path(args.out), db=db, cfg=cfg, config_path=config_path,
                              parts=parts, explicit=explicit)
@@ -374,7 +374,7 @@ def _cmd_backup(args) -> int:
         try:
             with closing(RunLog(db)) as runlog:
                 runlog.finish(runlog.start("backup", started_at),
-                              datetime.now(timezone.utc).isoformat(), 0,
+                              datetime.now(UTC).isoformat(), 0,
                               {"backup": {"out": args.out, "chats": counts.chats,
                                           "events": counts.events,
                                           "parts": list(result.stamp.parts)}})
@@ -431,7 +431,7 @@ def _cmd_restore(args) -> int:
         return 2
     src = Path(args.file)
     config_path = Path(args.config) if args.config is not None else Path(DEFAULT_CONFIG)
-    started_at = datetime.now(timezone.utc).isoformat()
+    started_at = datetime.now(UTC).isoformat()
     done: list[str] = []
     plan = None
     try:
@@ -1073,7 +1073,7 @@ def _cmd_delete(args) -> int:
                                        untouched)
             for name, sink in sinks:
                 wiring.pull(name, sink)
-            deleted_at = datetime.now(timezone.utc).isoformat()
+            deleted_at = datetime.now(UTC).isoformat()
             chats = []
             for document_id in document_ids:
                 report = delete_document(document_id, log=log, sinks=sinks, deleted_at=deleted_at,
@@ -1252,7 +1252,7 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             errors.append(error)
     if errors:
         return _error(args, "\n".join(errors))
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     args._run_details["approve"] = {"sink": name, "document_ids": ids}
     n_next = 0
     for document_id in ids:
@@ -1286,7 +1286,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     if errors:
         return _error(args, "\n".join(errors))
     wiring.pull(name, runner.sink)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     delete = getattr(runner.sink, "delete", None)
     failed: list[str] = []
     args._run_details["reject"] = {"sink": name, "document_ids": ids, "failed": failed}
@@ -1461,7 +1461,7 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
                               progress=_enrich_progress,
                               previous_of=(None if fresh
                                            else wiring.previous_summary(home_repo, store)))
-        summary = runner.run(now=datetime.now(timezone.utc).isoformat())
+        summary = runner.run(now=datetime.now(UTC).isoformat())
     print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
           f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
           f"repaired={summary.n_repaired} input_tokens={summary.input_tokens} "
@@ -1565,10 +1565,10 @@ def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
     opened or started leaves no record (its error goes to `main`)."""
     db = _resolve_db(args)
     with closing(RunLog(db)) as runlog:
-        run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
+        run_id = runlog.start(args.cmd, datetime.now(UTC).isoformat())
 
         def finish(rc: int) -> None:
-            runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc,
+            runlog.finish(run_id, datetime.now(UTC).isoformat(), rc,
                           record_messages(args._run_details))
 
         try:

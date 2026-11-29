@@ -313,7 +313,7 @@ def test_rejects_before_any_event():
     before the first event."""
     good = _line("a", [_m()])
     cron = _line("b", [_m(message_uid="")], source="cron")
-    events = HermesNormalizer().parse(None, "\n".join([good, cron]))
+    events = HermesNormalizer().parse(None, f"{good}\n{cron}")
     with pytest.raises(NormalizationError, match="messages without a message_uid: 1"):
         next(events)
 

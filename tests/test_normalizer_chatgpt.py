@@ -1,7 +1,7 @@
 # tests/test_normalizer_chatgpt.py
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -67,7 +67,7 @@ def test_linear_document_id_anchored_on_conversation_id():
 def test_linear_timestamps_from_create_time():
     evs = _parse("linear.json")
     assert all(e.ts_source == "original" for e in evs)
-    assert evs[0].ts == datetime.fromtimestamp(1700000001.0, tz=timezone.utc).isoformat()
+    assert evs[0].ts == datetime.fromtimestamp(1700000001.0, tz=UTC).isoformat()
 
 
 def test_linear_meta_fields():

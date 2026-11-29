@@ -11,11 +11,11 @@ import pytest
 
 pytest.importorskip("tomlkit")
 
-from spine.config import load_config                    # noqa: E402
-from spine_app.actions import Runner                    # noqa: E402
-from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN,  # noqa: E402
+from spine.config import load_config
+from spine_app.actions import Runner
+from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN,
                                 NOTE_OFF, NOTE_RAISED, apply_thinking, check_enrich_plan)
-from tests.app_helpers import FAKE, TIMEOUT, wait_until  # noqa: E402
+from tests.app_helpers import FAKE, TIMEOUT, wait_until
 
 
 LINE = 'thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",' \

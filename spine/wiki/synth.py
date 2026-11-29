@@ -15,7 +15,6 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from string import Template
-from typing import TypeVar
 
 from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
@@ -271,11 +270,8 @@ class Splitter:
                     lambda data: _validate_split(data, allowed), "split")
 
 
-_T = TypeVar("_T")
-
-
-def _ask(client: ChatClient, system: str, user: str, response_format: dict, tally: LLMTally,
-         validate: Callable[[object], _T], what: str) -> _T:
+def _ask[T](client: ChatClient, system: str, user: str, response_format: dict, tally: LLMTally,
+            validate: Callable[[object], T], what: str) -> T:
     """One call with its repair round (spine.enrich.llm.ask_json): the reply is parsed and
     `validate`d (which raises ValueError on an invalid answer). Returns what `validate` returns.
     Raises PageError when the call fails (not repeated), the output is cut off, or the answer

@@ -8,8 +8,9 @@ import json
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Protocol, TypeVar
+from typing import Protocol
 
 from spine.config import EnrichConfig
 from spine.errtext import exc_text
@@ -241,12 +242,9 @@ def strict_object(properties: dict) -> dict:
             "additionalProperties": False}
 
 
-_T = TypeVar("_T")
-
-
-def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
-             validate: Callable[[object], _T], tally: LLMTally, *, what: str,
-             repaired: list[str] | None = None) -> _T:
+def ask_json[T](client: ChatClient, messages: list[dict], response_format: dict,
+                validate: Callable[[object], T], tally: LLMTally, *, what: str,
+                repaired: list[str] | None = None) -> T:
     """One call with up to MAX_ATTEMPTS attempts: `messages` go to `client` with
     `response_format`, the reply is parsed (surrounding whitespace and at most one enclosing
     fence removed) and `validate`d, which raises ValueError on an invalid answer; an invalid

@@ -151,7 +151,7 @@ app = [
 [package.metadata]
 requires-dist = [
     { name = "flask", marker = "extra == 'app'", specifier = ">=3.0" },
-    { name = "tomlkit", marker = "extra == 'app'", specifier = ">=0.12" },
+    { name = "tomlkit", marker = "extra == 'app'", specifier = ">=0.13" },
     { name = "waitress", marker = "extra == 'app'", specifier = ">=3.0,<4" },
 ]
 provides-extras = ["app"]

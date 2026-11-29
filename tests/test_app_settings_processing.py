@@ -943,11 +943,11 @@ def test_redo_page_without_chats_or_language_model_has_no_button(client, inst):
 @pytest.mark.parametrize("basis, first", [("previous", ("enrich", "--all")),
                                           ("fresh", ("enrich", "--all", "--fresh"))])
 def test_start_redo_starts_one_job(client, inst, runner, basis, first):
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
     _redo_instance(inst)
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     response = _redo(client, basis=basis)
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/processing#run"
     job = runner.current()
