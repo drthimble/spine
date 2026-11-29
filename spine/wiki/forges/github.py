@@ -55,6 +55,9 @@ class GitHubForge(RestForge):
             raise ValueError("web_url must be the repository's address http(s)://host/owner/repo "
                              "(no credentials, no '.git', no '/' at the end)")
         scheme, host, owner, repo = match.groups()
+        if host.lower() == "www.github.com":
+            # GitHub redirects it to github.com, and git follows no redirect (the token would follow it).
+            raise ValueError("web_url must name github.com, not www.github.com")
         if host.lower() == "github.com":
             if scheme != "https":
                 raise ValueError("web_url on github.com must start with https://")

@@ -38,7 +38,7 @@ def test_github_parse_web_url(web_url, api, full_name):
 @pytest.mark.parametrize("bad", [
     "https://github.com/o/r.git", "https://github.com/o/r/", "https://github.com/g/s/p",
     "https://u:pw@github.com/o/r", "https://github.com/o", "https://github.com/../r",
-    "http://github.com/o/r", "http://GitHub.com/o/r"])
+    "http://github.com/o/r", "http://GitHub.com/o/r", "https://www.github.com/o/r"])
 def test_github_rejects_other_addresses(bad):
     with pytest.raises(ValueError) as exc:
         GitHubForge.parse_web_url(bad)
