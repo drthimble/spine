@@ -1103,6 +1103,16 @@ def test_a_wiki_connection_is_shared_by_name_not_copied(tmp_path):
     assert (sink.name, sink.web_url) == ("mine", "https://git.example/Karl/wiki")
 
 
+def test_config_github_web_url(tmp_path):
+    sink = load_config(_write(tmp_path, _wiki("", conn=(
+        'forge = "github"\nweb_url = "https://github.com/o/wiki"\n')))).sinks["wiki"]
+    assert (sink.forge, sink.clone_url) == ("github", "https://github.com/o/wiki.git")
+    error = _config_error(tmp_path, _wiki("", conn=(
+        'forge = "github"\nweb_url = "https://github.com/g/s/p"\n')))
+    assert ("[wikis.wiki]: web_url must be the repository's address http(s)://host/owner/repo "
+            "(no credentials, no '.git', no '/' at the end)") in error
+
+
 def test_config_gitlab_web_url(tmp_path):
     """forge = "gitlab" takes a project in subgroups; each forge's web_url error names its own
     address form and never repeats the URL (it might hold credentials)."""
@@ -1120,8 +1130,8 @@ def test_config_gitlab_web_url(tmp_path):
             ('forge = "gitlab"\nweb_url = "https://u:pw@gitlab.com/g/p"\n', gitlab),
             ('forge = "gitlab"\nweb_url = "https://gitlab.com/g/-/p"\n', gitlab),
             ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
-            ('forge = "github"\nweb_url = "https://h/g/p"\n',
-             "[wikis.wiki]: unknown forge 'github'; valid: forgejo, gitlab")):
+            ('forge = "bitbucket"\nweb_url = "https://h/g/p"\n',
+             "[wikis.wiki]: unknown forge 'bitbucket'; valid: forgejo, github, gitlab")):
         error = _config_error(tmp_path, _wiki("", conn=keys))
         assert error == message, keys
         assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
@@ -1135,10 +1145,10 @@ def test_wiki_forge_key_errors(tmp_path):
            "(no credentials, no '.git', no '/' at the end)")
     # The connection's own keys: checked where they stand, in [wikis.wiki].
     for conn, message in [
-            ('forge = "github"\nweb_url = "https://g.example/o/r"\n',
-             "unknown forge 'github'; valid: forgejo, gitlab"),
+            ('forge = "bitbucket"\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 'bitbucket'; valid: forgejo, github, gitlab"),
             ('forge = 3\nweb_url = "https://g.example/o/r"\n',
-             "unknown forge 3; valid: forgejo, gitlab"),
+             "unknown forge 3; valid: forgejo, github, gitlab"),
             ('forge = "forgejo"\n', "web_url must be a non-empty string"),
             ('forge = "forgejo"\nweb_url = 3\n', "web_url must be a non-empty string"),
             ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),
@@ -1873,7 +1883,7 @@ repo = "wikis/team"
 
 @pytest.mark.parametrize("missing, message", [
     ("web_url", "[wikis.team]: web_url must be a non-empty string"),
-    ("forge", "[wikis.team]: forge is missing; valid: forgejo, gitlab"),
+    ("forge", "[wikis.team]: forge is missing; valid: forgejo, github, gitlab"),
 ])
 def test_wiki_connection_needs_web_url_and_forge(tmp_path, missing, message):
     keys = {"web_url": 'web_url = "https://git.example/t/wiki"\n',

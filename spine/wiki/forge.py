@@ -174,6 +174,8 @@ class RestForge:
     ANCHORS: str        # the name of its anchor rule in wiki-schema.toml (Thalamus reads it)
     PULL_TERM: str      # what it calls a pull request: "pull_request" or "merge_request"
     _PUSH_FIELD: str
+    # Request headers of every API call besides the token's, (name, value) pairs.
+    _EXTRA_HEADERS: tuple[tuple[str, str], ...] = ()
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
@@ -306,6 +308,8 @@ class RestForge:
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Accept", "application/json")
+        for name, value in self._EXTRA_HEADERS:    # a forge's own, which may replace Accept
+            req.add_header(name, value)
         if data is not None:
             req.add_header("Content-Type", "application/json")
         if self._token:

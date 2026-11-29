@@ -9,6 +9,7 @@ import pytest
 from spine.wiki.forge import ForgeError, RepositoryNotFound, read_token
 from spine.wiki.forges import FORGES
 from spine.wiki.forges.forgejo import ForgejoForge
+from spine.wiki.forges.github import GitHubForge
 from spine.wiki.forges.gitlab import GitLabForge
 from tests.wiki_helpers import RecordingTransport, stub_https
 
@@ -338,7 +339,7 @@ def test_error_prefix_names_the_forge():
 
 
 def test_forges_registry():
-    assert FORGES == {"forgejo": ForgejoForge, "gitlab": GitLabForge}
+    assert FORGES == {"forgejo": ForgejoForge, "gitlab": GitLabForge, "github": GitHubForge}
 
 
 def test_forge_class_parts():

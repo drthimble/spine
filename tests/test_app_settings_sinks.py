@@ -1876,6 +1876,7 @@ def test_wiki_form_offers_the_forges(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     add = _form_of(_card(_page(client), "wiki"))
     assert options(add.one("select[name=forge]")) == [("forgejo", "Forgejo", True),
+                                                      ("github", "GitHub", False),
                                                       ("gitlab", "GitLab", False)]
     # One address: the repository's page, which Spine clones (web_url + ".git") and links.
     url = add.one("input[name=web_url]")
@@ -1888,18 +1889,18 @@ def test_wiki_form_offers_the_forges(client, inst):
     assert add.all("input[name=repo_url]") == []
     inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
     card = _card(_page(client), "wiki")
-    assert _forge_options(_form_of(card, "wiki")) == [("forgejo", False), ("gitlab", True)]
-    assert _forge_options(_form_of(card)) == [("forgejo", True), ("gitlab", False)]
+    assert _forge_options(_form_of(card, "wiki")) == [("forgejo", False), ("github", False), ("gitlab", True)]
+    assert _forge_options(_form_of(card)) == [("forgejo", True), ("github", False), ("gitlab", False)]
     # A refused form keeps the forge it sent, not the wiki's (GitLab) nor a new one's (Forgejo).
     response = _wiki(client, original_name="wiki", name="Bad Name", web_url=GITLAB_WEB,
                      forge="forgejo")
     assert response.status_code == 422
     edit = _form_of(_card(_parsed(response), "wiki"), "wiki")
-    assert _forge_options(edit) == [("forgejo", True), ("gitlab", False)]
+    assert _forge_options(edit) == [("forgejo", True), ("github", False), ("gitlab", False)]
     response = _wiki(client, name="Bad Name", web_url=GITLAB_WEB, forge="gitlab")
     assert response.status_code == 422
     add = _form_of(_card(_parsed(response), "wiki"))
-    assert _forge_options(add) == [("forgejo", False), ("gitlab", True)]
+    assert _forge_options(add) == [("forgejo", False), ("github", False), ("gitlab", True)]
 
 
 def test_an_unknown_forge_stays_in_the_form(client, inst):
@@ -1911,16 +1912,16 @@ def test_an_unknown_forge_stays_in_the_form(client, inst):
     card = _card(_page(client), "wiki")
     edit = _form_of(card, "wiki")
     assert options(edit.one("select[name=forge]")) == [
-        ("forgejo", "Forgejo", False), ("gitlab", "GitLab", False),
+        ("forgejo", "Forgejo", False), ("github", "GitHub", False), ("gitlab", "GitLab", False),
         ("GitLab", "GitLab (unbekannt)", True)]
-    assert _forge_options(_form_of(card)) == [("forgejo", True), ("gitlab", False)]
+    assert _forge_options(_form_of(card)) == [("forgejo", True), ("github", False), ("gitlab", False)]
     response = _wiki(client, original_name="wiki", name="wiki", web_url=GITLAB_WEB,
                      forge="GitLab")
     assert response.status_code == 422
     card = _card(_parsed(response), "wiki")
     assert "Unbekannte Forge" in _refusal(card)
     assert _forge_options(_form_of(card, "wiki")) == [
-        ("forgejo", False), ("gitlab", False), ("GitLab", True)]
+        ("forgejo", False), ("github", False), ("gitlab", False), ("GitLab", True)]
     assert inst.config_path.read_bytes() == before
 
 
@@ -1957,7 +1958,7 @@ def test_an_unknown_forge_is_refused(client, inst, original):
     # Editing refuses on the GitLab wiki there is, a new wiki on a file without one.
     inst.config_path.write_text(SOURCE + GITLAB_WIKI if original else SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
-    for forge in ("github", ""):
+    for forge in ("bitbucket", ""):
         response = _wiki(client, original_name=original, name="wiki", web_url=GITLAB_WEB,
                          forge=forge, token=TOKEN)
         assert response.status_code == 422, forge

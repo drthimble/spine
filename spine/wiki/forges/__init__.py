@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from spine.wiki.forge import RestForge
 from spine.wiki.forges.forgejo import ForgejoForge
+from spine.wiki.forges.github import GitHubForge
 from spine.wiki.forges.gitlab import GitLabForge
 
 # A wiki connection's `forge` names the entry. Each entry is a class with a static parse_web_url,
 # which config uses to check web_url; the order is the one of the app's forms.
-FORGES: dict[str, type[RestForge]] = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
+FORGES: dict[str, type[RestForge]] = {"forgejo": ForgejoForge, "gitlab": GitLabForge,
+                                     "github": GitHubForge}

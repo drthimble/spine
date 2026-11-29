@@ -497,6 +497,12 @@ def test_shipped_schema_files_parse():
         assert word in text
 
 
+def test_render_wiki_schema_per_forge():
+    assert [tomllib.loads(render_wiki_schema(forge))["anchors"]
+            for forge in (None, "forgejo", "gitlab", "github")] == [
+        "forgejo", "forgejo", "gitlab", "github"]
+
+
 def test_schema_for_a_gitlab_wiki():
     data = tomllib.loads(render_wiki_schema("gitlab"))
     assert data["anchors"] == "gitlab" and data["managed_by"] == "spine"
