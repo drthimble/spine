@@ -42,6 +42,18 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "openwebui": "OpenWebUI"}
 MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes", "openwebui")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
+# The formats the form offers only once [app] unlock names their option (spine_app.app_table
+# UNLOCKS); left out, they still read, and a source of one keeps its row.
+FORMAT_UNLOCKS = {"claude-chat": "unsupported", "hermes-legacy": "unsupported"}
+
+
+def offered_formats(formats: tuple[str, ...], unlock: frozenset[str],
+                    sent: str = "") -> tuple[str, ...]:
+    """`formats` (MAIN_FORMATS, OLDER_FORMATS) as the form offers them: without those whose
+    option (FORMAT_UNLOCKS) `unlock` does not name, but for `sent`, the format of a refused form,
+    which keeps its option so the form shows what was sent."""
+    return tuple(fmt for fmt in formats
+                 if fmt == sent or FORMAT_UNLOCKS.get(fmt, None) in (None, *unlock))
 # The token limits of [enrich] the language model's fold "Advanced" has, each with the core's
 # default (an unset key is that).
 TOKEN_KEYS = ("max_output_tokens", "max_input_tokens")

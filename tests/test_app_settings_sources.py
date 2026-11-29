@@ -57,10 +57,17 @@ def test_every_core_format_has_a_name():
     assert not set(MAIN_FORMATS) & set(OLDER_FORMATS)
 
 
+def _unlock(inst, *options: str) -> None:
+    """Name `options` in [app] unlock of the instance's spine.toml."""
+    with inst.config_path.open("a", encoding="utf-8") as config:
+        config.write("\n[app]\nunlock = [" + ", ".join(f'"{o}"' for o in options) + "]\n")
+
+
 def test_the_add_source_form_offers_every_format(client, inst):
     # Regression: the card's line of state once set the template's `formats` to the configured
     # sources' formats, so a fresh instance offered only "claude-chat" and one with a claude-chat
     # source nothing else either.
+    _unlock(inst, "unsupported")
     page = _page(client)
     assert _offered_formats(page) == [*MAIN_FORMATS, *OLDER_FORMATS]
     assert _add(client, "claude-chat").status_code == 303
@@ -77,6 +84,31 @@ def test_the_add_source_form_offers_every_format(client, inst):
         ("hermes", "Hermes"), ("openwebui", "OpenWebUI"), ("chatgpt", "ChatGPT"),
         ("perplexity", "Perplexity"), ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
+    help_ = _help(_card(page, "sources")).text
+    assert "Holt dieselben Chats samt ihren Text-Anhängen" in help_
+    assert "im alten Format, aus der Zeit vor dem offiziellen Export" in help_
+
+
+def test_unsupported_formats_are_hidden_unless_unlocked(client, inst):
+    # Without [app] unlock the form leaves out the formats of "unsupported", and its help them.
+    page = _page(client)
+    assert _offered_formats(page) == ["claude-chat-export", "claude-code", "hermes", "openwebui",
+                                      "chatgpt", "perplexity"]
+    help_ = _help(_card(page, "sources")).text
+    assert "Konsole" not in help_ and "altes Format" not in help_
+    assert "Perplexity: je Chat eine .md-Datei" in help_
+    # "experimental" alone unlocks nothing of "unsupported".
+    _unlock(inst, "experimental")
+    assert "claude-chat" not in _offered_formats(_page(client))
+
+
+def test_a_source_of_a_hidden_format_keeps_its_row(client, inst):
+    # Hidden is not locked: a source of one (added before, or by hand) keeps its row and script.
+    assert _add(client, "claude-chat").status_code == 303
+    page = _page(client)
+    assert "claude-chat" not in _offered_formats(page)
+    assert [row["data-source"] for row in _source_rows(page)] == ["knowledge/claude-chat"]
+    assert "Skript zum Kopieren" in _card(page, "sources").text
 
 
 def test_the_add_source_form_folds_like_a_sinks(client, inst):
@@ -554,7 +586,8 @@ def test_other_folder_field_has_no_value(client, inst, tmp_path, monkeypatch):
     assert field["value"] == "some/where" and is_open(field.closest("details"))
 
 
-def test_help_names_the_ways_in_order(client):
+def test_help_names_the_ways_in_order(client, inst):
+    _unlock(inst, "unsupported")                        # with the console way, the old Hermes
     card = _card(_page(client), "sources")
     help_, more = _help(card).text, _more(card).text
     first = help_[:help_.index(more)]                   # what stands above "Mehr dazu"
@@ -1067,8 +1100,9 @@ def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path
     assert str(projects) in row.text and row.chips == []           # no count, no chip
 
 
-def test_claude_chat_help_says_where_the_export_comes_from(client):
+def test_claude_chat_help_says_where_the_export_comes_from(client, inst):
     # The script is in the app, not only in a repository a colleague has not got.
+    _unlock(inst, "unsupported")
     help_text = _help(_card(_page(client), "sources")).text
     assert ("Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die "
             "Quelle eingetragen ist.") in help_text

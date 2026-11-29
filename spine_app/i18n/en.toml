@@ -80,6 +80,7 @@ port = "[app] port must be an integer from 1024 to 65535"
 enrich_batch = "[app] enrich_batch must be a positive integer up to {max}"
 summary_versions = "[app] summary_versions must be an integer from 1 to {max}"
 thalamus = "[app] thalamus must be true or false"
+unlock = "[app] unlock must be a list of {valid}"
 
 # Thalamus, the agents' access to the wikis and banks (spine_app/thalamus.py), where the
 # settings and the overview speak of it.
@@ -672,7 +673,8 @@ more_code_html = '<b>{name}</b>: Spine reads <code>{path}</code> (on Windows <co
 more_code_cleanup_html = "Claude Code deletes transcripts after <code>cleanupPeriodDays</code> days (30 by default, set in <code>{settings}</code>), and Spine only reads them on “Update now”, never in the background: if you update less often than every <code>cleanupPeriodDays</code> days, you lose chats. The app does not change that file; raise the value there yourself if needed. If the transcripts are somewhere else, enter the folder under “Other folder…”."
 more_hermes_html = "<b>{name}</b>: <code>hermes sessions export --format jsonl --redact</code> writes the export on the machine Hermes runs on; the file goes in through “Add files”, named to match <code>session_export*.jsonl</code>. Spine leaves out cron and subagent sessions. Exports may overlap: turns Spine already has are not added twice."
 more_openwebui_html = "<b>{name}</b>: two ways, which can be mixed. Upload the export from OpenWebUI (<code>chat-export-….json</code>) through “Add files”. Or enter the instance's URL and an API key: then every run fetches all chats, with their text attachments. The instance must allow API keys (<code>ENABLE_API_KEYS=true</code>; with <code>ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS=true</code>, <code>API_KEYS_ALLOWED_ENDPOINTS</code> must include <code>/api/v1/chats,/api/v1/files</code>), and users who are not admins need the “API Keys” permission in their group. Two instances are two sources, each with a name of its own."
-more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the import time is used. {hermes_legacy}: <code>session_export*.jsonl</code> in the old format, from before the official export."
+more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the import time is used."
+more_hermes_legacy_html = "{name}: <code>session_export*.jsonl</code> in the old format, from before the official export."
 archive = "Archive raw data"
 archive_on = "on"
 archive_off = "off"
