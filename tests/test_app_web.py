@@ -2469,7 +2469,7 @@ def test_overview_renders_in_english(client, inst, secret):
                      "sinks": sinks})
     client = in_english(log_in(client, secret))
     page = english_page(client.get(f"{BASE}/?error=busy"))
-    assert page.one("title").text == "Overview · Spine"
+    assert page.one("title").text == "Spine"
     assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
     assert page.one("button", text="Update now")
     assert page.one(".cmd").text.startswith("in a terminal: spine run")

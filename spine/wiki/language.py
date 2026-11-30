@@ -46,6 +46,11 @@ _ID = re.compile(r"[a-z][a-z0-9-]*")
 # The keys of pack.toml that are texts, and the kinds of counts under [count].
 _TEXTS = ("name", "llm_language", "date", "none", "dormant")
 _KINDS = ("chats", "topics", "pages")
+# Optional since they came later: an own pack without them takes them from the shipped pack of its
+# id, else from the English one (_fallback). `page_from` has the field {date}.
+_OPTIONAL_TEXTS = ("page_from",)
+_OPTIONAL_KINDS = ("missing",)
+_FALLBACK_PACK = "en"
 _FORMS = ("one", "other")
 
 
@@ -94,6 +99,7 @@ class LanguagePack:
     date_pattern: str
     none: str
     dormant: str
+    page_from: str
     counts: Mapping[str, tuple[str, str]] = field(hash=False)
 
     def date(self, iso: str) -> str:
@@ -103,6 +109,10 @@ class LanguagePack:
         day = date.fromisoformat(iso[:10])
         return self.date_pattern.format(day=f"{day.day:02}", month=f"{day.month:02}",
                                         year=f"{day.year:04}")
+
+    def page_date(self, iso: str) -> str:
+        """The date of a page's last rebuild, `iso`, in the words of `page_from`."""
+        return self.page_from.format(date=self.date(iso))
 
     def count(self, kind: str, n: int) -> str:
         """`n` things of `kind` (chats, topics, pages): the singular at exactly 1, else the
@@ -203,6 +213,11 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
         if not (folder / name).is_file():
             raise _Broken(f"{name} is missing")
     texts, counts = _pack_toml(folder / "pack.toml")
+    if any(key not in texts for key in _OPTIONAL_TEXTS) or any(
+            kind not in counts for kind in _OPTIONAL_KINDS):
+        shipped_texts, shipped_counts = _pack_toml(_fallback(pack_id) / "pack.toml")
+        texts = {**shipped_texts, **texts}
+        counts = {**shipped_counts, **counts}
 
     def template(name, load):
         try:
@@ -228,7 +243,14 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
         index=template("index.md", listing(INDEX_PLACEHOLDERS, INDEX_REQUIRED)),
         year=template("year.md", listing(YEAR_PLACEHOLDERS, YEAR_REQUIRED)),
         date_pattern=texts["date"], none=texts["none"], dormant=texts["dormant"],
-        counts=MappingProxyType(counts))
+        page_from=texts["page_from"], counts=MappingProxyType(counts))
+
+
+def _fallback(pack_id: str) -> Path:
+    """The shipped pack whose words an own pack without the optional ones takes: the one of its
+    id, else the English one."""
+    shipped = SHIPPED_LANGUAGES / pack_id
+    return shipped if (shipped / "pack.toml").is_file() else SHIPPED_LANGUAGES / _FALLBACK_PACK
 
 
 def _pack_toml(path: Path) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
@@ -242,17 +264,19 @@ def _pack_toml(path: Path) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
         raise _Broken(f"pack.toml: {os_reason(exc)}") from exc
     except tomllib.TOMLDecodeError as exc:
         raise _Broken(f"pack.toml: {exc}") from exc
-    _keys(data, (*_TEXTS, "count"), "")
-    texts = {key: _text(data[key], key) for key in _TEXTS}
+    _keys(data, (*_TEXTS, "count"), "", optional=_OPTIONAL_TEXTS)
+    texts = {key: _text(data[key], key) for key in (*_TEXTS, *_OPTIONAL_TEXTS) if key in data}
+    if "page_from" in texts and _fields(texts["page_from"]) != ["date"]:
+        raise _Broken("pack.toml: page_from must use {date} once and no other field")
     if sorted(_fields(texts["date"]) or ()) != ["day", "month", "year"]:
         raise _Broken("pack.toml: date must use {day}, {month} and {year} once each "
                       "and no other field")
     counts = data["count"]
     if not isinstance(counts, dict):
         raise _Broken("pack.toml: count must be a table")
-    _keys(counts, _KINDS, "count.")
+    _keys(counts, _KINDS, "count.", optional=_OPTIONAL_KINDS)
     result = {}
-    for kind in _KINDS:
+    for kind in (*_KINDS, *(kind for kind in _OPTIONAL_KINDS if kind in counts)):
         forms = counts[kind]
         if not isinstance(forms, dict):
             raise _Broken(f"pack.toml: count.{kind} must be a table")
@@ -266,10 +290,11 @@ def _pack_toml(path: Path) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
     return texts, result
 
 
-def _keys(table: dict, keys: tuple[str, ...], prefix: str) -> None:
-    """Raise _Broken unless `table` has exactly `keys` (their names in messages after
-    `prefix`)."""
-    unknown = sorted(set(table) - set(keys))
+def _keys(table: dict, keys: tuple[str, ...], prefix: str,
+          optional: tuple[str, ...] = ()) -> None:
+    """Raise _Broken unless `table` has exactly `keys`, and of `optional` any (their names in
+    messages after `prefix`)."""
+    unknown = sorted(set(table) - set(keys) - set(optional))
     if unknown:
         raise _Broken(f"pack.toml: unknown key(s): {', '.join(prefix + key for key in unknown)}")
     for key in keys:

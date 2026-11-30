@@ -29,7 +29,8 @@ from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNRE
 pytestmark = needs_git
 
 # The files every run writes besides the chat files (all fixture chats lie in 2026).
-DERIVED = ("INDEX.md", "README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
+DERIVED = ("INDEX.md", "README.md", "SCHEMA.md", "_meta/candidates.md", "_meta/mapping.toml",
+           "_meta/review.md",
            "chats/2026/README.md", "wiki-schema.toml")
 
 
@@ -60,7 +61,8 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
         front = read_front_matter(wiki.text(wiki.path_of(doc)))
         assert front["chat_id"] == doc
     assert '"ai/lora" = "ai/lora"' in wiki.text("_meta/mapping.toml")
-    assert "- `ai/perplexity-export`" in wiki.text("INDEX.md")
+    assert "- `ai/perplexity-export`" in wiki.text("_meta/candidates.md")
+    assert "- `ai/perplexity-export`" not in wiki.text("INDEX.md")
     assert wiki.text("_meta/review.md").startswith("# Review\n")
     assert commits(wiki.repo) == [
         "spine: 2 new, 0 rewritten chats; 0 pages written; 0 topics, 3 candidates"]
@@ -1073,8 +1075,9 @@ def test_year_list_goes_with_the_last_chat_file_of_its_year(wiki):
     details = wiki.runner.sync().finish
     assert (details["chats"], details["committed"]) == (0, True)
     assert not (wiki.repo / "chats" / "2026").exists()
-    assert committed_files(wiki.repo) == ["INDEX.md", "README.md", "_meta/mapping.toml",
-                                          "_meta/review.md", "chats/2026/README.md"]
+    assert committed_files(wiki.repo) == ["INDEX.md", "README.md", "_meta/candidates.md",
+                                          "_meta/mapping.toml", "_meta/review.md",
+                                          "chats/2026/README.md"]
 
 
 def test_year_lists_live_only_in_year_folders(wiki):

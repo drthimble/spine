@@ -109,7 +109,8 @@ changes on both sides. A pull that fails skips the wiki before anything is writt
 (`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
-`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/review.md`, every file
+`README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`,
+`_meta/review.md`, every file
 below `pages/` and `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge.
 This happens when the forge squash-merged an older state of spine's pull request, so merge
 spine's pull requests with "Create merge commit" rather than squash.

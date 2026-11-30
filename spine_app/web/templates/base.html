@@ -13,7 +13,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{% block title %}{% endblock %} · Spine</title>
+{# The tab: the page's title, then the app; a page without one (the start page Overview) shows the app alone. #}
+{% set page_title %}{% block title %}{% endblock %}{% endset %}{% set page_title = page_title | trim %}
+<title>{% if page_title %}{{ page_title }} · {% endif %}Spine</title>
 {# The tab's icon, as the system's mode is: spine-favicon.svg holds the day icon and the painted
    night logo and picks one itself (a `media` on the links would not do, Chrome ignores it); the
    .ico, the day icon, for browsers without SVG favicons (sizes="32x32", not "any": with "any"

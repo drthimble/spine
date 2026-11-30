@@ -9,6 +9,7 @@ run; edits to them are lost.
 ```text
 README.md                       entry: newest topics, the top topics per tag
 INDEX.md                        index: the topic pages per tag as a tree, the topic candidates
+                                with several chats
 SCHEMA.md                       this file
 wiki-schema.toml                page types for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
@@ -20,6 +21,7 @@ _meta/topics.toml               topics by hand; always wins
 _meta/tags.txt                  by hand, optional: the tags this wiki brings along
 _meta/mapping.toml              where spine put every other topic label
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
+_meta/candidates.md             the topic candidates with few chats, linked from INDEX.md
 _meta/pages/<topic>.json        the content and the sources of each generated page
 ```
 

@@ -60,14 +60,15 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     and dormant topics, each subtopic indented below its parent; then the candidates with at
     least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
     enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
-    and the others. A topic whose page exists after the run (`pages`, PageStatus.linkable) links
+    and the others (the shipped templates show only their number and link
+    _meta/candidates.md, see render_candidates; `$fewer` stays for own templates). A topic
+    whose page exists after the run (`pages`, PageStatus.linkable) links
     it relative to the repo root by its title and description; any other topic is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]
     several = [topic for topic in candidates if len(topic.chats) >= rules.vocabulary_chats]
-    # A topic of topics.toml without a chat yet is a candidate in no list.
-    fewer = [topic for topic in candidates if 0 < len(topic.chats) < rules.vocabulary_chats]
+    fewer = _fewer(model, rules)
     shown = {topic.id for topic in promoted}
     tree = []
     for tag in sorted({topic.tag for topic in promoted}):
@@ -87,6 +88,16 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  or pack.none,
                  fewer_count=str(len(fewer)),
                  fewer="\n".join(f"- `{topic.id}`" for topic in fewer) or f"- {pack.none}")
+
+
+def render_candidates(model: TopicModel, rules: Rules) -> str:
+    """_meta/candidates.md: the candidates with fewer than `rules.vocabulary_chats` chats (and at
+    least one), by id, the list INDEX.md links instead of holding it. English, as review.md."""
+    fewer = [topic.id for topic in _fewer(model, rules)]
+    lines = "\n".join(f"- `{topic_id}`" for topic_id in fewer) or "- none"
+    noun = "topic" if len(fewer) == 1 else "topics"
+    return (f"# Candidates with fewer than {rules.vocabulary_chats} chats\n\n"
+            f"{len(fewer)} {noun}, by id.\n\n{lines}\n")
 
 
 def render_year_index(year: str, chats: Sequence[ChatRecord], pack: LanguagePack) -> str:
@@ -214,9 +225,18 @@ def _link(status: PageStatus) -> str:
     return f"[{escape(status.title)}]({quote(status.path)})"
 
 
+def _fewer(model: TopicModel, rules: Rules) -> list[Topic]:
+    """The candidates with at least one chat but fewer than `rules.vocabulary_chats`, by id: the
+    ones INDEX.md only counts and _meta/candidates.md lists (a topic of topics.toml without a chat
+    yet is a candidate in no list)."""
+    return sorted((topic for topic in model.topics.values() if topic.status == "candidate"
+                   and 0 < len(topic.chats) < rules.vocabulary_chats), key=lambda topic: topic.id)
+
+
 def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:
     """The index line of a promoted topic, indented by `depth` (its promoted ancestors): its
-    page linked relative to the repo root if it exists after the run, then the topic's chats."""
+    page linked relative to the repo root if it exists after the run, then the topic's chats;
+    for a page that exists, the date of its last rebuild and the chats not yet in it (if any)."""
     indent = "  " * depth
     if status is not None and status.linkable:
         head = _link(status)
@@ -225,8 +245,14 @@ def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: Langua
     else:
         head = topic.id
     dormant = f" · {pack.dormant}" if topic.status == "dormant" else ""
+    fresh = ""
+    if status is not None and status.linkable:
+        if status.regenerated:
+            fresh += f" · {pack.page_date(status.regenerated)}"
+        if status.behind > 0:
+            fresh += f" · {pack.count('missing', status.behind)}"
     return (f"{indent}- {head} · {pack.count('chats', len(topic.chats))} · "
-            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}")
+            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}{fresh}")
 
 
 def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:
