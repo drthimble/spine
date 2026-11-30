@@ -125,19 +125,21 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
         "- ai/b · 3 chats · 2026-03-01 – 2026-03-20\n"
         "- ai/u · 3 chats · 2026-02-01 – 2026-02-20\n"
         "- [Hermes Agent](pages/ai/v.md) — Der Agent auf dem Mini. · 5 chats"
-        " · 2026-05-01 – 2026-05-25 · page of 2026-05-25\n"
-        "  - [Skills](pages/ai/v/s.md) · 3 chats · 2026-05-08 – 2026-05-25 · page of 2026-05-25\n"
+        " · 2026-05-01 – 2026-05-25 · rebuilt 2026-05-25\n"
+        "  - [Skills](pages/ai/v/s.md) · 3 chats · 2026-05-08 – 2026-05-25"
+        " · rebuilt 2026-05-25\n"
         "- [V \\[w\\]](pages/ai/v-w.md) — A \\<b\\> line. · 3 chats"
-        " · 2026-04-02 – 2026-04-22 · page of 2026-05-25\n"
+        " · 2026-04-02 – 2026-04-22 · rebuilt 2026-05-25\n"
         "\n"
         "## garden\n"
         "\n"
         "- [Old garden](pages/garden/old.md) — Beds. · 3 chats · 2025-01-01 – 2025-01-20"
-        " · dormant · page of 2025-01-20\n"
+        " · dormant · rebuilt 2025-01-20\n"
         "\n"
         "## homelab\n"
         "\n"
-        "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20 · page of 2026-04-20\n"
+        "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20"
+        " · rebuilt 2026-04-20\n"
         "\n"
         "## Candidates\n"
         "\n"
@@ -158,10 +160,10 @@ def test_index_line_shows_page_date_and_missing_chats(tree):
              "ai/v": replace(pages["ai/v"], regenerated="2026-05-28", behind=3),
              "ai/v/s": replace(pages["ai/v/s"], behind=1)}
     de = render_index(model, chats, pages, Rules(), DE)
-    assert " · 01.05.2026 – 25.05.2026 · Seite vom 28.05.2026 · 3 Chats fehlen\n" in de
-    assert " · 08.05.2026 – 25.05.2026 · Seite vom 25.05.2026 · 1 Chat fehlt\n" in de
+    assert " · 01.05.2026 – 25.05.2026 · neu aufgebaut 28.05.2026 · 3 Chats fehlen\n" in de
+    assert " · 08.05.2026 – 25.05.2026 · neu aufgebaut 25.05.2026 · 1 Chat fehlt\n" in de
     en = render_index(model, chats, pages, Rules(), EN)
-    assert " · 2026-05-01 – 2026-05-25 · page of 2026-05-28 · 3 chats missing\n" in en
+    assert " · 2026-05-01 – 2026-05-25 · rebuilt 2026-05-28 · 3 chats missing\n" in en
 
 
 def test_index_line_without_page_data_is_unchanged(tree):
@@ -173,6 +175,15 @@ def test_index_line_without_page_data_is_unchanged(tree):
     linked = {"homelab/x": replace(pages["homelab/x"], regenerated=None)}
     assert "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20\n" in render_index(
         model, chats, linked | {k: v for k, v in pages.items() if k != "homelab/x"}, Rules(), EN)
+
+
+def test_missing_chats_show_without_a_page_date(tree):
+    model, chats, pages = tree
+    pages = {**pages, "homelab/x": replace(pages["homelab/x"], regenerated=None, behind=2,
+                                           linkable=True)}
+    text = render_index(model, chats, pages, Rules(), EN)
+    assert ("- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20"
+            " · 2 chats missing\n") in text
 
 
 def test_the_candidates_named_are_those_of_the_vocabulary():
@@ -252,7 +263,8 @@ def test_index_links_are_relative_to_the_repo_root():
     text = render_index(model, chats, pages, Rules(), EN)
     # INDEX.md lies at the repo root, so the page's path relative to the repo is the link,
     # URL-encoded; a page without a description shows none.
-    assert f"- [X](pages/ai/my%20x.md) · 2 chats · 2026-05-01 – 2026-05-02 · page of {TODAY}\n" in text
+    assert (f"- [X](pages/ai/my%20x.md) · 2 chats · 2026-05-01 – 2026-05-02"
+            f" · rebuilt {TODAY}\n") in text
     assert "](/" not in text and "](./" not in text
 
 
@@ -333,10 +345,11 @@ def test_index_follows_the_pack(tree):
     assert de.startswith(
         "# Alle Seiten\n\nStand 25.05.2026 · 22 Chats · 7 Themen · 5 Themenseiten\n")
     assert ("- [Skills](pages/ai/v/s.md) · 3 Chats · 08.05.2026 – 25.05.2026"
-            " · Seite vom 25.05.2026\n") in de
-    assert "· ruht · Seite vom 20.01.2025\n" in de and "Mit 2 oder mehr Chats: `web/c` (2)" in de
+            " · neu aufgebaut 25.05.2026\n") in de
+    assert "· ruht · neu aufgebaut 20.01.2025\n" in de
+    assert "Mit 2 oder mehr Chats: `web/c` (2)" in de
     assert ("- [Old garden](pages/garden/old.md) — Beds. · 3 chats · 2025-01-01 – 2025-01-20"
-            " · dormant · page of 2025-01-20") in render_index(model, chats, pages, Rules(), EN)
+            " · dormant · rebuilt 2025-01-20") in render_index(model, chats, pages, Rules(), EN)
 
 
 def test_year_list_follows_the_pack():

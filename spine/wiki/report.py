@@ -68,8 +68,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]
     several = [topic for topic in candidates if len(topic.chats) >= rules.vocabulary_chats]
-    # A topic of topics.toml without a chat yet is a candidate in no list.
-    fewer = [topic for topic in candidates if 0 < len(topic.chats) < rules.vocabulary_chats]
+    fewer = _fewer(model, rules)
     shown = {topic.id for topic in promoted}
     tree = []
     for tag in sorted({topic.tag for topic in promoted}):
@@ -94,8 +93,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
 def render_candidates(model: TopicModel, rules: Rules) -> str:
     """_meta/candidates.md: the candidates with fewer than `rules.vocabulary_chats` chats (and at
     least one), by id, the list INDEX.md links instead of holding it. English, as review.md."""
-    fewer = sorted(topic.id for topic in model.topics.values()
-                   if topic.status == "candidate" and 0 < len(topic.chats) < rules.vocabulary_chats)
+    fewer = [topic.id for topic in _fewer(model, rules)]
     lines = "\n".join(f"- `{topic_id}`" for topic_id in fewer) or "- none"
     noun = "topic" if len(fewer) == 1 else "topics"
     return (f"# Candidates with fewer than {rules.vocabulary_chats} chats\n\n"
@@ -225,6 +223,14 @@ def _linked(model: TopicModel, pages: Mapping[str, PageStatus]) -> list[Topic]:
 def _link(status: PageStatus) -> str:
     """The link to a topic's page relative to the repo root, its title escaped."""
     return f"[{escape(status.title)}]({quote(status.path)})"
+
+
+def _fewer(model: TopicModel, rules: Rules) -> list[Topic]:
+    """The candidates with at least one chat but fewer than `rules.vocabulary_chats`, by id: the
+    ones INDEX.md only counts and _meta/candidates.md lists (a topic of topics.toml without a chat
+    yet is a candidate in no list)."""
+    return sorted((topic for topic in model.topics.values() if topic.status == "candidate"
+                   and 0 < len(topic.chats) < rules.vocabulary_chats), key=lambda topic: topic.id)
 
 
 def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:

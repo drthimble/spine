@@ -3,7 +3,7 @@ llm_language = "German"
 date = "{day}.{month}.{year}"
 none = "keine"
 dormant = "ruht"
-page_from = "Seite vom {date}"
+page_from = "neu aufgebaut {date}"
 
 [count]
 chats = { one = "{count} Chat", other = "{count} Chats" }
