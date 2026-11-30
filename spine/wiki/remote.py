@@ -16,7 +16,8 @@ from spine.wiki.repo import commit_all
 # alone): a merge whose conflicts all lie in them takes spine's side. Never a chat file,
 # _meta/topics.toml or notes/, which are the user's too.
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
-                        r"|_meta/review\.md|chats/[0-9]{4}/README\.md|pages/.+|_meta/pages/.+")
+                        r"|_meta/review\.md|_meta/candidates\.md|chats/[0-9]{4}/README\.md"
+                        r"|pages/.+|_meta/pages/.+")
 # git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
 # first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
 # never one a hook prints ("remote: …"), and never "[remote rejected]".

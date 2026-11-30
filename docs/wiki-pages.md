@@ -268,14 +268,22 @@ llm_language = "German"         # the language as the LLM reads it: $language of
 date = "{day}.{month}.{year}"   # each of {day}, {month}, {year} once
 none = "keine"                  # stands in for an empty list or a date without chats
 dormant = "ruht"                # after a dormant topic in INDEX.md
+page_from = "neu aufgebaut {date}"  # optional: a topic page's last full rebuild, in INDEX.md
 
 [count]                         # one: at exactly 1, other: else; each with {count}
 chats = { one = "{count} Chat", other = "{count} Chats" }
 topics = { one = "{count} Thema", other = "{count} Themen" }
 pages = { one = "{count} Themenseite", other = "{count} Themenseiten" }
+missing = { one = "{count} Chat fehlt", other = "{count} Chats fehlen" }  # optional
+                                # (missing: the chats not yet in a page)
 ```
 
-Every key is required, every text non-empty, and no other key is allowed. `chat.md` and `page.md`
+Every key is required except `page_from` and `count.missing`, every text non-empty, and no other key
+is allowed. An own pack without the two optional ones takes them from the shipped pack of its id,
+else from `en`. In INDEX.md they follow a topic whose page exists: `· neu aufgebaut 28.11.2026` (its
+last full rebuild; folding new chats in keeps that date) and, only when chats that belong in the
+page are not yet in it, `· 3 Chats fehlen`.
+`chat.md` and `page.md`
 are the chat and page templates (see
 [Your own templates and prompts](#your-own-templates-and-prompts)). The other three are filled in
 on every run; spine renders the lists and puts each in as a whole:
@@ -287,7 +295,8 @@ on every run; spine renders the lists and puts each in as a whole:
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
   `$tree` (required: per tag a `## <tag>` heading and its tree of topics),
   `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
-  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others).
+  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others; the
+  shipped templates show only the number and link `_meta/candidates.md`, which lists them).
 - `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
   newest first).
 

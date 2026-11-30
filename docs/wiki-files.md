@@ -17,6 +17,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
+│   ├── candidates.md       # the candidates with few chats, linked from INDEX.md, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
@@ -127,7 +128,7 @@ message>`; the edit stays in the working copy, and the next run commits it.
 Every run of a wiki that maintains pages ends with `finish`: it reads `topics.toml`,
 `mapping.toml` and every chat file, maps the labels onto topics, writes the pages (see
 [Topic pages](wiki-pages.md#topic-pages)), then `mapping.toml`, `README.md`, `INDEX.md`, the year lists,
-`review.md`, `SCHEMA.md` and `wiki-schema.toml`, commits them with the chat files and, with a
+`candidates.md`, `review.md`, `SCHEMA.md` and `wiki-schema.toml`, commits them with the chat files and, with a
 forge, publishes the commit. Spine writes a file atomically and only when its content changes,
 and commits only when something changed; a run with nothing new makes no LLM call. If `finish`
 fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or
@@ -135,8 +136,8 @@ fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `top
 the next one.
 
 - **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
-  `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml` and
-  `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
+  `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml`,
+  `_meta/candidates.md` and `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
@@ -237,8 +238,9 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
   topic without a page shows only in `INDEX.md`.
 - **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
   topics with their chats and dates (a topic with a page linked by the page's title and
-  description), then the candidates with at least `vocabulary_chats` chats and, folded, the
-  others.
+  description, then the date of its last rebuild and the chats not yet in it), then the
+  candidates with at least `vocabulary_chats` chats and the number of the others, linked to
+  `_meta/candidates.md`, which lists them.
 - **`chats/<year>/README.md`** lists every chat of the year, newest first. A year list lies only
   in a year folder (four digits); a `README.md` in any other folder below `chats/` is yours.
 
