@@ -4,7 +4,6 @@
 {% from "_forms.html" import source_line with context %}
 {% from "_run.html" import state_text %}
 {% set nav = "overview" %}
-{% block title %}{{ t("overview.title") }}{% endblock %}
 {% block head %}
 {% call page_head(t("overview.title"), crumbs=[(day|long_date, none)]) %}
     <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled title="{{ t('overview.update_locked.running') if locked_reason == 'running' else t('overview.update_locked.config') }}"{% endif %}>{{ t("overview.update") }}</button></form>
