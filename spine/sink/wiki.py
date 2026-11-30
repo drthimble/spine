@@ -1,7 +1,7 @@
 """The wiki sink (v2-wiki-team-app-design §5.5): a thin adapter over spine/wiki. Per delivered chat
 it writes the chat file into a local git repo; at the end of every run it maps the topic labels to
 topics, runs the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split
-through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`,
+through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
 `relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
 and `delete` removes a chat's file.
@@ -526,7 +526,8 @@ class WikiSink:
 
     def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
         """mapping.toml, README.md (the entry), INDEX.md (the full index), the year lists (these
-        three in the language of the wiki's pack), review.md, SCHEMA.md and wiki-schema.toml
+        three in the language of the wiki's pack), candidates.md, review.md, SCHEMA.md and
+        wiki-schema.toml
         (render_wiki_schema, with the wiki's forge), from the state after the page step. A
         year list is written for every year folder (four digits) with chat files (readable or
         not) and removed, with its folder if that is empty then, for one without. A README.md
