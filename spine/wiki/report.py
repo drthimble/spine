@@ -216,7 +216,8 @@ def _link(status: PageStatus) -> str:
 
 def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:
     """The index line of a promoted topic, indented by `depth` (its promoted ancestors): its
-    page linked relative to the repo root if it exists after the run, then the topic's chats."""
+    page linked relative to the repo root if it exists after the run, then the topic's chats;
+    for a page that exists, the date of its last rebuild and the chats not yet in it (if any)."""
     indent = "  " * depth
     if status is not None and status.linkable:
         head = _link(status)
@@ -225,8 +226,14 @@ def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: Langua
     else:
         head = topic.id
     dormant = f" · {pack.dormant}" if topic.status == "dormant" else ""
+    fresh = ""
+    if status is not None and status.linkable:
+        if status.regenerated:
+            fresh += f" · {pack.page_date(status.regenerated)}"
+        if status.behind > 0:
+            fresh += f" · {pack.count('missing', status.behind)}"
     return (f"{indent}- {head} · {pack.count('chats', len(topic.chats))} · "
-            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}")
+            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}{fresh}")
 
 
 def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:

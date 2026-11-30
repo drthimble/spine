@@ -62,6 +62,34 @@ def test_the_shipped_headings_follow_the_language():
     assert "$list" in find_pack("de", None).year and "$tags" in find_pack("en", None).readme
 
 
+def test_a_pack_formats_the_page_date_and_missing_chats():
+    de, en = find_pack("de", None), find_pack("en", None)
+    assert de.page_date("2026-05-28") == "Seite vom 28.05.2026"
+    assert (de.count("missing", 1), de.count("missing", 3)) == ("1 Chat fehlt", "3 Chats fehlen")
+    assert en.page_date("2026-05-28T10:00:00Z") == "page of 2026-05-28"
+    assert en.count("missing", 2) == "2 chats missing"
+
+
+def _without_new_words(toml: str) -> str:
+    lines = [line for line in toml.splitlines(keepends=True)
+             if not line.startswith(("page_from", "missing"))]
+    return "".join(lines)
+
+
+def test_own_pack_without_new_words_falls_back(tmp_path):
+    old = _without_new_words(EN_TOML)
+    assert "page_from" not in old and "missing" not in old
+    own_pack(tmp_path, "en", **{"pack.toml": old.replace('"English"', '"My English"', 1)})
+    assert find_pack("en", tmp_path / "languages").page_date("2026-05-28") == "page of 2026-05-28"
+    de_old = _without_new_words((SHIPPED_LANGUAGES / "de" / "pack.toml").read_text(encoding="utf-8"))
+    own_pack(tmp_path, "de", **{"pack.toml": de_old})
+    assert find_pack("de", tmp_path / "languages").count("missing", 2) == "2 Chats fehlen"
+    own_pack(tmp_path, "fr", **{"pack.toml": old.replace('"English"', '"Français"', 1)})
+    fr = find_pack("fr", tmp_path / "languages")
+    assert (fr.page_date("2026-05-28"), fr.count("missing", 1)) == (
+        "page of 2026-05-28", "1 chat missing")
+
+
 def test_an_own_pack_is_listed_and_replaces_a_shipped_one(tmp_path):
     own_pack(tmp_path, "fr", **{"pack.toml": EN_TOML.replace('"English"', '"Français"', 1)})
     own_pack(tmp_path, "de", **{"pack.toml": EN_TOML.replace('"English"', '"Mein Deutsch"', 1)})
@@ -111,6 +139,9 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
     ({"pack.toml": EN_TOML + 'extra = "x"\n'}, "unknown key(s): count.extra"),   # in [count]
     ({"pack.toml": EN_TOML.replace('none = "none"\n', "")}, "none is missing"),
     ({"pack.toml": EN_TOML.replace('"dormant"', '""')}, "dormant must be a non-empty string"),
+    ({"pack.toml": EN_TOML.replace("page of {date}", "page of")}, "page_from must use {date}"),
+    ({"pack.toml": EN_TOML.replace('"{count} chat missing"', '""')},
+     "count.missing.one must be a non-empty string"),
     ({"pack.toml": EN_TOML.replace("{day}", "{dy}")}, "date"),
     ({"pack.toml": EN_TOML.replace("{day}", "{day}{day}")}, "date"),
     ({"pack.toml": EN_TOML.replace("{day}", "{day:>3}")}, "date"),

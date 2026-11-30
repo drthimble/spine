@@ -3,8 +3,10 @@ llm_language = "German"
 date = "{day}.{month}.{year}"
 none = "keine"
 dormant = "ruht"
+page_from = "Seite vom {date}"
 
 [count]
 chats = { one = "{count} Chat", other = "{count} Chats" }
 topics = { one = "{count} Thema", other = "{count} Themen" }
 pages = { one = "{count} Themenseite", other = "{count} Themenseiten" }
+missing = { one = "{count} Chat fehlt", other = "{count} Chats fehlen" }
