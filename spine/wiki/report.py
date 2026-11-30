@@ -60,7 +60,9 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     and dormant topics, each subtopic indented below its parent; then the candidates with at
     least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
     enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
-    and the others. A topic whose page exists after the run (`pages`, PageStatus.linkable) links
+    and the others (the shipped templates show only their number and link
+    _meta/candidates.md, see render_candidates; `$fewer` stays for own templates). A topic
+    whose page exists after the run (`pages`, PageStatus.linkable) links
     it relative to the repo root by its title and description; any other topic is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
@@ -87,6 +89,17 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  or pack.none,
                  fewer_count=str(len(fewer)),
                  fewer="\n".join(f"- `{topic.id}`" for topic in fewer) or f"- {pack.none}")
+
+
+def render_candidates(model: TopicModel, rules: Rules) -> str:
+    """_meta/candidates.md: the candidates with fewer than `rules.vocabulary_chats` chats (and at
+    least one), by id, the list INDEX.md links instead of holding it. English, as review.md."""
+    fewer = sorted(topic.id for topic in model.topics.values()
+                   if topic.status == "candidate" and 0 < len(topic.chats) < rules.vocabulary_chats)
+    lines = "\n".join(f"- `{topic_id}`" for topic_id in fewer) or "- none"
+    noun = "topic" if len(fewer) == 1 else "topics"
+    return (f"# Candidates with fewer than {rules.vocabulary_chats} chats\n\n"
+            f"{len(fewer)} {noun}, by id.\n\n{lines}\n")
 
 
 def render_year_index(year: str, chats: Sequence[ChatRecord], pack: LanguagePack) -> str:

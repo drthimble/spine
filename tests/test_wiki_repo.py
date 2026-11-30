@@ -102,7 +102,8 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
     assert git(repo, "status", "--porcelain").stdout.splitlines() == ["A  _meta/topics.toml",
                                                                       "?? notes/"]
     assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "INDEX.md",
-                               "_meta/mapping.toml", "_meta/review.md", ":(glob)pages/**/*.md",
+                               "_meta/mapping.toml", "_meta/review.md", "_meta/candidates.md",
+                               ":(glob)pages/**/*.md",
                                ":(glob)_meta/pages/**/*.json", "SCHEMA.md", "wiki-schema.toml"}
 
 

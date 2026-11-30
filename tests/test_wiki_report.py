@@ -8,7 +8,8 @@ import pytest
 
 from spine.wiki.language import LanguagePack, find_pack
 from spine.wiki.pages import PageStatus
-from spine.wiki.report import render_index, render_readme, render_review, render_year_index
+from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
+                               render_year_index)
 from spine.wiki.topics import (
     ChatRecord,
     Rules,
@@ -18,7 +19,7 @@ from spine.wiki.topics import (
     parse_topics,
     render_mapping,
 )
-from tests.wiki_helpers import record, section
+from tests.wiki_helpers import copy_pack, record, section
 
 TODAY = "2026-06-01"
 DE, EN = find_pack("de", None), find_pack("en", None)
@@ -142,17 +143,13 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
         "\n"
         "With 2 or more chats: `web/c` (2)\n"
         "\n"
-        "<details><summary>With fewer chats (0)</summary>\n"
-        "\n"
-        "- none\n"
-        "\n"
-        "</details>\n"
+        "With fewer chats: 0 · [list](_meta/candidates.md)\n"
     )
     # Without page statuses every topic is plain text.
     text = render_index(model, chats, {}, Rules(), EN)
     assert "· 7 topics · 0 topic pages\n" in text
     assert "- ai/v · 5 chats · 2026-05-01 – 2026-05-25\n  - ai/v/s · 3 chats" in text
-    assert "](" not in text
+    assert "](pages/" not in text
 
 
 def test_index_line_shows_page_date_and_missing_chats(tree):
@@ -189,7 +186,8 @@ def test_the_candidates_named_are_those_of_the_vocabulary():
     text = render_index(model, chats, {}, rules, EN)
     assert text.split("\n")[2] == "As of 2026-05-05 · 5 chats · 0 topics · 0 topic pages"
     assert "With 3 or more chats: `ai/b` (3)\n" in text
-    assert "<details><summary>With fewer chats (1)</summary>\n\n- `ai/a`\n" in text
+    assert "With fewer chats: 1 · [list](_meta/candidates.md)\n" in text
+    assert "- `ai/a`\n" in render_candidates(model, rules)
     review = render_review(model, chats, [], rules, {}, [])
     assert "## New candidates (3+ chats) (1)\n\n- 2026-05-05 **ai/b** (3 chats)\n" in review
 
@@ -208,14 +206,16 @@ def test_index_counts_candidates_and_single_labels():
     # chats is in no count and not shown.
     assert text.split("\n")[2] == "As of 2026-05-06 · 9 chats · 1 topic · 0 topic pages"
     assert "With 2 or more chats: `ai/a` (2), `web/z` (2), `web/z/y` (2)\n" in text
-    assert text.endswith(
-        "<details><summary>With fewer chats (3)</summary>\n"
+    assert text.endswith("With fewer chats: 3 · [list](_meta/candidates.md)\n")
+    assert "<details>" not in text
+    assert render_candidates(model, Rules()) == (
+        "# Candidates with fewer than 2 chats\n"
+        "\n"
+        "3 topics, by id.\n"
         "\n"
         "- `ai/b`\n"
         "- `homelab/c`\n"
-        "- `homelab/c/d`\n"
-        "\n"
-        "</details>\n")
+        "- `homelab/c/d`\n")
     assert "web/listed" not in text
     # Without any chat or topic.
     assert render_index(build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {},
@@ -228,12 +228,19 @@ def test_index_counts_candidates_and_single_labels():
         "\n"
         "With 2 or more chats: none\n"
         "\n"
-        "<details><summary>With fewer chats (0)</summary>\n"
-        "\n"
-        "- none\n"
-        "\n"
-        "</details>\n"
+        "With fewer chats: 0 · [list](_meta/candidates.md)\n"
     )
+    assert render_candidates(build_model([], TopicsFile({}), {}, Rules(), TODAY), Rules()) == (
+        "# Candidates with fewer than 2 chats\n\n0 topics, by id.\n\n- none\n")
+
+
+def test_own_index_template_with_fewer_still_works(tmp_path):
+    chats = [record("c:1", "2026-05-01", "ai/b")]
+    model = build_model(chats, TopicsFile({}), {}, Rules(), TODAY)
+    old = ("$tree\n\n<details><summary>$fewer_count</summary>\n\n$fewer\n\n</details>\n")
+    copy_pack(tmp_path / "en", **{"index.md": old})
+    text = render_index(model, chats, {}, Rules(), find_pack("en", tmp_path))
+    assert "<details><summary>1</summary>\n\n- `ai/b`\n\n</details>\n" in text
 
 
 def test_index_links_are_relative_to_the_repo_root():

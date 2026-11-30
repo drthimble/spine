@@ -8,8 +8,4 @@ $tree
 
 With $vocabulary_chats or more chats: $candidates
 
-<details><summary>With fewer chats ($fewer_count)</summary>
-
-$fewer
-
-</details>
+With fewer chats: $fewer_count · [list](_meta/candidates.md)

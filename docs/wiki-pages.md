@@ -292,7 +292,8 @@ on every run; spine renders the lists and puts each in as a whole:
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
   `$tree` (required: per tag a `## <tag>` heading and its tree of topics),
   `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
-  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others).
+  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others; the
+  shipped templates show only the number and link `_meta/candidates.md`, which lists them).
 - `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
   newest first).
 

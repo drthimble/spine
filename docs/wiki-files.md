@@ -17,6 +17,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
+│   ├── candidates.md       # the candidates with few chats, linked from INDEX.md, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic

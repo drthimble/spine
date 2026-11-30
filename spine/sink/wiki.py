@@ -36,7 +36,8 @@ from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
                              refuse_linked, write_file)
-from spine.wiki.report import render_index, render_readme, render_review, render_year_index
+from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
+                               render_year_index)
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label, render_mapping
 from spine.wiki.versions import KEEP_SUBJECT
@@ -552,6 +553,8 @@ class WikiSink:
                     index.parent.rmdir()
                 except OSError:
                     pass                      # something else lies there
+        write_file(root / "_meta" / "candidates.md", render_candidates(model, self.rules),
+                   repo=root)
         write_file(root / "_meta" / "review.md",
                    render_review(model, state.chats, state.unreadable, self.rules,
                                  report.statuses, report.problems, links=self._links),
