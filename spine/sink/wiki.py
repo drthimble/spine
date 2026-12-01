@@ -26,7 +26,7 @@ from spine.log import content_fingerprint
 from spine.messages import Message, coded
 from spine.schema import Event
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_labels, chat_paths,
-                                 home_chat_file, keep_split_labels, keep_ticks, parse_front_matter,
+                                 home_chat_file, keep_split_labels, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
                                  rewrite_topics, scan_chats, set_author)
 from spine.wiki.git import Author, WikiRepoError
@@ -181,12 +181,10 @@ class WikiSink:
         enriched anew). Else, the chat grown or forced, the new text is built first: the labels
         a split gave the old file are kept (keep_split_labels; the first rewrite of a run whose
         labels changed reads the wiki's state for the topics of the labels, and a broken
-        topics.toml fails the chat), and, in the home wiki, the ticked hard facts of the old
-        file with their notes (keep_ticks; another wiki's copy is the home wiki's file, ticks
-        and all). A text equal to the old file's is not written, and nothing is committed
-        ("unchanged"; for a grown chat the front matter always differs). Else, before the new
-        text is written ("rewritten"), a file git does not hold as it is (a hand edit not
-        committed yet) is committed alone (_keep_hand_edit), so the edit stays in the history.
+        topics.toml fails the chat). A text equal to the old file's is not written, and nothing
+        is committed ("unchanged"; for a grown chat the front matter always differs). Else,
+        before the new text is written ("rewritten"), a file git does not hold as it is (a hand
+        edit not committed yet) is committed alone (_keep_hand_edit), so the edit stays in the history.
         Without a file of the chat, it is written under the first free name ("new"). A file
         that cannot be read is never overwritten, nor another chat's, nor one that cannot be
         committed so first: RuntimeError on an unreadable name (before any later name), when
@@ -212,8 +210,6 @@ class WikiSink:
                 self._counts["unchanged"] += 1
                 return
             text = self._keep_splits(item.text, front["topics"])
-            if self.home is None:
-                text = keep_ticks(text, old)
             if text == old:
                 self._counts["unchanged"] += 1
                 return
@@ -298,7 +294,7 @@ class WikiSink:
                 progress: Callable[[int, int, str, str], None] | None = None) -> dict:
         """Write every chat file of the wiki anew from its current enrichment, through the way a
         grown chat takes (upsert with `force`: an uncommitted hand edit committed first, splits
-        and ticks kept, an equal text not written), then finish the run as `finish` does. For
+        kept, an equal text not written), then finish the run as `finish` does. For
         each readable chat file (scan_chats, in path order) `events_of(chat_id)` gives the
         chat's events; it must give none for a chat that is deleted or on the delete list (its
         file then stays, as sync never delivers such a chat). A file is skipped (_rewritable)

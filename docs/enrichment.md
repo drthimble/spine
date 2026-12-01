@@ -135,8 +135,7 @@ correction you made survives the chat's next enrichment (when it grows, or with 
 - **What the model makes of it** is a rule of the prompt files (`enrich.md` and `merge.md`, after
   the rule for `summary`): keep what the chat still supports, in its wording, add what is new,
   and follow it where it differs from the model's own reading unless the chat clearly contradicts
-  it; a ticked hard fact (`[x]`) keeps its value unless the chat clearly gives a newer one. An
-  own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
+  it. An own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
 - **`--fresh` leaves it out:** `spine enrich --fresh` (mostly with `--all`) writes each summary
   from the chat alone, for instance when a much better model should write everything anew without
   the old wording steering it. A correction by hand then does not go along: once the chat's file
@@ -302,3 +301,5 @@ if none is primary, `""` without topics), with a warning. Every
   check, so it is never stored. Code internals (names and paths inside the repository the chat
   works on), measurements of a moment such as test results, commit hashes and other one-off ids
   are kept out by the prompt alone; the code does not filter facts by `kind`.
+
+Hard facts are not written into the chat files: they go only to the facts sink.

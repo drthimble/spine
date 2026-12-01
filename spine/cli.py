@@ -1763,7 +1763,7 @@ def _build_parser() -> argparse.ArgumentParser:
                                  "enrichment (splits kept), then run the wiki")
     pr = wiki_command("rewrite", sink=None,
                       help="rewrite every chat file of the home wiki from its current "
-                           "enrichment (the old text committed first, ticks and splits kept), "
+                           "enrichment (the old text committed first, splits kept), "
                            "then run the wiki")
     pr.add_argument("--since", default=None, metavar="WHEN",
                     help="only chats enriched at or after WHEN (ISO 8601 with a time zone)")

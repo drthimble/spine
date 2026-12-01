@@ -25,13 +25,8 @@ $topics
 - Previous summary: the user message may hold an earlier summary of this chat between
   <previous_summary> tags; the user may have corrected it. Keep what the chat still supports,
   in the previous summary's wording (in $language); add what is new; where it differs from
-  your own reading, follow it unless the chat clearly contradicts it. Ticked hard facts ([x]),
-  and the note after such a line, were confirmed by the user: keep such a fact while the chat
-  supports it; take the chat's value only when the chat clearly gives a newer one. Keep its
-  topic and key exactly as written. The previous summary is not a memory system or earlier
-  notes (origin "recalled"): a fact kept from it takes the status and origin the chat gives
-  it. Its headings and lists are the chat file's layout: summary stays prose, every field
-  follows these rules.
+  your own reading, follow it unless the chat clearly contradicts it. Its headings and lists
+  are the chat file's layout: summary stays prose, every field follows these rules.
 - decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
   supersedes names the earlier decision this one replaces, or is null.
 - The topic of every entry in decisions, state_changes, rejected and hard_facts is one of this

@@ -172,8 +172,7 @@ template. Otherwise a chat file is only written anew when its chat grows. **Cont
 confirmation** opens a page that says what it costs and does, as the instance has it: the
 number of chats (the deleted ones left out), one call of the language model per chat (a very
 long chat one per part and one to merge them); the home wiki's chat files written anew from the
-new summaries, where ticked facts and their notes stay while topic, key and value stay the same;
-topic pages whose chats change rewritten by the language model (with a wiki that maintains
+new summaries; topic pages whose chats change rewritten by the language model (with a wiki that maintains
 pages); a sync at the end (with another wiki or a bank with summaries, which take the new texts
 over); and that the wording changes, while every previous version stays retrievable on the
 chat's page under **Earlier versions**. Without chats the page has no button. You choose the

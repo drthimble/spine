@@ -21,7 +21,3 @@ $rejected
 ## Offene Fragen
 
 $open_questions
-
-## Harte Fakten
-
-$hard_facts

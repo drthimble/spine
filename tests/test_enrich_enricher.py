@@ -353,25 +353,13 @@ def test_split_chat_gets_previous_only_in_the_merge_call(tmp_path):
         f"{head}{PREVIOUS_HEAD}\n{PREVIOUS_BLOCK}\n\nPartial results (2 parts, in chat order):\n")
 
 
-@pytest.mark.parametrize("path, keep", [
-    (DEFAULT_PROMPT, "keep such a fact while the chat supports it; take the chat's value only "
-                     "when the chat clearly gives a newer one."),
-    (DEFAULT_MERGE_PROMPT, "keep such a fact while the partial results support it; take the "
-                           "partial results' value only when a partial result clearly gives a "
-                           "newer one."),
-])
-def test_shipped_prompts_carry_the_previous_summary_rule(path, keep):
+@pytest.mark.parametrize("path", [DEFAULT_PROMPT, DEFAULT_MERGE_PROMPT])
+def test_shipped_prompts_carry_the_previous_summary_rule(path):
     text = " ".join(path.read_text(encoding="utf-8").split())   # lines wrap anywhere
-    assert "<previous_summary>" in text and "Ticked hard facts ([x])" in text
-    assert "the note after such a line" in text
-    # A ticked value the user corrected by hand holds against an older one in the chat.
-    assert keep in text
-    # Ticks come back by topic, key and value (keep_ticks), so these stay as written.
-    assert "Keep its topic and key exactly as written." in text
+    assert "<previous_summary>" in text
     assert "in the previous summary's wording (in $language)" in text
-    # Kept from the previous summary is not `recalled`, which the check would drop.
-    assert 'not a memory system or earlier notes (origin "recalled")' in text
-    assert "a fact kept from it takes the status and origin" in text
+    # Chat files hold no hard facts any more: no rule about ticked ones.
+    assert "Ticked hard" not in text and "[x]" not in text
 
 
 # --- the prompts: files the configuration points to, with shipped defaults ---

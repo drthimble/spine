@@ -866,8 +866,8 @@ def test_redo_page_counts(client, inst):
     text = page.text
     assert REDO_COUNT in text                                   # the deleted chat not counted
     assert ("Danach werden die Chat-Dateien im Home-Wiki aus den neuen Zusammenfassungen neu "
-            "geschrieben. Angehakte Fakten und ihre Notizen bleiben, solange Thema, Schlüssel "
-            "und Wert gleich bleiben.") in text
+            "geschrieben.") in text
+    assert "Angehakte Fakten" not in text
     assert "Zum Schluss ein Abgleich" not in text       # the bank takes transcripts
     assert ("Jede bisherige Fassung bleibt auf der Seite des Chats unter Frühere Fassungen "
             "zurückholbar.") in text

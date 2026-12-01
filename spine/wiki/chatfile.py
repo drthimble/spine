@@ -9,8 +9,7 @@ split gave it (keep_split_labels). Another wiki copies the chat file of the home
 (home_chat_file), with its own author line (set_author) and the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
 the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
-chat file (replace_body). A home wiki's chat file written anew for a grown chat keeps the ticks
-of its hard facts and the notes behind them (keep_ticks)."""
+chat file (replace_body). A chat file holds no hard facts: they go to the facts wiki only."""
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +22,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import FACT_ORIGIN, FACT_STATUS, TOPIC_PATH
+from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
@@ -35,7 +34,7 @@ from spine.wiki.topics import ChatRecord, normalize_label
 
 # The placeholders of a chat template, in the order of the shipped ones; $summary is required.
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
-                 "rejected", "open_questions", "hard_facts")
+                 "rejected", "open_questions")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
 # are strings.
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
@@ -68,8 +67,8 @@ class ChatFile:
 
 def load_chat_template(path) -> str:
     """Read a chat template (UTF-8) and check its string.Template placeholders: `$title`,
-    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`,
-    `$open_questions` and `$hard_facts` (or `${title}` ...) are allowed, `$summary` must be used;
+    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`
+    and `$open_questions` (or `${title}` ...) are allowed, `$summary` must be used;
     `$$` is a literal `$`; braces need no escaping. Returns the text as written, placeholders not
     yet filled in. Raises TemplateFileError (spine.template) on a `$` that starts no placeholder,
     an unknown placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading
@@ -111,7 +110,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     made one space; the front matter keeps the title as it is); `$chat_date` is the date only;
     every list becomes one line per entry (whitespace runs in its fields made one space; no topic
     prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
-    is empty. A hard fact is a task-list line with its topic and key in bold (_hard_fact)."""
+    is empty. The enrichment's hard facts are not in the file."""
     result = e.result
     source = events[0].source
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
@@ -125,8 +124,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
         rejected=_lines(result["rejected"], _rejected),
-        open_questions=_lines(result["open_questions"], lambda question: f"- {question}"),
-        hard_facts=_lines(result["hard_facts"], _hard_fact))
+        open_questions=_lines(result["open_questions"], lambda question: f"- {question}"))
     path, *fallbacks = chat_paths(e.document_id, min(event.ts for event in events))
     return ChatFile(path, e.document_id, e.content_fp, f"---\n{head}---\n\n{body}",
                     tuple(fallbacks))
@@ -259,78 +257,6 @@ def replace_body(text: str, body: str) -> str:
         raise EmptyBody()
     eol = "\r\n" if lines[0].endswith("\r") else "\n"
     return "\n".join(lines[:end + 1]) + "\n" + eol + body.replace("\n", eol) + eol
-
-
-def keep_ticks(new_text: str, old_text: str) -> str:
-    """`new_text` (a chat file written anew for a grown chat or by WikiSink.rewrite) with the
-    ticks of `old_text` (the file it replaces) put back, in the body only; the front matter stays
-    byte for byte. A line `- [ ] <rest>` of the new body whose `rest` ends in a closed group of
-    parentheses (a hard fact: `(kind; scope; status; origin)`) has a head: everything before the
-    ` (` that opens that group, counted from the back, i.e. ``**topic key**: `value` ``
-    (``**key**: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
-    `- [x] ` or `- [X] `, the head, ` (` and its group (ending in `; <status>; <origin>)`, else
-    where its parentheses balance) gives the line its tick and its note, the rest of that line
-    behind the group, as written: the line becomes `- [x] <rest><note>`. So a fact keeps tick
-    and note while its topic, key and value stay, whatever its group says; another value loses
-    them. Only a line starting with `- [ ] ` is ticked (an indented one is not), and a note on a
-    line of its own is not carried over. Raises FrontMatterError when either text has no front
-    matter."""
-    old_lines, old_end = _front_matter(old_text)
-    ticked = [line.removesuffix("\r") for line in old_lines[old_end + 1:]
-              if line.startswith(("- [x] ", "- [X] "))]
-    lines, end = _front_matter(new_text)
-    for i in range(end + 1, len(lines)):
-        if not lines[i].startswith("- [ ] "):
-            continue
-        rest = lines[i][len("- [ ] "):]
-        head = _fact_head(rest)
-        if head is None:
-            continue
-        note = next((n for n in (_note_after(old, head) for old in ticked) if n is not None),
-                    None)
-        if note is not None:
-            lines[i] = f"- [x] {rest}{note}"
-    return "\n".join(lines)
-
-
-def _fact_head(rest: str) -> str | None:
-    """Everything of `rest` before the ` (` that opens the group of parentheses it ends in,
-    counted from the back; None when it ends in none or no space comes before its `(`."""
-    if not rest.endswith(")"):
-        return None
-    depth = 0
-    for i in range(len(rest) - 1, -1, -1):
-        depth += {")": 1, "(": -1}.get(rest[i], 0)
-        if depth == 0:
-            return rest[:i - 1] if i and rest[i - 1] == " " else None
-    return None
-
-
-# The end of a hard fact's group: _hard_fact writes its status and origin last,
-# `…; <status>; <origin>)`.
-_GROUP_END = re.compile("; (?:" + "|".join(map(re.escape, FACT_STATUS)) + "); (?:"
-                        + "|".join(map(re.escape, FACT_ORIGIN)) + r")\)")
-
-
-def _note_after(line: str, head: str) -> str | None:
-    """The rest of `line` behind the group that the ` (` after `- [x] <head>` (or `- [X] `)
-    opens: the group ends at its last two fields, `; <status>; <origin>)`, so a scope with a
-    `)` or `(` of its own does not move its end; a group changed by hand so that it has no
-    such end closes where its parentheses balance, counted forward. None when the line does
-    not start so or the group never closes."""
-    start = next((p + head + " (" for p in ("- [x] ", "- [X] ")
-                  if line.startswith(p + head + " (")), None)
-    if start is None:
-        return None
-    end = _GROUP_END.search(line, len(start))
-    if end is not None:
-        return line[end.end():]
-    depth = 1
-    for j in range(len(start), len(line)):
-        depth += {"(": 1, ")": -1}.get(line[j], 0)
-        if depth == 0:
-            return line[j + 1:]
-    return None
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:
@@ -594,16 +520,3 @@ def _state_change(s: dict) -> str:
 
 def _rejected(r: dict) -> str:
     return _bullet(r["topic"], f"{struck(r['option'])}: {r['reason']}")
-
-
-def _hard_fact(f: dict) -> str:
-    """A task-list line, whose box the reader ticks when correcting the summary:
-    ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, the topic left
-    out for a chat without topics, the scope when it is empty. The bold text is the fact's key
-    for Thalamus (`- **Key**: Value`, a box allowed before it), so a `*` in it is written as the
-    entity `&#42;` (Markdown shows `*`): a star would end the bold text early, and `\\*` does too
-    when the key ends in one (`\\***`)."""
-    context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
-                         f["origin"]])
-    key = f"{f['topic']} {f['key']}" if f["topic"] else f["key"]
-    return f"- [ ] **{key.replace('*', '&#42;')}**: `{f['value']}` ({context})"

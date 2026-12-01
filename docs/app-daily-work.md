@@ -162,9 +162,7 @@ summary, and **Delete …**. Below:
 
 - **Approvals** (while a sink has **Approval: by me**): the chat's state for each such sink
   ("new", "changed", "approved", "rejected", or "not up for approval"), with **Approve** and
-  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**
-  (a manual home wiki's preview shows `- [ ]` where the write keeps a ticked hard fact of the
-  chat file's previous version; another wiki's preview is the home wiki's file, ticks included).
+  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**.
   **View** on the approvals page opens the chat with that preview.
 - **Summary**: the summary from the home wiki in a field. Correct it and **Save** (it runs
   `spine wiki edit`). The summary belongs to the chat, not to a sink: every sink of summaries

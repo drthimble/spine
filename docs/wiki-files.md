@@ -63,21 +63,13 @@ up mainly in wikis without a forge. Its `topics` line changes in two cases only:
 current enrichment; a rewritten file keeps the labels a split gave it. To give every chat file
 of the home wiki the text of its current enrichment, run
 [`spine wiki rewrite`](wiki-pages.md#spine-wiki-rewrite): it takes the same way, so the old texts stay in the
-history, and ticks and splits stay too.
+history, and splits stay too.
 
-**Ticked hard facts keep their tick and note when the file is rewritten.** The model writes the
-grown chat's summary anew from the old one (see
-[The previous summary](enrichment.md#the-previous-summary)); the ticks spine puts back itself,
-without an LLM. A hard fact of the new file whose topic, key and value are those of a fact ticked
-in the old file (`- [x]` or `- [X]`) is ticked again, whatever its kind, scope, status and origin
-say now, and gets that line's note: everything behind the parenthesis that closes the fact, as
-you wrote it; the first ticked line of the fact counts. A fact whose value changed loses tick and
-note, and so does one whose topic or key the model wrote another way. A note on a line of its own
-is not carried over, and a chat template that indents `$hard_facts` gets no ticks back: only a
-line that starts with `- [ ] ` is ticked. The old file stays in the history (above). Only the
-home wiki does this; another wiki's copy is the home wiki's file, ticks and all. With
-`approval = "manual"` the file shown for approval (`spine approvals --show`, the app's
-**Preview**) is the one rendered, every fact `- [ ]`: the ticks come back when it is written.
+**A chat file holds no hard facts.** The enrichment still extracts them (see
+[Topics, known topics and hard facts](enrichment.md#topics-known-topics-and-hard-facts)), but they
+go only to the facts sink, never into a chat file. A chat file of an older version of spine with
+a list of hard facts loses the list when it is written anew; the old file stays in the history
+(above).
 
 A file under one of a chat's names whose front matter cannot be read, or a chat whose three names
 are all taken by other chats, fails that chat loudly (`FAILED <document_id>: …`, rc 2); nothing is

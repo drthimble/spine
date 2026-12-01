@@ -166,8 +166,8 @@ spine wiki rewrite --since 2026-11-24T10:00:00+00:00 # only chats enriched at or
 writes every chat file of the home wiki anew from its current enrichment, for instance after
 `spine enrich --all` with a new model, prompt, language or chat template (which on their own
 rewrite no file). It takes the way a grown chat's file takes: a file that holds an edit git does
-not have yet is committed first (`spine: keep <file> as it was before rewriting it`), ticked hard
-facts keep their tick and note, the labels a split gave the file stay, and a file whose new text
+not have yet is committed first (`spine: keep <file> as it was before rewriting it`), the labels
+a split gave the file stay, and a file whose new text
 equals the old one is not written. So every old text stays in the history, and the app lists it
 on the chat's page under **Earlier versions**.
 
@@ -207,13 +207,8 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
   summaries. Placeholders: `$summary`
   (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
-  `$open_questions` and `$hard_facts`. Each hard fact is a task-list line with its topic and key
-  in bold, ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, which
-  Thalamus reads as a fact (key and value; a `*` in the key is written as `&#42;`, which
-  Markdown shows as `*`, so it cannot end the bold text early): whoever corrects the summary
-  ticks the facts that hold and are worth looking up, and may add a note behind a line; a grown
-  chat's file written anew keeps both (only for `$hard_facts` at the start of a line, not indented: see
-  [Chat files](wiki-files.md#chat-files)). A new template applies to the chat files written from then on.
+  and `$open_questions`. A chat file holds no hard facts (`$hard_facts` is an unknown placeholder
+  and a template error). A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are
