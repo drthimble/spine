@@ -527,8 +527,8 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
                "content, create_bank, dormant_days, hindsight, home, include_untagged, "
-               "language, maintain_pages, merge_min_shared, merge_overlap, mode, "
-               "page_batch_tokens, page_prompt, promote_chats, promote_days, "
+               "language, maintain_pages, max_chat_age_days, merge_min_shared, "
+               "merge_overlap, mode, page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
                "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
                "vocabulary_chats, wiki, with_author")
@@ -553,12 +553,12 @@ def test_unknown_sink_keys_are_listed_sorted(tmp_path):
 # --- every [sinks.<name>] names its provider, and takes only the keys of that provider ---
 
 @pytest.mark.parametrize("line, message", [
-    ("", "[sinks.main] needs a provider; valid: hindsight, radar, wiki"),
+    ("", "[sinks.main] needs a provider; valid: facts, hindsight, radar, wiki"),
     ('provider = "bogus"\n',
-     "[sinks.main]: unknown provider 'bogus'; valid: hindsight, radar, wiki"),
-    ("provider = 5\n", "[sinks.main]: unknown provider 5; valid: hindsight, radar, wiki"),
+     "[sinks.main]: unknown provider 'bogus'; valid: facts, hindsight, radar, wiki"),
+    ("provider = 5\n", "[sinks.main]: unknown provider 5; valid: facts, hindsight, radar, wiki"),
     ('provider = ["wiki"]\n',
-     "[sinks.main]: unknown provider ['wiki']; valid: hindsight, radar, wiki"),
+     "[sinks.main]: unknown provider ['wiki']; valid: facts, hindsight, radar, wiki"),
 ])
 def test_every_sink_names_a_known_provider(tmp_path, line, message):
     text = '[sinks.main]\n' + line + 'base_url = "http://x"\nbank = "k"\n'
@@ -726,6 +726,62 @@ def test_provider_keys_match_the_registered_sinks():
         "hindsight", "wiki"}
 
 
+# --- the facts sink: its facts wiki's connection with a token, its clone, [enrich] ---
+
+_FACTS_CONN = ('[wikis.facts]\nweb_url = "https://git.example/you/facts"\nforge = "forgejo"\n')
+_FACTS_TOKEN = 'token_file = ".facts-token"\n'
+_FACTS_SINK = '[sinks.facts]\nprovider = "facts"\n'
+
+
+def _facts(sink_keys: str = 'wiki = "facts"\nrepo = "wikis/facts"\n', *,
+           token: str = _FACTS_TOKEN, enrich: bool = True) -> str:
+    """A facts sink with `sink_keys` on the connection [wikis.facts] (with `token`), with an
+    [enrich] unless `enrich` is false."""
+    enrich_table = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "t.txt"\n'
+    return _FACTS_CONN + token + _FACTS_SINK + sink_keys + (enrich_table if enrich else "")
+
+
+def test_facts_sink_keys_and_errors(tmp_path):
+    sink = load_config(_write(tmp_path, _facts())).sinks["facts"]
+    assert (sink.provider, sink.connection, sink.repo, sink.max_chat_age_days) == (
+        "facts", "facts", str(tmp_path / "wikis" / "facts"), 30)
+    assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.token_file,
+            sink.token_env) == (
+        "forgejo", "https://git.example/you/facts", "https://git.example/you/facts.git", "main",
+        str(tmp_path / ".facts-token"), None)
+    assert (sink.mode, sink.push_attempts, sink.approval) == (None, None, "auto")
+    from spine.config import cursor_namespace
+    assert cursor_namespace(sink) == str((tmp_path / "wikis" / "facts").resolve())
+    keys = 'wiki = "facts"\nrepo = "f"\nmax_chat_age_days = 7\ntags = ["homelab"]\n'
+    sink = load_config(_write(tmp_path, _facts(keys))).sinks["facts"]
+    assert (sink.max_chat_age_days, sink.tags) == (7, ("homelab",))
+
+    def error(text: str) -> str:
+        return _config_error(tmp_path, text)
+
+    assert error(_facts('repo = "f"\n')) == "[sinks.facts]: provider 'facts' needs wiki"
+    assert error(_facts('wiki = "facts"\n')) == "[sinks.facts]: provider 'facts' needs repo"
+    assert error(_facts("")) == "[sinks.facts]: provider 'facts' needs wiki, repo"
+    assert error(_facts('wiki = "facts"\nrepo = "f"\n', token="")) == (
+        "[sinks.facts]: provider 'facts' needs a wiki connection with a token (token_env or "
+        "token_file in its [wikis.<name>]): Spine pushes the facts you confirm directly")
+    for key in ('mode = "direct_write"\n', "push_attempts = 2\n", "maintain_pages = false\n",
+                "with_author = true\n", 'bank = "b"\n'):
+        assert error(_facts('wiki = "facts"\nrepo = "f"\n' + key)).startswith(
+            f"[sinks.facts]: not taken by provider 'facts': {key.split(' =')[0]}; valid: ")
+    assert error(_facts('wiki = "facts"\nrepo = "f"\napproval = "manual"\n')) == (
+        "[sinks.facts]: provider 'facts' takes no approval = \"manual\" (you confirm or reject "
+        "each of its proposals)")
+    for value in ("0", "-1", "1.5", "true", '"30"'):
+        assert error(_facts(f'wiki = "facts"\nrepo = "f"\nmax_chat_age_days = {value}\n')) == (
+            "[sinks.facts]: max_chat_age_days must be a positive integer")
+    assert error(_facts(enrich=False)) == (
+        "[sinks.facts]: provider 'facts' needs [enrich] (its facts come from the chats' "
+        "enrichment)")
+    assert error(_facts('wiki = "nope"\nrepo = "f"\n')) == (
+        "[sinks.facts]: wiki 'nope' is no connection in spine.toml")
+
+
 def test_unknown_top_level_key_is_an_error(tmp_path):
     p = _write(tmp_path, 'approval = "manual"\n[sinks.team]\n')
     with pytest.raises(ConfigError) as exc:
@@ -767,8 +823,15 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf'(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[|\s+"|\]$)', "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team_wiki"]
-    assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki"])
+    assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team_wiki",
+                               "facts"]
+    assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki", "facts"])
+    # The facts sink on its facts wiki, with its clone and the default age limit.
+    facts = cfg.sinks["facts"]
+    assert (facts.provider, facts.connection, facts.repo, facts.web_url, facts.token_file,
+            facts.max_chat_age_days) == (
+        "facts", "facts", str(tmp_path / "wikis" / "facts"), "https://git.example/you/facts",
+        str(tmp_path / ".facts-token"), 30)
     # Three sinks on one server, each with its own bank.
     assert {cfg.sinks[name].base_url for name in ("main", "med", "team")} == {
         "http://hindsight.example:8989"}

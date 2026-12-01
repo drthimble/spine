@@ -57,6 +57,8 @@ class Sink(Protocol):
       `pull`, never by the runner nor by delete or reject. HindsightSink with create_bank = False
       checks that its bank exists (BankMissing otherwise). A RuntimeError or OSError it raises is
       the sink's error: the sync skips the sink and its cursor stays.
+    - `close() -> None`: called by the CLI (wiring.close_sink) once it is done with a sink it
+      built to deliver, never by the runner. FactsSink closes its inbox's store.
     Optional attribute `home` (read with getattr, default None): the home wiki's working copy of
     a sink that takes the home wiki's chat files (WikiSink of another wiki, HindsightSummarySink);
     wiring.gate_for then gives its gate HomeWikiCurrent as a delivery precondition.

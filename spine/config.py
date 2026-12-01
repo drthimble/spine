@@ -40,6 +40,9 @@ EVENT_SOURCES = tuple(sorted({normalizer.source for normalizer in NORMALIZERS.va
 # Whether a wiki writes its pages when its [sinks.<name>] names no maintain_pages (load_config
 # fills it in).
 DEFAULT_MAINTAIN_PAGES = True
+# How old a chat may be (days from its chat_date to today) for its facts to reach a facts sink's
+# inbox when its [sinks.<name>] names no max_chat_age_days (load_config fills it in).
+DEFAULT_MAX_CHAT_AGE_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -67,8 +70,9 @@ class SinkConfig:
     provider: str                         # a key of SINK_PROVIDER_KEYS
     base_url: str | None = None
     bank: str | None = None
-    connection: str | None = None         # wiki, hindsight: the connection its `wiki`/`hindsight`
-                                          # names (CONNECTIONS); None for a wiki without one
+    connection: str | None = None         # wiki, facts, hindsight: the connection its `wiki` or
+                                          # `hindsight` names (CONNECTIONS); None for a wiki
+                                          # without one
     # A secret never stands in spine.toml: hindsight and radar name where their key is.
     api_key_env: str | None = None        # the api_key's environment variable ...
     api_key_file: str | None = None       # ... or file, anchored to the config's directory
@@ -81,7 +85,8 @@ class SinkConfig:
     with_author: bool = False             # render the top-level Config.author into each document
     content: str | None = None            # hindsight: what the bank gets, of CONTENTS; None: chat
     create_bank: bool = True              # hindsight: false = a sync never creates a missing bank
-    repo: str | None = None               # wiki: the git repo, anchored to the config's directory
+    repo: str | None = None               # wiki, facts: the git repo (a facts sink's: its clone of
+                                          # the facts wiki), anchored to the config's directory
     wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
@@ -102,6 +107,11 @@ class SinkConfig:
     maintain_pages: bool | None = None    # wiki: false = write chat files only
     home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
     push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
+    # facts: the oldest chat (in days before today) whose facts go into the inbox, and the age at
+    # which an entry leaves it; load_config gives every facts sink DEFAULT_MAX_CHAT_AGE_DAYS
+    # where its table names none. A facts sink takes forge, web_url, clone_url, branch and its
+    # token's source from its connection as a wiki does; mode and push_attempts stay None.
+    max_chat_age_days: int | None = None
 
 
 # The sampling parameters of [enrich] (EnrichConfig), each sent top-level in every request of
@@ -249,10 +259,11 @@ def cursor_namespace(sink: SinkConfig) -> str:
     """The namespace the sync cursor and the retry list of `sink` are kept by, beside its
     provider (spine.sink.cursor): a Hindsight sink's connection and bank, `<connection>/<bank>`
     (a bank of the same name on another server is another bank; the Hindsight API takes the
-    bare bank), a radar's bank, a wiki's repo resolved. Never the sink's name."""
+    bare bank), a radar's bank, a wiki's or a facts sink's repo resolved. Never the sink's
+    name."""
     if sink.provider == "hindsight":
         return f"{sink.connection}/{sink.bank}"
-    if sink.provider == "wiki":
+    if sink.provider in ("wiki", "facts"):
         return str(Path(sink.repo).resolve())
     return sink.bank
 
@@ -261,11 +272,11 @@ def bank_of(sink: SinkConfig) -> tuple[str, ...]:
     """The bank `sink` writes into, (provider, ...where), for the checks across sinks (load_config
     and sync's warning): a Hindsight sink's server address (_server_address of its connection's
     url: two connections to one server share its banks) and bank, a radar's bank, which only
-    names its cursor, a wiki's repo resolved. Two sinks that share a cursor (cursor_namespace)
-    always share this bank."""
+    names its cursor, a wiki's or a facts sink's repo resolved. Two sinks that share a cursor
+    (cursor_namespace) always share this bank."""
     if sink.provider == "hindsight":
         return (sink.provider, _server_address(sink.base_url), sink.bank)
-    if sink.provider == "wiki":
+    if sink.provider in ("wiki", "facts"):
         return (sink.provider, str(Path(sink.repo).resolve()))
     return (sink.provider, sink.bank)
 
@@ -309,12 +320,15 @@ NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _NAMED_TABLES = {"wikis": "wiki", "hindsight": "hindsight", "sinks": "sink"}
 # The connections: where a wiki or a Hindsight server is, in the form Thalamus reads
 # too. A wiki sink names its [wikis.<name>] with `wiki`, a Hindsight sink its [hindsight.<name>]
-# with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key).
+# with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key), a
+# facts sink the [wikis.<name>] of its facts wiki with `wiki` (CONNECTION_KEY).
 # description is Thalamus'; Spine checks it is text and leaves it alone.
 WIKI_CONNECTION_KEYS = frozenset({"web_url", "forge", "branch", "token_env", "token_file",
                                   "description"})
 HINDSIGHT_CONNECTION_KEYS = frozenset({"url", "token_env", "token_file"})
 CONNECTIONS = {"wiki": "wikis", "hindsight": "hindsight"}
+# The key that names a sink's connection, by provider: a facts sink names a wiki connection.
+CONNECTION_KEY = {"wiki": "wiki", "hindsight": "hindsight", "facts": "wiki"}
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "page_prompt", "split_prompt")
 # The wiki's connection and switches: `wiki` names its [wikis.<name>]; the rest are SinkConfig
@@ -349,17 +363,21 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and Hindsight
 # take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url, and
 # api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands in
-# spine.toml).
+# spine.toml). A facts sink takes the connection of its facts wiki (`wiki`, which needs a token),
+# its clone (`repo`) and the age limit of its chats; it always pushes directly (no mode, no
+# push_attempts).
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"hindsight", "bank", "async_sources", "timeout", "with_author",
                             "content", "create_bank"}),
     "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "language", "with_author"}),
+    "facts": frozenset({"wiki", "repo", "max_chat_age_days"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 # What a sink of a provider must give: nothing supplies it at run time.
-_SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank")}
+_SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank"),
+               "facts": ("wiki", "repo")}
 # The [enrich] keys: EnrichConfig's fields but api_key, which spine.wiring reads from api_key_env
 # or api_key_file (the key itself never stands in spine.toml).
 _ENRICH_KEYS = frozenset({"base_url", "model", "tags", "api_key_env", "api_key_file",
@@ -660,16 +678,37 @@ def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
             "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS, **token, **given}
 
 
+def _parse_facts(where: str, s: dict, connection: dict, approval: str) -> dict:
+    """A facts sink's remote and age limit as SinkConfig fields: forge, web_url, clone_url, branch
+    (its default where the connection names none) and the token's source of its `connection`
+    (the checked [wikis.<name>] its `wiki` names; _parse_sink has made sure it names one), and
+    max_chat_age_days, an integer of at least 1 (DEFAULT_MAX_CHAT_AGE_DAYS where `s` names
+    none). Spine pushes the facts you confirm directly, so the connection needs a token
+    (config.facts_needs_token); you confirm each proposal yourself, so `approval` = "manual" is
+    refused (config.facts_manual)."""
+    if approval == "manual":
+        raise ConfigError("config.facts_manual", where=where)
+    token = {key: connection[key] for key in ("token_env", "token_file") if key in connection}
+    if not token:
+        raise ConfigError("config.facts_needs_token", where=where)
+    age = _int(s, "max_chat_age_days", where)
+    return {"forge": connection["forge"], "web_url": connection["web_url"],
+            "clone_url": clone_url(connection["web_url"]),
+            "branch": connection.get("branch", DEFAULT_BRANCH), **token,
+            "max_chat_age_days": age or DEFAULT_MAX_CHAT_AGE_DAYS}
+
+
 def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
     """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
     _named_tables). In this order: no key outside _SINK_KEYS; a `provider` of
     SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on
     a wiki; `base_url`, `bank` and the connection's name (`wiki`, `hindsight`), where given,
     non-empty strings, those of _SINK_NEEDS given (nothing gives them at run time). The
-    connection's name is looked up in `connections` (the checked connections by top-level key
-    of CONNECTIONS, then by name): one that is none is config.unknown_connection; the sink keeps
-    the name as `connection`. A Hindsight sink takes its connection's url as base_url and its
-    token_env/token_file as api_key_env/api_key_file; a radar's base_url is an address
+    connection's name (CONNECTION_KEY: a facts sink names a wiki connection) is looked up in
+    `connections` (the checked connections by top-level key of CONNECTIONS, then by name): one
+    that is none is config.unknown_connection; the sink keeps the name as `connection`. A
+    Hindsight sink takes its connection's url as base_url and its token_env/token_file as
+    api_key_env/api_key_file; a radar's base_url is an address
     http(s)://host[:port][/path] without a user or password (_check_base_url) and its
     api_key_env and api_key_file non-empty strings, not both (_secret_source; spine.wiring reads
     the key). A relative path of WIKI_PATH_KEYS (`repo`, the prompts) and
@@ -679,7 +718,8 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     `language`, where given, is a non-empty string, kept as given (like [enrich] language;
     load_config checks the pack). A wiki's connection and switches are checked by _parse_forge;
     its maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none. A wiki whose
-    maintain_pages is false takes no key of PAGE_ONLY_KEYS (config.page_keys_unused)."""
+    maintain_pages is false takes no key of PAGE_ONLY_KEYS (config.page_keys_unused). A facts
+    sink's connection, approval and max_chat_age_days are checked by _parse_facts."""
     where = f"[sinks.{name}]:"
     _reject_unknown_keys(s, _SINK_KEYS, "config.unknown_keys", where=where)
     providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
@@ -694,16 +734,16 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     if provider == "wiki" and "repo" not in s:
         raise ConfigError("config.wiki_without_repo", where=where)
     given = {key: _str(s, key, where) for key in ("base_url", "bank", "wiki", "hindsight")}
-    missing = [key for key in _SINK_NEEDS.get(provider, ()) if given[key] is None]
+    missing = [key for key in _SINK_NEEDS.get(provider, ()) if key not in s]
     if missing:
         raise ConfigError("config.sink_without_keys", where=where, provider=provider,
                           keys=", ".join(missing))
-    connection = None
-    if provider in CONNECTIONS and given[provider] is not None:
-        connection = connections[CONNECTIONS[provider]].get(given[provider])
+    connection, conn_key = None, CONNECTION_KEY.get(provider)
+    if conn_key is not None and given[conn_key] is not None:
+        connection = connections[CONNECTIONS[conn_key]].get(given[conn_key])
         if connection is None:
-            raise ConfigError("config.unknown_connection", sink=name, kind=provider,
-                              connection=given[provider])
+            raise ConfigError("config.unknown_connection", sink=name, kind=conn_key,
+                              connection=given[conn_key])
     base_url, api_key_source = given["base_url"], {}
     if provider == "hindsight":
         base_url = connection["url"]
@@ -736,13 +776,15 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     wiki_rules = _parse_wiki_rules(where, s)
     page_rules = _parse_page_rules(where, s)
     forge = _parse_forge(where, s, connection) if provider == "wiki" else {}
+    if provider == "facts":
+        forge = _parse_facts(where, s, connection, approval)
     if provider == "wiki":
         forge.setdefault("maintain_pages", DEFAULT_MAINTAIN_PAGES)
         unused = [key for key in PAGE_ONLY_KEYS if key in s]
         if unused and not forge["maintain_pages"]:
             raise ConfigError("config.page_keys_unused", where=where, keys=", ".join(unused))
     return SinkConfig(name=name, provider=provider, base_url=base_url, bank=given["bank"],
-                      connection=given[provider] if provider in CONNECTIONS else None,
+                      connection=given[conn_key] if conn_key is not None else None,
                       async_sources=async_sources, timeout=timeout, tags=tags,
                       include_untagged=include_untagged, approval=approval,
                       with_author=with_author, content=content, create_bank=create_bank,
@@ -899,7 +941,9 @@ def load_config(path) -> Config:
     sink, a sink with content =
     "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
     one forge branch, several wiki sinks without exactly one home = true, home = false on the
-    only wiki sink, another wiki or a
+    only wiki sink, a facts sink without `wiki` and `repo`, on a connection without a token, with
+    approval = "manual", a max_chat_age_days that is no positive integer or without [enrich],
+    another wiki or a
     summary sink whose tags filter does not lie within the home wiki's, an incomplete or
     mistyped [enrich] table, an [archive] that is no table, lacks its path or has a level
     outside 0-9, or an [app] that is no table (the tag list, the wiki repo and its files are
@@ -1035,6 +1079,10 @@ def config_from_text(text: str, path) -> Config:
             raise ConfigError("config.author_needed", name=sink.name)
 
     enrich = _parse_enrich(data["enrich"], config_dir) if "enrich" in data else None
+    # A facts sink reads its facts from the enrichment: without [enrich] it could never deliver.
+    for sink in sinks.values():
+        if sink.provider == "facts" and enrich is None:
+            raise ConfigError("config.facts_needs_enrich", name=sink.name)
     archive = _parse_archive(data["archive"], config_dir) if "archive" in data else None
 
     # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.

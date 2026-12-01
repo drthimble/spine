@@ -1,0 +1,143 @@
+# spine/sink/facts.py
+"""The facts sink (provider "facts"): the confirmed hard facts of each chat's enrichment go into
+the inbox in the SSOT (spine.facts.store.FactStore), and the end of every run routes the inbox
+to the pages of the facts wiki and asks the LLM per page for exact edits, kept as open proposals
+that a human confirms or rejects later. The sink reads its clone of the facts wiki and writes
+nothing into it."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from spine.config import DEFAULT_MAX_CHAT_AGE_DAYS
+from spine.enrich.llm import LLMTally
+from spine.errtext import os_reason
+from spine.facts.candidates import candidates_of
+from spine.facts.edits import page_index
+from spine.facts.llm import FactsLLMError, page_edits, route
+from spine.facts.store import Entry, Fact, FactStore
+from spine.schema import Event
+from spine.wiki.publish import Publisher
+
+
+class FactsSink:
+    """The facts sink `name` on `repo`, its clone of the facts wiki. `publisher` brings the
+    forge's branch in before a run (`pull`; None: nothing to pull), `client` is the LLM of
+    [enrich], `enrichment_of` reads a chat's stored enrichment (EnrichStore.get), `store` is
+    the inbox, kept under the sink's name. A chat whose chat_date is more than
+    `max_chat_age_days` before `today()` (ISO strings compared; the default clock is the date
+    of this process's time zone) puts nothing into the inbox, and an entry that grows that old
+    leaves it. Built without `client` and `store` (spine delete, spine check) it can pull but
+    not deliver."""
+
+    enrichment = "required"
+
+    def __init__(self, repo: str | Path, *, name: str, publisher: Publisher | None = None,
+                 client=None, enrichment_of: Callable | None = None,
+                 store: FactStore | None = None,
+                 max_chat_age_days: int = DEFAULT_MAX_CHAT_AGE_DAYS,
+                 today: Callable[[], date] = date.today) -> None:
+        self.repo = Path(repo)
+        self.namespace = str(self.repo.resolve())
+        self.name = name
+        self.publisher = publisher
+        self._client = client
+        self._enrichment_of = enrichment_of
+        self._store = store
+        self._max_age = max_chat_age_days
+        self._today = today
+        self._new = 0                      # entries put (new or overwritten) in this run
+
+    def pull(self) -> str:
+        """Bring the forge's branch in before a run (Publisher.pull): "local" without a
+        publisher. Raises WikiRepoError."""
+        return "local" if self.publisher is None else self.publisher.pull()
+
+    def close(self) -> None:
+        """Close the inbox's store (the CLI calls this after the run)."""
+        if self._store is not None:
+            self._store.close()
+
+    def _oldest(self) -> str:
+        """The oldest chat_date that still counts: `max_chat_age_days` before today."""
+        return (self._today() - timedelta(days=self._max_age)).isoformat()
+
+    def render_chat(self, document_id: str, events: list[Event],
+                    tags: tuple[str, ...] = ()) -> list[Fact]:
+        """The facts of the chat that may go into the inbox (candidates_of its stored
+        enrichment), none when its chat_date is older than max_chat_age_days or it has no
+        events. `tags` are not used. Raises RuntimeError without an enrichment (the runner
+        counts the chat as failed and retries it)."""
+        if not events:
+            return []
+        enrichment = self._enrichment_of(document_id) if self._enrichment_of else None
+        if enrichment is None:
+            raise RuntimeError(f"{document_id}: no enrichment to take facts from")
+        if enrichment.chat_date < self._oldest():
+            return []
+        return candidates_of(enrichment.result, document_id=document_id,
+                             chat_date=enrichment.chat_date)
+
+    def upsert(self, fact: Fact, *, async_: bool = False) -> None:
+        """Put `fact` into the inbox (FactStore.put: a newer chat overwrites the entry of the
+        same key and scope, an older one changes nothing)."""
+        if self._store.put(self.name, fact):
+            self._new += 1
+
+    def finish(self) -> dict:
+        """The run over the inbox: entries older than max_chat_age_days leave it (with their
+        proposals); every entry without a proposal is routed to a page of the facts wiki (one
+        LLM call per ROUTE_BATCH entries, none without a page), one that fits no page leaves it
+        (`unrouted`). Each page with newly routed entries has its proposals dropped and gets one
+        call over all its entries (the new ones and those of its dropped proposals): `same`
+        entries leave the inbox, the other edits become proposals. A page whose call fails
+        (FactsLLMError) or whose text cannot be read keeps its entries without a proposal for
+        the next run and is named in `failed_pages` ([page, reason]). A failed routing call
+        raises FactsLLMError (the runner reports it; the inbox stays as it is). Returns the
+        counts of the run."""
+        sink, store, tally = self.name, self._store, LLMTally()
+        counts = {"new": self._new, "expired": store.expire(sink, self._oldest()),
+                  "routed": 0, "unrouted": 0, "pages": 0, "proposals": 0, "same": 0}
+        self._new = 0
+        failed: list[list[str]] = []
+        entries = store.unassigned(sink)
+        routes: list[str | None] = []
+        if entries:
+            index = page_index(self.repo)
+            routes = ([None] * len(entries) if not index else
+                      route(self._client, index, [e.fact for e in entries], tally))
+        unrouted = [entry.id for entry, path in zip(entries, routes) if path is None]
+        store.drop_entries(sink, unrouted)
+        by_page: dict[str, list[Entry]] = {}
+        for entry, path in zip(entries, routes):
+            if path is not None:
+                by_page.setdefault(path, []).append(entry)
+        counts["routed"], counts["unrouted"] = len(entries) - len(unrouted), len(unrouted)
+        when = datetime.now(UTC).isoformat(timespec="seconds")
+        for page, new in sorted(by_page.items()):
+            counts["pages"] += 1
+            proposed = store.entries_of_page(sink, page)
+            store.drop_page_proposals(sink, page)
+            on_page = sorted([*proposed, *new], key=lambda e: e.id)
+            try:
+                text = (self.repo / page).read_text(encoding="utf-8")
+                edits = page_edits(self._client, page, text, [e.fact for e in on_page], tally)
+            except FactsLLMError as exc:
+                failed.append([page, str(exc)])
+                continue
+            except (OSError, UnicodeDecodeError) as exc:
+                failed.append([page, os_reason(exc)])
+                continue
+            for edit in edits:
+                ids = [on_page[i].id for i in edit.entries]
+                if edit.kind == "same":
+                    store.drop_entries(sink, ids)
+                    counts["same"] += len(ids)
+                else:
+                    store.add_proposal(sink, page, edit.kind, edit.old, edit.new, edit.reason,
+                                       ids, when=when)
+                    counts["proposals"] += 1
+        return {"inbox": store.inbox_count(sink), **counts, "calls": tally.calls,
+                "repairs": tally.repairs, "input_tokens": tally.input_tokens or 0,
+                "output_tokens": tally.output_tokens or 0, "failed_pages": failed}

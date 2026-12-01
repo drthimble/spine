@@ -94,7 +94,8 @@ the file `--config` names; `--db` overrides the database.
   [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
 - [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
 - [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
-  banks, `spine check`.
+  banks, `spine check`; [docs/facts.md](docs/facts.md): the facts sink, proposals for your
+  facts wiki.
 - [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
   [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
   [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;

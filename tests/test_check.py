@@ -1097,3 +1097,87 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
                                  "the endpoint answered a test request with HTTP 503")
     assert [(method, auth == f"Bearer {SECRET}", timeout) for method, auth, timeout in requests] \
         == [("GET", True, 10.0), ("POST", True, 60.0), ("POST", True, 60.0)]
+
+
+# --- the facts sink: its clone, origin, token and the right to push to the branch directly ---
+
+class _ForgeFacts:
+    """A facts sink on the connection [wikis.facts] (Forgejo's WEB_URL, the token in
+    SPINE_TEST_TOKEN) with [enrich]: its repo, unless `clone` is false, has the bare repository
+    o/wiki.git as its origin (what the connection clones, clone_from); FORGES["forgejo"] builds
+    `forge` (a FakeForge)."""
+
+    def __init__(self, tmp_path, monkeypatch, *, clone=True):
+        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo
+        self.repo = tmp_path / "facts"
+        origin = tmp_path / "o" / "wiki.git"
+        clone_from(monkeypatch, origin)
+        if clone:
+            init_repo(self.repo)
+            git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
+            git(self.repo, "remote", "add", "origin", origin.as_uri())
+        self.forge = FakeForge()
+        self.built = []
+
+        def build(web_url, token):
+            self.built.append((web_url, token))
+            return self.forge
+
+        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
+        monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+        self.text = (f'[wikis.facts]\nweb_url = "{WEB_URL}"\nforge = "forgejo"\n'
+                     f'token_env = "SPINE_TEST_TOKEN"\n'
+                     f'[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "{self.repo}"\n'
+                     + enrich_block(tmp_path))
+
+
+@needs_git
+@pytest.mark.parametrize("protected", [False, True])
+def test_check_facts_that_can_push_is_ok(tmp_path, monkeypatch, protected):
+    facts = _ForgeFacts(tmp_path, monkeypatch)
+    facts.forge.rights = (protected, True)
+    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
+        "ok", "sink 'facts'", "can push to main")
+    assert facts.forge.calls == [("branch_rights", "main")]
+    assert facts.built == [(WEB_URL, TOKEN)]
+
+
+@needs_git
+@pytest.mark.parametrize("protected, why", [(True, "main is protected"),
+                                            (False, "the token cannot push to main")])
+def test_check_facts_requires_direct_push(tmp_path, monkeypatch, protected, why):
+    facts = _ForgeFacts(tmp_path, monkeypatch)
+    facts.forge.rights = (protected, False)
+    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
+        "fail", "sink 'facts'",
+        f"{why}: Spine writes confirmed facts directly, without a pull request; give the "
+        f"token's user the right to push to main (check the token in token_env "
+        f"SPINE_TEST_TOKEN)")
+
+
+@needs_git
+def test_check_facts_whose_origin_is_not_its_clone_url_fails(tmp_path, monkeypatch):
+    from tests.wiki_helpers import git
+    facts = _ForgeFacts(tmp_path, monkeypatch)
+    git(facts.repo, "remote", "set-url", "origin", (tmp_path / "o" / "other.git").as_uri())
+    result = _one(_sinks(tmp_path, facts.text, "facts"))
+    assert result.status == "fail" and "origin is not" in result.detail
+    assert facts.forge.calls == []
+
+
+@needs_git
+def test_check_facts_without_its_clone_asks_the_forge(tmp_path, monkeypatch):
+    facts = _ForgeFacts(tmp_path, monkeypatch, clone=False)
+    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
+        "fail", "sink 'facts'",
+        f"wiki repo {facts.repo} does not exist (run spine wiki init); the forge is ready: "
+        f"o/wiki has branch 'main', the token can push")
+
+
+def test_check_facts_whose_token_is_missing_fails(tmp_path, monkeypatch):
+    facts = _ForgeFacts(tmp_path, monkeypatch, clone=False)
+    facts.repo.mkdir()
+    monkeypatch.delenv("SPINE_TEST_TOKEN")
+    result = _one(_sinks(tmp_path, facts.text, "facts"))
+    assert result.status == "fail" and "SPINE_TEST_TOKEN" in result.detail
+    assert not result.detail.startswith("sink 'facts'")

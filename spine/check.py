@@ -6,8 +6,10 @@ them (no enrichment store: nothing opens the database for writing) and asked onc
 optional `probe()` (spine/probe.py: one bounded GET); a wiki with a forge has its
 origin read from git's configuration and its branch's rights read from the forge's API (no
 fetch, no commit, no push), and before spine wiki init has cloned its repo, the forge asked
-about the repository, the token's right to push and the branch. No detail holds a key or a
-token: every message it passes on names a secret's source, never its value."""
+about the repository, the token's right to push and the branch; a facts sink's clone of the
+facts wiki is checked the same way, and its token must be allowed to push to the branch
+directly. No detail holds a key or a token: every message it passes on names a secret's source,
+never its value."""
 from __future__ import annotations
 
 import os
@@ -34,6 +36,7 @@ from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
+from spine.wiki.repo import check_repo
 
 # What a sink check turns into a fail line: a failure of the sink's repo, forge, files or service.
 # Any other exception is a bug and goes on.
@@ -241,17 +244,21 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
     """One sink: built as sink_for builds it without an enrichment store (its key or token
     read, a wiki's repo and forge checked), the home wiki's repo of a sink that copies from it
     (check_home), then a wiki's forge (_check_wiki) or the sink's probe. A wiki with a forge
-    whose repo does not exist yet has only its forge asked (_check_forge_ahead)."""
+    whose repo does not exist yet has only its forge asked (_check_forge_ahead), as has a facts
+    sink without its clone; with it, a facts sink is checked by _check_facts."""
     subject = f"sink {name!r}"
     sink = cfg.sinks.get(name)
     if sink is None:
         return CheckResult("fail", subject, (f"no such sink in spine.toml; defined: "
                                              f"{', '.join(cfg.sinks) or 'none'}"))
     try:
-        if sink.provider == "wiki" and sink.forge is not None and not os.path.lexists(sink.repo):
+        if (sink.provider in ("wiki", "facts") and sink.forge is not None
+                and not os.path.lexists(sink.repo)):
             # sink_for refuses the missing repo (spine wiki init clones it; check_repo), but
             # the forge can be asked already. A dangling link is not missing, as there.
             return _check_forge_ahead(subject, sink)
+        if sink.provider == "facts":
+            return _check_facts(subject, sink)
         try:
             resolved, built = wiring.sink_for(cfg, sink)
             wiring.check_home(resolved)
@@ -267,6 +274,35 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
                                                   f"no reachability check for {provider}"))
     except _SINK_FAILURES as exc:
         return CheckResult("fail", subject, coded(str(exc), exc))
+
+
+def _check_facts(subject: str, sink: SinkConfig) -> CheckResult:
+    """A facts sink whose repo is there: its token read and its forge built
+    (wiring.facts_publisher; a token that cannot be read is the detail), its repo the top of a
+    git work tree (check_repo), origin exactly its clone URL (read from git's configuration, no
+    fetch), then the forge asked about the token's rights on the branch: Spine pushes the facts
+    you confirm to it directly, never as a pull request, so a branch the token cannot push to
+    fails, protected or not. A forge error is the detail as _forge_failure gives it. Raises
+    WikiRepoError."""
+    try:
+        publisher = wiring.facts_publisher(sink)
+    except wiring.SinkSetupError as exc:
+        return CheckResult("fail", subject, exc.text.removeprefix(f"{subject}: "))
+    repo, forge, branch = publisher.repo, publisher.forge, publisher.branch
+    source = wiring.token_source(sink)
+    check_repo(repo)
+    require_origin(repo)
+    check_origin(repo, publisher.clone_url)
+    try:
+        protected, can_push = forge.branch_rights(branch)
+    except ForgeError as exc:
+        return CheckResult("fail", subject, _forge_failure(exc, True, source))
+    if can_push:
+        return CheckResult("ok", subject, f"can push to {branch}")
+    why = f"{branch} is protected" if protected else f"the token cannot push to {branch}"
+    return CheckResult("fail", subject, (
+        f"{why}: Spine writes confirmed facts directly, without a pull request; give the "
+        f"token's user the right to push to {branch} ({token_hint(source)})"))
 
 
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:

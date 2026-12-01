@@ -64,7 +64,9 @@ def test_deleting_providers_are_the_sinks_that_can_delete():
     """DELETING_PROVIDERS, which `spine delete --sink` reads instead of building a sink, names
     exactly the providers whose sink class has the delete hook."""
     from spine.sink import DELETING_PROVIDERS, SINK_BUILDERS, HindsightSink, RadarSink, WikiSink
-    classes = {"hindsight": HindsightSink, "radar": RadarSink, "wiki": WikiSink}
+    from spine.sink.facts import FactsSink
+    classes = {"hindsight": HindsightSink, "radar": RadarSink, "wiki": WikiSink,
+               "facts": FactsSink}
     assert set(classes) == set(SINK_BUILDERS)
     assert DELETING_PROVIDERS == {p for p, cls in classes.items() if hasattr(cls, "delete")}
 

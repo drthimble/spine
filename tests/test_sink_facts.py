@@ -1,0 +1,270 @@
+# tests/test_sink_facts.py
+"""The facts sink (spine/sink/facts.py): the hard facts of the chats' enrichments go into the
+inbox, a run routes them to the pages of the facts wiki and asks the LLM per page for exact
+edits, kept as open proposals. Nothing is written to the facts wiki. A SinkRunner drives the
+sink as sync does; the LLM is a FakeChatClient, the facts wiki a local git repo."""
+from __future__ import annotations
+
+import json
+from contextlib import closing
+from datetime import date, timedelta
+
+import pytest
+
+from spine.enrich.store import EnrichStore
+from spine.facts.store import FactStore
+from spine.log import EventLog
+from spine.sink.cursor import CursorStore
+from spine.sink.facts import FactsSink
+from spine.sink.preconditions import EnrichmentCurrent
+from spine.sink.runner import Gate, SinkRunner
+from tests.cli_helpers import BASE, LORA
+from tests.enrich_helpers import put_enrichment
+from tests.fakes import FakeChatClient
+from tests.helpers import ingest_copy, needs_git
+from tests.wiki_helpers import git, init_repo
+
+PAGE = "homelab/ports.md"
+PAGE_TEXT = ("---\ntype: reference\ndescription: Ports of the homelab services\n---\n"
+             "# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n")
+TODAY = date(2026, 12, 1)
+
+
+def hard_fact(value: str = "3001", key: str = "Grafana port", scope: str = "mini") -> dict:
+    return {"topic": "homelab", "kind": "port", "key": key, "value": value, "scope": scope,
+            "status": "confirmed", "origin": "observed"}
+
+
+def routes(*paths) -> str:
+    return json.dumps({"routes": [{"index": i, "path": p} for i, p in enumerate(paths)]})
+
+
+def edits(*items: dict) -> str:
+    return json.dumps({"edits": list(items)})
+
+
+def change(old: str, new: str, *entries: int, reason: str = "The chat names another port.") -> dict:
+    return {"kind": "change", "entries": list(entries or (0,)), "old": old, "new": new,
+            "reason": reason}
+
+
+def same(*entries: int) -> dict:
+    return {"kind": "same", "entries": list(entries or (0,)), "old": "", "new": "",
+            "reason": "The page says so already."}
+
+
+def days_ago(n: int) -> str:
+    """The chat_date of a chat `n` days before TODAY, as the enrichment stores it."""
+    return f"{(TODAY - timedelta(days=n)).isoformat()}T10:00:00+00:00"
+
+
+class _Facts:
+    """An SSOT and a facts wiki (a git repo with PAGE committed) for a FactsSink named "facts".
+    `today` is the sink's clock; `run(*replies)` builds the sink with a FakeChatClient of
+    `replies` and syncs it through a SinkRunner gated on a current enrichment."""
+
+    def __init__(self, tmp_path):
+        self.db = tmp_path / "s.db"
+        self.repo = init_repo(tmp_path / "facts")
+        (self.repo / "homelab").mkdir()
+        (self.repo / PAGE).write_text(PAGE_TEXT, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "the facts wiki")
+        self.today = TODAY
+        self.client: FakeChatClient | None = None
+
+    def chat(self, fixture=BASE, *, chat_date: str = days_ago(10), facts=None) -> str:
+        """Ingest `fixture` and store a current enrichment of it with `facts` (hard_fact())."""
+        with closing(EventLog(self.db)) as log:
+            before = set(log.document_ids())
+            ingest_copy(fixture, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+            (doc,) = set(log.document_ids()) - before
+            put_enrichment(self.db, log, doc, chat_date=chat_date,
+                           hard_facts=[hard_fact()] if facts is None else facts)
+        return doc
+
+    def run(self, *replies, replay: bool = False):
+        self.client = FakeChatClient(list(replies))
+        with (closing(EventLog(self.db)) as log, closing(CursorStore(self.db)) as cursor,
+              closing(EnrichStore(self.db)) as enrich_store):
+            sink = FactsSink(self.repo, name="facts", client=self.client,
+                             enrichment_of=enrich_store.get, store=FactStore(self.db),
+                             today=lambda: self.today)
+            try:
+                runner = SinkRunner(log, cursor, sink, provider="facts",
+                                    gate=Gate(log, preconditions=[
+                                        EnrichmentCurrent(log, enrich_store)]))
+                return runner.replay() if replay else runner.sync()
+            finally:
+                sink.close()
+
+    def proposals(self):
+        with closing(FactStore(self.db)) as store:
+            return store.open("facts")
+
+    def inbox(self) -> int:
+        with closing(FactStore(self.db)) as store:
+            return store.inbox_count("facts")
+
+    def unchanged(self) -> bool:
+        """The facts wiki is as committed: nothing written, nothing committed."""
+        return (git(self.repo, "status", "--porcelain").stdout == ""
+                and git(self.repo, "rev-list", "--count", "HEAD").stdout.strip() == "1"
+                and (self.repo / PAGE).read_text(encoding="utf-8") == PAGE_TEXT)
+
+
+def counts(**given) -> dict:
+    base = {"inbox": 0, "new": 0, "expired": 0, "routed": 0, "unrouted": 0, "pages": 0,
+            "proposals": 0, "same": 0, "calls": 0, "repairs": 0, "input_tokens": 0,
+            "output_tokens": 0, "failed_pages": []}
+    return base | given
+
+
+@needs_git
+def test_run_creates_proposal_for_changed_value(tmp_path):
+    f = _Facts(tmp_path)
+    doc = f.chat()
+    summary = f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    assert (summary.n_items, summary.n_failed, summary.finish_error) == (1, 0, None)
+    assert summary.finish == counts(inbox=1, new=1, routed=1, pages=1, proposals=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+    (proposal,) = f.proposals()
+    assert (proposal.page, proposal.kind, proposal.old, proposal.new, proposal.reason) == (
+        PAGE, "change", "| 3000 | Grafana |", "| 3001 | Grafana |",
+        "The chat names another port.")
+    (entry,) = proposal.entries
+    assert (entry.fact.document_id, entry.fact.key, entry.fact.value, entry.fact.chat_date) == (
+        doc, "Grafana port", "3001", days_ago(10))
+    # The routing call saw the page index, the page call the page's text.
+    route_user = f.client.calls[0][0][-1]["content"]
+    assert PAGE in route_user and "3001" in route_user
+    assert PAGE_TEXT.strip() in f.client.calls[1][0][-1]["content"]
+    assert f.unchanged()
+
+
+@needs_git
+def test_same_drops_entry_without_proposal(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact("3000")])
+    summary = f.run(routes(PAGE), edits(same()))
+    assert summary.finish == counts(routed=1, new=1, pages=1, same=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+    assert f.proposals() == [] and f.inbox() == 0 and f.unchanged()
+
+
+@needs_git
+def test_unrouted_dropped_and_counted(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact("Fern", key="favourite plant", scope="balcony")])
+    summary = f.run(routes(None))
+    assert summary.finish == counts(new=1, unrouted=1, calls=1, input_tokens=100,
+                                    output_tokens=10)
+    assert f.proposals() == [] and f.inbox() == 0
+
+
+@needs_git
+def test_chat_beyond_max_age_not_put_and_old_entries_expire(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat(chat_date=days_ago(31))               # the default max_chat_age_days is 30
+    summary = f.run()                            # no LLM call
+    assert (summary.n_conversations, summary.finish) == (1, counts())
+    assert f.inbox() == 0
+
+    # A chat 30 days old still counts; once it is older, its entry and proposal go.
+    f.chat(LORA, chat_date=days_ago(30))
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    assert len(f.proposals()) == 1
+    f.today += timedelta(days=1)
+    summary = f.run()
+    assert summary.finish == counts(expired=1)
+    assert f.proposals() == [] and f.inbox() == 0
+
+
+@needs_git
+def test_newer_chat_overwrites_value_and_recomputes_page(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat(chat_date=days_ago(10))
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    newer = f.chat(LORA, chat_date=days_ago(2), facts=[hard_fact("3002")])
+    summary = f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3002 | Grafana |")))
+    assert summary.finish == counts(inbox=1, new=1, routed=1, pages=1, proposals=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+    (proposal,) = f.proposals()
+    assert proposal.new == "| 3002 | Grafana |"
+    (entry,) = proposal.entries
+    assert (entry.fact.document_id, entry.fact.value) == (newer, "3002")
+
+
+@needs_git
+def test_a_page_with_new_entries_is_recomputed_with_its_proposed_ones(tmp_path):
+    """A fact newly routed to a page whose proposals are open: they are dropped and the page's
+    entries go to one call together, the proposed ones first (by id)."""
+    f = _Facts(tmp_path)
+    f.chat()
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    f.chat(LORA, facts=[hard_fact("9090", key="Prometheus port")])
+    summary = f.run(routes(PAGE), edits(
+        change("| 3000 | Grafana |", "| 3001 | Grafana |\n| 9090 | Prometheus |", 0, 1,
+               reason="Grafana moved, Prometheus is new.")))
+    assert summary.finish == counts(inbox=2, new=1, routed=1, pages=1, proposals=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+    page_user = f.client.calls[1][0][-1]["content"]
+    assert "0. homelab / Grafana port: 3001" in page_user
+    assert "1. homelab / Prometheus port: 9090" in page_user
+    (proposal,) = f.proposals()
+    assert [e.fact.value for e in proposal.entries] == ["3001", "9090"]
+
+
+@needs_git
+def test_a_failed_page_keeps_its_entries_without_proposal(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat()
+    summary = f.run(routes(PAGE), "not json", "still not json")
+    (failure,) = summary.finish["failed_pages"]
+    assert failure[0] == PAGE and failure[1]
+    assert summary.finish | {"failed_pages": []} == counts(
+        inbox=1, new=1, routed=1, pages=1, calls=3, repairs=1, input_tokens=300,
+        output_tokens=30)
+    assert f.proposals() == [] and f.inbox() == 1
+    # The next run routes the entry again and asks for the page once more.
+    summary = f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    assert summary.finish == counts(inbox=1, routed=1, pages=1, proposals=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+
+
+@needs_git
+def test_a_failed_routing_is_the_finish_error_and_keeps_the_inbox(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat()
+    summary = f.run("nope", "nope")
+    assert summary.finish is None and "fact routing" in summary.finish_error
+    assert f.inbox() == 1
+
+
+@needs_git
+def test_an_empty_facts_wiki_routes_nothing_without_a_call(tmp_path):
+    f = _Facts(tmp_path)
+    git(f.repo, "rm", "-q", PAGE)
+    git(f.repo, "commit", "-q", "-m", "empty")
+    f.chat()
+    summary = f.run()
+    assert summary.finish == counts(new=1, unrouted=1)
+
+
+@needs_git
+def test_only_confirmed_facts_with_scope_and_origin_reach_the_inbox(tmp_path):
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact() | {"status": "discussed"}, hard_fact() | {"scope": " "},
+                  hard_fact() | {"origin": "recalled"}])
+    summary = f.run()
+    assert (summary.n_items, summary.finish) == (0, counts())
+
+
+def test_a_chat_without_enrichment_fails_and_comes_back(tmp_path):
+    sink = FactsSink(tmp_path, name="facts", enrichment_of=lambda doc: None)
+    with pytest.raises(RuntimeError, match="no enrichment"):
+        sink.render_chat("perplexity:x", [object()], ())
+    assert sink.render_chat("perplexity:x", [], ()) == []
+    assert sink.enrichment == "required"
+    assert sink.namespace == str(tmp_path.resolve())
+    assert sink.pull() == "local"

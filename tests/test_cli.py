@@ -2334,7 +2334,7 @@ def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
     capsys.readouterr()
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "config error: [sinks.main] needs a provider; valid: hindsight, radar, wiki"]
+        "config error: [sinks.main] needs a provider; valid: facts, hindsight, radar, wiki"]
     cfg = toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n[sinks.news]\n'
                          f'provider = "radar"\nbase_url = "http://x"\nbank = "radar"\n'
                          f'with_author = true\n', name="radar.toml")

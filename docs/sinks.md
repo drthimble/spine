@@ -1,15 +1,16 @@
 # Sinks
 
 A sink is one table `[sinks.<name>]` in `spine.toml`, its name the table's key. Its `provider`
-is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a git wiki, see
-[The wiki](wiki.md)). Every key, with its default, is in
+is `hindsight` (a Hindsight memory bank), `radar` (the news radar), `wiki` (a git wiki, see
+[The wiki](wiki.md)) or `facts` (proposals for your facts wiki, see
+[The facts sink](facts.md)). Every key, with its default, is in
 [`spine.toml.example`](../spine.toml.example); how one sync works is in
 [architecture.md](architecture.md#sink-path).
 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
 its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
 `hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `forge`, `branch` and token)
-for a wiki's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
+for a wiki's or a facts sink's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
 tells both where things are. Several sinks may name one connection (two banks on one server), and
 a connection no sink names is fine. The radar keeps its address in its sink.
 
@@ -50,7 +51,8 @@ names the source, never the key.
 
 Each sink keeps its own sync cursor and retry list, keyed by its provider and its target, not by
 its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
-name on another server keeps a cursor of its own), a radar's bank, a wiki's repo. So give every
+name on another server keeps a cursor of its own), a radar's bank, a wiki's or a facts sink's
+repo. So give every
 sink a bank of its own. Two sinks on the same bank (for Hindsight: the same server address,
 whichever connection names it and however it is spelled: scheme and host in any case, with or
 without the default port and a trailing slash) make `sync` warn: on one connection they share a
@@ -286,6 +288,15 @@ its connection `wiki = "<name>"`) it pulls before every run and publishes after 
 sink. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
+## The facts sink
+
+A sink with `provider = "facts"` puts the confirmed hard facts of each chat's enrichment into an
+inbox in the SSOT and, at the end of every sync, routes them to the pages of your facts wiki and
+asks the `[enrich]` LLM per page for exact edits, kept as proposals you confirm or reject. It
+names its facts wiki's connection with `wiki` (with a token: Spine pushes confirmed facts
+directly), keeps its clone in `repo` and needs `[enrich]`; `approval = "manual"` is a config
+error. See [The facts sink](facts.md).
+
 ## Checking the setup: `spine check`
 
 `spine check` tells whether the configuration works and what it reaches, before a run finds out.
@@ -337,7 +348,9 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
   `branch`, or the branch is protected so changes go as pull requests. Without a token git pushes with your own
   credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
-  `local repo`; the radar is `skip`.
+  `local repo`; the radar is `skip`. A facts sink is checked like a wiki on a forge, but its
+  token must be allowed to push to `branch` directly: a protected branch it cannot push to
+  fails (`Spine writes confirmed facts directly, without a pull request`).
 - **A wiki with a forge whose repo is not cloned yet** fails, since a run fails without it, but
   asks the forge already whether it shows the repository, whether the token may push to it, and
   whether the repository is empty or has `branch`. While all that is in place, cloning is the

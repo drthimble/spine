@@ -230,6 +230,14 @@ CODES: dict[str, str] = {
     "config.not_a_branch": "{where} branch {branch} is not a branch name",
     "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
                        'or token_file in its [wikis.<name>])'),
+    # A facts sink (spine.config._parse_facts, config_from_text).
+    "config.facts_needs_token": ("{where} provider 'facts' needs a wiki connection with a token "
+                                 "(token_env or token_file in its [wikis.<name>]): Spine pushes "
+                                 "the facts you confirm directly"),
+    "config.facts_manual": ('{where} provider \'facts\' takes no approval = "manual" (you confirm '
+                            "or reject each of its proposals)"),
+    "config.facts_needs_enrich": ("[sinks.{name}]: provider 'facts' needs [enrich] (its facts "
+                                  "come from the chats' enrichment)"),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
     "config.page_keys_unused": "{where} {keys} not used with maintain_pages = false (no topic "
                                "pages)",

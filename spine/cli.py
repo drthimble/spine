@@ -687,21 +687,42 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
               effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]],
               progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
-    enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
-    summary, or its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its
-    cursor namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink failed in any way or
-    warned, else 0."""
+    enrichment and approval stores; a facts sink's inbox on the SSOT file), pull it, sync (or
+    replay) it and print its lines, then close it (wiring.close_sink); record its summary, or
+    its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its cursor
+    namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink
+    failed in any way or warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
     try:
         resolved, runner = wiring.runner_for(
             cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, tag_error=effective.error, progress=progress)
-        wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
+            approval_store=approval_store, tag_error=effective.error, progress=progress,
+            db=_resolve_db(args))
+    except wiring.SinkSetupError as exc:
+        return _sink_error(args, sink_cfg.name, exc)
+    try:
+        return _run_sink(args, sink_cfg, resolved, runner, effective, seen_targets)
+    finally:
+        wiring.close_sink(runner.sink)   # a facts sink: its inbox's store
+
+
+def _sink_error(args, name: str, exc: wiring.SinkSetupError) -> int:
+    """A sink of _cmd_sync that cannot be built, pulled or readied: its error printed and
+    recorded under the run's "sinks"; 2 (the other sinks still run)."""
+    say(exc.text)
+    args._run_details.setdefault("sinks", {})[name] = {"error": exc.text}
+    return 2                             # report + keep going so one bad sink can't block others
+
+
+def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
+              effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]]) -> int:
+    """The rest of _sync_one, for the built sink of `runner`: pull it, ready it, sync (or
+    replay) it and print its lines."""
+    try:
+        wiring.pull(sink_cfg.name, runner.sink)      # a wiki, the facts wiki: the forge's branch
         wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:
-        say(exc.text)
-        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": exc.text}
-        return 2                         # report + keep going so one bad sink can't block others
+        return _sink_error(args, sink_cfg.name, exc)
     rc = 0
     stale = stale_tags(resolved.config.tags, effective.tags)
     if stale:                            # it runs: the filter works as written
@@ -770,25 +791,30 @@ def _summary_line(summary: SyncSummary) -> str:
 
 def _print_finish(details: dict, branch: str | None = None) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
-    `page_failures` (the wiki's pages that failed), then the other values as
-    `finish: key=value …`. Of what the wiki's publish added, `updated` is left out; after a
-    fallback (the push to the protected `branch`, the sink's effective one, refused) a NOTE line
-    names the pull request, opened or updated, and a `publish_error` is a `PUBLISH FAILED:
-    <error>` line instead. True if a page failed or publishing did."""
+    `page_failures` (the wiki's pages that failed) and a `FACTS FAILED <page>: <reason>` line
+    per [page, reason] of its `failed_pages` (the facts wiki's pages whose edits could not be
+    had), then the other values as `finish: key=value …`. Of what the wiki's publish added,
+    `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
+    effective one, refused) a NOTE line names the pull request, opened or updated, and a
+    `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page (of a wiki or
+    a facts wiki) failed or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
+    facts_failures = rest.pop("failed_pages", None) or []
     error = rest.pop("publish_error", None)
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
     for entry in failures:
         say(coded(f"  PAGE FAILED {entry}", entry))
+    for page, reason in facts_failures:
+        print(f"  FACTS FAILED {page}: {reason}")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
         print(f"  NOTE: push to {branch} refused (protected branch); "
               f"{'updated' if updated else 'opened'} pull request {url}")
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
-    return bool(failures) or error is not None
+    return bool(failures) or bool(facts_failures) or error is not None
 
 
 def _cmd_wiki(args) -> int:
@@ -901,17 +927,18 @@ def _rewrite_progress(i: int, n: int, chat_id: str, status: str) -> None:
 
 
 def _cmd_wiki_init(args) -> int:
-    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) into
-    its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
-    left as it is. A wiki without a forge gets a fresh git repository in its repo
-    (init_local_wiki); a git repository there already is left as it is. Needs no [enrich] and no
+    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) or of
+    a facts sink's facts wiki (--sink, wiring.init_sink) into its repo, on its branch
+    (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
+    without a forge gets a fresh git repository in its repo (init_local_wiki); a git
+    repository there already is left as it is. Needs no [enrich] and no
     maintain_pages, and does not check the repo as sync does (that refuses a missing one). rc 2:
     a token that cannot be read, a clone that fails (one the forge refuses names the token's
     source, wiring.token_source), a repo that is no clone of it (without a forge: no git
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
     the result ("cloned", "created" or "present")."""
-    sink_cfg = wiring.wiki_sink(args._config, args.sink)
+    sink_cfg = wiring.init_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
         if sink_cfg.forge is None:
@@ -1748,7 +1775,7 @@ def _build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=func)
         return sp
 
-    wiki_command("init", func=_cmd_wiki_init, sink="the home wiki",
+    wiki_command("init", func=_cmd_wiki_init, sink="the home wiki; a facts sink: its facts wiki",
                  help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
                       "with the token in git's environment only; without a forge, git init its "
                       "repo; a repo already set up is left as it is")

@@ -199,9 +199,9 @@ SINK_BUILDERS = {
   connection's `token_env` or `token_file`); a key it does not give is `None`, and
   `_given` leaves those out, so the constructor keeps its default. `resolved.author` is the
   top-level `author` for a sink with `with_author = true`; `resolved.commit_author` the author of a
-  wiki's commits (`author` and `author_email`, a `git.Author`; `None` for other providers);
-  `resolved.home` the home wiki's sink for a sink that copies from it. `prepared` is `{}` for
-  every provider but the wiki.
+  wiki's or a facts sink's commits (`author` and `author_email`, a `git.Author`; `None` for
+  other providers); `resolved.home` the home wiki's sink for a sink that copies from it.
+  `prepared` is `{}` for every provider but the wiki and the facts sink.
 - Add the provider's keys to `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes beside
   `COMMON_SINK_KEYS`, with `with_author` only if its builder hands the author on and
   `async_sources` only if it has an async mode. A test holds this table equal to
