@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from spine.log import connect
+
+
+@dataclass(frozen=True)
+class Fact:
+    document_id: str
+    chat_date: str
+    topic: str
+    kind: str
+    key: str
+    value: str
+    scope: str
+    status: str
+    origin: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: int
+    fact: Fact
+    proposal: int | None
+
+
+@dataclass(frozen=True)
+class Proposal:
+    id: int
+    sink: str
+    page: str
+    kind: str          # "change" | "add"
+    old: str
+    new: str
+    reason: str
+    created_at: str
+    entries: tuple[Entry, ...]
+
+
+def norm(s: str) -> str:
+    """Casefolded, whitespace collapsed to single spaces, trimmed: how keys and scopes are
+    compared."""
+    return " ".join(s.casefold().split())
+
+
+_ENTRY_COLS = ("id, document_id, chat_date, topic, kind, key, value, scope, status, origin, "
+               "proposal")
+
+
+def _entry(row) -> Entry:
+    return Entry(row[0], Fact(*row[1:10]), row[10])
+
+
+class FactStore:
+    """The facts inbox and the open proposals of a facts sink, in the SSOT file (mutable tables,
+    like ApprovalStore; the events table stays append-only). One inbox entry per
+    (sink, norm(topic + " " + key), norm(scope)); a newer chat overwrites it. An entry belongs
+    to at most one proposal, an edit of a facts wiki page a human confirms or rejects later.
+    Every method that writes is one transaction."""
+
+    def __init__(self, db_path: str | Path, *, readonly: bool = False):
+        """The inbox in the SSOT file `db_path`. `readonly` is for readers (see
+        spine.log.connect: nothing is created, every write fails)."""
+        self._con = connect(db_path, readonly=readonly)
+
+    # --- inbox -----------------------------------------------------------------------------
+
+    def put(self, sink: str, fact: Fact) -> bool:
+        """Store `fact`: new, or replacing the entry of the same normalized topic + key and
+        scope when `fact.chat_date` is not older than the stored one (ISO dates, compared as
+        strings; on a tie the later-processed chat wins). An overwritten entry keeps its id and
+        its proposal is deleted, its other entries become unassigned. True if anything
+        changed."""
+        norm_key, norm_scope = norm(f"{fact.topic} {fact.key}"), norm(fact.scope)
+        with self._con:
+            row = self._con.execute(
+                "SELECT id, chat_date, proposal FROM fact_inbox "
+                "WHERE sink = ? AND norm_key = ? AND norm_scope = ?",
+                (sink, norm_key, norm_scope)).fetchone()
+            values = (fact.topic, fact.kind, fact.key, fact.value, fact.scope, fact.status,
+                      fact.origin, fact.document_id, fact.chat_date)
+            if row is None:
+                self._con.execute(
+                    "INSERT INTO fact_inbox (sink, norm_key, norm_scope, topic, kind, key, "
+                    "value, scope, status, origin, document_id, chat_date) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (sink, norm_key, norm_scope, *values))
+                return True
+            entry_id, chat_date, proposal = row
+            if fact.chat_date < chat_date:
+                return False
+            if proposal is not None:
+                self._delete_proposals([proposal])
+            self._con.execute(
+                "UPDATE fact_inbox SET topic = ?, kind = ?, key = ?, value = ?, scope = ?, "
+                "status = ?, origin = ?, document_id = ?, chat_date = ?, proposal = NULL "
+                "WHERE id = ?", (*values, entry_id))
+            return True
+
+    def unassigned(self, sink: str) -> list[Entry]:
+        return self._entries("WHERE sink = ? AND proposal IS NULL", (sink,))
+
+    def entries_of_page(self, sink: str, page: str) -> list[Entry]:
+        return self._entries(
+            "WHERE sink = ? AND proposal IN (SELECT id FROM fact_proposals "
+            "WHERE sink = ? AND page = ?)", (sink, sink, page))
+
+    def drop_entries(self, sink: str, ids: Iterable[int]) -> None:
+        with self._con:
+            self._con.executemany("DELETE FROM fact_inbox WHERE sink = ? AND id = ?",
+                                  [(sink, i) for i in ids])
+
+    def expire(self, sink: str, before: str) -> int:
+        """Delete the entries with chat_date < `before`, and the proposals that had one of them
+        (their other entries become unassigned). The number of entries deleted."""
+        with self._con:
+            proposals = [p for (p,) in self._con.execute(
+                "SELECT DISTINCT proposal FROM fact_inbox "
+                "WHERE sink = ? AND chat_date < ? AND proposal IS NOT NULL", (sink, before))]
+            self._delete_proposals(proposals)
+            return self._con.execute(
+                "DELETE FROM fact_inbox WHERE sink = ? AND chat_date < ?",
+                (sink, before)).rowcount
+
+    def inbox_count(self, sink: str) -> int:
+        return self._con.execute("SELECT COUNT(*) FROM fact_inbox WHERE sink = ?",
+                                 (sink,)).fetchone()[0]
+
+    # --- proposals -------------------------------------------------------------------------
+
+    def add_proposal(self, sink: str, page: str, kind: str, old: str, new: str, reason: str,
+                     entry_ids: Iterable[int], *, when: str) -> int:
+        with self._con:
+            proposal = self._con.execute(
+                "INSERT INTO fact_proposals (sink, page, kind, old, new, reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)", (sink, page, kind, old, new, reason, when)
+            ).lastrowid
+            self._con.executemany(
+                "UPDATE fact_inbox SET proposal = ? WHERE sink = ? AND id = ?",
+                [(proposal, sink, i) for i in entry_ids])
+            return proposal
+
+    def drop_page_proposals(self, sink: str, page: str) -> None:
+        """Delete the proposals of `page`; their entries become unassigned."""
+        with self._con:
+            self._delete_proposals([p for (p,) in self._con.execute(
+                "SELECT id FROM fact_proposals WHERE sink = ? AND page = ?", (sink, page))])
+
+    def open(self, sink: str) -> list[Proposal]:
+        """The open proposals by page, then by the newest chat_date of their entries, descending."""
+        rows = self._con.execute(
+            "SELECT p.id, p.sink, p.page, p.kind, p.old, p.new, p.reason, p.created_at "
+            "FROM fact_proposals p WHERE p.sink = ? "
+            "ORDER BY p.page, (SELECT MAX(chat_date) FROM fact_inbox WHERE proposal = p.id) DESC, "
+            "p.id", (sink,)).fetchall()
+        return [self._proposal(row) for row in rows]
+
+    def get(self, sink: str, proposal_id: int) -> Proposal | None:
+        row = self._con.execute(
+            "SELECT id, sink, page, kind, old, new, reason, created_at FROM fact_proposals "
+            "WHERE sink = ? AND id = ?", (sink, proposal_id)).fetchone()
+        return self._proposal(row) if row else None
+
+    def release(self, sink: str, proposal_id: int) -> None:
+        """Delete the proposal; its entries stay in the inbox, unassigned."""
+        with self._con:
+            self._delete_proposals([proposal_id], sink)
+
+    def resolve(self, sink: str, proposal_id: int) -> None:
+        """Delete the proposal and its entries (it was applied or rejected)."""
+        with self._con:
+            self._con.execute("DELETE FROM fact_inbox WHERE sink = ? AND proposal = ?",
+                              (sink, proposal_id))
+            self._delete_proposals([proposal_id], sink)
+
+    def count(self, sink: str) -> int:
+        return self._con.execute("SELECT COUNT(*) FROM fact_proposals WHERE sink = ?",
+                                 (sink,)).fetchone()[0]
+
+    def close(self) -> None:
+        self._con.close()
+
+    # --- internals -------------------------------------------------------------------------
+
+    def _entries(self, where: str, params: tuple) -> list[Entry]:
+        return [_entry(row) for row in self._con.execute(
+            f"SELECT {_ENTRY_COLS} FROM fact_inbox {where} ORDER BY id", params)]
+
+    def _proposal(self, row) -> Proposal:
+        entries = self._entries("WHERE proposal = ?", (row[0],))
+        return Proposal(*row, tuple(entries))
+
+    def _delete_proposals(self, ids: list[int], sink: str | None = None) -> None:
+        """Inside a transaction: delete the proposals (of `sink`, if given), unassign entries."""
+        for proposal_id in ids:
+            self._con.execute("UPDATE fact_inbox SET proposal = NULL WHERE proposal = ?",
+                              (proposal_id,))
+            self._con.execute("DELETE FROM fact_proposals WHERE id = ?"
+                              + (" AND sink = ?" if sink else ""),
+                              (proposal_id, sink) if sink else (proposal_id,))

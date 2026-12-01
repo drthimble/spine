@@ -6,6 +6,7 @@ import pytest
 
 from spine.approvals import ApprovalStore
 from spine.enrich.store import EnrichStore
+from spine.facts.store import FactStore
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
@@ -29,7 +30,8 @@ def test_init_creates_table_triggers_index_and_wal(tmp_path):
     assert con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     log.close()
 
-@pytest.mark.parametrize("store", [EventLog, RunLog, ApprovalStore, EnrichStore, CursorStore])
+@pytest.mark.parametrize("store", [EventLog, RunLog, ApprovalStore, EnrichStore, CursorStore,
+                                   FactStore])
 def test_every_store_that_writes_creates_every_table(tmp_path, store):
     """Whichever store opens the file for writing first, the file gets all of its tables: a
     reader never meets a file without one of them that this version wrote."""

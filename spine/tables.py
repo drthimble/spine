@@ -77,6 +77,33 @@ CREATE TABLE IF NOT EXISTS enrichments (
   seconds        REAL NOT NULL,     -- wall time of the calls for this chat
   result         TEXT NOT NULL      -- the validated result (v2-wiki-team-app-design §5.2) as JSON
 );
+CREATE TABLE IF NOT EXISTS fact_proposals (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  sink       TEXT NOT NULL,
+  page       TEXT NOT NULL,     -- the facts wiki page the proposal edits
+  kind       TEXT NOT NULL CHECK (kind IN ('change', 'add')),
+  old        TEXT NOT NULL,
+  new        TEXT NOT NULL,
+  reason     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fact_inbox (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  sink        TEXT NOT NULL,
+  norm_key    TEXT NOT NULL,    -- norm(topic + " " + key)
+  norm_scope  TEXT NOT NULL,    -- norm(scope)
+  topic       TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  scope       TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  origin      TEXT NOT NULL,
+  document_id TEXT NOT NULL,
+  chat_date   TEXT NOT NULL,
+  proposal    INTEGER,          -- the fact_proposals row it belongs to, NULL while unassigned
+  UNIQUE (sink, norm_key, norm_scope)
+);
 """
 
 # Each table's CREATE statement in DDL, by name: what a read-only connection creates as an empty
