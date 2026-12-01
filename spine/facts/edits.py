@@ -150,6 +150,6 @@ def context(text: str, kind: str, old: str, new: str,
     after = apply(text, kind, old, new)
     if after is None:
         return None
-    diff = difflib.unified_diff(text.splitlines(), after.splitlines(), n=lines, lineterm="")
-    return [(line[0], line[1:]) for line in diff
-            if not line.startswith(("---", "+++", "@@"))]
+    diff = list(difflib.unified_diff(text.splitlines(), after.splitlines(), n=lines,
+                                     lineterm=""))[2:]  # drop the two file header lines
+    return [(line[0], line[1:]) for line in diff if not line.startswith("@@")]

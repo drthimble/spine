@@ -102,3 +102,11 @@ def test_context_add_and_none():
     got = context("a\nb\nc\n", "add", "b", "x")
     assert got == [(" ", "a"), (" ", "b"), ("+", "x"), (" ", "c")]
     assert context("a\n", "change", "zz", "x") is None
+
+
+def test_context_keeps_lines_that_start_with_dashes_or_pluses():
+    assert context("a\n--port 1\nb\n", "change", "--port 1", "--port 2") == [
+        (" ", "a"), ("-", "--port 1"), ("+", "--port 2"), (" ", "b")]
+    assert context("a\n---\nb\n", "change", "---\n", "") == [
+        (" ", "a"), ("-", "---"), (" ", "b")]
+    assert context("a\nb\n", "add", "a", "++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
