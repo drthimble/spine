@@ -118,9 +118,16 @@ Prio 4 nicht, weil die Facts-Wiki schon eine reine Mensch-Wiki ist.
 
 - **Vorgehen: bauen und dann beurteilen.** Die Komplexität wird am gebauten Stand beurteilt, nicht vorab geschätzt.
   Zuerst die kleinste Scheibe (wenige Formatfelder, Fakten-Abgleich, App-Seite „Unbestätigte Fakten“), nicht alles.
-- **Hinter einem Experiment-Schalter auf `develop`, kein langer eigener Branch.** Thalamus hat das Muster schon
-  (`unlock = ["experimental"]` + `[experimental.<name>]`, siehe `docs/experimental/README.md` in thalamus); Spine
-  bekommt denselben Schalter. Der Code landet früh, ist abgegrenzt und lässt sich wieder entfernen.
+- **Ein Branch je Repo, kein Experiment-Schalter.** (Ein Schalter war kurz entschieden und wurde verworfen: die
+  Features greifen tief in Bestehendes, ein Schalter erzwänge Parallelstrukturen, z. B. zwei Formate.) Gleicher
+  Branch-Name in spine und thalamus, beide werden zusammen installiert. `develop` bekommt bis zum Prüfpunkt nur
+  Notfall-Fixes, die sofort in den Branch gemergt werden.
+- **Sauber einbauen:** bestehende Strukturen werden, wo nötig, sauber ersetzt; keine Kompatibilitätsschichten, kein
+  Nebeneinander von altem und neuem Format. Spine-Wikis werden neu erzeugt.
+- **Prüfpunkt nach der ersten Scheibe:** Diff gegen `develop` und Erfahrung im Alltag; dann mergen, weiterbauen oder
+  verwerfen.
+- Die Facts-Wiki liegt außerhalb des Branches (echte Daten): im Design festlegen, ob die Testphase mit einer Kopie
+  arbeitet und ob ein `develop`-Thalamus das neue Format lesen kann.
 - Nächster Schritt: Ansätze für die erste Scheibe vorlegen (z. B. wie der Abgleich die Facts-Seite findet, wo
   Bestätigungen liegen), dann ein kurzes Design zur Freigabe.
 
