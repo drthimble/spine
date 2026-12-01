@@ -1,0 +1,128 @@
+"""The two LLM calls of the facts sink: which page a fact belongs on, and which exact text edits
+put the facts of one page on it. The prompts are package files; the message layout and the
+response schemas are mechanics."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from spine.enrich.llm import AnswerCutOff, LLMCallError, LLMTally, ask_json, strict_object
+from spine.facts.edits import Edit, PageInfo, check_edits
+from spine.facts.store import Fact
+
+ROUTE_BATCH = 60                       # facts per routing call
+
+_PROMPTS = Path(__file__).parent / "prompts"
+
+
+class FactsLLMError(Exception):
+    """An LLM call of the facts sink failed; the message is the reason."""
+
+
+def _prompt(name: str) -> str:
+    return (_PROMPTS / name).read_text(encoding="utf-8")
+
+
+def _format(name: str, schema: dict) -> dict:
+    return {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}
+
+
+def _facts_text(facts: list[Fact]) -> str:
+    return "\n".join(f"{i}. {f.topic} / {f.key}: {f.value} (scope: {f.scope or '-'}, "
+                     f"chat of {f.chat_date})" for i, f in enumerate(facts))
+
+
+def _index_text(index: list[PageInfo]) -> str:
+    blocks = []
+    for page in index:
+        lines = [f"- {page.path}: {page.title}"]
+        if page.type:
+            lines.append(f"  type: {page.type}")
+        if page.description:
+            lines.append(f"  description: {page.description}")
+        if page.headings:
+            lines.append("  headings: " + " | ".join(page.headings))
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks)
+
+
+def _ask(client, system: str, user: str, response_format: dict, validate, tally, what: str):
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    try:
+        return ask_json(client, messages, response_format, validate, tally, what=what)
+    except AnswerCutOff as exc:
+        raise FactsLLMError(f"{what}: {exc}") from exc
+    except LLMCallError as exc:
+        raise FactsLLMError(str(exc)) from exc
+
+
+def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> list[str | None]:
+    """For each fact the path of its page in `index`, or None if no page fits. More than
+    ROUTE_BATCH facts take several calls. Raises FactsLLMError."""
+    paths = {page.path for page in index}
+    schema = strict_object({"routes": {"type": "array", "items": strict_object({
+        "index": {"type": "integer"}, "path": {"type": ["string", "null"]}})}})
+    response_format = _format("fact_routes", schema)
+    system = _prompt("route.md")
+    result: list[str | None] = []
+    for start in range(0, len(facts), ROUTE_BATCH):
+        batch = facts[start:start + ROUTE_BATCH]
+
+        def validate(data: object, n: int = len(batch)) -> list[str | None]:
+            routes = data.get("routes") if isinstance(data, dict) else None
+            if not isinstance(routes, list):
+                raise ValueError("the answer needs a list `routes`")
+            found: dict[int, str | None] = {}
+            for item in routes:
+                if not isinstance(item, dict) or type(item.get("index")) is not int:
+                    raise ValueError(f"bad route {item!r}: needs an integer `index` and a `path`")
+                number, path = item["index"], item.get("path")
+                if not 0 <= number < n:
+                    raise ValueError(f"fact {number} is out of range (0 to {n - 1})")
+                if number in found:
+                    raise ValueError(f"fact {number} is answered more than once")
+                if path is not None and path not in paths:
+                    raise ValueError(f"fact {number}: path {path!r} is not in the index; use "
+                                     "a path of the index exactly or null")
+                found[number] = path
+            missing = [i for i in range(n) if i not in found]
+            if missing:
+                raise ValueError(f"fact {missing[0]} has no answer")
+            return [found[i] for i in range(n)]
+
+        user = (f"Index of the wiki:\n{_index_text(index)}\n\nFacts:\n{_facts_text(batch)}")
+        result.extend(_ask(client, system, user, response_format, validate, tally,
+                           "fact routing"))
+    return result
+
+
+def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally) -> list[Edit]:
+    """The edits that put `facts` on the page `path` with the full `text`, checked with
+    check_edits. Raises FactsLLMError."""
+    edit = strict_object({"kind": {"type": "string", "enum": ["change", "add", "same"]},
+                          "entries": {"type": "array", "items": {"type": "integer"}},
+                          "old": {"type": "string"}, "new": {"type": "string"},
+                          "reason": {"type": "string"}})
+    response_format = _format("fact_edits",
+                              strict_object({"edits": {"type": "array", "items": edit}}))
+
+    def validate(data: object) -> list[Edit]:
+        items = data.get("edits") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ValueError("the answer needs a list `edits`")
+        edits = []
+        for number, item in enumerate(items):
+            entries = item.get("entries") if isinstance(item, dict) else None
+            if (not isinstance(entries, list)
+                    or any(type(i) is not int for i in entries)
+                    or any(not isinstance(item.get(k), str)
+                           for k in ("kind", "old", "new", "reason"))):
+                raise ValueError(f"edit {number} needs kind, entries (integers), old, new, "
+                                 "reason as strings")
+            edits.append(Edit(item["kind"], tuple(entries), item["old"], item["new"],
+                              item["reason"]))
+        check_edits(text, edits, len(facts))
+        return edits
+
+    user = (f"Page {path}:\n<<<PAGE\n{text}\nPAGE>>>\n\nFacts:\n{_facts_text(facts)}")
+    return _ask(client, _prompt("page.md"), user, response_format, validate, tally,
+                f"edits for {path}")
