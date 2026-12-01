@@ -114,6 +114,16 @@ die Korrekturnotizen.
 Fakten vor Mensch-Seiten: der Fakten-Weg trifft das größte Problem (keine Zeit zum Dokumentieren) und braucht
 Prio 4 nicht, weil die Facts-Wiki schon eine reine Mensch-Wiki ist.
 
+## Entschieden
+
+- **Vorgehen: bauen und dann beurteilen.** Die Komplexität wird am gebauten Stand beurteilt, nicht vorab geschätzt.
+  Zuerst die kleinste Scheibe (wenige Formatfelder, Fakten-Abgleich, App-Seite „Unbestätigte Fakten“), nicht alles.
+- **Hinter einem Experiment-Schalter auf `develop`, kein langer eigener Branch.** Thalamus hat das Muster schon
+  (`unlock = ["experimental"]` + `[experimental.<name>]`, siehe `docs/experimental/README.md` in thalamus); Spine
+  bekommt denselben Schalter. Der Code landet früh, ist abgegrenzt und lässt sich wieder entfernen.
+- Nächster Schritt: Ansätze für die erste Scheibe vorlegen (z. B. wie der Abgleich die Facts-Seite findet, wo
+  Bestätigungen liegen), dann ein kurzes Design zur Freigabe.
+
 ## Offen
 
 - **Die große Frage:** ist die Komplexität dem Ziel angemessen und wartbar, oder entsteht eine eierlegende
