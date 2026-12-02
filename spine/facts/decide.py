@@ -17,7 +17,7 @@ from typing import Literal
 from spine import wiring
 from spine.config import Config, SinkConfig
 from spine.errtext import os_reason
-from spine.facts.edits import apply, context, with_line_ends
+from spine.facts.edits import apply, context, front_matter_length, with_line_ends
 from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
 from spine.wiki.forge import read_token, token_hint
@@ -134,7 +134,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         if after is None:
             store.release(sink.name, id)
             return Decided(id, "changed", "the place changed; its facts go back to the inbox")
-        if _front_matter(after) != _front_matter(text):
+        if after[:front_matter_length(after)] != text[:front_matter_length(text)]:
             raise FactsError(f"proposal {id} would change the front matter of "
                              f"{proposal.page}; reject it")
         try:
@@ -188,16 +188,6 @@ def _page_text(repo: Path, page: str) -> str | None:
 
 def _reason(exc: Exception) -> str:
     return os_reason(exc) if isinstance(exc, OSError) else str(exc)
-
-
-def _front_matter(text: str) -> str:
-    """The front matter block of `text`, its `---` lines included; "" without one."""
-    lines = text.splitlines(keepends=True)
-    if lines and lines[0].strip() == "---":
-        for number, line in enumerate(lines[1:], start=1):
-            if line.strip() == "---":
-                return "".join(lines[:number + 1])
-    return ""
 
 
 def _reset(repo: Path, branch: str, failure: str) -> None:

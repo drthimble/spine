@@ -31,16 +31,6 @@ def _skipped(rel: Path) -> bool:
     return rel.name in _SKIP_NAMES or any(part.startswith("_") for part in rel.parts)
 
 
-def _body(text: str) -> str:
-    """The text after a front matter block, or all of it."""
-    lines = text.splitlines(keepends=True)
-    if lines and lines[0].strip() == "---":
-        for number, line in enumerate(lines[1:], start=1):
-            if line.strip() == "---":
-                return "".join(lines[number + 1:])
-    return text
-
-
 def _page(repo: Path, file: Path) -> PageInfo:
     rel = file.relative_to(repo).as_posix()
     text = file.read_text(encoding="utf-8", errors="replace")
@@ -49,7 +39,7 @@ def _page(repo: Path, file: Path) -> PageInfo:
     except FrontMatterError:
         front = {}
     title, headings, fenced = "", [], False
-    for line in _body(text).splitlines():
+    for line in text[front_matter_length(text):].splitlines():       # the body
         if line.lstrip().startswith("```"):
             fenced = not fenced
         if fenced or not line.startswith("#"):
@@ -89,7 +79,7 @@ def _span(text: str, old: str) -> tuple[int, int] | str:
     return start, start + len(old)
 
 
-def _front_matter_length(text: str) -> int:
+def front_matter_length(text: str) -> int:
     """How many characters of `text` its front matter takes, its closing `---` line with its
     line end included (chatfile.front_matter_end); 0 without one."""
     lines = text.split("\n")
@@ -103,7 +93,7 @@ def check_edits(text: str, edits: list[Edit], n: int) -> None:
     text or that reaches into the front matter (confirm never edits it), two change/add edits
     whose `old` share a character, a change/add edit that names no entry, an entry index twice,
     not at all or outside range(n). `same` edits need no `old`."""
-    front_matter = _front_matter_length(text)
+    front_matter = front_matter_length(text)
     spans: list[tuple[int, int, int]] = []
     seen: set[int] = set()
     for number, edit in enumerate(edits):
