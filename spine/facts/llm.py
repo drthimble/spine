@@ -11,6 +11,7 @@ from spine.facts.edits import Edit, PageInfo, check_edits, fit_old, valid_edits
 from spine.facts.store import Fact
 
 ROUTE_BATCH = 60                       # facts per routing call
+REASON_LIMIT = 300                     # characters of a reason kept (short_reason)
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")   # 30010, 1.7.1, 256, 8.5
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -67,16 +68,33 @@ def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
 
 
 def _value_error(number: int, edit: Edit, facts: list[Fact]) -> str | None:
-    """What _check_values says of the edit `number`, or None."""
+    """What _check_values says of the edit `number`, or None. A number counts only in a line
+    of `new` the edit changes or adds (one that is not a line of `old`): a row the edit keeps as
+    it is does not carry the fact (30010 of another service, kept, beside a new row with
+    30012)."""
     if edit.kind != "change":
         return None
+    kept = set(edit.old.split("\n"))
+    changed = "\n".join(line for line in edit.new.split("\n") if line not in kept)
     for index in edit.entries:
         for found in _NUMBER.findall(facts[index].value):
-            if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", edit.new):
+            if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", changed):
                 return (f"edit {number}: fact {index} has the value {facts[index].value!r}, but "
-                        f"its `new` text lacks the number {found}; values, numbers above all, "
-                        f"must be copied exactly from the fact")
+                        f"no line that the edit changes or adds has the number {found}; values, "
+                        f"numbers above all, must be copied exactly from the fact")
     return None
+
+
+def short_reason(reason: str) -> str:
+    """`reason` on one line (runs of whitespace made one space); longer than REASON_LIMIT, cut
+    at the last sentence end within it, else at the limit, with "…" after it. The LLM is asked
+    for one short sentence, but at times thinks aloud there."""
+    reason = " ".join(reason.split())
+    if len(reason) <= REASON_LIMIT:
+        return reason
+    cut = reason[:REASON_LIMIT]
+    end = max(cut.rfind(mark) for mark in (". ", "! ", "? "))
+    return cut[:end + 1] + " …" if end > 0 else cut + "…"
 
 
 def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> list[str | None]:
@@ -152,7 +170,7 @@ def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally,
                 raise ValueError(f"edit {number} needs kind, entries (integers), old, new, "
                                  "reason as strings")
             edits.append(fit_old(text, Edit(item["kind"], tuple(entries), item["old"],
-                                            item["new"], item["reason"])))
+                                            item["new"], short_reason(item["reason"]))))
         answered[:] = [edits]
         check_edits(text, edits, len(facts))
         _check_values(edits, facts)

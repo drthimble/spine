@@ -202,7 +202,8 @@ aktuellen Seitentext (aus Spines Klon, nach dem Pull) und alle Einträge der Sei
 - `kind`: `change` (Wert weicht ab oder fehlt) oder `same` (steht schon so da: Einträge erledigt, §2),
 - `old`: ein Textausschnitt, der genau einmal auf der Seite vorkommt (der Anker),
 - `new`: sein vollständiger Ersatz,
-- eine Begründung in einem Satz.
+- eine Begründung in einem Satz (höchstens 200 Zeichen verlangt, ohne Abwägung; Spine behält höchstens 300, am
+  Satzende gekürzt mit „…“: im Probelauf dachte das LLM dort laut, über 800 Zeichen).
 
 Neues kommt als `change` des Ankers: `old` sind die vorhandenen Zeilen, neben die es gehört (die Tabellenzeile, der
 Listenpunkt davor), `new` dieselben Zeilen plus die neuen, in der richtigen Reihenfolge. Eine eigene Art „einfügen“
@@ -213,7 +214,9 @@ wörtlich), und die vorhandene Tabelle, Liste oder den passenden Abschnitt forts
 Tabelle anzulegen, auch wenn der passende Abschnitt weiter unten steht oder noch leer ist.
 
 Die Antwort wird geprüft: gültiges JSON, `old` kommt genau einmal vor, Änderungen überschneiden sich nicht, jeder
-Eintrag kommt genau einmal vor. Ein `old`, das sich von der Seite nur in Leerzeichen/Tabs am Zeilenende unterscheidet
+Eintrag kommt genau einmal vor, jede Zahl im Wert eines Fakts steht in einer Zeile, die die Änderung ändert oder
+hinzufügt (nicht nur in einer, die sie unverändert behält: im Probelauf stand 30010 nur in der behaltenen
+Thalamus-Zeile, die neue Zeile hatte 30012). Ein `old`, das sich von der Seite nur in Leerzeichen/Tabs am Zeilenende unterscheidet
 und so genau einmal vorkommt, gilt als der Text der Seite (der Vorschlag speichert den Seitentext; der Mensch sieht den
 Diff gegen die Seite). Eine ungültige Antwort bekommt eine Reparaturrunde (wie bei Themenseiten); ist auch die
 ungültig, bleiben die Edits, die für sich gültig sind, und werden Vorschläge; jeder andere fällt weg (`FACTS DROPPED

@@ -13,4 +13,4 @@ Rules:
 - Never touch the front matter (the lines from the first `---` at the top of the page to the next `---`): `old` lies in the page body below it.
 - Facts that belong in the same line, row or place go into one edit, not several. Edits must not overlap.
 - Every fact is covered by exactly one edit, by its number.
-- Give a short `reason` for each edit.
+- Give a `reason` for each edit, for the human who decides on it: one sentence of at most 200 characters on what the edit changes and why. Do your thinking before you answer, never in the reason: no deliberation, no numbers of facts.

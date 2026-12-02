@@ -72,11 +72,15 @@ other sinks still run.
    current text and all its entries. Each edit the LLM proposes names its entries, its kind
    (`change`, or `same`: the page says so already), an `old` text found exactly once on the
    page, in its body (an `old` in the front matter is invalid), the `new` text that replaces
-   it, and a reason. Something new comes as a change too: `old` is the line(s) it belongs next
+   it, and a reason (asked for as one sentence of at most 200 characters; Spine keeps at most
+   300, cut at a sentence end with "…"). Something new comes as a change too: `old` is the line(s) it belongs next
    to, `new` those lines plus the new ones. The LLM is told to write in the page's language,
    style and format (values such as versions and ports verbatim) and to extend the page's
    existing table, list or section rather than start a new one. A `same` entry is settled;
-   every change becomes an open proposal. An invalid answer gets one repair round.
+   every change becomes an open proposal. Each number in the value of a fact must stand in a
+   line the edit changes or adds, not only in a line it keeps as it is (a fact "30010" is no
+   reason to keep the 30010 row of another service and add one with 30012). An invalid answer
+   gets one repair round.
 
 An `old` that differs from the page only in spaces or tabs at line ends (they are invisible,
 and the LLM tends to move or drop them, as the two spaces of a Markdown line break) counts as

@@ -140,7 +140,8 @@ def test_page_prompt_keeps_the_page_language_tables_and_anchor():
     assert "`add`" not in prompt
     for rule in ("language", "English page", "verbatim", "existing table", "new heading",
                  "the anchor", "exactly once", "ends with a line break, `new` ends with one too",
-                 "the line(s) the new section follows as `old`"):
+                 "the line(s) the new section follows as `old`",
+                 "one sentence of at most 200 characters", "no deliberation"):
         assert rule in prompt, rule
 
 
@@ -227,3 +228,38 @@ def test_page_edits_nothing_valid_still_raises():
     client = FakeChatClient([reply(edits=[edit(old="nowhere")])] * 2)
     with pytest.raises(FactsLLMError, match="not found"):
         page_edits(client, "p.md", TEXT, [valued("value")], LLMTally(), dropped=[])
+
+
+def test_page_edits_number_only_in_an_unchanged_line_is_rejected():
+    """The real case: the fact says 30010, the page has 30010 for another service; the edit
+    keeps that row and adds one with 30012. 30010 is in `new`, but only in the line it keeps:
+    invalid. A row the edit changes may keep the number (a service renamed on its port)."""
+    text = "| port | use |\n|---|---|\n| 30010 | Thalamus |\n"
+    kept = edit(old="| 30010 | Thalamus |", new="| 30010 | Thalamus |\n| 30012 | proxy |")
+    client = FakeChatClient([reply(edits=[kept])] * 2)
+    with pytest.raises(FactsLLMError, match="30010"):
+        page_edits(client, "p.md", text, [valued("30010")], LLMTally())
+    renamed = edit(old="| 30010 | Thalamus |", new="| 30010 | proxy |")
+    client = FakeChatClient([reply(edits=[renamed])])
+    assert page_edits(client, "p.md", text, [valued("30010")], LLMTally())[0].new == (
+        "| 30010 | proxy |")
+
+
+def test_page_edits_reason_is_one_short_line():
+    """A reason the LLM thinks aloud in is cut at a sentence end within 300 characters, its
+    line breaks and runs of spaces made one space; a short one stays as it is."""
+    rambling = ("Fact 0 states port 30010, but the page assigns 30010 to Thalamus.  To avoid a "
+                "conflict I add a row.\n\nWait, let's look closer. " + "Hmm, maybe not. " * 40)
+    client = FakeChatClient([reply(edits=[edit(reason=rambling)])])
+    got = page_edits(client, "p.md", TEXT, [valued("value")], LLMTally())[0].reason
+    assert len(got) <= 301 and got.endswith("…") and "\n" not in got and "  " not in got
+    assert got.startswith("Fact 0 states port 30010, but the page assigns 30010 to Thalamus. "
+                          "To avoid a conflict I add a row.")
+    assert got[:-1].rstrip().endswith(".")                      # cut at a sentence end
+    no_end = "x" * 400
+    client = FakeChatClient([reply(edits=[edit(reason=no_end)])])
+    got = page_edits(client, "p.md", TEXT, [valued("value")], LLMTally())[0].reason
+    assert got == "x" * 300 + "…"
+    client = FakeChatClient([reply(edits=[edit(reason="Port changed.")])])
+    assert page_edits(client, "p.md", TEXT, [valued("value")], LLMTally())[0].reason == (
+        "Port changed.")
