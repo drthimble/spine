@@ -4,7 +4,7 @@ import difflib
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
 
 _SKIP_NAMES = ("README.md", "INDEX.md")
 
@@ -59,7 +59,7 @@ def _page(repo: Path, file: Path) -> PageInfo:
             title = heading[2:].strip()
         else:
             headings.append(heading)
-    str_of = lambda key: front[key] if isinstance(front.get(key), str) else ""  # noqa: E731
+    str_of = lambda key: front[key] if isinstance(front.get(key), str) else ""
     return PageInfo(rel, title or file.stem, str_of("type"), str_of("description"),
                     tuple(headings))
 
@@ -81,18 +81,29 @@ def _span(text: str, old: str) -> tuple[int, int] | str:
         return "old is empty"
     count = text.count(old)
     if count == 0:
-        return f"old text not found in the page: {old!r}"
+        return (f"old text not found in the page: {old!r}; copy old from the page character "
+                f"for character (matching is exact, spaces and line breaks included)")
     if count > 1:
         return f"old text found {count} times, it must be exactly once: {old!r}"
     start = text.index(old)
     return start, start + len(old)
 
 
+def _front_matter_length(text: str) -> int:
+    """How many characters of `text` its front matter takes, its closing `---` line with its
+    line end included (chatfile.front_matter_end); 0 without one."""
+    lines = text.split("\n")
+    end = front_matter_end(lines)
+    return 0 if end is None else min(len(text), sum(len(line) + 1 for line in lines[:end + 1]))
+
+
 def check_edits(text: str, edits: list[Edit], n: int) -> None:
     """Raise ValueError saying exactly what is wrong if `edits` do not fit `text` and the `n`
     entries: an unknown kind, an `old` (of change/add) that is empty or not exactly once in the
-    text, two change/add edits whose `old` share a character, a change/add edit that names no
-    entry, an entry index twice, not at all or outside range(n). `same` edits need no `old`."""
+    text or that reaches into the front matter (confirm never edits it), two change/add edits
+    whose `old` share a character, a change/add edit that names no entry, an entry index twice,
+    not at all or outside range(n). `same` edits need no `old`."""
+    front_matter = _front_matter_length(text)
     spans: list[tuple[int, int, int]] = []
     seen: set[int] = set()
     for number, edit in enumerate(edits):
@@ -111,6 +122,10 @@ def check_edits(text: str, edits: list[Edit], n: int) -> None:
         span = _span(text, edit.old)
         if isinstance(span, str):
             raise ValueError(f"edit {number} ({edit.kind}): {span}")
+        if span[0] < front_matter:
+            raise ValueError(f"edit {number} ({edit.kind}): old lies in the front matter (the "
+                             f"lines from the first `---` to the next); the front matter is "
+                             f"never edited, take old from the page's body")
         for start, end, other in spans:
             if span[0] < end and start < span[1]:
                 raise ValueError(f"edits {other} and {number} overlap in the page text")

@@ -8,6 +8,7 @@ Answer with a list of edits. Each edit names the facts it covers (`entries`, the
 Rules:
 - Never change the shape of the page. A table stays a table (a new row has the same columns as its neighbours), a list stays a list, a recipe keeps its structure. Touch only the place of the fact; do not reword, reorder or tidy anything else.
 - Copy `old` exactly, character for character, from the page text, and make it occur exactly once on the page. Take the whole line, or enough of it to be unique.
+- Never touch the front matter (the lines from the first `---` at the top of the page to the next `---`): `old` lies in the page body below it.
 - Facts that belong in the same line or row go into one edit, not several. Edits must not overlap.
 - Every fact is covered by exactly one edit, by its number.
 - Give a short `reason` for each edit.

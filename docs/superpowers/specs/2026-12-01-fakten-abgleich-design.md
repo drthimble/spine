@@ -278,8 +278,9 @@ der Zusammenfassung korrigiert.
 ### 10. Kosten und Protokoll
 
 Pro Lauf höchstens ein Zuordnungsaufruf je `route_batch` Einträge und ein Aufruf je betroffener Seite (plus
-Reparatur). Die Zeile des Sinks im Laufprotokoll: `facts: inbox=… new=… expired=… routed=… unrouted=… pages=…
-proposals=… same=… calls=… input_tokens=… output_tokens=…`.
+Reparatur). Die Zeile des Sinks im Laufprotokoll, wie bei jedem Sink mit `finish` eingeleitet: `finish: inbox=… new=…
+expired=… routed=… unrouted=… pages=… proposals=… same=… calls=… repairs=… input_tokens=… output_tokens=…`, davor je
+gescheiterter Seite `FACTS FAILED <seite>: <grund>`.
 
 ### 11. Tests
 

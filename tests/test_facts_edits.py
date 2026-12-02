@@ -86,6 +86,25 @@ def test_check_edits_rejects_overlap_duplicate_missing_and_bad_index():
         check_edits(t, [Edit("change", (0,), "", "1", "")], 1)
 
 
+
+def test_check_edits_not_found_says_old_is_copied_exactly():
+    with pytest.raises(ValueError, match="character for character"):
+        check_edits(_text(), [Edit("change", (0,), "tw o", "2", "")], 1)
+
+
+@pytest.mark.parametrize("kind", ["change", "add"])
+@pytest.mark.parametrize("old", ["type: reference", "---\ntype: reference\n---\n# P",
+                                 "reference\n---"])
+def test_check_edits_rejects_old_in_the_front_matter(kind, old):
+    """An `old` that reaches into the front matter is invalid (a repair round): confirm would
+    refuse its proposal anyway."""
+    page = "---\ntype: reference\n---\n# P\n\nbody\n"
+    with pytest.raises(ValueError, match=f"edit 0 \\({kind}\\): old lies in the front "
+                                         "matter"):
+        check_edits(page, [Edit(kind, (0,), old, "x", "")], 1)
+    check_edits(page, [Edit(kind, (0,), "body", "x", "")], 1)
+    check_edits("# P\n\ntype: reference\n", [Edit(kind, (0,), "type: reference", "x", "")], 1)
+
 @pytest.mark.parametrize("kind", ["change", "add"])
 def test_check_edits_rejects_a_change_or_add_without_entries(kind):
     """A proposal must carry at least one fact: an edit that names none is invalid."""

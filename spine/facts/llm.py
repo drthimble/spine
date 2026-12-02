@@ -73,9 +73,11 @@ def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> 
                 raise ValueError("the answer needs a list `routes`")
             found: dict[int, str | None] = {}
             for item in routes:
-                if not isinstance(item, dict) or type(item.get("index")) is not int:
-                    raise ValueError(f"bad route {item!r}: needs an integer `index` and a `path`")
-                number, path = item["index"], item.get("path")
+                if (not isinstance(item, dict) or type(item.get("index")) is not int
+                        or "path" not in item):
+                    raise ValueError(f"bad route {item!r}: needs an integer `index` and a `path` "
+                                     "(a path of the index or null)")
+                number, path = item["index"], item["path"]
                 if not 0 <= number < n:
                     raise ValueError(f"fact {number} is out of range (0 to {n - 1})")
                 if number in found:

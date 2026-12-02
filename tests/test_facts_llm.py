@@ -47,6 +47,19 @@ def test_route_missing_index_is_invalid():
         route(client, INDEX, [fact(0), fact(1)], LLMTally())
 
 
+
+def test_route_item_without_path_gets_repair():
+    """A route without a `path` key is invalid (a repair round), not read as "no page"."""
+    client = FakeChatClient([reply(routes=[{"index": 0}]),
+                             reply(routes=[{"index": 0, "path": "hosts/nas.md"}])])
+    tally = LLMTally()
+    assert route(client, INDEX, [fact()], tally) == ["hosts/nas.md"]
+    assert tally.repairs == 1
+    assert "path" in client.calls[1][0][-1]["content"]          # the repair names the problem
+    client = FakeChatClient([reply(routes=[{"index": 0}])] * 2)
+    with pytest.raises(FactsLLMError, match="path"):
+        route(client, INDEX, [fact()], LLMTally())
+
 def test_route_batches_over_60_facts():
     n = ROUTE_BATCH + 5
     facts = [fact(i) for i in range(n)]
