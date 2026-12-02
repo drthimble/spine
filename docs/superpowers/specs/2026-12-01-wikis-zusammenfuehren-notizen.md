@@ -141,6 +141,22 @@ Prio 4 nicht, weil die Facts-Wiki schon eine reine Mensch-Wiki ist.
 - Mensch-Seiten und das Aufteilen langer Seiten.
 - Forgejo: sind Checkboxen in Pull-Request-Beschreibungen anklickbar? (nicht geprüft)
 
+## Notiz zum finalen Ziel (2026-12-02)
+
+Fakten nicht als eigene Art von Wiki (heute ein eigener Sink, `provider = "facts"`), sondern als Haken oder Option
+an jeder Wiki: „nimmt Fakten an“. Die Fakten aus den Chats laufen dann in alle gewählten Wikis, ähnlich wie die
+freizugebenden Chats (`approval = "manual"`) eine Option jedes Sinks sind.
+
+Erste Einschätzung: denkbar und passt zu „eine Decke, eine Regel pro Wiki“. Heute hängt am Facts-Sink nur wenig
+Eigenes: der Eingangskorb (pro Sink), Routing und Seiten-Edits, die App-Seite. Offene Punkte dafür:
+
+- Der Korb ist schon pro Sink geschlüsselt; mehrere Ziele hieße: ein Korb pro Wiki, oder ein Korb mit „entschieden pro
+  Wiki“. Ein Nein in Wiki A darf den Fakt für Wiki B nicht sperren.
+- Eine Spine-Wiki schreibt Spine heute ganz neu (Chat- und Themenseiten); dort Fakten per Edit einzupflegen, stößt sich
+  mit dem Neuschreiben. Vermutlich nur für Wikis, die Menschen pflegen (Facts-Wiki, später Agenten-Wikis?).
+- Pro Wiki ein eigener Routing-Lauf kostet LLM-Aufrufe mal Anzahl Wikis.
+- Die App-Seite gruppiert dann nach Wiki statt nach Sink (heute: eine Karte pro Facts-Sink, also fast schon so).
+
 ## Erste Einschätzung zur großen Frage (zum Weiterdenken)
 
 **Dafür, dass es angemessen ist:** Die meisten Teile setzen auf Vorhandenes auf: harte Fakten mit
