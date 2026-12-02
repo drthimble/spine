@@ -183,6 +183,18 @@ def test_page_edits_version_must_appear_whole():
     assert tally.repairs == 1 and "1.7.1" in client.calls[1][0][-1]["content"]
 
 
+@pytest.mark.parametrize("value, embedded", [("1.7.1", "11.7.10"), ("30010", "130010")])
+def test_page_edits_number_inside_a_longer_number_is_rejected(value, embedded):
+    client = FakeChatClient([reply(edits=[edit(new=f"| {embedded} | ssh |")])] * 2)
+    with pytest.raises(FactsLLMError, match="copied exactly"):
+        page_edits(client, "p.md", TEXT, [valued(value)], LLMTally())
+
+
+def test_page_edits_date_in_another_notation_passes():
+    client = FakeChatClient([reply(edits=[edit(new="| 28.11.2026 | ssh |")])])
+    page_edits(client, "p.md", TEXT, [valued("28.11.2026")], LLMTally())
+
+
 def test_page_edits_fact_without_digits_is_not_checked():
     client = FakeChatClient([reply(edits=[edit(new="| 22 | ssh, 7 users |")])])
     tally = LLMTally()

@@ -65,7 +65,7 @@ def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
             continue
         for index in edit.entries:
             for found in _NUMBER.findall(facts[index].value):
-                if found not in edit.new:
+                if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", edit.new):
                     raise ValueError(f"edit {number}: fact {index} has the value "
                                      f"{facts[index].value!r}, but its `new` text lacks the "
                                      f"number {found}; values, numbers above all, must be "

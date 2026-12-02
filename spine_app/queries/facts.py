@@ -1,8 +1,8 @@
 """The page of the unconfirmed facts: per facts sink of one spine.toml, its open proposals (exact
 edits of a page of the facts wiki, kept in the SSOT by FactStore) grouped by page, each with its
 edit as a diff of its place (spine.facts.decide.diff, 5 lines of context, of which the page
-shows by default only the changed lines and 1 line around them: the rest is `far`) against the page in
-the sink's clone as it is now. The SSOT is opened read-only: reading never writes it, nor waits
+shows by default only the changed lines and 1 line around them: the rest is `far`) against
+the page in the sink's clone as it is now. The SSOT is opened read-only: reading never writes it, nor waits
 for a CLI run that writes it, and never creates it; the clone is only read. Deciding stays with
 the CLI (`spine facts confirm|reject|release`), which the page runs as a job; open_ids names the
 proposals it may send there."""
@@ -27,7 +27,7 @@ class ProposalView:
     place changed (the page is gone, unreadable, or `old` is not exactly once in it)."""
     proposal: Proposal
     diff: list[tuple[str, str]] | None
-    far: frozenset[int] = frozenset()      # indices of the diff's rows more than 1 line from a change
+    far: frozenset[int] = frozenset()      # diff rows more than 1 line from a change
 
 
 @dataclass(frozen=True)
@@ -93,8 +93,9 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool) -> Si
 
 def _far(diff: list[tuple[str, str]] | None) -> frozenset[int]:
     """The rows of `diff` that are context and more than 1 row away from a changed row."""
-    changed = [i for i, (kind, _) in enumerate(diff or ()) if kind != " "]
-    return frozenset(i for i in range(len(diff or ())) if changed
+    rows = diff or []
+    changed = [i for i, (kind, _) in enumerate(rows) if kind != " "]
+    return frozenset(i for i in range(len(rows)) if changed
                      and min(abs(i - c) for c in changed) > 1)
 
 

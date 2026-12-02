@@ -5,8 +5,8 @@
 {# One card per facts sink (queries.facts), id="sink-<name>": its open proposals grouped by page
    of the facts wiki, the newest chat first. A proposal shows its facts (each with the day of its
    chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
-   its scope), the edit as a diff (the changed lines with 1 line around them; a "More context" toggle before it
-   shows 5 lines, no JavaScript: `details.more[open] + .diff .far`), and the reason. "Yes" and "No" run
+   its scope), the edit as a diff (the changed lines with 1 line around them; a "More context" toggle
+   before it shows 5 lines, no JavaScript: `details.more[open] + .diff .far`), and the reason. "Yes" and "No" run
    `spine facts confirm|reject <id> --sink <name>` as a job (web.facts), locked while a job runs;
    the run panel shows it. A proposal whose place changed in the page (or whose page is gone or
    unreadable) has no diff and no "Yes": "Match again" runs release, which writes nothing and

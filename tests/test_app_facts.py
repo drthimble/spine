@@ -1,5 +1,6 @@
 """spine_app: the page "Unbestätigte Fakten". It lists, per facts sink, the open proposals (exact
-edits of a page of the facts wiki) with a diff (changed lines, 5 lines of context behind "More context"), read from the SSOT
+edits of a page of the facts wiki) with a diff (changed lines, 5 lines of context behind "More
+context"), read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
 confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
 `python -m spine`); the navigation counts the open proposals."""
