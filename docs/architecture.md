@@ -79,7 +79,7 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 **Facts** (`facts/`, behind `sink/facts.py`; see [the facts sink](facts.md)): the inbox and the
 proposals in the SSOT (`store.py`), the candidates of an enrichment (`candidates.py`), the facts
 wiki's page index and exact edits (`edits.py`), the routing and page calls (`llm.py`),
-`prompts/`.
+confirming and rejecting a proposal (`decide.py`, for `spine facts`), `prompts/`.
 
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).

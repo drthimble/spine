@@ -6,8 +6,9 @@ compares them with your **facts wiki**, the curated git wiki Thalamus reads as `
 proposes exact edits to its pages. You confirm or reject each proposal; Spine never changes the
 facts wiki on its own.
 
-This first slice collects the facts and makes the proposals. A sync writes nothing into the
-facts wiki: it reads Spine's clone of it after a pull.
+A sync collects the facts and makes the proposals; it writes nothing into the facts wiki, it
+reads Spine's clone of it after a pull. Only `spine facts confirm` writes, one proposal at a
+time (see [Deciding](#deciding)).
 
 ## Setting it up
 
@@ -96,6 +97,70 @@ How old a chat may be, in days from its `chat_date` to today, for its facts to c
 30, at least 1). Facts of older chats never enter the inbox, and an entry leaves it once its
 chat is that old. So neither the first sync nor a new enrichment of every chat floods you with
 proposals of old news.
+
+## Deciding
+
+```bash
+spine facts list --sink facts               # the open proposals
+spine facts show 12 --sink facts            # one proposal: facts, reason, diff
+spine facts confirm 12 14 --sink facts      # yes: write each edit into the facts wiki
+spine facts reject 13 --sink facts          # no: drop the proposal and its facts
+```
+
+`list` prints one line per open proposal, by page and newest chat first: its id, the page, the
+fact (`<topic> <key> = <value>`, `+N` for N more facts in the same edit) and the day of the
+newest chat. `show` prints the proposal's facts, each with its chat and day, the LLM's reason
+and the edit as a diff with five lines of context, against the page as Spine's clone has it
+now (nothing is pulled). When the edit's `old` text is no longer exactly once on the page, it
+says `the place changed` instead.
+
+```text
+proposal 12: homelab/ports.md (change)
+homelab Grafana port = 3001, chat perplexity:3f2a… (2026-11-30)
+reason: The chat names another port.
+ | Port | Service |
+ |------|---------|
+-| 3000 | Grafana |
++| 3001 | Grafana |
+```
+
+**Confirm** (yes) needs `author` in spine.toml; without it `confirm` stops before it pulls
+anything (rc 2). For each id, in turn:
+
+1. Pull the facts wiki (fetch, merge). A conflict stops this id: nothing is written. So does
+   a commit in Spine's clone that origin does not have: the push carries your confirmed edit
+   alone.
+2. If the edit's `old` text is no longer exactly once on the page (someone changed that
+   place, or the page is gone), the proposal is dropped and nothing is written; its facts stay
+   in the inbox and the next sync compares them with the page as it is now (often: the page
+   says so already). The outcome is `changed`.
+3. Replace `old` by `new`. The front matter stays as it is, `updated` too: `updated` is your
+   review of the whole page. An edit that would change the front matter is refused.
+4. Commit that page alone, with `author` and `author_email` as the commit's author. The
+   message carries what a log would:
+
+   ```text
+   spine: facts: homelab/ports.md: homelab Grafana port = 3001
+
+   Confirmed by Ann
+
+   homelab Grafana port = 3001, chat perplexity:3f2a… (2026-11-30)
+   ```
+
+5. Push straight to the branch, never as a pull request. If the push is refused because
+   someone else pushed first, Spine pulls once more and repeats from step 2. If it is refused
+   again, or for another reason (no right to push, a hook), the local commit is dropped: the
+   clone is reset to `origin/<branch>`, the proposal stays open, and the error names git's
+   reason (rc 2).
+6. The proposal and its facts leave the inbox. The outcome is `confirmed`.
+
+**Reject** (no) drops the proposal and its facts. The facts wiki is not touched; it needs no
+`author`. If the fact itself was wrong, correct the chat's summary.
+
+Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)`, `<id>: changed (…)`,
+`<id>: rejected`, or `<id>: <error>` for an unknown id or a failure; the others still run, and
+the command ends with rc 2 if one failed. The run log keeps the decision under `facts`: the
+action, the sink, the ids, the ids of each outcome and the failed ones.
 
 ## The run log
 

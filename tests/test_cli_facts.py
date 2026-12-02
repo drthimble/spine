@@ -205,3 +205,76 @@ def test_sync_closes_the_inbox_of_a_facts_sink_it_cannot_gate(tmp_path, monkeypa
     assert "sink 'facts': " in capsys.readouterr().out
     gc.collect()
     assert s.proposals() == []
+
+
+@needs_git
+def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, capsys):
+    from tests.test_facts_decide import _Decide, fact
+    from tests.wiki_helpers import git
+    s = _Decide(tmp_path, monkeypatch)
+    first = s.propose(fact(), fact("Grafana bind", "0.0.0.0", doc="doc-2",
+                                   chat_date="2026-11-29T08:00:00+00:00"))
+    second = s.propose(fact("Prometheus port", "9091", doc="doc-3"),
+                       old="| 9090 | Prometheus |", new="| 9091 | Prometheus |")
+    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    capsys.readouterr()
+    assert main(["facts", "list", *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{first}  {PAGE}  homelab Grafana port = 3001 +1  2026-11-30",
+        f"{second}  {PAGE}  homelab Prometheus port = 9091  2026-11-30"]
+    assert main(["facts", "show", str(first), *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"proposal {first}: {PAGE} (change)",
+        "homelab Grafana port = 3001, chat doc-1 (2026-11-30)",
+        "homelab Grafana bind = 0.0.0.0, chat doc-2 (2026-11-29)",
+        "reason: The chat names another port.",
+        " ---", " # Ports", " ", " | Port | Service |", " |------|---------|",
+        "-| 3000 | Grafana |", "+| 3001 | Grafana |", " | 9090 | Prometheus |"]
+    # One confirmed, one unknown: each id its line, rc 2 for the unknown one.
+    assert main(["facts", "confirm", str(first), "999", *cfg]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"{first}: confirmed ({PAGE}, pushed to main)",
+        "999: no open proposal 999 for sink 'facts'"]
+    assert git(s.origin, "log", "-1", "--format=%s", "main").stdout.startswith(
+        f"spine: facts: {PAGE}: homelab Grafana port = 3001 +1")
+    run = runs(s.db)[0]
+    assert run.rc == 2 and run.details["facts"] == {
+        "action": "confirm", "sink": "facts", "ids": [first, 999], "confirmed": [first],
+        "rejected": [], "changed": [], "failed": [999]}
+    assert run.details["error"] == "999: no open proposal 999 for sink 'facts'"
+    # The second proposal's place is gone after a hand edit: show says so.
+    git(s.web, "pull", "-q", "origin", "main")
+    s.web_commit({PAGE: (s.repo / PAGE).read_text(encoding="utf-8").replace("9090", "9092")})
+    git(s.repo, "pull", "-q", "origin", "main")
+    assert main(["facts", "show", str(second), *cfg]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "the place changed"
+    assert main(["facts", "reject", str(second), *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{second}: rejected"]
+    assert main(["facts", "list", *cfg]) == 0
+    assert capsys.readouterr().out == ""
+    assert main(["facts", "show", str(second), *cfg]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"no open proposal {second} for sink 'facts'"]
+
+
+@needs_git
+def test_facts_confirm_without_author_rc2_reject_works(tmp_path, monkeypatch, capsys):
+    from tests.test_facts_decide import _Decide, fact
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
+    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    capsys.readouterr()
+    assert main(["facts", "confirm", str(first), str(second), *cfg]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "facts: confirm needs `author` in spine.toml (the author of the commit)"]
+    assert len(s.proposals()) == 2
+    assert main(["facts", "reject", str(first), *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{first}: rejected"]
+
+
+@needs_git
+def test_facts_needs_a_facts_sink(tmp_path, monkeypatch, capsys):
+    s = _FactsSetup(tmp_path, monkeypatch)
+    capsys.readouterr()
+    assert main(["facts", "list", "--sink", "nope", "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.startswith("facts: unknown --sink 'nope'")

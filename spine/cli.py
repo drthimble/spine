@@ -34,6 +34,8 @@ from spine.enrich.tags import EffectiveTags, stale_tags, stale_tags_warning, tag
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
+from spine.facts import decide
+from spine.facts.store import FactStore
 from spine.fsio import nothing_at
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title
@@ -59,9 +61,11 @@ DEFAULT_CONFIG = "spine.toml"
 # Commands that write one run record each. `main` records it (_run_recorded), so `run` (which
 # calls sync internally) still yields exactly one entry; the commands put what each stage did into
 # args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki",
-# "approve", "reject"), and _error and _warn the run's "error" and "warnings". `import` is recorded
-# too, by _cmd_import itself once its dump is checked ("import"), so a bad dump creates no file.
-_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject")
+# "approve", "reject", "facts"), and _error and _warn the run's "error" and "warnings". `import`
+# is recorded too, by _cmd_import itself once its dump is checked ("import"), so a bad dump
+# creates no file.
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject",
+                      "facts")
 
 
 def _error(args, message: str) -> int:
@@ -1339,6 +1343,88 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     return 0
 
 
+def _facts_sink(args) -> SinkConfig:
+    """The facts sink named by --sink; SinkSetupError (`facts: …`) when it is unknown or no
+    facts sink."""
+    [sink_cfg] = wiring.select_sinks(args._config, args.sink, "facts")
+    if sink_cfg.provider != "facts":
+        raise wiring.SinkSetupError(f"facts: sink {args.sink!r} is no facts sink")
+    return sink_cfg
+
+
+def _cmd_facts_list(args) -> int:
+    """`spine facts list`: one line per open proposal of the facts sink, as FactStore.open
+    orders them: `<id>  <page>  <topic key> = <value>[ +N]  <day of the newest chat>`."""
+    sink_cfg = _facts_sink(args)
+    with closing(FactStore(_resolve_db(args), readonly=True)) as store:
+        proposals = store.open(sink_cfg.name)
+    for proposal in proposals:
+        newest = max((e.fact.chat_date for e in proposal.entries), default="")[:10]
+        print(f"{proposal.id}  {proposal.page}  {decide.summary(proposal)}  {newest}")
+    return 0
+
+
+def _cmd_facts_show(args) -> int:
+    """`spine facts show ID`: the proposal's page and kind, its facts (decide.fact_line), the
+    LLM's reason and the edit as a diff with 5 lines of context against the page in the clone
+    as it is (nothing pulled), or `the place changed`. rc 2 for an unknown id or a page that
+    cannot be read."""
+    sink_cfg = _facts_sink(args)
+    with closing(FactStore(_resolve_db(args), readonly=True)) as store:
+        try:
+            proposal = decide.get(store, sink_cfg, args.id)
+            lines = decide.diff(sink_cfg, proposal)
+        except decide.FactsError as exc:
+            return _error(args, str(exc))
+    print(f"proposal {proposal.id}: {proposal.page} ({proposal.kind})")
+    for entry in proposal.entries:
+        print(decide.fact_line(entry))
+    print(f"reason: {proposal.reason}")
+    if lines is None:
+        print("the place changed")
+    for sign, line in lines or ():
+        print(sign + line)
+    return 0
+
+
+def _cmd_facts_decide(args) -> int:
+    """`spine facts confirm|reject ID…`: decide each proposal in turn (decide.confirm,
+    decide.reject), one line each, `<id>: <outcome>[ (<message>)]` or `<id>: <error>`; rc 2 if
+    one failed. confirm without spine.toml's `author` is refused before anything is pulled.
+    Recorded as the run's "facts": the action, the sink, the ids and those of each outcome and
+    the `failed` ones; the errors are the run's `error`."""
+    sink_cfg = _facts_sink(args)
+    cfg, action = args._config, args.facts_cmd
+    if action == "confirm" and cfg.author is None:
+        return _error(args, "facts: confirm needs `author` in spine.toml (the author of the "
+                            "commit)")
+    author = author_of(cfg.author, cfg.author_email)
+    ids = list(dict.fromkeys(args.ids))
+    record = {"action": action, "sink": sink_cfg.name, "ids": ids, "confirmed": [],
+              "rejected": [], "changed": [], "failed": []}
+    args._run_details["facts"] = record
+    errors: list[str] = []
+    with closing(FactStore(_resolve_db(args))) as store:
+        for proposal_id in ids:
+            try:
+                if action == "confirm":
+                    decided = decide.confirm(cfg, sink_cfg, store, proposal_id, author=author)
+                else:
+                    decided = decide.reject(cfg, sink_cfg, store, proposal_id)
+            except decide.FactsError as exc:
+                record["failed"].append(proposal_id)
+                errors.append(f"{proposal_id}: {exc}")
+                print(errors[-1])
+                continue
+            record[decided.outcome].append(proposal_id)
+            note = f" ({decided.message})" if decided.message else ""
+            print(f"{proposal_id}: {decided.outcome}{note}")
+    if errors:
+        args._run_details["error"] = "\n".join(errors)
+        return 2
+    return 0
+
+
 def _cmd_docs(args) -> int:
     """One line per chat, read-only: a missing database is refused."""
     db = _resolve_db(args)
@@ -1802,6 +1888,32 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="the new body, UTF-8 (`-`: read it from stdin)")
     pe.add_argument("--fingerprint", default=None, metavar="FP",
                     help="write only if the file's content_fingerprint is FP")
+
+    pf = command("facts", help="decide the proposals of a facts sink: list and show them, "
+                               "confirm (write the edit into the facts wiki and push it) or "
+                               "reject them")
+    facts_sub = pf.add_subparsers(dest="facts_cmd", required=True,
+                                  metavar="{list,show,confirm,reject}")
+
+    def facts_command(name, func, **kwargs):
+        sp = facts_sub.add_parser(name, allow_abbrev=False, **kwargs)
+        sp.add_argument("--sink", required=True, metavar="NAME", help="the facts sink")
+        add_common(sp)
+        sp.set_defaults(func=func)
+        return sp
+
+    facts_command("list", _cmd_facts_list,
+                  help="the open proposals: id, page, fact, the day of the newest chat")
+    pf_show = facts_command("show", _cmd_facts_show,
+                            help="a proposal: its facts with their chats, the reason and the "
+                                 "edit against the page as the clone has it")
+    pf_show.add_argument("id", type=int, metavar="ID")
+    for name, help_text in (
+            ("confirm", "write each proposal's edit into the facts wiki: pull, commit the page "
+                        "(needs author in spine.toml), push to the branch"),
+            ("reject", "drop each proposal and its facts; the facts wiki is not touched")):
+        facts_command(name, _cmd_facts_decide, help=help_text).add_argument(
+            "ids", nargs="+", type=int, metavar="ID")
 
     pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",
