@@ -188,7 +188,7 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
 ```
 
 - `inbox`: open entries in the inbox after the run (settled ones do not count). `new`: facts put in by this run (new, or
-  overwritten with another value). `expired`: entries that grew too old.
+  overwritten with another value). `expired`: open entries that grew too old.
 - `routed`, `unrouted`: entries routed to a page, and those that fit none.
 - `pages`: pages asked for edits. `proposals`: proposals made. `same`: entries the facts wiki
   holds already.

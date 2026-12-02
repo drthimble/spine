@@ -3,9 +3,9 @@
 confirm writes exactly its edit into the facts wiki: pull, apply, commit that page alone, push
 straight to the branch (never a pull request); then the proposal is gone and its entries stay
 in the inbox settled (FactStore.resolve: the same fact delivered again is not proposed again)
-until they age out. reject does the same and leaves the facts wiki alone. The facts wiki is curated data: a
-failure after the pull leaves Spine's clone as origin has it, nothing ahead, nothing changed,
-and the proposal open."""
+until they age out. reject does the same and leaves the facts wiki alone. The facts wiki is
+curated data: a failure after the pull leaves Spine's clone as origin has it, nothing ahead,
+nothing changed, and the proposal open."""
 from __future__ import annotations
 
 from dataclasses import dataclass

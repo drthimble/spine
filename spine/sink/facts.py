@@ -23,9 +23,9 @@ from spine.wiki.publish import Publisher
 
 class FactsSink:
     """The facts sink `name` on `repo`, its clone of the facts wiki. `publisher` brings the
-    forge's branch in before a run (`pull`: Publisher.fast_forward; None: nothing to pull), `client` is the LLM of
-    [enrich], `enrichment_of` reads a chat's stored enrichment (EnrichStore.get), `store` is
-    the inbox, kept under the sink's name. A chat whose chat_date is more than
+    forge's branch in before a run (`pull`: Publisher.fast_forward; None: nothing to pull),
+    `client` is the LLM of [enrich], `enrichment_of` reads a chat's stored enrichment
+    (EnrichStore.get), `store` is the inbox, kept under the sink's name. A chat whose chat_date is more than
     `max_chat_age_days` before `today()` (ISO strings compared; the default clock is the date
     of this process's time zone) puts nothing into the inbox, and an entry that grows that old
     leaves it. Built without `client` and `store` (spine delete, spine check) it can pull but
@@ -97,7 +97,8 @@ class FactsSink:
         proposals dropped and gets one call over all its entries (the new ones and those of its
         dropped proposals): `same` entries are settled, the other edits become proposals. A
         settled entry stays in the inbox until it ages out, so the same fact delivered again is
-        neither routed nor proposed again (FactStore.put). A page whose call fails
+        neither routed nor proposed again (FactStore.put); `expired` counts the open entries
+        that aged out. A page whose call fails
         (FactsLLMError) or whose text cannot be read keeps its entries without a proposal for
         the next run and is named in `failed_pages` ([page, reason]). A failed routing call
         raises FactsLLMError (the runner reports it; the inbox stays as it is). Returns the

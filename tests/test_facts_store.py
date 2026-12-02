@@ -171,7 +171,7 @@ def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
 def test_expire_ages_out_settled_entries(store):
     store.put("s", fact(key="a", chat_date="2026-01-10"))
     store.settle("s", [store.unassigned("s")[0].id], "same")
-    assert store.expire("s", "2026-01-11") == 1
+    assert store.expire("s", "2026-01-11") == 0          # counts open entries only
     assert _settled(store) == {}
     # Gone: the same fact from a chat still young enough is new again.
     assert store.put("s", fact(key="a", chat_date="2026-01-12"))

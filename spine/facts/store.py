@@ -139,16 +139,19 @@ class FactStore:
 
     def expire(self, sink: str, before: str) -> int:
         """Delete the entries with chat_date < `before`, settled or not, and the proposals that
-        had one of them (their other entries become unassigned). The number of entries
-        deleted."""
+        had one of them (their other entries become unassigned). The number of open entries
+        deleted (settled ones go silently, as inbox_count does not count them)."""
         with self._con:
             proposals = [p for (p,) in self._con.execute(
                 "SELECT DISTINCT proposal FROM fact_inbox "
                 "WHERE sink = ? AND chat_date < ? AND proposal IS NOT NULL", (sink, before))]
             self._delete_proposals(proposals)
-            return self._con.execute(
-                "DELETE FROM fact_inbox WHERE sink = ? AND chat_date < ?",
-                (sink, before)).rowcount
+            expired = self._con.execute(
+                "SELECT COUNT(*) FROM fact_inbox WHERE sink = ? AND chat_date < ? "
+                "AND settled IS NULL", (sink, before)).fetchone()[0]
+            self._con.execute("DELETE FROM fact_inbox WHERE sink = ? AND chat_date < ?",
+                              (sink, before))
+            return expired
 
     def forget(self, document_id: str) -> None:
         """A deleted chat (spine delete): delete its entries in every sink, settled or not, and

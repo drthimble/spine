@@ -179,12 +179,15 @@ Vorschlag: Er wird nicht mehr zugeordnet, nicht gezählt und weder in der App no
 verlässt er erst, wenn er zu alt wird, wie jeder Eintrag. Kommt derselbe Chat wieder (er ist gewachsen, neu angereichert,
 `--replay`) oder nennt ein späterer Chat denselben Wert, bleibt der Eintrag erledigt; ein Chat, der nicht älter ist,
 gibt ihm nur Chat und Datum. So kommt ein abgelehnter Fakt nicht wieder, und es kostet keinen Aufruf. Erst ein anderer
-Wert aus einem nicht älteren Chat öffnet den Eintrag wieder (wie oben: überschreiben).
+Wert aus einem nicht älteren Chat öffnet den Eintrag wieder (wie oben: überschreiben). `spine delete` eines Chats
+löscht seine Einträge, erledigt oder nicht, samt den Vorschlägen, zu denen sie gehören; deren übrige Einträge werden
+neu zugeordnet.
 
 ### 3. Zuordnung zu Seiten
 
 Jeder Lauf arbeitet über die offenen Einträge des Korbs ohne Vorschlag (neue, überschriebene, aus verfallenen
-Vorschlägen, aus gescheiterten Seiten). Ein LLM-Aufruf (je `route_batch` Einträge) bekommt den Seitenindex der Facts-Wiki — Pfad,
+Vorschlägen, aus gescheiterten Seiten). Ein LLM-Aufruf (je `route_batch` Einträge) bekommt den Seitenindex der
+Facts-Wiki — Pfad,
 Titel, `type`, `description` und Überschriften jeder Seite außer `README.md`, `INDEX.md` und Pfaden mit `_` — und die
 Einträge (Thema, Schlüssel, Wert, Scope, Datum). Er liefert pro Eintrag einen Seitenpfad oder „keine“. Einträge ohne
 Seite werden erledigt (§2) und gezählt (`unrouted`).
@@ -215,7 +218,8 @@ Zwei neue Tabellen:
   (`confirmed`, `rejected`, `same`, `unrouted`; leer, solange er offen ist).
 - `fact_proposals`: Id, Sink, Seite, `kind`, `old`, `new`, Begründung, Zeit.
 
-Jeder Fakt steht so an genau einer Stelle; erledigte bleiben als Grabsteine, bis sie zu alt werden (§2). Beide Tabellen gehören zu Spines Sicherung; gehen sie verloren, sind
+Jeder Fakt steht so an genau einer Stelle; erledigte bleiben als Grabsteine, bis sie zu alt werden (§2). Beide
+Tabellen gehören zu Spines Sicherung; gehen sie verloren, sind
 die bestätigten Fakten weiter in der Facts-Wiki.
 
 **Veraltet:** Ein Vorschlag wird nicht neu berechnet, wenn sich seine Seite ändert. Geprüft wird erst beim Ja: kommt
@@ -271,7 +275,7 @@ Mehrere Ja auf dieselbe Seite in einem Job werden nacheinander angewendet, jedes
 ### 9. Nein
 
 Vorschlag löschen; seine Einträge sind erledigt (`rejected`, Grabsteine bis sie zu alt werden, §2): Derselbe Fakt
-wird nicht wieder vorgeschlagen, erst ein anderer Wert aus einem neueren Chat. In die Facts-Wiki wird nichts
+wird nicht wieder vorgeschlagen, erst ein anderer Wert aus einem nicht älteren Chat. In die Facts-Wiki wird nichts
 geschrieben. Ein falscher Fakt wird bei Bedarf in
 der Zusammenfassung korrigiert.
 
@@ -288,9 +292,10 @@ gescheiterter Seite `FACTS FAILED <seite>: <grund>`.
   Faktliste werden beim Neuschreiben ohne sie geschrieben.
 - Einheiten: Filter, Überschreiben durch einen neueren Chat (und nicht durch einen älteren), Altern, Prüfung der
   LLM-Antwort (eindeutiges `old`, Überschneidung), Anwenden einer Änderung, Verfallen.
-- Mit einem Fake-LLM und lokalen Git-Repos: Lauf → Vorschläge → `confirm` schreibt Seite und Commit-Nachricht, löscht den
-  Vorschlag und erledigt seine Einträge; `reject` ebenso, ohne die Facts-Wiki anzufassen; „steht schon so drin“ →
-  Einträge erledigt; derselbe Chat noch einmal → kein neuer Vorschlag, kein Aufruf; von Hand geänderte Stelle → Vorschlag weg, Einträge bleiben.
+- Mit einem Fake-LLM und lokalen Git-Repos: Lauf → Vorschläge → `confirm` schreibt Seite und Commit-Nachricht,
+  löscht den Vorschlag und erledigt seine Einträge; `reject` ebenso, ohne die Facts-Wiki anzufassen; „steht schon so
+  drin“ → Einträge erledigt; derselbe Chat noch einmal → kein neuer Vorschlag, kein Aufruf; von Hand geänderte Stelle
+  → Vorschlag weg, Einträge bleiben.
 - App: Seite rendert offene Vorschläge, Ja/Nein starten die Jobs.
 - **Probelauf mit echten Daten** vor dem Alltag: über die letzten 30 Tage der echten Chats gegen eine Kopie der
   Facts-Wiki; Vorschläge zählen und stichprobenartig lesen (wie viele sind Rauschen?).
