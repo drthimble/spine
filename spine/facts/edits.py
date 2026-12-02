@@ -140,9 +140,25 @@ def apply(text: str, kind: str, old: str, new: str) -> str | None:
     else:
         newline = text.find("\n", end)
         if newline < 0:
-            return text + "\n" + new
+            # The last line has no line end: give it the page's (CRLF if it has any).
+            return text + ("\r\n" if "\r\n" in text else "\n") + new
         at = newline + 1
     return text[:at] + new + text[at:]
+
+
+def with_line_ends(text: str, kind: str, old: str, new: str) -> tuple[str, str]:
+    """`old` and `new` with the line ends of the page `text`, for apply and context. The LLM
+    saw the page with every line end read as LF, so on a page with a CRLF in it every line end
+    of `old` and `new` becomes CRLF, and an `add` whose `new` lacks its final line end gets a
+    CRLF (apply would supply LF): the edit brings no bare LF into a CRLF page. On a page with
+    mixed line ends an `old` across one of its bare LFs then matches nothing (apply: None, the
+    place changed). A page without CRLF: both as given."""
+    if "\r\n" not in text:
+        return old, new
+    old, new = (s.replace("\r\n", "\n").replace("\n", "\r\n") for s in (old, new))
+    if kind == "add" and not new.endswith("\n"):
+        new += "\r\n"
+    return old, new
 
 
 def context(text: str, kind: str, old: str, new: str,

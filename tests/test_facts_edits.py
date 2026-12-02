@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from spine.facts.edits import Edit, PageInfo, apply, check_edits, context, page_index
+from spine.facts.edits import (Edit, PageInfo, apply, check_edits, context, page_index,
+                               with_line_ends)
 
 
 def _write(root, rel: str, text: str) -> None:
@@ -119,3 +120,25 @@ def test_context_keeps_lines_that_start_with_dashes_or_pluses():
     assert context("a\n---\nb\n", "change", "---\n", "") == [
         (" ", "a"), ("-", "---"), (" ", "b")]
     assert context("a\nb\n", "add", "a", "++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
+
+
+def test_with_line_ends_maps_old_and_new_to_crlf_on_a_crlf_page():
+    crlf = "a\r\nb\r\nc\r\n"
+    assert with_line_ends("a\nb\n", "change", "a\nb", "x\ny") == ("a\nb", "x\ny")
+    assert with_line_ends(crlf, "change", "a\nb", "x\ny") == ("a\r\nb", "x\r\ny")
+    assert with_line_ends(crlf, "change", "a\r\nb", "x") == ("a\r\nb", "x")
+    assert with_line_ends(crlf, "add", "a", "x") == ("a", "x\r\n")
+    assert with_line_ends(crlf, "add", "a", "x\ny\n") == ("a", "x\r\ny\r\n")
+    old, new = with_line_ends(crlf, "change", "a\nb", "x\ny")
+    assert apply(crlf, "change", old, new) == "x\r\ny\r\nc\r\n"
+    old, new = with_line_ends(crlf, "add", "a", "x\ny")
+    assert apply(crlf, "add", old, new) == "a\r\nx\r\ny\r\nb\r\nc\r\n"
+    assert context(crlf, "add", old, new, lines=1) == [(" ", "a"), ("+", "x"), ("+", "y"),
+                                                       (" ", "b")]
+    # Mixed line ends: an old across a bare LF matches nothing.
+    old, new = with_line_ends("a\nb\r\n", "change", "a\nb", "x")
+    assert apply("a\nb\r\n", "change", old, new) is None
+
+
+def test_apply_add_after_a_crlf_last_line_without_line_end():
+    assert apply("a\r\nb", "add", "b", "x\r\n") == "a\r\nb\r\nx\r\n"

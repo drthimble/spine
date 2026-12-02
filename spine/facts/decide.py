@@ -14,7 +14,7 @@ from typing import Literal
 from spine import wiring
 from spine.config import Config, SinkConfig
 from spine.errtext import os_reason
-from spine.facts.edits import apply, context
+from spine.facts.edits import apply, context, with_line_ends
 from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
 from spine.wiki.forge import read_token, token_hint
@@ -64,7 +64,10 @@ def diff(sink: SinkConfig, proposal: Proposal) -> list[tuple[str, str]] | None:
     now (nothing pulled, nothing written); None when its place changed (`old` not exactly once
     there, or the page gone). FactsError when the page cannot be read."""
     text = _page_text(Path(sink.repo), proposal.page)
-    return None if text is None else context(text, proposal.kind, proposal.old, proposal.new)
+    if text is None:
+        return None
+    return context(text, proposal.kind, *with_line_ends(text, proposal.kind, proposal.old,
+                                                        proposal.new))
 
 
 def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
@@ -112,7 +115,8 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     _pull(publisher, repo, branch)
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
-        after = None if text is None else apply(text, proposal.kind, proposal.old, proposal.new)
+        after = None if text is None else apply(
+            text, proposal.kind, *with_line_ends(text, proposal.kind, proposal.old, proposal.new))
         if after is None:
             store.release(sink.name, id)
             return Decided(id, "changed", "the place changed; its facts go back to the inbox")
@@ -148,15 +152,30 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
 def _pull(publisher: Publisher, repo: Path, branch: str) -> None:
     """Publisher.pull, then make sure the clone has no commit origin/<branch> lacks: the push
     must carry the confirmed edit alone (Publisher.pull commits what an aborted run left, and a
-    commit made by hand would go along). Any failure is a FactsError, nothing written."""
+    commit made by hand would go along), and that no tracked file has uncommitted changes,
+    before the pull and after it: Publisher.pull would commit some of them, commit_paths would
+    take a hand edit of the page along, and a reset after a failure would throw them away. Any
+    failure is a FactsError, nothing written."""
     try:
+        _refuse_dirty(repo)
         publisher.pull()
+        _refuse_dirty(repo)
         ahead = git.output(repo, "rev-list", "--count", f"origin/{branch}..HEAD").strip()
     except WikiRepoError as exc:
         raise FactsError(str(exc)) from None
     if ahead != "0":
         raise FactsError(f"the clone {repo} has {ahead} commit(s) that origin/{branch} lacks; "
                          f"push or drop them by hand first")
+
+
+def _refuse_dirty(repo: Path) -> None:
+    """FactsError naming the files when a tracked file of the clone has uncommitted changes
+    (staged or not); untracked files do not count."""
+    status = git.output(repo, "status", "--porcelain", "-z", "--untracked-files=no")
+    files = [entry[3:] for entry in status.split("\0") if len(entry) > 3]
+    if files:
+        raise FactsError(f"the clone {repo} has uncommitted changes ({', '.join(files)}); "
+                         f"commit or drop them by hand first")
 
 
 def _page_text(repo: Path, page: str) -> str | None:

@@ -6,6 +6,7 @@ the clone as origin has it and keeps the proposal. origin is a bare repo, the fo
 (_FactsSetup of the CLI tests)."""
 from __future__ import annotations
 
+import subprocess
 from contextlib import closing
 
 import pytest
@@ -292,5 +293,71 @@ def test_clone_ahead_of_origin_is_refused_nothing_pushed(tmp_path, monkeypatch):
         s.confirm(proposal)
     assert git(s.repo, "rev-parse", "HEAD").stdout == local
     assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert s.origin_log() == before
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+CRLF_PAGE = PAGE_UPDATED.replace("\n", "\r\n").encode("utf-8")
+
+
+def _crlf_page(s: _Decide) -> None:
+    """PAGE on origin and in the clone with CRLF line ends, as bytes (git converts nothing)."""
+    git(s.web, "pull", "-q", "origin", "main")
+    (s.web / PAGE).write_bytes(CRLF_PAGE)
+    git(s.web, "commit", "-q", "-am", "crlf")
+    git(s.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+
+
+def _no_bare_lf(data: bytes) -> bool:
+    return data.count(b"\n") == data.count(b"\r\n")
+
+
+@needs_git
+def test_crlf_page_multiline_change_keeps_crlf(tmp_path, monkeypatch):
+    s = _Decide(tmp_path, monkeypatch)
+    _crlf_page(s)
+    old = "| 3000 | Grafana |\n| 9090 | Prometheus |"            # as the LLM saw the page
+    new = "| 3001 | Grafana |\n| 9091 | Prometheus |"
+    proposal = s.propose(old=old, new=new)
+    with closing(FactStore(s.db)) as store:
+        git(s.repo, "pull", "-q", "origin", "main")
+        assert decide.diff(s.sink, store.get("facts", proposal)) is not None
+    assert s.confirm(proposal).outcome == "confirmed"
+    data = (s.repo / PAGE).read_bytes()
+    assert data == CRLF_PAGE.replace(b"| 3000 | Grafana |\r\n| 9090 | Prometheus |",
+                                     b"| 3001 | Grafana |\r\n| 9091 | Prometheus |")
+    assert _no_bare_lf(data)
+    pushed = subprocess.run(["git", "-C", str(s.origin), "cat-file", "blob", f"main:{PAGE}"],
+                            capture_output=True, check=True).stdout     # bytes: no newline mapping
+    assert pushed == data
+
+
+@needs_git
+def test_crlf_page_add_keeps_crlf(tmp_path, monkeypatch):
+    s = _Decide(tmp_path, monkeypatch)
+    _crlf_page(s)
+    proposal = s.propose(kind="add", old=OLD, new="| 3100 | Loki |\n| 3200 | Tempo |")
+    assert s.confirm(proposal).outcome == "confirmed"
+    data = (s.repo / PAGE).read_bytes()
+    assert data == CRLF_PAGE.replace(
+        b"| 3000 | Grafana |\r\n",
+        b"| 3000 | Grafana |\r\n| 3100 | Loki |\r\n| 3200 | Tempo |\r\n")
+    assert _no_bare_lf(data)
+
+
+@needs_git
+def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
+    """An uncommitted hand edit of a tracked file in the clone: confirm refuses before the pull,
+    so the edit is neither committed nor pushed nor thrown away."""
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    hand = PAGE_UPDATED.replace("| 9090 | Prometheus |", "| 9090 | Prometheus (by hand) |")
+    (s.repo / PAGE).write_text(hand, encoding="utf-8")
+    s.web_commit({"other.md": "x\n"}, "not pulled")
+    head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
+    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\)"):
+        s.confirm(proposal)
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == hand
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
     assert s.origin_log() == before
     assert [p.id for p in s.proposals()] == [proposal]

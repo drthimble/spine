@@ -128,14 +128,16 @@ reason: The chat names another port.
 anything (rc 2). For each id, in turn:
 
 1. Pull the facts wiki (fetch, merge). A conflict stops this id: nothing is written. So does
-   a commit in Spine's clone that origin does not have: the push carries your confirmed edit
-   alone.
+   a commit in Spine's clone that origin does not have, and an uncommitted change of a file
+   git tracks there (checked before and after the pull): the push carries your confirmed edit
+   alone, and nothing of yours in the clone is committed or thrown away.
 2. If the edit's `old` text is no longer exactly once on the page (someone changed that
    place, or the page is gone), the proposal is dropped and nothing is written; its facts stay
    in the inbox and the next sync compares them with the page as it is now (often: the page
    says so already). The outcome is `changed`.
 3. Replace `old` by `new`. The front matter stays as it is, `updated` too: `updated` is your
-   review of the whole page. An edit that would change the front matter is refused.
+   review of the whole page. An edit that would change the front matter is refused. A page
+   with Windows line ends (CRLF) keeps them: the edit's lines get them too.
 4. Commit that page alone, with `author` and `author_email` as the commit's author. The
    message carries what a log would:
 
