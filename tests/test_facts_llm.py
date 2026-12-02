@@ -82,16 +82,16 @@ def edit(kind="change", entries=(0,), old="| 22 | ssh |", new="| 2222 | ssh |", 
 
 def test_page_edits_valid():
     client = FakeChatClient([reply(edits=[edit()])])
-    got = page_edits(client, "hosts/nas.md", TEXT, [fact()], LLMTally())
+    got = page_edits(client, "hosts/nas.md", TEXT, [valued("value")], LLMTally())
     assert got == [Edit("change", (0,), "| 22 | ssh |", "| 2222 | ssh |", "r")]
     user = client.calls[0][0][-1]["content"]
-    assert TEXT in user and "hosts/nas.md" in user and "value0" in user
+    assert TEXT in user and "hosts/nas.md" in user and "value" in user
 
 
 def test_page_edits_not_unique_old_repaired():
     client = FakeChatClient([reply(edits=[edit(old="|")]), reply(edits=[edit()])])
     tally = LLMTally()
-    got = page_edits(client, "hosts/nas.md", TEXT, [fact()], tally)
+    got = page_edits(client, "hosts/nas.md", TEXT, [valued("value")], tally)
     assert got[0].old == "| 22 | ssh |" and tally.repairs == 1
 
 
@@ -104,13 +104,13 @@ def test_page_edits_missing_entry_is_invalid():
 def test_page_edits_twice_invalid_raises_FactsLLMError():
     client = FakeChatClient([reply(edits=[edit(old="nowhere")])] * 2)
     with pytest.raises(FactsLLMError, match="not found"):
-        page_edits(client, "p.md", TEXT, [fact()], LLMTally())
+        page_edits(client, "p.md", TEXT, [valued("value")], LLMTally())
 
 
 def test_cut_off_raises_FactsLLMError():
     client = FakeChatClient([Completion("{", "length", 1, 1)])
     with pytest.raises(FactsLLMError):
-        page_edits(client, "p.md", TEXT, [fact()], LLMTally())
+        page_edits(client, "p.md", TEXT, [valued("value")], LLMTally())
     assert issubclass(AnswerCutOff, Exception)
 
 
@@ -121,7 +121,7 @@ def test_page_edits_kind_add_gets_repair_then_change():
     fixed = edit(old="| 22 | ssh |", new="| 22 | ssh |\n| 443 | https |")
     client = FakeChatClient([reply(edits=[added]), reply(edits=[fixed])])
     tally = LLMTally()
-    got = page_edits(client, "hosts/nas.md", TEXT, [fact()], tally)
+    got = page_edits(client, "hosts/nas.md", TEXT, [valued("value")], tally)
     assert got == [Edit("change", (0,), "| 22 | ssh |", "| 22 | ssh |\n| 443 | https |", "r")]
     assert tally.repairs == 1
     assert "kind 'add'" in client.calls[1][0][-1]["content"]
@@ -135,10 +135,56 @@ def test_page_prompt_keeps_the_page_language_tables_and_anchor():
     or section, never a second heading; an addition replaces its anchor with anchor + new, line
     breaks kept, and a new section is a change of the line(s) it follows."""
     client = FakeChatClient([reply(edits=[edit()])])
-    page_edits(client, "hosts/nas.md", TEXT, [fact()], LLMTally())
+    page_edits(client, "hosts/nas.md", TEXT, [valued("value")], LLMTally())
     prompt = client.calls[0][0][0]["content"]
     assert "`add`" not in prompt
     for rule in ("language", "English page", "verbatim", "existing table", "new heading",
                  "the anchor", "exactly once", "ends with a line break, `new` ends with one too",
                  "the line(s) the new section follows as `old`"):
         assert rule in prompt, rule
+
+
+def valued(value: str) -> Fact:
+    return Fact("doc", "2026-01-02", "nas", "setting", "ssh port", value, "home", "new", "chat")
+
+
+def test_page_edits_invented_number_gets_repair_then_ok():
+    """A table row with 30012 for a fact that says 30010: invalid, a repair round."""
+    wrong = edit(old="| 22 | ssh |", new="| 22 | ssh |\n| 30012 | app |")
+    right = edit(old="| 22 | ssh |", new="| 22 | ssh |\n| 30010 | app |")
+    client = FakeChatClient([reply(edits=[wrong]), reply(edits=[right])])
+    tally = LLMTally()
+    got = page_edits(client, "p.md", TEXT, [valued("30010")], tally)
+    assert got[0].new.endswith("| 30010 | app |") and tally.repairs == 1
+    message = client.calls[1][0][-1]["content"]
+    assert "30010" in message and "exactly" in message and "fact 0" in message
+
+
+def test_page_edits_invented_number_twice_raises():
+    wrong = edit(new="| 30012 | ssh |")
+    client = FakeChatClient([reply(edits=[wrong])] * 2)
+    with pytest.raises(FactsLLMError, match="30010"):
+        page_edits(client, "p.md", TEXT, [valued("30010")], LLMTally())
+
+
+def test_page_edits_translated_text_around_number_passes():
+    ok = edit(new="| 22 | 256 MB (typisch für ssh) |")
+    client = FakeChatClient([reply(edits=[ok])])
+    got = page_edits(client, "p.md", TEXT, [valued("256 MB (typically)")], LLMTally())
+    assert got[0].new == "| 22 | 256 MB (typisch für ssh) |"
+
+
+def test_page_edits_version_must_appear_whole():
+    part = edit(new="| 22 | Version 1 |")
+    whole = edit(new="| 22 | Version 1.7.1 |")
+    client = FakeChatClient([reply(edits=[part]), reply(edits=[whole])])
+    tally = LLMTally()
+    page_edits(client, "p.md", TEXT, [valued("1.7.1")], tally)
+    assert tally.repairs == 1 and "1.7.1" in client.calls[1][0][-1]["content"]
+
+
+def test_page_edits_fact_without_digits_is_not_checked():
+    client = FakeChatClient([reply(edits=[edit(new="| 22 | ssh, 7 users |")])])
+    tally = LLMTally()
+    page_edits(client, "p.md", TEXT, [valued("enabled")], tally)
+    assert tally.repairs == 0

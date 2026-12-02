@@ -3,6 +3,7 @@ put the facts of one page on it. The prompts are package files; the message layo
 response schemas are mechanics."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from spine.enrich.llm import AnswerCutOff, LLMCallError, LLMTally, ask_json, strict_object
@@ -10,6 +11,7 @@ from spine.facts.edits import Edit, PageInfo, check_edits
 from spine.facts.store import Fact
 
 ROUTE_BATCH = 60                       # facts per routing call
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")   # 30010, 1.7.1, 256, 8.5
 
 _PROMPTS = Path(__file__).parent / "prompts"
 
@@ -53,6 +55,21 @@ def _ask(client, system: str, user: str, response_format: dict, validate, tally,
         raise FactsLLMError(f"{what}: {exc}") from exc
     except LLMCallError as exc:
         raise FactsLLMError(str(exc)) from exc
+
+
+def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
+    """Raise ValueError if a `change` leaves out a number of the value of a fact it names: the
+    LLM must copy values exactly, not invent or alter them (a port 30012 for 30010)."""
+    for number, edit in enumerate(edits):
+        if edit.kind != "change":
+            continue
+        for index in edit.entries:
+            for found in _NUMBER.findall(facts[index].value):
+                if found not in edit.new:
+                    raise ValueError(f"edit {number}: fact {index} has the value "
+                                     f"{facts[index].value!r}, but its `new` text lacks the "
+                                     f"number {found}; values, numbers above all, must be "
+                                     f"copied exactly from the fact")
 
 
 def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> list[str | None]:
@@ -123,6 +140,7 @@ def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally)
             edits.append(Edit(item["kind"], tuple(entries), item["old"], item["new"],
                               item["reason"]))
         check_edits(text, edits, len(facts))
+        _check_values(edits, facts)
         return edits
 
     user = (f"Page {path}:\n<<<PAGE\n{text}\nPAGE>>>\n\nFacts:\n{_facts_text(facts)}")

@@ -8,6 +8,7 @@ Rules:
 - Write as the page writes: in its language, wording style and format. A fact from a German chat goes onto an English page in English (and the other way round). Translate keys and words only as far as the page itself does; keep values such as versions, ports, paths, host and image names verbatim.
 - Never change the shape of the page. A table stays a table (a new row has the same columns as its neighbours), a list stays a list, a recipe keeps its structure. Touch only the place of the fact; do not reword, reorder or tidy anything else.
 - Put a fact where the page already keeps facts of its kind: add a row to the existing table, an item to the existing list, a line to the existing section that fits, even if it is further down the page or still empty. Never create a new heading, section or table when a fitting one exists; only when none fits, add the smallest new section in the page's style, also as a `change`: take the line(s) the new section follows as `old` and give as `new` those lines plus the new section.
+- Copy the values of the facts exactly, numbers above all (ports, versions, sizes): never change, round or invent one.
 - Copy `old` exactly, character for character, from the page text, and make it occur exactly once on the page. Take whole lines, or enough of them to be unique.
 - Never touch the front matter (the lines from the first `---` at the top of the page to the next `---`): `old` lies in the page body below it.
 - Facts that belong in the same line, row or place go into one edit, not several. Edits must not overlap.
