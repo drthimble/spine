@@ -254,6 +254,20 @@ def test_diff_marks_rows_beyond_one_line_of_context_as_far(client, inst):
     assert not toggle.has("open") and "Mehr Kontext" in toggle.text
 
 
+def test_more_context_names_the_diff_it_opens(client, inst):
+    (inst.home / "facts" / HOSTS).write_text(LONG_HOSTS, encoding="utf-8")
+    item = _page(client).one(f'[data-page="{HOSTS}"]').one("[data-proposal]")
+    controls = item.one("details.more summary")["aria-controls"]
+    assert item.one("[data-diff]")["id"] == controls and controls.startswith("diff-facts-")
+
+
+def test_the_gap_between_two_places_is_never_folded():
+    from spine_app.queries.facts import _far
+    diff = [(" ", "a"), (" ", "b"), ("-", "c"), ("+", "C"), (" ", "d"), (" ", "e"),
+            ("@", "…"), (" ", "f"), (" ", "g"), ("-", "h"), ("+", "H"), (" ", "i")]
+    assert sorted(_far(diff)) == [0, 5, 7]
+
+
 def test_no_more_context_toggle_without_far_rows(client, inst):
     (inst.home / "facts" / HOSTS).write_text("a\n| mini | 10.0.0.2 |\nb\n", encoding="utf-8")
     item = _page(client).one(f'[data-page="{HOSTS}"]').one("[data-proposal]")

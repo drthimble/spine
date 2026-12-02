@@ -191,6 +191,18 @@ def test_page_edits_number_inside_a_longer_number_is_rejected(value, embedded):
         page_edits(client, "p.md", TEXT, [valued(value)], LLMTally())
 
 
+def test_page_edits_decimal_comma_and_point_are_the_same_number():
+    """A German "1,5" stands as "1.5" on an English page (and the other way round): no repair;
+    the digits themselves must still match."""
+    client = FakeChatClient([reply(edits=[edit(new="| 22 | 1.5 GB |")])])
+    tally = LLMTally()
+    page_edits(client, "p.md", TEXT, [valued("1,5 GB")], tally)
+    assert tally.repairs == 0
+    client = FakeChatClient([reply(edits=[edit(new="| 22 | 15 GB |")])] * 2)
+    with pytest.raises(FactsLLMError, match="1,5"):
+        page_edits(client, "p.md", TEXT, [valued("1,5 GB")], LLMTally())
+
+
 def test_page_edits_date_in_another_notation_passes():
     client = FakeChatClient([reply(edits=[edit(new="| 28.11.2026 | ssh |")])])
     page_edits(client, "p.md", TEXT, [valued("28.11.2026")], LLMTally())

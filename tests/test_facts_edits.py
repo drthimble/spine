@@ -148,6 +148,20 @@ def test_context_five_lines_each_side():
     assert len(got) == 5 + 2 + 5
 
 
+def test_context_marks_the_gap_between_two_places_of_one_edit():
+    """One edit whose changes lie far apart (a long anchor) gives two hunks: a ("@", "…") row
+    stands between them, so they do not read as one stretch of the page."""
+    text = "".join(f"l{i}\n" for i in range(1, 31))
+    old = "".join(f"l{i}\n" for i in range(5, 26))
+    new = old.replace("l5\n", "X\n").replace("l25\n", "Y\n")
+    got = context(text, "change", old, new, 5)
+    assert got.count(("@", "…")) == 1
+    gap = got.index(("@", "…"))
+    assert ("-", "l5") in got[:gap] and ("-", "l25") in got[gap:]
+    assert got[gap - 1] == (" ", "l10") and got[gap + 1] == (" ", "l20")
+    assert ("@", "…") not in context(text, "change", "l10", "X", 5)     # one place: no gap
+
+
 def test_context_anchor_kept_and_none():
     got = context("a\nb\nc\n", "change", "b", "b\nx")
     assert got == [(" ", "a"), (" ", "b"), ("+", "x"), (" ", "c")]

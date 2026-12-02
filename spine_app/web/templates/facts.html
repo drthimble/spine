@@ -13,7 +13,7 @@
    context" toggle, the edit as a diff (the changed lines with 1 line around them; the open
    toggle shows 5 lines, no JavaScript: `.diff-file:has(details.more[open]) + .diff .far`; the
    rows are blocks with nothing between them, as a line break in the <pre> would show as an
-   empty line), and the reason. "Yes" and "No" run `spine facts confirm|reject <id> --sink
+   empty line; a gap between two places of one edit is a row "…", data-kind "@"), and the reason. "Yes" and "No" run `spine facts confirm|reject <id> --sink
    <name>` as a job (web.facts), locked while a job runs; the run panel shows it. A proposal
    whose place changed in the page (or whose page is gone or unreadable) has no diff and no
    "Yes": "Match again" runs release, which writes nothing and puts its facts back for the next
@@ -52,11 +52,11 @@
       </div>
       {% endfor %}
       <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>
-        {%- if item.far %}<details class="more"><summary>{{ t("facts.more_context") }}</summary></details>{% endif %}</div>
+        {%- if item.far %}<details class="more"><summary aria-controls="diff-{{ sink.name }}-{{ proposal.id }}">{{ t("facts.more_context") }}</summary></details>{% endif %}</div>
       {% if item.diff is none %}
       {{ note("warn", text=t("facts.changed"), inset=true) }}
       {% else %}
-      <pre class="diff" data-diff>{% for kind, line in item.diff %}<span class="dl{% if loop.index0 in item.far %} far{% endif %}" data-kind="{{ kind }}">{{ line }}</span>{% endfor %}</pre>
+      <pre class="diff" id="diff-{{ sink.name }}-{{ proposal.id }}" data-diff>{% for kind, line in item.diff %}<span class="dl{% if loop.index0 in item.far %} far{% endif %}" data-kind="{{ kind }}">{{ line }}</span>{% endfor %}</pre>
       {% endif %}
       {% if proposal.reason %}<p class="reason">{{ t("facts.reason") }}: {{ proposal.reason }}</p>{% endif %}
       <div class="decide">

@@ -1391,7 +1391,7 @@ def _cmd_facts_show(args) -> int:
     if lines is None:
         print("the place changed")
     for sign, line in lines or ():
-        print(sign + line)
+        print("…" if sign == "@" else sign + line)
     return 0
 
 

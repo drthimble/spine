@@ -211,10 +211,18 @@ def with_line_ends(text: str, old: str, new: str) -> tuple[str, str]:
 def context(text: str, kind: str, old: str, new: str,
             lines: int = 5) -> list[tuple[str, str]] | None:
     """The edit as a diff of its place with `lines` lines of context, as `(" "|"-"|"+", line)`
-    pairs without headers; None if `apply` would give None."""
+    pairs without headers; where the edit's changes lie so far apart that the diff has several
+    hunks, a ("@", "…") row stands between two of them. None if `apply` would give None."""
     after = apply(text, kind, old, new)
     if after is None:
         return None
     diff = list(difflib.unified_diff(text.splitlines(), after.splitlines(), n=lines,
                                      lineterm=""))[2:]  # drop the two file header lines
-    return [(line[0], line[1:]) for line in diff if not line.startswith("@@")]
+    rows: list[tuple[str, str]] = []
+    for line in diff:
+        if line.startswith("@@"):           # a hunk's header: the gap before every one but the first
+            if rows:
+                rows.append(("@", "…"))
+            continue
+        rows.append((line[0], line[1:]))
+    return rows

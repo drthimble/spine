@@ -78,7 +78,9 @@ def _value_error(number: int, edit: Edit, facts: list[Fact]) -> str | None:
     changed = "\n".join(line for line in edit.new.split("\n") if line not in kept)
     for index in edit.entries:
         for found in _NUMBER.findall(facts[index].value):
-            if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", changed):
+            # A decimal comma and point are one (a German "1,5" is "1.5" on an English page).
+            digits = r"[.,]".join(re.escape(part) for part in re.split(r"[.,]", found))
+            if not re.search(rf"(?<!\d){digits}(?!\d)", changed):
                 return (f"edit {number}: fact {index} has the value {facts[index].value!r}, but "
                         f"no line that the edit changes or adds has the number {found}; values, "
                         f"numbers above all, must be copied exactly from the fact")

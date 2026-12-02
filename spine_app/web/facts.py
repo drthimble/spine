@@ -19,7 +19,7 @@ from spine_app.actions import one_step
 from spine_app.i18n import text_key
 from spine_app.queries.facts import FactsView, open_ids, read_facts
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
-from spine_app.web.approvals import error_text
+from spine_app.web.approvals import MAX_IDS, error_text
 from spine_app.web.language import t
 from spine_app.web.run_panel import page_run, start_job
 from spine_app.web.state import app_state
@@ -28,13 +28,11 @@ log = logging.getLogger(__name__)
 
 bp = flask.Blueprint("facts", __name__)
 
-MAX_IDS = 200       # the proposals one job decides at most
-
 # Why nothing was decided: the codes of ?error=<code> and the keys of their text (the job codes
 # are those of the approvals page: approvals.error_text).
 ERRORS = {
     "none": text_key("facts.errors.none"),
-    "toomany": text_key("facts.errors.toomany"),            # with {max}: MAX_IDS
+    "toomany": text_key("facts.errors.toomany"),    # with {max}: MAX_IDS, shared with approvals
     "stale": text_key("facts.errors.stale"),
     "unavailable": text_key("facts.errors.unavailable"),
 }

@@ -139,5 +139,7 @@ details.more summary{cursor:pointer;color:var(--muted)}
 pre.diff .dl::before{content:attr(data-kind) " ";white-space:pre}
 pre.diff .dl[data-kind="+"]{background:var(--green-soft)}
 pre.diff .dl[data-kind="-"]{background:var(--red-soft)}
+pre.diff .dl[data-kind="@"]{color:var(--muted)}
+pre.diff .dl[data-kind="@"]::before{content:"  "}
 form.proposal .reason{margin:4px 0;font-size:13px}
 form.proposal .decide{padding:6px 0 0;border-top:0}

@@ -97,10 +97,11 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool) -> Si
 
 
 def _far(diff: list[tuple[str, str]] | None) -> frozenset[int]:
-    """The rows of `diff` that are context and more than 1 row away from a changed row."""
+    """The rows of `diff` that are context and more than 1 row away from a changed row (a gap
+    between two places, "@", is never folded: it keeps them apart)."""
     rows = diff or []
-    changed = [i for i, (kind, _) in enumerate(rows) if kind != " "]
-    return frozenset(i for i in range(len(rows)) if changed
+    changed = [i for i, (kind, _) in enumerate(rows) if kind in ("-", "+")]
+    return frozenset(i for i, (kind, _) in enumerate(rows) if kind == " " and changed
                      and min(abs(i - c) for c in changed) > 1)
 
 
