@@ -70,8 +70,7 @@ def diff(sink: SinkConfig, proposal: Proposal) -> list[tuple[str, str]] | None:
     text = _page_text(Path(sink.repo), proposal.page)
     if text is None:
         return None
-    return context(text, proposal.kind, *with_line_ends(text, proposal.kind, proposal.old,
-                                                        proposal.new))
+    return context(text, proposal.kind, *with_line_ends(text, proposal.old, proposal.new))
 
 
 def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
@@ -130,7 +129,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
         after = None if text is None else apply(
-            text, proposal.kind, *with_line_ends(text, proposal.kind, proposal.old, proposal.new))
+            text, proposal.kind, *with_line_ends(text, proposal.old, proposal.new))
         if after is None:
             store.release(sink.name, id)
             return Decided(id, "changed", "the place changed; its facts go back to the inbox")

@@ -100,7 +100,7 @@ def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> 
 def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally) -> list[Edit]:
     """The edits that put `facts` on the page `path` with the full `text`, checked with
     check_edits. Raises FactsLLMError."""
-    edit = strict_object({"kind": {"type": "string", "enum": ["change", "add", "same"]},
+    edit = strict_object({"kind": {"type": "string", "enum": ["change", "same"]},
                           "entries": {"type": "array", "items": {"type": "integer"}},
                           "old": {"type": "string"}, "new": {"type": "string"},
                           "reason": {"type": "string"}})

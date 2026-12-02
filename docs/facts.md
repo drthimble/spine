@@ -70,10 +70,13 @@ other sinks still run.
    that fits no page is settled (`unrouted`, see [The inbox](#the-inbox)).
 4. Each page that got new entries has its open proposals dropped and gets one LLM call with its
    current text and all its entries. Each edit the LLM proposes names its entries, its kind
-   (`change`, `add`, or `same`: the page says so already), an `old` text found exactly once on
-   the page, in its body (an `old` in the front matter is invalid), the `new` text and a
-   reason. A `same` entry is settled; every other edit becomes an open proposal. An invalid
-   answer gets one repair round.
+   (`change`, or `same`: the page says so already), an `old` text found exactly once on the
+   page, in its body (an `old` in the front matter is invalid), the `new` text that replaces
+   it, and a reason. Something new comes as a change too: `old` is the line(s) it belongs next
+   to, `new` those lines plus the new ones. The LLM is told to write in the page's language,
+   style and format (values such as versions and ports verbatim) and to extend the page's
+   existing table, list or section rather than start a new one. A `same` entry is settled;
+   every change becomes an open proposal. An invalid answer gets one repair round.
 
 A page whose answer stays invalid fails for this run: its entries stay in the inbox without a
 proposal, and the next sync tries it again.

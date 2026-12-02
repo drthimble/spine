@@ -48,14 +48,14 @@ class _Decide(_FactsSetup):
         self.sink = self.config.sinks["facts"]
         self.author = author_of(self.config.author, self.config.author_email)
 
-    def propose(self, *facts: Fact, kind: str = "change", old: str = OLD, new: str = NEW) -> int:
+    def propose(self, *facts: Fact, old: str = OLD, new: str = NEW) -> int:
         with closing(FactStore(self.db)) as store:
             ids = []
             for f in facts or (fact(),):
                 store.put("facts", f)
                 ids.append(next(e.id for e in store.unassigned("facts")
                                 if e.fact.key == f.key))
-            return store.add_proposal("facts", PAGE, kind, old, new, "The chat names another "
+            return store.add_proposal("facts", PAGE, "change", old, new, "The chat names another "
                                       "port.", ids, when="2026-12-01T00:00:00+00:00")
 
     def confirm(self, proposal: int) -> Decided:
@@ -347,15 +347,18 @@ def test_crlf_page_multiline_change_keeps_crlf(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_crlf_page_add_keeps_crlf(tmp_path, monkeypatch):
+def test_crlf_page_rows_added_by_a_change_keep_crlf_and_the_anchor_once(tmp_path, monkeypatch):
+    """New rows come as a change of the row they follow (old) into that row and the new ones
+    (new): the anchor row stays once, the page keeps CRLF, bytes exact."""
     s = _Decide(tmp_path, monkeypatch)
     _crlf_page(s)
-    proposal = s.propose(kind="add", old=OLD, new="| 3100 | Loki |\n| 3200 | Tempo |")
+    proposal = s.propose(old=OLD, new=f"{OLD}\n| 3100 | Loki |\n| 3200 | Tempo |")
     assert s.confirm(proposal).outcome == "confirmed"
     data = (s.repo / PAGE).read_bytes()
     assert data == CRLF_PAGE.replace(
         b"| 3000 | Grafana |\r\n",
         b"| 3000 | Grafana |\r\n| 3100 | Loki |\r\n| 3200 | Tempo |\r\n")
+    assert data.count(OLD.encode()) == 1
     assert _no_bare_lf(data)
 
 

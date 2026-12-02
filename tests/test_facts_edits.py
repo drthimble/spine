@@ -35,19 +35,39 @@ def test_page_index_survives_bad_front_matter(tmp_path):
     assert page_index(tmp_path)[0].title == "T"
 
 
-def test_apply_change_add_and_not_unique():
+def test_apply_change_and_not_unique():
     assert apply("a\nb\n", "change", "b", "c") == "a\nc\n"
-    assert apply("a\nb\n", "add", "a", "x") == "a\nx\nb\n"
     assert apply("b\nb\n", "change", "b", "c") is None
     assert apply("a\n", "change", "zz", "c") is None
     assert apply("a\n", "change", "", "c") is None
 
 
-def test_apply_add_multiline_crlf_and_last_line():
-    assert apply("a\nb", "add", "b", "x\ny") == "a\nb\nx\ny\n"
-    assert apply("a\nb\n", "add", "a", "x\ny\n") == "a\nx\ny\nb\n"
-    assert apply("a\r\nb\r\n", "add", "a", "x") == "a\r\nx\nb\r\n"
-    assert apply("a\nb\n", "add", "", "x") is None
+def test_apply_knows_no_other_kind():
+    """`change` is the only kind apply knows: an `add` (a proposal stored before it was
+    dropped) gives None, the place changed, so confirm puts its facts back for a new match."""
+    assert apply("a\nb\n", "add", "a", "x") is None
+    assert context("a\nb\n", "add", "a", "x") is None
+
+
+def test_change_adds_a_row_by_replacing_its_anchor_with_anchor_and_row():
+    """Something new goes in as a change: `old` the line it belongs next to, `new` that line
+    and the new one. The anchor stays once, nothing is duplicated."""
+    page = "# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n\nEnd\n"
+    after = apply(page, "change", "| 3000 | Grafana |", "| 3000 | Grafana |\n| 3100 | Loki |")
+    assert after == ("# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n"
+                     "| 3100 | Loki |\n\nEnd\n")
+    assert after.count("| 3000 | Grafana |") == 1 and after.count("# Ports") == 1
+
+
+def test_change_adds_a_list_item_on_a_crlf_page_bytes_exact():
+    page = "# Hosts\r\n\r\n- nas: 10.0.0.2\r\n- mini: 10.0.0.3\r\n"
+    old, new = with_line_ends(page, "- nas: 10.0.0.2", "- nas: 10.0.0.2\n- pi: 10.0.0.4")
+    after = apply(page, "change", old, new)
+    assert after.encode() == (b"# Hosts\r\n\r\n- nas: 10.0.0.2\r\n- pi: 10.0.0.4\r\n"
+                              b"- mini: 10.0.0.3\r\n")
+    assert after.count("- nas: 10.0.0.2") == 1
+    assert context(page, "change", old, new, lines=1) == [
+        (" ", "- nas: 10.0.0.2"), ("+", "- pi: 10.0.0.4"), (" ", "- mini: 10.0.0.3")]
 
 
 def test_apply_is_exact_no_fuzzy_whitespace():
@@ -59,7 +79,7 @@ def _text() -> str:
 
 
 def test_check_edits_accepts_valid():
-    edits = [Edit("change", (0,), "two", "2", ""), Edit("add", (1,), "four", "5", ""),
+    edits = [Edit("change", (0,), "two", "2", ""), Edit("change", (1,), "four", "four\n5", ""),
              Edit("same", (2,), "", "", "")]
     check_edits(_text(), edits, 3)
 
@@ -72,7 +92,7 @@ def test_check_edits_rejects_overlap_duplicate_missing_and_bad_index():
         check_edits("b\nb\n", [Edit("change", (0,), "b", "x", "")], 1)
     with pytest.raises(ValueError, match="overlap"):
         check_edits(t, [Edit("change", (0,), "two\nthree", "x", ""),
-                        Edit("add", (1,), "three", "y", "")], 2)
+                        Edit("change", (1,), "three", "y", "")], 2)
     with pytest.raises(ValueError, match="entry 0.*more than once"):
         check_edits(t, [Edit("change", (0,), "one", "1", ""),
                         Edit("change", (0,), "four", "4", "")], 1)
@@ -82,6 +102,8 @@ def test_check_edits_rejects_overlap_duplicate_missing_and_bad_index():
         check_edits(t, [Edit("change", (5,), "one", "1", "")], 1)
     with pytest.raises(ValueError, match="kind"):
         check_edits(t, [Edit("bogus", (0,), "one", "1", "")], 1)
+    with pytest.raises(ValueError, match="kind 'add' is none of change, same"):
+        check_edits(t, [Edit("add", (0,), "one", "one\n1", "")], 1)
     with pytest.raises(ValueError, match="old is empty"):
         check_edits(t, [Edit("change", (0,), "", "1", "")], 1)
 
@@ -91,27 +113,25 @@ def test_check_edits_not_found_says_old_is_copied_exactly():
         check_edits(_text(), [Edit("change", (0,), "tw o", "2", "")], 1)
 
 
-@pytest.mark.parametrize("kind", ["change", "add"])
 @pytest.mark.parametrize("old", ["type: reference", "---\ntype: reference\n---\n# P",
                                  "reference\n---"])
-def test_check_edits_rejects_old_in_the_front_matter(kind, old):
+def test_check_edits_rejects_old_in_the_front_matter(old):
     """An `old` that reaches into the front matter is invalid (a repair round): confirm would
     refuse its proposal anyway."""
     page = "---\ntype: reference\n---\n# P\n\nbody\n"
-    with pytest.raises(ValueError, match=f"edit 0 \\({kind}\\): old lies in the front "
-                                         "matter"):
-        check_edits(page, [Edit(kind, (0,), old, "x", "")], 1)
-    check_edits(page, [Edit(kind, (0,), "body", "x", "")], 1)
-    check_edits("# P\n\ntype: reference\n", [Edit(kind, (0,), "type: reference", "x", "")], 1)
+    with pytest.raises(ValueError, match="edit 0 \\(change\\): old lies in the front matter"):
+        check_edits(page, [Edit("change", (0,), old, "x", "")], 1)
+    check_edits(page, [Edit("change", (0,), "body", "x", "")], 1)
+    check_edits("# P\n\ntype: reference\n", [Edit("change", (0,), "type: reference", "x", "")],
+                1)
 
 
-@pytest.mark.parametrize("kind", ["change", "add"])
-def test_check_edits_rejects_a_change_or_add_without_entries(kind):
+def test_check_edits_rejects_a_change_without_entries():
     """A proposal must carry at least one fact: an edit that names none is invalid."""
-    with pytest.raises(ValueError, match=f"edit 1 \\({kind}\\): an edit names at least one "
+    with pytest.raises(ValueError, match="edit 1 \\(change\\): an edit names at least one "
                                          "entry"):
         check_edits(_text(), [Edit("change", (0,), "one", "1", ""),
-                              Edit(kind, (), "two", "2", "")], 1)
+                              Edit("change", (), "two", "2", "")], 1)
 
 
 def test_check_edits_same_edits_do_not_overlap_anything():
@@ -127,8 +147,8 @@ def test_context_five_lines_each_side():
     assert len(got) == 5 + 2 + 5
 
 
-def test_context_add_and_none():
-    got = context("a\nb\nc\n", "add", "b", "x")
+def test_context_anchor_kept_and_none():
+    got = context("a\nb\nc\n", "change", "b", "b\nx")
     assert got == [(" ", "a"), (" ", "b"), ("+", "x"), (" ", "c")]
     assert context("a\n", "change", "zz", "x") is None
 
@@ -138,26 +158,26 @@ def test_context_keeps_lines_that_start_with_dashes_or_pluses():
         (" ", "a"), ("-", "--port 1"), ("+", "--port 2"), (" ", "b")]
     assert context("a\n---\nb\n", "change", "---\n", "") == [
         (" ", "a"), ("-", "---"), (" ", "b")]
-    assert context("a\nb\n", "add", "a", "++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
+    assert context("a\nb\n", "change", "a", "a\n++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
 
 
 def test_with_line_ends_maps_old_and_new_to_crlf_on_a_crlf_page():
     crlf = "a\r\nb\r\nc\r\n"
-    assert with_line_ends("a\nb\n", "change", "a\nb", "x\ny") == ("a\nb", "x\ny")
-    assert with_line_ends(crlf, "change", "a\nb", "x\ny") == ("a\r\nb", "x\r\ny")
-    assert with_line_ends(crlf, "change", "a\r\nb", "x") == ("a\r\nb", "x")
-    assert with_line_ends(crlf, "add", "a", "x") == ("a", "x\r\n")
-    assert with_line_ends(crlf, "add", "a", "x\ny\n") == ("a", "x\r\ny\r\n")
-    old, new = with_line_ends(crlf, "change", "a\nb", "x\ny")
+    assert with_line_ends("a\nb\n", "a\nb", "x\ny") == ("a\nb", "x\ny")
+    assert with_line_ends(crlf, "a\nb", "x\ny") == ("a\r\nb", "x\r\ny")
+    assert with_line_ends(crlf, "a\r\nb", "x") == ("a\r\nb", "x")
+    assert with_line_ends(crlf, "a", "a\nx\ny\n") == ("a", "a\r\nx\r\ny\r\n")
+    old, new = with_line_ends(crlf, "a\nb", "x\ny")
     assert apply(crlf, "change", old, new) == "x\r\ny\r\nc\r\n"
-    old, new = with_line_ends(crlf, "add", "a", "x\ny")
-    assert apply(crlf, "add", old, new) == "a\r\nx\r\ny\r\nb\r\nc\r\n"
-    assert context(crlf, "add", old, new, lines=1) == [(" ", "a"), ("+", "x"), ("+", "y"),
-                                                       (" ", "b")]
+    old, new = with_line_ends(crlf, "a", "a\nx\ny")
+    assert apply(crlf, "change", old, new) == "a\r\nx\r\ny\r\nb\r\nc\r\n"
+    assert context(crlf, "change", old, new, lines=1) == [(" ", "a"), ("+", "x"), ("+", "y"),
+                                                          (" ", "b")]
     # Mixed line ends: an old across a bare LF matches nothing.
-    old, new = with_line_ends("a\nb\r\n", "change", "a\nb", "x")
+    old, new = with_line_ends("a\nb\r\n", "a\nb", "x")
     assert apply("a\nb\r\n", "change", old, new) is None
 
 
-def test_apply_add_after_a_crlf_last_line_without_line_end():
-    assert apply("a\r\nb", "add", "b", "x\r\n") == "a\r\nb\r\nx\r\n"
+def test_change_at_a_crlf_last_line_without_line_end():
+    old, new = with_line_ends("a\r\nb", "b", "b\nx")
+    assert apply("a\r\nb", "change", old, new) == "a\r\nb\r\nx"

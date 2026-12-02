@@ -116,7 +116,7 @@ def test_release_keeps_entries_resolve_settles_them(store):
     assert [e.id for e in store.entries_of_page("s", "monitoring.md")] == ids
     store.release("s", pid)
     assert store.count("s") == 0 and len(store.unassigned("s")) == 2
-    pid = store.add_proposal("s", "p.md", "add", "", "new", "r", ids, when="2026-02-01")
+    pid = store.add_proposal("s", "p.md", "change", "", "new", "r", ids, when="2026-02-01")
     store.resolve("s", pid, "confirmed")
     assert store.get("s", pid) is None
     assert store.inbox_count("s") == 0 and store.unassigned("s") == []
@@ -189,7 +189,7 @@ def test_forget_removes_a_chats_entries_and_their_proposals(store):
     pid = store.add_proposal("s", "p.md", "change", "o", "n", "r", [by_key["a"], by_key["b"]],
                              when="w")
     store.settle("s", [by_key["c"]], "same")
-    other = store.add_proposal("s", "q.md", "add", "o", "n", "r", [by_key["e"]], when="w")
+    other = store.add_proposal("s", "q.md", "change", "o", "n", "r", [by_key["e"]], when="w")
     store.forget("gone")
     assert store.get("s", pid) is None and store.count("t") == 0
     assert [e.fact.key for e in store.unassigned("s")] == ["b"]
@@ -201,8 +201,8 @@ def test_open_sorted_by_page_then_newest(store):
     for key, day in (("a", "01"), ("b", "05"), ("c", "03")):
         store.put("s", fact(key=key, chat_date=f"2026-01-{day}"))
     by_key = {e.fact.key: e.id for e in store.unassigned("s")}
-    store.add_proposal("s", "z.md", "add", "", "n", "r", [by_key["a"]], when="w")
-    store.add_proposal("s", "a.md", "add", "", "n", "r", [by_key["c"]], when="w")
+    store.add_proposal("s", "z.md", "change", "", "n", "r", [by_key["a"]], when="w")
+    store.add_proposal("s", "a.md", "change", "", "n", "r", [by_key["c"]], when="w")
     store.add_proposal("s", "a.md", "change", "o", "n", "r", [by_key["b"]], when="w")
     opened = store.open("s")
     assert [(p.page, p.entries[0].fact.key) for p in opened] == [
@@ -221,3 +221,12 @@ def test_readonly_store_on_db_without_tables_is_empty(tmp_path):
         assert ro.count("s") == 0 and ro.get("s", 1) is None
     finally:
         ro.close()
+
+
+def test_a_proposal_is_a_change(store):
+    """`change` is the only kind of a stored proposal (`same` is settled, never stored)."""
+    store.put("s", fact(key="a"))
+    [entry] = store.unassigned("s")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        store.add_proposal("s", "p.md", "add", "o", "n", "r", [entry.id], when="w")
+    assert store.count("s") == 0 and len(store.unassigned("s")) == 1

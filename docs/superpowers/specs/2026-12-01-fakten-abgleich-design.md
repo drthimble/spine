@@ -199,10 +199,18 @@ aktuellen Seitentext (aus Spines Klon, nach dem Pull) und alle Einträge der Sei
 Änderungen; jede nennt:
 
 - die Einträge, die sie umsetzt (einer oder mehrere, z. B. Port und Bind-Adresse in derselben Tabellenzeile),
-- `kind`: `change` (Wert weicht ab), `add` (neu auf der Seite) oder `same` (steht schon so da: Einträge erledigt, §2),
-- `old`: ein Textausschnitt, der genau einmal auf der Seite vorkommt (bei `add` die Zeile, hinter der eingefügt wird),
-- `new`: der Ersatz (bei `add` die einzufügenden Zeilen),
+- `kind`: `change` (Wert weicht ab oder fehlt) oder `same` (steht schon so da: Einträge erledigt, §2),
+- `old`: ein Textausschnitt, der genau einmal auf der Seite vorkommt (der Anker),
+- `new`: sein vollständiger Ersatz,
 - eine Begründung in einem Satz.
+
+Neues kommt als `change` des Ankers: `old` sind die vorhandenen Zeilen, neben die es gehört (die Tabellenzeile, der
+Listenpunkt davor), `new` dieselben Zeilen plus die neuen, in der richtigen Reihenfolge. Eine eigene Art „einfügen“
+gibt es nicht mehr: Im Probelauf schrieb das LLM den Anker mit in die einzufügenden Zeilen, sodass er doppelt dastand;
+als Ersatz steht er genau einmal da. Der Prompt verlangt außerdem: in Sprache, Stil und Format der Seite schreiben (ein deutscher Fakt auf einer englischen
+Seite wird englisch; Schlüssel nur so weit übersetzt, wie die Seite es tut; Werte wie Versionen, Ports, Image-Namen
+wörtlich), und die vorhandene Tabelle, Liste oder den passenden Abschnitt fortsetzen statt eine neue Überschrift oder
+Tabelle anzulegen, auch wenn der passende Abschnitt weiter unten steht oder noch leer ist.
 
 Die Antwort wird geprüft: gültiges JSON, `old` kommt genau einmal vor, Änderungen überschneiden sich nicht, jeder
 Eintrag kommt genau einmal vor. Eine ungültige Antwort bekommt eine Reparaturrunde (wie bei Themenseiten); scheitert

@@ -112,3 +112,31 @@ def test_cut_off_raises_FactsLLMError():
     with pytest.raises(FactsLLMError):
         page_edits(client, "p.md", TEXT, [fact()], LLMTally())
     assert issubclass(AnswerCutOff, Exception)
+
+
+def test_page_edits_kind_add_gets_repair_then_change():
+    """There is no kind `add`: something new is a change of the line it belongs next to. An
+    `add` is invalid, a repair round, and the schema offers only change and same."""
+    added = edit(kind="add", old="| 22 | ssh |", new="| 443 | https |")
+    fixed = edit(old="| 22 | ssh |", new="| 22 | ssh |\n| 443 | https |")
+    client = FakeChatClient([reply(edits=[added]), reply(edits=[fixed])])
+    tally = LLMTally()
+    got = page_edits(client, "hosts/nas.md", TEXT, [fact()], tally)
+    assert got == [Edit("change", (0,), "| 22 | ssh |", "| 22 | ssh |\n| 443 | https |", "r")]
+    assert tally.repairs == 1
+    assert "kind 'add'" in client.calls[1][0][-1]["content"]
+    schema = client.calls[0][1]["json_schema"]["schema"]
+    assert schema["properties"]["edits"]["items"]["properties"]["kind"]["enum"] == [
+        "change", "same"]
+
+
+def test_page_prompt_keeps_the_page_language_tables_and_anchor():
+    """The page prompt: only change and same; write as the page writes; extend its table, list
+    or section, never a second heading; an addition replaces its anchor with anchor + new."""
+    client = FakeChatClient([reply(edits=[edit()])])
+    page_edits(client, "hosts/nas.md", TEXT, [fact()], LLMTally())
+    prompt = client.calls[0][0][0]["content"]
+    assert "`add`" not in prompt
+    for rule in ("language", "English page", "verbatim", "existing table", "new heading",
+                 "the anchor", "exactly once"):
+        assert rule in prompt, rule

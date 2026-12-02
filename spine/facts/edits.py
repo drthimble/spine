@@ -20,7 +20,7 @@ class PageInfo:
 
 @dataclass(frozen=True)
 class Edit:
-    kind: str                  # "change" | "add" | "same"
+    kind: str                  # "change" | "same"
     entries: tuple[int, ...]   # indices into the list of entries given to the LLM
     old: str
     new: str
@@ -89,16 +89,18 @@ def front_matter_length(text: str) -> int:
 
 def check_edits(text: str, edits: list[Edit], n: int) -> None:
     """Raise ValueError saying exactly what is wrong if `edits` do not fit `text` and the `n`
-    entries: an unknown kind, an `old` (of change/add) that is empty or not exactly once in the
-    text or that reaches into the front matter (confirm never edits it), two change/add edits
-    whose `old` share a character, a change/add edit that names no entry, an entry index twice,
+    entries: a kind other than change and same, an `old` (of a change) that is empty or not
+    exactly once in the text or that reaches into the front matter (confirm never edits it), two
+    changes whose `old` share a character, a change that names no entry, an entry index twice,
     not at all or outside range(n). `same` edits need no `old`."""
     front_matter = front_matter_length(text)
     spans: list[tuple[int, int, int]] = []
     seen: set[int] = set()
     for number, edit in enumerate(edits):
-        if edit.kind not in ("change", "add", "same"):
-            raise ValueError(f"edit {number}: kind {edit.kind!r} is none of change, add, same")
+        if edit.kind not in ("change", "same"):
+            raise ValueError(f"edit {number}: kind {edit.kind!r} is none of change, same (to add "
+                             f"something, change the line(s) it belongs next to into those "
+                             f"lines plus the new ones)")
         for index in edit.entries:
             if not 0 <= index < n:
                 raise ValueError(f"edit {number}: entry {index} is out of range (0 to {n - 1})")
@@ -126,43 +128,28 @@ def check_edits(text: str, edits: list[Edit], n: int) -> None:
 
 
 def apply(text: str, kind: str, old: str, new: str) -> str | None:
-    """`text` with the edit done, or None if `old` is not exactly once in it (or `kind` is
-    neither change nor add). `change` replaces `old` by `new`; `add` puts `new` as its own
-    line(s) right after the line that holds `old` (a missing final newline of `new` is supplied).
+    """`text` with `old` replaced by `new`, or None if `old` is not exactly once in it or `kind`
+    is not change (a proposal of a kind since dropped: its place counts as changed). Something
+    new comes as a change of the line(s) it belongs next to into those lines plus the new ones.
     Matching is exact, no whitespace tolerance."""
-    if kind not in ("change", "add"):
+    if kind != "change":
         return None
     span = _span(text, old)
     if isinstance(span, str):
         return None
     start, end = span
-    if kind == "change":
-        return text[:start] + new + text[end:]
-    if not new.endswith("\n"):
-        new += "\n"
-    if old.endswith("\n"):
-        at = end
-    else:
-        newline = text.find("\n", end)
-        if newline < 0:
-            # The last line has no line end: give it the page's (CRLF if it has any).
-            return text + ("\r\n" if "\r\n" in text else "\n") + new
-        at = newline + 1
-    return text[:at] + new + text[at:]
+    return text[:start] + new + text[end:]
 
 
-def with_line_ends(text: str, kind: str, old: str, new: str) -> tuple[str, str]:
+def with_line_ends(text: str, old: str, new: str) -> tuple[str, str]:
     """`old` and `new` with the line ends of the page `text`, for apply and context. The LLM
     saw the page with every line end read as LF, so on a page with a CRLF in it every line end
-    of `old` and `new` becomes CRLF, and an `add` whose `new` lacks its final line end gets a
-    CRLF (apply would supply LF): the edit brings no bare LF into a CRLF page. On a page with
+    of `old` and `new` becomes CRLF: the edit brings no bare LF into a CRLF page. On a page with
     mixed line ends an `old` across one of its bare LFs then matches nothing (apply: None, the
     place changed). A page without CRLF: both as given."""
     if "\r\n" not in text:
         return old, new
     old, new = (s.replace("\r\n", "\n").replace("\n", "\r\n") for s in (old, new))
-    if kind == "add" and not new.endswith("\n"):
-        new += "\r\n"
     return old, new
 
 
