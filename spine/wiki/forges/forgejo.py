@@ -54,6 +54,9 @@ class ForgejoForge(RestForge):
         return (f"{self._web}/commits/branch/{urllib.parse.quote(branch)}/"
                 f"{urllib.parse.quote(path)}")
 
+    def view_url(self, branch: str, path: str) -> str:
+        return f"{self._web}/src/branch/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
+
     # -- API -----------------------------------------------------------------------------------
 
     def repository(self) -> tuple[bool, bool]:

@@ -49,6 +49,7 @@ def test_github_links():
     forge, transport = _forge()
     assert forge.edit_url("main", "pages/a b.md") == WEB + "/edit/main/pages/a%20b.md"
     assert forge.history_url("main", "pages/a b.md") == WEB + "/commits/main/pages/a%20b.md"
+    assert forge.view_url("main", "pages/a b.md") == WEB + "/blob/main/pages/a%20b.md"
     assert transport.calls == []
 
 

@@ -48,6 +48,7 @@ def test_gitlab_links():
     forge, transport = _forge()
     assert forge.edit_url("main", "chats/2026/a b.md") == WEB + "/-/edit/main/chats/2026/a%20b.md"
     assert forge.history_url("spine/w", "x.md") == WEB + "/-/commits/spine/w/x.md"
+    assert forge.view_url("main", "a b.md") == WEB + "/-/blob/main/a%20b.md"
     assert forge.edit_url("main", "topics/ä#?.md") == WEB + "/-/edit/main/topics/%C3%A4%23%3F.md"
     assert transport.calls == []    # links need no API call
 

@@ -5,14 +5,15 @@
 {# One card per facts sink (queries.facts), id="sink-<name>": its open proposals grouped by page
    of the facts wiki, the newest chat first. A proposal shows its facts (each with the day of its
    chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
-   its scope), the edit as a diff (the changed lines with 1 line around them; a "More context" toggle
-   before it shows 5 lines, no JavaScript: `details.more[open] + .diff .far`; the rows are blocks
-   with nothing between them, as a line break in the <pre> would show as an empty line), and the reason. "Yes" and "No" run
-   `spine facts confirm|reject <id> --sink <name>` as a job (web.facts), locked while a job runs;
-   the run panel shows it. A proposal whose place changed in the page (or whose page is gone or
-   unreadable) has no diff and no "Yes": "Match again" runs release, which writes nothing and
-   puts its facts back for the next run to match against the page as it is then; "No" rejects
-   them. #}
+   its scope), the head naming its file (linked to the page on the forge, data-file), the edit as
+   a diff (the changed lines with 1 line around them; a "More context" toggle before them shows 5
+   lines, no JavaScript: `details.more[open] ~ .diff .far`; the rows are blocks with nothing
+   between them, as a line break in the <pre> would show as an empty line), and the reason. "Yes"
+   and "No" run `spine facts confirm|reject <id> --sink <name>` as a job (web.facts), locked
+   while a job runs; the run panel shows it. A proposal whose place changed in the page (or whose
+   page is gone or unreadable) has no diff and no "Yes": "Match again" runs release, which writes
+   nothing and puts its facts back for the next run to match against the page as it is then;
+   "No" rejects them. #}
 {% block head %}{{ page_head(t("facts.title"), crumbs=[(t("facts.crumb"), none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
@@ -29,7 +30,6 @@
   {% endif %}
   {% for page in sink.pages %}
   <div class="facts-page" data-page="{{ page.page }}">
-    <h4>{{ page.page }}</h4>
     {% for item in page.proposals %}
     {% set proposal = item.proposal %}
     <form class="proposal" method="post" data-proposal="{{ proposal.id }}">
@@ -44,10 +44,11 @@
         <span class="minor">{{ fact.chat_date[:10] }} · <a href="{{ url_for('chats.chat', id=fact.document_id) }}">{{ t("facts.chat") }}</a></span>
       </div>
       {% endfor %}
+      {% if item.far %}<details class="more"><summary>{{ t("facts.more_context") }}</summary></details>{% endif %}
+      <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a></div>
       {% if item.diff is none %}
       {{ note("warn", text=t("facts.changed"), inset=true) }}
       {% else %}
-      {% if item.far %}<details class="more"><summary>{{ t("facts.more_context") }}</summary></details>{% endif %}
       <pre class="diff" data-diff>{% for kind, line in item.diff %}<span class="dl{% if loop.index0 in item.far %} far{% endif %}" data-kind="{{ kind }}">{{ line }}</span>{% endfor %}</pre>
       {% endif %}
       {% if proposal.reason %}<p class="reason">{{ t("facts.reason") }}: {{ proposal.reason }}</p>{% endif %}

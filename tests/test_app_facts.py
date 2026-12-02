@@ -85,9 +85,13 @@ def _ids(inst) -> dict[str, int]:
 
 def test_page_lists_open_grouped_by_page(client, inst):
     page = _page(client)
-    assert [h.text for h in page.all("[data-page] h4")] == [HOSTS, PORTS]
+    assert [p["data-page"] for p in page.all("[data-page]")] == [HOSTS, PORTS]
     ports = page.one(f'[data-page="{PORTS}"]')
     rows = ports.all("[data-proposal]")
+    for row in rows:                    # each diff names its file, linked to its forge page
+        link = row.one("[data-file] a")
+        assert link.text == PORTS
+        assert link["href"] == f"https://forge.invalid/o/facts/src/branch/main/{PORTS}"
     assert [r.one("[data-fact]").text for r in rows] == [      # newest chat first
         "homelab Prometheus port = 9091", "homelab Grafana port = 3001"]
     first = rows[0]
@@ -114,6 +118,7 @@ def test_changed_place_shown_without_yes_button(client, inst):
     hosts = page.one(f'[data-page="{HOSTS}"]')
     assert "Stelle geändert" in hosts.text and "Neu abgleichen" in hosts.text
     assert hosts.all("[data-diff]") == []
+    assert hosts.one("[data-file] a").text == HOSTS        # the file stays named without a diff
     assert _buttons(hosts) == {"Neu abgleichen": "release", "Nein": "reject"}
     ports = page.one(f'[data-page="{PORTS}"]').all("[data-proposal]")
     assert [_buttons(row) for row in ports] == [{"Ja": "confirm", "Nein": "reject"}] * 2

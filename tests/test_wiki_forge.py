@@ -28,6 +28,7 @@ def test_edit_and_history_urls_quote_the_path():
     assert forge.edit_url("main", "chats/2026/a b.md") == f"{WEB}/_edit/main/chats/2026/a%20b.md"
     assert (forge.history_url("main", "chats/2026/a b.md")
             == f"{WEB}/commits/branch/main/chats/2026/a%20b.md")
+    assert forge.view_url("main", "chats/2026/a b.md") == f"{WEB}/src/branch/main/chats/2026/a%20b.md"
     # Everything but "/" that a URL treats specially is quoted, umlauts as UTF-8.
     assert forge.edit_url("main", "topics/ä#?.md") == f"{WEB}/_edit/main/topics/%C3%A4%23%3F.md"
     assert forge.edit_url("spine/wiki", "index.md") == f"{WEB}/_edit/spine/wiki/index.md"

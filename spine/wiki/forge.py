@@ -69,6 +69,10 @@ class Forge(Protocol):
         """The web page with the commits that changed `path` on `branch`."""
         ...
 
+    def view_url(self, branch: str, path: str) -> str:
+        """The web page that shows `path` as it is on `branch`."""
+        ...
+
     def repository(self) -> tuple[bool, bool]:
         """(empty, user_can_push) of the repository for the token's user: whether it has no
         commit yet, and whether the user may push to it. Best effort: the user's permission on

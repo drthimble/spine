@@ -184,6 +184,9 @@ class FakeForge:
     def history_url(self, branch, path):
         return f"https://forge.invalid/o/wiki/commits/branch/{branch}/{path}"
 
+    def view_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/src/branch/{branch}/{path}"
+
     def branch_rights(self, branch):
         self._call("branch_rights", branch)
         return self.rights

@@ -16,6 +16,7 @@ from spine.config import SinkConfig
 from spine.facts import decide
 from spine.facts.decide import FactsError
 from spine.facts.store import FactStore, Proposal
+from spine.wiki.forges import FORGES
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable, checked_ssot, db_message, read_only
 
 log = logging.getLogger(__name__)
@@ -32,9 +33,11 @@ class ProposalView:
 
 @dataclass(frozen=True)
 class PageFacts:
-    """The open proposals of one page of the facts wiki, the newest chat first."""
+    """The open proposals of one page of the facts wiki, the newest chat first; `url` shows the
+    page on the forge (its branch as spine.toml names it)."""
     page: str
     proposals: tuple[ProposalView, ...]
+    url: str = ""
 
 
 @dataclass(frozen=True)
@@ -87,8 +90,10 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool) -> Si
     for proposal in proposals:      # FactStore.open: by page, then the newest chat first
         diff = _diff(sink, proposal) if with_diffs else None
         pages.setdefault(proposal.page, []).append(ProposalView(proposal, diff, _far(diff)))
+    forge = FORGES[sink.forge](sink.web_url, None)     # only for links: no token, no API call
     return SinkFacts(sink.name, len(proposals),
-                     tuple(PageFacts(page, tuple(views)) for page, views in pages.items()))
+                     tuple(PageFacts(page, tuple(views), forge.view_url(sink.branch, page))
+                           for page, views in pages.items()))
 
 
 def _far(diff: list[tuple[str, str]] | None) -> frozenset[int]:

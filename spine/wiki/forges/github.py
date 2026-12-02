@@ -76,6 +76,9 @@ class GitHubForge(RestForge):
     def history_url(self, branch: str, path: str) -> str:
         return f"{self._web}/commits/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
 
+    def view_url(self, branch: str, path: str) -> str:
+        return f"{self._web}/blob/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
+
     # -- API -----------------------------------------------------------------------------------
 
     def repository(self) -> tuple[bool, bool]:
