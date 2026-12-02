@@ -93,7 +93,7 @@ def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
 def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
     """Delete the proposal `id`, its entries back in the inbox unassigned (FactStore.release):
     the next run matches them against the page as it is then. Nothing is pulled, no `author`
-    needed, the facts wiki is not touched (spec §6: written only after a human saw the edit).
+    needed, the facts wiki is not touched (Spine writes there only an edit a human saw).
     FactsError for an unknown id."""
     get(store, sink, id)
     store.release(sink.name, id)

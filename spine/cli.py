@@ -1048,20 +1048,20 @@ def _cmd_wiki_edit(args) -> int:
 
 
 def _cmd_delete(args) -> int:
-    """Delete whole chats from the SSOT and from every targeted sink that can delete. Without
-    --yes only a preview is printed (rc 2). Every chat id is checked before anything is touched
-    (an unknown one: rc 2). A wiki is checked as far as deleting needs
-    (wiring._prepare_wiki_forge: the repo, the token, the forge); with --yes, every sink that
-    can delete (a `delete` hook) and has a `pull` hook (a wiki) is pulled once before anything
-    is deleted (a facts sink is not: delete writes nothing into the facts wiki, its inbox goes
-    with the chat); either failing stops the command before it touches the SSOT or any sink. Then each chat is deleted (delete_document);
-    one whose sink fails does not stop the others. A chat leaves the SSOT only once every
-    configured sink that can delete has deleted it in this run: after a failed sink or a --sink
-    run it stays on the delete list with its events, the run ends with rc 2 and the line
-    `re-run to finish: <ids>`, and a re-run finishes it. Without sinks, --ssot-only deletes
-    from the SSOT alone; it is refused with sinks. The run's "delete" details hold one entry
-    per chat: its id, `purged`, the status per sink and the `pending` deleting sinks (failed or
-    not touched). A pull request that published a deletion is named on the wiki's status line."""
+    """Delete whole chats from the SSOT and from every targeted sink that can delete. Without --yes
+    only a preview is printed (rc 2). Every chat id is checked before anything is touched (an
+    unknown one: rc 2). A wiki is checked as far as deleting needs (wiring._prepare_wiki_forge: the
+    repo, the token, the forge); with --yes, every sink that can delete (a `delete` hook) and has a
+    `pull` hook (a wiki) is pulled once before anything is deleted (a facts sink is not: delete
+    writes nothing into the facts wiki, its inbox goes with the chat); either failing stops the
+    command before it touches the SSOT or any sink. Then each chat is deleted (delete_document); one
+    whose sink fails does not stop the others. A chat leaves the SSOT only once every configured
+    sink that can delete has deleted it in this run: after a failed sink or a --sink run it stays on
+    the delete list with its events, the run ends with rc 2 and the line `re-run to finish: <ids>`,
+    and a re-run finishes it. Without sinks, --ssot-only deletes from the SSOT alone; it is refused
+    with sinks. The run's "delete" details hold one entry per chat: its id, `purged`, the status per
+    sink and the `pending` deleting sinks (failed or not touched). A pull request that published a
+    deletion is named on the wiki's status line."""
     cfg = getattr(args, "_config", None)
     has_sinks = cfg is not None and bool(cfg.sinks)
     if args.ssot_only and has_sinks:
@@ -1392,10 +1392,10 @@ def _cmd_facts_show(args) -> int:
 
 def _cmd_facts_decide(args) -> int:
     """`spine facts confirm|reject|release ID…`: decide each proposal in turn (decide.confirm,
-    decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or `<id>: <error>`; rc 2 if
-    one failed. confirm without spine.toml's `author` is refused before anything is pulled.
-    Recorded as the run's "facts": the action, the sink, the ids and those of each outcome and
-    the `failed` ones; the errors are the run's `error`."""
+    decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or
+    `<id>: <error>`; rc 2 if one failed. confirm without spine.toml's `author` is refused
+    before anything is pulled. Recorded as the run's "facts": the action, the sink, the ids and
+    those of each outcome and the `failed` ones; the errors are the run's `error`."""
     sink_cfg = _facts_sink(args)
     cfg, action = args._config, args.facts_cmd
     if action == "confirm" and cfg.author is None:
