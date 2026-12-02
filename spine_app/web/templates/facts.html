@@ -5,15 +5,17 @@
 {# One card per facts sink (queries.facts), id="sink-<name>": its open proposals grouped by page
    of the facts wiki, the newest chat first. A proposal shows its facts (each with the day of its
    chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
-   its scope), the head naming its file (linked to the page on the forge, data-file), the edit as
-   a diff (the changed lines with 1 line around them; a "More context" toggle before them shows 5
-   lines, no JavaScript: `details.more[open] ~ .diff .far`; the rows are blocks with nothing
-   between them, as a line break in the <pre> would show as an empty line), and the reason. "Yes"
-   and "No" run `spine facts confirm|reject <id> --sink <name>` as a job (web.facts), locked
-   while a job runs; the run panel shows it. A proposal whose place changed in the page (or whose
-   page is gone or unreadable) has no diff and no "Yes": "Match again" runs release, which writes
-   nothing and puts its facts back for the next run to match against the page as it is then;
-   "No" rejects them. #}
+   its scope; with several facts an x beside each: `reject <id> --fact <n>`, only that fact is
+   rejected and the others go back to be matched again, as the edit was written for all of
+   them), the head naming its file (linked to the page on the forge, data-file) with a "More
+   context" toggle, the edit as a diff (the changed lines with 1 line around them; the open
+   toggle shows 5 lines, no JavaScript: `.diff-file:has(details.more[open]) + .diff .far`; the
+   rows are blocks with nothing between them, as a line break in the <pre> would show as an
+   empty line), and the reason. "Yes" and "No" run `spine facts confirm|reject <id> --sink
+   <name>` as a job (web.facts), locked while a job runs; the run panel shows it. A proposal
+   whose place changed in the page (or whose page is gone or unreadable) has no diff and no
+   "Yes": "Match again" runs release, which writes nothing and puts its facts back for the next
+   run to match against the page as it is then; "No" rejects them. #}
 {% block head %}{{ page_head(t("facts.title"), crumbs=[(t("facts.crumb"), none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
@@ -42,10 +44,11 @@
         {% if fact.scope %}<span class="chip" data-scope>{{ fact.scope }}</span>{% endif %}
         <span class="chip" data-origin>{{ t("facts.origin.user") if fact.origin == "user" else t("facts.origin.observed") }}</span>
         <span class="minor">{{ fact.chat_date[:10] }} · <a href="{{ url_for('chats.chat', id=fact.document_id) }}">{{ t("facts.chat") }}</a></span>
+        {% if proposal.entries|length > 1 %}<button class="btn plain fact-no" type="submit" name="fact" value="{{ entry.id }}" formaction="{{ url_for('facts.decide', command='reject') }}" title="{{ t("facts.reject_fact") }}" aria-label="{{ t("facts.reject_fact") }}" data-fact-no{% if locked %} disabled{% endif %}>✗</button>{% endif %}
       </div>
       {% endfor %}
-      {% if item.far %}<details class="more"><summary>{{ t("facts.more_context") }}</summary></details>{% endif %}
-      <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a></div>
+      <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>
+        {%- if item.far %}<details class="more"><summary>{{ t("facts.more_context") }}</summary></details>{% endif %}</div>
       {% if item.diff is none %}
       {{ note("warn", text=t("facts.changed"), inset=true) }}
       {% else %}

@@ -118,19 +118,20 @@ spine facts list --sink facts               # the open proposals
 spine facts show 12 --sink facts            # one proposal: facts, reason, diff
 spine facts confirm 12 14 --sink facts      # yes: write each edit into the facts wiki
 spine facts reject 13 --sink facts          # no: drop the proposal and its facts
+spine facts reject 16 --fact 41 --sink facts   # no to fact 41 only: the others match again
 spine facts release 15 --sink facts         # match again: put its facts back, write nothing
 ```
 
 `list` prints one line per open proposal, by page and newest chat first: its id, the page, the
 fact (`<topic> <key> = <value>`, `+N` for N more facts in the same edit) and the day of the
-newest chat. `show` prints the proposal's facts, each with its chat and day, the LLM's reason
+newest chat. `show` prints the proposal's facts, each with its id, its chat and day, the LLM's reason
 and the edit as a diff with five lines of context, against the page as Spine's clone has it
 now (nothing is pulled). When the edit's `old` text is no longer exactly once on the page, it
 says `the place changed` instead.
 
 ```text
 proposal 12: homelab/ports.md (change)
-homelab Grafana port = 3001, chat perplexity:3f2a… (2026-11-30)
+fact 41: homelab Grafana port = 3001, chat perplexity:3f2a… (2026-11-30)
 reason: The chat names another port.
  | Port | Service |
  |------|---------|
@@ -184,7 +185,14 @@ even when the page has its place back.
 Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)`, `<id>: changed (…)`,
 `<id>: rejected`, `<id>: released`, or `<id>: <error>` for an unknown id or a failure; the
 others still run, and the command ends with rc 2 if one failed. The run log keeps the decision
-under `facts`: the action, the sink, the ids, the ids of each outcome and the failed ones.
+under `facts`: the action, the sink, the ids (and `fact`), the ids of each outcome and the
+failed ones.
+
+**Reject one fact** (`reject ID --fact N`, one proposal only): when an edit carries several
+facts and one of them is wrong, fact N is rejected as above and the proposal is dropped; its
+other facts go back to the inbox, and the next run writes a new edit for them, which you see
+and decide again. Nothing of the old edit is kept, since it was written for all of its facts.
+It prints `<id>: rejected (fact N; the other facts go back to be matched again)`.
 
 ## The run log
 

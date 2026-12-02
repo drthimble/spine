@@ -1368,8 +1368,8 @@ def _cmd_facts_list(args) -> int:
 
 
 def _cmd_facts_show(args) -> int:
-    """`spine facts show ID`: the proposal's page and kind, its facts (decide.fact_line), the
-    LLM's reason and the edit as a diff with 5 lines of context against the page in the clone
+    """`spine facts show ID`: the proposal's page and kind, its facts (`fact <id>: ` and
+    decide.fact_line, the id for `reject --fact`), the LLM's reason and the edit as a diff with 5 lines of context against the page in the clone
     as it is (nothing pulled), or `the place changed`. rc 2 for an unknown id or a page that
     cannot be read."""
     sink_cfg = _facts_sink(args)
@@ -1381,7 +1381,7 @@ def _cmd_facts_show(args) -> int:
             return _error(args, str(exc))
     print(f"proposal {proposal.id}: {proposal.page} ({proposal.kind})")
     for entry in proposal.entries:
-        print(decide.fact_line(entry))
+        print(f"fact {entry.id}: {decide.fact_line(entry)}")
     print(f"reason: {proposal.reason}")
     if lines is None:
         print("the place changed")
@@ -1393,11 +1393,16 @@ def _cmd_facts_show(args) -> int:
 def _cmd_facts_decide(args) -> int:
     """`spine facts confirm|reject|release ID…`: decide each proposal in turn (decide.confirm,
     decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or
-    `<id>: <error>`; rc 2 if one failed. confirm without spine.toml's `author` is refused
-    before anything is pulled. Recorded as the run's "facts": the action, the sink, the ids and
-    those of each outcome and the `failed` ones; the errors are the run's `error`."""
+    `<id>: <error>`; rc 2 if one failed. `reject ID --fact N` rejects only fact N of the one
+    proposal ID, its other facts go back to be matched again. confirm without spine.toml's
+    `author` is refused before anything is pulled. Recorded as the run's "facts": the action,
+    the sink, the ids (and `fact`, if given) and those of each outcome and the `failed` ones; the
+    errors are the run's `error`."""
     sink_cfg = _facts_sink(args)
     cfg, action = args._config, args.facts_cmd
+    fact = getattr(args, "fact", None)
+    if fact is not None and len(set(args.ids)) != 1:
+        return _error(args, "facts: --fact takes one proposal ID")
     if action == "confirm" and cfg.author is None:
         return _error(args, "facts: confirm needs `author` in spine.toml (the author of the "
                             "commit)")
@@ -1405,6 +1410,8 @@ def _cmd_facts_decide(args) -> int:
     ids = list(dict.fromkeys(args.ids))
     record = {"action": action, "sink": sink_cfg.name, "ids": ids, "confirmed": [],
               "rejected": [], "changed": [], "released": [], "failed": []}
+    if fact is not None:
+        record["fact"] = fact
     args._run_details["facts"] = record
     errors: list[str] = []
     with closing(FactStore(_resolve_db(args))) as store:
@@ -1415,7 +1422,7 @@ def _cmd_facts_decide(args) -> int:
                 elif action == "release":
                     decided = decide.release(cfg, sink_cfg, store, proposal_id)
                 else:
-                    decided = decide.reject(cfg, sink_cfg, store, proposal_id)
+                    decided = decide.reject(cfg, sink_cfg, store, proposal_id, fact=fact)
             except decide.FactsError as exc:
                 record["failed"].append(proposal_id)
                 errors.append(f"{proposal_id}: {exc}")
@@ -1920,8 +1927,12 @@ def _build_parser() -> argparse.ArgumentParser:
                        "changes them; the facts wiki is not touched"),
             ("release", "match again: drop each proposal and put its facts back for the next "
                         "run to match against the page anew; the facts wiki is not touched")):
-        facts_command(name, _cmd_facts_decide, help=help_text).add_argument(
-            "ids", nargs="+", type=int, metavar="ID")
+        sp = facts_command(name, _cmd_facts_decide, help=help_text)
+        sp.add_argument("ids", nargs="+", type=int, metavar="ID")
+        if name == "reject":
+            sp.add_argument("--fact", type=int, default=None, metavar="N",
+                            help="reject only the fact N of the one proposal ID (`show` names "
+                                 "its facts); its other facts go back to be matched again")
 
     pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",

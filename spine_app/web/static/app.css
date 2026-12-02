@@ -106,15 +106,16 @@ details.advanced p+.fields{margin-top:12px}
 /* The unconfirmed facts (facts.html): a diff of one edit under the head naming its file, a line
    each; the sign comes from the line's kind. */
 .facts-page{padding:10px 16px}
-.diff-file{margin:6px 0 0;padding:4px 10px;border:1px solid var(--line2);border-radius:6px 6px 0 0;background:var(--soft);font:600 12px var(--mono);overflow-wrap:anywhere}
+.diff-file{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin:6px 0 0;padding:4px 10px;border:1px solid var(--line2);border-radius:6px 6px 0 0;background:var(--soft);font:600 12px var(--mono);overflow-wrap:anywhere}
 .diff-file+pre.diff{margin-top:0;border-top:0;border-radius:0 0 6px 6px}
 form.proposal{padding:8px 0;border-top:1px solid var(--line2)}
 .fact-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 pre.diff{margin:6px 0;padding:8px 10px;overflow:auto;background:var(--soft);border:1px solid var(--line2);border-radius:6px;font:12px/1.45 var(--mono)}
 pre.diff .dl{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 pre.diff .dl.far{display:none}
-details.more[open]~pre.diff .dl.far{display:block}
-details.more{margin:6px 0 0;font-size:12px}
+.diff-file:has(details.more[open])+pre.diff .dl.far{display:block}
+.diff-file details.more{font-weight:400}
+.fact-line .btn.fact-no{padding:1px 8px;font-size:12px}
 details.more summary{cursor:pointer;color:var(--muted)}
 pre.diff .dl::before{content:attr(data-kind) " ";white-space:pre}
 pre.diff .dl[data-kind="+"]{background:var(--green-soft)}

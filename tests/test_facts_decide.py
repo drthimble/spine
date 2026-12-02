@@ -70,6 +70,14 @@ class _Decide(_FactsSetup):
         with closing(FactStore(self.db)) as store:
             return decide.release(self.config, self.sink, store, proposal)
 
+    def reject_fact(self, proposal: int, entry: int) -> Decided:
+        with closing(FactStore(self.db)) as store:
+            return decide.reject(self.config, self.sink, store, proposal, fact=entry)
+
+    def entry_ids(self, proposal: int) -> list[int]:
+        with closing(FactStore(self.db)) as store:
+            return [e.id for e in store.get("facts", proposal).entries]
+
     def inbox(self):
         with closing(FactStore(self.db)) as store:
             return store.unassigned("facts"), store.inbox_count("facts")
@@ -419,3 +427,34 @@ def test_release_unknown_id(tmp_path, monkeypatch):
     with pytest.raises(FactsError, match=f"no open proposal {proposal + 1} "):
         s.release(proposal + 1)
     assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_reject_one_fact_releases_the_others(tmp_path, monkeypatch):
+    """No for one fact of a proposal: that fact is settled as rejected, the others go back to be
+    matched again; the facts wiki is not touched."""
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"))
+    port, bind = s.entry_ids(proposal)
+    before = s.origin_log()
+    assert s.reject_fact(proposal, port) == Decided(
+        proposal, "rejected", f"fact {port}; the other facts go back to be matched again")
+    assert s.proposals() == []
+    unassigned, count = s.inbox()
+    assert count == 1 and [e.id for e in unassigned] == [bind]
+    with closing(FactStore(s.db)) as store:                 # the rejected one stays settled
+        assert not store.put("facts", fact())
+        assert [e.id for e in store.unassigned("facts")] == [bind]
+    assert s.origin_log() == before
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+
+
+@needs_git
+def test_reject_a_fact_of_another_proposal(tmp_path, monkeypatch):
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    first = s.propose()
+    second = s.propose(fact("Grafana bind", "0.0.0.0"))
+    (other,) = s.entry_ids(second)
+    with pytest.raises(FactsError, match=f"proposal {first} has no fact {other}"):
+        s.reject_fact(first, other)
+    assert len(s.proposals()) == 2

@@ -1,7 +1,9 @@
 """The page of the unconfirmed facts: per facts sink the open proposals of its facts wiki, each
 with its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
 of Yes when its place changed: release, which writes nothing and puts its facts back for the
-next run). Deciding runs `spine facts confirm|reject|release <ids…> --sink <name>` as a job of
+next run), and with several facts an x beside each (`reject <id> --fact <n>`: only that fact, the
+others go back to be matched again). Deciding runs `spine facts confirm|reject|release <ids…>
+--sink <name>` as a job of
 the runner, shown in the run panel of the page; the app never writes the SSOT or the facts wiki
 itself. Only ids of open proposals of that sink are sent (at most MAX_IDS per job); the CLI
 checks them again. The navigation's item with the number of open proposals comes from here as
@@ -91,8 +93,13 @@ def decide(command: str):
         return _to_page(error="unavailable")
     if not set(ids) <= allowed:
         return _to_page(error="stale")
+    fact = form.get("fact")                 # the x beside one fact: reject only that fact
+    if fact is not None and (command != "reject" or len(ids) != 1
+                             or not (fact.isascii() and fact.isdigit())):
+        return _to_page(error="stale")
+    only = ("--fact", fact) if fact is not None else ()
     code = start_job(f"{t(COMMANDS[command])}: {name}",
-                     one_step(("facts", command, *ids, "--sink", name)))
+                     one_step(("facts", command, *ids, *only, "--sink", name)))
     return _to_page(error=code) if code else _to_page()
 
 

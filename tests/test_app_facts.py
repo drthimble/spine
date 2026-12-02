@@ -277,3 +277,41 @@ def test_diff_has_no_text_between_its_rows(client, inst):
     assert diffs
     for diff in diffs:
         assert re.sub(r"<span [^>]*>.*?</span>", "", diff, flags=re.DOTALL) == ""
+
+
+def test_no_per_fact_with_more_than_one_fact(client, inst, runner):
+    """A proposal of several facts has a No (x) beside each fact: it rejects that fact only, as
+    `spine facts reject ID --fact N`; one with one fact has none (its No does the same)."""
+    with closing(FactStore(inst.home / "spine.db")) as store:
+        open_ = store.open("facts")
+        two = next(p for p in open_ if p.page == HOSTS)
+        store.put("facts", fact("mini ssh", "22"))
+        extra = next(e.id for e in store.unassigned("facts") if e.fact.key == "mini ssh")
+        store.release("facts", two.id)
+        ids = [e.id for e in two.entries] + [extra]
+        pid = store.add_proposal("facts", HOSTS, "change", two.old, two.new, "two", ids,
+                                 when="2026-12-01T00:00:00+00:00")
+    page = _page(client)
+    item = page.one(f'[data-proposal="{pid}"]')
+    buttons = item.all("[data-fact-no]")
+    assert [b["value"] for b in buttons] == [str(i) for i in ids]
+    assert all(b["formaction"] == "/facts/reject" and b["name"] == "fact" for b in buttons)
+    assert all(r.all("[data-fact-no]") == [] for r in page.all("[data-proposal]")
+               if r["data-proposal"] != str(pid))
+    response = client.post(f"{BASE}/facts/reject", headers=OWN,
+                           data={"sink": "facts", "id": str(pid), "fact": str(ids[1])})
+    assert response.status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    assert [s.argv for s in job.steps] == [
+        ("facts", "reject", str(pid), "--fact", str(ids[1]), "--sink", "facts")]
+
+
+def test_no_per_fact_refuses_a_bad_fact(client, inst, runner):
+    pid = _ids(inst)["| mini | 10.0.0.3 |"]
+    def post(**data):
+        return client.post(f"{BASE}/facts/reject", headers=OWN, data={"sink": "facts", **data})
+    assert post(id=str(pid), fact="x").headers["Location"] == "/facts?error=stale"
+    assert post(id=[str(pid), str(pid + 1)], fact="1").headers["Location"] == "/facts?error=stale"
+    assert client.post(f"{BASE}/facts/confirm", headers=OWN, data={
+        "sink": "facts", "id": str(pid), "fact": "1"}).headers["Location"] == "/facts?error=stale"

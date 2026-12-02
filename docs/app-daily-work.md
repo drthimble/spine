@@ -155,14 +155,17 @@ edits to pages of the facts wiki; nothing is written until you decide here.
 The page has a card per facts sink, its proposals grouped by page of the facts wiki, the newest
 chat first. A proposal shows its fact or facts (with the day of the chat, a link to the chat's
 page, and whether it was "seen" in the chat or "said by you"), the file it edits (a link to the
-page on the forge), the edit as a diff (by default
-only the changed lines with 1 line around them; "More context" above it shows 5 lines, if there
-are more), and the reason the language model gave.
+page on the forge, with "More context" beside it), the edit as a diff (by default only the
+changed lines with 1 line around them; "More context" shows 5 lines, if there are more), and
+the reason the language model gave.
 
 - **Yes** runs `spine facts confirm <id> --sink <name>` as a run: Spine commits exactly that edit
   and pushes it to the facts wiki's branch.
 - **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped and its facts are
   not proposed again (unless a newer chat changes them); the wiki stays as it is.
+- **✗** beside a fact (only when an edit carries several) runs `spine facts reject <id> --fact
+  <n> --sink <name>`: that fact alone is rejected, the others go back to the inbox and the next
+  run proposes a new edit for them.
 
 A proposal whose place changed in the page (the text it replaces is no longer there exactly
 once, or the page is gone or cannot be read) shows "place changed" instead of a diff. It has no

@@ -230,3 +230,13 @@ def test_a_proposal_is_a_change(store):
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         store.add_proposal("s", "p.md", "add", "o", "n", "r", [entry.id], when="w")
     assert store.count("s") == 0 and len(store.unassigned("s")) == 1
+
+
+def test_reject_fact_settles_it_and_releases_the_others(store):
+    """One fact of a proposal rejected: it stays settled as "rejected", the proposal goes, its
+    other facts are unassigned for the next run."""
+    pid, (a, b) = _two_entries_one_proposal(store)
+    store.reject_fact("s", pid, a)
+    assert store.get("s", pid) is None
+    assert [e.id for e in store.unassigned("s")] == [b]
+    assert _settled(store) == {"a": "rejected", "b": None}

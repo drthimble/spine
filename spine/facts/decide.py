@@ -81,12 +81,21 @@ def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
     return proposal
 
 
-def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
+def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
+           fact: int | None = None) -> Decided:
     """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the facts
-    wiki is not touched. FactsError for an unknown id."""
-    get(store, sink, id)
-    store.resolve(sink.name, id, "rejected")
-    return Decided(id, "rejected", "")
+    wiki is not touched. With `fact` (an entry of the proposal) only that fact is rejected and
+    the others go back to be matched again (FactStore.reject_fact): the edit was written for all
+    of them, so no part of it is kept. FactsError for an unknown id or a fact not in it."""
+    proposal = get(store, sink, id)
+    if fact is None:
+        store.resolve(sink.name, id, "rejected")
+        return Decided(id, "rejected", "")
+    if fact not in {entry.id for entry in proposal.entries}:
+        raise FactsError(f"proposal {id} has no fact {fact}")
+    store.reject_fact(sink.name, id, fact)
+    others = "; the other facts go back to be matched again" if len(proposal.entries) > 1 else ""
+    return Decided(id, "rejected", f"fact {fact}{others}")
 
 
 def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
