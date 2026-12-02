@@ -116,7 +116,7 @@ class _Facts:
 def counts(**given) -> dict:
     base = {"inbox": 0, "new": 0, "expired": 0, "routed": 0, "unrouted": 0, "pages": 0,
             "proposals": 0, "same": 0, "calls": 0, "repairs": 0, "input_tokens": 0,
-            "output_tokens": 0, "failed_pages": []}
+            "output_tokens": 0, "failed_pages": [], "dropped_edits": []}
     return base | given
 
 
@@ -332,3 +332,23 @@ def test_a_chat_without_enrichment_fails_and_comes_back(tmp_path):
     assert sink.enrichment == "required"
     assert sink.namespace == str(tmp_path.resolve())
     assert sink.pull() == "local"
+
+
+@needs_git
+def test_an_invalid_edit_drops_alone_the_valid_ones_become_proposals(tmp_path):
+    """Still invalid after the repair round: the valid edits of the page become proposals, the
+    invalid one is named in dropped_edits and its fact stays in the inbox without a proposal,
+    for the next run."""
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact(), hard_fact("9091", key="Prometheus port")])
+    answer = edits(change("| 3000 | Grafana |", "| 3001 | Grafana |", 0),
+                   change("| 9090 | Prometheus |", "| 9091 | Prometheus |", 1))
+    summary = f.run(routes(PAGE, PAGE), answer, answer)
+    ((page, reason),) = summary.finish["dropped_edits"]
+    assert page == PAGE and "edit 1 (change): old text not found" in reason
+    assert summary.finish | {"dropped_edits": []} == counts(
+        inbox=2, new=2, routed=2, pages=1, proposals=1, calls=3, repairs=1, input_tokens=300,
+        output_tokens=30)
+    (proposal,) = f.proposals()
+    assert [e.fact.key for e in proposal.entries] == ["Grafana port"]
+    assert f.unchanged()

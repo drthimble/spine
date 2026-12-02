@@ -200,3 +200,30 @@ def test_page_edits_fact_without_digits_is_not_checked():
     tally = LLMTally()
     page_edits(client, "p.md", TEXT, [valued("enabled")], tally)
     assert tally.repairs == 0
+
+
+def test_page_edits_spaces_at_line_ends_need_no_repair():
+    text = "# NAS\n\n| port | use |  \n|---|---|\n| 22 | ssh |\n"
+    client = FakeChatClient([reply(edits=[edit(old="| port | use |\n|---|---|  ",
+                                                new="| port | use |\n|---|---|\n| 1 | x |")])])
+    tally = LLMTally()
+    got = page_edits(client, "p.md", text, [valued("1")], tally)
+    assert got[0].old == "| port | use |  \n|---|---|" and tally.repairs == 0
+
+
+def test_page_edits_still_invalid_after_the_repair_keeps_the_valid_edits():
+    """After the repair round the edits that hold on their own are kept; dropped_edits says why
+    the others went (their facts stay in the inbox for the next run)."""
+    bad = [edit(entries=(0,)), edit(entries=(1,), old="nowhere", new="| 1 | value1 |")]
+    client = FakeChatClient([reply(edits=bad)] * 2)
+    dropped: list[str] = []
+    got = page_edits(client, "p.md", TEXT, [valued("value"), fact(1)], LLMTally(),
+                     dropped=dropped)
+    assert got == [Edit("change", (0,), "| 22 | ssh |", "| 2222 | ssh |", "r")]
+    assert len(dropped) == 1 and "edit 1 (change): old text not found" in dropped[0]
+
+
+def test_page_edits_nothing_valid_still_raises():
+    client = FakeChatClient([reply(edits=[edit(old="nowhere")])] * 2)
+    with pytest.raises(FactsLLMError, match="not found"):
+        page_edits(client, "p.md", TEXT, [valued("value")], LLMTally(), dropped=[])

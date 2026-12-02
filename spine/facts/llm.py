@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from spine.enrich.llm import AnswerCutOff, LLMCallError, LLMTally, ask_json, strict_object
-from spine.facts.edits import Edit, PageInfo, check_edits
+from spine.facts.edits import Edit, PageInfo, check_edits, fit_old, valid_edits
 from spine.facts.store import Fact
 
 ROUTE_BATCH = 60                       # facts per routing call
@@ -61,15 +61,22 @@ def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
     """Raise ValueError if a `change` leaves out a number of the value of a fact it names: the
     LLM must copy values exactly, not invent or alter them (a port 30012 for 30010)."""
     for number, edit in enumerate(edits):
-        if edit.kind != "change":
-            continue
-        for index in edit.entries:
-            for found in _NUMBER.findall(facts[index].value):
-                if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", edit.new):
-                    raise ValueError(f"edit {number}: fact {index} has the value "
-                                     f"{facts[index].value!r}, but its `new` text lacks the "
-                                     f"number {found}; values, numbers above all, must be "
-                                     f"copied exactly from the fact")
+        error = _value_error(number, edit, facts)
+        if error is not None:
+            raise ValueError(error)
+
+
+def _value_error(number: int, edit: Edit, facts: list[Fact]) -> str | None:
+    """What _check_values says of the edit `number`, or None."""
+    if edit.kind != "change":
+        return None
+    for index in edit.entries:
+        for found in _NUMBER.findall(facts[index].value):
+            if not re.search(rf"(?<!\d){re.escape(found)}(?!\d)", edit.new):
+                return (f"edit {number}: fact {index} has the value {facts[index].value!r}, but "
+                        f"its `new` text lacks the number {found}; values, numbers above all, "
+                        f"must be copied exactly from the fact")
+    return None
 
 
 def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> list[str | None]:
@@ -114,9 +121,16 @@ def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> 
     return result
 
 
-def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally) -> list[Edit]:
+def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally, *,
+               dropped: list[str] | None = None) -> list[Edit]:
     """The edits that put `facts` on the page `path` with the full `text`, checked with
-    check_edits. Raises FactsLLMError."""
+    check_edits and the value check, an `old` that differs from the page only in spaces at line
+    ends taken as the page has it (fit_old). Raises FactsLLMError. With `dropped` (a list), an
+    answer still invalid after the repair round keeps the edits that hold on their own
+    (valid_edits and the value check, each edit alone) and `dropped` gets why each other one
+    went: its facts are named by no edit and wait for the next run. Nothing kept: FactsLLMError
+    as without."""
+    answered: list[list[Edit]] = []         # the edits of the latest answer that parsed
     edit = strict_object({"kind": {"type": "string", "enum": ["change", "same"]},
                           "entries": {"type": "array", "items": {"type": "integer"}},
                           "old": {"type": "string"}, "new": {"type": "string"},
@@ -137,12 +151,32 @@ def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally)
                            for k in ("kind", "old", "new", "reason"))):
                 raise ValueError(f"edit {number} needs kind, entries (integers), old, new, "
                                  "reason as strings")
-            edits.append(Edit(item["kind"], tuple(entries), item["old"], item["new"],
-                              item["reason"]))
+            edits.append(fit_old(text, Edit(item["kind"], tuple(entries), item["old"],
+                                            item["new"], item["reason"])))
+        answered[:] = [edits]
         check_edits(text, edits, len(facts))
         _check_values(edits, facts)
         return edits
 
     user = (f"Page {path}:\n<<<PAGE\n{text}\nPAGE>>>\n\nFacts:\n{_facts_text(facts)}")
-    return _ask(client, _prompt("page.md"), user, response_format, validate, tally,
-                f"edits for {path}")
+    try:
+        return _ask(client, _prompt("page.md"), user, response_format, validate, tally,
+                    f"edits for {path}")
+    except FactsLLMError:
+        if dropped is None or not answered:
+            raise
+        edits = answered[0]
+        fitting, reasons = valid_edits(text, edits, len(facts))
+        kept = []
+        for number, edit in enumerate(edits):
+            if not any(edit is fit for fit in fitting):
+                continue
+            error = _value_error(number, edit, facts)
+            if error is None:
+                kept.append(edit)
+            else:
+                reasons.append(error)
+        if not kept:
+            raise
+        dropped.extend(reasons)
+        return kept

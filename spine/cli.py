@@ -797,7 +797,9 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
     `page_failures` (the wiki's pages that failed) and a `FACTS FAILED <page>: <reason>` line
     per [page, reason] of its `failed_pages` (the facts wiki's pages whose edits could not be
-    had), then the other values as `finish: key=value …`. Of what the wiki's publish added,
+    had) and a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `dropped_edits`
+    (an invalid edit left out, the page's other edits kept: no failure), then the other values
+    as `finish: key=value …`. Of what the wiki's publish added,
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
     `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page (of a wiki or
@@ -805,6 +807,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     facts_failures = rest.pop("failed_pages", None) or []
+    facts_dropped = rest.pop("dropped_edits", None) or []
     error = rest.pop("publish_error", None)
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
@@ -812,6 +815,8 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         say(coded(f"  PAGE FAILED {entry}", entry))
     for page, reason in facts_failures:
         print(f"  FACTS FAILED {page}: {reason}")
+    for page, reason in facts_dropped:
+        print(f"  FACTS DROPPED {page}: {reason}")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
         print(f"  NOTE: push to {branch} refused (protected branch); "

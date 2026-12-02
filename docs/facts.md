@@ -78,8 +78,17 @@ other sinks still run.
    existing table, list or section rather than start a new one. A `same` entry is settled;
    every change becomes an open proposal. An invalid answer gets one repair round.
 
-A page whose answer stays invalid fails for this run: its entries stay in the inbox without a
-proposal, and the next sync tries it again.
+An `old` that differs from the page only in spaces or tabs at line ends (they are invisible,
+and the LLM tends to move or drop them, as the two spaces of a Markdown line break) counts as
+the page's own text when it is exactly once there that way; the proposal keeps the page's
+text, and you see the diff against the page before anything is written. A space inside a line
+or at its start must match.
+
+When the answer stays invalid after the repair round, the edits that hold on their own are kept
+and become proposals; each other edit is left out and named in a `FACTS DROPPED <page>:
+<reason>` line, and its facts stay in the inbox without a proposal for the next sync. A page
+with no valid edit at all fails for this run (`FACTS FAILED`): its entries stay in the inbox
+without a proposal, and the next sync tries it again.
 
 ## The inbox
 
@@ -199,7 +208,7 @@ again)`.
 
 After the counts line, `spine sync` prints the sink's line. The run log (see
 [architecture.md](architecture.md#run-log)) keeps the same values under
-`sinks.<name>.finish`, with `failed_pages` as a list of `[page, reason]`:
+`sinks.<name>.finish`, with `failed_pages` and `dropped_edits` as lists of `[page, reason]`:
 
 ```text
 new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=0
@@ -216,6 +225,8 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
 - `calls`, `repairs`, `input_tokens`, `output_tokens`: what the LLM calls of the run spent.
 - `FACTS FAILED <page>: <reason>`, one line per page that failed; it makes the sync end with
   rc 2.
+- `FACTS DROPPED <page>: <reason>`, one line per edit left out of an answer whose other edits
+  were kept; no failure, the rc stays.
 
 ## Costs
 

@@ -1757,7 +1757,12 @@ def test_print_finish_shows_what_publish_returned(capsys):
         ({"committed": True, "page_failures": ["a/b: x"], "publish_error": "boom"}, True,
          ["  PAGE FAILED a/b: x", "  finish: committed=True", "  PUBLISH FAILED: boom"]),
         ({"committed": True, "publish_error": "boom"}, True,
-         ["  finish: committed=True", "  PUBLISH FAILED: boom"])]
+         ["  finish: committed=True", "  PUBLISH FAILED: boom"]),
+        # A facts sink: a dropped edit is said, but is no failure; a failed page is one.
+        ({"proposals": 1, "failed_pages": [], "dropped_edits": [["p.md", "edit 1: x"]]}, False,
+         ["  FACTS DROPPED p.md: edit 1: x", "  finish: proposals=1"]),
+        ({"proposals": 0, "failed_pages": [["p.md", "y"]], "dropped_edits": []}, True,
+         ["  FACTS FAILED p.md: y", "  finish: proposals=0"])]
     for details, failed, lines in cases:
         assert _print_finish(details, "trunk") is failed
         assert capsys.readouterr().out.splitlines() == lines

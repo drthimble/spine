@@ -100,7 +100,10 @@ class FactsSink:
         neither routed nor proposed again (FactStore.put); `expired` counts the open entries
         that aged out. A page whose call fails
         (FactsLLMError) or whose text cannot be read keeps its entries without a proposal for
-        the next run and is named in `failed_pages` ([page, reason]). A failed routing call
+        the next run and is named in `failed_pages` ([page, reason]). A page whose answer stays
+        invalid after the repair round but has edits that hold on their own keeps those as
+        proposals (page_edits' `dropped`); each edit that went is named in `dropped_edits`
+        ([page, reason]) and its facts wait for the next run. A failed routing call
         raises FactsLLMError (the runner reports it; the inbox stays as it is). Returns the
         counts of the run."""
         sink, store, tally = self.name, self._store, LLMTally()
@@ -108,6 +111,7 @@ class FactsSink:
                   "routed": 0, "unrouted": 0, "pages": 0, "proposals": 0, "same": 0}
         self._new = 0
         failed: list[list[str]] = []
+        dropped_edits: list[list[str]] = []
         entries = store.unassigned(sink)
         routes: list[str | None] = []
         if entries:
@@ -129,13 +133,16 @@ class FactsSink:
             on_page = sorted([*proposed, *new], key=lambda e: e.id)
             try:
                 text = (self.repo / page).read_text(encoding="utf-8")
-                edits = page_edits(self._client, page, text, [e.fact for e in on_page], tally)
+                dropped: list[str] = []
+                edits = page_edits(self._client, page, text, [e.fact for e in on_page], tally,
+                                   dropped=dropped)
             except FactsLLMError as exc:
                 failed.append([page, str(exc)])
                 continue
             except (OSError, UnicodeDecodeError) as exc:
                 failed.append([page, os_reason(exc)])
                 continue
+            dropped_edits.extend([page, reason] for reason in dropped)
             for edit in edits:
                 ids = [on_page[i].id for i in edit.entries]
                 if edit.kind == "same":
@@ -147,4 +154,5 @@ class FactsSink:
                     counts["proposals"] += 1
         return {"inbox": store.inbox_count(sink), **counts, "calls": tally.calls,
                 "repairs": tally.repairs, "input_tokens": tally.input_tokens or 0,
-                "output_tokens": tally.output_tokens or 0, "failed_pages": failed}
+                "output_tokens": tally.output_tokens or 0, "failed_pages": failed,
+                "dropped_edits": dropped_edits}

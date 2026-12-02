@@ -213,9 +213,13 @@ wörtlich), und die vorhandene Tabelle, Liste oder den passenden Abschnitt forts
 Tabelle anzulegen, auch wenn der passende Abschnitt weiter unten steht oder noch leer ist.
 
 Die Antwort wird geprüft: gültiges JSON, `old` kommt genau einmal vor, Änderungen überschneiden sich nicht, jeder
-Eintrag kommt genau einmal vor. Eine ungültige Antwort bekommt eine Reparaturrunde (wie bei Themenseiten); scheitert
-auch die, scheitert die Seite für diesen Lauf (`FACTS FAILED <seite>: <grund>`, rc 2); ihre Einträge bleiben ohne
-Vorschlag im Korb, und der nächste Lauf versucht es wieder.
+Eintrag kommt genau einmal vor. Ein `old`, das sich von der Seite nur in Leerzeichen/Tabs am Zeilenende unterscheidet
+und so genau einmal vorkommt, gilt als der Text der Seite (der Vorschlag speichert den Seitentext; der Mensch sieht den
+Diff gegen die Seite). Eine ungültige Antwort bekommt eine Reparaturrunde (wie bei Themenseiten); ist auch die
+ungültig, bleiben die Edits, die für sich gültig sind, und werden Vorschläge; jeder andere fällt weg (`FACTS DROPPED
+<seite>: <grund>`, kein Fehler), seine Fakten bleiben ohne Vorschlag im Korb. Bleibt kein gültiger Edit, scheitert die
+Seite für diesen Lauf (`FACTS FAILED <seite>: <grund>`, rc 2); ihre Einträge bleiben ohne Vorschlag im Korb, und der
+nächste Lauf versucht es wieder.
 
 ### 5. SSOT
 

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from spine.facts.edits import (Edit, PageInfo, apply, check_edits, context, page_index,
+from spine.facts.edits import (Edit, PageInfo, apply, check_edits, context, fit_old, page_index,
+                               valid_edits,
                                with_line_ends)
 
 
@@ -181,3 +182,46 @@ def test_with_line_ends_maps_old_and_new_to_crlf_on_a_crlf_page():
 def test_change_at_a_crlf_last_line_without_line_end():
     old, new = with_line_ends("a\r\nb", "b", "b\nx")
     assert apply("a\r\nb", "change", old, new) == "a\r\nb\r\nx"
+
+
+TABLE = ("### Dev\n\n| Port | Service |\n|------|---------|\n|      |         |  \n\n## Next\n")
+
+
+def test_fit_old_takes_the_page_text_when_only_spaces_at_line_ends_differ():
+    """The LLM moved the two spaces at the end of the empty row onto the line above (a real
+    case): old is not in the page as written, but exactly once when spaces and tabs at line
+    ends are ignored; the edit then takes the page's own text as old, nothing else changes."""
+    wrong = "| Port | Service |\n|------|---------|  "
+    got = fit_old(TABLE, Edit("change", (0,), wrong, "x", "r"))
+    assert got == Edit("change", (0,), "| Port | Service |\n|------|---------|", "x", "r")
+    check_edits(TABLE, [fit_old(TABLE, Edit("change", (0,), wrong, "x", "r"))], 1)
+
+
+def test_fit_old_leaves_everything_else_alone():
+    exact = Edit("change", (0,), "| Port | Service |", "x", "r")
+    assert fit_old(TABLE, exact) is exact
+    same = Edit("same", (0,), "", "", "r")
+    assert fit_old(TABLE, same) is same
+    # Not a line end: a space inside a line is text, never ignored.
+    inner = Edit("change", (0,), "| Port |  Service |", "x", "r")
+    assert fit_old(TABLE, inner) is inner
+    assert fit_old("foo bar\n", Edit("change", (0,), "foo ", "x", "r")).old == "foo "
+    # Twice when loosened: left as it is, check_edits says why.
+    twice = "a  \nb\na\nb\n"
+    assert fit_old(twice, Edit("change", (0,), "a\nb ", "x", "r")).old == "a\nb "
+    # Leading spaces are text as well.
+    assert fit_old(TABLE, Edit("change", (0,), " ## Next", "x", "r")).old == " ## Next"
+
+
+def test_valid_edits_keeps_the_good_ones_and_says_why_the_others_go():
+    text = "# P\n\n| a | 1 |\n| b | 2 |\n| c | 3 |\n"
+    edits = [Edit("change", (0,), "| a | 1 |", "| a | 9 |", "r"),
+             Edit("change", (1,), "| nowhere |", "x", "r"),
+             Edit("change", (2,), "| a | 1 |\n| b | 2 |", "y", "r"),    # overlaps edit 0
+             Edit("change", (0, 3), "| c | 3 |", "z", "r"),               # entry 0 again
+             Edit("same", (4,), "", "", "r"),
+             Edit("change", (5,), "| b | 2 |", "| b | 8 |", "r")]
+    kept, dropped = valid_edits(text, edits, 7)
+    assert kept == [edits[0], edits[4], edits[5]]
+    assert [reason.split(":")[0] for reason in dropped] == [
+        "edit 1 (change)", "edits 0 and 2 overlap in the page text", "edit 3"]
