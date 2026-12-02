@@ -280,6 +280,22 @@ def test_other_pages_keep_their_proposals(tmp_path):
 
 
 @needs_git
+def test_a_linked_page_never_reaches_the_llm(tmp_path):
+    """A page of the facts wiki that is a symbolic link to a file outside the clone is not in
+    the index the LLM sees, and its content is never sent."""
+    f = _Facts(tmp_path)
+    secret = tmp_path / "secret.md"
+    secret.write_text("# Secret\n\nsecret-token-123\n", encoding="utf-8")
+    (f.repo / "homelab" / "notes.md").symlink_to(secret)
+    git(f.repo, "add", "-A")
+    git(f.repo, "commit", "-q", "-m", "a link")
+    f.chat()
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    sent = json.dumps(f.client.calls)
+    assert "secret-token-123" not in sent and "homelab/notes.md" not in sent
+
+
+@needs_git
 def test_a_failed_page_keeps_its_entries_without_proposal(tmp_path):
     f = _Facts(tmp_path)
     f.chat()

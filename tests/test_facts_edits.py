@@ -31,6 +31,19 @@ def test_page_index_skips_readme_index_and_underscore(tmp_path):
     assert got[1].headings == ("## Grafana",)
 
 
+def test_page_index_leaves_out_linked_pages(tmp_path):
+    """A facts wiki is shared: a page that is a symbolic link (or lies in a linked folder) is
+    never read, so a link to a file outside the clone cannot reach the LLM."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.md").write_text("# Secret\n\ntoken = abc\n", encoding="utf-8")
+    repo = tmp_path / "repo"
+    _write(repo, "ports.md", "# Ports\n")
+    (repo / "notes.md").symlink_to(outside / "secret.md")
+    (repo / "linked").symlink_to(outside, target_is_directory=True)
+    assert [p.path for p in page_index(repo)] == ["ports.md"]
+
+
 def test_page_index_survives_bad_front_matter(tmp_path):
     _write(tmp_path, "p.md", "---\nnot a pair\n---\n# T\n")
     assert page_index(tmp_path)[0].title == "T"

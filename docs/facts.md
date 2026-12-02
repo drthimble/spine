@@ -66,7 +66,9 @@ other sinks still run.
 2. Entries older than `max_chat_age_days` leave the inbox, with their proposal.
 3. Every open entry without a proposal is routed to a page of the facts wiki: one LLM call per
    60 entries gets the page index (path, title, `type`, `description` and headings of every
-   page but `README.md`, `INDEX.md` and paths with a segment that starts with `_`). An entry
+   page but `README.md`, `INDEX.md`, paths with a segment that starts with `_` and symbolic
+   links: a shared wiki must not get a link's target, which may lie outside the clone, into
+   the prompt). An entry
    that fits no page is settled (`unrouted`, see [The inbox](#the-inbox)).
 4. Each page that got new entries has its open proposals dropped and gets one LLM call with its
    current text and all its entries. Each edit the LLM proposes names its entries, its kind
@@ -198,8 +200,9 @@ even when the page has its place back.
 Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)`, `<id>: changed (…)`,
 `<id>: rejected`, `<id>: released`, or `<id>: <error>` for an unknown id or a failure; the
 others still run, and the command ends with rc 2 if one failed. The run log keeps the decision
-under `facts`: the action, the sink, the ids (and `fact`), the ids of each outcome and the
-failed ones.
+under `facts`: the action, the sink, the ids (and `facts`), the ids of each outcome and the
+failed ones; a token that cannot be read fails each id with its line. `list` and `show` only
+read and write no run.
 
 **Reject some facts** (`reject ID --fact N [--fact M…]`, one proposal only): when an edit
 carries several facts and some of them are wrong, those are rejected as above and the proposal

@@ -63,7 +63,7 @@ DEFAULT_CONFIG = "spine.toml"
 # args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki",
 # "approve", "reject", "facts"), and _error and _warn the run's "error" and "warnings". `import`
 # is recorded too, by _cmd_import itself once its dump is checked ("import"), so a bad dump
-# creates no file.
+# creates no file. `spine facts list|show` only read and write no run (_only_reads).
 _RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject",
                       "facts")
 
@@ -1428,9 +1428,12 @@ def _cmd_facts_decide(args) -> int:
                     decided = decide.release(cfg, sink_cfg, store, proposal_id)
                 else:
                     decided = decide.reject(cfg, sink_cfg, store, proposal_id, facts=facts)
-            except decide.FactsError as exc:
+            except (decide.FactsError, wiring.SinkSetupError) as exc:
+                # A token that cannot be read (wiring.SinkSetupError) fails this id like any
+                # other error; the others still run.
                 record["failed"].append(proposal_id)
-                errors.append(f"{proposal_id}: {exc}")
+                text = exc.text if isinstance(exc, wiring.SinkSetupError) else str(exc)
+                errors.append(f"{proposal_id}: {text}")
                 print(errors[-1])
                 continue
             record[decided.outcome].append(proposal_id)
@@ -1964,6 +1967,11 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _only_reads(args) -> bool:
+    """A recorded command that only reads and so writes no run: `spine facts list|show`."""
+    return args.cmd == "facts" and getattr(args, "facts_cmd", None) in ("list", "show")
+
+
 def main(argv=None) -> int:
     """Parse `argv`, load the config and run the command: a recorded one (_RECORDED_COMMANDS)
     inside its run record. A config error and a database the command cannot use end it with
@@ -1982,7 +1990,7 @@ def main(argv=None) -> int:
     # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it
     # with one line wherever it shows, also while the run log is opened.
     try:
-        if args.cmd in _RECORDED_COMMANDS:
+        if args.cmd in _RECORDED_COMMANDS and not _only_reads(args):
             return _run_recorded(args, _command)
         return _command(args)
     except sqlite3.Error as exc:

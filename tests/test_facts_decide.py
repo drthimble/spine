@@ -460,3 +460,13 @@ def test_reject_a_fact_of_another_proposal(tmp_path, monkeypatch):
     with pytest.raises(FactsError, match=f"proposal {first} has no fact {other}"):
         s.reject_facts(first, other)
     assert len(s.proposals()) == 2
+
+
+def test_confirm_needs_the_branch_on_the_forge():
+    """A facts wiki whose branch the forge lacks yet (a new, empty repository): confirm writes
+    nothing, as a failed push could not be undone (no origin/<branch> to reset to)."""
+    class NoBranch:
+        def fast_forward(self):
+            return "no remote branch"
+    with pytest.raises(FactsError, match="no branch"):
+        decide._pull(NoBranch())

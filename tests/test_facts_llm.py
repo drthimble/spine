@@ -251,6 +251,12 @@ def test_page_edits_number_only_in_an_unchanged_line_is_rejected():
     client = FakeChatClient([reply(edits=[kept])] * 2)
     with pytest.raises(FactsLLMError, match="30010"):
         page_edits(client, "p.md", text, [valued("30010")], LLMTally())
+    # A kept row whose spaces at its end the LLM dropped is still the row it keeps.
+    spaced = "| port | use |\n|---|---|\n| 30010 | Thalamus |  \n"
+    stripped = edit(old="| 30010 | Thalamus |  ", new="| 30010 | Thalamus |\n| 30012 | proxy |")
+    client = FakeChatClient([reply(edits=[stripped])] * 2)
+    with pytest.raises(FactsLLMError, match="30010"):
+        page_edits(client, "p.md", spaced, [valued("30010")], LLMTally())
     renamed = edit(old="| 30010 | Thalamus |", new="| 30010 | proxy |")
     client = FakeChatClient([reply(edits=[renamed])])
     assert page_edits(client, "p.md", text, [valued("30010")], LLMTally())[0].new == (

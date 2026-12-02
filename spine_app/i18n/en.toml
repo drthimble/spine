@@ -478,6 +478,7 @@ none = "No proposal is selected."
 toomany = "At most {max} proposals at a time."
 stale = "The proposals have changed in the meantime. Please reload the page and try again."
 unavailable = "The proposals cannot be read right now (the reason is below); nothing was decided."
+marked = "There is no Yes with marked facts: the edit was written for all of them. Reject the marked ones or unmark them; nothing was decided."
 
 # The chats list (chats.html, spine_app/web/chats.py). “Delete” is also the title of the job that
 # deletes.

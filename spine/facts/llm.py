@@ -69,13 +69,13 @@ def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
 
 def _value_error(number: int, edit: Edit, facts: list[Fact]) -> str | None:
     """What _check_values says of the edit `number`, or None. A number counts only in a line
-    of `new` the edit changes or adds (one that is not a line of `old`): a row the edit keeps as
-    it is does not carry the fact (30010 of another service, kept, beside a new row with
+    of `new` the edit changes or adds (one that is not a line of `old`, spaces at line ends not
+    counted): a row the edit keeps as it is does not carry the fact (30010 of another service, kept, beside a new row with
     30012)."""
     if edit.kind != "change":
         return None
-    kept = set(edit.old.split("\n"))
-    changed = "\n".join(line for line in edit.new.split("\n") if line not in kept)
+    kept = {line.rstrip() for line in edit.old.split("\n")}    # spaces at the end: no change
+    changed = "\n".join(line for line in edit.new.split("\n") if line.rstrip() not in kept)
     for index in edit.entries:
         for found in _NUMBER.findall(facts[index].value):
             # A decimal comma and point are one (a German "1,5" is "1.5" on an English page).

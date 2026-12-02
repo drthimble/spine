@@ -182,11 +182,15 @@ def _pull(publisher: Publisher) -> None:
     file with uncommitted changes is refused (commit_paths would take a hand edit of the page
     along, a reset after a failure would throw it away), so is a commit origin lacks (the push
     must carry the confirmed edit alone); nothing is ever committed or merged. Any failure is a
-    FactsError, nothing written."""
+    FactsError, nothing written; so is a branch the forge lacks yet (a failed push could not be
+    undone: there is no origin/<branch> to reset to)."""
     try:
-        publisher.fast_forward()
+        result = publisher.fast_forward()
     except WikiRepoError as exc:
         raise FactsError(str(exc)) from None
+    if result == "no remote branch":
+        raise FactsError("the forge has no branch of the facts wiki yet; push its first commit "
+                         "by hand")
 
 
 def _page_text(repo: Path, page: str) -> str | None:

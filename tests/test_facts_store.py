@@ -245,3 +245,14 @@ def test_reject_fact_settles_it_and_releases_the_others(store):
     pid = store.add_proposal("s", "p.md", "change", "", "new", "r", [b, c], when="2026-02-01")
     store.reject_facts("s", pid, [b, c])                    # all of them: as a plain reject
     assert _settled(store) == {"a": "rejected", "b": "rejected", "c": "rejected"}
+
+
+def test_a_proposal_of_another_sink_is_left_alone(store):
+    """release, resolve and reject_facts name the sink: a proposal id of another sink changes
+    nothing there, its entries stay on it."""
+    pid, ids = _two_entries_one_proposal(store)
+    store.release("t", pid)
+    store.resolve("t", pid, "rejected")
+    store.reject_facts("t", pid, ids[:1])
+    assert [e.id for e in store.get("s", pid).entries] == ids
+    assert _settled(store) == {"a": None, "b": None}

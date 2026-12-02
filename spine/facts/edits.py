@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
+from spine.wiki.repo import LinkedFileError, refuse_linked
 
 _SKIP_NAMES = ("README.md", "INDEX.md")
 
@@ -30,6 +31,17 @@ class Edit:
 
 def _skipped(rel: Path) -> bool:
     return rel.name in _SKIP_NAMES or any(part.startswith("_") for part in rel.parts)
+
+
+def _linked(repo: Path, file: Path) -> bool:
+    """Whether `file` must not be read (refuse_linked: a symbolic link, one in a linked folder,
+    or outside `repo`): the facts wiki is shared, and a link's target must never reach the
+    LLM."""
+    try:
+        refuse_linked(repo, file)
+    except LinkedFileError:
+        return True
+    return False
 
 
 def _page(repo: Path, file: Path) -> PageInfo:
@@ -57,12 +69,12 @@ def _page(repo: Path, file: Path) -> PageInfo:
 
 def page_index(repo: Path) -> list[PageInfo]:
     """Every `*.md` page of the facts wiki checkout `repo`, sorted by path, without README.md,
-    INDEX.md and paths with a segment that starts with `_`. `title` is the first H1 (else the file
+    INDEX.md, paths with a segment that starts with `_` and linked files (_linked). `title` is the first H1 (else the file
     name), `type` and `description` come from the front matter ("" if missing), `headings` are
     the other headings, as written."""
     files = (f for f in repo.rglob("*.md")
              if f.is_file() and not _skipped(f.relative_to(repo))
-             and ".git" not in f.relative_to(repo).parts)
+             and ".git" not in f.relative_to(repo).parts and not _linked(repo, f))
     return [_page(repo, f) for f in sorted(files, key=lambda f: f.relative_to(repo).as_posix())]
 
 

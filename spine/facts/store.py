@@ -215,8 +215,9 @@ class FactStore:
             raise ValueError(f"outcome must be confirmed or rejected, not {outcome!r}")
         with self._con:
             self._con.execute(
-                "UPDATE fact_inbox SET settled = ?, proposal = NULL "
-                "WHERE sink = ? AND proposal = ?", (outcome, sink, proposal_id))
+                "UPDATE fact_inbox SET settled = ?, proposal = NULL WHERE sink = ? AND proposal = ? "
+                "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
+                (outcome, sink, proposal_id, sink))
             self._delete_proposals([proposal_id], sink)
 
     def reject_facts(self, sink: str, proposal_id: int, entry_ids: Iterable[int]) -> None:
@@ -226,8 +227,9 @@ class FactStore:
         with self._con:
             self._con.executemany(
                 "UPDATE fact_inbox SET settled = 'rejected', proposal = NULL "
-                "WHERE sink = ? AND proposal = ? AND id = ?",
-                [(sink, proposal_id, entry_id) for entry_id in entry_ids])
+                "WHERE sink = ? AND proposal = ? AND id = ? "
+                "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
+                [(sink, proposal_id, entry_id, sink) for entry_id in entry_ids])
             self._delete_proposals([proposal_id], sink)
 
     def count(self, sink: str) -> int:
@@ -248,10 +250,13 @@ class FactStore:
         return Proposal(*row, tuple(entries))
 
     def _delete_proposals(self, ids: list[int], sink: str | None = None) -> None:
-        """Inside a transaction: delete the proposals (of `sink`, if given), unassign entries."""
+        """Inside a transaction: delete the proposals (of `sink`, if given: one of another sink
+        is left as it is) and unassign their entries."""
         for proposal_id in ids:
+            if sink is not None and self._con.execute(
+                    "SELECT 1 FROM fact_proposals WHERE id = ? AND sink = ?",
+                    (proposal_id, sink)).fetchone() is None:
+                continue
             self._con.execute("UPDATE fact_inbox SET proposal = NULL WHERE proposal = ?",
                               (proposal_id,))
-            self._con.execute("DELETE FROM fact_proposals WHERE id = ?"
-                              + (" AND sink = ?" if sink else ""),
-                              (proposal_id, sink) if sink else (proposal_id,))
+            self._con.execute("DELETE FROM fact_proposals WHERE id = ?", (proposal_id,))

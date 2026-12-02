@@ -337,8 +337,11 @@ def test_no_per_fact_refuses_a_bad_fact(client, inst, runner):
     assert post(id=str(pid), fact="x").headers["Location"] == "/facts?error=stale"
     assert post(id=str(pid), fact=["1", "²"]).headers["Location"] == "/facts?error=stale"
     assert post(id=[str(pid), str(pid + 1)], fact="1").headers["Location"] == "/facts?error=stale"
-    assert client.post(f"{BASE}/facts/confirm", headers=OWN, data={
-        "sink": "facts", "id": str(pid), "fact": "1"}).headers["Location"] == "/facts?error=stale"
+    # Yes is only greyed out while a fact is marked: sent anyway (a key), it says why not.
+    response = client.post(f"{BASE}/facts/confirm", headers=OWN, data={
+        "sink": "facts", "id": str(pid), "fact": "1"})
+    assert response.headers["Location"] == "/facts?error=marked"
+    assert "kein Ja" in _page(client, "/facts?error=marked").text
 
 
 def test_two_facts_sinks_each_have_their_card(client, inst, runner):

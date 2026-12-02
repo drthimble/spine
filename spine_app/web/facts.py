@@ -35,6 +35,7 @@ ERRORS = {
     "toomany": text_key("facts.errors.toomany"),    # with {max}: MAX_IDS, shared with approvals
     "stale": text_key("facts.errors.stale"),
     "unavailable": text_key("facts.errors.unavailable"),
+    "marked": text_key("facts.errors.marked"),      # Yes (or Match again) with marked facts
 }
 
 # The commands of the buttons: the CLI's word and the key of the job's title before the sink.
@@ -93,8 +94,9 @@ def decide(command: str):
     if not set(ids) <= allowed:
         return _to_page(error="stale")
     facts = list(dict.fromkeys(form.getlist("fact")))   # the marked facts: reject only these
-    if facts and (command != "reject" or len(ids) != 1
-                  or not all(fact.isascii() and fact.isdigit() for fact in facts)):
+    if facts and command != "reject":       # Yes is only greyed out (CSS): a key still sends it
+        return _to_page(error="marked")
+    if facts and (len(ids) != 1 or not all(fact.isascii() and fact.isdigit() for fact in facts)):
         return _to_page(error="stale")
     only = tuple(arg for fact in facts for arg in ("--fact", fact))
     code = start_job(f"{t(COMMANDS[command])}: {name}",

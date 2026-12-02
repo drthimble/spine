@@ -469,3 +469,35 @@ def test_a_tags_filter_keeps_a_chat_out_of_the_other_facts_wiki(tmp_path, monkey
     with closing(FactStore(s.db, readonly=True)) as store:
         assert (len(store.open("work")), store.inbox_count("home")) == (1, 0)
     assert sum(len(c.calls) for c in s.clients) == 2           # the home sink asked nothing
+
+
+@needs_git
+def test_facts_confirm_without_a_readable_token_is_one_line_not_a_traceback(tmp_path,
+                                                                           monkeypatch, capsys):
+    """The facts wiki's token cannot be read: each id gets its line, rc 2, nothing written; no
+    traceback (the app shows the job's output)."""
+    from tests.test_facts_decide import _Decide
+    s = _Decide(tmp_path, monkeypatch)
+    first = s.propose()
+    monkeypatch.delenv("SPINE_TEST_TOKEN")
+    capsys.readouterr()
+    assert main(["facts", "confirm", str(first), "--sink", "facts", "--config", str(s.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1 and out[0].startswith(f"{first}: sink 'facts': ")
+    assert "SPINE_TEST_TOKEN" in out[0]
+    assert len(s.proposals()) == 1
+    assert runs(s.db)[0].details["facts"]["failed"] == [first]
+
+
+@needs_git
+def test_facts_list_and_show_write_no_run(tmp_path, monkeypatch, capsys):
+    """Only a decision is a run: list and show only read."""
+    from tests.test_facts_decide import _Decide
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    first = s.propose()
+    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    assert main(["facts", "list", *cfg]) == 0
+    assert main(["facts", "show", str(first), *cfg]) == 0
+    assert runs(s.db) == []
+    assert main(["facts", "reject", str(first), *cfg]) == 0
+    assert [r.details["facts"]["action"] for r in runs(s.db)] == ["reject"]

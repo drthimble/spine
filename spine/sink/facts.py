@@ -19,6 +19,7 @@ from spine.facts.llm import FactsLLMError, page_edits, route
 from spine.facts.store import Entry, Fact, FactStore
 from spine.schema import Event
 from spine.wiki.publish import Publisher
+from spine.wiki.repo import refuse_linked
 
 
 class FactsSink:
@@ -132,6 +133,7 @@ class FactsSink:
             store.drop_page_proposals(sink, page)
             on_page = sorted([*proposed, *new], key=lambda e: e.id)
             try:
+                refuse_linked(self.repo, self.repo / page)    # never a link's target
                 text = (self.repo / page).read_text(encoding="utf-8")
                 dropped: list[str] = []
                 edits = page_edits(self._client, page, text, [e.fact for e in on_page], tally,

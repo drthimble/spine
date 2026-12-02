@@ -484,6 +484,7 @@ none = "Es ist kein Vorschlag ausgewählt."
 toomany = "Höchstens {max} Vorschläge auf einmal."
 stale = "Die Vorschläge haben sich inzwischen geändert. Bitte lade die Seite neu und versuche es noch einmal."
 unavailable = "Die Vorschläge lassen sich gerade nicht lesen (der Grund steht unten); es wurde nichts entschieden."
+marked = "Mit markierten Fakten gibt es kein Ja: Die Änderung wurde für alle Fakten geschrieben. Lehne die markierten ab oder entferne die Markierung; es wurde nichts entschieden."
 
 # Die Liste der Chats (chats.html, spine_app/web/chats.py). „Löschen“ ist auch der Titel des
 # Auftrags, der löscht.
