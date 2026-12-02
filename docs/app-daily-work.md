@@ -146,6 +146,27 @@ The decisions are kept in the SSOT under the sink's name. A sink removed and add
 the same name gets them back; to start afresh, give it another name. That is also why a sink
 keeps its name (see **Sinks**).
 
+## Unconfirmed facts
+
+**Unconfirmed facts** is in the sidebar while `spine.toml` has a facts sink (`provider = "facts"`);
+its number is how many proposals are open over all of them. From your chats, Spine proposes exact
+edits to pages of the facts wiki; nothing is written until you decide here.
+
+The page has a card per facts sink, its proposals grouped by page of the facts wiki, the newest
+chat first. A proposal shows its fact or facts (with the day of the chat, a link to the chat's
+page, and whether it was "seen" in the chat or "said by you"), the edit as a diff with 5 lines of
+context, and the reason the language model gave.
+
+- **Yes** runs `spine facts confirm <id> --sink <name>` as a run: Spine commits exactly that edit
+  and pushes it to the facts wiki's branch.
+- **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped, the wiki stays as
+  it is.
+
+A proposal whose place changed in the page (the text it replaces is no longer there exactly
+once) shows "place changed" instead of a diff and has no **Yes**; say **No**, the next run
+proposes it anew if it still holds. The page only reads: the SSOT read-only and the affected
+pages in the sink's clone of the facts wiki. At most 200 proposals are decided at a time.
+
 ## Chats
 
 **Chats** lists every chat of the SSOT, whatever the sinks: also one not summarized

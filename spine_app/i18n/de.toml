@@ -16,6 +16,7 @@ unfold = "Seitenleiste ausklappen"
 [base.nav]
 overview = "Übersicht"
 approvals = "Freigaben"
+facts = "Unbestätigte Fakten"
 chats = "Chats"
 settings = "Einstellungen"
 thalamus = "Thalamus ↗"
@@ -23,6 +24,10 @@ thalamus = "Thalamus ↗"
 [base.nav.approvals_open]
 one = "{count} Freigabe offen"
 other = "{count} Freigaben offen"
+
+[base.nav.facts_open]
+one = "{count} Fakt offen"
+other = "{count} Fakten offen"
 
 # Datum und Namen der Filter (spine_app/web/filters.py), nie aus der Locale des Systems: die
 # Wochentage ab Montag, die Monate ab Januar.
@@ -441,6 +446,38 @@ none = "Es ist kein Chat ausgewählt."
 toomany = "Höchstens {max} Chats auf einmal."
 stale = "Die Freigaben haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
 unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Grund steht unten); es wurde nichts entschieden."
+
+# Die Seite „Unbestätigte Fakten“ (facts.html, spine_app/web/facts.py). Ihre Befehle sind auch
+# die Titel der Aufträge, die sie starten, vor dem Namen des Ziels.
+[facts]
+title = "Unbestätigte Fakten"
+crumb = "Vorschläge für das Fakten-Wiki"
+help = "Aus deinen Chats schlägt Spine genaue Änderungen an Seiten des Fakten-Wikis vor. Geschrieben wird erst, wenn du „Ja“ sagst: Dann committet Spine genau diese eine Änderung und schiebt sie auf den Zweig des Wikis. „Nein“ verwirft den Vorschlag; das Wiki bleibt, wie es ist."
+confirm = "Bestätigen"
+reject = "Ablehnen"
+yes = "Ja"
+no = "Nein"
+chat = "Chat"
+reason = "Begründung"
+changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal. Bitte „Nein“ sagen; der nächste Lauf schlägt es neu vor, wenn es noch gilt."
+no_open = "Keine offenen Vorschläge."
+
+# Im Kopf der Karte eines Ziels: wie viele Vorschläge auf eine Entscheidung warten.
+[facts.open]
+one = "{count} Vorschlag offen"
+other = "{count} Vorschläge offen"
+
+# Woher ein Fakt kommt.
+[facts.origin]
+observed = "gesehen"
+user = "von dir gesagt"
+
+# Warum nichts entschieden wurde (facts.ERRORS).
+[facts.errors]
+none = "Es ist kein Vorschlag ausgewählt."
+toomany = "Höchstens {max} Vorschläge auf einmal."
+stale = "Die Vorschläge haben sich inzwischen geändert. Bitte lade die Seite neu und versuche es noch einmal."
+unavailable = "Die Vorschläge lassen sich gerade nicht lesen (der Grund steht unten); es wurde nichts entschieden."
 
 # Die Liste der Chats (chats.html, spine_app/web/chats.py). „Löschen“ ist auch der Titel des
 # Auftrags, der löscht.

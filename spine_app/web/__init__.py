@@ -3,8 +3,8 @@ app on 127.0.0.1. The only part of spine_app that imports Flask at module level.
 
 Each page has a module with its blueprint: `session` (the start URL, the health check, quitting),
 `language` (the request's language, its texts t() and the switcher), `overview`, `run_panel`
-(the run panel of every page with a job), `approvals`, `chats` (the list and the one page of a
-chat) and the package `settings` (its four pages, a blueprint each: settings.BLUEPRINTS). Their
+(the run panel of every page with a job), `approvals`, `facts` (the unconfirmed facts), `chats`
+(the list and the one page of a chat) and the package `settings` (its four pages, a blueprint each: settings.BLUEPRINTS). Their
 routes are plain functions that read what the app shares from its AppState (`state`); `filters`
 are the templates' filters, `security` the guards."""
 from __future__ import annotations
@@ -19,8 +19,8 @@ from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
 from spine_app.i18n import LANGUAGE_NAMES, text_key
 from spine_app.instance import Instance
-from spine_app.web import (approvals, chats, language, overview, run_panel, session, settings,
-                           sidebar)
+from spine_app.web import (approvals, chats, facts, language, overview, run_panel, session,
+                           settings, sidebar)
 from spine_app.web.filters import FILTERS
 from spine_app.web.security import cookie_name, install_guard
 from spine_app.web.state import EXTENSION, AppState
@@ -65,7 +65,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
                                          token=token, cookie=cookie, shutdown=shutdown,
                                          today=today)
     for blueprint in (session.bp, language.bp, sidebar.bp, overview.bp, run_panel.bp,
-                      *settings.BLUEPRINTS, approvals.bp, chats.bp):
+                      *settings.BLUEPRINTS, approvals.bp, facts.bp, chats.bp):
         app.register_blueprint(blueprint)
     # The texts of the request's language: t() a global, so imported macros have it as well.
     app.jinja_env.globals["t"] = language.t

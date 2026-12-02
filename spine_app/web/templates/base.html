@@ -44,6 +44,8 @@
         <button class="icon" type="submit" name="folded" value="{{ '0' if folded else '1' }}" aria-label="{{ fold_label }}" title="{{ fold_label }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
       </form>
     </div>
+    {# "Unconfirmed facts" only while a sink of a spine.toml the core accepts is a facts sink; its
+       number is the open proposals over all of them (facts.facts_nav). #}
     {# "Approvals" only while a sink of a spine.toml the core accepts has approval = "manual"; its
        number is the open chats (approvals.approvals_nav, read once per page load). "Thalamus"
        only while [app] thalamus is on (overview.thalamus_nav, the switch alone); it opens
@@ -53,10 +55,14 @@
        That file is a copy of Thalamus' src/thalamus/interfaces/web/static/thalamus-favicon.svg,
        byte for byte: copy it again when Thalamus' icon changes. #}
     {% set open_approvals = approvals_nav() %}
+    {% set open_facts = facts_nav() %}
     <nav class="nav">
       <a{% if nav == "overview" %} class="on" aria-current="page"{% endif %} href="{{ url_for('overview.page') }}"{% if folded %} title="{{ t('base.nav.overview') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></svg><span class="label">{{ t("base.nav.overview") }}</span></a>
       {% if open_approvals is not none %}
       <a{% if nav == "approvals" %} class="on" aria-current="page"{% endif %} href="{{ url_for('approvals.page') }}"{% if folded %} title="{{ t('base.nav.approvals') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.6-3.8"/></svg><span class="label">{{ t("base.nav.approvals") }}</span>{% if open_approvals %}<span class="badge" data-chip title="{{ t('base.nav.approvals_open', count=open_approvals) }}">{{ open_approvals }}</span>{% endif %}</a>
+      {% endif %}
+      {% if open_facts is not none %}
+      <a{% if nav == "facts" %} class="on" aria-current="page"{% endif %} href="{{ url_for('facts.page') }}"{% if folded %} title="{{ t('base.nav.facts') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8h-10z"/><path d="M5.5 8h5M5.5 10.8h3.5"/></svg><span class="label">{{ t("base.nav.facts") }}</span>{% if open_facts %}<span class="badge" data-chip title="{{ t('base.nav.facts_open', count=open_facts) }}">{{ open_facts }}</span>{% endif %}</a>
       {% endif %}
       <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"{% if folded %} title="{{ t('base.nav.chats') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg><span class="label">{{ t("base.nav.chats") }}</span></a>
       <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"{% if folded %} title="{{ t('base.nav.settings') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg><span class="label">{{ t("base.nav.settings") }}</span></a>

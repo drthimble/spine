@@ -17,6 +17,7 @@ unfold = "Expand sidebar"
 [base.nav]
 overview = "Overview"
 approvals = "Approvals"
+facts = "Unconfirmed facts"
 chats = "Chats"
 settings = "Settings"
 thalamus = "Thalamus ↗"
@@ -24,6 +25,10 @@ thalamus = "Thalamus ↗"
 [base.nav.approvals_open]
 one = "{count} approval open"
 other = "{count} approvals open"
+
+[base.nav.facts_open]
+one = "{count} fact open"
+other = "{count} facts open"
 
 # Dates and names of the filters (spine_app/web/filters.py), never the system's locale: the
 # weekdays from Monday, the months from January.
@@ -435,6 +440,38 @@ none = "No chat is selected."
 toomany = "At most {max} chats at a time."
 stale = "The approvals have changed in the meantime. Please reload the page and try again."
 unavailable = "This sink's approvals cannot be read right now (the reason is below); nothing was decided."
+
+# The unconfirmed facts page (facts.html, spine_app/web/facts.py). Its commands are also the
+# titles of the jobs they start, before the sink's name.
+[facts]
+title = "Unconfirmed facts"
+crumb = "Proposals for the facts wiki"
+help = "From your chats Spine proposes exact edits to pages of the facts wiki. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch. “No” drops the proposal; the wiki stays as it is."
+confirm = "Confirm"
+reject = "Reject"
+yes = "Yes"
+no = "No"
+chat = "Chat"
+reason = "Reason"
+changed = "Place changed: the page no longer has this place exactly once. Please say “No”; the next run proposes it anew if it still holds."
+no_open = "No open proposals."
+
+# In the head of a sink's card: how many proposals wait for a decision.
+[facts.open]
+one = "{count} proposal open"
+other = "{count} proposals open"
+
+# Where a fact comes from.
+[facts.origin]
+observed = "seen"
+user = "said by you"
+
+# Why nothing was decided (facts.ERRORS).
+[facts.errors]
+none = "No proposal is selected."
+toomany = "At most {max} proposals at a time."
+stale = "The proposals have changed in the meantime. Please reload the page and try again."
+unavailable = "The proposals cannot be read right now (the reason is below); nothing was decided."
 
 # The chats list (chats.html, spine_app/web/chats.py). “Delete” is also the title of the job that
 # deletes.

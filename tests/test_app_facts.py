@@ -1,0 +1,202 @@
+"""spine_app: the page "Unbestätigte Fakten". It lists, per facts sink, the open proposals (exact
+edits of a page of the facts wiki) with a diff of 5 lines of context, read from the SSOT
+(read-only) and the pages in the sink's clone; it decides only by running `spine facts
+confirm|reject IDs --sink NAME` as a job (tests/app_fake_spine.py in place of `python -m spine`);
+the navigation counts the open proposals."""
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+flask = pytest.importorskip("flask")
+
+from spine.facts.store import Fact, FactStore                   # noqa: E402
+from spine.log import EventLog                                  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
+from spine_app.queries.facts import read_facts                  # noqa: E402
+from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
+                               runner, secret)
+from tests.app_html import Node, disabled, english_page, parse  # noqa: E402
+from tests.helpers import ingest_copy                           # noqa: E402
+
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
+SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+FACTS = ('\n[wikis.facts]\nweb_url = "https://forge.invalid/o/facts"\nforge = "forgejo"\n'
+         'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "facts"\nwiki = "facts"\n'
+         'repo = "facts"\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')
+PORTS = "homelab/ports.md"
+HOSTS = "homelab/hosts.md"
+PORTS_TEXT = ("---\ntype: reference\n---\n# Ports\n\n| Port | Service |\n|------|---------|\n"
+              "| 3000 | Grafana |\n| 9090 | Prometheus |\n")
+HOSTS_TEXT = "# Hosts\n\n| Host | IP |\n|------|----|\n| mini | 10.0.0.2 |\n"
+CHAT = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"
+ING = "2026-06-06T00:00:00+00:00"
+
+
+def fact(key, value, *, date="2026-11-30T10:00:00+00:00", origin="observed", doc=CHAT):
+    return Fact(doc, date, "homelab", "port", key, value, "mini", "confirmed", origin)
+
+
+@pytest.fixture
+def inst(tmp_path):
+    """An instance with a facts sink "facts" whose clone holds PORTS and HOSTS, and a SSOT with
+    one chat (CHAT) and three open proposals: two for PORTS (newest chat first:
+    Prometheus), one for HOSTS; pages by name."""
+    inst = open_instance(None, home=tmp_path / "inst")
+    inst.config_path.write_text(SOURCE + FACTS, encoding="utf-8")
+    (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
+    clone = inst.home / "facts" / "homelab"
+    clone.mkdir(parents=True)
+    (inst.home / "facts" / PORTS).write_text(PORTS_TEXT, encoding="utf-8")
+    (inst.home / "facts" / HOSTS).write_text(HOSTS_TEXT, encoding="utf-8")
+    db = inst.home / "spine.db"
+    with closing(EventLog(db)) as log:
+        ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md",
+                    source="perplexity", log=log, now=ING)
+    with closing(FactStore(db)) as store:
+        for f in (fact("Grafana port", "3001", date="2026-11-20T10:00:00+00:00"),
+                  fact("Prometheus port", "9091", origin="user"),
+                  fact("mini ip", "10.0.0.3")):
+            store.put("facts", f)
+        by_key = {e.fact.key: e.id for e in store.unassigned("facts")}
+        store.add_proposal("facts", PORTS, "change", "| 3000 | Grafana |", "| 3001 | Grafana |",
+                           "Another port.", [by_key["Grafana port"]], when="2026-12-01T00:00:00")
+        store.add_proposal("facts", PORTS, "change", "| 9090 | Prometheus |",
+                           "| 9091 | Prometheus |", "Newer.", [by_key["Prometheus port"]],
+                           when="2026-12-01T00:00:00")
+        store.add_proposal("facts", HOSTS, "change", "| mini | 10.0.0.2 |", "| mini | 10.0.0.3 |",
+                           "New address.", [by_key["mini ip"]], when="2026-12-01T00:00:00")
+    return inst
+
+
+def _page(client, path="/facts") -> Node:
+    response = client.get(f"{BASE}{path}")
+    assert response.status_code == 200, response.status_code
+    return parse(response.get_data(as_text=True))
+
+
+def _ids(inst) -> dict[str, int]:
+    with closing(FactStore(inst.home / "spine.db", readonly=True)) as store:
+        return {p.new: p.id for p in store.open("facts")}
+
+
+def test_page_lists_open_grouped_by_page(client, inst):
+    page = _page(client)
+    assert [h.text for h in page.all("[data-page] h4")] == [HOSTS, PORTS]
+    ports = page.one(f'[data-page="{PORTS}"]')
+    rows = ports.all("[data-proposal]")
+    assert [r.one("[data-fact]").text for r in rows] == [      # newest chat first
+        "homelab Prometheus port = 9091", "homelab Grafana port = 3001"]
+    first = rows[0]
+    assert "von dir gesagt" in first.one("[data-origin]").text
+    assert "gesehen" in rows[1].one("[data-origin]").text
+    assert first.one("a[href^='/chats/chat']")["href"].startswith(f"/chats/chat?id={CHAT}")
+    assert "2026-11-30" in first.text and "Newer." in first.text
+    lines = [(l["data-kind"], l.text) for l in first.all("[data-diff] [data-kind]")]
+    assert ("-", "| 9090 | Prometheus |") in lines and ("+", "| 9091 | Prometheus |") in lines
+    assert (" ", "| 3000 | Grafana |") in lines                  # context
+    assert first.one("input[name=id]")["value"] == str(_ids(inst)["| 9091 | Prometheus |"])
+
+
+def test_changed_place_shown_without_yes_button(client, inst):
+    (inst.home / "facts" / HOSTS).write_text("# Hosts\n\nnothing here\n", encoding="utf-8")
+    page = _page(client)
+    hosts = page.one(f'[data-page="{HOSTS}"]')
+    assert "Stelle geändert" in hosts.text
+    assert hosts.all("[data-diff]") == []
+    assert hosts.all("button[value=confirm], [formaction$='/facts/confirm']") == []
+    assert hosts.one("[formaction$='/facts/reject']")
+    ports = page.one(f'[data-page="{PORTS}"]')
+    assert ports.all("[formaction$='/facts/confirm']")
+
+
+def test_confirm_starts_job_with_ids_and_sink(client, inst, runner):
+    ids = _ids(inst)
+    a, b = ids["| 3001 | Grafana |"], ids["| 9091 | Prometheus |"]
+    response = client.post(f"{BASE}/facts/confirm", headers=OWN,
+                           data={"sink": "facts", "id": [str(a), str(b), str(a)]})
+    assert response.status_code == 303 and response.headers["Location"] == "/facts"
+    job = runner.current()
+    assert job is not None and job.wait(TIMEOUT)
+    assert job.title == "Bestätigen: facts"
+    assert [s.argv for s in job.steps] == [("facts", "confirm", str(a), str(b), "--sink",
+                                            "facts")]
+
+
+def test_reject_starts_job(client, inst, runner):
+    pid = _ids(inst)["| 3001 | Grafana |"]
+    response = client.post(f"{BASE}/facts/reject", headers=OWN,
+                           data={"sink": "facts", "id": str(pid)})
+    assert response.status_code == 303
+    job = runner.current()
+    assert job.title == "Ablehnen: facts" and job.wait(TIMEOUT)
+    assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "facts")]
+
+
+def test_refuses_unknown_ids_empty_and_other_commands(client, inst, runner):
+    def post(command, **data):
+        return client.post(f"{BASE}/facts/{command}", headers=OWN, data=data)
+    assert post("confirm", sink="facts", id="99999").headers["Location"] == "/facts?error=stale"
+    assert post("confirm", sink="facts").headers["Location"] == "/facts?error=none"
+    assert post("confirm", sink="nope", id="1").headers["Location"] == "/facts?error=stale"
+    assert post("delete", sink="facts", id="1").status_code == 404
+    many = [str(i) for i in range(201)]
+    assert post("confirm", sink="facts", id=many).headers["Location"] == "/facts?error=toomany"
+    assert runner.current() is None
+
+
+def test_nav_shows_count(client, inst):
+    item = _page(client, "/").one("nav").one('a[href="/facts"]')
+    assert "Unbestätigte Fakten" in item.text and item.chips == ["3"]
+    assert item.one("[data-chip]")["title"] == "3 Fakten offen"
+    page = _page(client)
+    assert page.one("nav").one('a[href="/facts"]').get("aria-current") == "page"
+    with closing(FactStore(inst.home / "spine.db")) as store:
+        for p in store.open("facts"):
+            store.resolve("facts", p.id)
+    assert _page(client, "/").one("nav").one('a[href="/facts"]').chips == []
+
+
+def test_no_facts_sink_no_nav_entry(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _page(client, "/").one("nav").all('a[href="/facts"]') == []
+    inst.config_path.write_text(SOURCE + "aproval = 1\n", encoding="utf-8")      # rejected
+    assert _page(client, "/settings/sinks").one("nav").all('a[href="/facts"]') == []
+
+
+def test_missing_db_is_empty(client, inst):
+    (inst.home / "spine.db").unlink()
+    view = read_facts(inst.config_path)
+    assert view.total == 0 and view.db_error is None
+    page = _page(client)
+    assert page.all("[data-proposal]") == []
+    assert not (inst.home / "spine.db").exists()           # reading never creates it
+
+
+def test_page_reads_ssot_read_only(client, inst):
+    db = inst.home / "spine.db"
+
+    def dump():
+        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            return list(con.iterdump())
+        finally:
+            con.close()
+    before = dump()
+    _page(client)
+    assert dump() == before
+
+
+def test_read_facts_view(inst):
+    view = read_facts(inst.config_path)
+    assert view.total == 3 and view.config_error is None
+    [sink] = view.sinks
+    assert [p.page for p in sink.pages] == [HOSTS, PORTS]
+    assert all(pv.diff for pf in sink.pages for pv in pf.proposals)
+
+
+def test_page_in_english(client, inst):
+    page = english_page(in_english(client).get(f"{BASE}/facts"))
+    assert "said by you" in page.text and "seen" in page.text
+    assert page.one("nav").one('a[href="/facts"]').one("[data-chip]")["title"] == "3 facts open"
