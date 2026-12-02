@@ -7,12 +7,13 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from spine.wiki import git
 from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, Forge,
                               ForgeError, token_hint)
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
-                               differs, fetch, head_commit, merge_remote, push, remote_commit,
-                               require_origin)
+                               commits_ahead, differs, fetch, head_commit, merge_remote, push,
+                               remote_commit, require_origin, uncommitted)
 from spine.wiki.repo import check_repo
 
 # The message of the commit of what an aborted run left.
@@ -93,6 +94,36 @@ class Publisher:
         commit_pending(root, _UNFINISHED, author=self._author)
         self._fetch(root)
         return merge_remote(root, self._branch, author=self._author)
+
+    def fast_forward(self) -> str:
+        """Bring the forge's branch into a clone Spine never commits to on its own (the facts
+        wiki, which a human edits on the forge): check the repo, origin and branch as pull does,
+        then refuse, before fetching, a tracked file with uncommitted changes (staged or not;
+        untracked files do not count), fetch, refuse commits that origin/`branch` lacks, and
+        fast-forward to origin/`branch`. It never commits, merges or takes a side: what a human
+        left in the clone stays as it is. Returns "no remote branch", "up to date" or
+        "fast-forwarded"; every refusal and failure is a WikiRepoError (`the clone <repo> has
+        uncommitted changes (<files>); …`, `the clone <repo> has <n> commit(s) that
+        origin/<branch> lacks; …`)."""
+        root = check_repo(self.repo)
+        require_origin(root)
+        check_branch(root, self._branch)
+        files = uncommitted(root)
+        if files:
+            raise WikiRepoError(f"the clone {root} has uncommitted changes ({', '.join(files)}); "
+                                f"commit or drop them by hand first")
+        self._fetch(root)
+        ahead = commits_ahead(root, self._branch)
+        if ahead:
+            raise WikiRepoError(f"the clone {root} has {ahead} commit(s) that "
+                                f"origin/{self._branch} lacks; push or drop them by hand first")
+        remote = remote_commit(root, self._branch)
+        if remote is None:
+            return "no remote branch"
+        if head_commit(root) == remote:
+            return "up to date"
+        git.output(root, "merge", "--ff-only", "--quiet", f"origin/{self._branch}")
+        return "fast-forwarded"
 
     def publish(self, title: str, body: str) -> dict:
         """Publish `HEAD` to the forge after a commit, or one that an earlier run could not

@@ -23,7 +23,7 @@ from spine.wiki.publish import Publisher
 
 class FactsSink:
     """The facts sink `name` on `repo`, its clone of the facts wiki. `publisher` brings the
-    forge's branch in before a run (`pull`; None: nothing to pull), `client` is the LLM of
+    forge's branch in before a run (`pull`: Publisher.fast_forward; None: nothing to pull), `client` is the LLM of
     [enrich], `enrichment_of` reads a chat's stored enrichment (EnrichStore.get), `store` is
     the inbox, kept under the sink's name. A chat whose chat_date is more than
     `max_chat_age_days` before `today()` (ISO strings compared; the default clock is the date
@@ -50,9 +50,11 @@ class FactsSink:
         self._new = 0                      # entries put (new or overwritten) in this run
 
     def pull(self) -> str:
-        """Bring the forge's branch in before a run (Publisher.pull): "local" without a
-        publisher. Raises WikiRepoError."""
-        return "local" if self.publisher is None else self.publisher.pull()
+        """Bring the forge's branch in before a run, as confirm does (Publisher.fast_forward:
+        fetch and fast-forward only; uncommitted changes of tracked files or commits origin
+        lacks are refused, never committed or merged): "local" without a publisher. Raises
+        WikiRepoError (wiring.pull: the sink is skipped)."""
+        return "local" if self.publisher is None else self.publisher.fast_forward()
 
     def close(self) -> None:
         """Close the inbox's store (the CLI calls this after the run)."""

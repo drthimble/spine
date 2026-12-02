@@ -91,8 +91,8 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
             author: Author | None) -> Decided:
     """Write the edit of the proposal `id` into the facts wiki of `sink` (its clone, `repo`):
     1. the proposal (unknown: FactsError) and spine.toml's `author` (missing: FactsError),
-       before anything is pulled or written; then the pull (_pull: a conflict, any other
-       failure and a clone with commits origin lacks are a FactsError, nothing written);
+       before anything is pulled or written; then the pull (_pull: uncommitted changes, commits
+       origin lacks and any other failure are a FactsError, nothing written);
     2. apply the edit to the page's text (edits.apply); its `old` not exactly once there (or
        the page gone): the proposal is released, its entries stay in the inbox: "changed";
        an edit that would touch the front matter is a FactsError;
@@ -113,7 +113,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     except ValueError as exc:
         raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
     repo, branch = Path(sink.repo), sink.branch
-    _pull(publisher, repo, branch)
+    _pull(publisher)
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
         after = None if text is None else apply(
@@ -145,38 +145,21 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         _reset(repo, branch, failure)
         if not behind(pushed) or attempt == 2:
             raise FactsError(failure)
-        _pull(publisher, repo, branch)                # another push came first
+        _pull(publisher)                              # another push came first
     store.resolve(sink.name, id, "confirmed")
     return Decided(id, "confirmed", done)
 
 
-def _pull(publisher: Publisher, repo: Path, branch: str) -> None:
-    """Publisher.pull, then make sure the clone has no commit origin/<branch> lacks: the push
-    must carry the confirmed edit alone (Publisher.pull commits what an aborted run left, and a
-    commit made by hand would go along), and that no tracked file has uncommitted changes,
-    before the pull and after it: Publisher.pull would commit some of them, commit_paths would
-    take a hand edit of the page along, and a reset after a failure would throw them away. Any
-    failure is a FactsError, nothing written."""
+def _pull(publisher: Publisher) -> None:
+    """Publisher.fast_forward, as the facts sink pulls: fetch and fast-forward only. A tracked
+    file with uncommitted changes is refused (commit_paths would take a hand edit of the page
+    along, a reset after a failure would throw it away), so is a commit origin lacks (the push
+    must carry the confirmed edit alone); nothing is ever committed or merged. Any failure is a
+    FactsError, nothing written."""
     try:
-        _refuse_dirty(repo)
-        publisher.pull()
-        _refuse_dirty(repo)
-        ahead = git.output(repo, "rev-list", "--count", f"origin/{branch}..HEAD").strip()
+        publisher.fast_forward()
     except WikiRepoError as exc:
         raise FactsError(str(exc)) from None
-    if ahead != "0":
-        raise FactsError(f"the clone {repo} has {ahead} commit(s) that origin/{branch} lacks; "
-                         f"push or drop them by hand first")
-
-
-def _refuse_dirty(repo: Path) -> None:
-    """FactsError naming the files when a tracked file of the clone has uncommitted changes
-    (staged or not); untracked files do not count."""
-    status = git.output(repo, "status", "--porcelain", "-z", "--untracked-files=no")
-    files = [entry[3:] for entry in status.split("\0") if len(entry) > 3]
-    if files:
-        raise FactsError(f"the clone {repo} has uncommitted changes ({', '.join(files)}); "
-                         f"commit or drop them by hand first")
 
 
 def _page_text(repo: Path, page: str) -> str | None:

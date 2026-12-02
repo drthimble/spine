@@ -155,6 +155,9 @@ repo     = "wikis/facts"            # Spines eigener Klon der Facts-Wiki
 - `spine check` prüft für ihn Klon, `origin`, Token und dass der Token **direkt** auf den Branch pushen darf. Einen
   Pull-Request-Weg gibt es nicht.
 - `spine wiki init --sink facts` klont wie bei einem Wiki-Sink.
+- Vor jedem Lauf holt der Sink die Facts-Wiki wie `confirm` (§8, Schritt 1): fetch und nur vorspulen, anders als der
+  Pull eines Wiki-Sinks (der Liegengebliebenes committet und Spines Seite nimmt). Scheitert das, wird der Sink
+  übersprungen (rc 2); die anderen Sinks laufen.
 - **Alter:** `max_chat_age_days` (Standard 30). Fakten aus Chats, deren `chat_date` älter ist, kommen nicht in den Korb,
   und Einträge im Korb, die älter werden, werden gelöscht (samt ihrem Vorschlag). So erzeugen weder der erste Lauf noch
   eine neue Anreicherung aller Chats eine Flut.
@@ -249,7 +252,9 @@ Die Seite liest nur die SSOT und, für Vorher/Nachher, die betroffenen Seiten de
 
 In dieser Reihenfolge, pro Vorschlag:
 
-1. Pull der Facts-Wiki (wie der Pull eines Wiki-Sinks: fetch, merge; ein Konflikt bricht ab und nennt ihn).
+1. Pull der Facts-Wiki wie vor jedem Lauf des Sinks: fetch und nur vorspulen (fast-forward), nie committen oder
+   mergen. Eine nicht committete Änderung einer Datei, die git verfolgt, oder ein Commit, den `origin` nicht hat,
+   bricht ab und nennt sie; der Mensch committet, pusht oder verwirft sie selbst.
 2. `old` muss genau einmal vorkommen, sonst wird der Vorschlag gelöscht, seine Einträge bleiben im Korb, nichts wird
    geschrieben (die App sagt es).
 3. `old` durch `new` ersetzen. Das Frontmatter bleibt unverändert (auch `updated`).

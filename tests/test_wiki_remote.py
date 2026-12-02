@@ -11,8 +11,8 @@ import pytest
 from spine.wiki import git as spine_git
 from spine.wiki.git import WikiRepoError, auth_env
 from spine.wiki.remote import (Pushed, auth_refused, behind, check_origin, commit_pending,
-                               differs, fetch, has_origin, head_commit, merge_remote, push,
-                               remote_commit)
+                               commits_ahead, differs, fetch, has_origin, head_commit,
+                               merge_remote, push, remote_commit, uncommitted)
 from tests.helpers import needs_git
 from tests.wiki_helpers import Server, commits, committed_files, git, init_repo, unauthorized
 
@@ -576,6 +576,60 @@ def test_merge_without_remote_branch(tmp_path):
     assert merge_remote(repo, "main") == "no remote branch"
     assert remote_commit(repo, "other") is None
 
+
+
+def test_uncommitted_names_changed_tracked_files_only(tmp_path):
+    repo = _clone(tmp_path, "wiki", _origin(tmp_path))
+    _commit(repo, "first", {"a.md": "a\n", "b.md": "b\n", "c.md": "c\n"})
+    assert uncommitted(repo) == []
+    (repo / "a.md").write_text("changed\n", encoding="utf-8")
+    git(repo, "mv", "b.md", "renamed.md")
+    (repo / "new.md").write_text("untracked\n", encoding="utf-8")
+    assert sorted(uncommitted(repo)) == ["a.md", "renamed.md"]
+
+
+def test_commits_ahead(tmp_path):
+    origin = _origin(tmp_path)
+    repo = _clone(tmp_path, "wiki", origin)
+    assert commits_ahead(repo, "main") == 0                  # unborn
+    _commit(repo, "one", {"a.md": "a\n"})
+    _commit(repo, "two", {"b.md": "b\n"})
+    assert commits_ahead(repo, "main") == 2                  # no remote branch: all of HEAD's
+    assert push(repo, "main", None).ok
+    fetch(repo, None)
+    assert commits_ahead(repo, "main") == 0
+    _commit(repo, "three", {"c.md": "c\n"})
+    assert commits_ahead(repo, "main") == 1
+
+
+def test_fast_forward_never_merges_or_commits(tmp_path):
+    """Publisher.fast_forward (the facts wiki's pull): fetch and fast-forward only; uncommitted
+    changes of tracked files and commits origin lacks are refused, left as they are."""
+    from spine.wiki.publish import Publisher
+    from tests.wiki_helpers import FakeForge
+    origin = _origin(tmp_path)
+    a = _clone(tmp_path, "a", origin)
+    b = _clone(tmp_path, "b", origin)
+
+    def pull():
+        return Publisher(b, FakeForge(), name="f", clone_url=str(origin)).fast_forward()
+    assert pull() == "no remote branch"
+    first = _commit(a, "first", {"README.md": "hello\n"})
+    assert push(a, "main", None).ok
+    assert pull() == "fast-forwarded" and head_commit(b) == first          # from unborn
+    assert pull() == "up to date"
+    second = _commit(a, "second", {"page.md": "page\n"})
+    assert push(a, "main", None).ok
+    (b / "README.md").write_text("by hand\n", encoding="utf-8")
+    with pytest.raises(WikiRepoError, match=r"uncommitted changes \(README.md\)"):
+        pull()
+    assert head_commit(b) == first and _status(b) == " M README.md\n"
+    git(b, "checkout", "-q", "README.md")
+    _commit(b, "local", {"mine.md": "mine\n"})
+    local = head_commit(b)
+    with pytest.raises(WikiRepoError, match=r"1 commit\(s\) that origin/main lacks"):
+        pull()
+    assert head_commit(b) == local and remote_commit(b, "main") == second
 
 def test_merge_with_both_sides_changed_merges(tmp_path):
     origin, a, b = _base(tmp_path, {"README.md": "base\n"})

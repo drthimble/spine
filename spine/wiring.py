@@ -439,10 +439,10 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
 
 def pull(name: str, sink) -> None:
     """Before anything writes into the sink `name`: its optional `pull` hook (WikiSink: bring
-    its forge's branch in, without a forge it does nothing; FactsSink: bring the facts wiki in,
-    so its pages are read as the forge has them); a sink without one has nothing to
+    its forge's branch in, without a forge it does nothing; FactsSink: fast-forward the facts
+    wiki, so its pages are read as the forge has them); a sink without one has nothing to
     pull. Raises SinkSetupError when the pull fails — a merge conflict, a forge out of reach, a
-    refused token."""
+    refused token, a facts wiki clone with uncommitted changes or commits origin lacks."""
     hook = getattr(sink, "pull", None)
     if hook is None:
         return

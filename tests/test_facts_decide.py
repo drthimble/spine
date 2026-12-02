@@ -271,9 +271,10 @@ def test_edit_into_the_front_matter_is_refused(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_pull_conflict_keeps_proposal_writes_nothing(tmp_path, monkeypatch):
-    """A local commit in the clone that conflicts with origin: the pull fails, nothing is
-    written, the proposal stays."""
+def test_local_commit_that_would_conflict_keeps_proposal_writes_nothing(tmp_path, monkeypatch):
+    """A local commit in the clone that conflicts with origin: the pull fast-forwards only, so
+    it refuses the commit origin lacks before any merge; nothing is written, the proposal
+    stays."""
     s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     (s.repo / "x.md").write_text("mine\n", encoding="utf-8")
@@ -281,7 +282,7 @@ def test_pull_conflict_keeps_proposal_writes_nothing(tmp_path, monkeypatch):
     git(s.repo, "commit", "-q", "-m", "local")
     s.web_commit({"x.md": "theirs\n"}, "theirs")
     local = git(s.repo, "rev-parse", "HEAD").stdout
-    with pytest.raises(FactsError, match="conflict in x.md"):
+    with pytest.raises(FactsError, match="has 1 commit\\(s\\) that origin/main lacks"):
         s.confirm(proposal)
     assert git(s.repo, "rev-parse", "HEAD").stdout == local
     assert git(s.repo, "status", "--porcelain").stdout == ""

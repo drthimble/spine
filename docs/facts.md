@@ -55,8 +55,11 @@ without a pull request; …`.
 
 `spine sync` (and `spine run`) treats the facts sink like every other sink: it reads the chats
 behind its cursor, waits for a current enrichment and keeps a retry list. Before the run it pulls
-the facts wiki, as a wiki sink pulls its forge's branch. A missing clone or a failed pull skips
-the sink (`sink 'facts': …`, rc 2); the other sinks still run.
+the facts wiki as `confirm` does: fetch and fast-forward only. Spine never commits or merges
+anything in its clone on its own, so an uncommitted change of a file git tracks there, or a
+commit that origin does not have, is refused, and left as it is for you to commit, push or drop.
+A missing clone, such a refusal or a failed pull skips the sink (`sink 'facts': …`, rc 2); the
+other sinks still run.
 
 1. Each chat's hard facts with `status = "confirmed"`, a scope and `origin` `observed` or `user`
    go into the **inbox**, unless the chat is older than `max_chat_age_days`.
@@ -133,10 +136,10 @@ reason: The chat names another port.
 **Confirm** (yes) needs `author` in spine.toml; without it `confirm` stops before it pulls
 anything (rc 2). For each id, in turn:
 
-1. Pull the facts wiki (fetch, merge). A conflict stops this id: nothing is written. So does
-   a commit in Spine's clone that origin does not have, and an uncommitted change of a file
-   git tracks there (checked before and after the pull): the push carries your confirmed edit
-   alone, and nothing of yours in the clone is committed or thrown away.
+1. Pull the facts wiki (fetch, fast-forward only), as a sync does. A commit in Spine's clone
+   that origin does not have stops this id, and so does an uncommitted change of a file git
+   tracks there: nothing is written, the push carries your confirmed edit alone, and nothing of
+   yours in the clone is committed, merged or thrown away.
 2. If the edit's `old` text is no longer exactly once on the page (someone changed that
    place, or the page is gone), the proposal is dropped and nothing is written; its facts stay
    in the inbox and the next sync compares them with the page as it is now (often: the page

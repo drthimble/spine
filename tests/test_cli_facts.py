@@ -174,6 +174,47 @@ def test_sync_skips_a_facts_sink_whose_pull_fails(tmp_path, monkeypatch, capsys)
     assert runs(s.db)[0].details["sinks"]["facts"]["error"] == out.rstrip("\n")
 
 
+
+@needs_git
+def test_sync_skips_a_facts_sink_whose_clone_has_uncommitted_changes(tmp_path, monkeypatch,
+                                                                     capsys):
+    """The facts wiki is pulled fast-forward only, never as a wiki's pull: an uncommitted change
+    of a tracked file (README.md, which a wiki's pull would commit) skips the sink, rc 2,
+    nothing committed or pulled, the change left as it is."""
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch)
+    s.web_commit({"README.md": "# Facts\n"}, "readme")
+    git(s.repo, "pull", "-q", "origin", "main")
+    s.web_commit({PAGE: PAGE_TEXT + "| 9090 | Prometheus |\n"}, "not pulled")
+    (s.repo / "README.md").write_text("# Facts, by hand\n", encoding="utf-8")
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    capsys.readouterr()
+    assert main(["sync", "--config", str(s.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"sink 'facts': the clone {s.repo.resolve()} has uncommitted changes "
+                   "(README.md); commit or drop them by hand first"]
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    assert git(s.repo, "status", "--porcelain").stdout == " M README.md\n"
+    assert s.proposals() == []
+
+
+@needs_git
+def test_sync_skips_a_facts_sink_whose_clone_is_ahead(tmp_path, monkeypatch, capsys):
+    """A commit in the clone that origin lacks: no merge, the sink is skipped (rc 2)."""
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch)
+    (s.repo / "mine.md").write_text("mine\n", encoding="utf-8")
+    git(s.repo, "add", "mine.md")
+    git(s.repo, "commit", "-q", "-m", "local")
+    s.web_commit({"theirs.md": "theirs\n"}, "theirs")
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    capsys.readouterr()
+    assert main(["sync", "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"sink 'facts': the clone {s.repo.resolve()} has 1 commit(s) that origin/main lacks; "
+        "push or drop them by hand first"]
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+
 @needs_git
 def test_wiki_init_clones_the_facts_wiki(tmp_path, monkeypatch, capsys):
     from tests.wiki_helpers import git

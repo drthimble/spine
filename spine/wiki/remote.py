@@ -175,6 +175,29 @@ def remote_commit(repo: Path, branch: str) -> str | None:
     return _commit_of(repo, f"origin/{branch}")
 
 
+def uncommitted(repo: Path) -> list[str]:
+    """The tracked files of `repo` with uncommitted changes, staged or not, as `git status`
+    names them (a rename by its new name); untracked files do not count."""
+    entries = iter(git.output(repo, "status", "--porcelain", "-z",
+                              "--untracked-files=no").split("\0"))
+    files = []
+    for entry in entries:
+        if len(entry) > 3:
+            files.append(entry[3:])
+            if entry[0] in "RC":
+                next(entries, None)          # -z: the original name follows as its own entry
+    return files
+
+
+def commits_ahead(repo: Path, branch: str) -> int:
+    """How many commits `HEAD` of `repo` has that origin/`branch` (as last fetched) lacks: all
+    of HEAD's without that branch, 0 before the first commit."""
+    if head_commit(repo) is None:
+        return 0
+    lacking = f"origin/{branch}..HEAD" if remote_commit(repo, branch) is not None else "HEAD"
+    return int(git.output(repo, "rev-list", "--count", lacking).strip())
+
+
 def differs(repo: Path, branch: str) -> bool:
     """Whether the tree of `HEAD` differs from that of origin/`branch`: the content, not the
     commits (after a squash-merged pull request HEAD is commits ahead with the same tree). True
