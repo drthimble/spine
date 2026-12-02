@@ -415,3 +415,57 @@ def test_the_facts_sink_asks_the_llm_in_the_strict_mode(tmp_path, monkeypatch, c
     s.built.clear()
     main(["sync", "--config", str(s.cfg)])
     assert [c.sampling for c in s.built] == [{"temperature": 0.0, "top_p": 0.9}]
+
+
+def _two_facts_sinks(tags_a: str = "", tags_b: str = "") -> str:
+    """Two facts sinks, "work" and "home", each with a wiki connection of its own and a clone of
+    its own (both forge URLs clone origin here); `tags_*` a line `tags = [...]` or ""."""
+    def one(name: str, tags: str) -> str:
+        return (f'\n[wikis.{name}]\nweb_url = "https://forge.invalid/o/{name}"\nforge = "forgejo"\n'
+                f'token_env = "SPINE_TEST_TOKEN"\n\n[sinks.{name}]\nprovider = "facts"\n'
+                f'wiki = "{name}"\nrepo = "{name}"\n{tags}\n')
+    return one("work", tags_a) + one("home", tags_b)
+
+
+@needs_git
+def test_two_facts_sinks_keep_their_inboxes_apart(tmp_path, monkeypatch, capsys):
+    """Several facts wikis side by side (by tags, say work and home): each facts sink has its
+    own clone, inbox, proposals and decisions. A No in one leaves the fact open in the other;
+    a tags filter keeps a chat of other tags out of a sink (no LLM call for it)."""
+    from spine import wiring
+    from tests.fakes import FakeChatClient
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch, clone=False)
+    for name in ("work", "home"):
+        git(tmp_path, "clone", "-q", s.origin.as_uri(), str(tmp_path / name))
+    s.cfg = toml(tmp_path, f'db = "{s.db}"\n' + _two_facts_sinks() + enrich_block(tmp_path))
+    answer = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: FakeChatClient(list(answer)))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+    with closing(FactStore(s.db, readonly=True)) as store:
+        work, home = store.open("work"), store.open("home")
+    assert len(work) == len(home) == 1 and work[0].id != home[0].id
+    cfg = ["--config", str(s.cfg)]
+    assert main(["facts", "reject", str(work[0].id), "--sink", "work", *cfg]) == 0
+    assert main(["facts", "list", "--sink", "work", *cfg]) == 0
+    assert main(["facts", "list", "--sink", "home", *cfg]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1].startswith(f"{home[0].id}  {PAGE}  homelab Grafana port = 3001")
+    assert main(["facts", "reject", str(home[0].id), "--sink", "work", *cfg]) == 2
+    assert f"no open proposal {home[0].id} for sink 'work'" in capsys.readouterr().out
+
+
+@needs_git
+def test_a_tags_filter_keeps_a_chat_out_of_the_other_facts_wiki(tmp_path, monkeypatch, capsys):
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch, clone=False)
+    for name in ("work", "home"):
+        git(tmp_path, "clone", "-q", s.origin.as_uri(), str(tmp_path / name))
+    s.cfg = toml(tmp_path, f'db = "{s.db}"\n'
+                 + _two_facts_sinks('tags = ["ai"]', 'tags = ["garden"]') + enrich_block(tmp_path))
+    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+    with closing(FactStore(s.db, readonly=True)) as store:
+        assert (len(store.open("work")), store.inbox_count("home")) == (1, 0)
+    assert sum(len(c.calls) for c in s.clients) == 2           # the home sink asked nothing

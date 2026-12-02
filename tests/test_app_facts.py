@@ -325,3 +325,36 @@ def test_no_per_fact_refuses_a_bad_fact(client, inst, runner):
     assert post(id=[str(pid), str(pid + 1)], fact="1").headers["Location"] == "/facts?error=stale"
     assert client.post(f"{BASE}/facts/confirm", headers=OWN, data={
         "sink": "facts", "id": str(pid), "fact": "1"}).headers["Location"] == "/facts?error=stale"
+
+
+def test_two_facts_sinks_each_have_their_card(client, inst, runner):
+    """Two facts wikis side by side: a card each, with its own proposals; the same page in both
+    has an anchor per sink; deciding names the sink of the card."""
+    with inst.config_path.open("a", encoding="utf-8") as f:
+        f.write('\n[wikis.home]\nweb_url = "https://forge.invalid/o/home"\nforge = "forgejo"\n'
+                'token_env = "SPINE_TEST_TOKEN"\n[sinks.home]\nprovider = "facts"\n'
+                'wiki = "home"\nrepo = "home"\n')
+    (inst.home / "home" / "homelab").mkdir(parents=True)
+    (inst.home / "home" / HOSTS).write_text(HOSTS_TEXT, encoding="utf-8")
+    with closing(FactStore(inst.home / "spine.db")) as store:
+        store.put("home", fact("mini ip", "10.0.0.4"))
+        (entry,) = store.unassigned("home")
+        pid = store.add_proposal("home", HOSTS, "change", "| mini | 10.0.0.2 |",
+                                 "| mini | 10.0.0.4 |", "Home.", [entry.id],
+                                 when="2026-12-01T00:00:00")
+    page = _page(client)
+    facts_card, home_card = page.one("#sink-facts"), page.one("#sink-home")
+    assert [p["data-proposal"] for p in home_card.all("[data-proposal]")] == [str(pid)]
+    assert str(pid) not in [p["data-proposal"] for p in facts_card.all("[data-proposal]")]
+    assert home_card.one(f'[data-page="{HOSTS}"]')["id"] == f"facts-home-{HOSTS}"
+    assert facts_card.one(f'[data-page="{HOSTS}"]')["id"] == f"facts-facts-{HOSTS}"
+    assert home_card.one('input[name="sink"]')["value"] == "home"
+    # An id of the one sink is no id of the other.
+    stale = client.post(f"{BASE}/facts/reject", headers=OWN, data={"sink": "facts", "id": str(pid)})
+    assert stale.headers["Location"] == "/facts?error=stale"
+    response = client.post(f"{BASE}/facts/reject", headers=OWN,
+                           data={"sink": "home", "id": str(pid), "page": HOSTS})
+    assert response.headers["Location"] == f"/facts#facts-home-{HOSTS}"
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "home")]
