@@ -241,7 +241,6 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
     log.close()
 
 
-
 def test_delete_forgets_the_chats_facts(tmp_path):
     """The facts of a deleted chat leave the facts inbox, settled or not, with the proposals
     they are part of; another chat's fact on such a proposal goes back to be routed again. Not
@@ -272,6 +271,7 @@ def test_delete_forgets_the_chats_facts(tmp_path):
     log.close()
 
 # --- document overview (spine docs) ---------------------------------------------------------
+
 
 def _ev(doc, content, ts, prev=None, meta=None, source="perplexity"):
     return make_event(doc, content, prev, ts=ts, meta=meta, source=source, ingested_at=ING)

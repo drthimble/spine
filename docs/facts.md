@@ -195,8 +195,9 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
   finish: inbox=4 new=5 expired=0 routed=5 unrouted=1 pages=2 proposals=2 same=1 calls=4 repairs=1 input_tokens=5120 output_tokens=830
 ```
 
-- `inbox`: open entries in the inbox after the run (settled ones do not count). `new`: facts put in by this run (new, or
-  overwritten with another value). `expired`: open entries that grew too old.
+- `inbox`: open entries in the inbox after the run (settled ones do not count). `new`: facts
+  put in by this run (new, or overwritten with another value). `expired`: open entries that
+  grew too old.
 - `routed`, `unrouted`: entries routed to a page, and those that fit none.
 - `pages`: pages asked for edits. `proposals`: proposals made. `same`: entries the facts wiki
   holds already.

@@ -86,7 +86,6 @@ def test_check_edits_rejects_overlap_duplicate_missing_and_bad_index():
         check_edits(t, [Edit("change", (0,), "", "1", "")], 1)
 
 
-
 def test_check_edits_not_found_says_old_is_copied_exactly():
     with pytest.raises(ValueError, match="character for character"):
         check_edits(_text(), [Edit("change", (0,), "tw o", "2", "")], 1)
@@ -104,6 +103,7 @@ def test_check_edits_rejects_old_in_the_front_matter(kind, old):
         check_edits(page, [Edit(kind, (0,), old, "x", "")], 1)
     check_edits(page, [Edit(kind, (0,), "body", "x", "")], 1)
     check_edits("# P\n\ntype: reference\n", [Edit(kind, (0,), "type: reference", "x", "")], 1)
+
 
 @pytest.mark.parametrize("kind", ["change", "add"])
 def test_check_edits_rejects_a_change_or_add_without_entries(kind):

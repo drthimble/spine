@@ -25,11 +25,11 @@ class FactsSink:
     """The facts sink `name` on `repo`, its clone of the facts wiki. `publisher` brings the
     forge's branch in before a run (`pull`: Publisher.fast_forward; None: nothing to pull),
     `client` is the LLM of [enrich], `enrichment_of` reads a chat's stored enrichment
-    (EnrichStore.get), `store` is the inbox, kept under the sink's name. A chat whose chat_date is more than
-    `max_chat_age_days` before `today()` (ISO strings compared; the default clock is the date
-    of this process's time zone) puts nothing into the inbox, and an entry that grows that old
-    leaves it. Built without `client` and `store` (spine delete, spine check) it can pull but
-    not deliver."""
+    (EnrichStore.get), `store` is the inbox, kept under the sink's name. A chat whose chat_date
+    is more than `max_chat_age_days` before `today()` (ISO strings compared; the default clock
+    is the date of this process's time zone) puts nothing into the inbox, and an entry that
+    grows that old leaves it. Built without them (spine delete, spine check: no publisher,
+    `client` or `store`) it can neither pull nor deliver."""
 
     enrichment = "required"
 

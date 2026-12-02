@@ -174,7 +174,6 @@ def test_sync_skips_a_facts_sink_whose_pull_fails(tmp_path, monkeypatch, capsys)
     assert runs(s.db)[0].details["sinks"]["facts"]["error"] == out.rstrip("\n")
 
 
-
 @needs_git
 def test_sync_skips_a_facts_sink_whose_clone_has_uncommitted_changes(tmp_path, monkeypatch,
                                                                      capsys):
@@ -214,6 +213,7 @@ def test_sync_skips_a_facts_sink_whose_clone_is_ahead(tmp_path, monkeypatch, cap
         f"sink 'facts': the clone {s.repo.resolve()} has 1 commit(s) that origin/main lacks; "
         "push or drop them by hand first"]
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
+
 
 @needs_git
 def test_wiki_init_clones_the_facts_wiki(tmp_path, monkeypatch, capsys):

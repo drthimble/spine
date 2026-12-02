@@ -638,7 +638,6 @@ def test_a_wiki_run_names_its_publish_error_and_failed_pages(tmp_path):
     assert run.pages_failed == 2
 
 
-
 FACTS_SINK = ('[wikis.facts]\nweb_url = "https://forge.example/o/facts"\nforge = "forgejo"\n'
               'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "facts"\n'
               'wiki = "facts"\nrepo = "facts"\n[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
@@ -667,6 +666,7 @@ def test_provider_names_know_the_facts_sink():
     pytest.importorskip("flask")
     from spine_app.web.filters import provider_name
     assert provider_name("facts") == "Facts" and provider_name("wiki") == "Wiki"
+
 
 def test_a_run_without_a_finish_shows_nothing_of_it(tmp_path):
     run = _wiki_run(tmp_path, None)

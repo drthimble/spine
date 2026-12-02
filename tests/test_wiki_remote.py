@@ -577,7 +577,6 @@ def test_merge_without_remote_branch(tmp_path):
     assert remote_commit(repo, "other") is None
 
 
-
 def test_uncommitted_names_changed_tracked_files_only(tmp_path):
     repo = _clone(tmp_path, "wiki", _origin(tmp_path))
     _commit(repo, "first", {"a.md": "a\n", "b.md": "b\n", "c.md": "c\n"})
@@ -630,6 +629,7 @@ def test_fast_forward_never_merges_or_commits(tmp_path):
     with pytest.raises(WikiRepoError, match=r"1 commit\(s\) that origin/main lacks"):
         pull()
     assert head_commit(b) == local and remote_commit(b, "main") == second
+
 
 def test_merge_with_both_sides_changed_merges(tmp_path):
     origin, a, b = _base(tmp_path, {"README.md": "base\n"})
