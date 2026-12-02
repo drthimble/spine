@@ -103,8 +103,14 @@ CREATE TABLE IF NOT EXISTS fact_inbox (
   chat_date   TEXT NOT NULL,
   proposal    INTEGER,          -- the fact_proposals row it belongs to, NULL while unassigned
   -- NULL while open; else why it is settled (kept, never routed again, until it ages out)
-  settled     TEXT CHECK (settled IN ('confirmed', 'rejected', 'same', 'unrouted')),
+  settled     TEXT CHECK (settled IN ('confirmed', 'rejected', 'same', 'unrouted', 'failed')),
+  settled_from TEXT,            -- its chat_date when it was settled: it ages from then
   UNIQUE (sink, norm_key, norm_scope)
+);
+CREATE TABLE IF NOT EXISTS fact_pages (
+  sink        TEXT NOT NULL,    -- a facts sink
+  page        TEXT NOT NULL,    -- a page of its facts wiki at its last run (FactStore.note_pages)
+  PRIMARY KEY (sink, page)
 );
 """
 

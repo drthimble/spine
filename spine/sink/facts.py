@@ -62,6 +62,12 @@ class FactsSink:
         if self._store is not None:
             self._store.close()
 
+    def _fail(self, entries: list[Entry]) -> int:
+        """Settle `entries` as "failed" (the LLM's edit for them stayed invalid): only another
+        value brings them back. Returns how many."""
+        self._store.settle(self.name, [e.id for e in entries], "failed")
+        return len(entries)
+
     def _oldest(self) -> str:
         """The oldest chat_date that still counts: `max_chat_age_days` before today."""
         return (self._today() - timedelta(days=self._max_age)).isoformat()
@@ -99,24 +105,31 @@ class FactsSink:
         dropped proposals): `same` entries are settled, the other edits become proposals. A
         settled entry stays in the inbox until it ages out, so the same fact delivered again is
         neither routed nor proposed again (FactStore.put); `expired` counts the open entries
-        that aged out. A page whose call fails
-        (FactsLLMError) or whose text cannot be read keeps its entries without a proposal for
-        the next run and is named in `failed_pages` ([page, reason]). A page whose answer stays
-        invalid after the repair round but has edits that hold on their own keeps those as
-        proposals (page_edits' `dropped`); each edit that went is named in `dropped_edits`
-        ([page, reason]) and its facts wait for the next run. A failed routing call
-        raises FactsLLMError (the runner reports it; the inbox stays as it is). Returns the
-        counts of the run."""
+        that aged out. First the pages of the facts wiki are noted (FactStore.note_pages): a page
+        that was not there at the last run re-opens the unrouted entries (`reopened`), to be
+        routed in this run. A page is asked before its proposals are dropped: when the call
+        fails, they stay. A page whose answer stays invalid after the repair round, or whose
+        text cannot be read, is named in `failed_pages` ([page, reason]), and its newly routed
+        entries are settled as "failed": only another value brings them back, so the page is not
+        asked again on every run. A request that fails (or an answer cut off) settles nothing:
+        its entries are routed again next run. A page whose invalid answer has edits that hold
+        on their own keeps those as proposals (page_edits' `dropped`); each edit that went is
+        named in `dropped_edits` ([page, reason]) and the entries no kept edit names are settled
+        as "failed". `failed` counts the entries settled so. A failed routing call raises
+        FactsLLMError (the runner reports it; the inbox stays as it is). Returns the counts of
+        the run."""
         sink, store, tally = self.name, self._store, LLMTally()
         counts = {"new": self._new, "expired": store.expire(sink, self._oldest()),
-                  "routed": 0, "unrouted": 0, "pages": 0, "proposals": 0, "same": 0}
+                  "reopened": 0, "routed": 0, "unrouted": 0, "pages": 0, "proposals": 0,
+                  "same": 0, "failed": 0}
         self._new = 0
         failed: list[list[str]] = []
         dropped_edits: list[list[str]] = []
+        index = page_index(self.repo)
+        counts["reopened"] = store.note_pages(sink, [page.path for page in index])
         entries = store.unassigned(sink)
         routes: list[str | None] = []
         if entries:
-            index = page_index(self.repo)
             routes = ([None] * len(entries) if not index else
                       route(self._client, index, [e.fact for e in entries], tally))
         unrouted = [entry.id for entry, path in zip(entries, routes) if path is None]
@@ -130,7 +143,6 @@ class FactsSink:
         for page, new in sorted(by_page.items()):
             counts["pages"] += 1
             proposed = store.entries_of_page(sink, page)
-            store.drop_page_proposals(sink, page)
             on_page = sorted([*proposed, *new], key=lambda e: e.id)
             try:
                 refuse_linked(self.repo, self.repo / page)    # never a link's target
@@ -140,11 +152,17 @@ class FactsSink:
                                    dropped=dropped)
             except FactsLLMError as exc:
                 failed.append([page, str(exc)])
+                if exc.invalid:
+                    counts["failed"] += self._fail(new)
                 continue
             except (OSError, UnicodeDecodeError) as exc:
                 failed.append([page, os_reason(exc)])
+                counts["failed"] += self._fail(new)
                 continue
+            store.drop_page_proposals(sink, page)
             dropped_edits.extend([page, reason] for reason in dropped)
+            named = {on_page[i].id for edit in edits for i in edit.entries}
+            counts["failed"] += self._fail([e for e in on_page if e.id not in named])
             for edit in edits:
                 ids = [on_page[i].id for i in edit.entries]
                 if edit.kind == "same":

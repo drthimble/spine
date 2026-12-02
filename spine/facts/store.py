@@ -55,8 +55,9 @@ def _entry(row) -> Entry:
 
 
 # Why an entry is settled (fact_inbox.settled): its proposal was confirmed or rejected, the
-# facts wiki says so already, or no page fits it.
-SETTLED = ("confirmed", "rejected", "same", "unrouted")
+# facts wiki says so already, no page fits it (a new page re-opens it: note_pages), or the LLM's
+# edit for it stayed invalid ("failed": only another value re-opens it).
+SETTLED = ("confirmed", "rejected", "same", "unrouted", "failed")
 
 
 class FactStore:
@@ -82,8 +83,8 @@ class FactStore:
         fact whose chat_date is older than the stored one's (ISO dates, compared as strings)
         changes nothing (False). One not older with the same value, exactly (the same chat
         delivered again, or a later chat that repeats it), only takes its document_id and
-        chat_date, so the entry ages from the newest chat; its proposal stays, and a settled
-        entry stays settled (False). One not older with another value replaces the entry (on a
+        chat_date, so an open entry ages from the newest chat; its proposal stays, and a settled
+        entry stays settled (False) and still ages from its decision (`settled_from`, expire). One not older with another value replaces the entry (on a
         tie of dates the later-processed chat wins): it keeps its id, is open again (no longer
         settled), its proposal is deleted and that proposal's other entries become unassigned
         (True). True means the entry needs routing again."""
@@ -115,7 +116,7 @@ class FactStore:
             self._con.execute(
                 "UPDATE fact_inbox SET topic = ?, kind = ?, key = ?, value = ?, scope = ?, "
                 "status = ?, origin = ?, document_id = ?, chat_date = ?, proposal = NULL, "
-                "settled = NULL WHERE id = ?", (*values, entry_id))
+                "settled = NULL, settled_from = NULL WHERE id = ?", (*values, entry_id))
             return True
 
     def unassigned(self, sink: str) -> list[Entry]:
@@ -129,18 +130,23 @@ class FactStore:
 
     def settle(self, sink: str, ids: Iterable[int], why: str) -> None:
         """Mark the entries `ids` settled, `why` one of SETTLED ("same": the facts wiki says so
-        already; "unrouted": no page fits): kept, never routed again, until they age out."""
+        already; "unrouted": no page fits; "failed": the LLM's edit for it stayed invalid):
+        kept, never routed again, until they age out (an unrouted one until a new page comes,
+        note_pages)."""
         if why not in SETTLED:
             raise ValueError(f"settled must be one of {', '.join(SETTLED)}, not {why!r}")
         with self._con:
             self._con.executemany(
-                "UPDATE fact_inbox SET settled = ?, proposal = NULL WHERE sink = ? AND id = ?",
-                [(why, sink, i) for i in ids])
+                "UPDATE fact_inbox SET settled = ?, settled_from = chat_date, proposal = NULL "
+                "WHERE sink = ? AND id = ?", [(why, sink, i) for i in ids])
 
     def expire(self, sink: str, before: str) -> int:
-        """Delete the entries with chat_date < `before`, settled or not, and the proposals that
-        had one of them (their other entries become unassigned). The number of open entries
-        deleted (settled ones go silently, as inbox_count does not count them)."""
+        """Delete the entries older than `before` and the proposals that had one of them (their
+        other entries become unassigned): an open entry by its chat_date (the newest chat that
+        named it), a settled one by `settled_from` (the chat_date when it was settled: it ages
+        from its decision, however often chats repeat it). The number of open entries deleted
+        (settled ones go silently, as inbox_count does not count them)."""
+        age = "COALESCE(settled_from, chat_date)"
         with self._con:
             proposals = [p for (p,) in self._con.execute(
                 "SELECT DISTINCT proposal FROM fact_inbox "
@@ -149,7 +155,7 @@ class FactStore:
             expired = self._con.execute(
                 "SELECT COUNT(*) FROM fact_inbox WHERE sink = ? AND chat_date < ? "
                 "AND settled IS NULL", (sink, before)).fetchone()[0]
-            self._con.execute("DELETE FROM fact_inbox WHERE sink = ? AND chat_date < ?",
+            self._con.execute(f"DELETE FROM fact_inbox WHERE sink = ? AND {age} < ?",
                               (sink, before))
             return expired
 
@@ -161,6 +167,26 @@ class FactStore:
                 "SELECT DISTINCT proposal FROM fact_inbox "
                 "WHERE document_id = ? AND proposal IS NOT NULL", (document_id,))])
             self._con.execute("DELETE FROM fact_inbox WHERE document_id = ?", (document_id,))
+
+    def note_pages(self, sink: str, pages: Iterable[str]) -> int:
+        """Keep `pages` as the pages of the facts wiki of `sink` at this run; when one of them
+        was not there at the last run, re-open every unrouted entry of `sink` (it may fit the new
+        page). Returns how many were re-opened: none on the first run of a sink, for a page
+        gone or the same pages."""
+        pages = set(pages)
+        reopened = 0
+        with self._con:
+            known = {page for (page,) in self._con.execute(
+                "SELECT page FROM fact_pages WHERE sink = ?", (sink,))}
+            if known and pages - known:
+                reopened = self._con.execute(
+                    "UPDATE fact_inbox SET settled = NULL, settled_from = NULL "
+                    "WHERE sink = ? AND settled = 'unrouted'", (sink,)).rowcount
+            if pages != known:
+                self._con.execute("DELETE FROM fact_pages WHERE sink = ?", (sink,))
+                self._con.executemany("INSERT INTO fact_pages (sink, page) VALUES (?, ?)",
+                                      [(sink, page) for page in sorted(pages)])
+            return reopened
 
     def inbox_count(self, sink: str) -> int:
         """The open entries (not settled), with a proposal or without."""
@@ -215,7 +241,8 @@ class FactStore:
             raise ValueError(f"outcome must be confirmed or rejected, not {outcome!r}")
         with self._con:
             self._con.execute(
-                "UPDATE fact_inbox SET settled = ?, proposal = NULL WHERE sink = ? AND proposal = ? "
+                "UPDATE fact_inbox SET settled = ?, settled_from = chat_date, proposal = NULL "
+                "WHERE sink = ? AND proposal = ? "
                 "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
                 (outcome, sink, proposal_id, sink))
             self._delete_proposals([proposal_id], sink)
@@ -226,8 +253,8 @@ class FactStore:
         leaves them): the next run matches them anew, without the rejected ones."""
         with self._con:
             self._con.executemany(
-                "UPDATE fact_inbox SET settled = 'rejected', proposal = NULL "
-                "WHERE sink = ? AND proposal = ? AND id = ? "
+                "UPDATE fact_inbox SET settled = 'rejected', settled_from = chat_date, "
+                "proposal = NULL WHERE sink = ? AND proposal = ? AND id = ? "
                 "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
                 [(sink, proposal_id, entry_id, sink) for entry_id in entry_ids])
             self._delete_proposals([proposal_id], sink)

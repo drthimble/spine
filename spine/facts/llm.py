@@ -6,7 +6,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from spine.enrich.llm import AnswerCutOff, LLMCallError, LLMTally, ask_json, strict_object
+from spine.enrich.llm import (AnswerCutOff, InvalidAnswer, LLMCallError, LLMTally, ask_json,
+                              strict_object)
 from spine.facts.edits import Edit, PageInfo, check_edits, fit_old, valid_edits
 from spine.facts.store import Fact
 
@@ -18,7 +19,13 @@ _PROMPTS = Path(__file__).parent / "prompts"
 
 
 class FactsLLMError(Exception):
-    """An LLM call of the facts sink failed; the message is the reason."""
+    """An LLM call of the facts sink failed; the message is the reason. `invalid`: the model's
+    answer stayed invalid after the repair round (else the request failed or was cut off, which
+    may work next time)."""
+
+    def __init__(self, message: str, *, invalid: bool = False) -> None:
+        super().__init__(message)
+        self.invalid = invalid
 
 
 def _prompt(name: str) -> str:
@@ -54,6 +61,8 @@ def _ask(client, system: str, user: str, response_format: dict, validate, tally,
         return ask_json(client, messages, response_format, validate, tally, what=what)
     except AnswerCutOff as exc:
         raise FactsLLMError(f"{what}: {exc}") from exc
+    except InvalidAnswer as exc:
+        raise FactsLLMError(str(exc), invalid=True) from exc
     except LLMCallError as exc:
         raise FactsLLMError(str(exc)) from exc
 

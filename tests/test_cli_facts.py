@@ -104,8 +104,8 @@ def test_sync_runs_the_facts_sink_and_prints_its_counts(tmp_path, monkeypatch, c
     assert main(["sync", "--config", str(s.cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"[1/1] {s.doc} -> 1 items", _SUMMARY,
-        "  finish: inbox=1 new=1 expired=0 routed=1 unrouted=0 pages=1 proposals=1 same=0 "
-        "calls=2 repairs=0 input_tokens=200 output_tokens=20"]
+        "  finish: inbox=1 new=1 expired=0 reopened=0 routed=1 unrouted=0 pages=1 proposals=1 "
+        "same=0 failed=0 calls=2 repairs=0 input_tokens=200 output_tokens=20"]
     (proposal,) = s.proposals()
     assert (proposal.page, proposal.new) == (PAGE, "| 3001 | Grafana |")
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_TEXT
@@ -115,7 +115,7 @@ def test_sync_runs_the_facts_sink_and_prints_its_counts(tmp_path, monkeypatch, c
 
 
 @needs_git
-def test_failed_page_keeps_entries_and_reports(tmp_path, monkeypatch, capsys):
+def test_failed_page_reports_and_its_fact_rests(tmp_path, monkeypatch, capsys):
     s = _FactsSetup(tmp_path, monkeypatch)
     s.replies = [routes(PAGE), "not json", "still not json"]
     capsys.readouterr()
@@ -124,21 +124,20 @@ def test_failed_page_keeps_entries_and_reports(tmp_path, monkeypatch, capsys):
     assert lines[:2] == [f"[1/1] {s.doc} -> 1 items", _SUMMARY]
     assert lines[2].startswith(f"  FACTS FAILED {PAGE}: ") and len(lines[2]) > 40
     assert lines[3:] == [
-        "  finish: inbox=1 new=1 expired=0 routed=1 unrouted=0 pages=1 proposals=0 same=0 "
-        "calls=3 repairs=1 input_tokens=300 output_tokens=30"]
+        "  finish: inbox=0 new=1 expired=0 reopened=0 routed=1 unrouted=0 pages=1 proposals=0 "
+        "same=0 failed=1 calls=3 repairs=1 input_tokens=300 output_tokens=30"]
     run = runs(s.db)[0]
     assert run.rc == 2
     (failure,) = run.details["sinks"]["facts"]["finish"]["failed_pages"]
     assert failure[0] == PAGE
     assert s.proposals() == []
-    # The next sync tries again: no new chat, but the entry is routed and the page asked anew.
-    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    # The fact rests ("failed"): the next sync asks nothing.
     assert main(["sync", "--sink", "facts", "--config", str(s.cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         _QUIET,
-        "  finish: inbox=1 new=0 expired=0 routed=1 unrouted=0 pages=1 proposals=1 same=0 "
-        "calls=2 repairs=0 input_tokens=200 output_tokens=20"]
-    assert len(s.proposals()) == 1
+        "  finish: inbox=0 new=0 expired=0 reopened=0 routed=0 unrouted=0 pages=0 proposals=0 "
+        "same=0 failed=0 calls=0 repairs=0 input_tokens=0 output_tokens=0"]
+    assert s.proposals() == []
 
 
 @needs_git

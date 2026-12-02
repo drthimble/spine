@@ -63,15 +63,17 @@ other sinks still run.
 
 1. Each chat's hard facts with `status = "confirmed"`, a scope and `origin` `observed` or `user`
    go into the **inbox**, unless the chat is older than `max_chat_age_days`.
-2. Entries older than `max_chat_age_days` leave the inbox, with their proposal.
+2. Entries older than `max_chat_age_days` leave the inbox, with their proposal. Then the sink
+   notes the pages of the facts wiki: a page it did not have at the last run re-opens every
+   `unrouted` entry, to be routed in this run (`reopened`).
 3. Every open entry without a proposal is routed to a page of the facts wiki: one LLM call per
    60 entries gets the page index (path, title, `type`, `description` and headings of every
    page but `README.md`, `INDEX.md`, paths with a segment that starts with `_` and symbolic
    links: a shared wiki must not get a link's target, which may lie outside the clone, into
    the prompt). An entry
    that fits no page is settled (`unrouted`, see [The inbox](#the-inbox)).
-4. Each page that got new entries has its open proposals dropped and gets one LLM call with its
-   current text and all its entries. Each edit the LLM proposes names its entries, its kind
+4. Each page that got new entries gets one LLM call with its current text and all its entries
+   (the new ones and those of its open proposals); only an answer replaces its open proposals. Each edit the LLM proposes names its entries, its kind
    (`change`, or `same`: the page says so already), an `old` text found exactly once on the
    page, in its body (an `old` in the front matter is invalid), the `new` text that replaces
    it, and a reason (asked for as one sentence of at most 200 characters; Spine keeps at most
@@ -92,27 +94,32 @@ or at its start must match.
 
 When the answer stays invalid after the repair round, the edits that hold on their own are kept
 and become proposals; each other edit is left out and named in a `FACTS DROPPED <page>:
-<reason>` line, and its facts stay in the inbox without a proposal for the next sync. A page
-with no valid edit at all fails for this run (`FACTS FAILED`): its entries stay in the inbox
-without a proposal, and the next sync tries it again.
+<reason>` line, and its facts are settled as `failed`. A page with no valid edit at all, or
+whose text cannot be read, fails for this run (`FACTS FAILED`): its open proposals stay as they
+were, and its new entries are settled as `failed`. A `failed` fact rests: the page is not asked
+again for it on every sync; only another value from a newer chat brings it back. A request
+that fails (the server, the network) or an answer cut off settles nothing: its entries are
+routed again by the next sync.
 
 ## The inbox
 
-The inbox and the proposals live in the SSOT (tables `fact_inbox` and `fact_proposals`), so the
-backup holds them. There is one entry per sink, normalized topic and key, and normalized scope
+The inbox and the proposals live in the SSOT (tables `fact_inbox` and `fact_proposals`, and
+`fact_pages`, the pages of each facts wiki at its last run), so the backup holds them. There is one entry per sink, normalized topic and key, and normalized scope
 (case and spacing do not count).
 
 - An entry is **settled** once you confirm or reject its proposal, when the page says so
-  already (`same`), or when no page fits (`unrouted`). A settled entry stays in the inbox as a
-  tombstone, without a proposal: it is not routed again, not counted, and neither
-  `spine facts` nor the app shows it. It leaves the inbox only when it grows older than
-  `max_chat_age_days`, like every entry.
+  already (`same`), when no page fits (`unrouted`), or when the LLM's edit for it stayed
+  invalid (`failed`). A settled entry stays in the inbox as a tombstone, without a proposal:
+  it is not routed again (an `unrouted` one until the facts wiki gets a new page), not counted,
+  and neither `spine facts` nor the app shows it. It leaves the inbox once it is older than
+  `max_chat_age_days` counted from its decision (the chat date it had then), however often
+  chats repeat it since; the next chat that names it puts it in anew.
 - A **newer chat with another value overwrites** the entry's value, chat and date, and opens a
   settled entry again. Its proposal is dropped; its entries are routed again in the same run.
 - A chat not older with the **same value** (the same chat delivered again because it grew, was
   enriched again or replayed, or a later chat that repeats the fact) only gives the entry its
-  chat and date, so the entry ages from the newest chat. Its proposal stays, with its id; a
-  settled entry stays settled. No LLM call is made, and a fact you rejected is not proposed
+  chat and date, so an open entry ages from the newest chat. Its proposal stays, with its id; a
+  settled entry stays settled and still ages from its decision. No LLM call is made, and a fact you rejected is not proposed
   again.
 - An older chat (a new enrichment of an old chat) changes nothing.
 - `spine delete` of a chat removes its entries, settled or not, with the proposals they are
@@ -220,15 +227,15 @@ After the counts line, `spine sync` prints the sink's line. The run log (see
 ```text
 new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=0
   FACTS FAILED homelab/ports.md: invalid edits for homelab/ports.md after 2 attempts: …
-  finish: inbox=4 new=5 expired=0 routed=5 unrouted=1 pages=2 proposals=2 same=1 calls=4 repairs=1 input_tokens=5120 output_tokens=830
+  finish: inbox=4 new=5 expired=0 reopened=0 routed=5 unrouted=1 pages=2 proposals=2 same=1 failed=1 calls=4 repairs=1 input_tokens=5120 output_tokens=830
 ```
 
 - `inbox`: open entries in the inbox after the run (settled ones do not count). `new`: facts
   put in by this run (new, or overwritten with another value). `expired`: open entries that
-  grew too old.
+  grew too old. `reopened`: unrouted entries opened again by a new page.
 - `routed`, `unrouted`: entries routed to a page, and those that fit none.
 - `pages`: pages asked for edits. `proposals`: proposals made. `same`: entries the facts wiki
-  holds already.
+  holds already. `failed`: entries settled as `failed`.
 - `calls`, `repairs`, `input_tokens`, `output_tokens`: what the LLM calls of the run spent.
 - `FACTS FAILED <page>: <reason>`, one line per page that failed; it makes the sync end with
   rc 2.

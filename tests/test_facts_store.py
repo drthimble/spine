@@ -139,11 +139,13 @@ def test_settle(store):
     assert _settled(store) == {"a": None, "b": None, "c": "unrouted"}
 
 
-@pytest.mark.parametrize("why", ["confirmed", "rejected", "same", "unrouted"])
+@pytest.mark.parametrize("why", ["confirmed", "rejected", "same", "unrouted", "failed"])
 def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
-    """A decided, `same` or unrouted entry is kept, settled, until it ages out: the same chat
-    delivered again (it grew, it was enriched again, a replay) or a later chat with the same value
-    neither routes nor proposes it again; a chat not older refreshes its chat and date."""
+    """A decided, `same`, unrouted or failed entry is kept, settled, until it ages out: the same
+    chat delivered again (it grew, it was enriched again, a replay) or a later chat with the same
+    value neither routes nor proposes it again. It ages from its decision: a later chat with the
+    same value does not refresh its chat and date (else a fact the chats keep naming would never
+    age out, nor be routed again)."""
     store.put("s", fact(key="a", chat_date="2026-01-10"))
     (entry,) = store.unassigned("s")
     if why in ("confirmed", "rejected"):
@@ -256,3 +258,35 @@ def test_a_proposal_of_another_sink_is_left_alone(store):
     store.reject_facts("t", pid, ids[:1])
     assert [e.id for e in store.get("s", pid).entries] == ids
     assert _settled(store) == {"a": None, "b": None}
+
+
+def test_new_pages_reopen_the_unrouted_entries(store):
+    """A page the facts wiki did not have before re-opens every unrouted entry (it may fit the
+    new page); the first index of a sink, a page gone or the same pages re-open nothing; other
+    settled entries stay as they are."""
+    for key in ("a", "b", "c"):
+        store.put("s", fact(key=key))
+    a, b, c = (e.id for e in store.unassigned("s"))
+    store.settle("s", [a, b], "unrouted")
+    store.settle("s", [c], "failed")
+    assert not store.note_pages("s", ["p.md", "q.md"])       # the first index: nothing new
+    assert store.unassigned("s") == []
+    assert not store.note_pages("s", ["q.md", "p.md"])        # the same pages
+    assert not store.note_pages("s", ["p.md"])                 # one gone
+    assert store.unassigned("s") == []
+    assert store.note_pages("s", ["p.md", "r.md"])             # r.md is new
+    assert sorted(e.id for e in store.unassigned("s")) == [a, b]
+    assert _settled(store) == {"a": None, "b": None, "c": "failed"}
+    assert not store.note_pages("t", ["x.md"])                 # another sink: its own index
+
+
+def test_a_settled_entry_ages_from_its_decision(store):
+    """A fact the chats keep naming: once settled, it ages out from its decision, and the next
+    chat that names it puts it in anew, to be routed again."""
+    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    (entry,) = store.unassigned("s")
+    store.settle("s", [entry.id], "unrouted")
+    assert not store.put("s", fact(key="a", chat_date="2026-02-20"))
+    assert store.expire("s", "2026-02-01") == 0                 # settled: not counted
+    assert store.put("s", fact(key="a", chat_date="2026-02-21"))
+    assert [e.fact.chat_date for e in store.unassigned("s")] == ["2026-02-21"]

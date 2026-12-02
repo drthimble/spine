@@ -114,8 +114,8 @@ class _Facts:
 
 
 def counts(**given) -> dict:
-    base = {"inbox": 0, "new": 0, "expired": 0, "routed": 0, "unrouted": 0, "pages": 0,
-            "proposals": 0, "same": 0, "calls": 0, "repairs": 0, "input_tokens": 0,
+    base = {"inbox": 0, "new": 0, "expired": 0, "reopened": 0, "routed": 0, "unrouted": 0,
+            "pages": 0, "proposals": 0, "same": 0, "failed": 0, "calls": 0, "repairs": 0, "input_tokens": 0,
             "output_tokens": 0, "failed_pages": [], "dropped_edits": []}
     return base | given
 
@@ -296,20 +296,77 @@ def test_a_linked_page_never_reaches_the_llm(tmp_path):
 
 
 @needs_git
-def test_a_failed_page_keeps_its_entries_without_proposal(tmp_path):
+def test_a_page_whose_answer_stays_invalid_lets_its_facts_rest(tmp_path):
+    """The answer stays invalid after the repair round: the page is named in failed_pages and
+    its new facts are settled as "failed", so the next run asks nothing (no routing, no page);
+    only another value of the fact brings it back."""
     f = _Facts(tmp_path)
     f.chat()
     summary = f.run(routes(PAGE), "not json", "still not json")
     (failure,) = summary.finish["failed_pages"]
     assert failure[0] == PAGE and failure[1]
     assert summary.finish | {"failed_pages": []} == counts(
-        inbox=1, new=1, routed=1, pages=1, calls=3, repairs=1, input_tokens=300,
+        new=1, routed=1, pages=1, failed=1, calls=3, repairs=1, input_tokens=300,
         output_tokens=30)
-    assert f.proposals() == [] and f.inbox() == 1
-    # The next run routes the entry again and asks for the page once more.
-    summary = f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
-    assert summary.finish == counts(inbox=1, routed=1, pages=1, proposals=1, calls=2,
+    assert f.proposals() == [] and f.inbox() == 0
+    summary = f.run()                                        # nothing to ask
+    assert summary.finish == counts() and f.client.calls == []
+    f.chat(LORA, facts=[hard_fact("3002")], chat_date=days_ago(5))     # another value
+    summary = f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3002 | Grafana |")))
+    assert summary.finish == counts(inbox=1, new=1, routed=1, pages=1, proposals=1, calls=2,
                                     input_tokens=200, output_tokens=20)
+
+
+@needs_git
+def test_a_failed_request_lets_nothing_rest_and_keeps_the_page_s_proposals(tmp_path):
+    """A request that fails (the server, the network) may work next time: the entry stays open
+    and is routed again; the page's open proposals stay as they were."""
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact()])
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    (before,) = f.proposals()
+    f.chat(LORA, facts=[hard_fact("9091", key="Prometheus port")])
+    summary = f.run(routes(PAGE), OSError("connection refused"))
+    assert summary.finish["failed_pages"][0][0] == PAGE and summary.finish["failed"] == 0
+    assert [p.id for p in f.proposals()] == [before.id]                 # kept
+    summary = f.run(routes(PAGE), edits(change(
+        "| 3000 | Grafana |", "| 3001 | Grafana |\n| 9091 | Prometheus |", 0, 1)))
+    assert (summary.finish["routed"], summary.finish["proposals"]) == (1, 1)
+    (after,) = f.proposals()
+    assert len(after.entries) == 2
+
+
+@needs_git
+def test_an_entry_no_kept_edit_names_rests_as_failed(tmp_path):
+    """The answer stays invalid, but one edit holds: it becomes a proposal, the fact of the
+    dropped edit is settled as "failed" and does not make the next run ask the page again."""
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact(), hard_fact("9091", key="Prometheus port")])
+    answer = edits(change("| 3000 | Grafana |", "| 3001 | Grafana |", 0),
+                   change("| 9090 | Prometheus |", "| 9091 | Prometheus |", 1))
+    summary = f.run(routes(PAGE, PAGE), answer, answer)
+    assert (summary.finish["proposals"], summary.finish["failed"]) == (1, 1)
+    summary = f.run()
+    assert summary.finish == counts(inbox=1) and f.client.calls == []
+
+
+@needs_git
+def test_a_new_page_routes_the_facts_without_a_page_again(tmp_path):
+    """A fact that fitted no page is routed again once the facts wiki has a page it did not have
+    at the last run."""
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact("10.0.0.3", key="nas IP")])
+    summary = f.run(routes(None))
+    assert summary.finish["unrouted"] == 1 and f.inbox() == 0
+    assert f.run().finish == counts()                              # the same pages: nothing
+    hosts = "homelab/hosts.md"
+    (f.repo / hosts).write_text("# Hosts\n\n| Host | IP |\n|---|---|\n| nas | 10.0.0.2 |\n",
+                                encoding="utf-8")
+    git(f.repo, "add", "-A")
+    git(f.repo, "commit", "-q", "-m", "hosts")
+    summary = f.run(routes(hosts), edits(change("| nas | 10.0.0.2 |", "| nas | 10.0.0.3 |")))
+    assert (summary.finish["reopened"], summary.finish["routed"],
+            summary.finish["proposals"]) == (1, 1, 1)
 
 
 @needs_git
@@ -353,8 +410,7 @@ def test_a_chat_without_enrichment_fails_and_comes_back(tmp_path):
 @needs_git
 def test_an_invalid_edit_drops_alone_the_valid_ones_become_proposals(tmp_path):
     """Still invalid after the repair round: the valid edits of the page become proposals, the
-    invalid one is named in dropped_edits and its fact stays in the inbox without a proposal,
-    for the next run."""
+    invalid one is named in dropped_edits and its fact rests as "failed"."""
     f = _Facts(tmp_path)
     f.chat(facts=[hard_fact(), hard_fact("9091", key="Prometheus port")])
     answer = edits(change("| 3000 | Grafana |", "| 3001 | Grafana |", 0),
@@ -363,8 +419,8 @@ def test_an_invalid_edit_drops_alone_the_valid_ones_become_proposals(tmp_path):
     ((page, reason),) = summary.finish["dropped_edits"]
     assert page == PAGE and "edit 1 (change): old text not found" in reason
     assert summary.finish | {"dropped_edits": []} == counts(
-        inbox=2, new=2, routed=2, pages=1, proposals=1, calls=3, repairs=1, input_tokens=300,
-        output_tokens=30)
+        inbox=1, new=2, routed=2, pages=1, proposals=1, failed=1, calls=3, repairs=1,
+        input_tokens=300, output_tokens=30)
     (proposal,) = f.proposals()
     assert [e.fact.key for e in proposal.entries] == ["Grafana port"]
     assert f.unchanged()

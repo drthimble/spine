@@ -206,6 +206,11 @@ class LLMCallError(Exception):
     answer stayed invalid after the repair round. The message is the reason."""
 
 
+class InvalidAnswer(LLMCallError):
+    """The answer stayed invalid after the repair round (ask_json): the model answered, but not
+    usably. A caller may tell it from a failed request, which may work next time."""
+
+
 class AnswerCutOff(CodedError, LLMCallError):
     """The answer was cut off at the output limit: the coded message `enrich.answer_cut`, which
     names `max_output_tokens` (`limit`: the client's, if it has one). Coded, so the app's run
@@ -258,7 +263,7 @@ def ask_json[T](client: ChatClient, messages: list[dict], response_format: dict,
 
     Raises LLMCallError when the request fails (not repeated; the message is the error's text,
     or its type's name without one), the output is cut off (AnswerCutOff, with the client's
-    `max_output_tokens` if it has one), or the answer stays invalid
+    `max_output_tokens` if it has one), or the answer stays invalid (InvalidAnswer)
     (`invalid <what> after <MAX_ATTEMPTS> attempts: <error> (repaired: <error> | …)`)."""
     if repaired is None:
         repaired = []
@@ -285,7 +290,7 @@ def ask_json[T](client: ChatClient, messages: list[dict], response_format: dict,
     message = f"invalid {what} after {MAX_ATTEMPTS} attempts: {error}"
     if repaired:
         message += f" (repaired: {' | '.join(repaired)})"
-    raise LLMCallError(message)
+    raise InvalidAnswer(message)
 
 
 def _parse_reply(content: str) -> object:

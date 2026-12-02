@@ -174,9 +174,11 @@ und Datum des Eintrags; ein älterer (etwa eine neue Anreicherung eines alten Ch
 neu zugeordnet.
 
 Ein Eintrag ist **erledigt**, wenn er entschieden ist (Ja oder Nein), wenn die Facts-Wiki ihn schon so enthält
-(`same`) oder wenn keine Seite passt (in dieser Scheibe). Ein erledigter Eintrag bleibt als Grabstein im Korb, ohne
-Vorschlag: Er wird nicht mehr zugeordnet, nicht gezählt und weder in der App noch von `spine facts` gezeigt. Den Korb
-verlässt er erst, wenn er zu alt wird, wie jeder Eintrag. Kommt derselbe Chat wieder (er ist gewachsen, neu angereichert,
+(`same`), wenn keine Seite passt (`unrouted`) oder wenn die Änderung des LLM für ihn ungültig blieb (`failed`, §4). Ein
+erledigter Eintrag bleibt als Grabstein im Korb, ohne Vorschlag: Er wird nicht mehr zugeordnet (ein `unrouted` erst
+wieder, wenn die Facts-Wiki eine neue Seite bekommt, §3), nicht gezählt und weder in der App noch von `spine facts`
+gezeigt. Den Korb verlässt er, wenn er zu alt wird, gezählt **ab seiner Entscheidung** (`settled_from`: sein
+Chat-Datum beim Erledigen), auch wenn Chats ihn seither wiederholen; der nächste Chat, der ihn nennt, legt ihn neu an. Kommt derselbe Chat wieder (er ist gewachsen, neu angereichert,
 `--replay`) oder nennt ein späterer Chat denselben Wert, bleibt der Eintrag erledigt; ein Chat, der nicht älter ist,
 gibt ihm nur Chat und Datum. So kommt ein abgelehnter Fakt nicht wieder, und es kostet keinen Aufruf. Erst ein anderer
 Wert aus einem nicht älteren Chat öffnet den Eintrag wieder (wie oben: überschreiben). `spine delete` eines Chats
@@ -190,11 +192,13 @@ Vorschlägen, aus gescheiterten Seiten). Ein LLM-Aufruf (je `route_batch` Eintr�
 Facts-Wiki — Pfad,
 Titel, `type`, `description` und Überschriften jeder Seite außer `README.md`, `INDEX.md` und Pfaden mit `_` — und die
 Einträge (Thema, Schlüssel, Wert, Scope, Datum). Er liefert pro Eintrag einen Seitenpfad oder „keine“. Einträge ohne
-Seite werden erledigt (§2) und gezählt (`unrouted`).
+Seite werden erledigt (§2) und gezählt (`unrouted`). Vor der Zuordnung merkt sich der Sink die Seiten der Facts-Wiki
+(`fact_pages`); ist eine Seite neu seit dem letzten Lauf, öffnet er alle `unrouted`-Einträge wieder (`reopened`), und
+dieser Lauf ordnet sie neu zu.
 
 ### 4. Ein Aufruf pro Seite
 
-Für jede Seite mit neu zugeordneten Einträgen werden ihre offenen Vorschläge gelöscht, und das LLM bekommt den
+Für jede Seite mit neu zugeordneten Einträgen bekommt das LLM den
 aktuellen Seitentext (aus Spines Klon, nach dem Pull) und alle Einträge der Seite mit Beleg. Es liefert eine Liste von
 Änderungen; jede nennt:
 
@@ -219,18 +223,22 @@ hinzufügt (nicht nur in einer, die sie unverändert behält: im Probelauf stand
 Thalamus-Zeile, die neue Zeile hatte 30012). Ein `old`, das sich von der Seite nur in Leerzeichen/Tabs am Zeilenende unterscheidet
 und so genau einmal vorkommt, gilt als der Text der Seite (der Vorschlag speichert den Seitentext; der Mensch sieht den
 Diff gegen die Seite). Eine ungültige Antwort bekommt eine Reparaturrunde (wie bei Themenseiten); ist auch die
-ungültig, bleiben die Edits, die für sich gültig sind, und werden Vorschläge; jeder andere fällt weg (`FACTS DROPPED
-<seite>: <grund>`, kein Fehler), seine Fakten bleiben ohne Vorschlag im Korb. Bleibt kein gültiger Edit, scheitert die
-Seite für diesen Lauf (`FACTS FAILED <seite>: <grund>`, rc 2); ihre Einträge bleiben ohne Vorschlag im Korb, und der
-nächste Lauf versucht es wieder.
+ungültig, bleiben die Edits, die für sich gültig sind, und werden Vorschläge (sie ersetzen die offenen Vorschläge der
+Seite); jeder andere fällt weg (`FACTS DROPPED <seite>: <grund>`, kein Fehler), und seine Fakten ruhen (`failed`).
+Bleibt kein gültiger Edit oder lässt sich die Seite nicht lesen, scheitert die Seite für diesen Lauf (`FACTS FAILED
+<seite>: <grund>`, rc 2): ihre offenen Vorschläge bleiben, ihre neu zugeordneten Einträge ruhen (`failed`). Ein
+ruhender Fakt kommt erst mit einem anderen Wert zurück; so wird eine Seite nicht bei jedem Lauf neu gerechnet. Eine
+gescheiterte Anfrage (Server, Netz) oder eine abgeschnittene Antwort erledigt nichts: der nächste Lauf ordnet neu zu.
 
 ### 5. SSOT
 
-Zwei neue Tabellen:
+Drei neue Tabellen:
 
 - `fact_inbox`: ein Eintrag je (Sink, normalisierter Schlüssel, normalisierter Scope): Thema, Schlüssel, Art, Wert,
   Scope, Status, Origin, Chat-Id, Chat-Datum, Id des Vorschlags oder leer, und ob und warum er erledigt ist
-  (`confirmed`, `rejected`, `same`, `unrouted`; leer, solange er offen ist).
+  (`confirmed`, `rejected`, `same`, `unrouted`, `failed`; leer, solange er offen ist), dazu `settled_from`, das
+  Chat-Datum beim Erledigen, ab dem er altert.
+- `fact_pages`: je Sink die Seiten der Facts-Wiki beim letzten Lauf (§3).
 - `fact_proposals`: Id, Sink, Seite, `kind`, `old`, `new`, Begründung, Zeit.
 
 Jeder Fakt steht so an genau einer Stelle; erledigte bleiben als Grabsteine, bis sie zu alt werden (§2). Beide
@@ -308,8 +316,9 @@ der Zusammenfassung korrigiert.
 
 Pro Lauf höchstens ein Zuordnungsaufruf je `route_batch` Einträge und ein Aufruf je betroffener Seite (plus
 Reparatur). Die Zeile des Sinks im Laufprotokoll, wie bei jedem Sink mit `finish` eingeleitet: `finish: inbox=… new=…
-expired=… routed=… unrouted=… pages=… proposals=… same=… calls=… repairs=… input_tokens=… output_tokens=…`, davor je
-gescheiterter Seite `FACTS FAILED <seite>: <grund>`.
+expired=… reopened=… routed=… unrouted=… pages=… proposals=… same=… failed=… calls=… repairs=… input_tokens=…
+output_tokens=…`, davor je gescheiterter Seite `FACTS FAILED <seite>: <grund>` und je verworfenem Edit `FACTS DROPPED
+<seite>: <grund>`.
 
 ### 11. Tests
 
