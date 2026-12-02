@@ -261,9 +261,12 @@ Die Seite liest nur die SSOT und, für Vorher/Nachher, die betroffenen Seiten de
 - `spine facts show ID --sink NAME`: ein Vorschlag mit Diff.
 - `spine facts confirm ID… --sink NAME`: Ja.
 - `spine facts reject ID… --sink NAME`: Nein.
-- `spine facts reject ID --fact N --sink NAME`: Nein nur für Fakt N (in der App: ✗ neben dem Fakt, wenn ein Vorschlag
-  mehrere trägt). Fakt N ist erledigt wie bei Nein, der Vorschlag gelöscht, seine übrigen Fakten zurück in den Korb;
-  der nächste Lauf schreibt für sie einen neuen Edit. Ja bleibt pro Vorschlag: nur ein gezeigter Edit wird geschrieben.
+- `spine facts reject ID --fact N [--fact M…] --sink NAME`: Nein nur für diese Fakten (in der App: ✗ neben jedem Fakt,
+  wenn ein Vorschlag mehrere trägt; es markiert nur, im Browser, ohne JavaScript; solange etwas markiert ist, ist Ja
+  ausgegraut mit rotem Hinweis, und „Markierte ablehnen“ steht für Nein). Die Fakten sind erledigt wie bei Nein, der
+  Vorschlag gelöscht, seine übrigen Fakten zurück in den Korb; der nächste Lauf schreibt für sie einen neuen Edit. Ja
+  bleibt pro Vorschlag: nur ein gezeigter Edit wird geschrieben. Nach jeder Entscheidung kommt die Seite an der Datei
+  wieder, an der entschieden wurde.
 - `spine facts release ID… --sink NAME`: Neu abgleichen (§5): Vorschlag löschen, Einträge zurück in den Korb, nichts
   pullen oder schreiben, kein `author` nötig.
 

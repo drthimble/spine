@@ -219,14 +219,15 @@ class FactStore:
                 "WHERE sink = ? AND proposal = ?", (outcome, sink, proposal_id))
             self._delete_proposals([proposal_id], sink)
 
-    def reject_fact(self, sink: str, proposal_id: int, entry_id: int) -> None:
-        """No for one fact of a proposal: the entry `entry_id` settled as "rejected" (as resolve
-        settles it), the proposal deleted, its other entries unassigned (as release leaves
-        them): the next run matches them anew, without the rejected one."""
+    def reject_facts(self, sink: str, proposal_id: int, entry_ids: Iterable[int]) -> None:
+        """No for some facts of a proposal: the entries `entry_ids` settled as "rejected" (as
+        resolve settles them), the proposal deleted, its other entries unassigned (as release
+        leaves them): the next run matches them anew, without the rejected ones."""
         with self._con:
-            self._con.execute(
+            self._con.executemany(
                 "UPDATE fact_inbox SET settled = 'rejected', proposal = NULL "
-                "WHERE sink = ? AND proposal = ? AND id = ?", (sink, proposal_id, entry_id))
+                "WHERE sink = ? AND proposal = ? AND id = ?",
+                [(sink, proposal_id, entry_id) for entry_id in entry_ids])
             self._delete_proposals([proposal_id], sink)
 
     def count(self, sink: str) -> int:

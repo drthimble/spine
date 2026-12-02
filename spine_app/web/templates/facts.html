@@ -5,8 +5,10 @@
 {# One card per facts sink (queries.facts), id="sink-<name>": its open proposals grouped by page
    of the facts wiki, the newest chat first. A proposal shows its facts (each with the day of its
    chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
-   its scope; with several facts an x beside each: `reject <id> --fact <n>`, only that fact is
-   rejected and the others go back to be matched again, as the edit was written for all of
+   its scope; with several facts a box (x) beside each that marks it, nothing sent: while one
+   is marked (CSS :has) the fact is struck out, Yes (or Match again) is greyed out beside a red
+   hint and "Reject marked" stands for "No": `reject <id> --fact <n>…`, only the marked facts
+   are rejected and the others go back to be matched again, as the edit was written for all of
    them), the head naming its file (linked to the page on the forge, data-file) with a "More
    context" toggle, the edit as a diff (the changed lines with 1 line around them; the open
    toggle shows 5 lines, no JavaScript: `.diff-file:has(details.more[open]) + .diff .far`; the
@@ -31,12 +33,14 @@
   <div class="row"><div class="d">{{ t("facts.no_open") }}</div></div>
   {% endif %}
   {% for page in sink.pages %}
-  <div class="facts-page" data-page="{{ page.page }}">
+  <div class="facts-page" id="{{ facts_page_anchor(sink.name, page.page) }}" data-page="{{ page.page }}">
     {% for item in page.proposals %}
     {% set proposal = item.proposal %}
     <form class="proposal" method="post" data-proposal="{{ proposal.id }}">
       <input type="hidden" name="sink" value="{{ sink.name }}">
       <input type="hidden" name="id" value="{{ proposal.id }}">
+      <input type="hidden" name="page" value="{{ page.page }}">
+      {% set several = proposal.entries|length > 1 %}
       {% for entry in proposal.entries %}
       {% set fact = entry.fact %}
       <div class="fact-line">
@@ -44,7 +48,7 @@
         {% if fact.scope %}<span class="chip" data-scope>{{ fact.scope }}</span>{% endif %}
         <span class="chip" data-origin>{{ t("facts.origin.user") if fact.origin == "user" else t("facts.origin.observed") }}</span>
         <span class="minor">{{ fact.chat_date[:10] }} · <a href="{{ url_for('chats.chat', id=fact.document_id) }}">{{ t("facts.chat") }}</a></span>
-        {% if proposal.entries|length > 1 %}<button class="btn plain fact-no" type="submit" name="fact" value="{{ entry.id }}" formaction="{{ url_for('facts.decide', command='reject') }}" title="{{ t("facts.reject_fact") }}" aria-label="{{ t("facts.reject_fact") }}" data-fact-no{% if locked %} disabled{% endif %}>✗</button>{% endif %}
+        {% if several %}<label class="fact-no" title="{{ t("facts.reject_fact") }}"><input type="checkbox" name="fact" value="{{ entry.id }}" aria-label="{{ t("facts.reject_fact") }}" data-fact-no{% if locked %} disabled{% endif %}><span aria-hidden="true">✗</span></label>{% endif %}
       </div>
       {% endfor %}
       <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>
@@ -56,9 +60,11 @@
       {% endif %}
       {% if proposal.reason %}<p class="reason">{{ t("facts.reason") }}: {{ proposal.reason }}</p>{% endif %}
       <div class="decide">
-        {% if item.diff is not none %}<button class="btn primary" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}"{% if locked %} disabled{% endif %}>{{ t("facts.yes") }}</button>
-        {% else %}<button class="btn" type="submit" formaction="{{ url_for('facts.decide', command='release') }}" title="{{ t("facts.rematch_hint") }}"{% if locked %} disabled{% endif %}>{{ t("facts.rematch") }}</button>{% endif %}
-        <button class="btn plain" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.no") }}</button>
+        {% if item.diff is not none %}<button class="btn primary go" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}"{% if locked %} disabled{% endif %}>{{ t("facts.yes") }}</button>
+        {% else %}<button class="btn go" type="submit" formaction="{{ url_for('facts.decide', command='release') }}" title="{{ t("facts.rematch_hint") }}"{% if locked %} disabled{% endif %}>{{ t("facts.rematch") }}</button>{% endif %}
+        <button class="btn plain no-all" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.no") }}</button>
+        {% if several %}<button class="btn plain no-marked" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.reject_marked") }}</button>
+        {% if item.diff is not none %}<span class="marked-hint" data-marked-hint>{{ t("facts.marked_hint") }}</span>{% endif %}{% endif %}
       </div>
     </form>
     {% endfor %}

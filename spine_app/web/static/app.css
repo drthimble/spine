@@ -115,7 +115,19 @@ pre.diff .dl{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 pre.diff .dl.far{display:none}
 .diff-file:has(details.more[open])+pre.diff .dl.far{display:block}
 .diff-file details.more{font-weight:400}
-.fact-line .btn.fact-no{padding:1px 8px;font-size:12px}
+/* The box beside a fact of several (facts.html): it marks the fact to reject; while one is
+   marked, Yes is greyed out beside a hint and "Reject marked" stands for "No". No JavaScript. */
+.fact-no{position:relative;display:inline-flex;align-items:center;padding:1px 8px;border-radius:980px;background:var(--chip);font-size:12px;cursor:pointer}
+.fact-no input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.fact-no:has(input:checked){background:var(--accent);color:var(--on-accent);font-weight:600}
+.fact-no:has(input:focus-visible){outline:2px solid var(--link);outline-offset:1px}
+.fact-line:has([data-fact-no]:checked) [data-fact]{text-decoration:line-through;opacity:.6}
+form.proposal .no-marked,form.proposal .marked-hint{display:none}
+form.proposal:has([data-fact-no]:checked) .no-all{display:none}
+form.proposal:has([data-fact-no]:checked) .no-marked{display:inline-block}
+form.proposal:has([data-fact-no]:checked) .marked-hint{display:inline}
+form.proposal:has([data-fact-no]:checked) .go{opacity:.4;pointer-events:none}
+.marked-hint{margin-left:6px;color:var(--red);font-size:12.5px}
 details.more summary{cursor:pointer;color:var(--muted)}
 pre.diff .dl::before{content:attr(data-kind) " ";white-space:pre}
 pre.diff .dl[data-kind="+"]{background:var(--green-soft)}

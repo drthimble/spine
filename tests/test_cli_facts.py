@@ -375,21 +375,22 @@ def test_facts_needs_a_facts_sink(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_facts_reject_one_fact(tmp_path, monkeypatch, capsys):
-    """`reject ID --fact N`: only fact N is rejected, the proposal's other facts go back to be
-    matched again; --fact takes exactly one ID."""
+    """`reject ID --fact N [--fact M]`: only those facts are rejected, the proposal's other
+    facts go back to be matched again; --fact takes exactly one ID."""
     from tests.test_facts_decide import _Decide, fact
     s = _Decide(tmp_path, monkeypatch, author=False)
-    first = s.propose(fact(), fact("Grafana bind", "0.0.0.0"))
+    first = s.propose(fact(), fact("Grafana bind", "0.0.0.0"), fact("Grafana user", "admin"))
     second = s.propose(fact("Prometheus port", "9091"))
-    port, bind = s.entry_ids(first)
+    port, bind, user = s.entry_ids(first)
     cfg = ["--sink", "facts", "--config", str(s.cfg)]
     capsys.readouterr()
     assert main(["facts", "reject", str(first), str(second), "--fact", str(port), *cfg]) == 2
     assert "--fact takes one proposal" in capsys.readouterr().out
     assert len(s.proposals()) == 2
-    assert main(["facts", "reject", str(first), "--fact", str(port), *cfg]) == 0
+    assert main(["facts", "reject", str(first), "--fact", str(port), "--fact", str(user),
+                 *cfg]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"{first}: rejected (fact {port}; the other facts go back to be matched again)"]
+        f"{first}: rejected (facts {port}, {user}; the other facts go back to be matched again)"]
     unassigned, _ = s.inbox()
     assert [e.id for e in unassigned] == [bind]
-    assert runs(s.db)[0].details["facts"]["fact"] == port
+    assert runs(s.db)[0].details["facts"]["facts"] == [port, user]

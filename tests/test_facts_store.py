@@ -236,7 +236,12 @@ def test_reject_fact_settles_it_and_releases_the_others(store):
     """One fact of a proposal rejected: it stays settled as "rejected", the proposal goes, its
     other facts are unassigned for the next run."""
     pid, (a, b) = _two_entries_one_proposal(store)
-    store.reject_fact("s", pid, a)
+    store.reject_facts("s", pid, [a])
     assert store.get("s", pid) is None
     assert [e.id for e in store.unassigned("s")] == [b]
     assert _settled(store) == {"a": "rejected", "b": None}
+    store.put("s", fact(key="c"))
+    (c,) = [e.id for e in store.unassigned("s") if e.fact.key == "c"]
+    pid = store.add_proposal("s", "p.md", "change", "", "new", "r", [b, c], when="2026-02-01")
+    store.reject_facts("s", pid, [b, c])                    # all of them: as a plain reject
+    assert _settled(store) == {"a": "rejected", "b": "rejected", "c": "rejected"}

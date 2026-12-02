@@ -10,6 +10,7 @@ curated data: a failure after the pull leaves Spine's clone as origin has it, no
 nothing changed, and the proposal open."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -82,20 +83,25 @@ def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
 
 
 def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
-           fact: int | None = None) -> Decided:
+           facts: Sequence[int] = ()) -> Decided:
     """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the facts
-    wiki is not touched. With `fact` (an entry of the proposal) only that fact is rejected and
-    the others go back to be matched again (FactStore.reject_fact): the edit was written for all
-    of them, so no part of it is kept. FactsError for an unknown id or a fact not in it."""
+    wiki is not touched. With `facts` (entries of the proposal) only those facts are rejected
+    and the others go back to be matched again (FactStore.reject_facts): the edit was written
+    for all of them, so no part of it is kept. FactsError for an unknown id or a fact not in
+    it."""
     proposal = get(store, sink, id)
-    if fact is None:
+    if not facts:
         store.resolve(sink.name, id, "rejected")
         return Decided(id, "rejected", "")
-    if fact not in {entry.id for entry in proposal.entries}:
-        raise FactsError(f"proposal {id} has no fact {fact}")
-    store.reject_fact(sink.name, id, fact)
-    others = "; the other facts go back to be matched again" if len(proposal.entries) > 1 else ""
-    return Decided(id, "rejected", f"fact {fact}{others}")
+    facts = list(dict.fromkeys(facts))
+    own = {entry.id for entry in proposal.entries}
+    for fact in facts:
+        if fact not in own:
+            raise FactsError(f"proposal {id} has no fact {fact}")
+    store.reject_facts(sink.name, id, facts)
+    named = f"fact {facts[0]}" if len(facts) == 1 else "facts " + ", ".join(map(str, facts))
+    others = "; the other facts go back to be matched again" if own - set(facts) else ""
+    return Decided(id, "rejected", f"{named}{others}")
 
 
 def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:

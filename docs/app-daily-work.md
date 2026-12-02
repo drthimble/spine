@@ -163,9 +163,13 @@ the reason the language model gave.
   and pushes it to the facts wiki's branch.
 - **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped and its facts are
   not proposed again (unless a newer chat changes them); the wiki stays as it is.
-- **✗** beside a fact (only when an edit carries several) runs `spine facts reject <id> --fact
-  <n> --sink <name>`: that fact alone is rejected, the others go back to the inbox and the next
-  run proposes a new edit for them.
+- **✗** beside a fact (only when an edit carries several) marks it; nothing is decided yet, a
+  second click unmarks it. While a fact is marked, **Yes** is greyed out (the edit was written
+  for all of its facts; Yes works again after the next run, which proposes a new edit for the
+  others) and **Reject marked** stands for **No**: it runs `spine facts reject <id> --fact <n>…
+  --sink <name>`, the marked facts are rejected, the others go back to the inbox.
+
+After each decision the page comes back at the page of the facts wiki you decided on.
 
 A proposal whose place changed in the page (the text it replaces is no longer there exactly
 once, or the page is gone or cannot be read) shows "place changed" instead of a diff. It has no

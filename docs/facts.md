@@ -118,7 +118,7 @@ spine facts list --sink facts               # the open proposals
 spine facts show 12 --sink facts            # one proposal: facts, reason, diff
 spine facts confirm 12 14 --sink facts      # yes: write each edit into the facts wiki
 spine facts reject 13 --sink facts          # no: drop the proposal and its facts
-spine facts reject 16 --fact 41 --sink facts   # no to fact 41 only: the others match again
+spine facts reject 16 --fact 41 --fact 42 --sink facts   # no to these facts only
 spine facts release 15 --sink facts         # match again: put its facts back, write nothing
 ```
 
@@ -188,11 +188,12 @@ others still run, and the command ends with rc 2 if one failed. The run log keep
 under `facts`: the action, the sink, the ids (and `fact`), the ids of each outcome and the
 failed ones.
 
-**Reject one fact** (`reject ID --fact N`, one proposal only): when an edit carries several
-facts and one of them is wrong, fact N is rejected as above and the proposal is dropped; its
-other facts go back to the inbox, and the next run writes a new edit for them, which you see
-and decide again. Nothing of the old edit is kept, since it was written for all of its facts.
-It prints `<id>: rejected (fact N; the other facts go back to be matched again)`.
+**Reject some facts** (`reject ID --fact N [--fact M…]`, one proposal only): when an edit
+carries several facts and some of them are wrong, those are rejected as above and the proposal
+is dropped; its other facts go back to the inbox, and the next run writes a new edit for them,
+which you see and decide again. Nothing of the old edit is kept, since it was written for all
+of its facts. It prints `<id>: rejected (facts N, M; the other facts go back to be matched
+again)`.
 
 ## The run log
 

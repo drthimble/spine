@@ -1,8 +1,9 @@
 """The page of the unconfirmed facts: per facts sink the open proposals of its facts wiki, each
 with its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
 of Yes when its place changed: release, which writes nothing and puts its facts back for the
-next run), and with several facts an x beside each (`reject <id> --fact <n>`: only that fact, the
-others go back to be matched again). Deciding runs `spine facts confirm|reject|release <ids…>
+next run), and with several facts a box (x) beside each that marks it: "Reject marked" runs
+`reject <id> --fact <n>…`, only those facts, the others go back to be matched again. After a
+decision the page comes back at the page of the facts wiki decided on (page_anchor). Deciding runs `spine facts confirm|reject|release <ids…>
 --sink <name>` as a job of
 the runner, shown in the run panel of the page; the app never writes the SSOT or the facts wiki
 itself. Only ids of open proposals of that sink are sent (at most MAX_IDS per job); the CLI
@@ -93,15 +94,28 @@ def decide(command: str):
         return _to_page(error="unavailable")
     if not set(ids) <= allowed:
         return _to_page(error="stale")
-    fact = form.get("fact")                 # the x beside one fact: reject only that fact
-    if fact is not None and (command != "reject" or len(ids) != 1
-                             or not (fact.isascii() and fact.isdigit())):
+    facts = list(dict.fromkeys(form.getlist("fact")))   # the marked facts: reject only these
+    if facts and (command != "reject" or len(ids) != 1
+                  or not all(fact.isascii() and fact.isdigit() for fact in facts)):
         return _to_page(error="stale")
-    only = ("--fact", fact) if fact is not None else ()
+    only = tuple(arg for fact in facts for arg in ("--fact", fact))
     code = start_job(f"{t(COMMANDS[command])}: {name}",
                      one_step(("facts", command, *ids, *only, "--sink", name)))
-    return _to_page(error=code) if code else _to_page()
+    if code:
+        return _to_page(error=code)
+    page = form.get("page")                 # back at the page of the facts wiki decided on
+    return _to_page(_anchor=page_anchor(name, page) if page else None)
 
 
-def _to_page(**args: str):
+def page_anchor(sink: str, page: str) -> str:
+    """The id of the proposals of `page` of the facts sink `sink` on the page (facts.html)."""
+    return f"facts-{sink}-{page}"
+
+
+@bp.app_template_global()
+def facts_page_anchor(sink: str, page: str) -> str:
+    return page_anchor(sink, page)
+
+
+def _to_page(**args):
     return flask.redirect(flask.url_for("facts.page", **args), code=303)

@@ -457,7 +457,9 @@ more_context = "More context"
 changed = "Place changed: the page no longer has this place exactly once (or cannot be read). “Match again” puts these facts back without writing anything, and the next run compares them with the page as it is then; “No” drops them."
 rematch = "Match again"
 rematch_hint = "Writes nothing into the facts wiki: puts these facts back, and the next run matches them against the page anew"
-reject_fact = "Reject only this fact: the next run matches the other facts against the page anew"
+reject_fact = "Mark this fact to reject it"
+reject_marked = "Reject marked"
+marked_hint = "Yes works again only after the next run: it matches the other facts against the page anew."
 no_open = "No open proposals."
 
 # In the head of a sink's card: how many proposals wait for a decision.
