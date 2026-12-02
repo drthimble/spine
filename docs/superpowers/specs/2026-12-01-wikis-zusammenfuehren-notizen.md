@@ -157,6 +157,16 @@ Eigenes: der Eingangskorb (pro Sink), Routing und Seiten-Edits, die App-Seite. O
 - Pro Wiki ein eigener Routing-Lauf kostet LLM-Aufrufe mal Anzahl Wikis.
 - Die App-Seite gruppiert dann nach Wiki statt nach Sink (heute: eine Karte pro Facts-Sink, also fast schon so).
 
+**Nachtrag (2026-12-02): vorerst nicht nötig.** Es geht nicht um die Option an sich, sondern um möglichst wenige
+Sonderfälle; zwei bis drei klare Sonderfälle sind besser als eine Option, die alles abdecken muss. Die Spine-Wikis
+bekommen ihre Updates ohnehin aus den Chats. Es kann aber mehrere Fakten-Wikis geben (zum Beispiel Arbeit, Freizeit,
+„alles“), getrennt nach Tags. Das deckt der jetzige Aufbau ab: der Facts-Sink ist ein Sink wie jeder andere, mit
+`tags` und `include_untagged`; mehrere `[sinks.*]` mit `provider = "facts"` und je eigener `wiki` geben mehrere
+Fakten-Wikis. Korb und Entscheidungen sind pro Sink getrennt (ein Nein in der einen sperrt den Fakt nicht für die
+andere), die App zeigt eine Karte pro Facts-Sink, die CLI nimmt `--sink NAME`. Also zwei Sink-Arten (Spine-Wiki,
+Facts-Wiki), von jeder beliebig viele. Offen: ein Fakt mit beiden Tags kostet zwei Zuordnungen (je Sink eine);
+mehrere Facts-Sinks nebeneinander sind noch nicht ausprobiert (die Tests decken einen ab).
+
 ## Erste Einschätzung zur großen Frage (zum Weiterdenken)
 
 **Dafür, dass es angemessen ist:** Die meisten Teile setzen auf Vorhandenes auf: harte Fakten mit
