@@ -1,5 +1,7 @@
 # Fakten aus Chats in die Facts-Wiki (erste Scheibe) – Implementierungsplan
 
+> **Später geändert:** Die Änderungsart `add` wurde entfernt; es gibt nur `change` und `same` (siehe Spec §4).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Harte Fakten verschwinden aus den Chat-Dateien; ein neuer Sink `facts` sammelt sie in einem Eingangskorb der

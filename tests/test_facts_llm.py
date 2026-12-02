@@ -132,11 +132,13 @@ def test_page_edits_kind_add_gets_repair_then_change():
 
 def test_page_prompt_keeps_the_page_language_tables_and_anchor():
     """The page prompt: only change and same; write as the page writes; extend its table, list
-    or section, never a second heading; an addition replaces its anchor with anchor + new."""
+    or section, never a second heading; an addition replaces its anchor with anchor + new, line
+    breaks kept, and a new section is a change of the line(s) it follows."""
     client = FakeChatClient([reply(edits=[edit()])])
     page_edits(client, "hosts/nas.md", TEXT, [fact()], LLMTally())
     prompt = client.calls[0][0][0]["content"]
     assert "`add`" not in prompt
     for rule in ("language", "English page", "verbatim", "existing table", "new heading",
-                 "the anchor", "exactly once"):
+                 "the anchor", "exactly once", "ends with a line break, `new` ends with one too",
+                 "the line(s) the new section follows as `old`"):
         assert rule in prompt, rule
