@@ -1,8 +1,8 @@
 """spine_app: the page "Unbestätigte Fakten". It lists, per facts sink, the open proposals (exact
 edits of a page of the facts wiki) with a diff of 5 lines of context, read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
-confirm|reject IDs --sink NAME` as a job (tests/app_fake_spine.py in place of `python -m spine`);
-the navigation counts the open proposals."""
+confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
+`python -m spine`); the navigation counts the open proposals."""
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -105,14 +105,14 @@ def _buttons(node: Node) -> dict[str, str]:
 
 
 def test_changed_place_shown_without_yes_button(client, inst):
-    """No "Ja" without a diff, but "Neu abgleichen": confirm, which finds the place changed and
-    puts the facts back for the next run to match against the page as it is; "Nein" rejects."""
+    """No "Ja" without a diff, but "Neu abgleichen": release, which writes nothing and puts the
+    facts back for the next run to match against the page as it is; "Nein" rejects."""
     (inst.home / "facts" / HOSTS).write_text("# Hosts\n\nnothing here\n", encoding="utf-8")
     page = _page(client)
     hosts = page.one(f'[data-page="{HOSTS}"]')
     assert "Stelle geändert" in hosts.text and "Neu abgleichen" in hosts.text
     assert hosts.all("[data-diff]") == []
-    assert _buttons(hosts) == {"Neu abgleichen": "confirm", "Nein": "reject"}
+    assert _buttons(hosts) == {"Neu abgleichen": "release", "Nein": "reject"}
     ports = page.one(f'[data-page="{PORTS}"]').all("[data-proposal]")
     assert [_buttons(row) for row in ports] == [{"Ja": "confirm", "Nein": "reject"}] * 2
 
@@ -121,7 +121,7 @@ def test_unreadable_page_offers_match_again_and_is_logged(client, inst, caplog):
     (inst.home / "facts" / HOSTS).write_bytes(b"# Hosts\n\xff\xfe\n")       # not UTF-8
     with caplog.at_level("WARNING", logger="spine_app.queries.facts"):
         hosts = _page(client).one(f'[data-page="{HOSTS}"]')
-    assert _buttons(hosts) == {"Neu abgleichen": "confirm", "Nein": "reject"}
+    assert _buttons(hosts) == {"Neu abgleichen": "release", "Nein": "reject"}
     assert "Stelle geändert" in hosts.text
     (record,) = [r for r in caplog.records if r.name == "spine_app.queries.facts"]
     assert HOSTS in record.getMessage() and "cannot be read" in record.getMessage()
@@ -148,6 +148,16 @@ def test_reject_starts_job(client, inst, runner):
     job = runner.current()
     assert job.title == "Ablehnen: facts" and job.wait(TIMEOUT)
     assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "facts")]
+
+
+def test_match_again_starts_release_job(client, inst, runner):
+    pid = _ids(inst)["| mini | 10.0.0.3 |"]
+    response = client.post(f"{BASE}/facts/release", headers=OWN,
+                           data={"sink": "facts", "id": str(pid)})
+    assert response.status_code == 303
+    job = runner.current()
+    assert job.title == "Neu abgleichen: facts" and job.wait(TIMEOUT)
+    assert [s.argv for s in job.steps] == [("facts", "release", str(pid), "--sink", "facts")]
 
 
 def test_refuses_unknown_ids_empty_and_other_commands(client, inst, runner):
@@ -216,6 +226,6 @@ def test_page_in_english(client, inst):
     (inst.home / "facts" / HOSTS).write_text("# Hosts\n\nnothing here\n", encoding="utf-8")
     page = english_page(in_english(client).get(f"{BASE}/facts"))
     assert "said by you" in page.text and "seen" in page.text
-    assert _buttons(page.one(f'[data-page="{HOSTS}"]')) == {"Match again": "confirm",
+    assert _buttons(page.one(f'[data-page="{HOSTS}"]')) == {"Match again": "release",
                                                            "No": "reject"}
     assert page.one("nav").one('a[href="/facts"]').one("[data-chip]")["title"] == "3 facts open"

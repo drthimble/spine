@@ -3,7 +3,9 @@
 confirm writes exactly its edit into the facts wiki: pull, apply, commit that page alone, push
 straight to the branch (never a pull request); then the proposal is gone and its entries stay
 in the inbox settled (FactStore.resolve: the same fact delivered again is not proposed again)
-until they age out. reject does the same and leaves the facts wiki alone. The facts wiki is
+until they age out. reject does the same and leaves the facts wiki alone. release (Match again)
+deletes the proposal and puts its entries back unassigned, for the next run to match against the
+page anew; it pulls nothing and writes nothing into the facts wiki. The facts wiki is
 curated data: a failure after the pull leaves Spine's clone as origin has it, nothing ahead,
 nothing changed, and the proposal open."""
 from __future__ import annotations
@@ -27,11 +29,12 @@ from spine.wiki.repo import commit_paths, read_wiki_file, write_file
 
 @dataclass(frozen=True)
 class Decided:
-    """What became of a proposal: "confirmed" (written and pushed), "rejected", or "changed"
-    (its place in the page is gone: nothing written, its entries back in the inbox without a
-    proposal). `message` says more, "" when there is nothing to say."""
+    """What became of a proposal: "confirmed" (written and pushed), "rejected", "changed" (its
+    place in the page is gone: nothing written, its entries back in the inbox without a
+    proposal) or "released" (release: the same, asked for). `message` says more, "" when there
+    is nothing to say."""
     id: int
-    outcome: Literal["confirmed", "rejected", "changed"]
+    outcome: Literal["confirmed", "rejected", "changed", "released"]
     message: str
 
 
@@ -85,6 +88,16 @@ def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
     get(store, sink, id)
     store.resolve(sink.name, id, "rejected")
     return Decided(id, "rejected", "")
+
+
+def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
+    """Delete the proposal `id`, its entries back in the inbox unassigned (FactStore.release):
+    the next run matches them against the page as it is then. Nothing is pulled, no `author`
+    needed, the facts wiki is not touched (spec §6: written only after a human saw the edit).
+    FactsError for an unknown id."""
+    get(store, sink, id)
+    store.release(sink.name, id)
+    return Decided(id, "released", "")
 
 
 def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,

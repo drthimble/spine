@@ -459,9 +459,9 @@ yes = "Ja"
 no = "Nein"
 chat = "Chat"
 reason = "Begründung"
-changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal (oder lässt sich nicht lesen). „Neu abgleichen“ legt diese Fakten zurück, und der nächste Lauf vergleicht sie mit der Seite, wie sie jetzt ist; „Nein“ verwirft sie."
+changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal (oder lässt sich nicht lesen). „Neu abgleichen“ legt diese Fakten zurück, ohne etwas zu schreiben, und der nächste Lauf vergleicht sie mit der Seite, wie sie dann ist; „Nein“ verwirft sie."
 rematch = "Neu abgleichen"
-rematch_hint = "Schreibt nichts, solange die Stelle geändert bleibt: Der nächste Lauf gleicht diese Fakten neu mit der Seite ab"
+rematch_hint = "Schreibt nichts ins Fakten-Wiki: legt diese Fakten zurück, und der nächste Lauf gleicht sie neu mit der Seite ab"
 no_open = "Keine offenen Vorschläge."
 
 # Im Kopf der Karte eines Ziels: wie viele Vorschläge auf eine Entscheidung warten.

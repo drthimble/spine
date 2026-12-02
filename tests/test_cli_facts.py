@@ -281,7 +281,7 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
     run = runs(s.db)[0]
     assert run.rc == 2 and run.details["facts"] == {
         "action": "confirm", "sink": "facts", "ids": [first, 999], "confirmed": [first],
-        "rejected": [], "changed": [], "failed": [999]}
+        "rejected": [], "changed": [], "released": [], "failed": [999]}
     assert run.details["error"] == "999: no open proposal 999 for sink 'facts'"
     # The second proposal's place is gone after a hand edit: show says so.
     git(s.web, "pull", "-q", "origin", "main")
@@ -311,6 +311,26 @@ def test_facts_confirm_without_author_rc2_reject_works(tmp_path, monkeypatch, ca
     assert len(s.proposals()) == 2
     assert main(["facts", "reject", str(first), *cfg]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{first}: rejected"]
+
+
+@needs_git
+def test_facts_release_without_author_touches_no_wiki(tmp_path, monkeypatch, capsys):
+    from tests.test_facts_decide import _Decide, fact
+    from tests.wiki_helpers import git
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    capsys.readouterr()
+    assert main(["facts", "release", str(first), "999", str(second), *cfg]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"{first}: released", "999: no open proposal 999 for sink 'facts'", f"{second}: released"]
+    assert s.proposals() == [] and s.inbox()[1] == 2
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    run = runs(s.db)[0]
+    assert run.rc == 2 and run.details["facts"] == {
+        "action": "release", "sink": "facts", "ids": [first, 999, second], "confirmed": [],
+        "rejected": [], "changed": [], "released": [first, second], "failed": [999]}
 
 
 @needs_git

@@ -1389,8 +1389,8 @@ def _cmd_facts_show(args) -> int:
 
 
 def _cmd_facts_decide(args) -> int:
-    """`spine facts confirm|reject ID…`: decide each proposal in turn (decide.confirm,
-    decide.reject), one line each, `<id>: <outcome>[ (<message>)]` or `<id>: <error>`; rc 2 if
+    """`spine facts confirm|reject|release ID…`: decide each proposal in turn (decide.confirm,
+    decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or `<id>: <error>`; rc 2 if
     one failed. confirm without spine.toml's `author` is refused before anything is pulled.
     Recorded as the run's "facts": the action, the sink, the ids and those of each outcome and
     the `failed` ones; the errors are the run's `error`."""
@@ -1402,7 +1402,7 @@ def _cmd_facts_decide(args) -> int:
     author = author_of(cfg.author, cfg.author_email)
     ids = list(dict.fromkeys(args.ids))
     record = {"action": action, "sink": sink_cfg.name, "ids": ids, "confirmed": [],
-              "rejected": [], "changed": [], "failed": []}
+              "rejected": [], "changed": [], "released": [], "failed": []}
     args._run_details["facts"] = record
     errors: list[str] = []
     with closing(FactStore(_resolve_db(args))) as store:
@@ -1410,6 +1410,8 @@ def _cmd_facts_decide(args) -> int:
             try:
                 if action == "confirm":
                     decided = decide.confirm(cfg, sink_cfg, store, proposal_id, author=author)
+                elif action == "release":
+                    decided = decide.release(cfg, sink_cfg, store, proposal_id)
                 else:
                     decided = decide.reject(cfg, sink_cfg, store, proposal_id)
             except decide.FactsError as exc:
@@ -1891,10 +1893,10 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="write only if the file's content_fingerprint is FP")
 
     pf = command("facts", help="decide the proposals of a facts sink: list and show them, "
-                               "confirm (write the edit into the facts wiki and push it) or "
-                               "reject them")
+                               "confirm (write the edit into the facts wiki and push it), "
+                               "reject them or release them to be matched again")
     facts_sub = pf.add_subparsers(dest="facts_cmd", required=True,
-                                  metavar="{list,show,confirm,reject}")
+                                  metavar="{list,show,confirm,reject,release}")
 
     def facts_command(name, func, **kwargs):
         sp = facts_sub.add_parser(name, allow_abbrev=False, **kwargs)
@@ -1913,7 +1915,9 @@ def _build_parser() -> argparse.ArgumentParser:
             ("confirm", "write each proposal's edit into the facts wiki: pull, commit the page "
                         "(needs author in spine.toml), push to the branch"),
             ("reject", "drop each proposal; its facts are not proposed again unless a chat "
-                       "changes them; the facts wiki is not touched")):
+                       "changes them; the facts wiki is not touched"),
+            ("release", "match again: drop each proposal and put its facts back for the next "
+                        "run to match against the page anew; the facts wiki is not touched")):
         facts_command(name, _cmd_facts_decide, help=help_text).add_argument(
             "ids", nargs="+", type=int, metavar="ID")
 

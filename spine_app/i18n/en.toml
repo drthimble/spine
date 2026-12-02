@@ -453,9 +453,9 @@ yes = "Yes"
 no = "No"
 chat = "Chat"
 reason = "Reason"
-changed = "Place changed: the page no longer has this place exactly once (or cannot be read). “Match again” puts these facts back, and the next run compares them with the page as it is now; “No” drops them."
+changed = "Place changed: the page no longer has this place exactly once (or cannot be read). “Match again” puts these facts back without writing anything, and the next run compares them with the page as it is then; “No” drops them."
 rematch = "Match again"
-rematch_hint = "Writes nothing while the place stays changed: the next run matches these facts against the page anew"
+rematch_hint = "Writes nothing into the facts wiki: puts these facts back, and the next run matches them against the page anew"
 no_open = "No open proposals."
 
 # In the head of a sink's card: how many proposals wait for a decision.

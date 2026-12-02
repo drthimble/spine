@@ -3,7 +3,7 @@ edits of a page of the facts wiki, kept in the SSOT by FactStore) grouped by pag
 edit as a diff of its place (spine.facts.decide.diff, 5 lines of context) against the page in
 the sink's clone as it is now. The SSOT is opened read-only: reading never writes it, nor waits
 for a CLI run that writes it, and never creates it; the clone is only read. Deciding stays with
-the CLI (`spine facts confirm|reject`), which the page runs as a job; open_ids names the
+the CLI (`spine facts confirm|reject|release`), which the page runs as a job; open_ids names the
 proposals it may send there."""
 from __future__ import annotations
 

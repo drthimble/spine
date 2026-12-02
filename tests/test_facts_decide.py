@@ -66,6 +66,10 @@ class _Decide(_FactsSetup):
         with closing(FactStore(self.db)) as store:
             return decide.reject(self.config, self.sink, store, proposal)
 
+    def release(self, proposal: int) -> Decided:
+        with closing(FactStore(self.db)) as store:
+            return decide.release(self.config, self.sink, store, proposal)
+
     def inbox(self):
         with closing(FactStore(self.db)) as store:
             return store.unassigned("facts"), store.inbox_count("facts")
@@ -370,4 +374,45 @@ def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
     assert (s.repo / PAGE).read_text(encoding="utf-8") == hand
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
     assert s.origin_log() == before
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_release_puts_facts_back_and_touches_nothing(tmp_path, monkeypatch):
+    """Match again: the proposal is gone, its facts unassigned for the next run to match; the
+    facts wiki is not pulled, written, committed or pushed, even when origin has the old text
+    back (no author needed: nothing is committed)."""
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"))
+    changed = PAGE_UPDATED.replace(OLD, "| 3002 | Grafana |")
+    s.web_commit({PAGE: changed}, "by hand")
+    git(s.repo, "pull", "-q", "origin", "main")
+    s.web_commit({PAGE: PAGE_UPDATED}, "old text back")         # not pulled
+    head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
+    assert s.release(proposal) == Decided(proposal, "released", "")
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head          # not pulled
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == changed
+    assert s.origin_log() == before                                 # nothing pushed
+    assert s.proposals() == []
+    unassigned, count = s.inbox()
+    assert count == 2 and sorted(e.fact.value for e in unassigned) == ["0.0.0.0", "3001"]
+
+
+@needs_git
+def test_release_on_an_unreadable_page(tmp_path, monkeypatch):
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    proposal = s.propose()
+    (s.repo / PAGE).write_bytes(b"# Ports\n\xff\xfe\n")               # not UTF-8
+    assert s.release(proposal).outcome == "released"
+    assert (s.repo / PAGE).read_bytes() == b"# Ports\n\xff\xfe\n"
+    assert s.proposals() == [] and s.inbox()[1] == 1
+
+
+@needs_git
+def test_release_unknown_id(tmp_path, monkeypatch):
+    s = _Decide(tmp_path, monkeypatch, author=False)
+    proposal = s.propose()
+    with pytest.raises(FactsError, match=f"no open proposal {proposal + 1} "):
+        s.release(proposal + 1)
     assert [p.id for p in s.proposals()] == [proposal]

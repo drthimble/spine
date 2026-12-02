@@ -117,7 +117,7 @@ Chat → Anreicherung (harte Fakten, gibt es; nicht mehr in der Chat-Datei)
        Lauf über den Korb: zu alte löschen → offene ohne Vorschlag Seiten zuordnen (1 LLM-Aufruf je Lauf)
          keine Seite → löschen
          je betroffene Seite 1 LLM-Aufruf → Vorschläge; "steht schon so drin" → löschen
-     → App "Unbestätigte Fakten": Ja / Nein  (als Job: spine facts confirm|reject)
+     → App "Unbestätigte Fakten": Ja / Nein / Neu abgleichen  (als Job: spine facts confirm|reject|release)
        Ja:   Stelle noch da? → ersetzen, Commit, Push in die Facts-Wiki; Vorschlag und Fakten löschen
              Stelle weg?     → Vorschlag löschen, Fakten bleiben im Korb und werden neu zugeordnet
        Nein: Vorschlag und Fakten löschen
@@ -227,8 +227,10 @@ die bestätigten Fakten weiter in der Facts-Wiki.
 geschrieben, seine Einträge bleiben ohne Vorschlag im Korb und werden im nächsten Lauf gegen den neuen Seitentext
 abgeglichen (oft „steht schon so drin“). Die App zeigt einen solchen Vorschlag schon vorher als „Stelle geändert“ an
 (beim Anzeigen gegen den aktuellen Seitentext geprüft, ohne zu schreiben; ebenso eine Seite, die fehlt oder sich nicht
-lesen lässt, was die App ins Log schreibt). Statt **Ja** bietet sie dann **Neu abgleichen** an: Das ist `confirm`, das
-die Stelle geändert findet und die Einträge so in den Korb zurücklegt; **Nein** erledigt sie (§9).
+lesen lässt, was die App ins Log schreibt). Statt **Ja** bietet sie dann **Neu abgleichen** an: Das ist `release`,
+das den Vorschlag löscht und seine Einträge ohne Vorschlag in den Korb zurücklegt, ohne zu pullen und ohne etwas in
+die Facts-Wiki zu schreiben (auch nicht, wenn `origin` die alte Stelle inzwischen wieder hat: geschrieben wird nur eine
+Änderung, die der Mensch gesehen hat); **Nein** erledigt sie (§9).
 
 ### 6. App-Seite „Unbestätigte Fakten“
 
@@ -240,7 +242,7 @@ Vorschlag zeigt:
   gesagt“,
 - Vorher/Nachher als Diff der betroffenen Stelle mit ±5 Zeilen Kontext aus dem aktuellen Seitentext,
 - die Begründung des LLM,
-- **Ja** und **Nein**.
+- **Ja** und **Nein**; ist die Stelle geändert (§5), statt **Ja** ein **Neu abgleichen** (`release`).
 
 Die Seite liest nur die SSOT und, für Vorher/Nachher, die betroffenen Seiten der Facts-Wiki. Die App ist zweisprachig
 (Deutsch/Englisch) wie der Rest.
@@ -251,6 +253,8 @@ Die Seite liest nur die SSOT und, für Vorher/Nachher, die betroffenen Seiten de
 - `spine facts show ID --sink NAME`: ein Vorschlag mit Diff.
 - `spine facts confirm ID… --sink NAME`: Ja.
 - `spine facts reject ID… --sink NAME`: Nein.
+- `spine facts release ID… --sink NAME`: Neu abgleichen (§5): Vorschlag löschen, Einträge zurück in den Korb, nichts
+  pullen oder schreiben, kein `author` nötig.
 
 ### 8. Ja
 

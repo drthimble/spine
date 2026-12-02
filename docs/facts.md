@@ -115,6 +115,7 @@ spine facts list --sink facts               # the open proposals
 spine facts show 12 --sink facts            # one proposal: facts, reason, diff
 spine facts confirm 12 14 --sink facts      # yes: write each edit into the facts wiki
 spine facts reject 13 --sink facts          # no: drop the proposal and its facts
+spine facts release 15 --sink facts         # match again: put its facts back, write nothing
 ```
 
 `list` prints one line per open proposal, by page and newest chat first: its id, the page, the
@@ -170,10 +171,17 @@ anything (rc 2). For each id, in turn:
 chat gives them another value. The facts wiki is not touched; it needs no `author`. If the fact
 itself was wrong, correct the chat's summary.
 
+**Release** (match again) drops the proposal and puts its facts back in the inbox, unassigned:
+the next sync compares them with the page as it is then. It is for a proposal whose place
+changed (`show` says `the place changed`) or whose page is gone or cannot be read. Nothing is
+pulled and nothing is written into the facts wiki, so it needs no `author` and works on a page
+that cannot be read. Spine writes only an edit you saw: release never applies the old edit,
+even when the page has its place back.
+
 Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)`, `<id>: changed (…)`,
-`<id>: rejected`, or `<id>: <error>` for an unknown id or a failure; the others still run, and
-the command ends with rc 2 if one failed. The run log keeps the decision under `facts`: the
-action, the sink, the ids, the ids of each outcome and the failed ones.
+`<id>: rejected`, `<id>: released`, or `<id>: <error>` for an unknown id or a failure; the
+others still run, and the command ends with rc 2 if one failed. The run log keeps the decision
+under `facts`: the action, the sink, the ids, the ids of each outcome and the failed ones.
 
 ## The run log
 
