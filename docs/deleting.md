@@ -48,7 +48,8 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
    rebuilt by the next sync. A sink that cannot delete, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. Only once **every** configured sink that can delete has deleted it in this run: the chat's
-   events are removed from the SSOT, then its enrichment and its approvals for every sink.
+   events are removed from the SSOT, then its enrichment, its approvals for every sink and its
+   facts in a facts sink's inbox (see [facts.md](facts.md#the-inbox)).
 
 If a sink fails (`failed: <reason>`), or `--sink` left out a sink that can delete, the chat stays
 on the delete list **with its events**: ingest, sync, the enrichment and the approvals skip it

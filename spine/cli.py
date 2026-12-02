@@ -1092,6 +1092,7 @@ def _cmd_delete(args) -> int:
         log = stack.enter_context(closing(EventLog(db)))
         enrichments = stack.enter_context(closing(EnrichStore(db)))
         approvals = stack.enter_context(closing(ApprovalStore(db)))
+        facts = stack.enter_context(closing(FactStore(db)))
         try:
             # delete_document's own first checks, for every chat before the first is touched
             # and before a pull reaches out to a forge.
@@ -1109,7 +1110,7 @@ def _cmd_delete(args) -> int:
             for document_id in document_ids:
                 report = delete_document(document_id, log=log, sinks=sinks, deleted_at=deleted_at,
                                          enrichments=enrichments, approvals=approvals,
-                                         every_sink=not untouched)
+                                         facts=facts, every_sink=not untouched)
                 chats.append(_deleted_chat(report, sinks, untouched))
         except (LookupError, RuntimeError) as exc:   # UnknownDocument, V1Database: coded
             return _error(args, coded(f"delete: {exc}", exc))

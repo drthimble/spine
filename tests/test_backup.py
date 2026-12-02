@@ -15,6 +15,7 @@ from spine.cli import main
 from spine.config import DEFAULT_DB
 from spine.delete import delete_document
 from spine.enrich.store import EnrichStore
+from spine.facts.store import Fact, FactStore
 from spine.log import EventLog, content_fingerprint
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
@@ -364,11 +365,15 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
     first, second = _chats(db)
     with closing(EventLog(db)) as log:
         put_enrichment(db, log, second)
+    with closing(FactStore(db)) as facts:
+        for doc, key in ((first, "a"), (second, "b")):
+            facts.put("facts", Fact(doc, "2026-11-30", "t", "port", key, "1", "s", "confirmed",
+                                    "observed"))
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as enrich, \
-            closing(ApprovalStore(db)) as approvals:
+            closing(ApprovalStore(db)) as approvals, closing(FactStore(db)) as facts:
         delete_document(second, log=log, sinks=[], deleted_at=LATER, enrichments=enrich,
-                        approvals=approvals)
+                        approvals=approvals, facts=facts)
         listed = log.get_deleted(second)
     rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
@@ -380,6 +385,8 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
     with closing(EnrichStore(db, readonly=True)) as enrich:
         assert enrich.get(second) is None and enrich.get(first) is not None
     assert _rows(db, "approvals") == []
+    with closing(FactStore(db, readonly=True)) as facts:
+        assert [e.fact.document_id for e in facts.unassigned("facts")] == [first]
 
 
 def test_restore_keeps_an_incomplete_deletion_incomplete(tmp_path, capsys, in_tmp):

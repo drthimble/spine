@@ -1709,9 +1709,15 @@ def test_ssot_only_without_sinks(tmp_path, monkeypatch, capsys):
                  "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "delete: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
+    from spine.facts.store import Fact, FactStore
+    with closing(FactStore(db)) as facts:          # a facts sink's inbox holds one of its facts
+        facts.put("facts", Fact(doc, "2026-11-30", "t", "port", "k", "1", "s", "confirmed",
+                                "observed"))
     assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{doc}: events_purged=4 branches=1"]
     assert log_state(db, doc) == (0, True)
+    with closing(FactStore(db, readonly=True)) as facts:
+        assert facts.unassigned("facts") == []
     (r,) = runs(db, 1)
     assert r.details["delete"] == {"chats": [{"document_id": doc, "purged": True, "sinks": {},
                                               "pending": []}]}

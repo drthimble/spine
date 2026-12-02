@@ -241,6 +241,36 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
     log.close()
 
 
+
+def test_delete_forgets_the_chats_facts(tmp_path):
+    """The facts of a deleted chat leave the facts inbox, settled or not, with the proposals
+    they are part of; another chat's fact on such a proposal goes back to be routed again. Not
+    while the chat stays on the delete list."""
+    from spine.facts.store import Fact, FactStore
+
+    def fact(doc, key):
+        return Fact(doc, "2026-11-30", "homelab", "port", key, "1", "mini", "confirmed",
+                    "observed")
+    log, sink = _synced(tmp_path, BASE, LORA)
+    doc, other = log.document_ids()
+    facts = FactStore(tmp_path / "t.db")
+    for f in (fact(doc, "a"), fact(other, "b"), fact(doc, "c")):
+        facts.put("facts", f)
+    by_key = {e.fact.key: e.id for e in facts.unassigned("facts")}
+    pid = facts.add_proposal("facts", "p.md", "change", "o", "n", "r",
+                             [by_key["a"], by_key["b"]], when=ING)
+    facts.settle("facts", [by_key["c"]], "same")
+    delete_document(doc, log=log, sinks=[("bad", FailingDeleteSink())], deleted_at=ING,
+                    facts=facts)
+    assert facts.get("facts", pid) is not None                      # not purged: kept
+    delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, facts=facts)
+    assert facts.get("facts", pid) is None and facts.count("facts") == 0
+    assert [e.fact.key for e in facts.unassigned("facts")] == ["b"]
+    assert facts.inbox_count("facts") == 1
+    assert facts.put("facts", fact(doc, "c"))         # its tombstone went with it
+    facts.close()
+    log.close()
+
 # --- document overview (spine docs) ---------------------------------------------------------
 
 def _ev(doc, content, ts, prev=None, meta=None, source="perplexity"):

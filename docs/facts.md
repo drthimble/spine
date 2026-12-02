@@ -93,6 +93,9 @@ backup holds them. There is one entry per sink, normalized topic and key, and no
   settled entry stays settled. No LLM call is made, and a fact you rejected is not proposed
   again.
 - An older chat (a new enrichment of an old chat) changes nothing.
+- `spine delete` of a chat removes its entries, settled or not, with the proposals they are
+  part of; the other facts of those proposals are routed again by the next sync. So does a
+  restore that deletes again what was deleted since the backup.
 
 ## `max_chat_age_days`
 

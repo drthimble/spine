@@ -7,6 +7,7 @@ from spine.approvals import ApprovalStore
 from spine.branches import enumerate_branches
 from spine.enrich.store import EnrichStore
 from spine.errtext import exc_text
+from spine.facts.store import FactStore
 from spine.log import EventLog
 from spine.messages import CodedError, Message
 
@@ -35,7 +36,7 @@ class DeleteReport:
     branch_ids: tuple[str, ...]
     n_events_purged: int         # 0 when not purged
     sinks: dict[str, str]        # sink name -> "deleted" | "unsupported" | "failed: <reason>"
-    purged: bool                 # events, enrichment and approvals removed from the SSOT
+    purged: bool                 # events, enrichment, approvals, facts removed from the SSOT
 
     @property
     def failed(self) -> list[str]:
@@ -70,10 +71,11 @@ def branch_ids_to_delete(document_id: str, log: EventLog) -> tuple[str, ...]:
 
 def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, object]],
                     deleted_at: str, enrichments: EnrichStore | None = None,
-                    approvals: ApprovalStore | None = None,
+                    approvals: ApprovalStore | None = None, facts: FactStore | None = None,
                     every_sink: bool = True) -> DeleteReport:
     """Delete one whole chat: list it, delete its branch documents in every sink of `sinks`
-    that can, then purge its events and drop its enrichment and its approvals. The purge comes
+    that can, then purge its events and drop its enrichment, its approvals and its facts in the
+    facts inbox (FactStore.forget: with the proposals they are part of). The purge comes
     only when `every_sink` (`sinks` holds every configured sink that can delete, not a --sink
     selection) and no sink failed; otherwise the chat stays on the delete list with its events,
     which ingest, sync, the enrichment and the approvals skip, until a later run has deleted it
@@ -102,8 +104,8 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
         else:
             statuses[name] = "deleted"
 
-    # 3. Only once every sink that can delete has deleted: the events, the enrichment and the
-    #    approvals (for every sink).
+    # 3. Only once every sink that can delete has deleted: the events, the enrichment, the
+    #    approvals and the facts (for every sink).
     report = DeleteReport(document_id, branch_ids, 0, statuses, purged=False)
     if every_sink and report.ok:
         report.n_events_purged = log.purge_document(document_id)
@@ -112,4 +114,6 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
             enrichments.forget(document_id)
         if approvals is not None:
             approvals.forget(document_id)
+        if facts is not None:
+            facts.forget(document_id)
     return report
