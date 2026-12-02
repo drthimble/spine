@@ -219,7 +219,9 @@ die bestätigten Fakten weiter in der Facts-Wiki.
 `old` nicht mehr genau einmal vor, hat jemand die Stelle inzwischen geändert; der Vorschlag wird gelöscht, nichts
 geschrieben, seine Einträge bleiben ohne Vorschlag im Korb und werden im nächsten Lauf gegen den neuen Seitentext
 abgeglichen (oft „steht schon so drin“). Die App zeigt einen solchen Vorschlag schon vorher als „Stelle geändert“ an
-(beim Anzeigen gegen den aktuellen Seitentext geprüft, ohne zu schreiben).
+(beim Anzeigen gegen den aktuellen Seitentext geprüft, ohne zu schreiben; ebenso eine Seite, die fehlt oder sich nicht
+lesen lässt, was die App ins Log schreibt). Statt **Ja** bietet sie dann **Neu abgleichen** an: Das ist `confirm`, das
+die Stelle geändert findet und die Einträge so in den Korb zurücklegt; **Nein** erledigt sie (§9).
 
 ### 6. App-Seite „Unbestätigte Fakten“
 

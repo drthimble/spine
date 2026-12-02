@@ -235,6 +235,8 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (2, {"sinks": {"a": {"finish": {"publish_error": "x"}}}}, "errors"),
     (2, {"sinks": {"a": {"finish": {"pages_failed": 1}}}, "warnings": ["w"]}, "errors"),
     (2, {"sinks": {"a": {"finish": {"page_failures": ["p: x"]}}}, "warnings": ["w"]}, "errors"),
+    (2, {"sinks": {"a": {"finish": {"failed_pages": [["p", "x"]]}}}, "warnings": ["w"]},
+     "errors"),                                  # a facts sink's failed page
     (2, {"ingest": {"n_rejected": 1}}, "errors"),
     (2, {"ingest": {"unarchived": [["f", "why"]]}, "warnings": ["w"]}, "errors"),
     (2, {"approve": {"failed": ["a"]}, "warnings": ["w"]}, "errors"),
@@ -635,6 +637,36 @@ def test_a_wiki_run_names_its_publish_error_and_failed_pages(tmp_path):
     run = _wiki_run(tmp_path, {"page_failures": ["ai/x: timed out", "ai/y: timed out"]})
     assert run.pages_failed == 2
 
+
+
+FACTS_SINK = ('[wikis.facts]\nweb_url = "https://forge.example/o/facts"\nforge = "forgejo"\n'
+              'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "facts"\n'
+              'wiki = "facts"\nrepo = "facts"\n[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
+              'tags = "tags.txt"\n')
+
+
+def test_a_facts_sink_shows_its_facts_wiki_and_its_failed_pages(tmp_path):
+    """A facts sink's target is its facts wiki (web_url), not a Hindsight's "url · bank"; its
+    run's failed_pages ([page, reason]) are its failed pages and make the run one with errors."""
+    summary = asdict(SyncSummary(n_conversations=1))
+    summary["finish"] = {"inbox": 1, "proposals": 0,
+                         "failed_pages": [["homelab/ports.md", "invalid edits"]]}
+    cfg = _last_run_with(tmp_path, {"sinks": {"facts": summary}})
+    cfg.write_text('db = "spine.db"\n' + FACTS_SINK, encoding="utf-8")
+    (tmp_path / "tags.txt").write_text("ai\n", encoding="utf-8")
+    overview = read_overview(cfg, today=TODAY)
+    (sink,) = overview.sinks
+    assert (sink.provider, sink.target, sink.mode, sink.forge) == (
+        "facts", "https://forge.example/o/facts", None, "forgejo")
+    (run,) = overview.last_run.sinks
+    assert run.pages_failed == 1 and run.page_failures == ("homelab/ports.md: invalid edits",)
+    assert run.provider == "facts" and overview.last_run.outcome == "errors"
+
+
+def test_provider_names_know_the_facts_sink():
+    pytest.importorskip("flask")
+    from spine_app.web.filters import provider_name
+    assert provider_name("facts") == "Facts" and provider_name("wiki") == "Wiki"
 
 def test_a_run_without_a_finish_shows_nothing_of_it(tmp_path):
     run = _wiki_run(tmp_path, None)

@@ -17,7 +17,7 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.facts import read_facts                  # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
                                runner, secret)
-from tests.app_html import Node, disabled, english_page, parse  # noqa: E402
+from tests.app_html import Node, english_page, parse           # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -99,16 +99,32 @@ def test_page_lists_open_grouped_by_page(client, inst):
     assert first.one("input[name=id]")["value"] == str(_ids(inst)["| 9091 | Prometheus |"])
 
 
+def _buttons(node: Node) -> dict[str, str]:
+    """The text of each button of `node` -> the command its form action runs."""
+    return {b.text.strip(): b["formaction"].rsplit("/", 1)[-1] for b in node.all("button")}
+
+
 def test_changed_place_shown_without_yes_button(client, inst):
+    """No "Ja" without a diff, but "Neu abgleichen": confirm, which finds the place changed and
+    puts the facts back for the next run to match against the page as it is; "Nein" rejects."""
     (inst.home / "facts" / HOSTS).write_text("# Hosts\n\nnothing here\n", encoding="utf-8")
     page = _page(client)
     hosts = page.one(f'[data-page="{HOSTS}"]')
-    assert "Stelle geändert" in hosts.text
+    assert "Stelle geändert" in hosts.text and "Neu abgleichen" in hosts.text
     assert hosts.all("[data-diff]") == []
-    assert hosts.all("button[value=confirm], [formaction$='/facts/confirm']") == []
-    assert hosts.one("[formaction$='/facts/reject']")
-    ports = page.one(f'[data-page="{PORTS}"]')
-    assert ports.all("[formaction$='/facts/confirm']")
+    assert _buttons(hosts) == {"Neu abgleichen": "confirm", "Nein": "reject"}
+    ports = page.one(f'[data-page="{PORTS}"]').all("[data-proposal]")
+    assert [_buttons(row) for row in ports] == [{"Ja": "confirm", "Nein": "reject"}] * 2
+
+
+def test_unreadable_page_offers_match_again_and_is_logged(client, inst, caplog):
+    (inst.home / "facts" / HOSTS).write_bytes(b"# Hosts\n\xff\xfe\n")       # not UTF-8
+    with caplog.at_level("WARNING", logger="spine_app.queries.facts"):
+        hosts = _page(client).one(f'[data-page="{HOSTS}"]')
+    assert _buttons(hosts) == {"Neu abgleichen": "confirm", "Nein": "reject"}
+    assert "Stelle geändert" in hosts.text
+    (record,) = [r for r in caplog.records if r.name == "spine_app.queries.facts"]
+    assert HOSTS in record.getMessage() and "cannot be read" in record.getMessage()
 
 
 def test_confirm_starts_job_with_ids_and_sink(client, inst, runner):
@@ -197,6 +213,9 @@ def test_read_facts_view(inst):
 
 
 def test_page_in_english(client, inst):
+    (inst.home / "facts" / HOSTS).write_text("# Hosts\n\nnothing here\n", encoding="utf-8")
     page = english_page(in_english(client).get(f"{BASE}/facts"))
     assert "said by you" in page.text and "seen" in page.text
+    assert _buttons(page.one(f'[data-page="{HOSTS}"]')) == {"Match again": "confirm",
+                                                           "No": "reject"}
     assert page.one("nav").one('a[href="/facts"]').one("[data-chip]")["title"] == "3 facts open"

@@ -7,6 +7,7 @@ the CLI (`spine facts confirm|reject`), which the page runs as a job; open_ids n
 proposals it may send there."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from spine.facts import decide
 from spine.facts.decide import FactsError
 from spine.facts.store import FactStore, Proposal
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable, checked_ssot, db_message, read_only
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -87,9 +90,12 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool) -> Si
 
 
 def _diff(sink: SinkConfig, proposal: Proposal) -> list[tuple[str, str]] | None:
+    """decide.diff; a page that cannot be read is shown as if its place had changed (the page
+    offers "Match again" and "No"), and logged for whoever runs the app."""
     try:
         return decide.diff(sink, proposal)
-    except FactsError:              # the page cannot be read: as if its place had changed
+    except FactsError as exc:
+        log.warning("facts sink %r, proposal %d: %s", sink.name, proposal.id, exc)
         return None
 
 

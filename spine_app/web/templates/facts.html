@@ -7,8 +7,10 @@
    chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
    its scope), the edit as a diff with 5 lines of context, and the reason. "Yes" and "No" run
    `spine facts confirm|reject <id> --sink <name>` as a job (web.facts), locked while a job runs;
-   the run panel shows it. A proposal whose place changed in the page has no diff and no "Yes":
-   only "No" (rejecting) is left; the next run proposes anew. #}
+   the run panel shows it. A proposal whose place changed in the page (or whose page is gone or
+   unreadable) has no diff and no "Yes": "Match again" runs confirm, which finds the place
+   changed and puts its facts back for the next run to match against the page as it is now;
+   "No" rejects them. #}
 {% block head %}{{ page_head(t("facts.title"), crumbs=[(t("facts.crumb"), none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
@@ -48,7 +50,8 @@
       {% endif %}
       {% if proposal.reason %}<p class="reason">{{ t("facts.reason") }}: {{ proposal.reason }}</p>{% endif %}
       <div class="decide">
-        {% if item.diff is not none %}<button class="btn primary" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}"{% if locked %} disabled{% endif %}>{{ t("facts.yes") }}</button>{% endif %}
+        {% if item.diff is not none %}<button class="btn primary" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}"{% if locked %} disabled{% endif %}>{{ t("facts.yes") }}</button>
+        {% else %}<button class="btn" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}" title="{{ t("facts.rematch_hint") }}"{% if locked %} disabled{% endif %}>{{ t("facts.rematch") }}</button>{% endif %}
         <button class="btn plain" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.no") }}</button>
       </div>
     </form>

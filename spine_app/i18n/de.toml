@@ -459,7 +459,9 @@ yes = "Ja"
 no = "Nein"
 chat = "Chat"
 reason = "Begründung"
-changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal. Bitte „Nein“ sagen; der nächste Lauf schlägt es neu vor, wenn es noch gilt."
+changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal (oder lässt sich nicht lesen). „Neu abgleichen“ legt diese Fakten zurück, und der nächste Lauf vergleicht sie mit der Seite, wie sie jetzt ist; „Nein“ verwirft sie."
+rematch = "Neu abgleichen"
+rematch_hint = "Schreibt nichts, solange die Stelle geändert bleibt: Der nächste Lauf gleicht diese Fakten neu mit der Seite ab"
 no_open = "Keine offenen Vorschläge."
 
 # Im Kopf der Karte eines Ziels: wie viele Vorschläge auf eine Entscheidung warten.

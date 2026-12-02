@@ -1,9 +1,11 @@
 """The page of the unconfirmed facts: per facts sink the open proposals of its facts wiki, each
-with its edit as a diff (queries.facts, the SSOT read-only) and Yes / No. Deciding runs `spine
-facts confirm|reject <ids…> --sink <name>` as a job of the runner, shown in the run panel of the
-page; the app never writes the SSOT or the facts wiki itself. Only ids of open proposals of that
-sink are sent (at most MAX_IDS per job); the CLI checks them again. The navigation's item with
-the number of open proposals comes from here as well (facts_nav, read once per page load)."""
+with its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
+of Yes when its place changed: confirm, which then writes nothing and puts its facts back).
+Deciding runs `spine facts confirm|reject <ids…> --sink <name>` as a job of the runner, shown in
+the run panel of the page; the app never writes the SSOT or the facts wiki itself. Only ids of
+open proposals of that sink are sent (at most MAX_IDS per job); the CLI checks them again. The
+navigation's item with the number of open proposals comes from here as well (facts_nav, read
+once per page load)."""
 from __future__ import annotations
 
 import logging

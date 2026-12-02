@@ -159,13 +159,18 @@ context, and the reason the language model gave.
 
 - **Yes** runs `spine facts confirm <id> --sink <name>` as a run: Spine commits exactly that edit
   and pushes it to the facts wiki's branch.
-- **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped, the wiki stays as
-  it is.
+- **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped and its facts are
+  not proposed again (unless a newer chat changes them); the wiki stays as it is.
 
 A proposal whose place changed in the page (the text it replaces is no longer there exactly
-once) shows "place changed" instead of a diff and has no **Yes**; say **No**, the next run
-proposes it anew if it still holds. The page only reads: the SSOT read-only and the affected
-pages in the sink's clone of the facts wiki. At most 200 proposals are decided at a time.
+once, or the page is gone or cannot be read) shows "place changed" instead of a diff. It has no
+**Yes** but **Match again**, which runs `spine facts confirm <id> --sink <name>`: confirm pulls
+the facts wiki, finds the place changed, writes nothing and puts the proposal's facts back, so
+the next run compares them with the page as it is now (often: the page says so already).
+**No** drops them as above. (If the pull brings the place back exactly as proposed, confirm
+writes the edit as **Yes** would; a page that cannot be read makes confirm fail, and the app
+logs it.) The page only reads: the SSOT read-only and the affected pages in the sink's clone of
+the facts wiki. At most 200 proposals are decided at a time.
 
 ## Chats
 
