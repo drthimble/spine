@@ -1,5 +1,5 @@
 """spine_app: the page "Unbestätigte Fakten". It lists, per facts sink, the open proposals (exact
-edits of a page of the facts wiki) with a diff of 5 lines of context, read from the SSOT
+edits of a page of the facts wiki) with a diff (changed lines, 5 lines of context behind "More context"), read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
 confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
 `python -m spine`); the navigation counts the open proposals."""
@@ -229,3 +229,33 @@ def test_page_in_english(client, inst):
     assert _buttons(page.one(f'[data-page="{HOSTS}"]')) == {"Match again": "release",
                                                            "No": "reject"}
     assert page.one("nav").one('a[href="/facts"]').one("[data-chip]")["title"] == "3 facts open"
+
+
+LONG_HOSTS = ("\n".join(f"line {i}" for i in range(1, 8)) + "\n| mini | 10.0.0.2 |\n"
+              + "\n".join(f"after {i}" for i in range(1, 8)) + "\n")
+
+
+def test_diff_marks_rows_beyond_one_line_of_context_as_far(client, inst):
+    (inst.home / "facts" / HOSTS).write_text(LONG_HOSTS, encoding="utf-8")
+    item = _page(client).one(f'[data-page="{HOSTS}"]').one("[data-proposal]")
+    far = [r.text for r in item.all("[data-diff] .far")]
+    near = [r.text for r in item.all("[data-diff] [data-kind]") if "far" not in r["class"].split()]
+    assert far == ["line 3", "line 4", "line 5", "line 6", "after 2", "after 3", "after 4",
+                   "after 5"]
+    assert near == ["line 7", "| mini | 10.0.0.2 |", "| mini | 10.0.0.3 |", "after 1"]
+    toggle = item.one("details.more")                    # a toggle before the diff, closed
+    assert not toggle.has("open") and "Mehr Kontext" in toggle.text
+
+
+def test_no_more_context_toggle_without_far_rows(client, inst):
+    (inst.home / "facts" / HOSTS).write_text("a\n| mini | 10.0.0.2 |\nb\n", encoding="utf-8")
+    item = _page(client).one(f'[data-page="{HOSTS}"]').one("[data-proposal]")
+    assert item.all("details.more") == [] and item.all("[data-diff] .far") == []
+
+
+def test_more_context_texts_in_both_languages():
+    import tomllib
+    root = Path(__file__).parent.parent / "spine_app" / "i18n"
+    en, de = (tomllib.loads((root / f"{n}.toml").read_text(encoding="utf-8"))["facts"]
+              for n in ("en", "de"))
+    assert en["more_context"] == "More context" and de["more_context"] == "Mehr Kontext"
