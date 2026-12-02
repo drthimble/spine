@@ -91,3 +91,23 @@ confirm für eine neue Datei).
 3. **Neue Seite:** Pfad aus dem Thema ableiten, oder im Vorschlag änderbar? (Änderbar heißt: ein Feld in der App.)
 4. **Grabsteine wieder öffnen:** alle `unrouted` bei jeder neuen Seite, oder nur die mit passendem Thema?
 5. **Fehlgeschlagene Änderungen:** Grabstein `failed` nach dem ersten Fehlschlag, oder erst nach zweien?
+
+## Stand nach dem Gespräch (2026-12-03)
+
+Gebaut (aus „Zu Problem 3“ und dem Review): ruhende Fakten (`failed`, nur ein neuer Wert holt sie zurück, nach dem
+ersten Lauf mit ungültiger Antwort), Grabsteine altern ab ihrer Entscheidung (alle, eine Regel), eine neue Seite öffnet
+alle `unrouted` wieder. Siehe die Spec `2026-12-01-fakten-abgleich-design.md`.
+
+Neue Richtung für die neuen Seiten (ersetzt B/C oben, noch nicht entworfen):
+
+- **Ein Auslöser für beide Wiki-Arten:** Hat ein Thema genug Chats, wird eine Seite fällig, wie die Themenseiten der
+  Spine-Wikis. Die Spine-Wiki schreibt sie direkt, die Facts-Wiki bekommt einen Vorschlag (Ja/Nein). Unterschiedlich
+  ist nur, wie viel die KI selbst darf.
+- **Tags im Kopf der Seite, nicht im Ordnernamen:** Ordnernamen als Tags würden Format und Tags zugleich festschreiben.
+  Die Facts-Wiki sieht `tags` im Front Matter schon vor (`SCHEMA.md`). Ein Fakt, dessen Chat-Tags auf keiner Seite
+  stehen, braucht keinen Zuordnungsaufruf.
+- **Eigener Prompt für Facts-Themenseiten:** nicht der Seiten-Prompt der Spine-Wiki. Nur dauerhafte Fakten, Form nach
+  `_template.md`/`SCHEMA.md` der Facts-Wiki.
+- **Spine-Themenseite als Hintergrund, nicht als Kopie:** Beim Entwurf bekommt das LLM die Themenseite derselben
+  Spine-Wiki dazu (Zusammenfassung, Entscheidungen) und die bestätigten harten Fakten; kopiert wird nichts.
+- Der Filter A (Arten, die nie in den Korb gehen) bleibt offen; der Prompt der Facts-Themenseiten übernimmt einen Teil.
