@@ -137,6 +137,8 @@ class EnrichForm:
     # The token limits (TOKEN_KEYS: max_output_tokens, max_input_tokens) [enrich] sets, as
     # written; an unset one is absent.
     tokens: dict | None = None
+    # The sampling parameters [enrich.strict] sets (the strict mode), as written.
+    strict: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -498,7 +500,16 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
                       key_set=key_set, key_env=key_env,
                       thinking_off=_thinking_off(table, instance.config_path.parent),
                       sampling={key: table[key] for key in SAMPLING_KEYS if key in table},
-                      tokens={key: table[key] for key in TOKEN_KEYS if key in table})
+                      tokens={key: table[key] for key in TOKEN_KEYS if key in table},
+                      strict=_strict(table))
+
+
+def _strict(table: dict) -> dict:
+    """The sampling parameters of [enrich.strict] as written; {} without it (or not a table)."""
+    strict = table.get("strict")
+    if not isinstance(strict, dict):
+        return {}
+    return {key: strict[key] for key in SAMPLING_KEYS if key in strict}
 
 
 def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:

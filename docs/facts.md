@@ -232,6 +232,13 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
 - `FACTS DROPPED <page>: <reason>`, one line per edit left out of an answer whose other edits
   were kept; no failure, the rc stays.
 
+## The language model
+
+The facts sink uses the language model of `[enrich]` in its strict mode: the sampling of
+`[enrich.strict]` (unset: `temperature` 0.2 and nothing else) instead of the one of `[enrich]`,
+which is made for summaries; its edits copy page text exactly. See
+[Sampling](enrichment.md#sampling).
+
 ## Costs
 
 A run makes at most one routing call per 60 inbox entries without a proposal, and one call per

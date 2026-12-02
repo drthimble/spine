@@ -276,7 +276,7 @@ def _prepare_facts(resolved: ResolvedSink, enrich: EnrichConfig | None,
                 "enrichment_of": enrich_store.get, "client": None}
     if enrich is not None:
         try:
-            prepared["client"] = llm_client(enrich)
+            prepared["client"] = llm_client(enrich, "strict")
         except SinkSetupError as exc:
             raise SinkSetupError(f"sink {c.name!r}: {exc.text}")
     prepared["store"] = FactStore(db)
@@ -395,11 +395,13 @@ def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
     return replace(enrich, api_key=key)
 
 
-def llm_client(enrich: EnrichConfig) -> ChatClient:
-    """The LLM client of [enrich] (build_llm_client, handed keyed_enrich's `enrich`). Raises
+def llm_client(enrich: EnrichConfig, mode: str = "standard") -> ChatClient:
+    """The LLM client of [enrich] in the LLM mode `mode` (EnrichConfig.in_mode: "standard" for the
+    enrichment and the topic pages, "strict" for the facts sink), built by build_llm_client from
+    keyed_enrich's `enrich`. Raises
     keyed_enrich's SinkSetupError: _prepare_wiki puts `sink '<name>': ` before its text,
     cli._enrich_setup `<cmd>: `."""
-    return build_llm_client(keyed_enrich(enrich))
+    return build_llm_client(keyed_enrich(enrich).in_mode(mode))
 
 
 def sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:

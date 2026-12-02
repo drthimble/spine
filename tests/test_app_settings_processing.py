@@ -286,6 +286,7 @@ def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst,
 
 TOKENS = ("max_output_tokens", "max_input_tokens")
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
+STRICT = tuple(f"strict_{key}" for key in SAMPLING)       # the row "Streng": [enrich.strict]
 
 
 def _advanced(page: Node) -> Node:
@@ -298,9 +299,20 @@ def test_advanced_is_closed_and_empty_while_nothing_is_set(client, inst):
     advanced = _advanced(page)
     assert advanced.one("summary").text == "Erweitert" and not is_open(advanced)
     sent = fields(advanced)
-    assert list(sent) == [*TOKENS, *SAMPLING] and set(sent.values()) == {""}
+    assert list(sent) == [*TOKENS, *SAMPLING, *STRICT] and set(sent.values()) == {""}
     assert {node["placeholder"] for node in advanced.all("input")
-            if node["name"] in SAMPLING} == {"Standard des Servers"}
+            if node["name"] in SAMPLING} == {"Server"}
+    # The sampling is a table of the two modes: a row each, a column per parameter; the strict
+    # row shows its own default where it has one (STRICT_SAMPLING), else the server's.
+    table = advanced.one("table.sampling")
+    assert [th.text for th in table.all("thead th")] == ["", *SAMPLING]
+    rows = table.all("tbody tr")
+    assert [row.one("th").text for row in rows] == ["Standard", "Streng"]
+    assert [i["name"] for i in rows[1].all("input")] == list(STRICT)
+    assert [i["placeholder"] for i in rows[1].all("input")] == [
+        "Standard 0.2", *["Server"] * 5]
+    assert all(i["aria-label"] for i in table.all("input"))
+    assert "Fakten-Abgleich" in advanced.text and "Zusammenfassungen" in advanced.text
     # The token limits show their defaults; the help gives the budget rule.
     assert [advanced.one(f"input[name={key}]")["placeholder"] for key in TOKENS] == [
         "Standard 8192", "Standard 100000"]
@@ -374,7 +386,48 @@ def test_advanced_writes_the_sampling_parameters_and_an_empty_field_takes_one_ou
     assert fields(advanced) == {"max_output_tokens": "", "max_input_tokens": "",
                                 "temperature": "0.7", "top_p": "0.8", "top_k": "20",
                                 "min_p": "", "presence_penalty": "1.5",
-                                "repetition_penalty": "1"}
+                                "repetition_penalty": "1", **{key: "" for key in STRICT}}
+
+
+def test_the_strict_row_writes_enrich_strict_and_empty_takes_it_out(client, inst):
+    """The row "Streng" is [enrich.strict]: its fields written there, an empty one taken out,
+    the table gone once nothing is left in it (STRICT_SAMPLING holds then)."""
+    _enrich_toml(inst, "m", "temperature = 0.7\n")
+    sent = _shown(client) | {"strict_temperature": "0", "strict_top_p": "0,9"}
+    response = client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.strict == {"temperature": 0.0, "top_p": 0.9}
+    assert enrich.sampling == {"temperature": 0.7}
+    assert "[enrich.strict]" in inst.config_path.read_text(encoding="utf-8")
+    advanced = _advanced(_page(client, part="processing"))
+    assert is_open(advanced)
+    assert (fields(advanced)["strict_temperature"], fields(advanced)["strict_top_p"]) == (
+        "0", "0.9")
+    sent = _shown(client) | {"strict_temperature": "", "strict_top_p": ""}
+    assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 303
+    assert load_config(inst.config_path).enrich.strict == {}
+    assert "strict" not in inst.config_path.read_text(encoding="utf-8")
+
+
+def test_a_strict_field_that_is_no_number_or_out_of_range_is_refused(client, inst):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"strict_top_k": "2.5"}, headers=OWN)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert "Bitte bei „top_k“ (Streng) eine ganze Zahl angeben" in " ".join(
+        _warns(_card(page, "enrich")))
+    advanced = _advanced(page)
+    assert is_open(advanced) and fields(advanced)["strict_top_k"] == "2.5"
+    assert advanced.one("input[name=strict_top_k]")["aria-invalid"] == "true"
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"strict_temperature": "3"}, headers=OWN)
+    assert response.status_code == 422
+    assert "temperature muss eine Zahl von 0 bis 2 sein" in " ".join(
+        _warns(_card(_parsed(response), "enrich")))
+    assert inst.config_path.read_bytes() == before
 
 
 def test_a_sampling_field_the_request_lacks_stays_as_written(client, inst):

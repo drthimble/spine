@@ -576,9 +576,9 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
     # summaries) and its five page rules (the help of its "Erweitert"), the author's name and
-    # e-mail (their hint), and the language model's two token limits and six sampling fields
-    # (their help in "Erweitert")
-    assert len(page.all("[aria-describedby]")) == 7 + 5 + 2 + 6
+    # e-mail (their hint), and the language model's two token limits and its sampling table of
+    # two rows of six fields (their help in "Erweitert")
+    assert len(page.all("[aria-describedby]")) == 7 + 5 + 2 + 2 * 6
 
 
 NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "

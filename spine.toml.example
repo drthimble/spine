@@ -290,6 +290,11 @@ timeout = 120                            # seconds per request (default 120)
 # or of your own list (thinking_off).
 # extra_body = { chat_template_kwargs = { enable_thinking = false } }
 # thinking_off = "ways.json"
+# The strict mode, for matching facts (the facts sink): sampling of its own, nothing inherited
+# from the keys of [enrich], the same six keys and ranges. Unset, only temperature = 0.2 is sent.
+# A table of its own, so it comes after every key of [enrich]:
+# [enrich.strict]
+# temperature = 0.2
 
 # --- The raw-file archive: [archive] -----------------------------------------------------------
 # Keep a packed copy (xz) of every raw file Spine reads, before an upload is deleted.

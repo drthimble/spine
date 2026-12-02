@@ -66,7 +66,10 @@ class _FactsSetup:
         self.replies: list = []
         self.clients: list = []
 
+        self.built: list = []               # the EnrichConfig of each client built
+
         def build(cfg):
+            self.built.append(cfg)
             client = FakeChatClient(self.replies)
             self.replies = []
             self.clients.append(client)
@@ -394,3 +397,21 @@ def test_facts_reject_one_fact(tmp_path, monkeypatch, capsys):
     unassigned, _ = s.inbox()
     assert [e.id for e in unassigned] == [bind]
     assert runs(s.db)[0].details["facts"]["facts"] == [port, user]
+
+
+@needs_git
+def test_the_facts_sink_asks_the_llm_in_the_strict_mode(tmp_path, monkeypatch, capsys):
+    """The facts sink copies text exactly: its client takes the sampling of [enrich.strict]
+    (STRICT_SAMPLING without one), not the one of [enrich] that the summaries use."""
+    s = _FactsSetup(tmp_path, monkeypatch)
+    with s.cfg.open("a", encoding="utf-8") as f:
+        f.write("temperature = 0.7\npresence_penalty = 1.5\n")
+    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+    (cfg,) = s.built
+    assert cfg.sampling == {"temperature": 0.2} and cfg.model == "m"
+    with s.cfg.open("a", encoding="utf-8") as f:
+        f.write("\n[enrich.strict]\ntemperature = 0\ntop_p = 0.9\n")
+    s.built.clear()
+    main(["sync", "--config", str(s.cfg)])
+    assert [c.sampling for c in s.built] == [{"temperature": 0.0, "top_p": 0.9}]

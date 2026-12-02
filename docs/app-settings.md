@@ -144,9 +144,12 @@ model unchanged and no key typed in, the form changes only **Chats per update**.
 **Advanced** (folded) in the same form holds the token limits `max_output_tokens` and
 `max_input_tokens` (whole numbers; empty: the default, 8192 and 100000, shown in the field) and
 the sampling parameters `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty` and
-`repetition_penalty`. An empty field takes the key out of `[enrich]`, so the default applies
-(for sampling the server's, with vLLM the model's `generation_config.json`); a decimal may have
-a comma. The fold is open while one of them is set. Its help gives the budget rule of the token
+`repetition_penalty` as a table of the two modes: the row **Standard** is `[enrich]` (the
+summaries and the topic pages), the row **Strict** is `[enrich.strict]` (matching facts; see
+[Sampling](enrichment.md#sampling)). An empty field takes the key out, so the default applies
+(for sampling the server's, with vLLM the model's `generation_config.json`; in the row Strict,
+`temperature` 0.2, shown in the field); `[enrich.strict]` goes once its row is empty. A decimal
+may have a comma. The fold is open while one of them is set. Its help gives the budget rule of the token
 limits (`max_input_tokens` = context − 2 × `max_output_tokens` − about 4096 for the prompt; large
 topic pages need more output, a wiki of almost 1000 chats needed 32768), the sampling ranges and,
 as an example, the maker's values for Qwen; what they do and why `temperature = 0` can fail:

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, SourceEntry,
+from spine.config import (STRICT_SAMPLING, ArchiveConfig, Config, ConfigError, EnrichConfig,
+                          SourceEntry,
                           SinkConfig, chosen_languages, config_from_text, home_wiki, load_config,
                           summary_language)
 from spine.enrich import Enricher, OpenAIChatClient
@@ -1791,6 +1792,33 @@ def test_enrich_sampling_parameters_take_their_ranges(tmp_path):
                 == "[enrich] top_k must be a non-negative integer")
 
 
+def test_enrich_strict_sampling_is_a_row_of_its_own(tmp_path):
+    """[enrich.strict]: the sampling of the strict mode (the facts sink), a row of its own that
+    inherits nothing of [enrich]'s; an empty one or none: STRICT_SAMPLING."""
+    standard = _enrich_block(temperature="0.7", presence_penalty="1.5")
+    e = load_config(_write(tmp_path, standard)).enrich
+    assert e.strict == {} and e.in_mode("standard") is e
+    strict = e.in_mode("strict")
+    assert strict.sampling == STRICT_SAMPLING == {"temperature": 0.2}
+    assert (strict.model, strict.base_url, strict.extra_body) == (e.model, e.base_url,
+                                                                  e.extra_body)
+    e = load_config(_write(tmp_path, standard + "[enrich.strict]\ntemperature = 0\n"
+                           "top_p = 0.9\n")).enrich
+    assert e.strict == {"temperature": 0.0, "top_p": 0.9}
+    assert e.in_mode("strict").sampling == {"temperature": 0.0, "top_p": 0.9}
+    assert e.sampling == {"temperature": 0.7, "presence_penalty": 1.5}
+    assert load_config(_write(tmp_path, standard + "[enrich.strict]\ntop_k = 20\n")).enrich \
+        .in_mode("strict").sampling == {"temperature": 0.2, "top_k": 20}
+    assert (_config_error(tmp_path, standard + "[enrich.strict]\ntemperature = 3\n")
+            == "[enrich.strict] temperature must be a number from 0 to 2")
+    assert _config_error(tmp_path, standard + "[enrich.strict]\nmodel = \"x\"\n").startswith(
+        "[enrich.strict]: unknown key(s): model")
+    assert (_config_error(tmp_path, _enrich_block(strict="3"))
+            == "[enrich] strict must be a table")
+    with pytest.raises(ValueError):
+        e.in_mode("thinking")
+
+
 _BUDGET = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 
 
@@ -1819,7 +1847,7 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 _ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, min_p, model, "
-                 "presence_penalty, prompt, repetition_penalty, tags, temperature, "
+                 "presence_penalty, prompt, repetition_penalty, strict, tags, temperature, "
                  "thinking_off, timeout, top_k, top_p")
 
 

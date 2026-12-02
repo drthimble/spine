@@ -978,11 +978,12 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
     # the home wiki, the author's name and e-mail, the language model's two token limits and
-    # six sampling fields (each also at its help in "Erweitert"), and the five page rules of
-    # each wiki form with pages (team, wiki, the one that adds; not the home wiki)
-    assert len(targets) == 14 + 2 + 6 + 3 * 5
+    # its sampling table of two rows of six fields (each also at its help in "Erweitert"), and
+    # the five page rules of each wiki form with pages (team, wiki, the one that adds; not the
+    # home wiki)
+    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5
     assert sum("tokens_help" in target for target in targets) == 2
-    assert sum("advanced_help" in target for target in targets) == 6
+    assert sum("advanced_help" in target for target in targets) == 2 * 6
     for target in targets:
         assert all(part in ids for part in target.split()), target
 

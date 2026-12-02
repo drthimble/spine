@@ -262,6 +262,7 @@ CODES: dict[str, str] = {
     "config.untagged_without_tags": "{where} include_untagged needs a tags filter (tags)",
     "config.enrich_not_table": "[enrich] must be a table",
     "config.extra_body_not_table": "[enrich] extra_body must be a table",
+    "config.enrich_strict_not_table": "[enrich] strict must be a table",
     # A sampling parameter out of its range (spine.config.SAMPLING_RANGES): from `low` (allowed)
     # or above `low` (not allowed) up to `high`.
     "config.number_from_to": "{where} {key} must be a number from {low} to {high}",

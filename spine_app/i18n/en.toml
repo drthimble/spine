@@ -797,8 +797,14 @@ more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</cod
 more_new_key_html = "A new key replaces the old one, including an environment variable (<code>api_key_env</code>). Other settings in <code>[enrich]</code> (such as <code>timeout</code>) are set by hand; the form leaves them as they are."
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."
 advanced = "Advanced"
-server_default = "server default"
+# An empty field of the sampling table: the server decides the value.
+server_short = "server"
 default = "default {value}"
+mode_standard = "Standard"
+mode_strict = "Strict"
+# The name of a field of the table for a screen reader: parameter and row.
+sampling_field = "{key}, {mode}"
+modes_help_html = "<b>Standard</b> (<code>[enrich]</code>) is for the summaries of the chats and the topic pages, <b>Strict</b> (<code>[enrich.strict]</code>) for matching facts, which must copy text exactly: no penalty for repeating, little randomness. The rows inherit nothing from each other. An empty field in “Strict” means the app's default where it has one (<code>temperature</code> 0.2), else the server's."
 tokens_help_html = "How many tokens one call gets at most (<code>max_input_tokens</code>: longer chats are split into parts) and returns (<code>max_output_tokens</code>: a longer answer is cut off, and the chat or topic page fails). An empty field takes the default. So that both fit the model's context: <code>max_input_tokens</code> = context − 2 × <code>max_output_tokens</code> − about 4096 for the prompt; a context of 131072 with <code>max_output_tokens</code> 32768 gives about <code>max_input_tokens</code> 61440. Large topic pages need more output: a wiki of almost 1000 chats needed 32768 for its largest page."
 advanced_help_html = "How the model picks its words (sampling). Spine does not send an empty field; the server's default applies then (with vLLM, the model's <code>generation_config.json</code>). <code>temperature</code> 0 to 2, <code>top_p</code> above 0 to 1, <code>top_k</code> a whole number from 0 (0: every word), <code>min_p</code> 0 to 1, <code>presence_penalty</code> −2 to 2, <code>repetition_penalty</code> above 0 to 2 (1: none). <code>top_k</code>, <code>min_p</code> and <code>repetition_penalty</code> are not part of the OpenAI API; vLLM takes them, other servers may refuse them. What <code>extra_body</code> holds wins over these fields."
 advanced_example_html = "<b>Example Qwen</b> (the maker's values): without thinking <code>temperature</code> 0.7, <code>top_p</code> 0.8, <code>top_k</code> 20, <code>min_p</code> 0, <code>presence_penalty</code> 1.5, <code>repetition_penalty</code> 1; with thinking 1.0, 0.95, 20, 0, 0, 1. With <code>temperature</code> 0 the model always picks the most likely word; some models then repeat themselves endlessly until the answer is cut off at <code>max_output_tokens</code>."
@@ -815,6 +821,8 @@ batch = "Please enter a whole number from 1 to {max} for “Chats per update”.
 sampling_number = "Please enter a number for “{key}”, such as 0.7, or leave the field empty."
 sampling_integer = "Please enter a whole number for “{key}”, such as 20, or leave the field empty."
 tokens_integer = "Please enter a whole number for “{key}”, such as 16384, or leave the field empty."
+strict_number = "Please enter a number for “{key}” (Strict), such as 0.2, or leave the field empty."
+strict_integer = "Please enter a whole number for “{key}” (Strict), such as 20, or leave the field empty."
 
 # The core's message on a tag list in the Tags card (processing.tag_message; {message}: its
 # text, core.tags.*) as a sentence.
@@ -1183,6 +1191,7 @@ format_not_source = "{where} async_sources unknown source '{source}' (a format; 
 untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
+enrich_strict_not_table = "[enrich] strict must be a table"
 number_from_to = "{where} {key} must be a number from {low} to {high}"
 integer_from_to = "{where} {key} must be an integer from {low} to {high}"
 number_above_to = "{where} {key} must be a number above {low} and at most {high}"

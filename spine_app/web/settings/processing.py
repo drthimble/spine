@@ -41,7 +41,7 @@ from pathlib import Path
 
 import flask
 
-from spine.config import SAMPLING_KEYS
+from spine.config import SAMPLING_KEYS, STRICT_SAMPLING
 from spine.enrich.tags import TagListError, load_tags
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
@@ -75,8 +75,12 @@ log = logging.getLogger(__name__)
 # The key of why the language model cannot be saved yet (its text names TAGS_FILE: _tags_missing).
 NO_TAGS = text_key("settings.processing.errors.no_tags")
 _DIGITS = re.compile(r"[0-9]+")
-# The fields of the fold "Advanced", in its order: the token limits, then the sampling parameters.
-ADVANCED_KEYS = (*TOKEN_KEYS, *SAMPLING_KEYS)
+# The fields of the row "Strict" of the sampling table: [enrich.strict] (spine.config LLM_MODES).
+STRICT_PREFIX = "strict_"
+STRICT_FIELDS = tuple(STRICT_PREFIX + key for key in SAMPLING_KEYS)
+# The fields of the fold "Advanced", in its order: the token limits, then the sampling table
+# (the row "Standard", [enrich], then the row "Strict").
+ADVANCED_KEYS = (*TOKEN_KEYS, *SAMPLING_KEYS, *STRICT_FIELDS)
 # A number of a sampling field: an integer for top_k, else a decimal (a comma taken for the
 # point), no exponent, no sign but a leading minus.
 _INTEGER = re.compile(r"-?[0-9]{1,6}")
@@ -98,6 +102,9 @@ def page_context(view, refusal: Refusal | None) -> dict:
         enrich_form.refusal and enrich_form.refusal.field in ADVANCED_KEYS)
     return dict(tags_file=TAGS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
                 sampling_keys=SAMPLING_KEYS, token_defaults=TOKEN_DEFAULTS,
+                strict_prefix=STRICT_PREFIX,
+                strict_defaults={key: _shown_number(value)
+                                 for key, value in STRICT_SAMPLING.items()},
                 advanced_open=advanced_open,
                 tags_form=form_values(refusal, "tags", "tags", dict(tags=view.tags_text)),
                 enrich_form=enrich_form,
@@ -110,7 +117,8 @@ def _advanced_written(enrich) -> dict:
     [enrich]) sets, as written."""
     if enrich is None:
         return {}
-    return {**(enrich.tokens or {}), **(enrich.sampling or {})}
+    return {**(enrich.tokens or {}), **(enrich.sampling or {}),
+            **{STRICT_PREFIX + key: value for key, value in (enrich.strict or {}).items()}}
 
 
 def _shown_number(value) -> str:
@@ -184,11 +192,16 @@ def save_enrich():
     for key, given in given_advanced.items():
         value = _advanced_value(key, given)
         if value is False:
-            message = (t("settings.processing.errors.tokens_integer", key=key)
-                       if key in TOKEN_KEYS else
-                       t("settings.processing.errors.sampling_integer", key=key)
-                       if key == "top_k" else
-                       t("settings.processing.errors.sampling_number", key=key))
+            base = key.removeprefix(STRICT_PREFIX)
+            strict = key in STRICT_FIELDS
+            if key in TOKEN_KEYS:
+                message = t("settings.processing.errors.tokens_integer", key=key)
+            elif base == "top_k":
+                message = (t("settings.processing.errors.strict_integer", key=base) if strict
+                           else t("settings.processing.errors.sampling_integer", key=base))
+            else:
+                message = (t("settings.processing.errors.strict_number", key=base) if strict
+                           else t("settings.processing.errors.sampling_number", key=base))
             return refused(message, key)
         advanced[key] = value
     instance = app_state().instance
@@ -250,7 +263,7 @@ def _advanced_value(key: str, given: str):
         return None
     if key in TOKEN_KEYS:
         return int(given) if _DIGITS.fullmatch(given) and len(given) <= 9 else False
-    if key == "top_k":
+    if key.removeprefix(STRICT_PREFIX) == "top_k":
         return int(given) if _INTEGER.fullmatch(given) else False
     text = given.replace(",", ".")
     return float(text) if _DECIMAL.fullmatch(text) else False
@@ -320,12 +333,36 @@ class _EnrichChange:
                 _strip_ways(enrich, self._instance.config_path.parent)
             enrich.update(values)       # other keys (by hand) stay as they are
         if not self._batch_only:
+            strict = {key.removeprefix(STRICT_PREFIX): value
+                      for key, value in self._advanced.items() if key in STRICT_FIELDS}
             for key, value in self._advanced.items():
+                if key in STRICT_FIELDS:
+                    continue
                 if value is None:
                     enrich.pop(key, None)
                 else:
                     enrich[key] = value
+            _set_strict(enrich, strict)
         name_secret(enrich, "api_key", ENRICH_KEY_NAME, bool(self._typed), self._instance)
+
+
+def _set_strict(enrich, strict: dict) -> None:
+    """The row "Strict" into [enrich.strict] of `enrich`: each field the form sent (a key of
+    `strict`) set, or taken out when None; the table goes once nothing is left in it (the
+    core's STRICT_SAMPLING holds then), and comes when a field is set. Keys by hand stay."""
+    table = enrich.get("strict")
+    if not isinstance(table, dict):
+        if not any(value is not None for value in strict.values()):
+            return
+        enrich["strict"] = {}
+        table = enrich["strict"]
+    for key, value in strict.items():
+        if value is None:
+            table.pop(key, None)
+        else:
+            table[key] = value
+    if not table:
+        enrich.pop("strict", None)
 
 
 def _tags_missing(config_dir: Path) -> str | None:

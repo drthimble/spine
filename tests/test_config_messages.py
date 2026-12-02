@@ -213,6 +213,8 @@ CASES = {
     "enrich_not_table": ("enrich = 1\n", "config.enrich_not_table", "[enrich] must be a table"),
     "extra_body_not_table": (ENRICH + "extra_body = 1\n", "config.extra_body_not_table",
                              "[enrich] extra_body must be a table"),
+    "enrich_strict_not_table": (ENRICH + "strict = 1\n", "config.enrich_strict_not_table",
+                                "[enrich] strict must be a table"),
     "number_from_to": (ENRICH + "temperature = 3\n", "config.number_from_to",
                        "[enrich] temperature must be a number from 0 to 2"),
     "number_above_to": (ENRICH + "top_p = 0\n", "config.number_above_to",

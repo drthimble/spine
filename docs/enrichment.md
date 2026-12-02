@@ -257,6 +257,19 @@ When the server's defaults already are these values, leave the keys out. The loc
 under **Advanced** in the card **Language model** ([the app](app-settings.md#processing)). They
 apply to the wiki's page calls as well, which use the same client.
 
+**Two modes.** These keys are the mode *standard*: the enrichment and the topic pages use it.
+The [facts sink](facts.md) uses the mode *strict*: it copies page text exactly, which a penalty
+on repeating words works against, and it wants little randomness. Its sampling is the table
+`[enrich.strict]`, with the same six keys and ranges; it inherits nothing of `[enrich]`'s. A key
+it leaves out is not sent, except `temperature`, which is 0.2 unless set (not 0: see above).
+Everything else (address, model, key, `extra_body`) is the same for both modes. Which part uses
+which mode is fixed; there is nothing to choose.
+
+```toml
+[enrich.strict]
+temperature = 0.2
+```
+
 ## Topics, known topics and hard facts
 
 Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path

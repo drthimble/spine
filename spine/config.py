@@ -6,7 +6,7 @@ import re
 import tomllib
 import urllib.parse
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from spine.errtext import os_reason
@@ -128,6 +128,12 @@ SAMPLING_RANGES = {
 }
 SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty",
                  "repetition_penalty")
+# The LLM's modes: "standard", the sampling of [enrich] (the enrichment, the topic pages), and
+# "strict", that of [enrich.strict] (the facts sink: exact text, no penalty on repeating it).
+# STRICT_SAMPLING holds where [enrich.strict] sets nothing: a low temperature, not 0 (some models,
+# Qwen among them, loop with greedy decoding), no penalties.
+LLM_MODES = ("standard", "strict")
+STRICT_SAMPLING = {"temperature": 0.2}
 
 
 @dataclass(frozen=True)
@@ -156,12 +162,25 @@ class EnrichConfig:
     min_p: float | None = None
     presence_penalty: float | None = None
     repetition_penalty: float | None = None
+    # [enrich.strict]: the sampling parameters it sets (SAMPLING_KEYS), {} without it.
+    strict: dict = field(default_factory=dict)
 
     @property
     def sampling(self) -> dict:
         """The sampling parameters that are set, in the order of SAMPLING_KEYS."""
         return {key: getattr(self, key) for key in SAMPLING_KEYS
                 if getattr(self, key) is not None}
+
+    def in_mode(self, mode: str) -> EnrichConfig:
+        """This config for the LLM mode `mode` (LLM_MODES): "standard" itself, "strict" with the
+        sampling of [enrich.strict] over STRICT_SAMPLING in place of [enrich]'s (nothing of it
+        inherited); everything else (address, model, key, extra_body) the same."""
+        if mode == "standard":
+            return self
+        if mode != "strict":
+            raise ValueError(f"unknown LLM mode {mode!r}")
+        sampling = STRICT_SAMPLING | self.strict
+        return replace(self, **{key: sampling.get(key) for key in SAMPLING_KEYS})
 
 
 @dataclass(frozen=True)
@@ -383,7 +402,7 @@ _SINK_NEEDS = {"hindsight": ("hindsight", "bank"), "radar": ("base_url", "bank")
 _ENRICH_KEYS = frozenset({"base_url", "model", "tags", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
-                          "thinking_off", *SAMPLING_KEYS})
+                          "thinking_off", "strict", *SAMPLING_KEYS})
 # The [archive] keys: ArchiveConfig's fields.
 _ARCHIVE_KEYS = frozenset({"path", "level", "ignore"})
 
@@ -799,7 +818,8 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     a relative `tags`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The files are not read here, nor is the key
-    (spine.wiring.llm_client reads it), nor the language pack (load_config checks it)."""
+    (spine.wiring.llm_client reads it), nor the language pack (load_config checks it).
+    `strict`, the table [enrich.strict], holds sampling parameters only (EnrichConfig.in_mode)."""
     if not isinstance(e, dict):
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
@@ -818,6 +838,12 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     if "extra_body" in e and not isinstance(e["extra_body"], dict):
         raise ConfigError("config.extra_body_not_table")
     sampling = _sampling(e, where)
+    strict = e.get("strict", {})
+    if not isinstance(strict, dict):
+        raise ConfigError("config.enrich_strict_not_table")
+    _reject_unknown_keys(strict, frozenset(SAMPLING_KEYS), "config.unknown_keys",
+                         where="[enrich.strict]:")
+    sampling["strict"] = _sampling(strict, "[enrich.strict]")
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     paths = {key: anchor_path(e[key], config_dir)
