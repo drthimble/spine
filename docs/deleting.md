@@ -31,7 +31,8 @@ touched (`not touched: … — re-run without --sink to delete there too`). It k
 
 With `--yes`, every sink must be buildable (else rc 2, nothing touched; leave it out with
 `--sink`), every chat id is checked (an unknown one: rc 2, nothing touched), and every wiki with
-a forge is pulled once; a failure stops the command there. Deleting never reads the home wiki, so
+a forge is pulled once; a failure stops the command there. A facts sink's clone is not pulled:
+deleting writes nothing into the facts wiki. Deleting never reads the home wiki, so
 `spine delete --sink <another wiki>` works without it (see
 [The home wiki](wiki-sharing.md#the-home-wiki)); what deleting does in a wiki is in
 [Deleting a chat](wiki.md#deleting-a-chat).

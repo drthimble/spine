@@ -1051,9 +1051,10 @@ def _cmd_delete(args) -> int:
     """Delete whole chats from the SSOT and from every targeted sink that can delete. Without
     --yes only a preview is printed (rc 2). Every chat id is checked before anything is touched
     (an unknown one: rc 2). A wiki is checked as far as deleting needs
-    (wiring._prepare_wiki_forge: the repo, the token, the forge); with --yes, every sink with a
-    `pull` hook (a wiki) is pulled once before anything is deleted; either failing stops the
-    command before it touches the SSOT or any sink. Then each chat is deleted (delete_document);
+    (wiring._prepare_wiki_forge: the repo, the token, the forge); with --yes, every sink that
+    can delete (a `delete` hook) and has a `pull` hook (a wiki) is pulled once before anything
+    is deleted (a facts sink is not: delete writes nothing into the facts wiki, its inbox goes
+    with the chat); either failing stops the command before it touches the SSOT or any sink. Then each chat is deleted (delete_document);
     one whose sink fails does not stop the others. A chat leaves the SSOT only once every
     configured sink that can delete has deleted it in this run: after a failed sink or a --sink
     run it stays on the delete list with its events, the run ends with rc 2 and the line
@@ -1104,7 +1105,8 @@ def _cmd_delete(args) -> int:
                 return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable,
                                        untouched)
             for name, sink in sinks:
-                wiring.pull(name, sink)
+                if getattr(sink, "delete", None) is not None:      # delete writes only there
+                    wiring.pull(name, sink)
             deleted_at = datetime.now(UTC).isoformat()
             chats = []
             for document_id in document_ids:

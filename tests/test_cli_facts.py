@@ -334,6 +334,38 @@ def test_facts_release_without_author_touches_no_wiki(tmp_path, monkeypatch, cap
 
 
 @needs_git
+def test_delete_is_not_stopped_by_a_dirty_facts_clone(tmp_path, monkeypatch, capsys):
+    """delete never writes into the facts wiki (the facts sink cannot delete; its inbox is purged
+    with the chat), so a facts clone with an uncommitted change and a commit origin lacks is not
+    pulled and does not stop `spine delete --yes`; the chat's facts leave the inbox. Only sinks
+    that can delete are pulled: the facts sink's pull is not even called."""
+    from spine.facts.store import Fact
+    from spine.sink.facts import FactsSink
+    from spine.wiki.git import WikiRepoError
+    from tests.wiki_helpers import git
+
+    def refuse(self):
+        raise WikiRepoError("the clone has uncommitted changes")
+
+    s = _FactsSetup(tmp_path, monkeypatch)
+    monkeypatch.setattr(FactsSink, "pull", refuse)
+    (s.repo / "mine.md").write_text("mine\n", encoding="utf-8")
+    git(s.repo, "add", "mine.md")
+    git(s.repo, "commit", "-q", "-m", "local")
+    (s.repo / PAGE).write_text(PAGE_TEXT + "by hand\n", encoding="utf-8")
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    with closing(FactStore(s.db)) as store:
+        store.put("facts", Fact(s.doc, "2026-11-30", "homelab", "port", "Grafana port", "3001",
+                                "mini", "confirmed", "observed"))
+    capsys.readouterr()
+    assert main(["delete", s.doc, "--yes", "--config", str(s.cfg)]) == 0
+    with closing(FactStore(s.db)) as store:
+        assert store.inbox_count("facts") == 0
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    assert git(s.repo, "status", "--porcelain").stdout == f" M {PAGE}\n"
+
+
+@needs_git
 def test_facts_needs_a_facts_sink(tmp_path, monkeypatch, capsys):
     s = _FactsSetup(tmp_path, monkeypatch)
     capsys.readouterr()
