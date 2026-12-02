@@ -1911,7 +1911,8 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, help_text in (
             ("confirm", "write each proposal's edit into the facts wiki: pull, commit the page "
                         "(needs author in spine.toml), push to the branch"),
-            ("reject", "drop each proposal and its facts; the facts wiki is not touched")):
+            ("reject", "drop each proposal; its facts are not proposed again unless a chat "
+                       "changes them; the facts wiki is not touched")):
         facts_command(name, _cmd_facts_decide, help=help_text).add_argument(
             "ids", nargs="+", type=int, metavar="ID")
 

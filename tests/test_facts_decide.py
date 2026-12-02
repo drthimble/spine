@@ -70,6 +70,13 @@ class _Decide(_FactsSetup):
         with closing(FactStore(self.db)) as store:
             return store.unassigned("facts"), store.inbox_count("facts")
 
+    def settled_again(self, *facts: Fact) -> bool:
+        """The decided `facts` (fact()) put again, as the same chat delivered once more: each
+        stays settled, nothing to route."""
+        with closing(FactStore(self.db)) as store:
+            return (not any(store.put("facts", f) for f in facts or (fact(),))
+                    and store.unassigned("facts") == [])
+
     def origin_log(self) -> list[str]:
         return git(self.origin, "log", "--format=%s", "main").stdout.splitlines()
 
@@ -105,6 +112,7 @@ def test_confirm_writes_page_commit_and_resolves(tmp_path, monkeypatch):
     assert git(s.origin, "show", "--name-only", "--format=", "main").stdout.split() == [PAGE]
     assert s.proposals() == [] and s.inbox() == ([], 0)
     assert s.clean_at_origin()
+    assert s.settled_again()
 
 
 @needs_git
@@ -126,6 +134,7 @@ def test_reject_resolves_and_leaves_facts_wiki_untouched(tmp_path, monkeypatch):
     before = s.origin_log()
     assert s.reject(proposal) == Decided(proposal, "rejected", "")
     assert s.proposals() == [] and s.inbox() == ([], 0)
+    assert s.settled_again()
     assert s.origin_log() == before
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
     assert s.clean_at_origin()

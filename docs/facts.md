@@ -61,15 +61,15 @@ the sink (`sink 'facts': …`, rc 2); the other sinks still run.
 1. Each chat's hard facts with `status = "confirmed"`, a scope and `origin` `observed` or `user`
    go into the **inbox**, unless the chat is older than `max_chat_age_days`.
 2. Entries older than `max_chat_age_days` leave the inbox, with their proposal.
-3. Every entry without a proposal is routed to a page of the facts wiki: one LLM call per 60
-   entries gets the page index (path, title, `type`, `description` and headings of every page
-   but `README.md`, `INDEX.md` and paths with a segment that starts with `_`). An entry that
-   fits no page leaves the inbox (`unrouted`).
+3. Every open entry without a proposal is routed to a page of the facts wiki: one LLM call per
+   60 entries gets the page index (path, title, `type`, `description` and headings of every
+   page but `README.md`, `INDEX.md` and paths with a segment that starts with `_`). An entry
+   that fits no page is settled (`unrouted`, see [The inbox](#the-inbox)).
 4. Each page that got new entries has its open proposals dropped and gets one LLM call with its
    current text and all its entries. Each edit the LLM proposes names its entries, its kind
    (`change`, `add`, or `same`: the page says so already), an `old` text found exactly once on
-   the page, the `new` text and a reason. A `same` entry leaves the inbox; every other edit
-   becomes an open proposal. An invalid answer gets one repair round.
+   the page, the `new` text and a reason. A `same` entry is settled; every other edit becomes
+   an open proposal. An invalid answer gets one repair round.
 
 A page whose answer stays invalid fails for this run: its entries stay in the inbox without a
 proposal, and the next sync tries it again.
@@ -80,16 +80,19 @@ The inbox and the proposals live in the SSOT (tables `fact_inbox` and `fact_prop
 backup holds them. There is one entry per sink, normalized topic and key, and normalized scope
 (case and spacing do not count).
 
-- A **newer chat with another value overwrites** the entry's value, chat and date. Its
-  proposal is dropped; its entries are routed again in the same run.
+- An entry is **settled** once you confirm or reject its proposal, when the page says so
+  already (`same`), or when no page fits (`unrouted`). A settled entry stays in the inbox as a
+  tombstone, without a proposal: it is not routed again, not counted, and neither
+  `spine facts` nor the app shows it. It leaves the inbox only when it grows older than
+  `max_chat_age_days`, like every entry.
+- A **newer chat with another value overwrites** the entry's value, chat and date, and opens a
+  settled entry again. Its proposal is dropped; its entries are routed again in the same run.
 - A chat not older with the **same value** (the same chat delivered again because it grew, was
   enriched again or replayed, or a later chat that repeats the fact) only gives the entry its
-  chat and date, so the entry ages from the newest chat. Its proposal stays, with its id, and
-  no LLM call is made.
+  chat and date, so the entry ages from the newest chat. Its proposal stays, with its id; a
+  settled entry stays settled. No LLM call is made, and a fact you rejected is not proposed
+  again.
 - An older chat (a new enrichment of an old chat) changes nothing.
-- An entry leaves the inbox when you confirm or reject its proposal, when the page says so
-  already, when no page fits, or when it grows older than `max_chat_age_days`. A later chat that
-  names the same fact puts it back: a newer chat is new information.
 
 ## `max_chat_age_days`
 
@@ -154,10 +157,11 @@ anything (rc 2). For each id, in turn:
    again, or for another reason (no right to push, a hook), the local commit is dropped: the
    clone is reset to `origin/<branch>`, the proposal stays open, and the error names git's
    reason (rc 2).
-6. The proposal and its facts leave the inbox. The outcome is `confirmed`.
+6. The proposal is gone and its facts are settled. The outcome is `confirmed`.
 
-**Reject** (no) drops the proposal and its facts. The facts wiki is not touched; it needs no
-`author`. If the fact itself was wrong, correct the chat's summary.
+**Reject** (no) drops the proposal; its facts are settled and not proposed again unless a newer
+chat gives them another value. The facts wiki is not touched; it needs no `author`. If the fact
+itself was wrong, correct the chat's summary.
 
 Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)`, `<id>: changed (…)`,
 `<id>: rejected`, or `<id>: <error>` for an unknown id or a failure; the others still run, and
@@ -176,7 +180,7 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
   finish: inbox=4 new=5 expired=0 routed=5 unrouted=1 pages=2 proposals=2 same=1 calls=4 repairs=1 input_tokens=5120 output_tokens=830
 ```
 
-- `inbox`: entries in the inbox after the run. `new`: facts put in by this run (new, or
+- `inbox`: open entries in the inbox after the run (settled ones do not count). `new`: facts put in by this run (new, or
   overwritten with another value). `expired`: entries that grew too old.
 - `routed`, `unrouted`: entries routed to a page, and those that fit none.
 - `pages`: pages asked for edits. `proposals`: proposals made. `same`: entries the facts wiki

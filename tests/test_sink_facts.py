@@ -231,6 +231,29 @@ def test_a_chat_delivered_again_keeps_its_proposal_without_a_call(tmp_path):
 
 
 @needs_git
+@pytest.mark.parametrize("settled", ["confirmed", "rejected", "same", "unrouted"])
+def test_a_settled_fact_delivered_again_is_not_proposed_again(tmp_path, settled):
+    """A fact whose proposal was confirmed or rejected, that the page has already (`same`) or
+    that fits no page stays settled in the inbox until it ages out: the chat delivered again (a
+    replay, a re-enrichment, the chat grew) brings no new proposal and makes no call."""
+    f = _Facts(tmp_path)
+    f.chat(facts=[hard_fact("3000" if settled == "same" else "3001")])
+    if settled == "same":
+        f.run(routes(PAGE), edits(same()))
+    elif settled == "unrouted":
+        f.run(routes(None))
+    else:
+        f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+        (proposal,) = f.proposals()
+        with closing(FactStore(f.db)) as store:
+            store.resolve("facts", proposal.id, settled)
+    assert f.proposals() == [] and f.inbox() == 0
+    summary = f.run(replay=True)                 # no reply queued: a call would fail
+    assert (summary.n_items, summary.finish) == (1, counts())
+    assert f.client.calls == [] and f.proposals() == [] and f.inbox() == 0
+
+
+@needs_git
 def test_other_pages_keep_their_proposals(tmp_path):
     """New entries routed to page B recompute B only: A's proposal keeps its id, A gets no
     call."""

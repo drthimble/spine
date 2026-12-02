@@ -1,8 +1,9 @@
 # spine/facts/decide.py
 """A human decides a proposal of the facts sink (spec 2026-12-01-fakten-abgleich §8, §9).
 confirm writes exactly its edit into the facts wiki: pull, apply, commit that page alone, push
-straight to the branch (never a pull request); then the proposal and its entries leave the
-inbox. reject removes them and leaves the facts wiki alone. The facts wiki is curated data: a
+straight to the branch (never a pull request); then the proposal is gone and its entries stay
+in the inbox settled (FactStore.resolve: the same fact delivered again is not proposed again)
+until they age out. reject does the same and leaves the facts wiki alone. The facts wiki is curated data: a
 failure after the pull leaves Spine's clone as origin has it, nothing ahead, nothing changed,
 and the proposal open."""
 from __future__ import annotations
@@ -79,10 +80,10 @@ def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
 
 
 def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
-    """Delete the proposal `id` and its entries; the facts wiki is not touched. FactsError for
-    an unknown id."""
+    """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the facts
+    wiki is not touched. FactsError for an unknown id."""
     get(store, sink, id)
-    store.resolve(sink.name, id)
+    store.resolve(sink.name, id, "rejected")
     return Decided(id, "rejected", "")
 
 
@@ -101,7 +102,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
        to origin/<branch>, pulled once more and steps 2 to 4 run again. Refused otherwise, or
        again: the clone is reset to origin/<branch>, the proposal stays, FactsError with git's
        report;
-    5. the proposal and its entries leave the inbox: "confirmed".
+    5. the proposal is deleted, its entries settled as "confirmed" (FactStore.resolve).
     Raises wiring.SinkSetupError when the token cannot be read."""
     proposal = get(store, sink, id)
     if cfg.author is None:
@@ -145,7 +146,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         if not behind(pushed) or attempt == 2:
             raise FactsError(failure)
         _pull(publisher, repo, branch)                # another push came first
-    store.resolve(sink.name, id)
+    store.resolve(sink.name, id, "confirmed")
     return Decided(id, "confirmed", done)
 
 

@@ -81,19 +81,21 @@ class FactsSink:
 
     def upsert(self, fact: Fact, *, async_: bool = False) -> None:
         """Put `fact` into the inbox (FactStore.put: a chat not older with another value
-        overwrites the entry of the same key and scope, one with the same value only refreshes
-        its chat and date and keeps its proposal, an older one changes nothing). `new` counts
-        the entries that need routing again."""
+        overwrites the entry of the same key and scope and opens it again, one with the same
+        value only refreshes its chat and date and keeps its proposal or its being settled, an
+        older one changes nothing). `new` counts the entries that need routing again."""
         if self._store.put(self.name, fact):
             self._new += 1
 
     def finish(self) -> dict:
         """The run over the inbox: entries older than max_chat_age_days leave it (with their
-        proposals); every entry without a proposal is routed to a page of the facts wiki (one
-        LLM call per ROUTE_BATCH entries, none without a page), one that fits no page leaves it
-        (`unrouted`). Each page with newly routed entries has its proposals dropped and gets one
-        call over all its entries (the new ones and those of its dropped proposals): `same`
-        entries leave the inbox, the other edits become proposals. A page whose call fails
+        proposals), settled ones too; every open entry without a proposal is routed to a page of
+        the facts wiki (one LLM call per ROUTE_BATCH entries, none without a page), one that
+        fits no page is settled (`unrouted`). Each page with newly routed entries has its
+        proposals dropped and gets one call over all its entries (the new ones and those of its
+        dropped proposals): `same` entries are settled, the other edits become proposals. A
+        settled entry stays in the inbox until it ages out, so the same fact delivered again is
+        neither routed nor proposed again (FactStore.put). A page whose call fails
         (FactsLLMError) or whose text cannot be read keeps its entries without a proposal for
         the next run and is named in `failed_pages` ([page, reason]). A failed routing call
         raises FactsLLMError (the runner reports it; the inbox stays as it is). Returns the
@@ -110,7 +112,7 @@ class FactsSink:
             routes = ([None] * len(entries) if not index else
                       route(self._client, index, [e.fact for e in entries], tally))
         unrouted = [entry.id for entry, path in zip(entries, routes) if path is None]
-        store.drop_entries(sink, unrouted)
+        store.settle(sink, unrouted, "unrouted")
         by_page: dict[str, list[Entry]] = {}
         for entry, path in zip(entries, routes):
             if path is not None:
@@ -134,7 +136,7 @@ class FactsSink:
             for edit in edits:
                 ids = [on_page[i].id for i in edit.entries]
                 if edit.kind == "same":
-                    store.drop_entries(sink, ids)
+                    store.settle(sink, ids, "same")
                     counts["same"] += len(ids)
                 else:
                     store.add_proposal(sink, page, edit.kind, edit.old, edit.new, edit.reason,

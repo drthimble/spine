@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS fact_inbox (
   document_id TEXT NOT NULL,
   chat_date   TEXT NOT NULL,
   proposal    INTEGER,          -- the fact_proposals row it belongs to, NULL while unassigned
+  -- NULL while open; else why it is settled (kept, never routed again, until it ages out)
+  settled     TEXT CHECK (settled IN ('confirmed', 'rejected', 'same', 'unrouted')),
   UNIQUE (sink, norm_key, norm_scope)
 );
 """

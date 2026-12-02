@@ -4,7 +4,6 @@ import sqlite3
 import pytest
 
 from spine.facts.store import Fact, FactStore, norm
-from spine.log import EventLog
 
 
 def fact(key="Grafana Port", value="3000", scope="myhost", chat_date="2026-01-10",
@@ -112,21 +111,90 @@ def test_drop_page_proposals_releases_entries(store):
     assert store.entries_of_page("s", "monitoring.md") == []
 
 
-def test_release_keeps_entries_resolve_removes_them(store):
+def test_release_keeps_entries_resolve_settles_them(store):
     pid, ids = _two_entries_one_proposal(store)
     assert [e.id for e in store.entries_of_page("s", "monitoring.md")] == ids
     store.release("s", pid)
     assert store.count("s") == 0 and len(store.unassigned("s")) == 2
     pid = store.add_proposal("s", "p.md", "add", "", "new", "r", ids, when="2026-02-01")
-    store.resolve("s", pid)
+    store.resolve("s", pid, "confirmed")
     assert store.get("s", pid) is None
-    assert store.inbox_count("s") == 0
+    assert store.inbox_count("s") == 0 and store.unassigned("s") == []
+    assert _settled(store) == {"a": "confirmed", "b": "confirmed"}
 
 
-def test_drop_entries(store):
+def _settled(store, sink="s") -> dict[str, str | None]:
+    """key -> settled of every entry of `sink`, settled or not (the store's methods show no
+    settled entry)."""
+    return dict(store._con.execute("SELECT key, settled FROM fact_inbox WHERE sink = ?",
+                                   (sink,)).fetchall())
+
+
+def test_settle(store):
     _two_entries_one_proposal(store)
-    store.drop_entries("s", [e.id for e in store.entries_of_page("s", "monitoring.md")][:1])
-    assert store.inbox_count("s") == 1
+    store.put("s", fact(key="c"))
+    (c,) = store.unassigned("s")
+    store.settle("s", [c.id], "unrouted")
+    assert store.unassigned("s") == [] and store.inbox_count("s") == 2
+    assert _settled(store) == {"a": None, "b": None, "c": "unrouted"}
+
+
+@pytest.mark.parametrize("why", ["confirmed", "rejected", "same", "unrouted"])
+def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
+    """A decided, `same` or unrouted entry is kept, settled, until it ages out: the same chat
+    delivered again (it grew, it was enriched again, a replay) or a later chat with the same value
+    neither routes nor proposes it again; a chat not older refreshes its chat and date."""
+    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    (entry,) = store.unassigned("s")
+    if why in ("confirmed", "rejected"):
+        store.resolve("s", store.add_proposal("s", "p.md", "change", "o", "n", "r", [entry.id],
+                                              when="w"), why)
+    else:
+        store.settle("s", [entry.id], why)
+    assert not store.put("s", fact(key="a", chat_date="2026-01-10"))
+    assert not store.put("s", fact(key="a", chat_date="2026-01-20", document_id="doc9"))
+    assert not store.put("s", fact(key="a", chat_date="2026-01-15", document_id="doc8"))
+    assert store.unassigned("s") == [] and store.count("s") == 0
+    row = store._con.execute("SELECT id, document_id, chat_date, settled FROM fact_inbox"
+                             ).fetchone()
+    assert row == (entry.id, "doc9", "2026-01-20", why)
+    # An older chat with another value changes nothing; one not older re-opens the entry.
+    assert not store.put("s", fact(key="a", value="1", chat_date="2026-01-19"))
+    assert store.unassigned("s") == []
+    assert store.put("s", fact(key="a", value="1", chat_date="2026-01-20", document_id="doc7"))
+    (reopened,) = store.unassigned("s")
+    assert (reopened.id, reopened.fact.value, reopened.fact.document_id) == (entry.id, "1",
+                                                                              "doc7")
+    assert _settled(store) == {"a": None} and store.inbox_count("s") == 1
+
+
+def test_expire_ages_out_settled_entries(store):
+    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    store.settle("s", [store.unassigned("s")[0].id], "same")
+    assert store.expire("s", "2026-01-11") == 1
+    assert _settled(store) == {}
+    # Gone: the same fact from a chat still young enough is new again.
+    assert store.put("s", fact(key="a", chat_date="2026-01-12"))
+
+
+def test_forget_removes_a_chats_entries_and_their_proposals(store):
+    """A deleted chat: its entries go, settled or not, and so do their proposals; the other
+    entries of those proposals become unassigned; other chats' entries stay as they are."""
+    store.put("s", fact(key="a", document_id="gone"))
+    store.put("s", fact(key="b", document_id="kept"))
+    store.put("s", fact(key="c", document_id="gone"))
+    store.put("t", fact(key="d", document_id="gone"))
+    store.put("s", fact(key="e", document_id="kept"))
+    by_key = {e.fact.key: e.id for e in store.unassigned("s")}
+    pid = store.add_proposal("s", "p.md", "change", "o", "n", "r", [by_key["a"], by_key["b"]],
+                             when="w")
+    store.settle("s", [by_key["c"]], "same")
+    other = store.add_proposal("s", "q.md", "add", "o", "n", "r", [by_key["e"]], when="w")
+    store.forget("gone")
+    assert store.get("s", pid) is None and store.count("t") == 0
+    assert [e.fact.key for e in store.unassigned("s")] == ["b"]
+    assert _settled(store) == {"b": None, "e": None} and _settled(store, "t") == {}
+    assert [e.fact.key for e in store.get("s", other).entries] == ["e"]
 
 
 def test_open_sorted_by_page_then_newest(store):

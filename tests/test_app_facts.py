@@ -154,7 +154,7 @@ def test_nav_shows_count(client, inst):
     assert page.one("nav").one('a[href="/facts"]').get("aria-current") == "page"
     with closing(FactStore(inst.home / "spine.db")) as store:
         for p in store.open("facts"):
-            store.resolve("facts", p.id)
+            store.resolve("facts", p.id, "rejected")
     assert _page(client, "/").one("nav").one('a[href="/facts"]').chips == []
 
 
