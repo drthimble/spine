@@ -216,6 +216,47 @@ def test_a_page_with_new_entries_is_recomputed_with_its_proposed_ones(tmp_path):
 
 
 @needs_git
+def test_a_chat_delivered_again_keeps_its_proposal_without_a_call(tmp_path):
+    """A replay delivers the chat again with the same facts: nothing is new, nothing is routed
+    or asked, and the open proposal keeps its id (one a confirm may already name)."""
+    f = _Facts(tmp_path)
+    f.chat()
+    f.run(routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    (before,) = f.proposals()
+    summary = f.run(replay=True)                 # no reply queued: a call would fail
+    assert (summary.n_items, summary.finish) == (1, counts(inbox=1))
+    assert f.client.calls == []
+    (after,) = f.proposals()
+    assert after.id == before.id and after.new == "| 3001 | Grafana |"
+
+
+@needs_git
+def test_other_pages_keep_their_proposals(tmp_path):
+    """New entries routed to page B recompute B only: A's proposal keeps its id, A gets no
+    call."""
+    f = _Facts(tmp_path)
+    other = "homelab/hosts.md"
+    (f.repo / other).write_text("# Hosts\n\n| Host | IP |\n|---|---|\n| nas | 10.0.0.2 |\n",
+                                encoding="utf-8")
+    git(f.repo, "add", "-A")
+    git(f.repo, "commit", "-q", "-m", "hosts")
+    f.chat(facts=[hard_fact(), hard_fact("10.0.0.3", key="nas IP")])
+    f.run(routes(PAGE, other),                   # the pages are asked in path order
+          edits(change("| nas | 10.0.0.2 |", "| nas | 10.0.0.3 |")),
+          edits(change("| 3000 | Grafana |", "| 3001 | Grafana |")))
+    ids = {p.page: p.id for p in f.proposals()}
+    assert set(ids) == {PAGE, other}
+    f.chat(LORA, facts=[hard_fact("10.0.0.9", key="mini IP")])
+    summary = f.run(routes(other), edits(
+        change("| nas | 10.0.0.2 |", "| nas | 10.0.0.3 |\n| mini | 10.0.0.9 |", 0, 1)))
+    assert summary.finish == counts(inbox=3, new=1, routed=1, pages=1, proposals=1, calls=2,
+                                    input_tokens=200, output_tokens=20)
+    assert other in f.client.calls[1][0][-1]["content"] and len(f.client.calls) == 2
+    after = {p.page: p.id for p in f.proposals()}
+    assert after[PAGE] == ids[PAGE] and after[other] != ids[other]
+
+
+@needs_git
 def test_a_failed_page_keeps_its_entries_without_proposal(tmp_path):
     f = _Facts(tmp_path)
     f.chat()

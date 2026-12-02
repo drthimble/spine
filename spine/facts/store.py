@@ -69,15 +69,18 @@ class FactStore:
     # --- inbox -----------------------------------------------------------------------------
 
     def put(self, sink: str, fact: Fact) -> bool:
-        """Store `fact`: new, or replacing the entry of the same normalized topic + key and
-        scope when `fact.chat_date` is not older than the stored one (ISO dates, compared as
-        strings; on a tie the later-processed chat wins). An overwritten entry keeps its id and
-        its proposal is deleted, its other entries become unassigned. True if anything
-        changed."""
+        """Store `fact` under its normalized topic + key and scope. A new one is added (True). A
+        fact whose chat_date is older than the stored one's (ISO dates, compared as strings)
+        changes nothing (False). One not older with the same value, exactly (the same chat
+        delivered again, or a later chat that repeats it), only takes its document_id and
+        chat_date, so the entry ages from the newest chat; its proposal stays (False). One not
+        older with another value replaces the entry (on a tie of dates the later-processed chat
+        wins): it keeps its id, its proposal is deleted and that proposal's other entries become
+        unassigned (True). True means the entry needs routing again."""
         norm_key, norm_scope = norm(f"{fact.topic} {fact.key}"), norm(fact.scope)
         with self._con:
             row = self._con.execute(
-                "SELECT id, chat_date, proposal FROM fact_inbox "
+                "SELECT id, chat_date, proposal, value FROM fact_inbox "
                 "WHERE sink = ? AND norm_key = ? AND norm_scope = ?",
                 (sink, norm_key, norm_scope)).fetchone()
             values = (fact.topic, fact.kind, fact.key, fact.value, fact.scope, fact.status,
@@ -89,8 +92,13 @@ class FactStore:
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (sink, norm_key, norm_scope, *values))
                 return True
-            entry_id, chat_date, proposal = row
+            entry_id, chat_date, proposal, value = row
             if fact.chat_date < chat_date:
+                return False
+            if fact.value == value:
+                self._con.execute(
+                    "UPDATE fact_inbox SET document_id = ?, chat_date = ? WHERE id = ?",
+                    (fact.document_id, fact.chat_date, entry_id))
                 return False
             if proposal is not None:
                 self._delete_proposals([proposal])

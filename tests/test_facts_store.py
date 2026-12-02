@@ -34,10 +34,28 @@ def test_put_new_then_newer_overwrites_older_does_not(store):
     assert (entry.fact.value, entry.fact.document_id) == ("3001", "doc2")
     assert not store.put("s", fact(value="2999", chat_date="2026-01-11", document_id="doc3"))
     assert store.unassigned("s")[0].fact.value == "3001"
-    # same date: the later-processed chat wins
+    # same date, another value: the later-processed chat wins
     assert store.put("s", fact(value="3002", chat_date="2026-01-12", document_id="doc4"))
     assert store.unassigned("s")[0].fact.value == "3002"
     assert store.inbox_count("s") == 1
+
+
+def test_put_same_value_refreshes_chat_and_date_and_keeps_the_proposal(store):
+    """The same chat delivered again (it grew, it was enriched again, a replay), or a later chat
+    that repeats the fact: no change that needs routing, the proposal stays; a chat not older
+    gives the entry its document and date, so it ages from the newest chat."""
+    pid, ids = _two_entries_one_proposal(store)
+    assert not store.put("s", fact(key="a"))                    # the very same fact again
+    assert not store.put("s", fact(key="a", chat_date="2026-01-20", document_id="doc9"))
+    (proposal,) = store.open("s")
+    assert proposal.id == pid and [e.id for e in proposal.entries] == ids
+    entry = next(e for e in proposal.entries if e.id == ids[0])
+    assert (entry.fact.document_id, entry.fact.chat_date) == ("doc9", "2026-01-20")
+    # An older chat with the same value changes nothing, not even the date.
+    assert not store.put("s", fact(key="a", chat_date="2026-01-15", document_id="doc8"))
+    entry = next(e for e in store.get("s", pid).entries if e.id == ids[0])
+    assert (entry.fact.document_id, entry.fact.chat_date) == ("doc9", "2026-01-20")
+    assert store.unassigned("s") == [] and store.count("s") == 1
 
 
 def test_put_normalizes_key_and_scope_keeps_value(store):

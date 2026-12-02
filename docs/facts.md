@@ -79,9 +79,13 @@ The inbox and the proposals live in the SSOT (tables `fact_inbox` and `fact_prop
 backup holds them. There is one entry per sink, normalized topic and key, and normalized scope
 (case and spacing do not count).
 
-- A **newer chat overwrites** the entry's value, chat and date. An older one (a new enrichment
-  of an old chat) changes nothing. An overwritten entry's proposal is dropped; its entries are
-  routed again in the same run.
+- A **newer chat with another value overwrites** the entry's value, chat and date. Its
+  proposal is dropped; its entries are routed again in the same run.
+- A chat not older with the **same value** (the same chat delivered again because it grew, was
+  enriched again or replayed, or a later chat that repeats the fact) only gives the entry its
+  chat and date, so the entry ages from the newest chat. Its proposal stays, with its id, and
+  no LLM call is made.
+- An older chat (a new enrichment of an old chat) changes nothing.
 - An entry leaves the inbox when you confirm or reject its proposal, when the page says so
   already, when no page fits, or when it grows older than `max_chat_age_days`. A later chat that
   names the same fact puts it back: a newer chat is new information.
@@ -105,8 +109,8 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
   finish: inbox=4 new=5 expired=0 routed=5 unrouted=1 pages=2 proposals=2 same=1 calls=4 repairs=1 input_tokens=5120 output_tokens=830
 ```
 
-- `inbox`: entries in the inbox after the run. `new`: facts put in by this run (new or
-  overwritten). `expired`: entries that grew too old.
+- `inbox`: entries in the inbox after the run. `new`: facts put in by this run (new, or
+  overwritten with another value). `expired`: entries that grew too old.
 - `routed`, `unrouted`: entries routed to a page, and those that fit none.
 - `pages`: pages asked for edits. `proposals`: proposals made. `same`: entries the facts wiki
   holds already.

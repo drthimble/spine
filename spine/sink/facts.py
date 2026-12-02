@@ -80,8 +80,10 @@ class FactsSink:
                              chat_date=enrichment.chat_date)
 
     def upsert(self, fact: Fact, *, async_: bool = False) -> None:
-        """Put `fact` into the inbox (FactStore.put: a newer chat overwrites the entry of the
-        same key and scope, an older one changes nothing)."""
+        """Put `fact` into the inbox (FactStore.put: a chat not older with another value
+        overwrites the entry of the same key and scope, one with the same value only refreshes
+        its chat and date and keeps its proposal, an older one changes nothing). `new` counts
+        the entries that need routing again."""
         if self._store.put(self.name, fact):
             self._new += 1
 

@@ -85,6 +85,15 @@ def test_check_edits_rejects_overlap_duplicate_missing_and_bad_index():
         check_edits(t, [Edit("change", (0,), "", "1", "")], 1)
 
 
+@pytest.mark.parametrize("kind", ["change", "add"])
+def test_check_edits_rejects_a_change_or_add_without_entries(kind):
+    """A proposal must carry at least one fact: an edit that names none is invalid."""
+    with pytest.raises(ValueError, match=f"edit 1 \\({kind}\\): an edit names at least one "
+                                         "entry"):
+        check_edits(_text(), [Edit("change", (0,), "one", "1", ""),
+                              Edit(kind, (), "two", "2", "")], 1)
+
+
 def test_check_edits_same_edits_do_not_overlap_anything():
     check_edits(_text(), [Edit("same", (0,), "one", "", ""),
                           Edit("change", (1,), "one", "1", "")], 2)

@@ -91,8 +91,8 @@ def _span(text: str, old: str) -> tuple[int, int] | str:
 def check_edits(text: str, edits: list[Edit], n: int) -> None:
     """Raise ValueError saying exactly what is wrong if `edits` do not fit `text` and the `n`
     entries: an unknown kind, an `old` (of change/add) that is empty or not exactly once in the
-    text, two change/add edits whose `old` share a character, an entry index twice, not at all
-    or outside range(n). `same` edits need no `old`."""
+    text, two change/add edits whose `old` share a character, a change/add edit that names no
+    entry, an entry index twice, not at all or outside range(n). `same` edits need no `old`."""
     spans: list[tuple[int, int, int]] = []
     seen: set[int] = set()
     for number, edit in enumerate(edits):
@@ -106,6 +106,8 @@ def check_edits(text: str, edits: list[Edit], n: int) -> None:
             seen.add(index)
         if edit.kind == "same":
             continue
+        if not edit.entries:
+            raise ValueError(f"edit {number} ({edit.kind}): an edit names at least one entry")
         span = _span(text, edit.old)
         if isinstance(span, str):
             raise ValueError(f"edit {number} ({edit.kind}): {span}")
