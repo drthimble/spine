@@ -4,6 +4,7 @@ context"), read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
 confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
 `python -m spine`); the navigation counts the open proposals."""
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -260,3 +261,14 @@ def test_more_context_texts_in_both_languages():
     en, de = (tomllib.loads((root / f"{n}.toml").read_text(encoding="utf-8"))["facts"]
               for n in ("en", "de"))
     assert en["more_context"] == "More context" and de["more_context"] == "Mehr Kontext"
+
+
+def test_diff_has_no_text_between_its_rows(client, inst):
+    """Each row is a block of its own: a line break between rows would show in the <pre> as an
+    empty line, and a hidden far row would leave its break behind."""
+    (inst.home / "facts" / HOSTS).write_text(LONG_HOSTS, encoding="utf-8")
+    html = client.get(f"{BASE}/facts").get_data(as_text=True)
+    diffs = re.findall(r"<pre class=\"diff\"[^>]*>(.*?)</pre>", html, re.DOTALL)
+    assert diffs
+    for diff in diffs:
+        assert re.sub(r"<span [^>]*>.*?</span>", "", diff, flags=re.DOTALL) == ""
