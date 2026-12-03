@@ -161,3 +161,47 @@ def test_broken_links():
     page = _page("homelab/ports.md", body=body)
     assert broken_links(page, lambda path: path == "homelab/ports.md") == [
         "fehlt.md", "../../raus.md"]
+
+
+def test_block_list_tags_put_a_page_on_its_topics(tmp_path):
+    # Tags as people type them in YAML: one `- item` line each, any indentation.
+    _put(tmp_path, "homelab/ports.md", '---\nauthor: "tcgoellnitz"\ntags:\n  - homelab\n'
+                                       '  - "homelab/Backup Mac"\ntitle: "Ports"\n---\n')
+    _put(tmp_path, "notes/fix.md", '---\nauthor: "agent:claude"\ntags:\n- kitchen\r\n---\n')
+    scan = scan_pages(tmp_path, ())
+    assert scan.unreadable == ()
+    assert scan.pages["homelab/ports.md"].tags == ("homelab", "homelab/Backup Mac")
+    assert scan.pages["homelab/ports.md"].title == "Ports"
+    assert scan.pages["notes/fix.md"].kind == "agent"
+    by_topic, invalid = tagged(scan.pages, NO_TOPICS)
+    assert {topic: set(pages) for topic, pages in by_topic.items()} == {
+        "homelab": {"@homelab/ports.md"}, "homelab/backup-mac": {"@homelab/ports.md"},
+        "kitchen": {"@notes/fix.md"}}
+    assert invalid == []
+
+
+def test_a_multi_line_scalar_stays_unreadable(tmp_path):
+    _put(tmp_path, "a.md", '---\nauthor: "tcgoellnitz"\ndescription: >\n  Two lines\n'
+                           '  of text\n---\n')
+    scan = scan_pages(tmp_path, ())
+    assert scan.unreadable == (("a.md", "line 4: 'Two lines' is not key: value"),)
+    assert scan.pages == {}
+
+
+def test_a_linked_folder_in_an_ignored_area_is_not_named(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "s.md").write_text('---\nauthor: "x"\n---\n', encoding="utf-8")
+    repo = tmp_path / "wiki"
+    repo.mkdir()
+    (repo / "skill").symlink_to(outside, target_is_directory=True)
+    (repo / "notes").symlink_to(outside, target_is_directory=True)
+    scan = scan_pages(repo, ("skill/**",))
+    assert scan.unreadable == (("notes", LINKED_FILE),)
+
+
+def test_a_chat_file_outside_chats_is_named(tmp_path):
+    _put(tmp_path, "homelab/old-chat.md", CHAT)
+    scan = scan_pages(tmp_path, ())
+    assert scan.unreadable == (("homelab/old-chat.md", "chat file outside chats/"),)
+    assert scan.pages == {}

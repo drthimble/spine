@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from spine.enrich.schema import TOPIC_PATH
 from spine.errtext import os_reason
 from spine.wiki.authors import kind_of
-from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
+from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_page_front_matter
 from spine.wiki.pagefile import FENCE, hrefs, is_date, leaves_repo, link_target
 from spine.wiki.records import PageRecord
 from spine.wiki.repo import LINKED_FILE, LinkedFileError, read_wiki_file
@@ -66,20 +66,22 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
     """Every page `*.md` of the wiki at `repo` but those that are none (see the module, `ignore`
     the globs, PurePosixPath.full_match). A file whose front matter names a chat file's author
     (`spine:<name>`) is Spine's chat file, and so is any file below `chats/` without a front
-    matter it can read: scan_chats reads those. `author: spine` is a topic page, under its
+    matter it can read: scan_chats reads those (a chat file outside `chats/` is unreadable,
+    scan_chats never sees it). The front matter is read as people write it
+    (parse_page_front_matter: YAML block lists too). `author: spine` is a topic page, under its
     `topic_id`; `agent:<client>` an agent page; any other author a human page, and so is a
     file without a front matter or without `author` (also listed in `without_author`).
     Unreadable: a symbolic link (a linked folder, named by the link, too; never opened), a file
-    that is not UTF-8 or cannot be read, a front matter parse_front_matter refuses, a topic page
-    without a valid `topic_id` (a topic path, or one segment). A reason never names a machine
-    path. `.git` is not entered."""
+    that is not UTF-8 or cannot be read, a front matter parse_page_front_matter refuses, a
+    topic page without a valid `topic_id` (a topic path, or one segment). A reason never names
+    a machine path. `.git` is not entered."""
     repo = Path(repo)
     pages: dict[str, PageRecord] = {}
     spine: dict[str, list[str]] = {}
     unreadable: list[tuple[str, str]] = []
     without: list[str] = []
     for path, linked in _walk(repo):
-        if _skipped(path, ignore):
+        if _skipped(path, ignore, folder=linked):
             continue
         # What scan_chats reads: below chats/, but no README.md.
         in_chats = path.startswith("chats/") and PurePosixPath(path).name != "README.md"
@@ -93,7 +95,7 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             end = front_matter_end(lines)
             if in_chats and end is None:
                 continue
-            front = {} if end is None else parse_front_matter(text)
+            front = {} if end is None else parse_page_front_matter(text)
         except (FrontMatterError, OSError, UnicodeDecodeError) as exc:
             # Below chats/, scan_chats names what cannot be read: a chat file, as far as one
             # can tell.
@@ -103,6 +105,9 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
         author = front.get("author")
         kind = kind_of(author)
         if kind == "chat":
+            # Spine's chat file; outside chats/ scan_chats never sees it, so it is named here.
+            if not path.startswith("chats/"):
+                unreadable.append((path, "chat file outside chats/"))
             continue
         if kind == "topic":
             topic_id = front.get("topic_id")
@@ -191,8 +196,9 @@ def _walk(repo: Path) -> Iterator[tuple[str, bool]]:
                 yield (at / name).as_posix(), False
 
 
-def _skipped(path: str, ignore: Sequence[str]) -> bool:
-    """Whether `path` is no page (see the module)."""
+def _skipped(path: str, ignore: Sequence[str], *, folder: bool = False) -> bool:
+    """Whether `path` is no page (see the module). A `folder` is skipped when a file in it would
+    be: `skill` by the glob `skill/**`."""
     parts = path.split("/")
     if path in _TOP or any(part.startswith("_") for part in parts):
         return True
@@ -200,7 +206,7 @@ def _skipped(path: str, ignore: Sequence[str]) -> bool:
         return True
     if path == "chats":     # a linked chats folder: scan_chats names it
         return True
-    pure = PurePosixPath(path)
+    pure = PurePosixPath(f"{path}/x" if folder else path)
     return any(pure.full_match(glob) for glob in ignore)
 
 

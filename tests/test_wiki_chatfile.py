@@ -17,6 +17,7 @@ from spine.wiki.chatfile import (
     find_chat_file,
     load_chat_template,
     parse_front_matter,
+    parse_page_front_matter,
     read_front_matter,
     render_chat_file,
     replace_body,
@@ -346,6 +347,8 @@ def test_scan_chats_leaves_adopted_files(tmp_path):
     (chats / "c-3.md").write_text(_front_matter(author='"tcgoellnitz"'), encoding="utf-8")
     (chats / "d-4.md").write_text(_front_matter(author="tcgoellnitz", title='"Mine"'),
                                   encoding="utf-8")
+    (chats / "e-5.md").write_text(_front_matter(author='"tcgoellnitz"', tags="\n  - ai"),
+                                  encoding="utf-8")       # tags as a YAML block list
     records, unreadable = scan_chats(tmp_path)
     assert [(record.path, record.author) for record in records] == [
         ("chats/2026/a-1.md", "spine:tcgoellnitz")]
@@ -617,3 +620,14 @@ def test_replace_body_of_its_own_body_gives_the_rendered_file_back(tmp_path):
 def _file(body: str, front: str = 'chat_id: "c:1"\n') -> str:
     """A file with the front matter lines `front` and the body `body`."""
     return f"---\n{front}---\n\n{body}"
+
+
+def test_parse_page_front_matter_reads_block_lists():
+    text = '---\ntags:\n  - homelab\n  - "a b"\n- 5\nempty:\ntitle: "T"\n---\nbody\n'
+    assert parse_page_front_matter(text) == {"tags": ["homelab", "a b", "5"], "empty": "",
+                                             "title": "T"}
+    # Spine's own heads stay strict: a block list is no key: value there.
+    with pytest.raises(FrontMatterError, match="line 3"):
+        parse_front_matter(text)
+    with pytest.raises(FrontMatterError, match="line 3"):
+        parse_page_front_matter('---\ndescription: |\n  - fine\n  more\n---\n')

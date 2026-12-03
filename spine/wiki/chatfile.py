@@ -142,15 +142,41 @@ def parse_front_matter(text: str) -> dict:
     `[a, b]` is a list of the unquoted items and anything else the text as a string, so
     YAML-style hand edits stay readable. No key is required. Raises FrontMatterError on no front
     matter or a line that is no `key: value` (naming the line)."""
+    return _parse_front(text, block_lists=False)
+
+
+def parse_page_front_matter(text: str) -> dict:
+    """The front matter of a person's or an agent's page: parse_front_matter, and a key with no
+    value followed directly by YAML list lines (`- item`, any indentation) is the list of those
+    items, as strings (a quoted item read as JSON). How people type `tags`. Spine's own files
+    never use it: chat files and topic pages are read by parse_front_matter. A multi-line
+    scalar (`description: >`) is still refused, naming its first line."""
+    return _parse_front(text, block_lists=True)
+
+
+# A line of a YAML block list: any indentation, `-`, a blank, the item.
+_BLOCK_ITEM = re.compile(r"[ \t]*- (.*?)\s*")
+
+
+def _parse_front(text: str, *, block_lists: bool) -> dict:
     lines, end = _front_matter(text)
     front: dict = {}
-    for number, line in enumerate(lines[1:end], start=2):
+    number = 1
+    while number < end:
+        line = lines[number]
+        number += 1
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, sep, value = line.partition(":")
         if not sep or not key.strip():
             raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
-        front[key.strip()] = _value(value.strip())
+        items = []
+        if block_lists and not value.strip():
+            while number < end and (match := _BLOCK_ITEM.fullmatch(lines[number])):
+                item = _value(match.group(1))
+                items.append(item if isinstance(item, str) else match.group(1))
+                number += 1
+        front[key.strip()] = items if items else _value(value.strip())
     return front
 
 
@@ -414,9 +440,9 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     link, so a linked `chats` never shows the names in its target. A linked folder below
     `chats` is not entered at all (`**` follows no link). A file is read as every chat file is
     (read_wiki_file: bytes decoded as UTF-8, so CRLF stays). A file whose front matter can be
-    read (parse_front_matter) and whose `author` is no chat file's (authors.kind_of: a person
-    adopted it, or it has none) is a human page, whatever is left of its head: neither a record
-    nor unreadable. A record's `author` is the file's, trimmed."""
+    read as a person's page's (parse_page_front_matter) and whose `author` is no chat file's
+    (authors.kind_of: a person adopted it, or it has none) is a human page, whatever is left of
+    its head: neither a record nor unreadable. A record's `author` is the file's, trimmed."""
     # Imported here: authors imports this module.
     from spine.wiki.authors import kind_of
     repo = Path(repo)
@@ -430,7 +456,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         path = file.relative_to(repo).as_posix()
         try:
             text = read_wiki_file(repo, file)
-            if kind_of(parse_front_matter(text).get("author")) != "chat":
+            if kind_of(parse_page_front_matter(text).get("author")) != "chat":
                 continue
             front = read_front_matter(text)
         except LinkedFileError as exc:
