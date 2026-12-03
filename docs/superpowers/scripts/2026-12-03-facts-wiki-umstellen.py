@@ -4,33 +4,42 @@ of the package, no CLI command; run once, then keep for the record.
     uv run python docs/superpowers/scripts/2026-12-03-facts-wiki-umstellen.py CLONE --name NAME
     uv run python docs/superpowers/scripts/2026-12-03-facts-wiki-umstellen.py CLONE --name NAME --commit
 
-Without --commit: a unified diff of every change, nothing written. With --commit: the changes
-written, moved files removed, one commit, no push (the human looks and pushes). A clone with
-uncommitted changes (untracked files too) is refused. A second run on the moved wiki changes
+Without --commit: a unified diff of every change and notes, nothing written. With --commit: the
+changes written, moved files removed, one commit, no push (the human looks and pushes). A clone
+with uncommitted changes (untracked files too) is refused. A second run on the moved wiki changes
 nothing.
 
 Per tracked `*.md` file, except README.md, INDEX.md, SCHEMA.md and paths with a segment that
 starts with `_` (as the facts page index picks pages, spine/facts/edits.py):
-- a page that has `author` stays as it is;
+- a page that has `author` stays as it is (listed);
 - else `author: "<name>"` becomes its first front matter line, `type: X` becomes `template: X`
   (the rest of the line as written), and `stale_after` is added when the page's `type` (its front
-  matter's) has an own `max_age_days` in the old wiki-schema.toml and the page has no
-  `stale_after` yet (>= 3650: "never", else the number);
+  matter's, read as YAML reads a plain or quoted scalar) has an own `max_age_days` in the old
+  wiki-schema.toml and the page has no `stale_after` yet (>= 3650: "never", else the number);
+  pages without or with an unknown `type` are listed;
 - a page without front matter gets one with `author` only.
 Templates: `_template.md` -> `_templates/<the type with paths = ["**"]>.md`,
 `**/_<type>_template.md` -> `_templates/<type>.md`, their `type` line dropped and `stale_after`
-added as for their pages; every type with `sections`/`keys` and no template file gets a generated
-`_templates/<type>.md` (`## <section>`, `- **<key>**: `). `_meta/wiki.toml` (when missing) and
-the new `wiki-schema.toml` (Spine's template, the old file's anchor rule kept) are written.
+added as for their pages. Required stays what the old type required (Thalamus' wiki check takes
+every `##` heading of a template as a required section and every `- **Key**:` line as a required
+key): in a moved template a `## X` that is none of the type's `sections` becomes `### X`, a
+`- **K**:` whose K is none of its `keys` becomes `- K:`; every other byte stays. Every type with
+`sections`/`keys` and no template file gets a generated `_templates/<type>.md` (`## <section>`,
+`- **<key>**: `). `_meta/wiki.toml` (when missing) and the new `wiki-schema.toml` (Spine's
+template, the old file's anchor rule kept) are written. Target paths are refused when two differ
+only in case, when one differs only in case from a tracked file, when an untracked (ignored) file
+or folder is in the way, and when a type name is no plain name.
 
-Only front matter lines change; every other byte of a file stays (facts are sacred): each new
-text is checked against the old one before anything is shown or written.
+Besides those template lines only front matter lines change; every other byte of a file stays
+(facts are sacred): each new text is checked against the old one before anything is shown or
+written.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import re
 import subprocess
 import sys
@@ -39,8 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from spine.facts.edits import front_matter_length
-from spine.wiki.chatfile import (FrontMatterError, front_matter_end, front_matter_line,
-                                 parse_front_matter)
+from spine.wiki.chatfile import front_matter_end, front_matter_line
 from spine.wiki.forges import FORGES
 from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import render_wiki_schema
@@ -52,12 +60,18 @@ SCHEMA_FILE = "wiki-schema.toml"
 TEMPLATES = "_templates"
 _SKIP_NAMES = ("README.md", "INDEX.md", "SCHEMA.md")
 _ROOT_TEMPLATE = "_template.md"
-_TYPE_TEMPLATE = re.compile(r"_(?P<type>[A-Za-z0-9][A-Za-z0-9_-]*)_template\.md")
-# "- **Key**: Value" (or "* ", or a task item), as Thalamus reads a fact.
-_FACT = re.compile(r"\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*(.+?)\*\*\s*:?\s*(.*)$")
+# A type name that may become a file name in _templates/.
+_TYPE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_TYPE_TEMPLATE = re.compile(rf"_(?P<type>{_TYPE_NAME.pattern})_template\.md")
 _NEVER_FROM = 3650           # max_age_days from here on: the page does not go stale
 # A front matter line of a top-level key (no indent): the key, then the colon.
 _KEY = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[ \t]*:")
+# Markdown as Thalamus' wiki check reads it (thalamus/sources/wiki/page.py): a heading, a line
+# that opens or closes a code block, a fact "- **Key**: Value" (or "* ", or a task item).
+_HEADING = re.compile(r"(#{1,6})\s+(.+?)\s*#*\s*$")
+_FENCE = re.compile(r"\s{0,3}(```|~~~)")
+_FACT = re.compile(r"\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*(.+?)\*\*\s*:?\s*(.*)$")
+_HEADING_MAX = 300           # Thalamus reads no heading in a longer line
 
 
 class MoveError(Exception):
@@ -74,9 +88,11 @@ class Plan:
 
 # --- git ------------------------------------------------------------------------------------
 
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
-    if done.returncode != 0:
+def _git(repo: Path, *args: str, stdin: bytes | None = None,
+         ok: tuple[int, ...] = (0,)) -> str:
+    done = subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True,
+                          check=False)
+    if done.returncode not in ok:
         raise MoveError(f"git {' '.join(args)} failed: "
                         f"{done.stderr.decode('utf-8', 'replace').strip()}")
     return done.stdout.decode("utf-8")
@@ -92,6 +108,15 @@ def _tracked(repo: Path) -> list[str]:
     return sorted(p for p in _git(repo, "ls-files", "-z").split("\0") if p)
 
 
+def _ignored(repo: Path, paths: list[str]) -> list[str]:
+    """Those of `paths` that git ignores (it would not add them)."""
+    if not paths:
+        return []
+    out = _git(repo, "check-ignore", "--stdin", "-z", stdin="\0".join(paths).encode("utf-8"),
+               ok=(0, 1))
+    return sorted(p for p in out.split("\0") if p)
+
+
 # --- reading --------------------------------------------------------------------------------
 
 def _read(repo: Path, rel: str) -> str:
@@ -105,7 +130,7 @@ def _read(repo: Path, rel: str) -> str:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         raise MoveError(f"{rel}: not UTF-8") from None
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         raise MoveError(f"{rel}: starts with a byte order mark; remove it by hand first")
     return text
 
@@ -129,6 +154,14 @@ def _old_types(repo: Path) -> tuple[dict[str, dict], str | None]:
     return types, anchors
 
 
+def _path_type(type_name: str) -> str:
+    """`type_name`, which names a file in _templates/: a plain name, else MoveError."""
+    if not _TYPE_NAME.fullmatch(type_name):
+        raise MoveError(f"{SCHEMA_FILE}: type {type_name!r} cannot name a template file (only "
+                        f"letters, digits, '_' and '-', not first)")
+    return type_name
+
+
 def _stale_after(types: dict[str, dict], type_name: object) -> int | str | None:
     """`stale_after` for a page of `type_name`: from the type's own max_age_days, else None."""
     if not isinstance(type_name, str) or type_name not in types:
@@ -137,6 +170,11 @@ def _stale_after(types: dict[str, dict], type_name: object) -> int | str | None:
     if not isinstance(days, int) or isinstance(days, bool) or days < 1:
         return None
     return "never" if days >= _NEVER_FROM else days
+
+
+def _strings(rule: dict, key: str) -> list[str]:
+    values = rule.get(key, [])
+    return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
 
 
 # --- front matter, line by line -------------------------------------------------------------
@@ -156,11 +194,30 @@ def _key(line: str) -> str | None:
     return match["key"] if match else None
 
 
-def _front(text: str) -> dict:
-    try:
-        return parse_front_matter(text)
-    except FrontMatterError as error:
-        raise MoveError(f"front matter cannot be read: {error}") from None
+def _head(text: str) -> list[str]:
+    """The front matter lines of `text` between the `---` lines; [] without front matter."""
+    lines, end, _ = _split(text)
+    return lines[1:end] if end is not None else []
+
+
+def _raw(text: str, key: str) -> str | None:
+    """The value of the last top-level front matter line `key:` as written (stripped); None
+    without one."""
+    lines = [line for line in _head(text) if _key(line) == key]
+    return lines[-1].partition(":")[2].strip() if lines else None
+
+
+def _scalar(raw: str) -> str | None:
+    """A front matter value as YAML reads a plain or quoted one-line scalar: the quotes and a
+    trailing comment gone; None for anything else (a list, a map, an anchor ...)."""
+    if match := re.fullmatch(r"'((?:[^']|'')*)'\s*(?:#.*)?", raw):
+        return match[1].replace("''", "'")
+    if match := re.fullmatch(r'"([^"\\]*)"\s*(?:#.*)?', raw):
+        return match[1]
+    value = re.split(r"\s#", raw, maxsplit=1)[0].strip()
+    if not value or value[0] in "[]{}&*!|>%@`,#'\"":
+        return None
+    return value
 
 
 def _convert(text: str, *, author: str | None, stale_after: int | str | None,
@@ -196,18 +253,95 @@ def _convert(text: str, *, author: str | None, stale_after: int | str | None,
     return "\n".join([lines[0], *head, *lines[end:]])
 
 
-def _check_kept(old: str, new: str, type_to: str | None) -> None:
-    """Refuse a new text that changed more than its head lines allow: the body (everything after
-    the front matter) byte for byte the same, and the old head's lines, `type` renamed to
-    `type_to` (or dropped), in the same order in the new head, with only `author` and
-    `stale_after` lines added."""
+# --- template bodies ------------------------------------------------------------------------
+
+def _section_key(heading: str) -> str:
+    """A section name as Thalamus' wiki check compares it (rules.section_key): case ignored,
+    without a trailing ':' and a trailing '(…)'."""
+    text = re.sub(r"\s*\([^()]*\)$", "", heading.strip().rstrip(":").rstrip())
+    return text.rstrip(":").strip().casefold()
+
+
+def _fact_key(line: str) -> str | None:
+    """The key of a fact line as Thalamus reads it; None for any other line."""
+    match = _FACT.match(line)
+    key = match[1].strip().rstrip(":").strip() if match else ""
+    return key or None
+
+
+def _h2(line: str) -> str | None:
+    """The title of a `##` heading as Thalamus reads it; None for any other line."""
+    match = _HEADING.fullmatch(line) if len(line) < _HEADING_MAX else None
+    return match[2].strip() if match and len(match[1]) == 2 else None
+
+
+def _unbold(line: str) -> str:
+    """The fact line `line` with the `**` around its key gone: `- **K**: v` -> `- K: v`."""
+    match = _FACT.match(line)
+    return line[:match.start(1) - 2] + match[1] + line[match.end(1) + 2:]
+
+
+def _body(text: str) -> list[tuple[str, bool]]:
+    """The lines of the body of `text`, each with whether it lies in fenced code (a fence line
+    counts as code), as Thalamus reads them."""
+    out, fenced = [], False
+    for line in text[front_matter_length(text):].split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+            out.append((line, True))
+        else:
+            out.append((line, fenced))
+    return out
+
+
+def _keep_required(text: str, rule: dict) -> str:
+    """`text` (a template) with only what `rule` (an old type) required still required: a `##`
+    heading that is none of its `sections` made `###`, a fact line whose key is none of its
+    `keys` made a plain list item. Every other byte stays."""
+    sections = {_section_key(s) for s in _strings(rule, "sections")}
+    keys = {k.casefold() for k in _strings(rule, "keys")}
+    lines = []
+    for line, code in _body(text):
+        if not code and (title := _h2(line)) is not None and _section_key(title) not in sections:
+            line = "#" + line
+        elif not code and (key := _fact_key(line)) is not None and key.casefold() not in keys:
+            line = _unbold(line)
+        lines.append(line)
+    return text[:front_matter_length(text)] + "\n".join(lines)
+
+
+def _outline(text: str) -> tuple[list[str], list[str]]:
+    """The `##` headings and the fact keys of the body of `text`, outside fenced code."""
+    sections, keys = [], []
+    for line, code in _body(text):
+        if code:
+            continue
+        if (title := _h2(line)) is not None:
+            sections.append(title)
+        elif (key := _fact_key(line)) is not None:
+            keys.append(key)
+    return sections, keys
+
+
+# --- the check of every new text ------------------------------------------------------------
+
+def _check_kept(old: str, new: str, type_to: str | None, *, template: bool = False) -> None:
+    """Refuse a new text that changed more than allowed: the old head's lines, `type` renamed
+    to `type_to` (or dropped), in the same order in the new head, with only `author` and
+    `stale_after` lines added; the body (everything after the front matter) byte for byte the
+    same, a `template`'s body line by line the same or a `##` heading made `###` or a fact line
+    made a plain item."""
     old_body, new_body = old[front_matter_length(old):], new[front_matter_length(new):]
-    if old_body != new_body:
+    if template:
+        pairs = list(zip(old_body.split("\n"), new_body.split("\n"), strict=False))
+        same = len(pairs) == old_body.count("\n") + 1 == new_body.count("\n") + 1 and all(
+            a == b or (b == "#" + a and _h2(a) is not None)
+            or (_fact_key(a) is not None and b == _unbold(a)) for a, b in pairs)
+    else:
+        same = old_body == new_body
+    if not same:
         raise MoveError("internal error: the body would change; nothing written")
-    old_lines, old_end, _ = _split(old)
-    new_lines, new_end, _ = _split(new)
-    old_head = old_lines[1:old_end] if old_end is not None else []
-    new_head = new_lines[1:new_end] if new_end is not None else []
+    old_head, new_head = _head(old), _head(new)
     expected = []
     for line in old_head:
         if _key(line) == "type":
@@ -221,6 +355,41 @@ def _check_kept(old: str, new: str, type_to: str | None) -> None:
     if kept != expected or len(added) != len(set(added)):
         raise MoveError("internal error: the head would change beyond its new lines; nothing "
                         "written")
+
+
+def _check_targets(repo: Path, plan: Plan, present: set[str]) -> None:
+    """Refuse targets that clash: two that differ only in case (one would overwrite the other
+    on a case-insensitive disk), a new one that differs only in case from a tracked file, a
+    new one where an untracked (ignored) file or folder is, or one git ignores."""
+    taken = {rel.casefold(): rel for rel in present}
+    seen: dict[str, str] = {}
+    new = []
+    for rel in sorted(plan.texts):
+        key = rel.casefold()
+        if key in seen:
+            raise MoveError(f"{seen[key]} and {rel} differ only in case; rename one by hand "
+                            f"first")
+        seen[key] = rel
+        if rel in present:
+            continue
+        new.append(rel)
+        if key in taken:
+            raise MoveError(f"{rel} would clash with the tracked {taken[key]} (they differ only "
+                            f"in case); rename it by hand first")
+        parts = PurePosixPath(rel).parts
+        for depth in range(1, len(parts) + 1):
+            path = repo.joinpath(*parts[:depth])
+            folder = depth < len(parts)
+            if not os.path.lexists(path) or (folder and path.is_dir()
+                                             and not path.is_symlink()):
+                continue
+            if folder:
+                raise MoveError(f"{'/'.join(parts[:depth])} is no folder, but {rel} goes there; "
+                                f"move it away first")
+            raise MoveError(f"{rel} is there already, untracked (maybe ignored by git); move "
+                            f"it away first")
+    if ignored := _ignored(repo, new):
+        raise MoveError(f"git ignores {', '.join(ignored)}; change the .gitignore first")
 
 
 # --- the plan -------------------------------------------------------------------------------
@@ -242,7 +411,7 @@ def _template_target(rel: str, types: dict[str, dict]) -> tuple[str, str] | None
         if len(default) != 1:
             raise MoveError(f"{rel}: needs exactly one type with paths = [\"**\"] in "
                             f"{SCHEMA_FILE} (found {len(default)})")
-        return default[0], f"{TEMPLATES}/{default[0]}.md"
+        return default[0], f"{TEMPLATES}/{_path_type(default[0])}.md"
     match = _TYPE_TEMPLATE.fullmatch(path.name)
     if match is None:
         return None
@@ -250,8 +419,7 @@ def _template_target(rel: str, types: dict[str, dict]) -> tuple[str, str] | None
 
 
 def _generated_template(rule: dict, stale_after: int | str | None) -> str:
-    sections = [s for s in rule.get("sections", []) if isinstance(s, str)]
-    keys = [k for k in rule.get("keys", []) if isinstance(k, str)]
+    sections, keys = _strings(rule, "sections"), _strings(rule, "keys")
     blocks = []
     for index, section in enumerate(sections or [None]):
         lines = [f"## {section}"] if section is not None else []
@@ -265,37 +433,16 @@ def _generated_template(rule: dict, stale_after: int | str | None) -> str:
     return f"---\n{front_matter_line('stale_after', stale_after)}\n---\n{body}"
 
 
-def _section_key(heading: str) -> str:
-    """A section name as Thalamus' wiki check compares it (rules.section_key): case ignored,
-    without a trailing ':' and a trailing '(…)'."""
-    text = re.sub(r"\s*\([^()]*\)$", "", heading.strip().rstrip(":").rstrip())
-    return text.rstrip(":").strip().casefold()
-
-
-def _outline(text: str) -> tuple[list[str], list[str]]:
-    """The `##` headings and the `- **Key**:` keys of the body of `text`, outside fenced code."""
-    sections, keys, fenced = [], [], False
-    for line in text[front_matter_length(text):].split("\n"):
-        line = line.rstrip("\r")
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced and line.startswith("## "):
-            sections.append(line[3:].strip())
-        elif not fenced and (match := _FACT.match(line)):
-            keys.append(match[1].strip().rstrip(":").strip())
-    return sections, keys
-
-
 def _template_notes(repo: Path, plan: Plan, present: set[str]) -> list[str]:
     """For each template the moved pages name: those of them that lack its `##` sections (the
     wiki check's SECTION errors) or its keys (KEYS warnings) once the wiki is moved."""
     notes = []
     by_template: dict[str, list[str]] = {}
     for rel, text in plan.texts.items():
-        if _is_page(rel) and _split(text)[1] is not None:
-            template = _front(text).get("template")
-            if isinstance(template, str):
-                by_template.setdefault(template, []).append(rel)
+        raw = _raw(text, "template") if _is_page(rel) else None
+        template = _scalar(raw) if raw is not None else None
+        if template is not None:
+            by_template.setdefault(template, []).append(rel)
     for template, pages in sorted(by_template.items()):
         path = f"{TEMPLATES}/{template}.md"
         text = plan.texts.get(path) or (_read(repo, path) if path in present else None)
@@ -321,20 +468,33 @@ def _template_notes(repo: Path, plan: Plan, present: set[str]) -> list[str]:
     return notes
 
 
+def _listed(title: str, items: list[str]) -> list[str]:
+    return [f"note: {title}:", *(f"  {item}" for item in items)] if items else []
+
+
 def plan_move(repo: Path, name: str) -> Plan:
     settings = WikiSettings(maintainer=name, accepts=("facts",), pages=False, agents=False)
     types, anchors = _old_types(repo)
     plan = Plan()
     files = _tracked(repo)
     present = set(files)
+    with_author, untyped, unknown, left = [], [], [], []
     for rel in files:
         if _is_page(rel):
             old = _read(repo, rel)
             try:
-                front = _front(old) if _split(old)[1] is not None else {}
-                if "author" in front:
+                head = _head(old)
+                raw = _raw(old, "type")
+                type_name = _scalar(raw) if raw is not None else None
+                if any(_key(line) == "author" for line in head):
+                    with_author.append(rel + (f" (still has type: {raw})" if raw is not None
+                                              else ""))
                     continue                  # a page with an author stays as it is
-                new = _convert(old, author=name, stale_after=_stale_after(types, front.get("type")),
+                if raw is None:
+                    untyped.append(rel + ("" if head else " (no front matter)"))
+                elif type_name not in types:
+                    unknown.append(f"{rel} (type: {raw})")
+                new = _convert(old, author=name, stale_after=_stale_after(types, type_name),
                                type_to="template")
                 _check_kept(old, new, "template")
             except MoveError as error:
@@ -342,28 +502,44 @@ def plan_move(repo: Path, name: str) -> Plan:
             if new != old:
                 plan.texts[rel], plan.old[rel] = new, old
             continue
+        path = PurePosixPath(rel)
+        if path.name == _ROOT_TEMPLATE and rel != _ROOT_TEMPLATE:
+            left.append(rel)
         target = _template_target(rel, types)
         if target is None:
             continue
         type_name, new_rel = target
-        if new_rel in present or new_rel in plan.moves.values():
-            raise MoveError(f"{rel}: {new_rel} exists already; merge the two by hand first")
+        clash = [p for p in (*present, *plan.moves.values()) if p.casefold() == new_rel.casefold()]
+        if clash:
+            raise MoveError(f"{rel}: {new_rel} would clash with {clash[0]}; merge or rename by "
+                            f"hand first")
+        if type_name not in types:
+            unknown.append(f"{rel} (a template of the type {type_name!r}, which "
+                           f"{SCHEMA_FILE} does not know: every ## heading and **key** in it "
+                           f"stops being required)")
         old = _read(repo, rel)
         try:
             new = _convert(old, author=None, stale_after=_stale_after(types, type_name),
                            type_to=None)
-            _check_kept(old, new, None)
+            new = _keep_required(new, types.get(type_name, {}))
+            _check_kept(old, new, None, template=True)
         except MoveError as error:
             raise MoveError(f"{rel}: {error}") from None
         plan.moves[rel] = new_rel
         plan.texts[new_rel], plan.old[rel] = new, old
     for type_name, rule in types.items():
-        new_rel = f"{TEMPLATES}/{type_name}.md"
-        if not (rule.get("sections") or rule.get("keys")):
+        if not (_strings(rule, "sections") or _strings(rule, "keys")):
             continue
+        new_rel = f"{TEMPLATES}/{_path_type(type_name)}.md"
         if new_rel in present or new_rel in plan.texts:
-            continue
+            continue                          # it has a template file
         plan.texts[new_rel] = _generated_template(rule, _stale_after(types, type_name))
+    plan.notes += _listed("pages that already have an author and stay as they are", with_author)
+    plan.notes += _listed("pages without a type (no template, no stale_after)", untyped)
+    plan.notes += _listed(f"types {SCHEMA_FILE} does not know (no stale_after)", unknown)
+    plan.notes += _listed("_template.md files outside the top folder, left where they are (the "
+                          "new wiki-schema.toml no longer ignores them: move or remove them by "
+                          "hand)", left)
     plan.notes += _template_notes(repo, plan, present)
     if SETTINGS_FILE not in present:
         plan.texts[SETTINGS_FILE] = dump_settings(settings)
@@ -375,6 +551,7 @@ def plan_move(repo: Path, name: str) -> Plan:
         plan.texts[SCHEMA_FILE] = schema
         if old_schema is not None:
             plan.old[SCHEMA_FILE] = old_schema
+    _check_targets(repo, plan, present)
     return plan
 
 
@@ -452,8 +629,9 @@ def main(argv: list[str] | None = None) -> int:
     for note in plan.notes:
         print(note)
     pages = len([rel for rel in plan.texts if _is_page(rel)])
+    verb = "written" if args.commit else "would be written"
     print(f"\n{pages} page(s), {len(plan.moves)} moved template(s), "
-          f"{len(plan.texts)} file(s) written in all")
+          f"{len(plan.texts)} file(s) {verb} in all")
     if not args.commit:
         print("dry run: nothing written; rerun with --commit")
         return 0
