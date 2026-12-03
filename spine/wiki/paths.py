@@ -139,19 +139,18 @@ def locate(registered: str | None, found: Sequence[str], registered_taken: bool)
     """Where the page of a topic is: `registered` is its path in paths.toml (None without one),
     `found` the paths of Spine's files with the topic's id, `registered_taken` whether a file
     that is not in `found` lies at `registered` (adopted, or its front matter cannot be read).
-    In this order: the registered file is Spine's -> "here", the others are copies; exactly one
-    found elsewhere -> "moved" there (also next to an adopted file: the page made beside it
-    before, so a run that could not keep its path makes no second one); several -> "paused",
-    all copies; a file not Spine's lies at `registered` -> "adopted"; a registered path ->
-    "recreate" there; else "new"."""
+    In this order: the registered file is Spine's -> "here", the others are copies; a file not
+    Spine's lies there -> "adopted", every found file a copy (an adopted page never hands its
+    topic to a copy); exactly one found elsewhere -> "moved" there; several -> "paused", all
+    copies; a registered path -> "recreate" there; else "new"."""
     if registered is not None and registered in found:
         return Located("here", registered, tuple(path for path in found if path != registered))
+    if registered_taken:
+        return Located("adopted", None, tuple(found))
     if len(found) == 1:
         return Located("moved", found[0], ())
     if found:
         return Located("paused", None, tuple(found))
-    if registered_taken:
-        return Located("adopted", None, ())
     if registered is not None:
         return Located("recreate", registered, ())
     return Located("new", None, ())

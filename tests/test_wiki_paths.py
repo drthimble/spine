@@ -148,10 +148,10 @@ def test_locate_here_with_copies():
 
 
 def test_locate_adopted():
+    assert locate("a.md", ["b.md"], True) == Located("adopted", None, ("b.md",))
     assert locate("a.md", [], True) == Located("adopted", None, ())
-    # A page of Spine's next to the adopted one (made by an earlier run) is the page.
-    assert locate("a.md", ["b.md"], True) == Located("moved", "b.md", ())
-    assert locate("a.md", ["b.md", "c.md"], True) == Located("paused", None, ("b.md", "c.md"))
+    # An adopted page never hands its topic to a copy.
+    assert locate("a.md", ["b.md", "c.md"], True) == Located("adopted", None, ("b.md", "c.md"))
 
 
 def test_locate_moved():

@@ -1342,30 +1342,86 @@ def test_a_new_path_is_free_in_any_letter_case(tmp_path):
     assert theirs.read_text(encoding="utf-8") == "# Mine\n"
 
 
-def test_a_page_made_beside_an_adopted_one_is_found_again(tmp_path):
-    """The page made next to an adopted one is the topic's page from then on, also when
-    _meta/paths.toml still names the adopted file (a run that ended before it kept the path):
-    no third file."""
+def test_a_run_that_ends_early_keeps_the_path_of_the_page_beside_an_adopted_one(tmp_path):
+    """The run that makes a page next to an adopted one is killed before it writes the page:
+    _meta/paths.toml names the new path already, so the next run writes the page there and
+    makes no other."""
     _homelab(tmp_path)
     run(tmp_path, PageBot())
-    before = (tmp_path / "_meta" / "paths.toml").read_bytes()
     adopted = page(tmp_path, "homelab/backup-mac").replace('author: "spine"',
                                                            'author: "tcgoellnitz"', 1)
     (tmp_path / BACKUP).write_text(adopted, encoding="utf-8")
-    chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
-    run(tmp_path, PageBot(), today=LATER)
+    b4 = chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
     beside = "homelab/backup-mac-cccccc.md"
+    with pytest.raises(Killed):
+        run(tmp_path, PageBot(script={"homelab/backup-mac": [Killed()]}), today=LATER)
     assert page_file(tmp_path, "homelab/backup-mac") == beside
-    (tmp_path / "_meta" / "paths.toml").write_bytes(before)
-    chat(tmp_path, "b5", "2026-02-02", "homelab/backup-mac")
+    assert not (tmp_path / beside).exists()
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
     assert (report.failures, report.copies) == ([], ())
-    assert [call.topic for call in bot.calls] == ["homelab/backup-mac"]
+    assert bot.did() == [("page", "homelab/backup-mac", (f"@{BACKUP}", b4))]
     assert sorted(path for path in files(tmp_path)
                   if path.startswith("homelab/backup-mac")) == [BACKUP, beside]
     assert page_file(tmp_path, "homelab/backup-mac") == beside
     assert (tmp_path / BACKUP).read_text(encoding="utf-8") == adopted
+    # And again: the page is here now.
+    before, bot = files(tmp_path), PageBot()
+    run(tmp_path, bot, today=LATER)
+    assert (bot.calls, files(tmp_path)) == ([], before)
+
+
+def _adopt_with_copies(root, *copies: str, unreadable: bool = False) -> str:
+    """After a first run of _homelab: Spine copies of the backup page at `copies`, then the
+    page at its registered path adopted (or its front matter broken); the adopted text."""
+    text = page(root, "homelab/backup-mac")
+    for copy in copies:
+        (root / copy).parent.mkdir(parents=True, exist_ok=True)
+        (root / copy).write_text(text, encoding="utf-8")
+    changed = (text.replace('title: "', "title ", 1) if unreadable
+               else text.replace('author: "spine"', 'author: "tcgoellnitz"', 1))
+    (root / BACKUP).write_text(changed, encoding="utf-8")
+    return changed
+
+
+@pytest.mark.parametrize("copies, unreadable", [
+    (("other/copy.md",), False), (("other/copy.md",), True),
+    (("other/copy.md", "else/two.md"), False)])
+def test_an_adopted_page_never_hands_its_topic_to_a_copy(tmp_path, copies, unreadable):
+    """The page at the registered path is adopted (or its front matter broken) and Spine copies
+    of it lie elsewhere: the topic gets a new page next to the adopted one; the copies stay
+    byte for byte and are named."""
+    _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    changed = _adopt_with_copies(tmp_path, *copies, unreadable=unreadable)
+    kept = {copy: (tmp_path / copy).read_bytes() for copy in copies}
+    chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert report.failures == []
+    assert page_file(tmp_path, "homelab/backup-mac") == "homelab/backup-mac-cccccc.md"
+    assert report.copies == tuple(sorted((copy, "homelab/backup-mac") for copy in copies))
+    assert {copy: (tmp_path / copy).read_bytes() for copy in copies} == kept
+    assert (tmp_path / BACKUP).read_text(encoding="utf-8") == changed
+
+
+def test_an_adopted_orphan_never_deletes_a_copy(tmp_path):
+    """The topic loses its page while its page at the registered path is adopted and a Spine
+    copy lies elsewhere: neither is deleted; the copy is named."""
+    b = _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    changed = _adopt_with_copies(tmp_path, "copy.md")
+    changed = changed.replace('tags: ["homelab/backup-mac"]', "tags: []", 1)
+    (tmp_path / BACKUP).write_text(changed, encoding="utf-8")
+    kept = (tmp_path / "copy.md").read_bytes()
+    for ref in b:
+        (tmp_path / "chats" / f"{ref}.md").unlink()
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert report.failures == []
+    assert report.deleted_paths == ()
+    assert report.copies == (("copy.md", "homelab/backup-mac"),)
+    assert (tmp_path / "copy.md").read_bytes() == kept
+    assert (tmp_path / BACKUP).read_text(encoding="utf-8") == changed
+    assert "homelab/backup-mac" not in load_paths(tmp_path)
 
 
 def test_no_new_page_while_its_path_cannot_be_kept(tmp_path):

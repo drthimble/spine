@@ -509,12 +509,13 @@ class _Step:
         page whose fold failed in this run is judged by its page data as stored: a page grown
         beyond what one answer can hold (its fold cut off at the output limit) would otherwise
         fail on every run and never shrink. If it splits, its failure is dropped: pass 2 rebuilds
-        it from the chats that stay. A link list and a page that rests are not split."""
+        it from the chats that stay. A link list, a page that rests and one whose new path
+        could not be kept are not split."""
         done: dict[str, tuple[str, ...]] = {}
         for topic in view.pages:
             data, want = view.datas.get(topic), view.want[topic]
-            if (topic in self.paused or view.forms[topic] != "llm" or data is None
-                    or not want or not split_due(
+            if (topic in self.paused or topic in self.unkept or view.forms[topic] != "llm"
+                    or data is None or not want or not split_due(
                         data, len(want), content_chars(data.content), self.chars_per_token,
                         self.page_rules, self.rules)):
                 continue
