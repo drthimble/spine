@@ -432,7 +432,7 @@ def test_a_correction_in_the_home_is_synced_and_rebuilds_the_page(wikis):
         "changed chat", {ref: body_fingerprint(text(wikis.team_repo / path))})
     assert commits(wikis.team_repo)[0] == (
         "spine: 0 new, 0 rewritten, 1 synced chats; 1 pages written; 1 topics, 0 candidates")
-    assert {path, page_file("ai/x"), data_path("ai/x")} <= set(committed_files(wikis.team_repo))
+    assert {path, page_file(wikis.team_repo, "ai/x"), data_path("ai/x")} <= set(committed_files(wikis.team_repo))
     head = _head(wikis.team_repo)
 
     llm = FakeChatClient([])                                    # raises on any call
@@ -475,7 +475,7 @@ def test_copy_sync_does_not_rebuild_pages(wikis):
             read_front_matter(copy)["author"]) == ("Retitled by hand", ["ai/x"],
                                                    chat_author(AUTHOR))
     assert (wikis.team_repo / data_path("ai/x")).read_bytes() == data
-    assert "Retitled by hand" in text(wikis.team_repo / page_file("ai/x"))
+    assert "Retitled by hand" in text(wikis.team_repo / page_file(wikis.team_repo, "ai/x"))
 
 
 def test_a_colleagues_edit_of_the_copy_is_overwritten(wikis):

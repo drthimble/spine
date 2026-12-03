@@ -1,7 +1,7 @@
 """The wiki sink (v2-wiki-team-app-design §5.5): a thin adapter over spine/wiki. Per delivered chat
 it writes the chat file into a local git repo; at the end of every run it maps the topic labels to
-topics, runs the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split
-through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
+topics, runs the page step (pages.update_pages: the page of every promoted or tagged topic
+folded, rebuilt or split through the LLM, or a list of links), writes the index, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
 `relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
 and `delete` removes a chat's file.
@@ -14,8 +14,9 @@ wiki than the home wiki (v2-wiki-team-app-design §5.5.5, `home`) copies its cha
 home wiki's working copy instead of rendering them, waits for them there (HomeWikiCurrent), and
 at the end of every run makes its copies equal to the home wiki's files of the same chat state.
 Spine writes and deletes only its own files: a chat file or page that a human adopted (its
-`author` names them) or whose front matter cannot be read is left as it is, and named
-(`foreign`, review.md). The walkthrough is docs/wiki.md."""
+`author` names them) or whose front matter cannot be read is left as it is; a chat file is
+named (`foreign`, review.md), a topic page gets a new page next to it (pages.update_pages).
+The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import re
@@ -35,12 +36,13 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, Chat
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
-from spine.wiki.plan import page_topics
+from spine.wiki.plan import all_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, may_change, read_wiki_file,
                              refuse_linked, write_file)
 from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
                                render_year_index)
+from spine.wiki.sources import read_ignore, scan_pages, tagged
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label, render_mapping
 from spine.wiki.versions import KEEP_SUBJECT
@@ -281,22 +283,25 @@ class WikiSink:
         return self._finish(())
 
     def regenerate(self, topics: Sequence[str] | None) -> dict:
-        """Rebuild the pages of `topics` from all their chats (None: every generated page), then
-        finish the run as `finish` does. Each topic is normalised like a label and follows
-        topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page, and without a page setup."""
+        """Rebuild the pages of `topics` from all their chats and pages (None: every page the
+        LLM writes), then finish the run as `finish` does. Each topic is normalised like a label
+        and follows topics.toml (canonical); every topic with a page counts (plan.all_topics: a
+        promoted one, or one a human or agent page is tagged with; a list of links has nothing
+        to rebuild). Raises ValueError, before any LLM call or write, on a topic without a page,
+        and without a page setup."""
         self._require_pages()
         if topics is None:
             return self._finish(ALL)
         try:
             root = check_repo(self.repo)
             state = read_state(root, self.rules, self._day())
-            pages = set(page_topics(state.model))
+            scan = scan_pages(root, read_ignore(root))
+            pages = set(all_topics(state.model, tagged(scan.pages, state.topics)[0]))
             force: list[str] = []
             for topic in topics:
                 found = canonical(normalize_label(topic), state.topics)
                 if found not in pages:
-                    raise ValueError(f"{topic!r} has no page (only promoted topics have one)")
+                    raise ValueError(f"{topic!r} has no page (only promoted or tagged topics have one)")
                 force.append(found)
         except BaseException:
             self._reset()
@@ -469,7 +474,11 @@ class WikiSink:
             written = report.new + report.folded + report.rebuilt
             message = (f"spine: {chats}; {written} pages written; {topics} topics, "
                        f"{candidates} candidates")
-            committed = commit_all(root, message, author=self._commit_author)
+            # Spine's topic pages (written now or before) and those deleted in this run; never
+            # an adopted page.
+            topic_pages = [*(status.path for status in report.statuses.values()
+                             if status.linkable), *report.deleted_paths]
+            committed = commit_all(root, message, author=self._commit_author, pages=topic_pages)
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,

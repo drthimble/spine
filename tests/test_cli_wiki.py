@@ -9,7 +9,7 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, dele
                                enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
 from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy, needs_git, text
-from tests.wiki_helpers import write_wiki_settings
+from tests.wiki_helpers import page_file, write_wiki_settings
 from datetime import UTC
 
 
@@ -112,8 +112,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
     assert "all text is in English" in system
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert f"chat_id: \"{doc}\"" in path.read_text(encoding="utf-8")
-    assert f"Fact {_ref(doc)}" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
-        encoding="utf-8")
+    assert f"Fact {_ref(doc)}" in (repo / page_file(repo, _TOPIC)).read_text(encoding="utf-8")
     assert len(commits(repo)) == 2                  # the settings and the run
     counts = runs(db)[0].details["sinks"]["wiki"]
     assert counts["n_items"] == 1 and counts["finish_error"] is None
@@ -159,7 +158,7 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
                        "pages_rebuilt=0 pages_deleted=0 pages_failed=1 splits=0 page_calls=2 "
                        "page_repairs=1 page_input_tokens=200 page_output_tokens=20 "
                        "committed=True"]
-    assert not (repo / "pages").exists() and len(commits(repo)) == 2
+    assert not (repo / page_file(repo, _TOPIC)).exists() and len(commits(repo)) == 2
     run = runs(db)[0]
     assert run.rc == 2
     assert run.details["sinks"]["wiki"]["finish"]["page_failures"] == [
@@ -167,7 +166,7 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
 
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert (repo / "pages" / "ai" / "topic-layer.md").is_file()
+    assert (repo / page_file(repo, _TOPIC)).is_file()
     assert "PAGE FAILED" not in capsys.readouterr().out
 
 
@@ -264,7 +263,7 @@ def test_cli_wiki_regen_all_and_one_topic(tmp_path, monkeypatch, capsys):
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
     assert main(["sync", "--config", str(cfg)]) == 0
-    page = repo / "pages" / "ai" / "topic-layer.md"
+    page = repo / page_file(repo, _TOPIC)
     finish = ("  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
               "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=1 "
               "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_repairs=0 "
@@ -296,7 +295,7 @@ def test_cli_wiki_regen_unknown_topic_is_rc2(tmp_path, monkeypatch, capsys):
     for topic in (_TOPIC, "ai/nope"):
         capsys.readouterr()
         assert main(["wiki", "regen", topic, "--config", str(cfg)]) == 2
-        error = f"wiki regen: {topic!r} has no page (only promoted topics have one)"
+        error = f"wiki regen: {topic!r} has no page (only promoted or tagged topics have one)"
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(db)[0].details == {"error": error}
     assert all(client.calls == [] for client in llm.clients)
@@ -356,6 +355,7 @@ def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
     assert main(["sync", "--config", str(cfg)]) == 0
+    old = repo / page_file(repo, _TOPIC)
     log = EventLog(db)
     put_enrichment(db, log, doc, topics=("ai/other",))
     log.close()
@@ -371,8 +371,8 @@ def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
         "page_input_tokens=100 page_output_tokens=10 committed=True"]
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert 'topics: ["ai/other"]' in path.read_text(encoding="utf-8")
-    assert (repo / "pages" / "ai" / "other.md").is_file()
-    assert not (repo / "pages" / "ai" / "topic-layer.md").exists()
+    assert (repo / page_file(repo, "ai/other")).is_file()
+    assert not old.exists()
     assert len(commits(repo)) == 3
     run = runs(db)[0]
     assert (run.command, run.rc, run.details["wiki"]["action"]) == ("wiki", 0, "relabel")
@@ -1946,7 +1946,7 @@ def test_the_home_wikis_chat_files_follow_the_summary_language(tmp_path, monkeyp
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     text = path.read_text(encoding="utf-8")
     assert "## Summary" in text and "## Zusammenfassung" not in text
-    page = (repo / "pages" / "ai" / "topic-layer.md").read_text(encoding="utf-8")
+    page = (repo / page_file(repo, _TOPIC)).read_text(encoding="utf-8")
     assert "## Aktueller Stand" in page
 
 

@@ -28,6 +28,7 @@ from spine.wiki.forges.forgejo import ForgejoForge
 from spine.wiki.language import SHIPPED_LANGUAGES, LanguagePack, find_pack
 from spine.wiki.pagefile import data_path, parse_page_data, ref_of, template_headings
 from spine.wiki.pages import PageSetup
+from spine.wiki.paths import load_paths, suffix
 from spine.wiki.plan import PageRules
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
@@ -58,10 +59,16 @@ HEADINGS = template_headings(PAGE_TEMPLATE)
 UNREACHABLE = "the LLM is out of reach"
 
 
-def page_file(topic: str) -> str:
-    """Where the page step writes the page of `topic`, relative to the repo (as
-    spine.wiki.pages does until topic pages take the paths of `_meta/paths.toml`)."""
-    return f"pages/{topic}.md"
+def page_file(repo, topic: str) -> str:
+    """Where the page of `topic` lies in the wiki `repo`, relative to it: its path in
+    `_meta/paths.toml`."""
+    return load_paths(Path(repo))[topic]
+
+
+def suffixes():
+    """Fixed suffixes of new pages, one after the other: `aaaaaa`, `bbbbbb`, …"""
+    names = iter(letter * 6 for letter in "abcdefghijklmnopqrstuvwxyz")
+    return lambda: next(names)
 
 
 def copy_pack(folder, source: str = "en", **files: str | None) -> Path:
@@ -95,14 +102,15 @@ def page_setup(client=None, *, page_rules: PageRules = PageRules(),
                template: str = PAGE_TEMPLATE,
                chars_per_token: float = EnrichConfig.chars_per_token,
                pack: LanguagePack = GERMAN, slug: Slug = slug,
-               progress=None) -> PageSetup:
+               progress=None, suffix=suffix) -> PageSetup:
     """The PageSetup of a wiki that maintains its pages, as wiring._prepare_wiki builds it with
-    the shipped prompts: the LLM `client` (None: UnreachableLLM), the language pack `pack`."""
+    the shipped prompts: the LLM `client` (None: UnreachableLLM), the language pack `pack`, the
+    suffixes of new pages `suffix` (random, or suffixes())."""
     return PageSetup.build(client if client is not None else UnreachableLLM(),
                            template=template, page_prompt=PAGE_PROMPT,
                            split_prompt=SPLIT_PROMPT, pack=pack,
                            chars_per_token=chars_per_token, page_rules=page_rules, slug=slug,
-                           progress=progress)
+                           progress=progress, suffix=suffix)
 
 
 def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "",

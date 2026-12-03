@@ -103,8 +103,24 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
                                                                       "?? notes/"]
     assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "INDEX.md",
                                "_meta/mapping.toml", "_meta/review.md", "_meta/candidates.md",
-                               ":(glob)pages/**/*.md",
+                               ":(glob)pages/**/*.md", "_meta/paths.toml",
                                ":(glob)_meta/pages/**/*.json", "SCHEMA.md", "wiki-schema.toml"}
+
+
+def test_commit_all_commits_the_topic_pages_it_is_given(tmp_path):
+    """Topic pages lie in free folders: commit_all commits those the caller names (taken
+    literally), with _meta/paths.toml, and no other page."""
+    repo = init_repo(tmp_path / "wiki")
+    for path in ("homelab/backup-mac-aaaaaa.md", "homelab/ports.md", "_meta/paths.toml",
+                 "odd/[x]*.md"):
+        _write(repo, path)
+    assert commit_all(repo, "spine: pages",
+                      pages=["homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "gone/never.md"])
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").stdout.split() == [
+        "_meta/paths.toml", "homelab/backup-mac-aaaaaa.md", "odd/[x]*.md"]
+    (repo / "homelab" / "backup-mac-aaaaaa.md").unlink()
+    assert commit_all(repo, "spine: deleted", pages=["homelab/backup-mac-aaaaaa.md"])
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["?? homelab/"]
 
 
 def test_commit_all_includes_pages_page_data_and_schema_files(tmp_path):

@@ -9,16 +9,18 @@ import pytest
 
 from spine.enrich.llm import Completion, LLMTally
 from spine.wiki.chatfile import body_fingerprint, parse_front_matter, replace_body
-from spine.wiki.pagefile import (PageContent, data_path, parse_page_data, template_headings,
+from spine.wiki.pagefile import (data_path, parse_page_data, template_headings,
                                  validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
+from spine.wiki.paths import load_paths
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
+from spine.wiki.sources import scan_pages
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
 from tests.wiki_helpers import (GERMAN, PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_file,
-                                page_setup)
+                                page_setup, suffixes)
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
@@ -124,12 +126,17 @@ def chats(root, prefix: str, label: str, days=("2026-01-01", "2026-01-10", "2026
     return [chat(root, f"{prefix}{i}", day, label) for i, day in enumerate(days, 1)]
 
 
+# The suffixes of new pages per wiki, over all its runs: aaaaaa, bbbbbb, …
+_SUFFIXES: dict = {}
+
+
 def run(root, bot=None, *, today: str = TODAY, force=(), page_rules: PageRules = PageRules(),
         progress=None, template: str = TEMPLATE):
-    """update_pages on the wiki at `root`, the LLM `bot` (None: UnreachableLLM)."""
+    """update_pages on the wiki at `root`, the LLM `bot` (None: UnreachableLLM); new pages get
+    the suffixes aaaaaa, bbbbbb, … in the order the runs on `root` make them."""
     state = read_state(root, RULES, today)
     setup = page_setup(bot, page_rules=page_rules, template=template, chars_per_token=3.0,
-                       progress=progress)
+                       progress=progress, suffix=_SUFFIXES.setdefault(str(root), suffixes()))
     return update_pages(root, state, RULES, setup, today=today, force=force)
 
 
@@ -143,12 +150,12 @@ def data(root, topic: str):
 
 
 def page(root, topic: str) -> str:
-    return (root / page_file(topic)).read_text(encoding="utf-8")
+    return (root / page_file(root, topic)).read_text(encoding="utf-8")
 
 
 def valid(root, topic: str) -> list[str]:
     return validate_page(page(root, topic), HEADINGS, lambda path: (root / path).is_file(),
-                         page_file(topic))
+                         page_file(root, topic))
 
 
 def labels(root, ref: str) -> list[str]:
@@ -184,18 +191,19 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
         assert parse_front_matter(page(tmp_path, topic))["synthesized"] is True
     # The chats were sent with the body of their files, after the front matter.
     assert "Labels for this topic: ai/x\n# Chat x1\n\nSummary." in bot.calls[0].user
-    assert not (tmp_path / "pages" / "web").exists()
+    # Each page in a folder named after the first segment of its topic.
+    assert load_paths(tmp_path) == {"ai/x": "ai/x-aaaaaa.md", "homelab/y": "homelab/y-bbbbbb.md"}
     assert not (tmp_path / "_meta" / "pages" / "web").exists()
     assert report.statuses == {
         "ai/x": PageStatus(topic="ai/x", title="Page ai/x", description="About ai/x.",
-                           path="pages/ai/x.md", regenerated=TODAY, reason="new",
+                           path="ai/x-aaaaaa.md", regenerated=TODAY, reason="new",
                            split_on=None, split_into=(), tokens=None, split_checked=None,
-                           behind=0, linkable=True),
+                           behind=0, linkable=True, form="llm", chats=3),
         "homelab/y": PageStatus(topic="homelab/y", title="Page homelab/y",
-                                description="About homelab/y.", path="pages/homelab/y.md",
+                                description="About homelab/y.", path="homelab/y-bbbbbb.md",
                                 regenerated=TODAY, reason="new", split_on=None,
                                 split_into=(), tokens=None, split_checked=None, behind=0,
-                                linkable=True)}
+                                linkable=True, form="llm", chats=3)}
     assert state.model.topics["ai/x"].status == "topic"
 
 
@@ -314,7 +322,7 @@ def test_failed_page_keeps_its_old_files_and_others_are_written(tmp_path):
         ("ai/a", "invalid page after 2 attempts: state[0].sources: '2026/zz' is not a source "
                  "of this page (repaired: state[0].sources: '2026/zz' is not a source of this "
                  "page)")]
-    for path in (page_file("ai/a"), data_path("ai/a")):
+    for path in (page_file(tmp_path, "ai/a"), data_path("ai/a")):
         assert files(tmp_path)[path] == old[path]
     assert counts(report) == (0, 1, 0, 0, 0)
     assert b4 in data(tmp_path, "ai/b").sources
@@ -342,44 +350,21 @@ def test_without_the_llm_a_page_with_work_fails(tmp_path):
     chats(tmp_path, "x", "ai/x")
     report, _ = run(tmp_path, UnreachableLLM())
     assert report.failures == [("ai/x", UNREACHABLE)]
-    assert not (tmp_path / "pages").exists() and not (tmp_path / "_meta").exists()
+    # Only the path the page will get is kept.
+    assert sorted(files(tmp_path)) == ["_meta/paths.toml", *(f"chats/2026/x{i}.md"
+                                                             for i in (1, 2, 3))]
     assert report.statuses["ai/x"].behind == 3
 
 
-def test_a_page_not_spines_is_never_written(tmp_path):
-    """A file at a topic's page that is not spine's (a human's `author`, none at all, a front
-    matter that cannot be read) is never written: its topic is not folded (it pauses), and the
-    report names the file. A page of spine's edited by hand is rendered anew from its data,
-    without a call."""
+def test_a_page_of_spines_edited_by_hand_is_rendered_anew(tmp_path):
+    """A page of spine's edited by hand (its front matter still names spine and the topic) is
+    rendered anew from its data, without a call."""
     chats(tmp_path, "x", "ai/x")
-    chats(tmp_path, "o", "ai/x/own", ("2026-01-03", "2026-01-12", "2026-01-22"))
-    chats(tmp_path, "u", "homelab/u")
-    chats(tmp_path, "h", "web/h")
-    mine = tmp_path / "pages" / "ai" / "x" / "own.md"
-    mine.parent.mkdir(parents=True)
-    mine.write_text('---\ntitle: "My notes"\n---\n# Mine\n', encoding="utf-8")
-    broken = tmp_path / "pages" / "homelab" / "u.md"
-    broken.parent.mkdir(parents=True)
-    broken.write_text("Just text.\n", encoding="utf-8")
-    human = tmp_path / "pages" / "web" / "h.md"
-    human.parent.mkdir(parents=True)
-    human.write_text('---\nauthor: "tcgoellnitz"\ntitle: "H"\n---\n# H\n', encoding="utf-8")
-    theirs = {path: path.read_bytes() for path in (mine, broken, human)}
-    bot = PageBot()
-    report, _ = run(tmp_path, bot)
-    assert [call.topic for call in bot.calls] == ["ai/x"]
-    assert (report.problems, report.failures) == ([], [])
-    assert report.foreign == ("pages/ai/x/own.md", "pages/homelab/u.md", "pages/web/h.md")
-    assert {path: path.read_bytes() for path in theirs} == theirs
-    for topic in ("ai/x/own", "homelab/u", "web/h"):
-        assert not (tmp_path / data_path(topic)).exists()
-        assert report.statuses[topic].behind == 3
-    # The next run: still paused, still named.
-    report, _ = run(tmp_path, PageBot(), today=LATER)
-    assert report.foreign == ("pages/ai/x/own.md", "pages/homelab/u.md", "pages/web/h.md")
+    run(tmp_path, PageBot())
     rendered = page(tmp_path, "ai/x")
-    (tmp_path / page_file("ai/x")).write_text('---\nauthor: "spine"\ntitle: "X by hand"\n---\n'
-                                              '# X\n', encoding="utf-8")
+    (tmp_path / page_file(tmp_path, "ai/x")).write_text(
+        '---\nauthor: "spine"\ntopic_id: "ai/x"\ntitle: "X by hand"\n---\n# X\n',
+        encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
     assert bot.calls == [] and counts(report) == (0, 0, 0, 0, 0)
@@ -402,7 +387,7 @@ def test_source_that_cannot_be_read_keeps_the_page_until_it_is_fixed(tmp_path):
     assert (tmp_path / data_path("ai/x")).read_bytes() == kept
     assert (report.failures, counts(report)) == ([], (0, 0, 0, 0, 0))
     assert report.statuses["ai/x"].behind == 1
-    assert "\n- [2026/x2](../../chats/2026/x2.md)\n" in page(tmp_path, "ai/x")
+    assert "\n- [2026/x2](../chats/2026/x2.md)\n" in page(tmp_path, "ai/x")
     assert valid(tmp_path, "ai/x") == []
     # Fixed: the new chat is folded on, and no source was lost on the way.
     file.write_bytes(good)
@@ -415,50 +400,57 @@ def test_source_that_cannot_be_read_keeps_the_page_until_it_is_fixed(tmp_path):
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
                     reason="needs a folder the user cannot change")
 def test_page_that_cannot_be_deleted_keeps_its_data(tmp_path):
-    chats(tmp_path, "w", "web/old")
+    w = chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
-    (tmp_path / "_meta" / "topics.toml").write_text(
-        '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
-    folder = tmp_path / "pages" / "web"
+    for ref in w:                                         # web/old loses its page
+        (tmp_path / "chats" / f"{ref}.md").unlink()
+    folder = tmp_path / "web"
     folder.chmod(0o555)                                   # its page cannot be removed
     try:
         report, _ = run(tmp_path, PageBot(), today=LATER)
     finally:
         folder.chmod(0o755)
     assert report.failures == [("web/old", "Permission denied")]
-    # The data stays: the next run deletes the page.
+    # The data and the path stay: the next run deletes the page.
     assert (tmp_path / data_path("web/old")).exists()
+    assert load_paths(tmp_path) == {"web/old": "web/old-aaaaaa.md"}
     report, _ = run(tmp_path, PageBot(), today=LATER)
-    assert (report.failures, report.deleted) == ([], 1)
+    assert (report.failures, report.deleted, report.deleted_paths) == (
+        [], 1, ("web/old-aaaaaa.md",))
     assert not folder.exists() and not (tmp_path / "_meta" / "pages" / "web").exists()
+    assert load_paths(tmp_path) == {}
 
 
-def test_a_page_broken_by_hand_or_adopted_is_neither_written_nor_deleted(tmp_path):
+def test_a_page_broken_by_hand_or_adopted_stays_and_gets_a_new_page_beside_it(tmp_path):
     """A page of spine's whose front matter was broken by hand, or that a human adopted, is not
-    spine's any more: it is not rendered anew nor folded, and when its topic loses its page it
-    is not deleted, nor its data. The report names both."""
+    spine's any more: it stays as it is, and its topic gets a new page next to it. The page
+    data of a broken one stays (the fold goes on); an adopted one is a source of the topic of
+    its tags, even when topics.toml renames that topic."""
     chats(tmp_path, "x", "ai/x")
-    chats(tmp_path, "w", "web/old")
+    w = chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
+    assert load_paths(tmp_path) == {"ai/x": "ai/x-aaaaaa.md", "web/old": "web/old-bbbbbb.md"}
     broken = page(tmp_path, "ai/x").replace('title: "Page ai/x"', "title Page ai/x", 1)
-    (tmp_path / page_file("ai/x")).write_text(broken, encoding="utf-8")
+    (tmp_path / "ai" / "x-aaaaaa.md").write_text(broken, encoding="utf-8")
     adopted = page(tmp_path, "web/old").replace('author: "spine"', 'author: "tcgoellnitz"', 1)
-    assert adopted != page(tmp_path, "web/old")
-    (tmp_path / page_file("web/old")).write_text(adopted, encoding="utf-8")
-    kept = (tmp_path / data_path("ai/x")).read_bytes()
-    chat(tmp_path, "x4", "2026-02-01", "ai/x")          # ai/x has work: it waits
-    # web/old loses its page: topics.toml renames it.
+    (tmp_path / "web" / "old-bbbbbb.md").write_text(adopted, encoding="utf-8")
+    x4 = chat(tmp_path, "x4", "2026-02-01", "ai/x")
+    # web/old is renamed: the adopted page's tag follows topics.toml.
     (tmp_path / "_meta" / "topics.toml").write_text(
         '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
-    assert [call.topic for call in bot.calls] == ["ai/new"]
-    assert (report.problems, report.failures, counts(report)) == ([], [], (1, 0, 0, 0, 0))
-    assert report.foreign == ("pages/ai/x.md", "pages/web/old.md")
-    assert page(tmp_path, "ai/x") == broken
-    assert (tmp_path / data_path("ai/x")).read_bytes() == kept
-    assert page(tmp_path, "web/old") == adopted
-    assert (tmp_path / data_path("web/old")).exists()
+    assert bot.did() == [("page", "ai/new", ("@web/old-bbbbbb.md", *w)),
+                         ("page", "ai/x", (x4,))]
+    assert (report.problems, report.failures, counts(report)) == ([], [], (1, 1, 0, 1, 0))
+    assert [path for path, _ in report.unreadable_pages] == ["ai/x-aaaaaa.md"]
+    assert report.foreign == ()
+    assert (tmp_path / "ai" / "x-aaaaaa.md").read_text(encoding="utf-8") == broken
+    assert (tmp_path / "web" / "old-bbbbbb.md").read_text(encoding="utf-8") == adopted
+    assert load_paths(tmp_path) == {"ai/new": "web/new-cccccc.md", "ai/x": "ai/x-dddddd.md"}
+    assert data(tmp_path, "ai/x").since_regen == 1
+    assert not (tmp_path / data_path("web/old")).exists()
+    assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/new") == []
 
 
 def test_broken_page_data_rebuilds_the_page(tmp_path):
@@ -487,19 +479,21 @@ def test_broken_page_data_rebuilds_the_page(tmp_path):
     assert report.problems == []
 
 
-def test_renamed_topic_moves_its_page(tmp_path):
+def test_renamed_topic_keeps_its_page_in_its_folder(tmp_path):
+    """A topic renamed into another tag keeps its page where it lies; only its page data is
+    made anew."""
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
-    assert (tmp_path / page_file("web/old")).exists()
     (tmp_path / "_meta" / "topics.toml").write_text(
         '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
     assert counts(report) == (1, 0, 0, 1, 0)
     assert [call.topic for call in bot.calls] == ["ai/new"]
+    assert load_paths(tmp_path) == {"ai/new": "web/old-aaaaaa.md"}
+    assert parse_front_matter(page(tmp_path, "ai/new"))["topic_id"] == "ai/new"
     assert valid(tmp_path, "ai/new") == []
-    # The old page and its data are gone, and the folders they were alone in.
-    assert not (tmp_path / "pages" / "web").exists()
+    # The old page data is gone, and the folders it was alone in.
     assert not (tmp_path / "_meta" / "pages" / "web").exists()
     assert set(report.statuses) == {"ai/new"}
 
@@ -543,7 +537,7 @@ def test_large_page_is_split_into_subpages(tmp_path):
     assert (parent.split_checked, parent.split_on, parent.split_into) == (
         3, TODAY, ("ai/x/skills",))
     assert list(data(tmp_path, "ai/x/skills").sources) == skills
-    assert "\n- [Page ai/x/skills](x/skills.md): About ai/x/skills. (3)\n" in page(
+    assert "\n- [Page ai/x/skills](skills-bbbbbb.md): About ai/x/skills. (3)\n" in page(
         tmp_path, "ai/x")
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/x/skills") == []
     # The state after the split comes back.
@@ -738,7 +732,7 @@ def test_split_undone_in_topics_toml_is_not_done_again(tmp_path):
     assert (report.failures, counts(report)) == ([], (0, 0, 1, 1, 0))
     saved = data(tmp_path, "ai/big")
     assert (list(saved.sources), saved.reason, saved.split_checked) == (refs, "late chat", 8)
-    assert not (tmp_path / page_file("ai/big/alpha")).exists()
+    assert "ai/big/alpha" not in load_paths(tmp_path)
     assert not (tmp_path / data_path("ai/big/alpha")).exists()
     bot = PageBot(big={"ai/big"}, splits={"ai/big": {"first-steps": refs[:4]}})
     run(tmp_path, bot, page_rules=SPLIT, today=LATER)
@@ -854,7 +848,7 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     assert list(saved.sources) == x[:2]
     assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
     # The batches done are in the data; the page waits for a run that finishes it.
-    assert not (tmp_path / page_file("ai/x")).exists()
+    assert not (tmp_path / page_file(tmp_path, "ai/x")).exists()
     assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (1, False)
     bot = PageBot()
     report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
@@ -866,12 +860,12 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     assert valid(tmp_path, "ai/x") == []
     # A rebuild of the written page that fails after its first batch leaves the page as it was.
     early = chat(tmp_path, "x0", "2025-12-20", "ai/x")
-    written = (tmp_path / page_file("ai/x")).read_bytes()
+    written = (tmp_path / page_file(tmp_path, "ai/x")).read_bytes()
     bot = PageBot(script={"ai/x": [None, RuntimeError("endpoint down")]})
     report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
     assert bot.did() == [("page", "ai/x", (early,)), ("page", "ai/x", (x[0],))]
     assert report.failures == [("ai/x", "endpoint down")]
-    assert (tmp_path / page_file("ai/x")).read_bytes() == written
+    assert (tmp_path / page_file(tmp_path, "ai/x")).read_bytes() == written
     assert list(data(tmp_path, "ai/x").sources) == [early]
     assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (3, True)
     # The next run folds the rest onto it, and writes the page.
@@ -892,17 +886,18 @@ def test_parent_page_lists_subpages_with_their_description(tmp_path):
     bot = PageBot()
     report, _ = run(tmp_path, bot)
     assert bot.did() == [("page", "ai/x/y", tuple(y))]
-    assert counts(report) == (2, 0, 0, 0, 0)
-    # An empty rebuild needs no call, but its page data is written all the same.
-    saved = data(tmp_path, "ai/x")
-    assert (saved.content, saved.sources) == (PageContent.empty("ai/x"), {})
-    assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
+    assert counts(report) == (1, 0, 0, 0, 0)
+    # A list of links, without a call and without page data.
+    assert not (tmp_path / data_path("ai/x")).exists()
     text = page(tmp_path, "ai/x")
-    assert "\n## Unterthemen\n\n- [Page ai/x/y](x/y.md): About ai/x/y. (3)\n" in text
-    assert "\n## Aktueller Stand\n\n—\n" in text
-    assert "↑ [X](../x.md)" in page(tmp_path, "ai/x/y")
-    assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/x/y") == []
-    # It is not rebuilt again.
+    assert parse_front_matter(text)["synthesized"] is False
+    assert "\n## Unterthemen\n\n- [Page ai/x/y](y-bbbbbb.md): About ai/x/y. (3)\n" in text
+    assert "\n## Seiten\n\n—\n" in text
+    assert "↑ [X](x-aaaaaa.md)" in page(tmp_path, "ai/x/y")
+    assert parse_front_matter(page(tmp_path, "ai/x/y"))["parent"] == "ai/x"
+    assert valid(tmp_path, "ai/x/y") == []
+    assert report.statuses["ai/x"].form == "links"
+    # It is not written again.
     before, bot = files(tmp_path), PageBot()
     run(tmp_path, bot, today=LATER)
     assert (bot.calls, files(tmp_path)) == ([], before)
@@ -917,11 +912,11 @@ def test_first_run_links_only_pages_that_exist_after_it(tmp_path):
     assert report.failures == [("ai/x/z", "endpoint down")]
     # Parent and subpage are both new: each links the other; the page that failed is text.
     text = page(tmp_path, "ai/x")
-    assert ("\n## Unterthemen\n\n- [Page ai/x/y](x/y.md): About ai/x/y. (3)\n"
+    assert ("\n## Unterthemen\n\n- [Page ai/x/y](y-bbbbbb.md): About ai/x/y. (3)\n"
             "- ai/x/z: (3)\n") in text
-    assert "↑ [Page ai/x](../x.md)" in page(tmp_path, "ai/x/y")
+    assert "↑ [Page ai/x](x-aaaaaa.md)" in page(tmp_path, "ai/x/y")
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/x/y") == []
-    assert not (tmp_path / page_file("ai/x/z")).exists()
+    assert not (tmp_path / page_file(tmp_path, "ai/x/z")).exists()
 
 
 def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
@@ -931,14 +926,14 @@ def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
     report, state = run(tmp_path, bot, page_rules=PageRules(batch_tokens=1))
     assert report.failures == [("ai/x/z", "endpoint down")]
     assert list(data(tmp_path, "ai/x/z").sources) == ["2026/z1"]
-    assert not (tmp_path / page_file("ai/x/z")).exists()
+    assert not (tmp_path / page_file(tmp_path, "ai/x/z")).exists()
     # Its title is known from the batch done, but there is no page to link.
     assert "\n## Unterthemen\n\n- Page ai/x/z: About ai/x/z. (3)\n" in page(tmp_path, "ai/x")
     assert valid(tmp_path, "ai/x") == []
     assert report.statuses["ai/x/z"].linkable is False
     index = render_index(state.model, state.chats, report.statuses, RULES, GERMAN)
     assert "\n  - ai/x/z · 3 Chats · 03.01.2026 – 22.01.2026\n" in index
-    assert "pages/ai/x/z.md" not in index
+    assert page_file(tmp_path, "ai/x/z") not in index
 
 
 def test_invalid_page_is_a_failure_and_the_old_page_stays(tmp_path):
@@ -954,7 +949,7 @@ def test_invalid_page_is_a_failure_and_the_old_page_stays(tmp_path):
     chats(tmp_path, "y", "homelab/y")
     report, _ = run(tmp_path, PageBot(), template=TEMPLATE + "\n# Again\n")
     assert [topic for topic, _ in report.failures] == ["ai/x", "homelab/y"]
-    assert not (tmp_path / page_file("homelab/y")).exists()
+    assert not (tmp_path / page_file(tmp_path, "homelab/y")).exists()
     assert (tmp_path / data_path("homelab/y")).exists()
 
 
@@ -976,9 +971,9 @@ def test_see_also_links_and_findings(tmp_path):
     assert [call.topic for call in bot.calls] == ["ai/x", "garden/z", "homelab/y"]
     # The see_also entries in their order, then the related pages; homelab/y is one of the
     # see_also entries and not listed twice.
-    assert ("\n**Hängt zusammen mit:** [Setup notes](../../notes/setup.md) · "
-            "[Page homelab/y](../homelab/y.md) · [Page garden/z](../garden/z.md) (2)\n"
-            ) in page(tmp_path, "ai/x")
+    assert ("\n**Hängt zusammen mit:** [Setup notes](../notes/setup.md) · "
+            "[Page homelab/y](../homelab/y-cccccc.md) · [Page garden/z](../garden/z-bbbbbb.md)"
+            " (2)\n") in page(tmp_path, "ai/x")
     assert report.problems == ["see_also 'notes/missing.md' of 'ai/x': no such file",
                                "see_also 'web/none' of 'ai/x': no page for this topic"]
     assert valid(tmp_path, "ai/x") == []
@@ -993,3 +988,355 @@ def test_chat_file_without_a_ref_is_a_problem(tmp_path):
     assert report.problems == ["chats/2026/Odd_Name.md: the file name does not fit "
                                "chats/<year>/<name>.md; it is left out of the pages"]
     assert len(bot.calls[0].new) == 3
+
+
+# --- free folders: where a page lies, adopted pages, copies, link lists ---
+
+def human(root, path: str, *tags: str, body: str = "Text.", title: str | None = None,
+          author: str = "tcgoellnitz", description: str = "") -> str:
+    """Write the human page `path` (`author`, `title` (else the file name), `tags`); its ref."""
+    title = title or path.rsplit("/", 1)[-1].removesuffix(".md")
+    front = {"author": author, "title": title, "description": description, "tags": list(tags)}
+    file = root / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("---\n" + "".join(f"{key}: {json.dumps(value)}\n"
+                                      for key, value in front.items())
+                    + f"---\n\n# {title}\n\n{body}\n", encoding="utf-8")
+    return f"@{path}"
+
+
+def _homelab(root) -> list[str]:
+    """homelab/ports.md tagged homelab, three chats of homelab/backup-mac; their refs. The
+    first run gives homelab the page homelab/homelab-aaaaaa.md, homelab/backup-mac
+    homelab/backup-mac-bbbbbb.md."""
+    human(root, "homelab/ports.md", "homelab", title="Ports", description="Alle Ports")
+    return chats(root, "b", "homelab/backup-mac")
+
+
+BACKUP = "homelab/backup-mac-bbbbbb.md"
+
+
+def test_new_pages_beside_parent(tmp_path):
+    b = _homelab(tmp_path)
+    bot = PageBot()
+    report, _ = run(tmp_path, bot)
+    assert (report.failures, report.problems) == ([], [])
+    # The link list needs no call; the page of the chats does.
+    assert bot.did() == [("page", "homelab/backup-mac", tuple(b))]
+    assert load_paths(tmp_path) == {"homelab": "homelab/homelab-aaaaaa.md",
+                                    "homelab/backup-mac": BACKUP}
+    links = page(tmp_path, "homelab")
+    front = parse_front_matter(links)
+    assert (front["author"], front["topic_id"], front["synthesized"], front["parent"]) == (
+        "spine", "homelab", False, None)
+    assert "\n- [Ports](ports.md) — Alle Ports\n" in links
+    assert "\n- [Page homelab/backup-mac](backup-mac-bbbbbb.md): About homelab/backup-mac. (3)\n" \
+        in links
+    assert not (tmp_path / data_path("homelab")).exists()
+    text = page(tmp_path, "homelab/backup-mac")
+    front = parse_front_matter(text)
+    assert (front["synthesized"], front["parent"], front["updated"]) == (
+        True, "homelab", "2026-01-20")
+    assert "↑ [Homelab](homelab-aaaaaa.md)" in text
+    assert valid(tmp_path, "homelab/backup-mac") == []
+    assert validate_page(links, template_headings(GERMAN.links),
+                         lambda path: (tmp_path / path).is_file(), "homelab/homelab-aaaaaa.md",
+                         synthesized=False) == []
+    status = report.statuses["homelab"]
+    assert (status.form, status.chats, [p.path for p in status.pages], status.linkable,
+            status.title, status.path) == ("links", 0, ["homelab/ports.md"], True, "Homelab",
+                                           "homelab/homelab-aaaaaa.md")
+    status = report.statuses["homelab/backup-mac"]
+    assert (status.form, status.chats, status.pages, status.path) == ("llm", 3, (), BACKUP)
+    # Nothing to do the next time.
+    before, bot = files(tmp_path), PageBot()
+    run(tmp_path, bot, today=LATER)
+    assert (bot.calls, files(tmp_path)) == ([], before)
+
+
+def test_moved_page_written_where_it_lies(tmp_path):
+    """Review Focus: a person moves a topic page. The next run writes it where it lies now and
+    makes none at the old place; the parent's page, the index and the registry name the new
+    path."""
+    _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    (tmp_path / "infra").mkdir()
+    (tmp_path / BACKUP).rename(tmp_path / "infra" / "backup.md")
+    b4 = chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
+    bot = PageBot()
+    report, state = run(tmp_path, bot, today=LATER)
+    assert (report.failures, report.copies) == ([], ())
+    assert bot.did() == [("page", "homelab/backup-mac", (b4,))]
+    assert not (tmp_path / BACKUP).exists()
+    assert sorted(path for path in files(tmp_path)
+                  if "backup" in path and not path.startswith("_")) == ["infra/backup.md"]
+    assert load_paths(tmp_path)["homelab/backup-mac"] == "infra/backup.md"
+    moved = page(tmp_path, "homelab/backup-mac")
+    assert f"Fact {b4}" in moved and "↑ [Homelab](../homelab/homelab-aaaaaa.md)" in moved
+    assert "](../chats/2026/b4.md)" in moved
+    assert valid(tmp_path, "homelab/backup-mac") == []
+    assert "- [Page homelab/backup-mac](../infra/backup.md): " in page(tmp_path, "homelab")
+    assert report.statuses["homelab/backup-mac"].path == "infra/backup.md"
+    index = render_index(state.model, state.chats, report.statuses, RULES, GERMAN)
+    assert "[Page homelab/backup-mac](infra/backup.md)" in index
+
+
+def test_copy_left_and_reported(tmp_path):
+    _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    copy = tmp_path / "other" / "copy.md"
+    copy.parent.mkdir()
+    copy.write_bytes((tmp_path / BACKUP).read_bytes())
+    copied = copy.read_bytes()
+    b4 = chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert copy.read_bytes() == copied
+    assert report.copies == (("other/copy.md", "homelab/backup-mac"),)
+    assert page_file(tmp_path, "homelab/backup-mac") == BACKUP
+    assert f"Fact {b4}" in page(tmp_path, "homelab/backup-mac")
+
+
+def test_adopted_page_gets_new_page_beside_it(tmp_path):
+    """Review Focus: a person adopts the topic page in the same run as a new chat. The adopted
+    file stays byte for byte; the topic gets a new page next to it, which takes the adopted page
+    as a source (its tags name the topic) and keeps the page data."""
+    b = _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    adopted = page(tmp_path, "homelab/backup-mac").replace('author: "spine"',
+                                                           'author: "tcgoellnitz"', 1)
+    (tmp_path / BACKUP).write_text(adopted, encoding="utf-8")
+    b4 = chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (report.failures, report.copies, report.unreadable_pages) == ([], (), ())
+    assert (tmp_path / BACKUP).read_text(encoding="utf-8") == adopted
+    new = "homelab/backup-mac-cccccc.md"
+    assert page_file(tmp_path, "homelab/backup-mac") == new
+    assert bot.did() == [("page", "homelab/backup-mac", (f"@{BACKUP}", b4))]
+    assert f"\n### @{BACKUP} · human · tcgoellnitz · 2026-01-20 · Page homelab/backup-mac\n" \
+        in bot.calls[0].user
+    saved = data(tmp_path, "homelab/backup-mac")
+    assert (saved.reason, saved.regenerated, saved.since_regen) == ("new", TODAY, 2)
+    assert list(saved.sources) == [*b, f"@{BACKUP}", b4]
+    text = page(tmp_path, "homelab/backup-mac")
+    assert "**Geprüft:** ✓ [Page homelab/backup-mac](backup-mac-bbbbbb.md)" in text
+    assert valid(tmp_path, "homelab/backup-mac") == []
+    assert "- [Page homelab/backup-mac](backup-mac-cccccc.md): " in page(tmp_path, "homelab")
+    # The next run: nothing to do, the adopted file still as it is.
+    before, bot = files(tmp_path), PageBot()
+    run(tmp_path, bot, today=LATER)
+    assert (bot.calls, files(tmp_path)) == ([], before)
+
+
+def test_changed_human_pages_fold_once(tmp_path):
+    a = human(tmp_path, "homelab/a.md", "homelab/backup-mac", body="A one.")
+    c = human(tmp_path, "homelab/c.md", "homelab/backup-mac", body="C one.")
+    b = chats(tmp_path, "b", "homelab/backup-mac")
+    bot = PageBot()
+    run(tmp_path, bot)
+    assert bot.did() == [("page", "homelab/backup-mac", (a, c, *b))]
+    human(tmp_path, "homelab/a.md", "homelab/backup-mac", body="A two.")
+    human(tmp_path, "homelab/c.md", "homelab/backup-mac", body="C two.")
+    b4 = chat(tmp_path, "b4", "2026-02-01", "homelab/backup-mac")
+    bot, seen = PageBot(), []
+    report, _ = run(tmp_path, bot, today=LATER, progress=seen.append)
+    assert bot.did() == [("page", "homelab/backup-mac", (a, c, b4))]
+    assert seen == ["page homelab/backup-mac: fold (1 chats, 2 pages)"]
+    assert counts(report) == (0, 1, 0, 0, 0)
+    saved = data(tmp_path, "homelab/backup-mac")
+    assert (saved.reason, saved.regenerated, saved.since_regen) == ("new", TODAY, 3)
+    pages = scan_pages(tmp_path, ()).pages
+    assert saved.sources[a] == pages["homelab/a.md"].body_fp
+    assert saved.sources[c] == pages["homelab/c.md"].body_fp
+
+
+def test_facts_wiki_without_chats(tmp_path):
+    """Review Focus: a wiki of human pages only: no LLM call, a link list per tag, no page
+    data."""
+    human(tmp_path, "homelab/ports.md", "homelab", title="Ports")
+    human(tmp_path, "homelab/hosts.md", "Homelab", title="Hosts")
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan", description="Ein Rezept.")
+    report, _ = run(tmp_path, None)
+    assert (report.failures, report.problems, report.tally) == ([], [], LLMTally())
+    assert load_paths(tmp_path) == {"homelab": "homelab/homelab-aaaaaa.md",
+                                    "kitchen": "kitchen/kitchen-bbbbbb.md"}
+    assert not (tmp_path / "_meta" / "pages").exists()
+    assert "\n- [Hosts](hosts.md)\n- [Ports](ports.md)\n" in page(tmp_path, "homelab")
+    assert "\n- [Seitan](seitan.md) — Ein Rezept.\n" in page(tmp_path, "kitchen")
+    assert {topic: status.form for topic, status in report.statuses.items()} == {
+        "homelab": "links", "kitchen": "links"}
+    assert counts(report) == (0, 0, 0, 0, 0)
+    before = files(tmp_path)
+    run(tmp_path, None, today=LATER)
+    assert files(tmp_path) == before
+
+
+def test_renamed_topic_keeps_its_page(tmp_path):
+    b = _homelab(tmp_path)
+    run(tmp_path, PageBot())
+    (tmp_path / "_meta" / "topics.toml").write_text(
+        '[topics."homelab/backup"]\naliases = ["homelab/backup-mac"]\n', encoding="utf-8")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert report.failures == []
+    assert bot.did() == [("page", "homelab/backup", tuple(b))]
+    assert load_paths(tmp_path) == {"homelab": "homelab/homelab-aaaaaa.md",
+                                    "homelab/backup": BACKUP}
+    assert parse_front_matter(page(tmp_path, "homelab/backup"))["topic_id"] == "homelab/backup"
+    assert sorted(path for path in files(tmp_path) if not path.startswith(("_", "chats"))) == [
+        "homelab/backup-mac-bbbbbb.md", "homelab/homelab-aaaaaa.md", "homelab/ports.md"]
+    assert (report.deleted_paths, report.copies) == ((), ())
+    assert not (tmp_path / data_path("homelab/backup-mac")).exists()
+
+
+def test_two_registry_keys_of_one_topic_keep_the_one_equal_to_it(tmp_path):
+    """Two topics merged by an alias: the page of the topic that stays is kept, the other is a
+    copy, left as it is."""
+    x = chats(tmp_path, "x", "ai/x")
+    chats(tmp_path, "y", "ai/y")
+    run(tmp_path, PageBot())
+    old = (tmp_path / "ai" / "y-bbbbbb.md").read_bytes()
+    (tmp_path / "_meta" / "topics.toml").write_text(
+        '[topics."ai/x"]\naliases = ["ai/y"]\n', encoding="utf-8")
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert load_paths(tmp_path) == {"ai/x": "ai/x-aaaaaa.md"}
+    assert report.copies == (("ai/y-bbbbbb.md", "ai/x"),)
+    assert (tmp_path / "ai" / "y-bbbbbb.md").read_bytes() == old
+    assert set(x) <= set(data(tmp_path, "ai/x").sources)
+
+
+def test_registered_missing_recreated(tmp_path):
+    chats(tmp_path, "x", "ai/x")
+    run(tmp_path, PageBot())
+    path = page_file(tmp_path, "ai/x")
+    written = (tmp_path / path).read_bytes()
+    (tmp_path / path).unlink()
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (bot.calls, report.failures) == ([], [])
+    assert (tmp_path / path).read_bytes() == written
+    assert page_file(tmp_path, "ai/x") == path
+
+
+def test_two_copies_none_registered_pause(tmp_path):
+    chats(tmp_path, "x", "ai/x")
+    run(tmp_path, PageBot())
+    path = page_file(tmp_path, "ai/x")
+    text = (tmp_path / path).read_bytes()
+    for copy in ("a/one.md", "b/two.md"):
+        (tmp_path / copy).parent.mkdir()
+        (tmp_path / copy).write_bytes(text)
+    (tmp_path / path).unlink()
+    chat(tmp_path, "x4", "2026-02-01", "ai/x")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (bot.calls, report.failures) == ([], [])
+    assert report.copies == (("a/one.md", "ai/x"), ("b/two.md", "ai/x"))
+    assert not (tmp_path / path).exists()
+    assert [(tmp_path / copy).read_bytes() for copy in ("a/one.md", "b/two.md")] == [text] * 2
+    assert load_paths(tmp_path) == {"ai/x": path}
+    assert (report.statuses["ai/x"].linkable, report.statuses["ai/x"].behind) == (False, 1)
+
+
+def test_orphan_deleted_only_if_spines(tmp_path):
+    x = chats(tmp_path, "x", "ai/x")
+    y = chats(tmp_path, "y", "ai/y")
+    run(tmp_path, PageBot())
+    paths = load_paths(tmp_path)
+    assert paths == {"ai/x": "ai/x-aaaaaa.md", "ai/y": "ai/y-bbbbbb.md"}
+    adopted = (page(tmp_path, "ai/y").replace('author: "spine"', 'author: "tcgoellnitz"', 1)
+               .replace('tags: ["ai/y"]', "tags: []", 1))
+    (tmp_path / paths["ai/y"]).write_text(adopted, encoding="utf-8")
+    for ref in (*x, *y):
+        (tmp_path / "chats" / f"{ref}.md").unlink()
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert report.failures == []
+    assert (report.deleted, report.deleted_paths) == (2, ("ai/x-aaaaaa.md",))
+    assert not (tmp_path / "ai" / "x-aaaaaa.md").exists()
+    assert (tmp_path / "ai" / "y-bbbbbb.md").read_text(encoding="utf-8") == adopted
+    assert [page.path for page in report.loose] == ["ai/y-bbbbbb.md"]
+    assert not (tmp_path / "_meta" / "pages" / "ai").exists()
+    assert load_paths(tmp_path) == {}
+    assert report.statuses == {}
+
+
+def test_links_form_drops_page_data(tmp_path):
+    human(tmp_path, "homelab/ports.md", "homelab/backup-mac", title="Ports")
+    b = chats(tmp_path, "b", "homelab/backup-mac")
+    run(tmp_path, PageBot())
+    path = page_file(tmp_path, "homelab/backup-mac")
+    assert parse_front_matter(page(tmp_path, "homelab/backup-mac"))["synthesized"] is True
+    for ref in b:
+        (tmp_path / "chats" / f"{ref}.md").unlink()
+    report, _ = run(tmp_path, None, today=LATER)
+    assert report.failures == []
+    assert not (tmp_path / data_path("homelab/backup-mac")).exists()
+    assert page_file(tmp_path, "homelab/backup-mac") == path
+    text = page(tmp_path, "homelab/backup-mac")
+    assert parse_front_matter(text)["synthesized"] is False
+    assert "\n- [Ports](ports.md)\n" in text
+    assert report.statuses["homelab/backup-mac"].form == "links"
+    # A chat that comes back makes the page anew.
+    chats(tmp_path, "c", "homelab/backup-mac")
+    bot = PageBot()
+    run(tmp_path, bot, today=LATER)
+    assert [(call.topic, len(call.new)) for call in bot.calls] == [("homelab/backup-mac", 4)]
+    assert data(tmp_path, "homelab/backup-mac").reason == "new"
+    assert page_file(tmp_path, "homelab/backup-mac") == path
+
+
+def test_tags_people_type_and_links_of_human_pages(tmp_path):
+    """An invalid tag is a problem, a page without a valid tag is loose; the links of human
+    pages are checked after the step; pages without an author and unreadable files are named."""
+    human(tmp_path, "notes/a.md", "a/b?", body="[Gone](gone.md) and [Up](../../out.md)")
+    (tmp_path / "notes" / "plain.md").write_text("# Plain\n", encoding="utf-8")
+    (tmp_path / "notes" / "bad.md").write_text("---\nTwo lines\n---\n", encoding="utf-8")
+    report, _ = run(tmp_path, None)
+    assert report.problems == ["notes/a.md: tag 'a/b?' is no topic path"]
+    assert [page.path for page in report.loose] == ["notes/a.md", "notes/plain.md"]
+    assert report.broken_links == (("notes/a.md", "../../out.md"), ("notes/a.md", "gone.md"))
+    assert report.without_author == ("notes/plain.md",)
+    assert [path for path, _ in report.unreadable_pages] == ["notes/bad.md"]
+    assert (report.statuses, load_paths(tmp_path)) == ({}, {})
+
+
+def test_tag_topic_with_an_agent_page_is_written_by_the_llm_once(tmp_path):
+    """A topic only tags make (one segment, not in the topic model) into which an agent page
+    flows is written by the LLM from its pages, lists its subpages, and is kept the next run."""
+    agent = human(tmp_path, "notes/agent.md", "homelab", author="agent:hermes", body="8888.")
+    ports = human(tmp_path, "homelab/ports.md", "homelab", title="Ports")
+    b = chats(tmp_path, "b", "homelab/backup-mac")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot)
+    assert report.failures == []
+    assert bot.did() == [("page", "homelab", (ports, agent)),
+                         ("page", "homelab/backup-mac", tuple(b))]
+    saved = data(tmp_path, "homelab")
+    assert (saved.topic, list(saved.sources), saved.reason) == ("homelab", [ports, agent], "new")
+    text = page(tmp_path, "homelab")
+    front = parse_front_matter(text)
+    assert (front["status"], front["parent"], front["synthesized"]) == ("active", None, True)
+    assert "- [Page homelab/backup-mac](backup-mac-bbbbbb.md): About homelab/backup-mac. (3)" \
+        in text
+    assert valid(tmp_path, "homelab") == []
+    assert (report.statuses["homelab"].form, report.statuses["homelab"].chats) == ("llm", 0)
+    before, bot = files(tmp_path), PageBot()
+    run(tmp_path, bot, today=LATER)
+    assert (bot.calls, files(tmp_path)) == ([], before)
+    # A forced rebuild of the tag topic carries its pages.
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER, force=["homelab"])
+    assert (bot.did(), report.problems) == ([("page", "homelab", (ports, agent))], [])
+
+
+def test_a_new_path_is_free_in_any_letter_case(tmp_path):
+    """A suffix whose path a file has in another letter case is taken: a case-insensitive file
+    system would write over that file."""
+    theirs = tmp_path / "ai" / "X-AAAAAA.md"
+    theirs.parent.mkdir()
+    theirs.write_text("# Mine\n", encoding="utf-8")
+    chats(tmp_path, "x", "ai/x")
+    report, _ = run(tmp_path, PageBot())
+    assert report.failures == []
+    assert load_paths(tmp_path) == {"ai/x": "ai/x-bbbbbb.md"}
+    assert theirs.read_text(encoding="utf-8") == "# Mine\n"

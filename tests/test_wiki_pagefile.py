@@ -236,7 +236,8 @@ def test_render_front_matter_and_template_order():
 
 
 def test_front_matter_of_a_dormant_subtopic():
-    text = render_page(_data(topic="ai/hermes-agent/memory"), _ctx(status="dormant"),
+    text = render_page(_data(topic="ai/hermes-agent/memory"),
+                       _ctx(status="dormant", parent_topic="ai/hermes-agent"),
                        _template(), path=_path("ai/hermes-agent/memory"))
     front = parse_front_matter(text)
     assert (front["tags"], front["parent"], front["status"]) == (
@@ -658,6 +659,8 @@ def test_checked_only_for_verbatim_quotes():
     assert "Siehe ([Ports](ports.md))." in lines
     assert "**Geprüft:** ✓ [Ports](ports.md)" in lines
     assert "- [Ports](ports.md) · tcgoellnitz · 2026-10-01" in lines
+    # `updated` is the newest date of the chats and the pages among the sources.
+    assert parse_front_matter(text)["updated"] == "2026-10-01"
     # An agent page is never checked, even quoted word for word.
     agent = _human(kind="agent", author="agent:hermes")
     text = render_page(data, _ctx(pages={PORTS: agent}), _template(), path=FREE)
@@ -720,13 +723,14 @@ def test_link_page():
              "@homelab/hosts.md": _human("homelab/hosts.md", "Hosts", "Mini und Pi.",
                                          updated="2026-11-02", author=None)}
     ctx = _ctx(pages=pages, parent=Link("Homelab", "homelab/homelab-aaaaaa.md"),
-               subtopics=(Link("Backup", "homelab/backup-bbbbbb.md", "(2)"),))
+               subtopics=(Link("Backup", "homelab/backup-bbbbbb.md", "(2)"),),
+               parent_topic="homelab")
     path = "homelab/dns-7f3a9c.md"
     text = render_link_page("homelab/dns-server", ctx, LINKS_TEMPLATE, path=path)
     front = parse_front_matter(text)
     assert list(front.items()) == [
         ("author", "spine"), ("topic_id", "homelab/dns-server"), ("title", "Dns Server"),
-        ("description", ""), ("tags", ["homelab/dns-server"]), ("parent", None),
+        ("description", ""), ("tags", ["homelab/dns-server"]), ("parent", "homelab"),
         ("updated", "2026-11-02"), ("synthesized", False), ("sources", 2)]
     body = _body(text)
     assert body.startswith("\n# Dns Server\n")

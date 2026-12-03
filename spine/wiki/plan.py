@@ -186,8 +186,11 @@ def related(topic: str, model: TopicModel, pages: Collection[str], rules: PageRu
     """The topics related to `topic`, as (id, common chats): those of `pages` other than `topic`,
     its ancestors, its descendants and `exclude`, with at least `rules.related_min_shared` chats
     in common (Topic.chats); the most common chats first, then by id, at most
-    `rules.related_limit`."""
-    mine = set(model.topics[topic].chats)
+    `rules.related_limit`. A topic not in `model` (one only tags make) has none."""
+    found = model.topics.get(topic)
+    if found is None:
+        return []
+    mine = set(found.chats)
     family = {topic, *ancestors(topic)}
     found = []
     for other in pages:

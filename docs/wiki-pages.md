@@ -150,7 +150,7 @@ rc 2.
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias
   works) from all their chats; `--all` rebuilds every generated page. Name topics or pass
   `--all`, not both. A topic without a page is an error before any call:
-  `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
+  `wiki regen: 'ai/x' has no page (only promoted or tagged topics have one)`.
 - **`relabel`** gives every chat file the labels of its stored enrichment, where that enrichment
   is current for the file (the same content fingerprint and the current `ENRICH_VERSION`); the
   others are skipped. Only the `topics` line changes, and the labels a split gave the file are

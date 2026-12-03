@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import itertools
 import os
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from spine.fsio import replace_atomically
@@ -22,7 +22,7 @@ from spine.wiki.git import WikiRepoError
 # generated files; never topics.toml or a page of the user's, even when the user staged them.
 WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "INDEX.md", "_meta/mapping.toml",
               "_meta/review.md", "_meta/candidates.md", ":(glob)pages/**/*.md",
-              ":(glob)_meta/pages/**/*.json",
+              ":(glob)_meta/pages/**/*.json", "_meta/paths.toml",
               "SCHEMA.md", "wiki-schema.toml")
 
 
@@ -167,9 +167,12 @@ def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     return True
 
 
-def commit_all(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
-    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
-    commit with `message`; False, without a commit, when nothing changed. Every git command names
+def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
+               pages: Collection[str] = ()) -> bool:
+    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) and
+    the files `pages` (paths relative to `repo`, taken literally: the topic pages the caller
+    knows to be Spine's, and those it deleted) as one commit with `message`; False, without a
+    commit, when nothing changed. Every git command names
     these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
     commit. A pathspec is present when the index tracks a file it matches (so files deleted by
     hand are committed too) or the working tree has an untracked, not ignored one, as one
@@ -178,7 +181,7 @@ def commit_all(repo: Path, message: str, *, author: git.Author | None = None) ->
     fails or a wiki folder or file is in another letter case (check_case), before anything is
     staged. `author` (git.Author: spine.toml's `author`, `author_email`) is the commit's author,
     as for every commit helper here; None leaves git's identity."""
-    paths = _present(repo)
+    paths = _present(repo, [f":(literal){page}" for page in sorted(set(pages))])
     if not paths:
         return False
     return commit_paths(repo, paths, message, author=author)
@@ -234,13 +237,13 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     return True
 
 
-def _present(repo) -> list[str]:
-    """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
-    untracked one that git does not ignore: a `git ls-files` per path, so git itself decides
-    what a pathspec matches. First check_case: a wiki folder or file in another letter case
-    raises WikiRepoError."""
+def _present(repo, extra: Sequence[str] = ()) -> list[str]:
+    """The WIKI_PATHS and then the pathspecs `extra`, in their order, that match a file the
+    index of `repo` tracks or an untracked one that git does not ignore: a `git ls-files` per
+    path, so git itself decides what a pathspec matches. First check_case: a wiki folder or file
+    in another letter case raises WikiRepoError."""
     check_case(repo)
-    return [spec for spec in WIKI_PATHS
+    return [spec for spec in (*WIKI_PATHS, *extra)
             if git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
                           "--", spec)]
 

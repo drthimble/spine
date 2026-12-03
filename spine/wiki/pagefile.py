@@ -33,7 +33,7 @@ from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front
                                  one_line, parse_front_matter, struck)
 from spine.wiki.forges import FORGES
 from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
-from spine.wiki.topics import ChatRecord, ancestors
+from spine.wiki.topics import ChatRecord
 
 _TEMPLATES = Path(__file__).parent / "templates"
 # Copied into the wiki repo as it is.
@@ -178,8 +178,9 @@ class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
     of every chat source by ref, `slug`: the rule of the heading anchors, the forge's
-    (the forge class's slug; anchors.slug without a forge), and `pages`: the human and agent
-    pages of the topic by ref (records.page_ref)."""
+    (the forge class's slug; anchors.slug without a forge), `pages`: the human and agent
+    pages of the topic by ref (records.page_ref), and `parent_topic`: the id of the parent
+    topic (plan.page_parent), for the front matter."""
     status: str
     parent: Link | None
     see_also: tuple[Link, ...]
@@ -188,6 +189,7 @@ class PageContext:
     chats: Mapping[str, ChatRecord]
     slug: Slug = slug
     pages: Mapping[str, PageRecord] = MappingProxyType({})
+    parent_topic: str | None = None
 
 
 def ref_of(path: str) -> str:
@@ -316,9 +318,10 @@ def quoted(text: str, body: str) -> bool:
 
 def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -> str:
     """The page of `data` at `path` (relative to the repo): the front matter (first
-    `author: "spine"`: the page is spine's; `tags` the whole topic path), a blank line, then
-    `template` (a checked page template text) filled in once, `$contents` last (a second pass
-    over the LLM's text would replace `$title` in it). Markers become links relative to the
+    `author: "spine"`: the page is spine's; `tags` the whole topic path; `parent` the
+    context's `parent_topic`; `updated` the newest date of its chats and its pages), a blank
+    line, then `template` (a checked page template text) filled in once, `$contents` last (a
+    second pass over the LLM's text would replace `$title` in it). Markers become links relative to the
     page's folder: a chat's named by its date (or its ref, for a ref without a record in
     `ctx.chats`), a page's by its title (or its ref, without a record in `ctx.pages`). A marker
     of a ref that is not a source of `data`, or of a page outside the repo or written otherwise
@@ -332,10 +335,12 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
+    page_days = [page.updated for ref in data.sources
+                 if (page := ctx.pages.get(ref)) is not None and page.updated]
     front = {"author": SPINE, "topic_id": data.topic, "title": content.title,
              "description": content.description, "tags": [data.topic],
-             "parent": next(iter(ancestors(data.topic)), None),
-             "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
+             "parent": ctx.parent_topic, "status": _STATUS.get(ctx.status, ctx.status),
+             "updated": max([*days, *page_days], default=None),
              "synthesized": True, "sources": len(data.sources),
              "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
              "regen_reason": data.reason}
@@ -402,7 +407,8 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
 def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) -> str:
     """The link list of `topic` at `path` (relative to the repo): the page of a topic with only
     human pages, made without the LLM. The front matter (`author: "spine"`, the topic, its title
-    as PageContent.empty makes it, no description, `tags` the topic, the parent topic, `updated`
+    as PageContent.empty makes it, no description, `tags` the topic, `parent` the context's
+    `parent_topic`, `updated`
     the newest of the pages', `synthesized: false`, `sources` the number of pages), a blank line,
     then `template` (a checked link list template text) filled in: `$title`, `$pages` (per page
     of `ctx.pages` by path, a link by its title, with ` — ` and its description if it has one),
@@ -411,7 +417,7 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
     pages = sorted(ctx.pages.values(), key=lambda page: page.path)
     title = PageContent.empty(topic).title
     front = {"author": SPINE, "topic_id": topic, "title": title, "description": "",
-             "tags": [topic], "parent": next(iter(ancestors(topic)), None),
+             "tags": [topic], "parent": ctx.parent_topic,
              "updated": max((page.updated for page in pages if page.updated), default=None),
              "synthesized": False, "sources": len(pages)}
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [

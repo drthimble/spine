@@ -1012,15 +1012,16 @@ def test_page_has_no_edit_links(wiki):
     forge's editor (a summary is corrected in the home wiki), and stays valid."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    path, page = wiki.path_of(doc), page_file("ai/x")
+    path = wiki.path_of(doc)
     wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
     summary = wiki.run()
     assert summary.finish_error is None
     assert summary.finish["page_failures"] == []
 
+    page = page_file(wiki.repo, "ai/x")
     text = wiki.text(page)
     name = path.removeprefix("chats/2026/")
-    assert text.endswith(f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name})\n")
+    assert text.endswith(f"\n## Quellen\n\n- 2026-06-06 [T](../chats/2026/{name})\n")
     for edit_link in ("[✎]", "/_edit/", "/-/edit/"):
         assert edit_link not in text
     assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
@@ -1032,7 +1033,7 @@ def test_review_keeps_edit_link_for_unreadable_chat(wiki):
     changes renders the same links: it writes and commits nothing."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    page, broken = page_file("ai/x"), "chats/2026/broken.md"
+    broken = "chats/2026/broken.md"
     (wiki.repo / broken).parent.mkdir(parents=True)
     (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
     edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
@@ -1044,6 +1045,7 @@ def test_review_keeps_edit_link_for_unreadable_chat(wiki):
     assert summary.finish["page_failures"] == []
     assert summary.finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
 
+    page = page_file(wiki.repo, "ai/x")
     review = wiki.text("_meta/review.md")
     (line,) = section(review, "Unreadable chat files")
     assert line.startswith(f"- {broken}: no front matter")
@@ -1065,7 +1067,7 @@ def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
     GitLab's keeps every hyphen, and validate_page checks the page by the same rule."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    ref, page = wiki.ref(doc), page_file("ai/x")
+    ref = wiki.ref(doc)
     reply = json.loads(page_reply("ai/x", ref))
     reply["sections"] = [{"heading": "Fragen & Antworten", "text": f"Prosa [{ref}]."},
                          {"heading": "Version 3.5", "text": "Prosa."}]
@@ -1075,6 +1077,7 @@ def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
     summary = wiki.run()
     assert summary.finish_error is None
     assert summary.finish["page_failures"] == []
+    page = page_file(wiki.repo, "ai/x")
     text = wiki.text(page)
     assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
     assert "(#fragen-antworten)" not in text and "(#version-3-5)" not in text
@@ -1157,7 +1160,7 @@ def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     mapping.toml and index; an instance that builds no pages pulls them, commits only
     its chat file and pushes it to main, and the maintained files on main stay as they were,
     without an LLM call. The pull request route (on a protected main) works the same."""
-    maintained = {page_file("ai/x"): "maintained page\n", "_meta/review.md": "review\n",
+    maintained = {"ai/x-7f3a9c.md": "maintained page\n", "_meta/review.md": "review\n",
                   "_meta/mapping.toml": "# mapping\n", "README.md": "index\n"}
     wiki.web_commit(maintained, "the maintaining instance")
     llm = FakeChatClient([])
