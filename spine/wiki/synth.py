@@ -1,8 +1,9 @@
 """The LLM side of topic pages (v2-wiki-team-app-design §5.5.1, §5.5.2). PageWriter folds chat files
-onto a page. It sends the current page (JSON) and the next chats, oldest first and as many as fit a
-token budget, and gets the whole new page back as JSON, which is validated before it counts; an
-invalid answer gets one repair round. Building a page from scratch is the same fold from no page
-over all its sources. Splitter asks, in one call, how the chats of a page too large group into
+and human and agent pages onto a page. It sends the current page (JSON), the new or changed pages
+(all of them in the first call) and the next chats, oldest first and as many as fit a token
+budget, and gets the whole new page back as JSON, which is validated before it counts; an invalid
+answer gets one repair round. Building a page from scratch is the same fold from no page over all
+its sources. Splitter asks, in one call, how the chats of a page too large group into
 subtopics; its answer is checked the same way.
 
 The prompts are configuration (files); the message layout and the response schemas are mechanics
@@ -24,6 +25,7 @@ from spine.wiki.language import DEFAULT_LLM_LANGUAGE
 from spine.wiki.pagefile import (CITE, FENCE, Conflict, Dated, PageContent, Rejection, Section,
                                  Statement, is_date)
 from spine.wiki.plan import PageRules
+from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord
 
 DEFAULT_PAGE_PROMPT = Path(__file__).parent / "prompts" / "page.md"
@@ -56,6 +58,9 @@ _SURROGATE = re.compile(r"[\ud800-\udfff]")
 # Thalamus reads a line of 300 characters or more as no heading; one line of front matter or a
 # heading stays well below that.
 MAX_LINE = 200
+
+# A source's author in the user message when it has none.
+_NO_AUTHOR = "unknown"
 
 # The keys of the answer, in schema order, and the fields of each list's entries; a conflict's
 # `claims` are entries of their own (_CLAIM).
@@ -209,44 +214,59 @@ class PageWriter:
         self._reserved = tuple(reserved)
         self._format = page_format()
 
-    def fold(self, topic: str, current: PageContent | None, sources: Mapping[str, ChatRecord],
-             chats: Sequence[SourceChat], tally: LLMTally,
-             checkpoint: Callable[[PageContent, tuple[str, ...]], None]) -> None:
-        """Fold `chats` (oldest first) onto the page `topic`, whose content is `current` (None for
-        a new page) and whose sources so far are `sources` (ref -> record). The chats go in
-        batches, in order: as many as fit the budget, at least one. The result of a batch is the
-        current page of the next one, and it may cite `sources` and every chat of this fold up to
-        its batch. After each batch `checkpoint` gets the content and the refs of all chats folded
-        so far; the last one gets the new page. Without chats nothing is called. `tally` counts
-        every call. Raises PageError when a call fails, the output is cut off, or a batch's answer
-        stays invalid after the repair round; batches done before are left to the checkpoint."""
-        on_page = list(sources.items())
+    def fold(self, topic: str, current: PageContent | None,
+             sources: Mapping[str, ChatRecord | PageRecord], chats: Sequence[SourceChat],
+             tally: LLMTally, checkpoint: Callable[[PageContent, tuple[str, ...]], None], *,
+             pages: Sequence[PageRecord] = ()) -> None:
+        """Fold `pages` (human and agent pages, new or changed) and `chats` (oldest first) onto
+        the page `topic`, whose content is `current` (None for a new page) and whose sources so
+        far are `sources` (ref -> record, a chat's or a page's). All `pages` go into the first
+        batch, whatever their size, ahead of its chats; the chats go in batches, in order: as
+        many as fit the budget, at least one. Pages alone are one batch. The result of a batch is
+        the current page of the next one, and it may cite `sources` and every page and chat of
+        this fold up to its batch. After each batch `checkpoint` gets the content and the refs of
+        all pages and chats folded so far; the last one gets the new page. Without chats and
+        pages nothing is called. `tally` counts every call. Raises PageError when a call fails,
+        the output is cut off, or a batch's answer stays invalid after the repair round; batches
+        done before are left to the checkpoint."""
+        on_page: dict[str, ChatRecord | PageRecord] = dict(sources)
         folded: list[str] = []
         content = current
-        for batch in self._batches(chats):
-            on_page_now = on_page + [(chat.ref, chat.record) for chat in batch]
-            allowed = frozenset(ref for ref, _ in on_page_now)
-            content = _ask(self._client, self._system, _message(topic, content, on_page, batch),
+        for batch_pages, batch_chats in self._batches(chats, pages):
+            on_page_now = {**on_page, **{page.ref: page for page in batch_pages},
+                           **{chat.ref: chat.record for chat in batch_chats}}
+            allowed = frozenset(on_page_now)
+            content = _ask(self._client, self._system,
+                           _message(topic, content, on_page, batch_pages, batch_chats),
                            self._format, tally,
                            lambda data: validate_page_content(data, allowed, self._reserved),
                            "page")
             on_page = on_page_now
-            folded += [chat.ref for chat in batch]
+            folded += [page.ref for page in batch_pages] + [chat.ref for chat in batch_chats]
             checkpoint(content, tuple(folded))
 
-    def _batches(self, chats: Sequence[SourceChat]) -> list[list[SourceChat]]:
-        """`chats` in order, packed into batches whose bodies have at most the budget of
-        characters together; a chat above the budget is a batch of its own."""
-        batches: list[list[SourceChat]] = []
+    def _batches(self, chats: Sequence[SourceChat], pages: Sequence[PageRecord] = ()
+                 ) -> list[tuple[tuple[PageRecord, ...], list[SourceChat]]]:
+        """The batches of a fold, (pages, chats) each: `chats` in order, packed into batches
+        whose bodies have at most the budget of characters together (a chat above the budget is
+        a batch of its own); `pages`, by path, all in the first batch and not counted against
+        the budget. Without chats and pages there is no batch."""
+        packed: list[list[SourceChat]] = []
         size = 0
         for chat in chats:
-            if batches and size + len(chat.body) <= self._budget_chars:
-                batches[-1].append(chat)
+            if packed and size + len(chat.body) <= self._budget_chars:
+                packed[-1].append(chat)
                 size += len(chat.body)
             else:
-                batches.append([chat])
+                packed.append([chat])
                 size = len(chat.body)
-        return batches
+        first = tuple(sorted(pages, key=lambda page: page.path))
+        if not first:
+            return [((), batch) for batch in packed]
+        if not packed:
+            return [(first, [])]
+        return [(first, packed[0]), *[((), batch) for batch in packed[1:]]]
+
 
 class Splitter:
     """Proposes subtopics for a page grown too large, through `client`, in one call. `prompt` is
@@ -355,26 +375,56 @@ def _validate_split(data: object, allowed: frozenset[str]) -> dict[str, tuple[st
     return groups
 
 
-def _message(topic: str, current: PageContent | None, on_page: list[tuple[str, ChatRecord]],
-             batch: Sequence[SourceChat]) -> str:
-    """The user message of one batch: the topic, the current page, its sources (oldest first)
-    and the batch's chats with the labels that bring them to the page."""
+def _message(topic: str, current: PageContent | None,
+             on_page: Mapping[str, ChatRecord | PageRecord], pages: Sequence[PageRecord],
+             chats: Sequence[SourceChat]) -> str:
+    """The user message of one batch: the topic, the current page, its sources (the chats oldest
+    first, then the pages by path), the batch's new or changed pages and its chats with the
+    labels that bring them to the page; each source with its kind (chat, human, agent) and
+    author, so the model can tell whose statements contradict."""
     page = "none" if current is None else json.dumps(asdict(current), ensure_ascii=False)
-    listed = sorted(on_page, key=lambda pair: (pair[1].chat_date, pair[1].chat_id, pair[0]))
-    lines = [f"- {ref} · {record.chat_date[:10]} · {one_line(record.title)}"
-             for ref, record in listed]
+    listed_chats = sorted(((ref, record) for ref, record in on_page.items()
+                           if isinstance(record, ChatRecord)),
+                          key=lambda pair: (pair[1].chat_date, pair[1].chat_id, pair[0]))
+    listed_pages = sorted(((ref, record) for ref, record in on_page.items()
+                           if isinstance(record, PageRecord)),
+                          key=lambda pair: (pair[1].path, pair[0]))
+    lines = ([f"- {ref} · chat · {_author(record.author)} · {record.chat_date[:10]} · "
+              f"{one_line(record.title)}" for ref, record in listed_chats]
+             + [f"- {ref} · {_page_head(record)}" for ref, record in listed_pages])
     return "\n".join([f"Topic: {topic}", 'Current page (JSON, or "none" for a new page):', page,
-                      "Sources already on the page (ref · date · title):",
+                      "Sources already on the page (ref · kind · author · date · title):",
                       "\n".join(lines) or "none",
-                      "New chats, oldest first:", "\n\n".join(map(_chat_block, batch))])
+                      "New or changed pages (each replaces its earlier version on the page):",
+                      "\n\n".join(map(_page_block, pages)) or "none",
+                      "New chats, oldest first:",
+                      "\n\n".join(map(_chat_block, chats)) or "none"])
+
+
+def _author(author: str | None) -> str:
+    return one_line(author) if author and author.strip() else _NO_AUTHOR
+
+
+def _page_head(page: PageRecord) -> str:
+    """A page after its ref: kind · author · updated (or none) · title."""
+    return (f"{page.kind} · {_author(page.author)} · {page.updated or 'none'} · "
+            f"{one_line(page.title)}")
+
+
+def _page_block(page: PageRecord) -> str:
+    """One new or changed page in the user message: its head line and its body (without
+    leading and trailing blank lines)."""
+    body = page.body.strip("\n")
+    return f"### {page.ref} · {_page_head(page)}\n{body}"
 
 
 def _chat_block(chat: SourceChat) -> str:
-    """One new chat in the user message: its head line, its labels, its chat file body (without
-    leading and trailing blank lines)."""
+    """One new chat in the user message: its head line (with whose chat it is), its labels, its
+    chat file body (without leading and trailing blank lines)."""
     labels = ", ".join(chat.labels) or "none"
     body = chat.body.strip("\n")
-    return (f"### {chat.ref} · {chat.record.chat_date[:10]} · {one_line(chat.record.title)}\n"
+    return (f"### {chat.ref} · {chat.record.chat_date[:10]} · {_author(chat.record.author)} · "
+            f"{one_line(chat.record.title)}\n"
             f"Labels for this topic: {labels}\n{body}")
 
 

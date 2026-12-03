@@ -12,6 +12,7 @@ from spine.wiki.pagefile import (Conflict, Dated, PageContent, PageContext, Page
                                  Section, Statement, page_path,
                                  path_of, render_page, template_headings, validate_page)
 from spine.wiki.plan import PageRules
+from spine.wiki.records import PageRecord
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
                               PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
@@ -25,9 +26,18 @@ TEMPLATE = PAGE_TEMPLATE
 RESERVED = template_headings(TEMPLATE)
 
 
-def _record(ref: str, day: str, title: str = "") -> ChatRecord:
+def _record(ref: str, day: str, title: str = "",
+            author: str = "spine:tcgoellnitz") -> ChatRecord:
     return ChatRecord(chat_id=f"hermes:{ref[5:]}", path=path_of(ref), title=title or ref,
-                      chat_date=f"{day}T10:00:00Z", labels=(TOPIC,), content_fp=f"fp-{ref[5:]}")
+                      chat_date=f"{day}T10:00:00Z", labels=(TOPIC,), content_fp=f"fp-{ref[5:]}",
+                      author=author)
+
+
+def _human(path: str = "homelab/ports.md", body: str = "# Ports\n\nHindsight: 8888.\n", *,
+           kind: str = "human", author: str | None = "tcgoellnitz", title: str = "Ports",
+           updated: str | None = "2026-11-01") -> PageRecord:
+    return PageRecord(path=path, kind=kind, author=author, title=title, description="",
+                      updated=updated, tags=("homelab",), body=body, body_fp=f"fp-{path}")
 
 
 def _chat(ref: str, day: str, body: str = "# Chat\n\nSummary.\n", title: str = "",
@@ -78,11 +88,11 @@ def _user(client: FakeChatClient, i: int) -> str:
     return messages[1]["content"]
 
 
-def _fold(writer, current, sources, chats, tally=None) -> list:
+def _fold(writer, current, sources, chats, tally=None, pages=()) -> list:
     """The checkpoints of writer.fold, (content, refs) per batch: the last holds the new page."""
     seen = []
     writer.fold(TOPIC, current, sources, chats, tally or LLMTally(),
-                lambda content, refs: seen.append((content, refs)))
+                lambda content, refs: seen.append((content, refs)), pages=pages)
     return seen
 
 
@@ -116,14 +126,18 @@ def test_fold_sends_topic_current_page_sources_and_new_chats_in_order():
         f"Topic: {TOPIC}\n"
         'Current page (JSON, or "none" for a new page):\n'
         f"{page_json}\n"
-        "Sources already on the page (ref · date · title):\n"
-        "- 2026/hermes-c80d2500 · 2026-08-31 · Hindsight Memory Alternativen\n"
+        "Sources already on the page (ref · kind · author · date · title):\n"
+        "- 2026/hermes-c80d2500 · chat · spine:tcgoellnitz · 2026-08-31 · "
+        "Hindsight Memory Alternativen\n"
+        "New or changed pages (each replaces its earlier version on the page):\n"
+        "none\n"
         "New chats, oldest first:\n"
-        "### 2026/hermes-2c592a4e · 2026-09-06 · Prüfung des wöchentlichen Laufs\n"
+        "### 2026/hermes-2c592a4e · 2026-09-06 · spine:tcgoellnitz · "
+        "Prüfung des wöchentlichen Laufs\n"
         "Labels for this topic: ai/hermes-agent, ai/hermes-agent/skills\n"
         "# Prüfung\n\nWöchentlich.\n"
         "\n"
-        "### 2026/hermes-9f00aa11 · 2026-09-10 · Update\n"
+        "### 2026/hermes-9f00aa11 · 2026-09-10 · spine:tcgoellnitz · Update\n"
         "Labels for this topic: ai/hermes-agent\n"
         "# Update\n\nNeu.")
 
@@ -137,14 +151,15 @@ def test_new_page_says_none_and_sources_are_listed_oldest_first():
     assert _user(client, 0).startswith(
         f"Topic: {TOPIC}\n"
         'Current page (JSON, or "none" for a new page):\nnone\n'
-        "Sources already on the page (ref · date · title):\nnone\n"
-        "New chats, oldest first:\n### 2026/new · 2026-10-01 · 2026/new\n")
+        "Sources already on the page (ref · kind · author · date · title):\nnone\n"
+        "New or changed pages (each replaces its earlier version on the page):\nnone\n"
+        "New chats, oldest first:\n### 2026/new · 2026-10-01 · spine:tcgoellnitz · 2026/new\n")
     _fold(writer, _content(_page("2026/late")), {"2026/late": late, "2026/early": early},
           [_chat("2026/new", "2026-10-01")])
-    assert ("Sources already on the page (ref · date · title):\n"
-            "- 2026/early · 2026-05-01 · Early\n"
-            "- 2026/late · 2026-09-01 · Late\n"
-            "New chats") in _user(client, 1)
+    assert ("Sources already on the page (ref · kind · author · date · title):\n"
+            "- 2026/early · chat · spine:tcgoellnitz · 2026-05-01 · Early\n"
+            "- 2026/late · chat · spine:tcgoellnitz · 2026-09-01 · Late\n"
+            "New or changed pages") in _user(client, 1)
 
 
 def test_language_and_custom_prompt_fill_the_system_message(tmp_path):
@@ -179,10 +194,11 @@ def test_batches_follow_the_token_budget():
     assert two.startswith(
         f"Topic: {TOPIC}\n"
         f'Current page (JSON, or "none" for a new page):\n{page_json}\n'
-        "Sources already on the page (ref · date · title):\n"
-        "- 2026/c1 · 2026-01-01 · 2026/c1\n"
-        "- 2026/c2 · 2026-02-01 · 2026/c2\n"
-        "New chats, oldest first:\n### 2026/c3 · 2026-03-01 · 2026/c3\n")
+        "Sources already on the page (ref · kind · author · date · title):\n"
+        "- 2026/c1 · chat · spine:tcgoellnitz · 2026-01-01 · 2026/c1\n"
+        "- 2026/c2 · chat · spine:tcgoellnitz · 2026-02-01 · 2026/c2\n"
+        "New or changed pages (each replaces its earlier version on the page):\nnone\n"
+        "New chats, oldest first:\n### 2026/c3 · 2026-03-01 · spine:tcgoellnitz · 2026/c3\n")
 
 
 def test_a_chat_above_the_budget_is_a_batch_of_its_own():
@@ -224,6 +240,91 @@ def test_checkpoint_after_every_batch():
         PageWriter(client, PAGE_PROMPT, batch_tokens=20).fold(
             TOPIC, None, {}, chats, LLMTally(), lambda content, refs: seen.append((content, refs)))
     assert seen == [(_content(pages[0]), ("2026/c1",))]
+
+
+# --- human and agent pages ---
+
+def test_pages_go_into_the_first_batch_before_its_chats():
+    # Two chats, each above the budget (60 characters), and a human page: the page goes into the
+    # first batch, whatever its size, ahead of the chats; the chats are batched as without it.
+    port = _human(body="# Ports\n\n" + "Hindsight: 8888. " * 10 + "\n")
+    chats = [_chat("2026/c1", "2026-01-01", "x" * 100), _chat("2026/c2", "2026-02-01", "x" * 100)]
+    first = _page("@homelab/ports.md", "2026/c1")
+    second = _page("@homelab/ports.md", "2026/c1", "2026/c2", title="Hermes")
+    client = FakeChatClient([json.dumps(first), json.dumps(second)])
+    seen = _fold(PageWriter(client, PAGE_PROMPT, batch_tokens=20, chars_per_token=3.0), None, {},
+                 chats, pages=[port])
+    assert len(client.calls) == 2
+    one, two = _user(client, 0), _user(client, 1)
+    assert "### @homelab/ports.md · human · tcgoellnitz · 2026-11-01 · Ports\n" in one
+    assert one.index("### @homelab/ports.md") < one.index("### 2026/c1 ")
+    assert "### 2026/c1 · 2026-01-01 · spine:tcgoellnitz · 2026/c1\n" in one
+    assert "2026/c2" not in one
+    # In the second batch the page is a source on the page, no longer a new one.
+    assert "### @homelab/ports.md" not in two
+    assert ("- 2026/c1 · chat · spine:tcgoellnitz · 2026-01-01 · 2026/c1\n"
+            "- @homelab/ports.md · human · tcgoellnitz · 2026-11-01 · Ports\n"
+            "New or changed pages (each replaces its earlier version on the page):\nnone\n"
+            ) in two
+    # A reply citing the page is valid; the checkpoints carry its ref.
+    assert seen == [(_content(first), ("@homelab/ports.md", "2026/c1")),
+                    (_content(second), ("@homelab/ports.md", "2026/c1", "2026/c2"))]
+
+
+def test_a_fold_of_pages_only_is_one_call():
+    port = _human()
+    note = _human("agents/hermes.md", "Hermes runs on the Mini.\n", kind="agent", author="hermes",
+                  title="Hermes notes", updated=None)
+    reply = _page("@homelab/ports.md", "@agents/hermes.md")
+    client = FakeChatClient([json.dumps(reply)])
+    seen = _fold(PageWriter(client, PAGE_PROMPT), None, {}, [], pages=[port, note])
+    assert len(client.calls) == 1
+    assert seen == [(_content(reply), ("@agents/hermes.md", "@homelab/ports.md"))]
+    assert _user(client, 0).endswith(
+        "New or changed pages (each replaces its earlier version on the page):\n"
+        "### @agents/hermes.md · agent · hermes · none · Hermes notes\n"
+        "Hermes runs on the Mini.\n"
+        "\n"
+        "### @homelab/ports.md · human · tcgoellnitz · 2026-11-01 · Ports\n"
+        "# Ports\n\nHindsight: 8888.\n"
+        "New chats, oldest first:\n"
+        "none")
+
+
+def test_sources_list_chats_by_date_then_pages_by_path():
+    sources = {"@zeta/z.md": _human("zeta/z.md", title="Z", author=None, updated=None),
+               "2026/late": _record("2026/late", "2026-09-01", "Late", author="spine:karl"),
+               "@alpha/a.md": _human("alpha/a.md", kind="agent", author="hermes", title="A"),
+               "2026/early": _record("2026/early", "2026-05-01", "Early", author="")}
+    changed = _human("zeta/z.md", "Neu.\n", title="Z", author=None, updated=None)
+    reply = _page("@zeta/z.md", "2026/late", "@alpha/a.md", "2026/early")
+    client = FakeChatClient([json.dumps(reply)])
+    current = _content(_page("2026/late"))
+    seen = _fold(PageWriter(client, PAGE_PROMPT), current, sources, [], pages=[changed])
+    assert seen == [(_content(reply), ("@zeta/z.md",))]
+    assert ("Sources already on the page (ref · kind · author · date · title):\n"
+            "- 2026/early · chat · unknown · 2026-05-01 · Early\n"
+            "- 2026/late · chat · spine:karl · 2026-09-01 · Late\n"
+            "- @alpha/a.md · agent · hermes · 2026-11-01 · A\n"
+            "- @zeta/z.md · human · unknown · none · Z\n"
+            "New or changed pages (each replaces its earlier version on the page):\n"
+            "### @zeta/z.md · human · unknown · none · Z\nNeu.\n"
+            "New chats, oldest first:\nnone") in _user(client, 0)
+
+
+def test_a_batch_may_not_cite_a_page_that_is_not_folded():
+    chats = [_chat("2026/a", "2026-01-01")]
+    bad = json.dumps(_page("2026/a", "@homelab/ports.md"))
+    message, _, _ = _fold_error([bad, bad], chats)
+    assert message.startswith("invalid page after 2 attempts: state[0].sources: "
+                              "'@homelab/ports.md' is not a source of this page")
+
+
+def test_shipped_page_prompt_describes_pages_and_conflicts():
+    text = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
+    for word in ("conflicts", "human", "agent", "word for word",
+                 "new or changed pages", "[@homelab/ports.md]"):
+        assert word in text
 
 
 def test_no_chats_calls_nothing():
