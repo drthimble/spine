@@ -235,6 +235,12 @@ class _Step:
         self.paused: set[str] = set()
         self.copies: set[tuple[str, str]] = set()
         self.given: set[str] = set()
+        # The topics whose path was made in this run (new, or next to an adopted page), and
+        # those of them _meta/paths.toml holds already.
+        self.fresh: set[str] = set()
+        self.kept: set[str] = set()
+        # The topics whose new path could not be kept: neither folded nor written.
+        self.unkept: set[str] = set()
         # The paths of the pages written in this run, and those deleted.
         self.written: set[str] = set()
         self.deleted_paths: list[str] = []
@@ -246,6 +252,10 @@ class _Step:
         forced = llm if force is ALL else set(force)
         for topic in sorted(forced - set(view.pages)):
             self.report.problems.append(f"{topic}: not regenerated, it has no generated page")
+        for topic in sorted(forced - llm & set(view.pages)):
+            self.report.problems.append(
+                f"{topic}: not regenerated, a list of links has nothing to rebuild")
+            self.progress(f"page {topic}: a list of links, nothing to rebuild")
         self._fold_all(view, lambda topic: "command" if topic in forced else None)
         split = self._split_all(view)
         if split:
@@ -263,7 +273,7 @@ class _Step:
                         split_into=into))
         self._delete_orphans(view)
         self._render(view)
-        self._write_paths(view)
+        self._write_paths(view.pages)
         report = self.report
         for kind in self.done.values():
             setattr(report, kind, getattr(report, kind) + 1)
@@ -328,6 +338,8 @@ class _Step:
                 self.paused.add(topic)
                 continue
             path = where.path
+            if where.how in ("adopted", "new"):
+                self.fresh.add(topic)
             if where.how == "adopted":
                 path = self._new_path(topic, creation_folder(topic, registered))
             elif where.how == "new":
@@ -354,6 +366,14 @@ class _Step:
     def _read(self, state: WikiState) -> _View:
         pages = all_topics(state.model, self.tagged)
         self._locate(pages)
+        # The paths are kept before any page or page data is written: a run that ends early
+        # leaves no page Spine would not find again.
+        if self._write_paths(pages):
+            self.kept |= self.fresh
+        else:
+            for topic in sorted(self.fresh - self.kept):
+                self._fail(topic, f"its path could not be kept in {PATHS_FILE}")
+                self.unkept.add(topic)
         want = wanted(state.model, state.chats, frozenset(pages))
         forms = {topic: page_form(len(want[topic]), sum(
                      page.kind == "agent" for page in self.tagged.get(topic, {}).values()))
@@ -485,9 +505,10 @@ class _Step:
         done: dict[str, tuple[str, ...]] = {}
         for topic in view.pages:
             data, want = view.datas.get(topic), view.want[topic]
-            if topic in self.paused or view.forms[topic] != "llm" or data is None or not split_due(
-                    data, len(want), content_chars(data.content), self.chars_per_token,
-                    self.page_rules, self.rules):
+            if (topic in self.paused or view.forms[topic] != "llm" or data is None
+                    or not want or not split_due(
+                        data, len(want), content_chars(data.content), self.chars_per_token,
+                        self.page_rules, self.rules)):
                 continue
             try:
                 into = self._split(view, topic, data, want)
@@ -600,35 +621,46 @@ class _Step:
         did not fail in this run; not a topic that rests. Write it if it passes validate_page
         and Spine may write its path (else the topic fails, "path taken"); an invalid one fails
         and its old page stays. A page links what exists after the step: files on disk and the
-        pages rendered here."""
-        todo = [topic for topic in view.pages
-                if topic not in self.unfinished and topic not in self.paused
-                and (view.forms[topic] == "links" or topic in view.datas)]
-        rendered = {self.paths[topic] for topic in todo}
-
-        def exists(path: str) -> bool:
-            return path in rendered or (self.root / path).is_file()
-
+        pages written here; when a page fails, the others are rendered again without it."""
+        todo = []
+        for topic in view.pages:
+            if (topic in self.unfinished or topic in self.paused or topic in self.unkept
+                    or (view.forms[topic] == "llm" and topic not in view.datas)):
+                continue
+            if not self._writable(topic, self.paths[topic]):
+                self._fail(topic, "path taken")
+                continue
+            todo.append(topic)
         headings = template_headings(self.template)
         link_headings = template_headings(self.links_template)
         records = {ref: chat for chat in view.state.chats
                    if (ref := _ref(chat.path)) is not None}
-        for topic in todo:
+        while True:
+            good = {self.paths[topic] for topic in todo}
+
+            def exists(path: str) -> bool:
+                return path in good or (self.root / path).is_file()
+
+            texts: dict[str, str] = {}
+            for topic in todo:
+                path = self.paths[topic]
+                ctx = self._context(view, topic, exists, records)
+                if view.forms[topic] == "links":
+                    text = render_link_page(topic, ctx, self.links_template, path=path)
+                    findings = validate_page(text, link_headings, exists, path, slug=self.slug,
+                                             synthesized=False)
+                else:
+                    text = render_page(view.datas[topic], ctx, self.template, path=path)
+                    findings = validate_page(text, headings, exists, path, slug=self.slug)
+                if findings:
+                    self._fail(topic, "invalid page: " + "; ".join(findings))
+                else:
+                    texts[topic] = text
+            if len(texts) == len(todo):
+                break
+            todo = list(texts)
+        for topic, text in texts.items():
             path = self.paths[topic]
-            if not self._writable(topic, path):
-                self._fail(topic, "path taken")
-                continue
-            ctx = self._context(view, topic, exists, records)
-            if view.forms[topic] == "links":
-                text = render_link_page(topic, ctx, self.links_template, path=path)
-                findings = validate_page(text, link_headings, exists, path, slug=self.slug,
-                                         synthesized=False)
-            else:
-                text = render_page(view.datas[topic], ctx, self.template, path=path)
-                findings = validate_page(text, headings, exists, path, slug=self.slug)
-            if findings:
-                self._fail(topic, "invalid page: " + "; ".join(findings))
-                continue
             try:
                 write_file(self.root / path, text, repo=self.root)
             except OSError as exc:
@@ -674,19 +706,22 @@ class _Step:
 
     # --- step 7: paths.toml, links of the human and agent pages ---
 
-    def _write_paths(self, view: _View) -> None:
-        """Write `_meta/paths.toml`: the path of every page found or made in this run, the kept
-        path of a topic that rests, and of a topic without a page whose files could not be
-        deleted. Not written while it would be empty and is missing."""
+    def _write_paths(self, pages: Collection[str]) -> bool:
+        """Write `_meta/paths.toml`: the path of every page of `pages` found or made in this
+        run, the kept path of a topic that rests, and of a topic without a page whose files are
+        not deleted (yet). Not written while it would be empty and is missing. Whether it holds
+        these paths now; a file that cannot be written is a problem."""
         paths = {**self.registry,
-                 **{topic: path for topic, path in self.paths.items() if topic in view.pages}}
+                 **{topic: path for topic, path in self.paths.items() if topic in pages}}
         file = self.root / PATHS_FILE
         if not paths and not os.path.lexists(file):
-            return
+            return True
         try:
             write_file(file, render_paths(paths), repo=self.root)
         except OSError as exc:
             self.report.problems.append(f"{PATHS_FILE}: {os_reason(exc)}")
+            return False
+        return True
 
     def _broken_links(self) -> tuple[tuple[str, str], ...]:
         """(page, destination) of every link of a human or agent page to no file of the repo
