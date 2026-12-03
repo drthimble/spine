@@ -699,9 +699,9 @@ _GENERATED = ("README.md", "INDEX.md", "SCHEMA.md", "wiki-schema.toml", "_meta/m
               "_meta/pages/ai/x.json")
 
 
-def _page(body: str, front: str = "synthesized: true") -> str:
-    """A page with the front matter `front`: by default one spine wrote; an own page has no
-    `synthesized: true`."""
+def _page(body: str, front: str = 'author: "spine"\nsynthesized: true') -> str:
+    """A page with the front matter `front`: by default one spine wrote; an own page has a
+    person's `author`, or none."""
     return f"---\ntitle: A page\n{front}\n---\n\n{body}"
 
 
@@ -778,30 +778,34 @@ def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
         assert head_commit(b) == local and _status(b) == "" and not _merging(b)
 
 
-def test_conflict_in_a_page_takes_spines_side_whatever_it_holds(tmp_path):
-    """pages/ is spine's alone: a page without `synthesized: true` on either side, one whose
-    front matter cannot be read, or one spine deleted while the forge holds such a page, takes
-    this side, as spine's generated files do."""
-    own = "title: Mine"
+def _page_conflict(folder, base, remote, local):
+    """README.md and pages/ai/x.md changed on both sides (`local` None: deleted here); the merge
+    fetched, not run: (the clone b, its HEAD)."""
+    folder.mkdir()
+    origin, a, b = _base(folder, {"README.md": "base\n", "pages/ai/x.md": base})
+    _commit(a, "remote", {"README.md": "remote\n", "pages/ai/x.md": remote})
+    assert push(a, "main", None).ok
+    _commit(b, "local", {"README.md": "local\n"})
+    if local is None:
+        local_head = _remove(b, "local removes", "pages/ai/x.md")
+    else:
+        local_head = _commit(b, "local page", {"pages/ai/x.md": local})
+    fetch(b, None)
+    return b, local_head
+
+
+# A page's own front matter: a person adopted it.
+_ADOPTED = 'author: "tcgoellnitz"'
+
+
+def test_conflict_in_a_page_takes_spines_side_while_the_forges_page_is_spines(tmp_path):
+    """The forge's side of a page is spine's (its `author`): this side wins, whatever it holds
+    here (adopted here, deleted here), as spine's generated files do."""
     for name, base, remote, local in (
-            ("own on both sides", _page("base\n", own), _page("remote\n", own),
-             _page("local\n", own)),
-            ("taken over in the forge", _page("base\n"), _page("remote\n", own),
-             _page("local\n")),
-            ("taken over here", _page("base\n"), _page("remote\n"), _page("local\n", own)),
-            ("unreadable front matter", _page("base\n"), "no front matter\n", _page("local\n")),
-            ("own page deleted here", _page("base\n", own), _page("remote\n", own), None)):
-        folder = tmp_path / name.replace(" ", "-")
-        folder.mkdir()
-        origin, a, b = _base(folder, {"README.md": "base\n", "pages/ai/x.md": base})
-        _commit(a, "remote", {"README.md": "remote\n", "pages/ai/x.md": remote})
-        assert push(a, "main", None).ok
-        _commit(b, "local", {"README.md": "local\n"})
-        if local is None:
-            local_head = _remove(b, "local removes", "pages/ai/x.md")
-        else:
-            local_head = _commit(b, "local page", {"pages/ai/x.md": local})
-        fetch(b, None)
+            ("spine's on both sides", _page("base\n"), _page("remote\n"), _page("local\n")),
+            ("adopted here", _page("base\n"), _page("remote\n"), _page("local\n", _ADOPTED)),
+            ("deleted here", _page("base\n"), _page("remote\n"), None)):
+        b, local_head = _page_conflict(tmp_path / name.replace(" ", "-"), base, remote, local)
         assert merge_remote(b, "main") == "merged", name
         assert head_commit(b) != local_head and _status(b) == "" and not _merging(b), name
         assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
@@ -809,6 +813,24 @@ def test_conflict_in_a_page_takes_spines_side_whatever_it_holds(tmp_path):
             assert not (b / "pages/ai/x.md").exists(), name
         else:
             assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == local, name
+
+
+def test_conflict_in_a_page_adopted_in_the_forge_is_never_resolved(tmp_path):
+    """The forge's side of a page is not spine's (a person's `author`, none, a front matter that
+    cannot be read): the conflict is the user's, the merge aborts as any other conflict, and
+    spine's page never goes back over the adopted one."""
+    for name, remote, local in (
+            ("adopted in the forge", _page("remote\n", _ADOPTED), _page("local\n")),
+            ("no author in the forge", _page("remote\n", "title: Mine"), _page("local\n")),
+            ("unreadable front matter", "no front matter\n", _page("local\n")),
+            ("adopted there, deleted here", _page("remote\n", _ADOPTED), None)):
+        b, local_head = _page_conflict(tmp_path / name.replace(" ", "-").replace(",", ""),
+                                       _page("base\n"), remote, local)
+        with pytest.raises(WikiRepoError) as exc:
+            merge_remote(b, "main")
+        assert str(exc.value) == (f"merging origin/main failed (conflict in README.md, "
+                                  f"pages/ai/x.md); resolve it in {b} by hand"), name
+        assert head_commit(b) == local_head and _status(b) == "" and not _merging(b), name
 
 
 def test_a_refused_resolution_aborts_the_merge(tmp_path):

@@ -417,23 +417,32 @@ def test_conflict_on_pull_leaves_the_repo_clean_and_pushes_nothing(wiki):
     assert wiki.remote() == remote
 
 
-def test_conflict_in_a_page_written_by_hand_takes_spines_side(wiki):
-    """pages/ is spine's alone: a page without `synthesized: true` edited here and in the forge
-    takes this side, beside spine's generated files."""
+def test_conflict_in_a_page_follows_the_forges_author(wiki):
+    """A page edited here and in the forge beside spine's generated files: while the forge's
+    page is spine's (`author: "spine"`) this side wins; a page that is not spine's there (no
+    `author`, a person's) is the user's conflict: the merge aborts and nothing goes over it."""
     _base(wiki)
-    page = "pages/ai/mine.md"
-    own = "---\ntitle: Mine\n---\n\nMy notes.\n"
-    wiki.web_commit({page: own})
-    assert wiki.sink.pull() == "merged"
-    forge = own.replace("My notes.", "My notes, edited in the forge.")
-    wiki.web_commit({page: forge, "README.md": "index, edited in the forge\n"})
-    local = own.replace("My notes.", "My notes, edited here.")
-    (wiki.repo / page).write_text(local, encoding="utf-8")
-    (wiki.repo / "README.md").write_text("index, edited here\n", encoding="utf-8")
-    git(wiki.repo, "commit", "-q", "-am", "edited here")
-    assert wiki.sink.pull() == "merged"
-    assert git(wiki.repo, "status", "--porcelain").stdout == ""
-    assert wiki.text(page) == local and wiki.text("README.md") == "index, edited here\n"
+    for name, front in (("ours.md", 'author: "spine"\ntitle: Ours'), ("mine.md", "title: Mine")):
+        page = f"pages/ai/{name}"
+        own = f"---\n{front}\n---\n\nMy notes.\n"
+        wiki.web_commit({page: own})
+        assert wiki.sink.pull() == "merged"
+        forge = own.replace("My notes.", "My notes, edited in the forge.")
+        wiki.web_commit({page: forge, "README.md": f"index, edited in the forge {name}\n"})
+        local = own.replace("My notes.", "My notes, edited here.")
+        (wiki.repo / page).write_text(local, encoding="utf-8")
+        (wiki.repo / "README.md").write_text(f"index, edited here {name}\n", encoding="utf-8")
+        git(wiki.repo, "commit", "-q", "-am", "edited here")
+        if name == "ours.md":
+            assert wiki.sink.pull() == "merged"
+        else:
+            with pytest.raises(WikiRepoError) as exc:
+                wiki.sink.pull()
+            assert str(exc.value) == (f"merging origin/main failed (conflict in README.md, "
+                                      f"{page}); resolve it in {wiki.root} by hand")
+        assert git(wiki.repo, "status", "--porcelain").stdout == ""
+        assert wiki.text(page) == local and wiki.text("README.md") == (
+            f"index, edited here {name}\n")
 
 
 def test_known_git_refusals_pass_through(wiki):

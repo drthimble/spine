@@ -9,12 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.wiki import git
+from spine.wiki.authors import owned_by_spine
 from spine.wiki.git import WikiRepoError
 from spine.wiki.repo import commit_all
 
-# The files spine generates and rewrites (the WIKI_PATHS but the chat files; pages/ is spine's
-# alone): a merge whose conflicts all lie in them takes spine's side. Never a chat file,
-# _meta/topics.toml or a page of the user's, which are the user's too.
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files): a merge whose
+# conflicts all lie in them takes spine's side. Never a chat file or _meta/topics.toml, which are
+# the user's too. A page below pages/ counts only while the merged side's page is spine's (its
+# `author` line, not its path: _adopted); a page a human adopted there is the user's.
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|chats/[0-9]{4}/README\.md"
                         r"|pages/.+|_meta/pages/.+")
@@ -96,8 +98,9 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
     in spine's generated files alone (_GENERATED; after the forge squash-merged an older state
-    of spine's pull request) takes spine's side and commits the merge: "merged". Any other
-    conflict aborts the merge, leaving
+    of spine's pull request) takes spine's side and commits the merge: "merged"; a page the
+    merged side holds as no page of spine's (a human adopted it, or its front matter cannot be
+    read: _adopted) is no generated file. Any other conflict aborts the merge, leaving
     the tree as before, and raises WikiRepoError naming the files; so does a merge left
     unfinished in `repo`, which stays as it is. Any other failure raises WikiRepoError with
     git's message. A merge commit names `author` (git.Author; None: git's identity) as its
@@ -118,8 +121,9 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
         failure = None
         if files and all(_GENERATED.fullmatch(name) for name in files):
             try:
-                _take_ours(repo, files, author)
-                return "merged"
+                if not _adopted(repo, files):
+                    _take_ours(repo, files, author)
+                    return "merged"
             except WikiRepoError as exc:
                 failure = str(exc)
         abort = git.run(repo, "merge", "--abort")
@@ -138,6 +142,38 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
     return "up to date" if head_commit(repo) == before else "merged"
 
 
+def _adopted(repo: Path, files: list[str]) -> bool:
+    """Whether a page among the conflicted `files` (below pages/) is not spine's on the merged
+    side (stage 3, `git show :3:<path>`): its front matter names a human or cannot be read. A
+    side that deleted the page holds none, and so adopts nothing; a page git cannot show is not
+    spine's."""
+    pages = [name for name in files if name.startswith("pages/")]
+    stages = _stages(repo, pages)
+    for name in pages:
+        if "3" not in stages.get(name, ()):
+            continue
+        theirs = git.run(repo, "show", f":3:{name}")
+        if theirs.returncode != 0 or not owned_by_spine(theirs.stdout):
+            return True
+    return False
+
+
+def _stages(repo: Path, files: list[str]) -> dict[str, set[str]]:
+    """The stages of the unmerged `files` in `repo`'s index, by name: "2" the current branch's
+    side, "3" the merged one's; a side that deleted the file has none."""
+    stages: dict[str, set[str]] = {}
+    if not files:
+        return stages
+    # Each path literally: a page's name may hold a glob character. "<mode> <object>
+    # <stage>\t<path>" per entry.
+    specs = [f":(literal){name}" for name in files]
+    for entry in git.output(repo, "ls-files", "-u", "-z", "--", *specs).split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            stages.setdefault(name, set()).add(meta.split()[2])
+    return stages
+
+
 def _take_ours(repo: Path, files: list[str], author: git.Author | None) -> None:
     """Resolve the conflict of a merge in `repo` in `files` (all of _GENERATED) with the current
     branch's side (removed where it deleted the file) and commit the merge with git's message and
@@ -145,13 +181,7 @@ def _take_ours(repo: Path, files: list[str], author: git.Author | None) -> None:
     merge."""
     # Each path literally: a page's name may hold a glob character.
     specs = [f":(literal){name}" for name in files]
-    # "<mode> <object> <stage>\t<path>" per entry: stage 2 is the current branch's side, 3 the
-    # merged one's; a side that deleted the file has none.
-    stages: dict[str, set[str]] = {}
-    for entry in git.output(repo, "ls-files", "-u", "-z", "--", *specs).split("\0"):
-        if entry:
-            meta, name = entry.split("\t", 1)
-            stages.setdefault(name, set()).add(meta.split()[2])
+    stages = _stages(repo, files)
     kept = [spec for name, spec in zip(files, specs) if "2" in stages.get(name, ())]
     gone = [spec for name, spec in zip(files, specs) if "2" not in stages.get(name, ())]
     steps = []

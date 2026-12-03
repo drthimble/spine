@@ -1085,6 +1085,9 @@ def test_rewrite_leaves_a_file_a_human_adopted(wiki):
     adopted = _adopt(wiki, path)
     wiki.enrich(base, "ai/x", title="Base anew")
     wiki.enrich(lora, "ai/x", title="Lora anew")
+    # Delivered earlier in the run: the file is among the run's files not spine's already.
+    (item,) = wiki.sink.render_chat(base, wiki.log.events_for_document(base))
+    assert wiki.sink.upsert(item, force=True) == "not spine's"
     seen = []
     details = wiki.sink.rewrite(wiki.log.events_for_document,
                                 progress=lambda *call: seen.append(call))
@@ -1120,6 +1123,7 @@ def test_delete_leaves_a_file_a_human_adopted(wiki):
     head = wiki.head()
     assert wiki.sink.delete([doc]) is None
     assert (wiki.text(path), wiki.head()) == (adopted, head)
+    assert wiki.sink.last_kept == (path,)
     wiki.use()                                        # the next command
     assert wiki.sink.finish()["foreign"] == [path]
     assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [

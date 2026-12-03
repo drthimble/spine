@@ -28,7 +28,7 @@ from spine.check import iter_checks
 from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, bank_of,
                           home_wiki, load_config)
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
-                          refuse_v1_database)
+                          deleted_status, refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.tags import EffectiveTags, stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import THINKING_LINE
@@ -1147,7 +1147,7 @@ def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
     pull_requests = {name: getattr(sink, "last_publish", {}).get("pull_request")
                      for name, sink in sinks}
     for name, status in report.sinks.items():
-        url = pull_requests.get(name) if status == "deleted" else None
+        url = pull_requests.get(name) if status.startswith("deleted") else None
         print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
     return {"document_id": report.document_id, "purged": report.purged,
             "sinks": dict(report.sinks), "pending": report.failed + list(untouched)}
@@ -1350,7 +1350,9 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             failed.append(document_id)
             print(f"rejected {document_id}: removal failed: {exc_text(exc)}")
         else:
-            print(f"rejected {document_id}: removed from {name}")
+            status = deleted_status(runner.sink)
+            print(f"rejected {document_id}: removed from {name}"
+                  + status.removeprefix("deleted"))
     if failed:
         print("re-run reject to retry the removal (the chat stays rejected)")
         return 2

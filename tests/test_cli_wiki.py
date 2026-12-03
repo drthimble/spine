@@ -764,6 +764,29 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
 
 
 @needs_git
+def test_cli_delete_names_a_chat_file_a_human_adopted(tmp_path, capsys):
+    """The chat file of the chat is a human's (its author names them): the wiki leaves it, and
+    the delete says so; the deletion itself goes through."""
+    from tests.wiki_helpers import commits, git, init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    chat = repo / "chats" / "2026" / "perplexity-chat.md"
+    chat.parent.mkdir(parents=True)
+    text_before = (f'---\nauthor: "tcgoellnitz"\nchat_id: "{doc}"\nchat_date: "2026-06-06"\n'
+                   f'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n')
+    chat.write_text(text_before, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "mine")
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    assert ("  wiki: deleted (kept, not spine's: chats/2026/perplexity-chat.md)"
+            in capsys.readouterr().out.splitlines())
+    assert text(chat) == text_before
+    assert commits(repo) == ["mine"]
+
+
+@needs_git
 def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
     """The sink settings never travel on the argparse namespace: a sync over a Hindsight sink
     and a wiki, and a delete, end with args exactly as the parser left it (same keys, same
@@ -1719,6 +1742,23 @@ def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == [f"rejected {w.doc}: removed from wiki"]
     assert (w.repo / "notes" / "remote.md").exists() and not (w.repo / path).exists()
     assert w.remote() == w.head() and path not in w.remote_files()
+
+
+@needs_git
+def test_cli_reject_names_a_chat_file_a_human_adopted(tmp_path, monkeypatch, capsys):
+    """A human adopted the chat file in the forge: reject leaves it and says so."""
+    import re
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='approval = "manual"\n')
+    assert main(["approve", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path = w.chat_path()
+    w.web_commit({path: lambda old: re.sub(r"^author: .*$", 'author: "tcgoellnitz"', old,
+                                           count=1, flags=re.MULTILINE)})
+    capsys.readouterr()
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"rejected {w.doc}: removed from wiki (kept, not spine's: {path})"]
+    assert 'author: "tcgoellnitz"' in text(w.repo / path)
 
 
 @needs_git

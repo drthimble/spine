@@ -51,6 +51,27 @@ def test_delete_removes_every_branch_everywhere(tmp_path):
     log.close()
 
 
+def test_a_sink_that_kept_files_not_spines_names_them(tmp_path):
+    """A wiki leaves the chat files a human adopted (WikiSink.last_kept): its deletion went
+    through, and its status names the files kept."""
+    log, sink = _synced(tmp_path, BASE)
+    (doc,) = log.document_ids()
+
+    class Keeping(FakeSink):
+        last_kept = ()
+
+        def delete(self, document_ids):
+            super().delete(document_ids)
+            self.last_kept = ("chats/2026/a.md", "chats/2026/b.md")
+
+    keeping = Keeping()
+    r = delete_document(doc, log=log, sinks=[("hs", sink), ("wiki", keeping)], deleted_at=ING)
+    assert r.sinks == {"hs": "deleted",
+                       "wiki": "deleted (kept, not spine's: chats/2026/a.md, chats/2026/b.md)"}
+    assert r.ok and r.purged
+    log.close()
+
+
 def test_sink_without_delete_is_reported_unsupported(tmp_path):
     log, _ = _synced(tmp_path, BASE)
     (doc,) = log.document_ids()

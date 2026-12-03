@@ -116,6 +116,9 @@ class WikiSink:
         # What publish returned in the last delete ({} before one, or when it failed): the CLI
         # names a pull request of a deletion from it.
         self.last_publish: dict = {}
+        # The chat files the last delete left because they are not spine's (by path): the CLI
+        # names them.
+        self.last_kept: tuple[str, ...] = ()
         self._reset()
 
     def pull(self) -> str:
@@ -172,24 +175,25 @@ class WikiSink:
             raise ChatNotRendered(document_id, Message("chat.no_enrichment", {}))
         return enrichment
 
-    def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> None:
+    def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> str:
         """Write the chat file unless it is there for the same content. Its names (`path`, then
         the `fallbacks`) are tried in order: a file of this chat under one of them is its file;
         a name holding another chat's file is skipped. Its file of the same content fingerprint
         is left as it is, hand edits and all ("unchanged"), unless `force` (rewrite: the chat
         enriched anew). Its file that is not spine's (a human adopted it: owned_by_spine) is
-        never written: the run names it (`foreign`) and counts it nowhere. Else, the chat grown
-        or forced, the new text is built first: the labels a split gave the old file are kept
-        (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
-        state for the topics of the labels, and a broken topics.toml fails the chat). A text equal to the old file's is not written, and nothing
-        is committed ("unchanged"; for a grown chat the front matter always differs). Else,
-        before the new text is written ("rewritten"), a file git does not hold as it is (a hand
-        edit not committed yet) is committed alone (_keep_hand_edit), so the edit stays in the history.
-        Without a file of the chat, it is written under the first free name ("new"). A file
-        that cannot be read is never overwritten, nor another chat's, nor one that cannot be
-        committed so first: RuntimeError on an unreadable name (before any later name), when
-        every name is taken or that commit fails, and the runner retries the chat on the next
-        run."""
+        never written ("not spine's"): the run names it (`foreign`) and counts it nowhere. Else,
+        the chat grown or forced, the new text is built first: the labels a split gave the old
+        file are kept (keep_split_labels; the first rewrite of a run whose labels changed reads
+        the wiki's state for the topics of the labels, and a broken topics.toml fails the chat).
+        A text equal to the old file's is not written, and nothing is committed ("unchanged";
+        for a grown chat the front matter always differs). Else, before the new text is written
+        ("rewritten"), a file git does not hold as it is (a hand edit not committed yet) is
+        committed alone (_keep_hand_edit), so the edit stays in the history. Without a file of
+        the chat, it is written under the first free name ("new"). Returns the outcome in
+        quotes. A file that cannot be read is never overwritten, nor another chat's, nor one
+        that cannot be committed so first: RuntimeError on an unreadable name (before any later
+        name), when every name is taken or that commit fails, and the runner retries the chat
+        on the next run."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -208,23 +212,25 @@ class WikiSink:
                 continue
             if not owned_by_spine(old):
                 self._foreign.add(name)
-                return
+                return "not spine's"
             if front["content_fingerprint"] == item.content_fp and not force:
-                self._counts["unchanged"] += 1
-                return
+                return self._counted("unchanged")
             text = self._keep_splits(item.text, front["topics"])
             if text == old:
-                self._counts["unchanged"] += 1
-                return
+                return self._counted("unchanged")
             self._keep_hand_edit(name)
             write_file(file, text, repo=self.repo)
-            self._counts["rewritten"] += 1
-            return
+            return self._counted("rewritten")
         if free is None:
             raise RuntimeError(
                 f"{item.path}: every name is taken by another chat ({', '.join(names)})")
         write_file(self.repo / free, item.text, repo=self.repo)
-        self._counts["new"] += 1
+        return self._counted("new")
+
+    def _counted(self, outcome: str) -> str:
+        """Count the chat as `outcome` ("new", "rewritten", "unchanged") and return it."""
+        self._counts[outcome] += 1
+        return outcome
 
     def _keep_hand_edit(self, name: str) -> None:
         """Before the chat file `name` (relative to the repo) is rewritten: commit it alone when
@@ -317,24 +323,15 @@ class WikiSink:
         try:
             chats, _ = scan_chats(check_repo(self.repo))
             for i, chat in enumerate(chats, 1):
-                rewritten, foreign = self._counts["rewritten"], len(self._foreign)
                 try:
                     item = self._rewritable(chat, events_of(chat.chat_id), since)
-                    if item is not None:
-                        self.upsert(item, force=True)
+                    status = "skipped" if item is None else self.upsert(item, force=True)
                 except RuntimeError as exc:
                     failures.append(f"{chat.chat_id}: {exc}")
                     status = f"failed: {exc}"
                 else:
-                    if item is None:
+                    if status in ("skipped", "not spine's"):
                         skipped += 1
-                        status = "skipped"
-                    elif len(self._foreign) > foreign:
-                        skipped += 1
-                        status = "not spine's"
-                    else:
-                        status = ("rewritten" if self._counts["rewritten"] > rewritten
-                                  else "unchanged")
                 if progress is not None:
                     progress(i, len(chats), chat.chat_id, status)
         except BaseException:
@@ -367,18 +364,19 @@ class WikiSink:
         delete builds the sink without the CLI's check), and RuntimeError when a file under one
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
         own. Both before anything is removed. A file of the chat that is not spine's (a human
-        adopted it) is left, neither removed nor committed; the next run's review.md names it.
-        Then, with a forge, it publishes (titled `spine: delete chat files`), also when nothing was left to remove, so a re-run publishes what a
-        failed call could not; a failure there is a PublishError (a RuntimeError) "publish
-        failed: …", with the chat file removed and committed. What publish returned is kept as
-        `last_publish` ({} on any failure)."""
-        self.last_publish = {}
+        adopted it) is left, neither removed nor committed, and kept as `last_kept` (its path;
+        the CLI names it, the next run's review.md too). Then, with a forge, it publishes (titled
+        `spine: delete chat files`), also when nothing was left to remove, so a re-run publishes
+        what a failed call could not; a failure there is a PublishError (a RuntimeError)
+        "publish failed: …", with the chat file removed and committed. What publish returned is
+        kept as `last_publish` ({} on any failure)."""
+        self.last_publish, self.last_kept = {}, ()
         root = check_repo(self.repo)
         ids = set(document_ids)
         names = {name.rsplit("/", 1)[1]
                  for document_id in document_ids for name in chat_paths(document_id, "0000")}
         chats = root / "chats"
-        doomed = []
+        doomed, kept = [], []
         for file in sorted(chats.glob("**/*.md")):
             if file.name == "README.md":
                 continue
@@ -395,7 +393,9 @@ class WikiSink:
                 if owned_by_spine(text):
                     doomed.append(file)
                 else:
-                    self._foreign.add(file.relative_to(root).as_posix())
+                    kept.append(file.relative_to(root).as_posix())
+        self.last_kept = tuple(kept)
+        self._foreign.update(kept)
         for file in doomed:
             file.unlink()
         message = f"spine: delete {len(doomed)} chat file(s)"

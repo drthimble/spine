@@ -562,8 +562,9 @@ def test_review_lists_the_files_not_spines():
     foreign = ["pages/ai/b.md", "chats/2026/a.md", "chats/2026/c%d.md"]
     text = render_review(model, [], unreadable, Rules(review_limit=1), {}, [], foreign=foreign)
     assert section(text, "Not written: not spine's") == [
-        "A human adopted these files (their `author` is not spine's), or their front matter "
-        "cannot be read: spine leaves them as they are.",
+        "A human adopted these files (their `author` is not spine's), or spine cannot read them "
+        "(a front matter it cannot read, a symbolic link, a file it cannot open): spine leaves "
+        "them as they are.",
         "- chats/2026/c%d.md",
         "- pages/ai/b.md",
     ]

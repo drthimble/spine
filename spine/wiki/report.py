@@ -26,8 +26,9 @@ if TYPE_CHECKING:
 
 
 # The hint of review.md's section of the files not spine's.
-_NOT_SPINES = ("A human adopted these files (their `author` is not spine's), or their front matter "
-               "cannot be read: spine leaves them as they are.")
+_NOT_SPINES = ("A human adopted these files (their `author` is not spine's), or spine cannot read "
+               "them (a front matter it cannot read, a symbolic link, a file it cannot open): "
+               "spine leaves them as they are.")
 
 
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
@@ -128,7 +129,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
     `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
     they reached that many), dormant topics (dated by their first dormant day), the unreadable
     chat files `(path, reason)` by path, the files spine did not write because they are not
-    spine's (`foreign`: a human adopted them or their front matter cannot be read; by path, one
+    spine's (`foreign`: a human adopted them, or they cannot be read; by path, one
     that is among the unreadable chat files left out, with a hint); then from `pages`, the status
     of the pages after the page step: the pages written (by their last rebuild, with its
     reason), the splits, the pages too large (largest first), the pages behind (most chats

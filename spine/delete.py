@@ -35,7 +35,9 @@ class DeleteReport:
     document_id: str
     branch_ids: tuple[str, ...]
     n_events_purged: int         # 0 when not purged
-    sinks: dict[str, str]        # sink name -> "deleted" | "unsupported" | "failed: <reason>"
+    # sink name -> "deleted" | "deleted (kept, not spine's: <paths>)" | "unsupported" |
+    # "failed: <reason>"
+    sinks: dict[str, str]
     purged: bool                 # events, enrichment, approvals, facts removed from the SSOT
 
     @property
@@ -46,6 +48,13 @@ class DeleteReport:
     @property
     def ok(self) -> bool:
         return not self.failed
+
+
+def deleted_status(sink: object) -> str:
+    """The status of a sink whose delete went through: "deleted", or "deleted (kept, not
+    spine's: <paths>)" when it left files a human adopted (WikiSink.last_kept)."""
+    kept = getattr(sink, "last_kept", ())
+    return f"deleted (kept, not spine's: {', '.join(kept)})" if kept else "deleted"
 
 
 def refuse_v1_database(log: EventLog) -> None:
@@ -102,7 +111,7 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
         except Exception as exc:      # one failing sink must not stop the others
             statuses[name] = f"failed: {exc_text(exc)}"
         else:
-            statuses[name] = "deleted"
+            statuses[name] = deleted_status(sink)
 
     # 3. Only once every sink that can delete has deleted: the events, the enrichment, the
     #    approvals and the facts (for every sink).
