@@ -11,6 +11,7 @@ from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
     SCHEMA_MD,
+    Conflict,
     Dated,
     Link,
     PageContent,
@@ -117,13 +118,47 @@ def test_page_data_roundtrip():
     assert list(parsed) == ["topic", "content", "sources", "regenerated", "reason",
                             "since_regen", "split_checked", "split_on", "split_into"]
     assert list(parsed["content"]) == ["title", "description", "overview", "state", "sections",
-                                       "decisions", "rejected", "history"]
+                                       "decisions", "rejected", "history", "conflicts"]
     assert parsed["content"]["history"][0] == {
         "date": "2026-08-31", "text": "Umzug auf den Mini", "sources": ["2026/a"]}
     assert parsed["sources"] == {"2026/a": "fp-a", "2026/b": "fp-b"}
     assert parse_page_data(text, WHERE) == data
     plain = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
     assert parse_page_data(dump_page_data(plain), WHERE) == plain
+
+
+PORTS = "@homelab/ports.md"
+CONFLICT = Conflict("Port von Hindsight", (Statement("Hindsight läuft auf Port 8888.", (PORTS,)),
+                                           Statement("Hindsight nutzt Port 8889", ("2026/b",))))
+
+
+def test_page_refs_and_conflicts_in_page_data():
+    assert CITE.findall("a [@homelab/ports.md] b [2026/a][@x%20y.md] [@] [@a b]") == [
+        "@homelab/ports.md", "2026/a", "@x%20y.md"]
+    content = dataclasses.replace(
+        CONTENT, state=(Statement("Hindsight läuft auf Port 8888.", (PORTS, "2026/a")),),
+        conflicts=(CONFLICT,))
+    data = _data(content=content, sources={"2026/a": "fp-a", "2026/b": "fp-b", PORTS: "fp-p"})
+    text = dump_page_data(data)
+    assert json.loads(text)["content"]["conflicts"] == [{
+        "subject": "Port von Hindsight",
+        "claims": [{"text": "Hindsight läuft auf Port 8888.", "sources": [PORTS]},
+                   {"text": "Hindsight nutzt Port 8889", "sources": ["2026/b"]}]}]
+    assert parse_page_data(text, WHERE) == data
+    # A page data file from before contradictions reads with none.
+    raw = json.loads(dump_page_data(_data()))
+    del raw["content"]["conflicts"]
+    assert parse_page_data(json.dumps(raw), WHERE) == _data()
+    assert _data().content.conflicts == ()
+    # A topic of one segment (a tag with human pages) is a topic of page data too.
+    tag = _data(topic="homelab", content=PageContent.empty("homelab"), sources={PORTS: "fp-p"})
+    assert parse_page_data(dump_page_data(tag), WHERE) == tag
+
+
+def test_content_chars_counts_conflicts():
+    small = PageContent("ab", "", "", (), (), (), (), (),
+                        (Conflict("cd", (Statement("e", (PORTS,)), Statement("fg", ("2026/a",)))),))
+    assert content_chars(small) == 2 + 2 + 1 + 2
 
 
 def _broken(change) -> str:
@@ -145,6 +180,17 @@ def _broken(change) -> str:
     (_broken(lambda raw: raw.update(topic="AI Hermes")), "topic"),
     (_broken(lambda raw: raw["content"].update(title=None)), "title"),
     (_broken(lambda raw: raw["content"]["sections"][0].pop("text")), "sections[0]"),
+    (_broken(lambda raw: raw["sources"].update({"@": "fp"})), "'@'"),
+    (_broken(lambda raw: raw["sources"].update({"@a b.md": "fp"})), "'@a b.md'"),
+    (_broken(lambda raw: raw["content"]["state"][0].update(sources=["@"])), "'@'"),
+    (_broken(lambda raw: raw.update(topic="Homelab")), "topic"),
+    (_broken(lambda raw: raw.update(split_into=["homelab"])), "split_into[0]"),
+    (_broken(lambda raw: raw["content"].update(conflicts={})), "content.conflicts"),
+    (_broken(lambda raw: raw["content"].update(conflicts=[{"subject": "s"}])),
+     "content.conflicts[0].claims: missing"),
+    (_broken(lambda raw: raw["content"].update(
+        conflicts=[{"subject": "s", "claims": [{"text": "t", "sources": ["x"]}]}])),
+     "content.conflicts[0].claims[0].sources[0]: 'x'"),
 ])
 def test_page_data_errors_name_the_file(text, problem):
     with pytest.raises(PageDataError) as caught:

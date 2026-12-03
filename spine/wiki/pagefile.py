@@ -4,9 +4,10 @@ from both on every run, and the check of a rendered page. Nothing here writes a 
 LLM.
 
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
-chat file without `chats/` and `.md`. Rendering turns every run of markers into links named by
-the chat's date. Heading anchors are built as the wiki's forge builds them: as GitLab on
-GitLab, else as Forgejo and Thalamus (spine/wiki/anchors.py)."""
+chat file without `chats/` and `.md`, or `[@homelab/ports.md]`, the ref of a human or agent page
+(spine.wiki.records). Rendering turns every run of markers into links named by the chat's date.
+Heading anchors are built as the wiki's forge builds them: as GitLab on GitLab, else as Forgejo
+and Thalamus (spine/wiki/anchors.py)."""
 from __future__ import annotations
 
 import json
@@ -21,12 +22,14 @@ from string import Template
 from urllib.parse import quote, unquote
 
 from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.tags import TAG_SLUG
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.authors import SPINE
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
                                  one_line, parse_front_matter, struck)
 from spine.wiki.forges import FORGES
+from spine.wiki.records import PAGE_REF
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -44,12 +47,15 @@ def render_wiki_schema(forge: str | None) -> str:
     return _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
 
 
-# A ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such names).
+# A chat's ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such
+# names).
 REF = r"\d{4}/[a-z0-9][a-z0-9-]*"
+# The ref of any source: a chat's or a human or agent page's (records.PAGE_REF).
+SOURCE_REF = rf"(?:{REF}|{PAGE_REF})"
 # A source marker in a text of the page data.
-CITE = re.compile(rf"\[({REF})\]")
+CITE = re.compile(rf"\[({SOURCE_REF})\]")
 # A run of markers on one line, separated by nothing but blanks, with the blanks before it.
-_RUN = re.compile(rf"[ \t]*\[{REF}\](?:[ \t]*\[{REF}\])*")
+_RUN = re.compile(rf"[ \t]*\[{SOURCE_REF}\](?:[ \t]*\[{SOURCE_REF}\])*")
 _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
 # A date YYYY-MM-DD: `[0-9]`, since `\d` would take the digits of other scripts too.
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -101,8 +107,17 @@ class Section:
 
 
 @dataclass(frozen=True)
+class Conflict:
+    """A contradiction between sources: what it is about and what each side claims, every claim
+    with its sources."""
+    subject: str
+    claims: tuple[Statement, ...]
+
+
+@dataclass(frozen=True)
 class PageContent:
-    """What the LLM writes for a page. `sources` of an entry and markers in any text are refs."""
+    """What the LLM writes for a page. `sources` of an entry and markers in any text are refs
+    (SOURCE_REF)."""
     title: str
     description: str
     overview: str
@@ -111,6 +126,7 @@ class PageContent:
     decisions: tuple[Dated, ...]
     rejected: tuple[Rejection, ...]
     history: tuple[Dated, ...]
+    conflicts: tuple[Conflict, ...] = ()
 
     @classmethod
     def empty(cls, topic_id: str) -> PageContent:
@@ -124,9 +140,9 @@ class PageContent:
 @dataclass(frozen=True)
 class PageData:
     """The page data file: the content, the sources folded into it (ref -> the fingerprint of
-    the body of the chat's file, chatfile.body_fingerprint), when and why the page was last
-    built from scratch, the chats folded since, and the state of splitting it (the source count
-    at the last check, the day and the subtopics of the last split)."""
+    the body of the chat's or the page's file, chatfile.body_fingerprint), when and why the page
+    was last built from scratch, the chats folded since, and the state of splitting it (the
+    source count at the last check, the day and the subtopics of the last split)."""
     topic: str
     content: PageContent
     sources: dict[str, str]
@@ -191,10 +207,12 @@ def dump_page_data(data: PageData) -> str:
 
 
 def parse_page_data(text: str, where: str) -> PageData:
-    """Read a page data file (as dump_page_data writes it; the split keys may be missing).
-    Raises PageDataError, the message starting with `where` and naming the key, on invalid JSON,
-    a missing or unknown key, a value of the wrong type, a ref that is no `REF`, a topic that is
-    no topic path, or a date that is no `YYYY-MM-DD`."""
+    """Read a page data file (as dump_page_data writes it; the split keys and `conflicts` of the
+    content may be missing, the latter read as none). Raises PageDataError, the message starting
+    with `where` and naming the key, on invalid JSON, a missing or unknown key, a value of the
+    wrong type, a ref that is no `SOURCE_REF`, a topic that is neither a topic path nor one
+    segment (a tag; a subtopic of `split_into` must be a topic path), or a date that is no
+    `YYYY-MM-DD`."""
     try:
         raw = json.loads(text)
     except ValueError as exc:
@@ -213,6 +231,8 @@ def content_chars(content: PageContent) -> int:
     texts += [part for s in content.sections for part in (s.heading, s.text)]
     texts += [part for d in content.decisions + content.history for part in (d.date, d.text)]
     texts += [part for r in content.rejected for part in (r.option, r.reason)]
+    texts += [part for c in content.conflicts
+              for part in (c.subject, *(claim.text for claim in c.claims))]
     return sum(map(len, texts))
 
 
@@ -425,7 +445,7 @@ def _page_data(raw) -> PageData:
         _date(split_on, "split_on")
     into = obj.get("split_into", [])
     return PageData(
-        topic=_topic(obj["topic"], "topic"), content=_content(obj["content"]),
+        topic=_page_topic(obj["topic"], "topic"), content=_content(obj["content"]),
         sources=dict(sources), regenerated=_date(obj["regenerated"], "regenerated"),
         reason=_str(obj["reason"], "reason"), since_regen=_count(obj["since_regen"], "since_regen"),
         split_checked=checked, split_on=split_on,
@@ -435,7 +455,7 @@ def _page_data(raw) -> PageData:
 def _content(raw) -> PageContent:
     at = "content"
     obj = _object(raw, at, ("title", "description", "overview", "state", "sections",
-                            "decisions", "rejected", "history"))
+                            "decisions", "rejected", "history"), ("conflicts",))
     return PageContent(
         title=_str(obj["title"], f"{at}.title"),
         description=_str(obj["description"], f"{at}.description"),
@@ -444,7 +464,8 @@ def _content(raw) -> PageContent:
         sections=_list(obj["sections"], f"{at}.sections", _entry_of(Section)),
         decisions=_list(obj["decisions"], f"{at}.decisions", _entry_of(Dated)),
         rejected=_list(obj["rejected"], f"{at}.rejected", _entry_of(Rejection)),
-        history=_list(obj["history"], f"{at}.history", _entry_of(Dated)))
+        history=_list(obj["history"], f"{at}.history", _entry_of(Dated)),
+        conflicts=_list(obj.get("conflicts", []), f"{at}.conflicts", _entry_of(Conflict)))
 
 
 def _entry_of(cls) -> Callable:
@@ -498,8 +519,9 @@ def _date(raw, at: str) -> str:
 
 
 def _ref(raw, at: str) -> str:
-    if not isinstance(raw, str) or not re.fullmatch(REF, raw):
-        raise _Invalid(f"{at}: {raw!r} is not a ref like 2026/hermes-c80d2500")
+    if not isinstance(raw, str) or not re.fullmatch(SOURCE_REF, raw):
+        raise _Invalid(f"{at}: {raw!r} is not a ref like 2026/hermes-c80d2500 "
+                       "or @homelab/ports.md")
     return raw
 
 
@@ -509,9 +531,17 @@ def _topic(raw, at: str) -> str:
     return raw
 
 
+def _page_topic(raw, at: str) -> str:
+    """The topic of a page: a topic path, or one segment (a tag with human or agent pages)."""
+    if not isinstance(raw, str) or not (TOPIC_PATH.fullmatch(raw) or TAG_SLUG.fullmatch(raw)):
+        raise _Invalid(f"{at}: {raw!r} is not a topic tag[/topic…]")
+    return raw
+
+
 # How each field of a list entry is read.
 _FIELDS = {"text": _str, "heading": _str, "option": _str, "reason": _str, "date": _date,
-           "sources": lambda raw, at: _list(raw, at, _ref)}
+           "subject": _str, "sources": lambda raw, at: _list(raw, at, _ref),
+           "claims": lambda raw, at: _list(raw, at, _entry_of(Statement))}
 
 
 def _href(path: str, at: str) -> str:

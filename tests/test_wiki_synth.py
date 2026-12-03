@@ -8,8 +8,8 @@ import pytest
 from spine.enrich.llm import Completion, LLMTally
 
 from spine.template import TemplateFileError
-from spine.wiki.pagefile import (Dated, PageContent, PageContext, PageData, Rejection, Section,
-                                 Statement, page_path,
+from spine.wiki.pagefile import (Conflict, Dated, PageContent, PageContext, PageData, Rejection,
+                                 Section, Statement, page_path,
                                  path_of, render_page, template_headings, validate_page)
 from spine.wiki.plan import PageRules
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
@@ -48,6 +48,7 @@ def _page(*refs: str, **override) -> dict:
                        "sources": [first]}],
         "rejected": [{"option": "Kubernetes", "reason": "zu schwer", "sources": [first]}],
         "history": [{"date": "2026-08-31", "text": "Umzug auf den Mini", "sources": [first]}],
+        "conflicts": [],
     }
     data.update(override)
     return data
@@ -62,7 +63,10 @@ def _content(data: dict) -> PageContent:
                         for d in data["decisions"]),
         rejected=tuple(Rejection(r["option"], r["reason"], tuple(r["sources"]))
                        for r in data["rejected"]),
-        history=tuple(Dated(d["date"], d["text"], tuple(d["sources"])) for d in data["history"]))
+        history=tuple(Dated(d["date"], d["text"], tuple(d["sources"])) for d in data["history"]),
+        conflicts=tuple(Conflict(c["subject"], tuple(Statement(s["text"], tuple(s["sources"]))
+                                                     for s in c["claims"]))
+                        for c in data["conflicts"]))
 
 
 def _system(language: str = "German") -> str:
@@ -415,10 +419,67 @@ def test_invalid_entries_name_the_place(override, message):
     assert _invalid(_page("2026/a", **override)) == message
 
 
+PORTS = "@homelab/ports.md"
+
+
+def _claim(text: str, *refs: str) -> dict:
+    return {"text": text, "sources": list(refs)}
+
+
+def test_page_refs_cite_like_chat_refs():
+    data = _page("2026/a", overview=f"Hindsight läuft auf Port 8888 [{PORTS}] [2026/a].",
+                 state=[_claim("Port 8888", PORTS, "2026/a", PORTS)])
+    content = validate_page_content(data, ["2026/a", PORTS], RESERVED)
+    assert content.state == (Statement("Port 8888", (PORTS, "2026/a")),)
+    assert _invalid(data) == f"overview: {PORTS!r} is not a source of this page"
+    assert _invalid(_page("2026/a", state=[_claim("x", PORTS)])) == (
+        f"state[0].sources: {PORTS!r} is not a source of this page")
+    assert _invalid(_page("2026/a", title=f"Ports [{PORTS}]"), ["2026/a", PORTS]) == (
+        "title: no source markers here")
+
+
+def test_conflicts():
+    conflict = {"subject": "Port von Hindsight",
+                "claims": [_claim("Hindsight läuft auf Port 8888.", PORTS),
+                           _claim("Hindsight nutzt Port 8889 [2026/a]", "2026/a", "2026/a")]}
+    content = validate_page_content(_page("2026/a", conflicts=[conflict]), ["2026/a", PORTS],
+                                    RESERVED)
+    assert content.conflicts == (Conflict("Port von Hindsight", (
+        Statement("Hindsight läuft auf Port 8888.", (PORTS,)),
+        Statement("Hindsight nutzt Port 8889 [2026/a]", ("2026/a",)))),)
+    allowed = ("2026/a", PORTS)
+    for change, message in [
+            ({"claims": conflict["claims"][:1]}, "conflicts[0].claims: at least two claims"),
+            ({"claims": []}, "conflicts[0].claims: at least two claims"),
+            ({"claims": {}}, "conflicts[0].claims: must be a list"),
+            ({"claims": [conflict["claims"][0], "x"]}, "conflicts[0].claims[1]: must be an object"),
+            ({"claims": [conflict["claims"][0], {"text": "t"}]},
+             "conflicts[0].claims[1].sources: missing"),
+            ({"claims": [conflict["claims"][0], _claim("t")]},
+             "conflicts[0].claims[1].sources: must not be empty"),
+            ({"claims": [conflict["claims"][0], _claim("t", "2026/zz")]},
+             "conflicts[0].claims[1].sources: '2026/zz' is not a source of this page"),
+            ({"claims": [conflict["claims"][0], _claim("zwei\nZeilen", "2026/a")]},
+             "conflicts[0].claims[1].text: must be one line"),
+            ({"claims": [conflict["claims"][0], _claim("## Stand", "2026/a")]},
+             "conflicts[0].claims[1].text: no headings inside the text"),
+            ({"subject": " "}, "conflicts[0].subject: must not be empty"),
+            ({"subject": "Port\nvon"}, "conflicts[0].subject: must be one line"),
+            ({"subject": "Port [2026/a]"}, "conflicts[0].subject: no source markers here"),
+            ({"subject": "P" * 201}, "conflicts[0].subject: too long (at most 200 characters)")]:
+        assert _invalid(_page("2026/a", conflicts=[{**conflict, **change}]), allowed) == message
+    assert _invalid(_page("2026/a", conflicts=[{"claims": []}]), allowed) == (
+        "conflicts[0].subject: missing")
+    assert _invalid(_page("2026/a", conflicts={}), allowed) == "conflicts: must be a list"
+
+
 def test_missing_key_and_wrong_type_are_invalid():
     data = _page("2026/a")
     del data["history"]
     assert _invalid(data) == "history: missing"
+    data = _page("2026/a")
+    del data["conflicts"]
+    assert _invalid(data) == "conflicts: missing"
     assert _invalid(["not", "an", "object"]) == "page: not a JSON object"
 
 
@@ -495,7 +556,7 @@ def test_page_format_is_a_strict_schema_of_every_key():
     assert fmt["json_schema"]["strict"] is True
     schema = fmt["json_schema"]["schema"]
     assert list(schema["properties"]) == ["title", "description", "overview", "state", "sections",
-                                          "decisions", "rejected", "history"]
+                                          "decisions", "rejected", "history", "conflicts"]
 
     def objects(node):
         if node.get("type") == "object":
@@ -506,7 +567,7 @@ def test_page_format_is_a_strict_schema_of_every_key():
             yield from objects(node["items"])
 
     found = list(objects(schema))
-    assert len(found) == 6
+    assert len(found) == 8
     for node in found:
         assert node["required"] == list(node["properties"])
         assert node["additionalProperties"] is False
@@ -516,6 +577,9 @@ def test_page_format_is_a_strict_schema_of_every_key():
                      "decisions": ["date", "text", "sources"],
                      "rejected": ["option", "reason", "sources"],
                      "history": ["date", "text", "sources"]}
+    conflict = schema["properties"]["conflicts"]["items"]
+    assert list(conflict["properties"]) == ["subject", "claims"]
+    assert list(conflict["properties"]["claims"]["items"]["properties"]) == ["text", "sources"]
     # A reply in the documented shape is valid.
     validate_page_content(_page("2026/a"), ["2026/a"], RESERVED)
 

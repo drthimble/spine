@@ -90,7 +90,7 @@ class PageBot:
         return _reply({"title": f"Page {topic}", "description": f"About {topic}.",
                        "overview": pad + "Overview " + " ".join(f"[{r}]" for r in old + new),
                        "state": state, "sections": [], "decisions": [], "rejected": [],
-                       "history": []})
+                       "history": [], "conflicts": []})
 
     def did(self) -> list[tuple[str, str, tuple[str, ...]]]:
         """(kind, topic, chats) of every call so far."""
@@ -305,7 +305,8 @@ def test_failed_page_keeps_its_old_files_and_others_are_written(tmp_path):
     # Twice a statement citing a chat that is not on the page: invalid after the repair round.
     foreign = json.dumps({"title": "A", "description": "A.", "overview": "", "sections": [],
                           "state": [{"text": "Wrong", "sources": ["2026/zz"]}],
-                          "decisions": [], "rejected": [], "history": []})
+                          "decisions": [], "rejected": [], "history": [],
+                          "conflicts": []})
     bot = PageBot(script={"ai/a": [foreign, foreign]})
     report, _ = run(tmp_path, bot, today=LATER)
     assert report.failures == [

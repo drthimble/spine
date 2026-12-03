@@ -175,7 +175,7 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
         "title": f"Page {topic}", "description": f"About {topic}.",
         "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
         "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
-        "sections": [], "decisions": [], "rejected": [], "history": []})
+        "sections": [], "decisions": [], "rejected": [], "history": [], "conflicts": []})
 
 
 class FakeForge:

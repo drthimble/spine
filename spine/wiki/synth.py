@@ -21,8 +21,8 @@ from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, stric
 from spine.template import load_template
 from spine.wiki.chatfile import one_line
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE
-from spine.wiki.pagefile import (CITE, FENCE, Dated, PageContent, Rejection, Section, Statement,
-                                 is_date)
+from spine.wiki.pagefile import (CITE, FENCE, Conflict, Dated, PageContent, Rejection, Section,
+                                 Statement, is_date)
 from spine.wiki.plan import PageRules
 from spine.wiki.topics import ChatRecord
 
@@ -57,10 +57,12 @@ _SURROGATE = re.compile(r"[\ud800-\udfff]")
 # heading stays well below that.
 MAX_LINE = 200
 
-# The keys of the answer, in schema order, and the fields of each list's entries.
+# The keys of the answer, in schema order, and the fields of each list's entries; a conflict's
+# `claims` are entries of their own (_CLAIM).
 _ENTRIES = {"state": ("text", "sources"), "sections": ("heading", "text"),
             "decisions": ("date", "text", "sources"), "rejected": ("option", "reason", "sources"),
-            "history": ("date", "text", "sources")}
+            "history": ("date", "text", "sources"), "conflicts": ("subject", "claims")}
+_CLAIM = ("text", "sources")
 
 
 class PageError(Exception):
@@ -103,7 +105,8 @@ def page_format() -> dict:
         return {"type": "array", "items": items}
 
     field = {"text": string(), "heading": string(), "date": string(), "option": string(),
-             "reason": string(), "sources": array(string())}
+             "reason": string(), "subject": string(), "sources": array(string())}
+    field["claims"] = array(strict_object({name: field[name] for name in _CLAIM}))
     entries = {key: array(strict_object({name: field[name] for name in names}))
                for key, names in _ENTRIES.items()}
     schema = strict_object({"title": string(), "description": string(), "overview": string(),
@@ -128,7 +131,10 @@ def validate_page_content(data: object, allowed: Collection[str],
     - a link or image in any text whose target is not `http://`, `https://` or `mailto:`
       (a file, an anchor `#…`);
     - an empty `sources` list, a ref in it or a marker `[ref]` in any other text that is not in
-      `allowed`; any marker in `title`, `description` or a section heading;
+      `allowed` (a chat's ref or a page's `@…`, pagefile.SOURCE_REF); any marker in `title`,
+      `description`, a section heading or a conflict's `subject`;
+    - a conflict with fewer than two claims (one contradicts nothing); its `subject` is
+      checked like a section heading, each claim like an entry of `state`;
     - a date that is no `YYYY-MM-DD`;
     - a section heading used twice or taken by the template, compared as pagefile reads it back
       (blanks made one, a closing run of `#` dropped) and ignoring case.
@@ -143,18 +149,13 @@ def validate_page_content(data: object, allowed: Collection[str],
     entries = {key: _list(_get(data, key, key), key) for key in _ENTRIES}
 
     def read(key: str) -> list[tuple[str, dict]]:
-        out = []
-        for i, entry in enumerate(entries[key]):
-            where = f"{key}[{i}]"
-            if not isinstance(entry, dict):
-                raise PageResultError(f"{where}: must be an object")
-            out.append((where, {name: _get(entry, name, f"{where}.{name}")
-                                for name in _ENTRIES[key]}))
-        return out
+        return _objects(entries[key], key, _ENTRIES[key])
 
-    state = tuple(Statement(check.item(e["text"], f"{at}.text"),
-                            check.sources(e["sources"], f"{at}.sources"))
-                  for at, e in read("state"))
+    def statement(at: str, e: dict) -> Statement:
+        return Statement(check.item(e["text"], f"{at}.text"),
+                         check.sources(e["sources"], f"{at}.sources"))
+
+    state = tuple(statement(at, e) for at, e in read("state"))
     sections = []
     taken = {_heading_key(heading): None for heading in reserved}
     for at, e in read("sections"):
@@ -179,9 +180,17 @@ def validate_page_content(data: object, allowed: Collection[str],
                                check.sources(e["sources"], f"{at}.sources"))
                      for at, e in read("rejected"))
     history = dated("history")
+    conflicts = []
+    for at, e in read("conflicts"):
+        subject = check.line(e["subject"], f"{at}.subject")
+        claims = _list(e["claims"], f"{at}.claims")
+        if len(claims) < 2:
+            raise PageResultError(f"{at}.claims: at least two claims")
+        conflicts.append(Conflict(subject, tuple(
+            statement(where, c) for where, c in _objects(claims, f"{at}.claims", _CLAIM))))
     return PageContent(title=title, description=description, overview=overview, state=state,
                        sections=tuple(sections), decisions=decisions, rejected=rejected,
-                       history=history)
+                       history=history, conflicts=tuple(conflicts))
 
 
 class PageWriter:
@@ -458,6 +467,18 @@ def _list(value, where: str) -> list:
     if not isinstance(value, list):
         raise PageResultError(f"{where}: must be a list")
     return value
+
+
+def _objects(entries: list, where: str, names: Sequence[str]) -> list[tuple[str, dict]]:
+    """Per entry of the list `entries` at `where`: its place (`state[2]`) and its fields
+    `names` (each required); unknown keys are dropped."""
+    out = []
+    for i, entry in enumerate(entries):
+        at = f"{where}[{i}]"
+        if not isinstance(entry, dict):
+            raise PageResultError(f"{at}: must be an object")
+        out.append((at, {name: _get(entry, name, f"{at}.{name}") for name in names}))
+    return out
 
 
 def _date(value, where: str) -> str:
