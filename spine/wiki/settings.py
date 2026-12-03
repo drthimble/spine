@@ -19,22 +19,41 @@ class WikiSettingsError(ValueError):
     """The settings file cannot be used; the message starts with its path."""
 
 
+def _fail(message: str) -> WikiSettingsError:
+    return WikiSettingsError(f"{SETTINGS_FILE}: {message}")
+
+
 @dataclass(frozen=True)
 class WikiSettings:
+    """Checked on creation, so what is read and what is written follow the same rules; raises
+    WikiSettingsError for a maintainer that is no string or has a name_problem, an `accepts`
+    that is no tuple of strings from ACCEPTS, or a `pages` or `agents` that is no bool."""
+
     maintainer: str
     accepts: tuple[str, ...] = ("chats",)
     pages: bool = True
     agents: bool = False
 
-
-def _fail(message: str) -> WikiSettingsError:
-    return WikiSettingsError(f"{SETTINGS_FILE}: {message}")
+    def __post_init__(self) -> None:
+        if not isinstance(self.maintainer, str):
+            raise _fail("maintainer must be a string")
+        problem = name_problem(self.maintainer)
+        if problem:
+            raise _fail(f"maintainer: {problem}")
+        if not isinstance(self.accepts, tuple) or not all(isinstance(a, str) for a in self.accepts):
+            raise _fail("accepts must be a list of strings")
+        for value in self.accepts:
+            if value not in ACCEPTS:
+                raise _fail(f"accepts: {value!r} is not one of {', '.join(ACCEPTS)}")
+        for key in ("pages", "agents"):
+            if not isinstance(getattr(self, key), bool):
+                raise _fail(f"{key} must be true or false")
 
 
 def read_settings(repo: Path) -> WikiSettings | None:
     """The settings of the wiki in `repo`; None when the file is missing. Raises
-    WikiSettingsError for invalid TOML, an unknown key, a missing or unusable `maintainer`, an
-    `accepts` value outside ACCEPTS or a value of the wrong type."""
+    WikiSettingsError for invalid TOML, an unknown key, a missing `maintainer` or any value
+    WikiSettings refuses."""
     path = Path(repo) / SETTINGS_FILE
     try:
         text = path.read_text(encoding="utf-8")
@@ -49,24 +68,13 @@ def read_settings(repo: Path) -> WikiSettings | None:
         raise _fail(f"unknown key {', '.join(unknown)}")
     if "maintainer" not in data:
         raise _fail("maintainer is missing")
-    maintainer = data["maintainer"]
-    if not isinstance(maintainer, str):
-        raise _fail("maintainer must be a string")
-    problem = name_problem(maintainer)
-    if problem:
-        raise _fail(f"maintainer: {problem}")
     accepts = data.get("accepts", ["chats"])
-    if not isinstance(accepts, list) or not all(isinstance(a, str) for a in accepts):
-        raise _fail("accepts must be a list of strings")
-    for value in accepts:
-        if value not in ACCEPTS:
-            raise _fail(f"accepts: {value!r} is not one of {', '.join(ACCEPTS)}")
-    flags = {}
-    for key, default in (("pages", True), ("agents", False)):
-        flags[key] = data.get(key, default)
-        if not isinstance(flags[key], bool):
-            raise _fail(f"{key} must be true or false")
-    return WikiSettings(maintainer, tuple(accepts), flags["pages"], flags["agents"])
+    return WikiSettings(
+        data["maintainer"],
+        tuple(accepts) if isinstance(accepts, list) else accepts,
+        data.get("pages", True),
+        data.get("agents", False),
+    )
 
 
 def dump_settings(settings: WikiSettings) -> str:

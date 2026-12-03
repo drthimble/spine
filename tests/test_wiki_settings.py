@@ -78,3 +78,19 @@ def test_builds_pages():
     assert builds_pages(on, None) is False
     assert builds_pages(WikiSettings(maintainer="anna", pages=False), "anna") is False
     assert builds_pages(None, "anna") is False
+
+
+@pytest.mark.parametrize("name", ["a\x7fb", "a\ud800b", "a\nb", " a", ""])
+def test_unusable_maintainer_is_refused_before_writing(tmp_path, name):
+    with pytest.raises(WikiSettingsError) as err:
+        write_settings(tmp_path, WikiSettings(maintainer=name))
+    assert str(err.value).startswith(SETTINGS_FILE)
+    assert not (tmp_path / SETTINGS_FILE).exists()
+    with pytest.raises(WikiSettingsError):
+        dump_settings(WikiSettings(maintainer=name))
+
+
+def test_other_unusable_values_are_refused():
+    for kwargs in ({"accepts": ("mail",)}, {"accepts": ["chats"]}, {"pages": 1}, {"agents": "no"}):
+        with pytest.raises(WikiSettingsError):
+            WikiSettings(maintainer="anna", **kwargs)
