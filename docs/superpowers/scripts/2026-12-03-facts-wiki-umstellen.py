@@ -515,6 +515,48 @@ def _template_notes(repo: Path, plan: Plan, present: set[str]) -> list[str]:
     return notes
 
 
+def _template_gaps(text: str, rule: dict) -> list[str]:
+    """What the old type `rule` required that the template `text` lacks: `## <section>`,
+    `**<key>**`, compared as Thalamus' wiki check compares them."""
+    sections, keys = _outline(text)
+    have = {_section_key(s) for s in sections}
+    have_keys = {k.casefold() for k in keys}
+    return ([f"## {s}" for s in _strings(rule, "sections") if _section_key(s) not in have]
+            + [f"**{k}**" for k in _strings(rule, "keys") if k.casefold() not in have_keys])
+
+
+def _dropped_checks(old: dict, new: dict) -> list[str]:
+    """The checks of the old wiki-schema.toml `old` (parsed) that the new one `new` lacks: in
+    `[frontmatter]` the required keys, the property rules and the other settings (such as
+    `additionalProperties`) the new one does not have alike, leaving out `type` (it becomes
+    `template`, checked against _templates/); per type its `frontmatter` and `skip_rules`; a
+    top-level `max_age_days` the new one does not set."""
+    show = lambda value: json.dumps(value, ensure_ascii=False)
+    out = []
+    front, new_front = old.get("frontmatter", {}), new.get("frontmatter", {})
+    if isinstance(front, dict) and isinstance(new_front, dict):
+        required = [key for key in front.get("required", [])
+                    if key != "type" and key not in new_front.get("required", [])]
+        if required:
+            out.append(f"[frontmatter] required: {', '.join(map(str, required))}")
+        new_props = new_front.get("properties", {})
+        for key, rule in (front.get("properties") or {}).items():
+            if key != "type" and new_props.get(key) != rule:
+                out.append(f"[frontmatter] {key}: {show(rule)}")
+        for key, value in front.items():
+            if key not in ("required", "properties") and new_front.get(key) != value:
+                out.append(f"[frontmatter] {key} = {show(value)}")
+    for name, rule in (old.get("types") or {}).items():
+        if isinstance(rule, dict):
+            for key in ("frontmatter", "skip_rules"):
+                if rule.get(key):
+                    out.append(f"[types.{name}] {key} = {show(rule[key])}")
+    if "max_age_days" in old and new.get("max_age_days") != old["max_age_days"]:
+        out.append(f"max_age_days = {show(old['max_age_days'])} (the new schema sets none: "
+                   f"Thalamus' own default counts)")
+    return out
+
+
 def _listed(title: str, items: list[str]) -> list[str]:
     return [f"note: {title}:", *(f"  {item}" for item in items)] if items else []
 
@@ -575,6 +617,10 @@ def plan_move(repo: Path, name: str) -> Plan:
             raise MoveError(f"{rel}: {error}") from None
         plan.moves[rel] = new_rel
         plan.texts[new_rel], plan.old[rel] = new, old
+        if lacks := _template_gaps(new, types.get(type_name, {})):
+            plan.notes.append(f"note: {new_rel} (from {rel}) lacks what the old type "
+                              f"{type_name!r} required: {', '.join(lacks)}; pages with template: "
+                              f"{type_name} are no longer checked for it")
     for type_name, rule in types.items():
         if not (_strings(rule, "sections") or _strings(rule, "keys")):
             continue
@@ -597,6 +643,11 @@ def plan_move(repo: Path, name: str) -> Plan:
         plan.notes.append(f"note: the new {SCHEMA_FILE} no longer ignores {', '.join(checked)}: "
                           f"Thalamus' wiki check reads them now; move or remove them by hand")
     plan.notes += _template_notes(repo, plan, present)
+    if SCHEMA_FILE in present:
+        plan.notes += _listed(f"checks of the old {SCHEMA_FILE} that Spine's schema (the same "
+                              f"for every wiki) drops",
+                              _dropped_checks(tomllib.loads(_read(repo, SCHEMA_FILE)),
+                                              tomllib.loads(schema)))
     if SETTINGS_FILE not in present:
         plan.texts[SETTINGS_FILE] = dump_settings(settings)
     else:
