@@ -125,6 +125,16 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
     return write_bytes_file(path, text.encode("utf-8"), repo=repo)
 
 
+def owned(path: Path, *, repo: Path) -> bool:
+    """Whether Spine may write `path` in the working copy `repo`: the file is missing or Spine's
+    own (see authors.owned_by_spine)."""
+    # Imported here: chatfile imports this module.
+    from spine.wiki.authors import owned_by_spine
+    if not os.path.lexists(path):
+        return True
+    return owned_by_spine(read_wiki_file(repo, path))
+
+
 def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     """Write `data` to `path` in the working copy `repo`, making missing folders: into a temp
     file in the same folder, then `os.replace`, so a reader or an aborted run never sees a
