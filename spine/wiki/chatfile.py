@@ -37,7 +37,8 @@ from spine.wiki.topics import ChatRecord, normalize_label
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
                  "rejected", "open_questions")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
-# are strings. A chat file without `author` is still read: whose it is decides spine.wiki.authors.
+# are strings. Whose a file is decides spine.wiki.authors: scan_chats leaves one without a chat
+# author (a human page).
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
 _STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
 # What a chat file or page shows for nothing: an empty list or struck-through field, an empty
@@ -412,7 +413,12 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     (read_wiki_file); it is unreadable under the path of the first link (first_link), once per
     link, so a linked `chats` never shows the names in its target. A linked folder below
     `chats` is not entered at all (`**` follows no link). A file is read as every chat file is
-    (read_wiki_file: bytes decoded as UTF-8, so CRLF stays)."""
+    (read_wiki_file: bytes decoded as UTF-8, so CRLF stays). A file whose front matter can be
+    read (parse_front_matter) and whose `author` is no chat file's (authors.kind_of: a person
+    adopted it, or it has none) is a human page, whatever is left of its head: neither a record
+    nor unreadable. A record's `author` is the file's, trimmed."""
+    # Imported here: authors imports this module.
+    from spine.wiki.authors import kind_of
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
@@ -424,6 +430,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         path = file.relative_to(repo).as_posix()
         try:
             text = read_wiki_file(repo, file)
+            if kind_of(parse_front_matter(text).get("author")) != "chat":
+                continue
             front = read_front_matter(text)
         except LinkedFileError as exc:
             # Named by the link, once: a linked folder must not list its target's file names.
@@ -449,7 +457,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
                                   title=front.get("title", ""), chat_date=front["chat_date"],
                                   labels=tuple(front["topics"]),
                                   content_fp=front["content_fingerprint"],
-                                  body_fp=body_fingerprint(text)))
+                                  body_fp=body_fingerprint(text),
+                                  author=front["author"].strip()))
     return records, unreadable
 
 

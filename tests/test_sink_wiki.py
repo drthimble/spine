@@ -1105,7 +1105,8 @@ def test_a_grown_chat_leaves_a_trimmed_file_a_human_adopted(wiki):
 
 
 def test_rewrite_leaves_a_file_a_human_adopted(wiki):
-    """`spine wiki rewrite` skips a chat file a human adopted ("not spine's") and names it."""
+    """`spine wiki rewrite` never sees a chat file a human adopted (a human page, not read as a
+    chat file); upsert leaves it ("not spine's") and names it."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x", title="Base")
     wiki.enrich(lora, "ai/x", title="Lora")
@@ -1120,9 +1121,9 @@ def test_rewrite_leaves_a_file_a_human_adopted(wiki):
     seen = []
     details = wiki.sink.rewrite(wiki.log.events_for_document,
                                 progress=lambda *call: seen.append(call))
-    assert _statuses(seen) == {base: "not spine's", lora: "rewritten"}
+    assert _statuses(seen) == {lora: "rewritten"}
     assert (details["chats_rewritten"], details["rewrite_skipped"], details["rewrite_failures"],
-            details["foreign"]) == (1, 1, [], [path])
+            details["foreign"]) == (1, 0, [], [path])
     assert wiki.text(path) == adopted
     assert read_front_matter(wiki.text(wiki.path_of(lora)))["title"] == "Lora anew"
     assert f"- {path}" in section(wiki.text("_meta/review.md"), "Not written: not spine's")
@@ -1136,14 +1137,15 @@ def test_relabel_leaves_a_file_a_human_adopted(wiki):
     adopted = _adopt(wiki, path)
     wiki.enrich(doc, "ai/y")                          # the same content: current for the file
     details = wiki.sink.relabel()
+    # A human page: relabel does not read it as a chat file.
     assert (details["relabeled"], details["relabel_skipped"], details["foreign"]) == (
-        0, 1, [path])
+        0, 0, [])
     assert wiki.text(path) == adopted
 
 
 def test_delete_leaves_a_file_a_human_adopted(wiki):
     """Deleting a chat leaves its file when a human adopted it: nothing is removed or
-    committed. The next run names the file in review.md."""
+    committed, and the delete names it. The next run takes it for a human page: not named."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     wiki.runner.sync()
@@ -1154,9 +1156,8 @@ def test_delete_leaves_a_file_a_human_adopted(wiki):
     assert (wiki.text(path), wiki.head()) == (adopted, head)
     assert wiki.sink.last_kept == (path,)
     wiki.use()                                        # the next command
-    assert wiki.sink.finish()["foreign"] == [path]
-    assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
-        f"- {path}"]
+    assert wiki.sink.finish()["foreign"] == []
+    assert section(wiki.text("_meta/review.md"), "Not written: not spine's") == ["- none"]
 
 
 def test_delete_leaves_a_trimmed_file_a_human_adopted(wiki):
@@ -1460,7 +1461,8 @@ def test_a_compact_chat_date_renders_in_the_packs_format(wiki):
     date.fromisoformat, `20260515` too) shows in the pack's date format."""
     hand = wiki.repo / "chats" / "2026" / "hand.md"
     hand.parent.mkdir(parents=True)
-    hand.write_text('---\nchat_id: "perplexity:hand"\nchat_date: "20260515"\n'
+    hand.write_text('---\nauthor: "spine:Ada"\nchat_id: "perplexity:hand"\n'
+                    'chat_date: "20260515"\n'
                     'content_fingerprint: "fp"\ntopics: ["ai/x"]\ntitle: "By hand"\n---\n',
                     encoding="utf-8")
     wiki.use(rules=PROMOTE)                                     # UnreachableLLM

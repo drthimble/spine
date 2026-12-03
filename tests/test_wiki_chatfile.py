@@ -60,6 +60,9 @@ def _front_matter(**values) -> str:
 
 GOOD = dict(chat_id='"perplexity:abc"', chat_date='"2026-07-14T09:12:00Z"',
             content_fingerprint='"fp"', topics='["ai/x"]')
+# A chat file's head as scan_chats reads it: Spine's (a file without a chat author is a human
+# page).
+SPINES = dict(author='"spine:Ada Example"', **GOOD)
 
 
 def test_chat_path_uses_the_first_event_year_and_eight_chars(tmp_path):
@@ -265,7 +268,8 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
     assert records == [ChatRecord(chat_id=doc, path="chats/2026/perplexity-bfaa5514.md",
                                   title="T", chat_date=ING, labels=("ai/x",),
                                   content_fp=enrichment.content_fp,
-                                  body_fp=body_fingerprint(cf.text))]
+                                  body_fp=body_fingerprint(cf.text),
+                                  author=f"spine:{AUTHOR}")]
     assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
     assert "utf-8" in unreadable[0][1]
     assert "no front matter" in unreadable[1][1]
@@ -274,10 +278,10 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
 def test_scan_lists_a_file_with_a_bad_chat_date_as_unreadable(tmp_path):
     chats = tmp_path / "chats" / "2026"
     chats.mkdir(parents=True)
-    (chats / "a.md").write_text(_front_matter(**{**GOOD, "chat_date": '"not a date"'}),
+    (chats / "a.md").write_text(_front_matter(**{**SPINES, "chat_date": '"not a date"'}),
                                 encoding="utf-8")
     (chats / "b.md").write_text(
-        _front_matter(**{**GOOD, "chat_id": '"perplexity:b"'}), encoding="utf-8")
+        _front_matter(**{**SPINES, "chat_id": '"perplexity:b"'}), encoding="utf-8")
     records, unreadable = scan_chats(tmp_path)
     assert [record.path for record in records] == ["chats/2026/b.md"]
     assert unreadable == [("chats/2026/a.md", "chat_date: not an ISO date")]
@@ -289,15 +293,15 @@ def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
     # kept as written. A missing title is "".
     chats = tmp_path / "chats" / "2026"
     chats.mkdir(parents=True)
-    (chats / "a.md").write_text(_front_matter(**{**GOOD, "topics": "[ai]"}), encoding="utf-8")
-    b = _front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy]"})
+    (chats / "a.md").write_text(_front_matter(**{**SPINES, "topics": "[ai]"}), encoding="utf-8")
+    b = _front_matter(**{**SPINES, "topics": "[Homelab/Reverse_Proxy]"})
     (chats / "b.md").write_text(b, encoding="utf-8")
     (chats / "c.md").mkdir()       # an OSError: listed without the machine path in its reason
     records, unreadable = scan_chats(tmp_path)
     assert records == [ChatRecord(chat_id="perplexity:abc", path="chats/2026/b.md", title="",
                                   chat_date="2026-07-14T09:12:00Z",
                                   labels=("Homelab/Reverse_Proxy",), content_fp="fp",
-                                  body_fp=body_fingerprint(b))]
+                                  body_fp=body_fingerprint(b), author="spine:Ada Example")]
     assert [path for path, _ in unreadable] == ["chats/2026/a.md", "chats/2026/c.md"]
     assert "'ai'" in unreadable[0][1]
     assert unreadable[1][1] == "Is a directory"
@@ -311,7 +315,7 @@ def test_scan_skips_readme_files(tmp_path):
     chats.mkdir(parents=True)
     (tmp_path / "chats" / "README.md").write_text("# Chats\n", encoding="utf-8")
     (chats / "README.md").write_text("# 2026\n\n- [a](a.md)\n", encoding="utf-8")
-    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
+    (chats / "a.md").write_text(_front_matter(**SPINES), encoding="utf-8")
     records, unreadable = scan_chats(tmp_path)
     assert [record.path for record in records] == ["chats/2026/a.md"]
     assert unreadable == []
@@ -320,8 +324,8 @@ def test_scan_skips_readme_files(tmp_path):
 def test_records_carry_the_content_fingerprint(tmp_path):
     chats = tmp_path / "chats" / "2026"
     chats.mkdir(parents=True)
-    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
-    (chats / "b.md").write_text(_front_matter(**{**GOOD, "chat_id": '"perplexity:b"',
+    (chats / "a.md").write_text(_front_matter(**SPINES), encoding="utf-8")
+    (chats / "b.md").write_text(_front_matter(**{**SPINES, "chat_id": '"perplexity:b"',
                                                  "content_fingerprint": '"other-fp"'}),
                                 encoding="utf-8")
     records, _ = scan_chats(tmp_path)
@@ -329,11 +333,30 @@ def test_records_carry_the_content_fingerprint(tmp_path):
         ("chats/2026/a.md", "fp"), ("chats/2026/b.md", "other-fp")]
 
 
+def test_scan_chats_leaves_adopted_files(tmp_path):
+    # A chat file whose author is a person is a human page: neither a record nor unreadable,
+    # whether its head is whole or trimmed by hand. Spine's own carry their author.
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (chats / "a-1.md").write_text(
+        _front_matter(author='"spine:tcgoellnitz"', **GOOD), encoding="utf-8")
+    (chats / "b-2.md").write_text(
+        _front_matter(author='"tcgoellnitz"', **{**GOOD, "chat_id": '"perplexity:b"'}),
+        encoding="utf-8")
+    (chats / "c-3.md").write_text(_front_matter(author='"tcgoellnitz"'), encoding="utf-8")
+    (chats / "d-4.md").write_text(_front_matter(author="tcgoellnitz", title='"Mine"'),
+                                  encoding="utf-8")
+    records, unreadable = scan_chats(tmp_path)
+    assert [(record.path, record.author) for record in records] == [
+        ("chats/2026/a-1.md", "spine:tcgoellnitz")]
+    assert unreadable == []
+
+
 def test_scan_chats_sets_body_fp(tmp_path):
     chats = tmp_path / "chats" / "2026"
     chats.mkdir(parents=True)
-    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
-    (chats / "b.md").write_bytes(_front_matter(**{**GOOD, "chat_id": '"perplexity:b"'})
+    (chats / "a.md").write_text(_front_matter(**SPINES), encoding="utf-8")
+    (chats / "b.md").write_bytes(_front_matter(**{**SPINES, "chat_id": '"perplexity:b"'})
                                  .replace("body", "other body").encode("utf-8"))
     records, _ = scan_chats(tmp_path)
     assert [record.body_fp for record in records] == [
@@ -476,10 +499,11 @@ def test_scan_keeps_the_first_file_of_a_chat_id(tmp_path):
     for path, title in (("2025/a.md", '"First"'), ("2026/b.md", '"Copy"'),
                         ("2026/c.md", '"Another copy"')):
         (chats / path).parent.mkdir(parents=True, exist_ok=True)
-        (chats / path).write_text(_front_matter(**GOOD, title=title), encoding="utf-8")
+        (chats / path).write_text(_front_matter(**SPINES, title=title), encoding="utf-8")
     (chats / "2024").mkdir()
-    (chats / "2024/broken.md").write_text("---\nchat_id: \"perplexity:abc\"\n---\n",
-                                          encoding="utf-8")     # unreadable: claims nothing
+    (chats / "2024/broken.md").write_text(
+        "---\nauthor: \"spine:Ada Example\"\nchat_id: \"perplexity:abc\"\n---\n",
+        encoding="utf-8")     # unreadable: claims nothing
     records, unreadable = scan_chats(tmp_path)
     assert [(r.path, r.title) for r in records] == [("chats/2025/a.md", "First")]
     assert unreadable[1:] == [("chats/2026/b.md", "duplicate chat_id of chats/2025/a.md"),

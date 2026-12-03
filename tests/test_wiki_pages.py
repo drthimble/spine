@@ -558,19 +558,19 @@ def test_large_page_is_split_into_subpages(tmp_path):
 
 
 def test_split_leaves_the_labels_of_a_chat_file_not_spines(tmp_path):
-    """A chat file a human adopted keeps its labels when its page splits: it stays on the page,
-    and the report names it."""
+    """A chat file a human adopted is a human page, no chat of the page: a split leaves it byte
+    for byte, and the report does not name it."""
     r = _split_wiki(tmp_path)
     r["s4"] = chat(tmp_path, "s4", "2026-01-28", "ai/x", author="tcgoellnitz")
     adopted = (tmp_path / "chats" / f"{r['s4']}.md").read_bytes()
-    skills = [r["s1"], r["s2"], r["s3"], r["s4"]]
+    skills = [r["s1"], r["s2"], r["s3"]]
     bot = PageBot(big={"ai/x"}, splits={"ai/x": {"skills": skills}})
     report, _ = run(tmp_path, bot, page_rules=SPLIT)
     assert (report.failures, report.splits) == ([], 1)
-    assert [labels(tmp_path, ref) for ref in skills[:3]] == [["ai/x/skills"]] * 3
+    assert [labels(tmp_path, ref) for ref in skills] == [["ai/x/skills"]] * 3
     assert (tmp_path / "chats" / f"{r['s4']}.md").read_bytes() == adopted
-    assert report.foreign == ("chats/2026/s4.md",)
-    assert list(data(tmp_path, "ai/x").sources) == [r["a1"], r["a2"], r["a3"], r["s4"]]
+    assert report.foreign == ()
+    assert list(data(tmp_path, "ai/x").sources) == [r["a1"], r["a2"], r["a3"]]
 
 
 def test_unusable_split_changes_no_chat_file_and_waits(tmp_path):

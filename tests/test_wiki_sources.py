@@ -1,0 +1,163 @@
+"""The sources a topic page is made of besides chats: the human and agent pages of the whole
+repo, Spine's topic pages found by their front matter, tags as people type them, and the links
+of a page (spine/wiki/sources.py, spine/wiki/records.py)."""
+import re
+
+from spine.wiki.chatfile import body_fingerprint
+from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
+from spine.wiki.repo import LINKED_FILE
+from spine.wiki.sources import (
+    SEGMENT,
+    broken_links,
+    page_topics_of,
+    read_ignore,
+    scan_pages,
+    tagged,
+)
+from spine.wiki.topics import TopicsFile, parse_topics
+
+NO_TOPICS = TopicsFile({})
+
+
+def _put(repo, path: str, text: str) -> None:
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+
+
+def _page(path: str = "homelab/ports.md", *, tags=(), body: str = "") -> PageRecord:
+    return PageRecord(path=path, kind="human", author="tcgoellnitz", title="T", description="",
+                      updated=None, tags=tuple(tags), body=body, body_fp="fp")
+
+
+CHAT = ('---\nauthor: "spine:tcgoellnitz"\nchat_id: "claude:a"\nchat_date: "2026-07-14"\n'
+        'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n\nbody\n')
+
+
+def test_scan_pages_sorts_by_author(tmp_path):
+    repo = tmp_path
+    _put(repo, "homelab/ports.md",
+         '---\nauthor: "tcgoellnitz"\ntitle: "Ports"\ndescription: "Who listens where"\n'
+         'updated: 2026-11-30\ntags: ["homelab"]\n---\n\n# Heading\n\nPort 80.\n')
+    _put(repo, "notes/fix.md", '---\nauthor: "agent:claude"\n---\n\n# The fix\n')
+    _put(repo, "homelab/homelab-1a2b3c.md",
+         '---\nauthor: "spine"\ntopic_id: "homelab"\n---\n\n# Homelab\n')
+    _put(repo, "chats/2026/a-1.md", CHAT)
+    _put(repo, "chats/2026/b-2.md",
+         '---\nauthor: "tcgoellnitz"\nchat_date: "2026-07-14"\n---\n\n# Adopted\n')
+    _put(repo, "chats/2026/README.md", "# 2026\n")
+    _put(repo, "README.md", "# Wiki\n")
+    _put(repo, "INDEX.md", "# Index\n")
+    _put(repo, "_templates/fact.md", '---\nauthor: "x"\n---\n')
+    _put(repo, "skill/s.md", '---\nauthor: "x"\n---\n')
+    _put(repo, "loose.md", "Just text.\n")
+    scan = scan_pages(repo, ("skill/**",))
+    assert set(scan.pages) == {"chats/2026/b-2.md", "homelab/ports.md", "loose.md",
+                               "notes/fix.md"}
+    assert scan.spine == {"homelab": ("homelab/homelab-1a2b3c.md",)}
+    assert scan.without_author == ("loose.md",)
+    assert scan.unreadable == ()
+    assert scan.pages["notes/fix.md"].kind == "agent"
+    assert scan.pages["notes/fix.md"].title == "The fix"
+    assert scan.pages["loose.md"].title == "loose"
+    assert scan.pages["loose.md"].author is None
+    ports = scan.pages["homelab/ports.md"]
+    assert (ports.kind, ports.author, ports.title, ports.description, ports.updated,
+            ports.tags) == ("human", "tcgoellnitz", "Ports", "Who listens where", "2026-11-30",
+                            ("homelab",))
+    assert ports.body == "\n# Heading\n\nPort 80.\n"
+    assert ports.body_fp == body_fingerprint((repo / "homelab/ports.md").read_text())
+    assert ports.ref == "@homelab/ports.md"
+
+
+def test_scan_pages_reads_what_people_write(tmp_path):
+    # A date that is none, tags that are no list, a list with other things than strings, a
+    # title that is no string: all read without a finding.
+    _put(tmp_path, "a.md", '---\nauthor: "x"\nupdated: "soon"\ntags: "homelab"\ntitle: 5\n'
+                           '---\n\n```\n# not this\n```\n# This\n')
+    _put(tmp_path, "b.md", '---\nauthor: "x"\ntags: ["ok", 3]\n---\n')
+    _put(tmp_path, "c.md", '---\ntitle: "C"\n---\n')
+    scan = scan_pages(tmp_path, ())
+    assert (scan.pages["a.md"].updated, scan.pages["a.md"].tags,
+            scan.pages["a.md"].title) == (None, (), "This")
+    assert scan.pages["b.md"].tags == ("ok",)
+    assert scan.without_author == ("c.md",)
+    assert scan.pages["c.md"].kind == "human"
+    assert read_ignore(tmp_path) == ()
+
+
+def test_scan_pages_unreadable(tmp_path):
+    _put(tmp_path, "broken.md", "---\nno key value here\n---\n")
+    _put(tmp_path, "topic.md", '---\nauthor: "spine"\n---\n\n# A topic page without id\n')
+    _put(tmp_path, "bad-id.md", '---\nauthor: "spine"\ntopic_id: "Not A Path?"\n---\n')
+    (tmp_path / "binary.md").write_bytes(b"---\nauthor: \xff\n---\n")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.md"
+    outside.write_text('---\nauthor: "x"\n---\n', encoding="utf-8")
+    (tmp_path / "linked.md").symlink_to(outside)
+    scan = scan_pages(tmp_path, ())
+    assert [path for path, _ in scan.unreadable] == [
+        "bad-id.md", "binary.md", "broken.md", "linked.md", "topic.md"]
+    assert dict(scan.unreadable)["linked.md"] == LINKED_FILE
+    assert scan.pages == {} and scan.spine == {} and scan.without_author == ()
+
+
+def test_scan_pages_leaves_spines_chat_files_to_scan_chats(tmp_path):
+    # A chat file Spine cannot read is scan_chats' finding, not a page or a second finding.
+    _put(tmp_path, "chats/2026/broken.md", "---\nno key value\n---\n")
+    _put(tmp_path, "chats/2026/bare.md", "# no front matter\n")
+    _put(tmp_path, "chats/2026/strict.md", '---\nauthor: "spine:x"\n---\n')
+    _put(tmp_path, "chats/README.md", "# Chats by hand\n")
+    scan = scan_pages(tmp_path, ())
+    assert set(scan.pages) == {"chats/README.md"}
+    assert scan.unreadable == ()
+
+
+def test_read_ignore(tmp_path):
+    (tmp_path / "wiki-schema.toml").write_text('base = 1\nignore = ["skill/**", "x.md"]\n',
+                                               encoding="utf-8")
+    assert read_ignore(tmp_path) == ("skill/**", "x.md")
+    (tmp_path / "wiki-schema.toml").write_text("ignore = [1]\n", encoding="utf-8")
+    assert read_ignore(tmp_path) == ()
+    (tmp_path / "wiki-schema.toml").write_text("not toml [", encoding="utf-8")
+    assert read_ignore(tmp_path) == ()
+
+
+def test_page_ref_roundtrip():
+    ref = page_ref("kitchen/Mains Ö.md")
+    assert re.fullmatch(PAGE_REF, ref)
+    assert page_path_of(ref) == "kitchen/Mains Ö.md"
+    assert page_ref("homelab/ports.md") == "@homelab/ports.md"
+
+
+def test_tags_like_people_type_them():
+    page = _page(tags=["Homelab", "homelab/Backup Mac", "kitchen/", "a/b?"])
+    assert page_topics_of(page, NO_TOPICS) == (("homelab", "homelab/backup-mac", "kitchen"),
+                                               ("a/b?",))
+    assert page_topics_of(_page(tags=()), NO_TOPICS) == ((), ())
+    topics = parse_topics('[topics."homelab/backup"]\naliases = ["homelab/backup-old"]\n')
+    assert page_topics_of(_page(tags=["homelab/backup-old"]), topics) == (
+        ("homelab/backup",), ())
+    assert SEGMENT.fullmatch("homelab") and not SEGMENT.fullmatch("homelab/x")
+
+
+def test_tags_that_are_no_list_give_no_topics(tmp_path):
+    _put(tmp_path, "a.md", '---\nauthor: "x"\ntags: "homelab"\n---\n')
+    page = scan_pages(tmp_path, ()).pages["a.md"]
+    assert page_topics_of(page, NO_TOPICS) == ((), ())
+
+
+def test_tagged():
+    a = _page("a.md", tags=["homelab", "Homelab", "x?"])
+    b = _page("b/b.md", tags=["homelab/backup"])
+    c = _page("c.md")
+    by_topic, invalid = tagged({"b/b.md": b, "a.md": a, "c.md": c}, NO_TOPICS)
+    assert by_topic == {"homelab": {"@a.md": a}, "homelab/backup": {"@b/b.md": b}}
+    assert invalid == [("a.md", "x?")]
+
+
+def test_broken_links():
+    body = ("[a](ports.md) [b](fehlt.md) [c](../../raus.md) [d](https://x.y) [e](#abschnitt)\n"
+            "`[f](code.md)`\n[g](/homelab/ports.md#top)\n")
+    page = _page("homelab/ports.md", body=body)
+    assert broken_links(page, lambda path: path == "homelab/ports.md") == [
+        "fehlt.md", "../../raus.md"]

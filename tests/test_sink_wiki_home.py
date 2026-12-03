@@ -576,8 +576,9 @@ def test_another_authors_file_is_left_alone(wikis):
 
 def test_a_copy_a_human_adopted_is_left_alone(wikis):
     """A copy whose author is a human is not spine's: the sync leaves it, also when the home
-    file has the same author (adopted in both wikis). The run's `foreign` and the team wiki's
-    review.md name it; without a page setup `foreign` still does."""
+    file has the same author (adopted in both wikis). It is a human page, not read as a chat
+    file: neither the run's `foreign` nor the team wiki's review.md name it, with or without a
+    page setup."""
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
     wikis.team_runner.sync()
@@ -588,13 +589,13 @@ def test_a_copy_a_human_adopted_is_left_alone(wikis):
     adopted = text(wikis.team_repo / path)
     _correct(wikis.home_repo / path)                  # synced if the copy were spine's
     details = wikis.team.finish()
-    assert (details["chats_synced"], details["foreign"]) == (0, [path])
+    assert (details["chats_synced"], details["foreign"]) == (0, [])
     assert text(wikis.team_repo / path) == adopted
     review = text(wikis.team_repo / "_meta" / "review.md")
-    assert section(review, "Not written: not spine's")[1:] == [f"- {path}"]
+    assert section(review, "Not written: not spine's") == ["- none"]
     wikis.use_team(pages=False)
     details = wikis.team.finish()
-    assert (details["chats_synced"], details["foreign"]) == (0, [path])
+    assert (details["chats_synced"], details["foreign"]) == (0, [])
     assert text(wikis.team_repo / path) == adopted
 
 

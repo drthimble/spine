@@ -1188,7 +1188,8 @@ def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, cap
                             ("perplexity-bbbbbbbb.md", "2026-06-07"),
                             ("perplexity-cccccccc.md", "2026-06-08")):
         (repo / "chats" / "2026" / name).write_text(
-            f'---\nchat_id: "perplexity:{name[11:19]}"\nchat_date: "{chat_date}"\n'
+            f'---\nauthor: "spine:Ada"\nchat_id: "perplexity:{name[11:19]}"\n'
+            f'chat_date: "{chat_date}"\n'
             f'content_fingerprint: "fp"\ntopics: ["ai/hindsight"]\n---\n', encoding="utf-8")
     db, _, base, lora = _ssot(tmp_path)
     cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)

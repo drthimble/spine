@@ -349,22 +349,39 @@ def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bo
                  for heading in headings if second.count(heading) != 1]
     seen: dict[str, int] = {}
     anchors = {slug(heading, seen) for _, heading, _ in outline}
-    for href in _hrefs(body):
-        if _SCHEME.match(href) or href.startswith("//"):
+    for href in hrefs(body):
+        path = link_target(href, page)
+        if path is None:
             continue
-        raw, _, anchor = href.partition("#")
-        raw = unquote(raw.partition("?")[0])
-        if not raw:
+        if not path:
+            anchor = href.partition("#")[2]
             if anchor and unquote(anchor) not in anchors:
                 findings.append(f"anchor #{anchor} not found")
-            continue
-        base = "" if raw.startswith("/") else posixpath.dirname(page)
-        path = posixpath.normpath(posixpath.join(base, raw.lstrip("/")))
-        if path == ".." or path.startswith("../"):
+        elif leaves_repo(path):
             findings.append(f"link leaves the repository: {href}")
         elif not exists(path):
             findings.append(f"link target missing: {path}")
     return list(dict.fromkeys(findings))
+
+
+def link_target(href: str, page: str) -> str | None:
+    """The file the link destination `href` on the page at `page` (relative to the repo) points
+    to: its path relative to the repo, normalised, URL-decoded, without `?…` and `#…` (a path
+    starting with `/` is from the top of the repo); it starts with `..` when the link leaves the
+    repo (leaves_repo). "" for a link within the page itself (`#…` alone); None for a link
+    with a scheme (`https:` …) or one starting with `//`."""
+    if _SCHEME.match(href) or href.startswith("//"):
+        return None
+    raw = unquote(href.partition("#")[0].partition("?")[0])
+    if not raw:
+        return ""
+    base = "" if raw.startswith("/") else posixpath.dirname(page)
+    return posixpath.normpath(posixpath.join(base, raw.lstrip("/")))
+
+
+def leaves_repo(path: str) -> bool:
+    """Whether a path from link_target lies outside the repo."""
+    return path == ".." or path.startswith("../")
 
 
 def escape(s: str) -> str:
@@ -563,7 +580,7 @@ def _outline(body: str) -> list[tuple[int, str, list[str]]]:
     return outline
 
 
-def _hrefs(body: str) -> Iterable[str]:
+def hrefs(body: str) -> Iterable[str]:
     """The destination of every link of `body` outside code blocks and code spans."""
     fenced = False
     for line in body.split("\n"):

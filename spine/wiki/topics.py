@@ -160,7 +160,8 @@ class ChatRecord:
     """A chat as the wiki reads it back from its chat file. `path` is relative to the repo, with
     `/`; `labels` are the chat's raw topic labels in their order; `content_fp` is the file's
     content fingerprint (what a copy of the home wiki's file is compared by); `body_fp` is the
-    fingerprint of its body (chatfile.body_fingerprint: what a page keeps of a source)."""
+    fingerprint of its body (chatfile.body_fingerprint: what a page keeps of a source); `author`
+    is the file's `author`, trimmed (`spine:<name>`: whose chat it is)."""
     chat_id: str
     path: str
     title: str
@@ -168,6 +169,7 @@ class ChatRecord:
     labels: tuple[str, ...]
     content_fp: str = ""
     body_fp: str = ""
+    author: str = ""
 
 
 @dataclass(frozen=True)
