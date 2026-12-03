@@ -313,9 +313,12 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
     enrichment `enrichment_of(chat_id)`, the primary ones first, with the splits of the file kept
     (keep_split_labels; `topic_of` maps a label to its topic). A file whose enrichment is not
     current for it (is_current: missing, made from other content than the file's `content_fp`,
-    or by another ENRICH_VERSION) is skipped. Only the `topics` line is rewritten
-    (rewrite_topics), only when the labels differ, and every other byte stays, CRLF included.
-    Returns the counts `relabeled`, `unchanged` and `skipped`."""
+    or by another ENRICH_VERSION) is skipped, and so is a file that is not spine's (a human
+    adopted it: authors.owned_by_spine). Only the `topics` line is rewritten (rewrite_topics),
+    only when the labels differ, and every other byte stays, CRLF included. Returns the counts
+    `relabeled`, `unchanged` and `skipped`."""
+    # Imported here: authors imports this module.
+    from spine.wiki.authors import owned_by_spine
     root = Path(root)
     counts = {"relabeled": 0, "unchanged": 0, "skipped": 0}
     chats, _ = scan_chats(root)
@@ -329,7 +332,11 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
             counts["unchanged"] += 1
             continue
         file = root / chat.path
-        write_file(file, rewrite_topics(read_wiki_file(root, file), labels), repo=root)
+        text = read_wiki_file(root, file)
+        if not owned_by_spine(text):
+            counts["skipped"] += 1
+            continue
+        write_file(file, rewrite_topics(text, labels), repo=root)
         counts["relabeled"] += 1
     return counts
 

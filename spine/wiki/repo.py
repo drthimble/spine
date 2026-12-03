@@ -135,6 +135,16 @@ def owned(path: Path, *, repo: Path) -> bool:
     return owned_by_spine(read_wiki_file(repo, path))
 
 
+def may_change(path: Path, *, repo: Path) -> bool:
+    """Whether Spine may write or delete `path` in the working copy `repo`: `owned`, where a
+    file that cannot be read (a link, no UTF-8, an OSError) is not Spine's either, so the caller
+    leaves it and names it instead of failing."""
+    try:
+        return owned(path, repo=repo)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     """Write `data` to `path` in the working copy `repo`, making missing folders: into a temp
     file in the same folder, then `os.replace`, so a reader or an aborted run never sees a

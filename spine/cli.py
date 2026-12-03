@@ -798,7 +798,9 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     `page_failures` (the wiki's pages that failed) and a `FACTS FAILED <page>: <reason>` line
     per [page, reason] of its `failed_pages` (the facts wiki's pages whose edits could not be
     had) and a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `dropped_edits`
-    (an invalid edit left out, the page's other edits kept: no failure), then the other values
+    (an invalid edit left out, the page's other edits kept: no failure) and a `NOT WRITTEN
+    <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
+    front matter cannot be read: no failure), then the other values
     as `finish: key=value …`. Of what the wiki's publish added,
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
@@ -808,6 +810,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     failures = rest.pop("page_failures", None) or []
     facts_failures = rest.pop("failed_pages", None) or []
     facts_dropped = rest.pop("dropped_edits", None) or []
+    foreign = rest.pop("foreign", None) or []
     error = rest.pop("publish_error", None)
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
@@ -817,6 +820,8 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         print(f"  FACTS FAILED {page}: {reason}")
     for page, reason in facts_dropped:
         print(f"  FACTS DROPPED {page}: {reason}")
+    for path in foreign:
+        print(f"  NOT WRITTEN {path}: not spine's")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
         print(f"  NOTE: push to {branch} refused (protected branch); "
@@ -840,7 +845,8 @@ def _cmd_wiki(args) -> int:
     write, a --since without a time zone or unreadable (rc 2) first of all. With a
     forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
     and the run published as sync's is. rewrite prints `--- rewrite ---`, a line per chat file
-    (`[i/n] <chat_id> -> rewritten|unchanged|skipped|FAILED: <reason>`) and then
+    (`[i/n] <chat_id> -> rewritten|unchanged|skipped|not spine's|FAILED: <reason>`; a file a
+    human adopted is never written and counts as skipped) and then
     `rewrite: rewritten=… unchanged=… skipped=… failed=…`; a chat that failed is rc 2. A broken
     wiki (its repo, an invalid topics.toml, a file that cannot be read) is `FINISH FAILED`,
     rc 2; so is a page that failed and a publish that failed. Recorded as the run's "wiki": the

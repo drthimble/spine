@@ -152,8 +152,8 @@ def test_a_linked_year_folder_never_loses_its_readme(tmp_path, wiki):
 
 def test_orphan_page_in_a_linked_folder_is_never_deleted(tmp_path):
     """The page of a topic that lost its page, in a pages/ folder that is a link to a folder
-    outside the working copy: the file there stays, the topic fails, its page data stays for
-    the next run."""
+    outside the working copy: it is not spine's (it cannot be read), so the file there stays,
+    the report names it, its page data stays."""
     wiki = tmp_path / "wiki"
     chats(wiki, "w", "web/old")
     run(wiki, PageBot())
@@ -163,14 +163,15 @@ def test_orphan_page_in_a_linked_folder_is_never_deleted(tmp_path):
     (wiki / "_meta" / "topics.toml").write_text('[topics."ai/new"]\naliases = ["web/old"]\n',
                                                 encoding="utf-8")
     report, _ = run(wiki, PageBot())
-    assert report.failures == [("web/old", LINKED_FILE)]
+    assert (report.failures, report.foreign) == ([], ("pages/web/old.md",))
     assert (outside / "old.md").is_file()
     assert (wiki / data_path("web/old")).is_file()
 
 
 def test_linked_page_is_never_written_through(tmp_path):
-    """A page that is a symbolic link is never read and never written through: its page fails,
-    its target stays as it was."""
+    """A page that is a symbolic link is never read and never written through: it is not
+    spine's (it cannot be read), its topic pauses, the report names it, its target stays as it
+    was."""
     wiki = tmp_path / "wiki"
     chats(wiki, "x", "ai/x")
     target = _outside(tmp_path, "page.md", SECRET_CHAT)
@@ -178,8 +179,8 @@ def test_linked_page_is_never_written_through(tmp_path):
     (wiki / "pages" / "ai" / "x.md").symlink_to(target)
     bot = PageBot()
     report, _ = run(wiki, bot)
-    assert report.failures == [("ai/x", LINKED_FILE)]
-    assert SECRET not in repr(report) and SECRET not in repr(bot.calls)
+    assert (report.failures, report.foreign, bot.calls) == ([], ("pages/ai/x.md",), [])
+    assert SECRET not in repr(report)
     assert target.read_text(encoding="utf-8") == SECRET_CHAT
 
 

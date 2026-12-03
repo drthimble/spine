@@ -118,7 +118,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
                                 "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
                                 "splits": 0, "page_calls": 1, "page_repairs": 0,
                                 "page_input_tokens": 100, "page_output_tokens": 10,
-                                "committed": True, "page_failures": []}
+                                "committed": True, "page_failures": [], "foreign": []}
 
     # A replay delivers the chat again: its file and the page are unchanged, there is no LLM
     # call and no new commit.
@@ -744,8 +744,9 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
     repo = init_repo(tmp_path / "wiki")
     chat = repo / "chats" / "2026" / "perplexity-chat.md"
     chat.parent.mkdir(parents=True)
-    chat.write_text(f'---\nchat_id: "{doc}"\nchat_date: "2026-06-06"\n'
-                    f'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n', encoding="utf-8")
+    chat.write_text(f'---\nauthor: "spine:Ada Example"\nchat_id: "{doc}"\n'
+                    f'chat_date: "2026-06-06"\ncontent_fingerprint: "fp"\ntopics: ["ai/x"]\n'
+                    f'---\n', encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "synced")
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + ONE_SINK + WIKI)
@@ -1763,7 +1764,12 @@ def test_print_finish_shows_what_publish_returned(capsys):
         ({"proposals": 1, "failed_pages": [], "dropped_edits": [["p.md", "edit 1: x"]]}, False,
          ["  FACTS DROPPED p.md: edit 1: x", "  finish: proposals=1"]),
         ({"proposals": 0, "failed_pages": [["p.md", "y"]], "dropped_edits": []}, True,
-         ["  FACTS FAILED p.md: y", "  finish: proposals=0"])]
+         ["  FACTS FAILED p.md: y", "  finish: proposals=0"]),
+        # A wiki's files that are not spine's: said, no failure.
+        ({"committed": False, "foreign": ["chats/2026/a.md", "pages/ai/b.md"]}, False,
+         ["  NOT WRITTEN chats/2026/a.md: not spine's",
+          "  NOT WRITTEN pages/ai/b.md: not spine's", "  finish: committed=False"]),
+        ({"committed": False, "foreign": []}, False, ["  finish: committed=False"])]
     for details, failed, lines in cases:
         assert _print_finish(details, "trunk") is failed
         assert capsys.readouterr().out.splitlines() == lines

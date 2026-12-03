@@ -54,7 +54,9 @@ again and overwrites changes made to it here, all but the `topics` line. A copy 
 
 ## Topic pages
 
-Every page under `pages/` is generated: `pages/` is spine's alone. Its content lies in
+Every page under `pages/` with `author: "spine"` is generated; spine writes and deletes no file
+that is not its own (a page or chat file whose `author` names a person, or whose front matter
+cannot be read), and `_meta/review.md` names such a file. A generated page's content lies in
 `_meta/pages/<topic>.json`; spine renders the Markdown page from it and from the topics on every
 run, so links, subpages, the contents line and the sources are always current. Hand changes to a
 generated page are lost on the next run: correct the summaries in the chat files, or the topics

@@ -3,6 +3,7 @@ review and schema files and one commit per run; regenerate, relabel, rewrite and
 §5.5)."""
 import json
 import os
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -24,7 +25,7 @@ from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNREACHABLE,
                                 UnreachableLLM, Wiki, commits, committed_files, git, init_repo,
-                                page_reply, user_messages)
+                                page_reply, section, user_messages)
 
 pytestmark = needs_git
 
@@ -53,7 +54,7 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
         "unreadable": 0, "topics": 0, "candidates": 3, "pages": 0, "pages_new": 0,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
         "splits": 0, "page_calls": 0, "page_repairs": 0, "page_input_tokens": 0,
-        "page_output_tokens": 0, "committed": True, "page_failures": []}
+        "page_output_tokens": 0, "committed": True, "page_failures": [], "foreign": []}
     paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
     assert paths == [f"chats/2026/{doc.replace(':', '-')[:19]}.md"
                      for doc in sorted([base, lora])]
@@ -503,7 +504,7 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
         "unreadable": 0, "topics": 1, "candidates": 0, "pages": 1, "pages_new": 1,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
         "splits": 0, "page_calls": 1, "page_repairs": 0, "page_input_tokens": 100,
-        "page_output_tokens": 10, "committed": True, "page_failures": []}
+        "page_output_tokens": 10, "committed": True, "page_failures": [], "foreign": []}
     assert seen == [f"page {topic}: rebuild new (1 chats)"]
     # The chat went to the LLM with the body of its file.
     (user,) = user_messages(llm)
@@ -669,9 +670,9 @@ def test_regenerate_unknown_topic_is_an_error_before_any_call(wiki):
     assert (wiki.files(), wiki.head()) == (before, head)
 
 
-def test_regenerate_rebuilds_a_page_written_by_hand(wiki):
-    """pages/ is spine's alone: a page without `synthesized: true`, or whose front matter cannot
-    be read, is rebuilt like any other."""
+def test_regenerate_rebuilds_a_page_of_spines_edited_by_hand(wiki):
+    """A page whose author is spine is rebuilt like any other, edited by hand or without
+    `synthesized: true`."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")
     wiki.enrich(lora, "ai/y")
@@ -679,9 +680,8 @@ def test_regenerate_rebuilds_a_page_written_by_hand(wiki):
     wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
     wiki.runner.sync()
     own = wiki.repo / page_path("ai/y")
-    for text in ('---\ntype: "topic"\ntitle: "Mine"\n---\n\n# Mine\n',
-                 '---\ntype: "topic"\nsynthesized: false\n---\n# Mine\n',
-                 "no front matter\n"):
+    for text in ('---\nauthor: "spine"\ntitle: "Mine"\n---\n\n# Mine\n',
+                 '---\nauthor: " spine "\nsynthesized: false\n---\n# Mine\n'):
         own.write_text(text, encoding="utf-8")
         git(wiki.repo, "commit", "-q", "-am", "my page")
         llm = FakeChatClient([page_reply("ai/y", l)])
@@ -689,6 +689,32 @@ def test_regenerate_rebuilds_a_page_written_by_hand(wiki):
         wiki.sink.regenerate(["AI/Y"])                       # named as given
         assert len(llm.calls) == 1
         assert "\nsynthesized: true\n" in own.read_text(encoding="utf-8")
+
+
+def test_pages_not_spines_are_never_written_and_named_in_review(wiki):
+    """A page a human adopted, or whose front matter cannot be read, is not spine's: even
+    regenerate --all does not write it or call the LLM for it. The run's `foreign` and
+    review.md name both."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/y")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    adopted = wiki.text(page_path("ai/x")).replace('author: "spine"', 'author: "tcgoellnitz"')
+    assert adopted != wiki.text(page_path("ai/x"))
+    (wiki.repo / page_path("ai/x")).write_text(adopted, encoding="utf-8")
+    broken = wiki.text(page_path("ai/y")).replace('title: "', "title ", 1)
+    (wiki.repo / page_path("ai/y")).write_text(broken, encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "mine now")
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.regenerate(None)
+    assert llm.calls == []
+    assert (wiki.text(page_path("ai/x")), wiki.text(page_path("ai/y"))) == (adopted, broken)
+    assert details["foreign"] == [page_path("ai/x"), page_path("ai/y")]
+    assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
+        f"- {page_path('ai/x')}", f"- {page_path('ai/y')}"]
 
 
 def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
@@ -1018,6 +1044,88 @@ def test_rewrite_failure_of_one_chat_goes_on(wiki):
     assert read_front_matter(wiki.text(longer))["title"] == "T"
 
 
+def _adopt(wiki, path: str) -> str:
+    """A human adopts the chat file `path`: its author line names them, committed. Its text."""
+    before = wiki.text(path)
+    adopted = re.sub(r"^author: .*$", 'author: "tcgoellnitz"', before, count=1,
+                     flags=re.MULTILINE)
+    assert adopted != before
+    (wiki.repo / path).write_text(adopted, encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "mine now")
+    return adopted
+
+
+def test_a_grown_chat_leaves_a_file_a_human_adopted(wiki):
+    """A chat file whose author is a human is not spine's: the grown chat does not rewrite it.
+    The run's `foreign` and review.md name it."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Short")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    adopted = _adopt(wiki, path)
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Grown")
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed) == (1, 0)
+    details = summary.finish
+    assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
+            details["foreign"]) == (0, 0, 0, [path])
+    assert wiki.text(path) == adopted
+    assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
+        f"- {path}"]
+
+
+def test_rewrite_leaves_a_file_a_human_adopted(wiki):
+    """`spine wiki rewrite` skips a chat file a human adopted ("not spine's") and names it."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x", title="Base")
+    wiki.enrich(lora, "ai/x", title="Lora")
+    wiki.runner.sync()
+    path = wiki.path_of(base)
+    adopted = _adopt(wiki, path)
+    wiki.enrich(base, "ai/x", title="Base anew")
+    wiki.enrich(lora, "ai/x", title="Lora anew")
+    seen = []
+    details = wiki.sink.rewrite(wiki.log.events_for_document,
+                                progress=lambda *call: seen.append(call))
+    assert _statuses(seen) == {base: "not spine's", lora: "rewritten"}
+    assert (details["chats_rewritten"], details["rewrite_skipped"], details["rewrite_failures"],
+            details["foreign"]) == (1, 1, [], [path])
+    assert wiki.text(path) == adopted
+    assert read_front_matter(wiki.text(wiki.path_of(lora)))["title"] == "Lora anew"
+    assert f"- {path}" in section(wiki.text("_meta/review.md"), "Not written: not spine's")
+
+
+def test_relabel_leaves_a_file_a_human_adopted(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    adopted = _adopt(wiki, path)
+    wiki.enrich(doc, "ai/y")                          # the same content: current for the file
+    details = wiki.sink.relabel()
+    assert (details["relabeled"], details["relabel_skipped"], details["foreign"]) == (
+        0, 1, [path])
+    assert wiki.text(path) == adopted
+
+
+def test_delete_leaves_a_file_a_human_adopted(wiki):
+    """Deleting a chat leaves its file when a human adopted it: nothing is removed or
+    committed. The next run names the file in review.md."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    adopted = _adopt(wiki, path)
+    head = wiki.head()
+    assert wiki.sink.delete([doc]) is None
+    assert (wiki.text(path), wiki.head()) == (adopted, head)
+    wiki.use()                                        # the next command
+    assert wiki.sink.finish()["foreign"] == [path]
+    assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
+        f"- {path}"]
+
+
 def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")
@@ -1156,7 +1264,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
     summary = wiki.runner.sync()
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
     assert summary.finish == {"chats_new": 2, "chats_rewritten": 0,
-                                      "chats_unchanged": 0, "committed": True}
+                                      "chats_unchanged": 0, "committed": True, "foreign": []}
     paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
     assert sorted(wiki.files()) == sorted([*paths, "_meta/topics.toml"])
     assert commits(wiki.repo) == ["spine: 2 new, 0 rewritten chats"]
@@ -1166,7 +1274,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
     # Delivered again: the files stay, nothing to commit.
     summary = wiki.runner.replay()
     assert summary.finish == {"chats_new": 0, "chats_rewritten": 0,
-                                      "chats_unchanged": 2, "committed": False}
+                                      "chats_unchanged": 2, "committed": False, "foreign": []}
     assert len(commits(wiki.repo)) == 1 and llm.calls == []
 
 
@@ -1190,7 +1298,7 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     grown = wiki.enrich(doc, "ai/x", title="Grown")
     summary = wiki.runner.sync()
     assert summary.finish == {"chats_new": 0, "chats_rewritten": 1,
-                                      "chats_unchanged": 0, "committed": True}
+                                      "chats_unchanged": 0, "committed": True, "foreign": []}
     after = wiki.files()
     assert read_front_matter(after[path].decode("utf-8"))["content_fingerprint"] == grown.content_fp
     del before[path], after[path]

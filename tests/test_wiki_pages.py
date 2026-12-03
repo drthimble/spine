@@ -102,10 +102,10 @@ def _reply(data: dict) -> Completion:
 
 
 def chat(root, name: str, day: str, *labels: str, body: str = "Summary.",
-         crlf: bool = False) -> str:
+         crlf: bool = False, author: str = "spine:Ada Example") -> str:
     """Write the chat file chats/<year>/<name>.md (chat_id `c:<name>`, title `Chat <name>`,
-    fingerprint `fp-<name>`); returns its ref."""
-    front = {"type": "chat", "chat_id": f"c:{name}", "source": "c", "title": f"Chat {name}",
+    fingerprint `fp-<name>`, spine's unless `author` says otherwise); returns its ref."""
+    front = {"author": author, "chat_id": f"c:{name}", "source": "c", "title": f"Chat {name}",
              "chat_date": f"{day}T10:00:00Z", "content_fingerprint": f"fp-{name}",
              "topics": list(labels)}
     text = ("---\n" + "".join(f"{key}: {json.dumps(value)}\n" for key, value in front.items())
@@ -344,28 +344,39 @@ def test_without_the_llm_a_page_with_work_fails(tmp_path):
     assert report.statuses["ai/x"].behind == 3
 
 
-def test_every_page_under_pages_is_spines(tmp_path):
-    """pages/ is spine's alone: a file found at a topic's page, whatever its front matter (none
-    at all, too), is written over with the generated page; a page edited by hand is rendered
-    anew from its data, without a call."""
+def test_a_page_not_spines_is_never_written(tmp_path):
+    """A file at a topic's page that is not spine's (a human's `author`, none at all, a front
+    matter that cannot be read) is never written: its topic is not folded (it pauses), and the
+    report names the file. A page of spine's edited by hand is rendered anew from its data,
+    without a call."""
     chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "o", "ai/x/own", ("2026-01-03", "2026-01-12", "2026-01-22"))
     chats(tmp_path, "u", "homelab/u")
+    chats(tmp_path, "h", "web/h")
     mine = tmp_path / "pages" / "ai" / "x" / "own.md"
     mine.parent.mkdir(parents=True)
-    mine.write_text('---\ntype: note\ntitle: "My notes"\n---\n# Mine\n', encoding="utf-8")
+    mine.write_text('---\ntitle: "My notes"\n---\n# Mine\n', encoding="utf-8")
     broken = tmp_path / "pages" / "homelab" / "u.md"
     broken.parent.mkdir(parents=True)
     broken.write_text("Just text.\n", encoding="utf-8")
+    human = tmp_path / "pages" / "web" / "h.md"
+    human.parent.mkdir(parents=True)
+    human.write_text('---\nauthor: "tcgoellnitz"\ntitle: "H"\n---\n# H\n', encoding="utf-8")
+    theirs = {path: path.read_bytes() for path in (mine, broken, human)}
     bot = PageBot()
     report, _ = run(tmp_path, bot)
-    assert sorted(call.topic for call in bot.calls) == ["ai/x", "ai/x/own", "homelab/u"]
+    assert [call.topic for call in bot.calls] == ["ai/x"]
     assert (report.problems, report.failures) == ([], [])
-    for topic in ("ai/x/own", "homelab/u"):
-        assert "\nsynthesized: true\n" in page(tmp_path, topic)
-        assert (tmp_path / data_path(topic)).exists() and valid(tmp_path, topic) == []
+    assert report.foreign == ("pages/ai/x/own.md", "pages/homelab/u.md", "pages/web/h.md")
+    assert {path: path.read_bytes() for path in theirs} == theirs
+    for topic in ("ai/x/own", "homelab/u", "web/h"):
+        assert not (tmp_path / data_path(topic)).exists()
+        assert report.statuses[topic].behind == 3
+    # The next run: still paused, still named.
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert report.foreign == ("pages/ai/x/own.md", "pages/homelab/u.md", "pages/web/h.md")
     rendered = page(tmp_path, "ai/x")
-    (tmp_path / page_path("ai/x")).write_text('---\ntype: "topic"\ntitle: "X by hand"\n---\n'
+    (tmp_path / page_path("ai/x")).write_text('---\nauthor: "spine"\ntitle: "X by hand"\n---\n'
                                               '# X\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
@@ -420,25 +431,32 @@ def test_page_that_cannot_be_deleted_keeps_its_data(tmp_path):
     assert not folder.exists() and not (tmp_path / "_meta" / "pages" / "web").exists()
 
 
-def test_a_page_broken_by_hand_is_rendered_anew(tmp_path):
+def test_a_page_broken_by_hand_or_adopted_is_neither_written_nor_deleted(tmp_path):
+    """A page of spine's whose front matter was broken by hand, or that a human adopted, is not
+    spine's any more: it is not rendered anew nor folded, and when its topic loses its page it
+    is not deleted, nor its data. The report names both."""
     chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
-    texts = {topic: page(tmp_path, topic) for topic in ("ai/x", "web/old")}
-    for topic, text in texts.items():
-        (tmp_path / page_path(topic)).write_text(text.replace(
-            f'title: "Page {topic}"', f"title Page {topic}", 1), encoding="utf-8")
+    broken = page(tmp_path, "ai/x").replace('title: "Page ai/x"', "title Page ai/x", 1)
+    (tmp_path / page_path("ai/x")).write_text(broken, encoding="utf-8")
+    adopted = page(tmp_path, "web/old").replace('author: "spine"', 'author: "tcgoellnitz"', 1)
+    assert adopted != page(tmp_path, "web/old")
+    (tmp_path / page_path("web/old")).write_text(adopted, encoding="utf-8")
+    kept = (tmp_path / data_path("ai/x")).read_bytes()
+    chat(tmp_path, "x4", "2026-02-01", "ai/x")          # ai/x has work: it waits
     # web/old loses its page: topics.toml renames it.
     (tmp_path / "_meta" / "topics.toml").write_text(
         '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
-    # The page goes on from its data, without a call; the other one goes with its data.
     assert [call.topic for call in bot.calls] == ["ai/new"]
-    assert (report.problems, counts(report)) == ([], (1, 0, 0, 1, 0))
-    assert page(tmp_path, "ai/x") == texts["ai/x"]
-    assert not (tmp_path / "pages" / "web").exists()
-    assert not (tmp_path / "_meta" / "pages" / "web").exists()
+    assert (report.problems, report.failures, counts(report)) == ([], [], (1, 0, 0, 0, 0))
+    assert report.foreign == ("pages/ai/x.md", "pages/web/old.md")
+    assert page(tmp_path, "ai/x") == broken
+    assert (tmp_path / data_path("ai/x")).read_bytes() == kept
+    assert page(tmp_path, "web/old") == adopted
+    assert (tmp_path / data_path("web/old")).exists()
 
 
 def test_broken_page_data_rebuilds_the_page(tmp_path):
@@ -537,6 +555,22 @@ def test_large_page_is_split_into_subpages(tmp_path):
     before, bot = files(tmp_path), PageBot(big={"ai/x"})
     run(tmp_path, bot, page_rules=SPLIT, today=LATER)
     assert (bot.calls, files(tmp_path)) == ([], before)
+
+
+def test_split_leaves_the_labels_of_a_chat_file_not_spines(tmp_path):
+    """A chat file a human adopted keeps its labels when its page splits: it stays on the page,
+    and the report names it."""
+    r = _split_wiki(tmp_path)
+    r["s4"] = chat(tmp_path, "s4", "2026-01-28", "ai/x", author="tcgoellnitz")
+    adopted = (tmp_path / "chats" / f"{r['s4']}.md").read_bytes()
+    skills = [r["s1"], r["s2"], r["s3"], r["s4"]]
+    bot = PageBot(big={"ai/x"}, splits={"ai/x": {"skills": skills}})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT)
+    assert (report.failures, report.splits) == ([], 1)
+    assert [labels(tmp_path, ref) for ref in skills[:3]] == [["ai/x/skills"]] * 3
+    assert (tmp_path / "chats" / f"{r['s4']}.md").read_bytes() == adopted
+    assert report.foreign == ("chats/2026/s4.md",)
+    assert list(data(tmp_path, "ai/x").sources) == [r["a1"], r["a2"], r["a3"], r["s4"]]
 
 
 def test_unusable_split_changes_no_chat_file_and_waits(tmp_path):

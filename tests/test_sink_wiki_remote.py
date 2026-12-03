@@ -1164,7 +1164,8 @@ def test_maintain_pages_false_pulls_and_publishes_only_chat_files(wiki):
     summary = wiki.run()
     assert summary.finish_error is None
     assert summary.finish == {"chats_new": 1, "chats_rewritten": 0,
-                                      "chats_unchanged": 0, "committed": True, "pushed": "main"}
+                                      "chats_unchanged": 0, "committed": True, "foreign": [],
+                                      "pushed": "main"}
     assert wiki.remote() == wiki.head()
     assert commits(wiki.repo)[0] == "spine: 1 new, 0 rewritten chats"
     assert committed_files(wiki.repo) == [wiki.path_of(doc)]

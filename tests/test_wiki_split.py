@@ -205,7 +205,7 @@ def test_rewrite_topics_keeps_everything_else_byte_for_byte(tmp_path):
     # A hand-edited file: CRLF line ends, YAML-style lines, a comment, a blank line, and a body
     # with a line `---` and lines that look like front matter.
     original = ("---\r\n"
-                'type: "chat"\r\n'
+                'author: "spine:Ada Example"\r\n'
                 "title: Plain text: hand edited  \r\n"
                 "# a comment\r\n"
                 "\r\n"
@@ -230,9 +230,11 @@ def test_rewrite_topics_keeps_everything_else_byte_for_byte(tmp_path):
     assert path.read_bytes() == expected.encode("utf-8")
     assert parse_front_matter(expected)["topics"] == labels
     # A file as spine writes it (LF, JSON lines); the same labels give the same text.
-    written = '---\ntype: "chat"\ntopics: ["ai/hermes-agent"]\ntags: ["ai"]\n---\n\n# T\n'
+    written = ('---\nauthor: "spine:Ada Example"\ntopics: ["ai/hermes-agent"]\ntags: ["ai"]\n'
+               '---\n\n# T\n')
     assert rewrite_topics(written, ("ai/hermes-agent/skills",)) == (
-        '---\ntype: "chat"\ntopics: ["ai/hermes-agent/skills"]\ntags: ["ai"]\n---\n\n# T\n')
+        '---\nauthor: "spine:Ada Example"\ntopics: ["ai/hermes-agent/skills"]\ntags: ["ai"]\n'
+        '---\n\n# T\n')
     assert rewrite_topics(written, ["ai/hermes-agent"]) == written
     assert rewrite_topics(written, []) == written.replace('["ai/hermes-agent"]', "[]")
     # Two `topics` lines (the last one counts when read): both are rewritten.

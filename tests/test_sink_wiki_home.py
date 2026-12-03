@@ -24,7 +24,8 @@ from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy, needs_git, text
 from tests.wiki_helpers import (AUTHOR, CHAT_TEMPLATE, LORA, PROMOTE, commits, committed_files,
-                                git, init_repo, page_reply, page_setup, user_messages)
+                                git, init_repo, page_reply, page_setup, section,
+                                user_messages)
 
 pytestmark = needs_git
 
@@ -514,6 +515,30 @@ def test_another_authors_file_is_left_alone(wikis):
         assert text(copy) == content
 
 
+def test_a_copy_a_human_adopted_is_left_alone(wikis):
+    """A copy whose author is a human is not spine's: the sync leaves it, also when the home
+    file has the same author (adopted in both wikis). The run's `foreign` and the team wiki's
+    review.md name it; without a page setup `foreign` still does."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    for repo in (wikis.home_repo, wikis.team_repo):
+        file = repo / path
+        file.write_bytes(text(file).replace(OURS, 'author: "tcgoellnitz"').encode("utf-8"))
+    adopted = text(wikis.team_repo / path)
+    _correct(wikis.home_repo / path)                  # synced if the copy were spine's
+    details = wikis.team.finish()
+    assert (details["chats_synced"], details["foreign"]) == (0, [path])
+    assert text(wikis.team_repo / path) == adopted
+    review = text(wikis.team_repo / "_meta" / "review.md")
+    assert section(review, "Not written: not spine's")[1:] == [f"- {path}"]
+    wikis.use_team(maintain_pages=False)
+    details = wikis.team.finish()
+    assert (details["chats_synced"], details["foreign"]) == (0, [path])
+    assert text(wikis.team_repo / path) == adopted
+
+
 def test_sync_runs_without_maintain_pages(wikis):
     """With maintain_pages = false the sync still runs and its copy is committed. It reads no
     topics.toml or mapping.toml (broken ones, in both wikis, fail nothing) and calls no LLM."""
@@ -532,14 +557,14 @@ def test_sync_runs_without_maintain_pages(wikis):
     assert summary.finish_error is None
     assert summary.finish == {"chats_new": 0, "chats_rewritten": 0,
                                       "chats_unchanged": 0, "chats_synced": 1,
-                                      "committed": True}
+                                      "committed": True, "foreign": []}
     assert text(wikis.team_repo / path) == corrected
     assert commits(wikis.team_repo)[0] == "spine: 0 new, 0 rewritten, 1 synced chats"
     assert committed_files(wikis.team_repo) == [path]
 
     assert wikis.team_runner.sync().finish == {
         "chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0, "chats_synced": 0,
-        "committed": False}
+        "committed": False, "foreign": []}
     assert llm.calls == []
 
 
@@ -582,7 +607,7 @@ def test_the_home_itself_does_not_sync(wikis):
     wikis.use_home(maintain_pages=False)
     _correct(wikis.home_repo / wikis.names(doc)[0])
     assert wikis.home.finish() == {"chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0,
-                                   "committed": True}
+                                   "committed": True, "foreign": []}
     assert commits(wikis.home_repo)[0] == "spine: 0 new, 0 rewritten chats"
 
 

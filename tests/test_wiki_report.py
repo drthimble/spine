@@ -444,6 +444,10 @@ def test_review_sections_in_order_with_counts():
         "\n"
         "- chats/2026/bad.md: no front matter\n"
         "\n"
+        "## Not written: not spine's (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
         "## Pages written (0)\n"
         "\n"
         "- none\n"
@@ -549,6 +553,29 @@ def test_review_lists_every_unreadable_file():
     ]
 
 
+def test_review_lists_the_files_not_spines():
+    """The chat files and pages spine does not write, because a human adopted them or their
+    front matter cannot be read: by path, not capped, with a hint and (with a forge) their
+    editor. A chat file listed as unreadable is not listed twice."""
+    model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
+    unreadable = [("chats/2026/a.md", "no front matter")]
+    foreign = ["pages/ai/b.md", "chats/2026/a.md", "chats/2026/c%d.md"]
+    text = render_review(model, [], unreadable, Rules(review_limit=1), {}, [], foreign=foreign)
+    assert section(text, "Not written: not spine's") == [
+        "A human adopted these files (their `author` is not spine's), or their front matter "
+        "cannot be read: spine leaves them as they are.",
+        "- chats/2026/c%d.md",
+        "- pages/ai/b.md",
+    ]
+    assert "## Not written: not spine's (2)\n" in text
+    links = (lambda path: EDIT + quote(path), lambda path: HISTORY + quote(path))
+    linked = render_review(model, [], unreadable, Rules(), {}, [], foreign=foreign, links=links)
+    assert section(linked, "Not written: not spine's")[1:] == [
+        f"- chats/2026/c%d.md · [✎]({EDIT}chats/2026/c%25d.md)",
+        f"- pages/ai/b.md · [✎]({EDIT}pages/ai/b.md)",
+    ]
+
+
 def test_review_says_none_for_empty_sections():
     model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
     assert render_review(model, [], [], Rules(), {}, []) == (
@@ -581,6 +608,10 @@ def test_review_says_none_for_empty_sections():
         "- none\n"
         "\n"
         "## Unreadable chat files (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Not written: not spine's (0)\n"
         "\n"
         "- none\n"
         "\n"
@@ -652,12 +683,16 @@ def test_review_has_the_page_sections():
                 "chats/x.md: the file name does not fit chats/<year>/<name>.md; it is left "
                 "out of the pages"]
     text = render_review(model, [], [], Rules(review_limit=2), pages, problems)
-    # After the seven sections of M2: the pages written (by their last rebuild, newest first),
+    # After the seven sections of M2 and the files not spine's: the pages written (by their last rebuild, newest first),
     # the splits, the pages too large (largest first; a page not yet checked says so), the
     # pages behind (most chats missing first), each capped; then every page problem, by text,
     # on one line.
     assert text.endswith(
         "## Unreadable chat files (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Not written: not spine's (0)\n"
         "\n"
         "- none\n"
         "\n"

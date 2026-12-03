@@ -4,11 +4,14 @@ The chats that flow into a generated page are folded onto it, or it is rebuilt f
 which rewrites the labels of the chats that move; the page data of a topic without a generated page
 is deleted; every generated page is rendered from its data and checked before it is written.
 
-`pages/` is spine's alone: every page there is generated (the user's own pages live anywhere
-outside `chats/`, `pages/` and the folders starting with `_`), whatever its front matter says. A
-page that fails is reported and its page file stays as it was (none, for a new one); its page data
-keeps the batches done, so the next run goes on from there. The other pages go on. Every file
-goes through repo.write_file, so a run without changes calls no LLM and writes nothing."""
+Spine writes and deletes only its own files (repo.may_change: `author: "spine"` on a page,
+`spine:<name>` on a chat file). A page file that is not spine's (a human adopted it, or its front
+matter cannot be read) is never written or deleted: its topic is not folded, split or rendered
+(it pauses), its page data stays, and the report names the file (PagesReport.foreign); so does a
+chat file that is not spine's, whose labels a split leaves. A page that fails is reported and its
+page file stays as it was (none, for a new one); its page data keeps the batches done, so the next
+run goes on from there. The other pages go on. Every file goes through repo.write_file, so a run
+without changes calls no LLM and writes nothing."""
 from __future__ import annotations
 
 import dataclasses
@@ -21,6 +24,7 @@ from spine.errtext import os_reason
 from spine.messages import coded
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
+from spine.wiki.authors import owned_by_spine
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
                                  read_front_matter, rewrite_topics, split_labels)
 from spine.wiki.language import LanguagePack
@@ -31,7 +35,7 @@ from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageD
 from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, orphans,
                              oversize_tokens, page_topics, plan_page, related, resolve_see_also,
                              split_due, wanted)
-from spine.wiki.repo import read_wiki_file, refuse_linked, write_file
+from spine.wiki.repo import may_change, read_wiki_file, refuse_linked, write_file
 from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
@@ -105,7 +109,8 @@ class PagesReport:
     by what it last got), the page data of topics without a page deleted, the pages split; the
     failures `(topic, reason)` (a reason holds the coded message of a cut-off answer:
     spine.messages.coded); the problems found on the way (sorted); the status of every page
-    by topic; the cost of the LLM calls."""
+    by topic; the cost of the LLM calls; the files spine did not write or delete because they are
+    not spine's (pages and chat files, by path)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -115,6 +120,7 @@ class PagesReport:
     problems: list[str] = field(default_factory=list)
     statuses: dict[str, PageStatus] = field(default_factory=dict)
     tally: LLMTally = field(default_factory=LLMTally)
+    foreign: tuple[str, ...] = ()
 
 
 def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
@@ -146,13 +152,15 @@ def read_front(root: Path, path: str) -> dict | None:
 class _View:
     """The pages of one state of the wiki: every topic with a page, by id; the page data that
     could be read, by topic; the topics whose data could not; the topics of all data files; the
-    chats that flow into each page (plan.wanted)."""
+    chats that flow into each page (plan.wanted); the topics whose page file is not spine's
+    (repo.may_change), which pause."""
     state: WikiState
     pages: list[str]
     datas: dict[str, PageData]
     invalid: set[str]
     data_topics: set[str]
     want: dict[str, dict[str, ChatRecord]]
+    foreign: set[str]
 
 
 class _Step:
@@ -170,6 +178,8 @@ class _Step:
         # The pages whose fold failed in this run: their data may hold only the batches done,
         # so they are not rendered.
         self.unfinished: set[str] = set()
+        # The files not spine's that the step left (by path).
+        self.foreign: set[str] = set()
 
     def run(self, state: WikiState, force) -> tuple[PagesReport, WikiState]:
         view = self._read(state)
@@ -199,6 +209,7 @@ class _Step:
         report.statuses = {topic: self._status(view, topic) for topic in view.pages}
         report.problems = sorted(set(report.problems))
         report.failures.sort(key=lambda failure: failure[0])
+        report.foreign = tuple(sorted(self.foreign))
         return report, state
 
     # --- steps 1 and 2: the pages and their data ---
@@ -232,16 +243,20 @@ class _Step:
                     f"{chat.path}: the file name does not fit chats/<year>/<name>.md; it is "
                     f"left out of the pages")
         want = wanted(state.model, state.chats, frozenset(pages))
-        return _View(state, pages, datas, invalid, data_topics, want)
+        foreign = {topic for topic in {*pages, *data_topics}
+                   if not may_change(self.root / page_path(topic), repo=self.root)}
+        self.foreign.update(page_path(topic) for topic in foreign)
+        return _View(state, pages, datas, invalid, data_topics, want, foreign)
 
     # --- step 3: fold or rebuild ---
 
     def _fold_all(self, view: _View, forced_of: Callable[[str], str | None]) -> None:
         """Plan and fold every generated page that has not failed in this run. A page with a
-        source whose chat file cannot be read is kept (plan_page); review.md lists the file."""
+        source whose chat file cannot be read is kept (plan_page); review.md lists the file. A
+        page that is not spine's is not folded."""
         unreadable = {ref for path, _ in view.state.unreadable if (ref := _ref(path)) is not None}
         for topic in view.pages:
-            if topic in self.failed:
+            if topic in self.failed or topic in view.foreign:
                 continue
             forced = "invalid data" if topic in view.invalid else forced_of(topic)
             action = plan_page(topic, view.datas.get(topic), view.want[topic], forced,
@@ -299,11 +314,11 @@ class _Step:
         page whose fold failed in this run is judged by its page data as stored: a page grown
         beyond what one answer can hold (its fold cut off at the output limit) would otherwise
         fail on every run and never shrink. If it splits, its failure is dropped: pass 2 rebuilds
-        it from the chats that stay."""
+        it from the chats that stay. A page that is not spine's is not split."""
         done: dict[str, tuple[str, ...]] = {}
         for topic in view.pages:
             data, want = view.datas.get(topic), view.want[topic]
-            if data is None or not split_due(
+            if topic in view.foreign or data is None or not split_due(
                     data, len(want), content_chars(data.content), self.chars_per_token,
                     self.page_rules, self.rules):
                 continue
@@ -327,7 +342,8 @@ class _Step:
         brings the chat here through a subtopic without a page stays (keep_split_labels could not
         recover a sideways move), and so does one below the topic that topics.toml makes an alias
         of it: a split the user undid. The labels are those of the file as it is now: an earlier
-        split in this run may have rewritten it. Every file is read and rewritten in memory
+        split in this run may have rewritten it. A chat file that is not spine's keeps its
+        labels (and the page): the step names it. Every file is read and rewritten in memory
         before any is written. The topics split into; () when nothing moves."""
         model, topics = view.state.model, view.state.topics
         texts = {ref: read_wiki_file(self.root, self.root / chat.path)
@@ -347,7 +363,9 @@ class _Step:
             undone = norm.startswith(f"{topic}/") and topics.lookup(norm) == topic
             return found is not None and found.topic == topic and not undone
 
-        moving = {ref: {label for label in labels if moves(label)}
+        theirs = {ref for ref, text in texts.items() if not owned_by_spine(text)}
+        self.foreign.update(want[ref].path for ref in theirs)
+        moving = {ref: set() if ref in theirs else {label for label in labels if moves(label)}
                   for ref, labels in current.items()}
         groups = {slug: tuple(ref for ref in refs if moving[ref])
                   for slug, refs in groups.items()}
@@ -371,8 +389,10 @@ class _Step:
     def _delete_orphans(self, view: _View) -> None:
         """Delete the page data of every topic without a page, and its page. The page goes
         before its data, so a page that cannot be deleted keeps the data that marks it for the
-        next run."""
+        next run. A page that is not spine's stays, and so does its data."""
         for topic in orphans(view.data_topics, frozenset(view.pages)):
+            if topic in view.foreign:
+                continue
             data, md = self.root / data_path(topic), self.root / page_path(topic)
             try:
                 for path in (md, data):
@@ -391,11 +411,13 @@ class _Step:
     # --- step 6: render ---
 
     def _render(self, view: _View) -> None:
-        """Render every generated page with data whose fold did not fail in this run, and write
-        it if it passes validate_page; an invalid one fails and its old page stays. A page links
-        what exists after the step: files on disk and the pages rendered here."""
+        """Render every generated page with data whose fold did not fail in this run and that is
+        spine's, and write it if it passes validate_page; an invalid one fails and its old page
+        stays. A page links what exists after the step: files on disk and the pages rendered
+        here."""
+        skip = self.unfinished | view.foreign
         rendered = {page_path(topic) for topic in view.pages
-                    if topic in view.datas and topic not in self.unfinished}
+                    if topic in view.datas and topic not in skip}
 
         def exists(path: str) -> bool:
             return path in rendered or (self.root / path).is_file()
@@ -405,7 +427,7 @@ class _Step:
                    if (ref := _ref(chat.path)) is not None}
         for topic in view.pages:
             data = view.datas.get(topic)
-            if data is None or topic in self.unfinished:
+            if data is None or topic in skip:
                 continue
             text = render_page(data, self._context(view, topic, exists, records), self.template)
             findings = validate_page(text, headings, exists, page_path(topic), slug=self.slug)

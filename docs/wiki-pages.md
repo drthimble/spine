@@ -81,8 +81,12 @@ same run. A change to `_meta/topics.toml` reaches a page with `spine wiki regen 
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
-`see_also`. `pages/` is spine's alone: a file you put there is overwritten (or removed with its
-topic's page), and in a merge conflict spine's side of a page wins.
+`see_also`. Spine writes and deletes only its own files: a page whose `author` is `spine`, a chat
+file whose `author` is `spine:<name>`. A page you adopt (put your name in its `author` line), or
+one whose front matter cannot be read any more, spine neither writes nor deletes: its topic is
+not folded, split or rendered (it pauses), and `_meta/review.md` names the file under
+"Not written: not spine's", as it names a chat file you adopted. In a merge conflict spine's side
+of a page wins.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
 entry ending in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a

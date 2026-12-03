@@ -25,6 +25,11 @@ if TYPE_CHECKING:
     from spine.wiki.pages import PageStatus
 
 
+# The hint of review.md's section of the files not spine's.
+_NOT_SPINES = ("A human adopted these files (their `author` is not spine's), or their front matter "
+               "cannot be read: spine leaves them as they are.")
+
+
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                   pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
     """README.md, the entry page of the wiki `name` (its sink's name), from the pack's
@@ -115,22 +120,26 @@ def render_year_index(year: str, chats: Sequence[ChatRecord], pack: LanguagePack
 def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   unreadable: Sequence[tuple[str, str]], rules: Rules,
                   pages: Mapping[str, PageStatus], problems: Sequence[str], *,
+                  foreign: Iterable[str] = (),
                   links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the tag, topics with the same path in
     several tags, merge suggestions (by ratio), the candidates with at least
     `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
     they reached that many), dormant topics (dated by their first dormant day), the unreadable
-    chat files `(path, reason)` by path; then from `pages`, the status of the pages after the page step:
-    the pages written (by their last rebuild, with its reason), the splits, the pages too large
-    (largest first), the pages behind (most chats missing first); and every one of `problems`,
-    sorted. The unreadable files and the problems are shown in full, every other section shows
-    at most `rules.review_limit` lines. All of it comes from the end state of `model` and the
-    pages, not from what this run did, so an entry stays as long as its cause does. `chats` are
-    the chats `model` was built from. `links` is (edit_url, history_url) of the forge, each
-    taking a path relative to the repo (None without a forge): then an unreadable file ends with
-    ` · [✎](…)`, the editor of the file, and a page written whose file exists (linkable) with
-    ` · [history](…)`, the commits of its page file."""
+    chat files `(path, reason)` by path, the files spine did not write because they are not
+    spine's (`foreign`: a human adopted them or their front matter cannot be read; by path, one
+    that is among the unreadable chat files left out, with a hint); then from `pages`, the status
+    of the pages after the page step: the pages written (by their last rebuild, with its
+    reason), the splits, the pages too large (largest first), the pages behind (most chats
+    missing first); and every one of `problems`, sorted. The unreadable files, the files not
+    spine's and the problems are shown in full, every other section shows at most
+    `rules.review_limit` lines. All of it comes from the end state of `model` and the pages, not
+    from what this run did, so an entry stays as long as its cause does. `chats` are the chats
+    `model` was built from. `links` is (edit_url, history_url) of the forge, each taking a path
+    relative to the repo (None without a forge): then an unreadable file and a file not spine's
+    end with ` · [✎](…)`, the editor of the file, and a page written whose file exists
+    (linkable) with ` · [history](…)`, the commits of its page file."""
     edit_url, history_url = links or (None, None)
     by_id = {chat.chat_id: chat for chat in chats}
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
@@ -162,6 +171,9 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
             dormant.append((since, topic.id, f"- {since} **{topic.id}** (last chat {topic.last})"))
     files = [f"- {path}: {one_line(reason)}" + _web_link("✎", edit_url, path)
              for path, reason in sorted(unreadable)]
+    listed = {path for path, _ in unreadable}
+    theirs = [f"- {path}" + _web_link("✎", edit_url, path)
+              for path in sorted(set(foreign) - listed)]
     statuses = sorted(pages.values(), key=lambda status: status.topic)
     written = [(s.regenerated, s.topic, f"- {s.regenerated} **{s.topic}** ({s.reason})"
                 + _web_link("history", history_url if s.linkable else None, s.path))
@@ -187,6 +199,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
         _section(f"New candidates ({several}+ chats)", _newest_first(candidates), limit),
         _section("Dormant", _newest_first(dormant), limit),
         _section("Unreadable chat files", files, None),
+        _section("Not written: not spine's", theirs, None, note=_NOT_SPINES),
         _section("Pages written", _newest_first(written), limit),
         _section("Split", _newest_first(splits), limit),
         _section("Large pages", large, limit),
@@ -286,10 +299,11 @@ def _newest_first(entries: Iterable[tuple[str, str, str]]) -> list[str]:
     return [line for _, _, line in ordered]
 
 
-def _section(name: str, lines: list[str], limit: int | None) -> str:
+def _section(name: str, lines: list[str], limit: int | None, *, note: str = "") -> str:
     """`## name (count)` and the lines, at most `limit` of them (None: all) and then how many
-    more there are; `- none` without lines."""
+    more there are; `- none` without lines. A `note` goes before the lines, if there are any."""
     shown = lines if limit is None else lines[:limit]
     if len(shown) < len(lines):
         shown = [*shown, f"- … and {len(lines) - len(shown)} more"]
-    return f"## {name} ({len(lines)})\n\n" + ("\n".join(shown) or "- none") + "\n"
+    head = f"{note}\n\n" if note and lines else ""
+    return f"## {name} ({len(lines)})\n\n" + head + ("\n".join(shown) or "- none") + "\n"

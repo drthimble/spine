@@ -11,7 +11,9 @@ a page setup (`maintain_pages = false`) the sink writes and commits the chat fil
 and the derived files are another instance's. Another wiki than the home wiki
 (v2-wiki-team-app-design §5.5.5, `home`) copies its chat files from the home wiki's working copy
 instead of rendering them, waits for them there (HomeWikiCurrent), and at the end of every run
-makes its copies equal to the home wiki's files of the same chat state. The walkthrough is
+makes its copies equal to the home wiki's files of the same chat state. Spine writes and deletes
+only its own files: a chat file or page that a human adopted (its `author` names them) or whose
+front matter cannot be read is left as it is, and named (`foreign`, review.md). The walkthrough is
 docs/wiki.md."""
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.log import content_fingerprint
 from spine.messages import Message, coded
 from spine.schema import Event
+from spine.wiki.authors import owned_by_spine
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_labels, chat_paths,
                                  home_chat_file, keep_split_labels, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
@@ -33,7 +36,7 @@ from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
 from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
-from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
+from spine.wiki.repo import (check_repo, commit_all, commit_file, may_change, read_wiki_file,
                              refuse_linked, write_file)
 from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
                                render_year_index)
@@ -174,10 +177,11 @@ class WikiSink:
         the `fallbacks`) are tried in order: a file of this chat under one of them is its file;
         a name holding another chat's file is skipped. Its file of the same content fingerprint
         is left as it is, hand edits and all ("unchanged"), unless `force` (rewrite: the chat
-        enriched anew). Else, the chat grown or forced, the new text is built first: the labels
-        a split gave the old file are kept (keep_split_labels; the first rewrite of a run whose
-        labels changed reads the wiki's state for the topics of the labels, and a broken
-        topics.toml fails the chat). A text equal to the old file's is not written, and nothing
+        enriched anew). Its file that is not spine's (a human adopted it: owned_by_spine) is
+        never written: the run names it (`foreign`) and counts it nowhere. Else, the chat grown
+        or forced, the new text is built first: the labels a split gave the old file are kept
+        (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
+        state for the topics of the labels, and a broken topics.toml fails the chat). A text equal to the old file's is not written, and nothing
         is committed ("unchanged"; for a grown chat the front matter always differs). Else,
         before the new text is written ("rewritten"), a file git does not hold as it is (a hand
         edit not committed yet) is committed alone (_keep_hand_edit), so the edit stays in the history.
@@ -202,6 +206,9 @@ class WikiSink:
                                    f"fix or delete the file") from exc
             if front["chat_id"] != item.chat_id:
                 continue
+            if not owned_by_spine(old):
+                self._foreign.add(name)
+                return
             if front["content_fingerprint"] == item.content_fp and not force:
                 self._counts["unchanged"] += 1
                 return
@@ -301,15 +308,16 @@ class WikiSink:
         file, a correction by hand included. A file that no longer lies under one of the chat's
         names (moved by hand) is skipped too, so no second file of the chat is written. A chat
         whose rendering or upsert raises RuntimeError fails alone, "<chat_id>: <reason>", and the
-        others go on. `progress(i, n, chat_id, status)` is called after each chat, with `status`
-        "rewritten", "unchanged", "skipped" or "failed: <reason>". The result has the counts of
-        finish, `rewrite_skipped` and `rewrite_failures`. Anything else raised before finish
-        starts the per-run state again, as relabel does."""
+        others go on. A file that is not spine's is not written (upsert), and counts as skipped.
+        `progress(i, n, chat_id, status)` is called after each chat, with `status`
+        "rewritten", "unchanged", "skipped", "not spine's" or "failed: <reason>". The result has
+        the counts of finish, `rewrite_skipped` and `rewrite_failures`. Anything else raised
+        before finish starts the per-run state again, as relabel does."""
         skipped, failures = 0, []
         try:
             chats, _ = scan_chats(check_repo(self.repo))
             for i, chat in enumerate(chats, 1):
-                rewritten = self._counts["rewritten"]
+                rewritten, foreign = self._counts["rewritten"], len(self._foreign)
                 try:
                     item = self._rewritable(chat, events_of(chat.chat_id), since)
                     if item is not None:
@@ -321,6 +329,9 @@ class WikiSink:
                     if item is None:
                         skipped += 1
                         status = "skipped"
+                    elif len(self._foreign) > foreign:
+                        skipped += 1
+                        status = "not spine's"
                     else:
                         status = ("rewritten" if self._counts["rewritten"] > rewritten
                                   else "unchanged")
@@ -355,8 +366,9 @@ class WikiSink:
         source. Raises WikiRepoError for a repo that is not the top of a git work tree (spine
         delete builds the sink without the CLI's check), and RuntimeError when a file under one
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
-        own. Both before anything is removed. Then, with a forge, it publishes (titled `spine:
-        delete chat files`), also when nothing was left to remove, so a re-run publishes what a
+        own. Both before anything is removed. A file of the chat that is not spine's (a human
+        adopted it) is left, neither removed nor committed; the next run's review.md names it.
+        Then, with a forge, it publishes (titled `spine: delete chat files`), also when nothing was left to remove, so a re-run publishes what a
         failed call could not; a failure there is a PublishError (a RuntimeError) "publish
         failed: …", with the chat file removed and committed. What publish returned is kept as
         `last_publish` ({} on any failure)."""
@@ -371,7 +383,8 @@ class WikiSink:
             if file.name == "README.md":
                 continue
             try:
-                front = read_front_matter(read_wiki_file(root, file))
+                text = read_wiki_file(root, file)
+                front = read_front_matter(text)
             except READ_ERRORS:
                 if file.name in names and file.parent.parent == chats:
                     path = file.relative_to(root).as_posix()
@@ -379,7 +392,10 @@ class WikiSink:
                                        f"it by hand, then re-run") from None
                 continue
             if front["chat_id"] in ids:
-                doomed.append(file)
+                if owned_by_spine(text):
+                    doomed.append(file)
+                else:
+                    self._foreign.add(file.relative_to(root).as_posix())
         for file in doomed:
             file.unlink()
         message = f"spine: delete {len(doomed)} chat file(s)"
@@ -396,8 +412,9 @@ class WikiSink:
         `home` it first syncs the copies (_sync_from_home), before the state is read, so the page
         step sees them. Returns the chat counts of the run (_chats), the counts of the wiki, the
         counts of the page step and its LLM calls, `committed` and `page_failures`, every failure
-        as "<topic>: <reason>" (holding the reason's coded message, spine.messages.coded). Every
-        value is an int or bool but `page_failures`, a list.
+        as "<topic>: <reason>" (holding the reason's coded message, spine.messages.coded), and
+        `foreign` (_foreign_paths: the files not spine's, which review.md names too). Every value
+        is an int or bool but `page_failures` and `foreign`, lists.
         `pages` counts the pages that exist after the run, `pages_failed` the pages that failed
         (each once). Then come the values of publish (titled `spine: wiki update`, the commit
         message as its body; none without a forge or with nothing to publish), or
@@ -414,7 +431,8 @@ class WikiSink:
             state = read_state(root, self.rules, today)
             report, state = update_pages(root, state, self.rules, self.pages, today=today,
                                          force=force)
-            self._write_derived(root, state, report)
+            foreign = self._foreign_paths(root, state, report)
+            self._write_derived(root, state, report, foreign)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.promoted)
             candidates = len(model.topics) - topics
@@ -436,7 +454,8 @@ class WikiSink:
                        "page_input_tokens": tally.input_tokens or 0,
                        "page_output_tokens": tally.output_tokens or 0, "committed": committed,
                        "page_failures": [coded(f"{topic}: {reason}", reason)
-                                         for topic, reason in report.failures]}
+                                         for topic, reason in report.failures],
+                       "foreign": foreign}
             return self._published(details, message)
         finally:
             self._reset()
@@ -446,10 +465,12 @@ class WikiSink:
         written; None without `home`): commit the wiki paths (commit_all; in effect the chat
         files of the run, since the pages and derived files come in committed from the
         maintaining instance) and publish as _finish does. No state is read (no topics.toml, no
-        date), nothing else written, no LLM called."""
+        date), nothing else written, no LLM called. `foreign` names the chat files not spine's
+        that this run left (by path)."""
         chats, details = self._chats(synced)
         message = f"spine: {chats}"
         details["committed"] = commit_all(root, message, author=self._commit_author)
+        details["foreign"] = sorted(self._foreign)
         return self._published(details, message)
 
     def _chats(self, synced: int | None) -> tuple[str, dict]:
@@ -474,8 +495,10 @@ class WikiSink:
           delivering it takes the change over; with approval = "manual" after a new approval);
         - the target is the home file's text with this file's `topics` line (labels belong to
           each wiki), its `author` line the home file's (_as_copy);
-        - an `author` of this file (or none) other than the target's: nothing (another
-          person's chat file, `spine:<their name>`, or a file that is no copy);
+        - a file that is not spine's (a human adopted it: owned_by_spine): nothing, the run
+          names it (`foreign`);
+        - an `author` of this file other than the target's: nothing (another person's chat
+          file, `spine:<their name>`, or a file that is no copy);
         - else the file is written (write_file) when it differs from the target.
         An unreadable file on either side is skipped (each wiki's review.md names it, if that
         wiki maintains pages). It never
@@ -491,6 +514,9 @@ class WikiSink:
                                    chat.labels)
             file = root / chat.path
             text = read_wiki_file(root, file)
+            if not owned_by_spine(text):
+                self._foreign.add(chat.path)
+                continue
             if parse_front_matter(text).get("author") != parse_front_matter(target).get("author"):
                 continue
             if text != target:
@@ -515,9 +541,19 @@ class WikiSink:
             self._reset()
             raise ValueError("this wiki does not maintain pages (maintain_pages = false)")
 
-    def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
+    def _foreign_paths(self, root: Path, state: WikiState, report: PagesReport) -> list[str]:
+        """The files not spine's, by path: those this run left (upsert, delete, the sync of the
+        copies), every readable chat file that is not spine's (so one that no run touches is
+        named too, and stays named while it lies there) and the files the page step left."""
+        theirs = {chat.path for chat in state.chats
+                  if not may_change(root / chat.path, repo=root)}
+        return sorted({*self._foreign, *theirs, *report.foreign})
+
+    def _write_derived(self, root: Path, state: WikiState, report: PagesReport,
+                       foreign: Sequence[str]) -> None:
         """mapping.toml, README.md (the entry), INDEX.md (the full index), the year lists (these
-        three in the language of the wiki's pack), candidates.md, review.md, SCHEMA.md and
+        three in the language of the wiki's pack), candidates.md, review.md (with the files not
+        spine's, `foreign`), SCHEMA.md and
         wiki-schema.toml
         (render_wiki_schema, with the wiki's forge), from the state after the page step. A
         year list is written for every year folder (four digits) with chat files (readable or
@@ -549,7 +585,8 @@ class WikiSink:
                    repo=root)
         write_file(root / "_meta" / "review.md",
                    render_review(model, state.chats, state.unreadable, self.rules,
-                                 report.statuses, report.problems, links=self._links),
+                                 report.statuses, report.problems, foreign=foreign,
+                                 links=self._links),
                    repo=root)
         write_file(root / "SCHEMA.md", SCHEMA_MD.read_bytes().decode("utf-8"), repo=root)
         write_file(root / "wiki-schema.toml", render_wiki_schema(self.forge), repo=root)
@@ -573,9 +610,11 @@ class WikiSink:
         return self._today_of_run
 
     def _reset(self) -> None:
-        """The state of a run, before the first upsert: the chat counts, the date (not asked
-        yet) and the topics of labels (not read yet)."""
+        """The state of a run, before the first upsert: the chat counts, the files not spine's
+        left so far (by path), the date (not asked yet) and the topics of labels (not read
+        yet)."""
         self._counts = {"new": 0, "rewritten": 0, "unchanged": 0}
+        self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
 
