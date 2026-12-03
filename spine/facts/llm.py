@@ -45,8 +45,8 @@ def _index_text(index: list[PageInfo]) -> str:
     blocks = []
     for page in index:
         lines = [f"- {page.path}: {page.title}"]
-        if page.type:
-            lines.append(f"  type: {page.type}")
+        if page.template:
+            lines.append(f"  template: {page.template}")
         if page.description:
             lines.append(f"  description: {page.description}")
         if page.headings:

@@ -10,7 +10,7 @@ from spine.facts.llm import ROUTE_BATCH, FactsLLMError, page_edits, route
 from spine.facts.store import Fact
 from tests.fakes import FakeChatClient
 
-INDEX = [PageInfo("hosts/nas.md", "NAS", "host", "The NAS", ("## Ports",)),
+INDEX = [PageInfo("hosts/nas.md", "NAS", "fact", "The NAS", ("## Ports",)),
          PageInfo("plants/ficus.md", "Ficus", "plant", "", ())]
 
 
@@ -31,6 +31,7 @@ def test_route_maps_and_none():
     assert tally.calls == 1
     user = client.calls[0][0][-1]["content"]
     assert "hosts/nas.md" in user and "value1" in user and "2026-01-02" in user
+    assert "  template: fact" in user and "type:" not in user
 
 
 def test_route_unknown_path_gets_repair_then_ok():

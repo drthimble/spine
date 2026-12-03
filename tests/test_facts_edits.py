@@ -19,7 +19,7 @@ def test_page_index_skips_readme_index_and_underscore(tmp_path):
     _write(tmp_path, "_drafts/x.md", "# X\n")
     _write(tmp_path, "a/_b.md", "# B\n")
     _write(tmp_path, "sub/README.md", "# Sub\n")
-    _write(tmp_path, "ports.md", "---\ntype: reference\ndescription: Ports\nupdated: 2026-01-01\n"
+    _write(tmp_path, "ports.md", "---\ntemplate: fact\ndescription: Ports\nupdated: 2026-01-01\n"
                                  "---\n\n# Port list\n\n## Grafana\n\ntext\n")
     _write(tmp_path, "hosts/nas.md", "no title here\n")
     _write(tmp_path, "notes.txt", "# no\n")
@@ -27,8 +27,24 @@ def test_page_index_skips_readme_index_and_underscore(tmp_path):
     assert [p.path for p in got] == ["hosts/nas.md", "ports.md"]
     assert got[0] == PageInfo("hosts/nas.md", "nas", "", "", ())
     assert got[1].title == "Port list"
-    assert (got[1].type, got[1].description) == ("reference", "Ports")
+    assert (got[1].template, got[1].description) == ("fact", "Ports")
     assert got[1].headings == ("## Grafana",)
+
+
+def test_page_index_holds_human_pages_only(tmp_path):
+    _write(tmp_path, "topic.md", "---\nauthor: spine\n---\n# Topic\n")
+    _write(tmp_path, "chat.md", "---\nauthor: spine:tom\n---\n# Chat\n")
+    _write(tmp_path, "agent.md", "---\nauthor: agent:claude\n---\n# Agent\n")
+    _write(tmp_path, "human.md", "---\nauthor: Tom\n---\n# Human\n")
+    _write(tmp_path, "noauthor.md", "# No author\n")
+    _write(tmp_path, "broken.md", "---\nnot a pair\n---\n# Broken\n")
+    _write(tmp_path, "_templates/fact.md", "---\ntemplate: fact\n---\n# Fact\n")
+    assert [p.path for p in page_index(tmp_path)] == ["broken.md", "human.md", "noauthor.md"]
+
+
+def test_page_index_ignores_old_type_key(tmp_path):
+    _write(tmp_path, "p.md", "---\ntype: reference\n---\n# P\n")
+    assert page_index(tmp_path)[0].template == ""
 
 
 def test_page_index_leaves_out_linked_pages(tmp_path):

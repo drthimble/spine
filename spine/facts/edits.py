@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from spine.wiki.authors import kind_of
 from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
@@ -15,7 +16,7 @@ _SKIP_NAMES = ("README.md", "INDEX.md")
 class PageInfo:
     path: str
     title: str
-    type: str
+    template: str
     description: str
     headings: tuple[str, ...]
 
@@ -44,13 +45,15 @@ def _linked(repo: Path, file: Path) -> bool:
     return False
 
 
-def _page(repo: Path, file: Path) -> PageInfo:
+def _page(repo: Path, file: Path) -> PageInfo | None:
     rel = file.relative_to(repo).as_posix()
     text = file.read_text(encoding="utf-8", errors="replace")
     try:
         front = parse_front_matter(text)
     except FrontMatterError:
         front = {}
+    if kind_of(front.get("author")) != "human":
+        return None
     title, headings, fenced = "", [], False
     for line in text[front_matter_length(text):].splitlines():       # the body
         if line.lstrip().startswith("```"):
@@ -63,19 +66,21 @@ def _page(repo: Path, file: Path) -> PageInfo:
         else:
             headings.append(heading)
     str_of = lambda key: front[key] if isinstance(front.get(key), str) else ""
-    return PageInfo(rel, title or file.stem, str_of("type"), str_of("description"),
+    return PageInfo(rel, title or file.stem, str_of("template"), str_of("description"),
                     tuple(headings))
 
 
 def page_index(repo: Path) -> list[PageInfo]:
     """Every `*.md` page of the facts wiki checkout `repo`, sorted by path, without README.md,
-    INDEX.md, paths with a segment that starts with `_` and linked files (_linked). `title` is the first H1 (else the file
-    name), `type` and `description` come from the front matter ("" if missing), `headings` are
-    the other headings, as written."""
+    INDEX.md, paths with a segment that starts with `_`, linked files (_linked) and every page
+    that is not a human page (kind_of(author) != "human"). `title` is the first H1 (else the file
+    name), `template` and `description` come from the front matter ("" if missing), `headings`
+    are the other headings, as written."""
     files = (f for f in repo.rglob("*.md")
              if f.is_file() and not _skipped(f.relative_to(repo))
              and ".git" not in f.relative_to(repo).parts and not _linked(repo, f))
-    return [_page(repo, f) for f in sorted(files, key=lambda f: f.relative_to(repo).as_posix())]
+    pages = (_page(repo, f) for f in sorted(files, key=lambda f: f.relative_to(repo).as_posix()))
+    return [page for page in pages if page is not None]
 
 
 def _span(text: str, old: str) -> tuple[int, int] | str:
