@@ -86,8 +86,9 @@ a topic page links them with `see_also`. Spine writes and deletes only its own f
 file whose `author` is `spine:<name>`. A page you adopt (put your name in its `author` line), or
 one whose front matter cannot be read any more, spine neither writes nor deletes: its topic is
 not folded, split or rendered (it pauses), and `_meta/review.md` names the file under
-"Not written: not spine's", as it names a chat file you adopted. In a merge conflict spine's side
-of a page wins.
+"Not written: not spine's", as it names a chat file you adopted. In a merge conflict on a page
+the forge's side wins when that page is not spine's there (you adopted it in the forge), else
+spine's side.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
 entry ending in `.md` is a file relative to the repo (`how-to/hindsight-setup.md`), any other a

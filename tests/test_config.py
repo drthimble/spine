@@ -1148,9 +1148,10 @@ def test_maintain_pages_is_refused_with_a_pointer_at_the_wiki_settings(tmp_path)
                                                              "bogus = 1\n")))
         assert exc.value.message.code == "config.maintain_pages", value
         assert str(exc.value) == (
-            "[sinks.wiki]: maintain_pages is not taken any more: the wiki's _meta/wiki.toml "
-            "says whether topic pages are built and by whom (spine wiki settings --sink wiki "
-            "--pages yes|no)")
+            "[sinks.wiki]: maintain_pages is not taken any more: remove the line from "
+            "spine.toml (a `maintain_pages = false` the app wrote for the home wiki needs "
+            "nothing else); the wiki's _meta/wiki.toml says whether topic pages are built and "
+            "by whom (spine wiki settings --sink wiki --pages yes|no)")
     assert _config_error(tmp_path, _HINDSIGHT + "maintain_pages = false\n").startswith(
         "[sinks.main]: unknown key(s): maintain_pages; valid: ")
 

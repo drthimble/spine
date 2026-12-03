@@ -815,10 +815,11 @@ def test_conflict_in_a_page_takes_spines_side_while_the_forges_page_is_spines(tm
             assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == local, name
 
 
-def test_conflict_in_a_page_adopted_in_the_forge_is_never_resolved(tmp_path):
+def test_conflict_in_a_page_adopted_in_the_forge_keeps_the_persons_text(tmp_path):
     """The forge's side of a page is not spine's (a person's `author`, none, a front matter that
-    cannot be read): the conflict is the user's, the merge aborts as any other conflict, and
-    spine's page never goes back over the adopted one."""
+    cannot be read): a person adopted it, so that side wins there and spine's rewrite is
+    dropped; the other generated files take spine's side, and the merge is committed. Nothing is
+    lost, and the next pull does not meet the same conflict again."""
     for name, remote, local in (
             ("adopted in the forge", _page("remote\n", _ADOPTED), _page("local\n")),
             ("no author in the forge", _page("remote\n", "title: Mine"), _page("local\n")),
@@ -826,11 +827,11 @@ def test_conflict_in_a_page_adopted_in_the_forge_is_never_resolved(tmp_path):
             ("adopted there, deleted here", _page("remote\n", _ADOPTED), None)):
         b, local_head = _page_conflict(tmp_path / name.replace(" ", "-").replace(",", ""),
                                        _page("base\n"), remote, local)
-        with pytest.raises(WikiRepoError) as exc:
-            merge_remote(b, "main")
-        assert str(exc.value) == (f"merging origin/main failed (conflict in README.md, "
-                                  f"pages/ai/x.md); resolve it in {b} by hand"), name
-        assert head_commit(b) == local_head and _status(b) == "" and not _merging(b), name
+        assert merge_remote(b, "main") == "merged", name
+        assert head_commit(b) != local_head and _status(b) == "" and not _merging(b), name
+        assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == remote, name
+        assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
+        assert merge_remote(b, "main") == "up to date", name
 
 
 def test_a_refused_resolution_aborts_the_merge(tmp_path):

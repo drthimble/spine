@@ -169,15 +169,24 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     """The chat file of `document_id` in the wiki at `repo`: of the chat's names (chat_paths of
     `first_ts`, the chat's oldest event), in their order, the first file whose front matter has
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
-    one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file under one of the
-    names that cannot be read (a symbolic link too, refused unread: read_wiki_file) raises one of
-    READ_ERRORS before a later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
+    one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file that is not spine's
+    (authors.owned_by_spine: a person adopted it) is told before its head is read as a chat
+    file's: it is the chat's when its `chat_id` is `document_id` or it has no string `chat_id`
+    (a head trimmed by hand). A file under one of the names that cannot be read (a symbolic
+    link too, refused unread: read_wiki_file) raises one of READ_ERRORS before a later name is
+    tried: it may be the chat's own (as in WikiSink.upsert)."""
+    # Imported here: authors imports this module.
+    from spine.wiki.authors import owned_by_spine
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
             continue
         text = read_wiki_file(Path(repo), file)
-        if read_front_matter(text)["chat_id"] == document_id:
+        chat_id = parse_front_matter(text).get("chat_id")
+        if not owned_by_spine(text):
+            if chat_id == document_id or not isinstance(chat_id, str):
+                return name, text
+        elif read_front_matter(text)["chat_id"] == document_id:
             return name, text
     return None
 
@@ -186,21 +195,36 @@ def home_chat_file(home: Path, document_id: str,
                    events: list[Event]) -> tuple[str | None, str | None]:
     """The home wiki's (`home`) chat file of the chat as it is now (its `events`, not empty), as
     (its text, None), read by find_chat_file (bytes decoded as UTF-8, so CRLF stays); else
-    (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
-    it is of an older state of the chat (another content fingerprint than `events`). Read by
-    every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
-    sink (HindsightSummarySink.render_chat), which raise ChatNotRendered with it. The reason is a
-    CodedText of chat_file.unreadable, .missing or .stale."""
+    (None, the reason): it cannot be read under one of the chat's names, there is none yet, it
+    is not spine's (a person adopted it, or it has no `author`: authors.owned_by_spine), or it
+    is of an older state of the chat (another content fingerprint than `events`). Read by every
+    sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary sink
+    (HindsightSummarySink.render_chat), which raise ChatNotRendered with it, ChatNotDeliverable
+    for a file not spine's (not_deliverable). The reason is a CodedText of chat_file.unreadable,
+    .missing, .not_spines or .stale."""
+    from spine.wiki.authors import owned_by_spine
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
-        front = None if found is None else read_front_matter(found[1])
+        if found is None:
+            return None, coded_text(Message("chat_file.missing", {}))
+        if not owned_by_spine(found[1]):
+            return None, coded_text(Message(NOT_SPINES, {"path": found[0]}))
+        front = read_front_matter(found[1])
     except READ_ERRORS as exc:
         return None, coded_text(Message("chat_file.unreadable", {"why": exc}))
-    if found is None:
-        return None, coded_text(Message("chat_file.missing", {}))
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
         return None, coded_text(Message("chat_file.stale", {}))
     return found[1], None
+
+
+# home_chat_file's reason for a home wiki's chat file that is not spine's: never passed on.
+NOT_SPINES = "chat_file.not_spines"
+
+
+def not_deliverable(reason: CodedText | None) -> bool:
+    """Whether home_chat_file's `reason` says the chat is never passed on from the home wiki
+    (NOT_SPINES: its file there is a person's), as opposed to not yet."""
+    return reason is not None and any(m.code == NOT_SPINES for m in reason.messages)
 
 
 class ChatNotRendered(CodedError, RuntimeError):
@@ -212,6 +236,13 @@ class ChatNotRendered(CodedError, RuntimeError):
     def __init__(self, document_id: str, reason: Message | CodedText) -> None:
         (self.message,) = (reason,) if isinstance(reason, Message) else reason.messages
         RuntimeError.__init__(self, f"{document_id}: {self.message.text}")
+
+
+class ChatNotDeliverable(ChatNotRendered):
+    """The home wiki's chat file of a chat is not spine's (NOT_SPINES: a person adopted it, or
+    it has no `author`): another wiki and a summary sink never take it, as Spine passes on no
+    person's text under its own name. The runner names the chat once (SyncSummary.skipped)
+    instead of retrying it; it comes back only when the chat changes."""
 
 
 def chat_file_body(text: str) -> str:

@@ -1075,6 +1075,35 @@ def test_a_grown_chat_leaves_a_file_a_human_adopted(wiki):
         f"- {path}"]
 
 
+def _adopt_trimmed(wiki, path: str) -> str:
+    """A human adopts the chat file `path` and trims its head to what they keep (author,
+    updated, tags: no chat_id, chat_date, content_fingerprint or topics), committed. Its
+    text."""
+    body = wiki.text(path).split("\n---\n", 1)[1]
+    adopted = f'---\nauthor: "tcgoellnitz"\nupdated: "2026-12-01"\ntags: ["ai"]\n---\n{body}'
+    (wiki.repo / path).write_text(adopted, encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "mine now, trimmed")
+    return adopted
+
+
+def test_a_grown_chat_leaves_a_trimmed_file_a_human_adopted(wiki):
+    """A person adopted the chat file and trimmed its head: it is still the chat's file (under
+    its name) and not spine's, so the grown chat neither fails nor writes a second file."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x", title="Short")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    adopted = _adopt_trimmed(wiki, path)
+    assert wiki.ingest(GROW) is None
+    wiki.enrich(doc, "ai/x", title="Grown")
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed, summary.failed) == (1, 0, [])
+    assert summary.finish["foreign"] == [path]
+    assert wiki.text(path) == adopted
+    assert sorted(p.relative_to(wiki.repo).as_posix()
+                  for p in (wiki.repo / "chats").glob("*/*-*.md")) == [path]
+
+
 def test_rewrite_leaves_a_file_a_human_adopted(wiki):
     """`spine wiki rewrite` skips a chat file a human adopted ("not spine's") and names it."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
@@ -1128,6 +1157,20 @@ def test_delete_leaves_a_file_a_human_adopted(wiki):
     assert wiki.sink.finish()["foreign"] == [path]
     assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
         f"- {path}"]
+
+
+def test_delete_leaves_a_trimmed_file_a_human_adopted(wiki):
+    """A head trimmed by hand (no chat_id) under the chat's name: delete keeps it and names it
+    instead of failing, so the deletion goes through."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    adopted = _adopt_trimmed(wiki, path)
+    head = wiki.head()
+    assert wiki.sink.delete([doc]) is None
+    assert (wiki.text(path), wiki.head()) == (adopted, head)
+    assert wiki.sink.last_kept == (path,)
 
 
 def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):

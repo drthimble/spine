@@ -14,6 +14,7 @@ from spine.sink.base import Sink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import Precondition
 from spine.sink.render import render_branch
+from spine.wiki.chatfile import ChatNotDeliverable
 
 # progress(index, total, document_id, n_items_for_this_conversation)
 ProgressFn = Callable[[int, int, str, int], None]
@@ -49,6 +50,9 @@ class SyncSummary:
     # `delivered`, so it does not sync with what it already holds
     n_synced: int | None = None
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
+    # (document_id, reason) per chat the sink never takes as it is (ChatNotDeliverable: the
+    # home wiki's file is a person's): named once, not retried; back when the chat changes
+    skipped: list[tuple[str, str]] = field(default_factory=list)
     # every precondition of the gate (Gate.waiting_counts) -> the deferred chats waiting for
     # it, also 0; set on every sync ({} for a gate without preconditions)
     n_waiting: dict[str, int] = field(default_factory=dict)
@@ -232,7 +236,8 @@ class SinkRunner:
             elif verdict.kind == "deliver":
                 source = events[0].source if events else document_id.split(":", 1)[0]
                 conv_items, failed = self._deliver(summary, document_id, events, verdict.tags,
-                                                   async_=source in self.async_sources)
+                                                   async_=source in self.async_sources,
+                                                   name_skipped=True)
                 if not failed:
                     # Fully upserted (or no branches) -> clear any prior failure for this chat.
                     self.cursor.pending_remove(self.provider, ns, document_id)
@@ -253,18 +258,26 @@ class SinkRunner:
 
     def _deliver(self, summary: SyncSummary, document_id: str, events: list,
                  tags: tuple[str, ...], *, async_: bool,
-                 keep: Callable[[object], bool] | None = None) -> tuple[int, bool]:
+                 keep: Callable[[object], bool] | None = None,
+                 name_skipped: bool = False) -> tuple[int, bool]:
         """Render the chat (`events`, with `tags`) and upsert its items, those `keep` holds (all
         without it): (the number upserted, whether it failed). A render or upsert that raises
         stops the chat there: it counts in `n_failed`/`failed` and goes on the retry list. The
         cursor still advances past it; the chat is tracked by id and retried next run, so one
-        bad document neither wedges the read window nor forces healthy ones to be re-sent."""
+        bad document neither wedges the read window nor forces healthy ones to be re-sent. A
+        ChatNotDeliverable (the sink never takes the chat as it is) is no failure and not
+        retried: with `name_skipped` (the delivery loop, not the correction pass, which would
+        name it on every run) it goes into `skipped`."""
         sent = 0
         try:
             for item in render_items(self.sink, document_id, events, tags):
                 if keep is None or keep(item):
                     self.sink.upsert(item, async_=async_)
                     sent += 1
+        except ChatNotDeliverable as exc:
+            if name_skipped:
+                summary.skipped.append((document_id, coded(exc.message.text, exc)))
+            return sent, False
         except Exception as exc:
             summary.n_failed += 1
             summary.failed.append((document_id, coded(str(exc), exc)))   # its code kept

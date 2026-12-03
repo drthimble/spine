@@ -165,9 +165,10 @@ CASES = {
                           "[sinks.w]: mode, push_attempts not used without a wiki connection "
                           "(wiki)"),
     "maintain_pages": (_wiki("w", "w", "maintain_pages = false\n"), "config.maintain_pages",
-                       "[sinks.w]: maintain_pages is not taken any more: the wiki's "
-                       "_meta/wiki.toml says whether topic pages are built and by whom (spine "
-                       "wiki settings --sink w --pages yes|no)"),
+                       "[sinks.w]: maintain_pages is not taken any more: remove the line from "
+                       "spine.toml (a `maintain_pages = false` the app wrote for the home wiki "
+                       "needs nothing else); the wiki's _meta/wiki.toml says whether topic pages "
+                       "are built and by whom (spine wiki settings --sink w --pages yes|no)"),
     "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
                  f"sink name \"o'n\\\\x\": {RULE}"),
     "bad_name wiki": ('[wikis.Team]\n' + FORGE, "config.bad_name", f"wiki name 'Team': {RULE}"),

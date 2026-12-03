@@ -1576,6 +1576,40 @@ def test_wiki_init_local(tmp_path, monkeypatch, capsys):
                                             "result": "present", "settings": "present"}}
 
 
+@needs_git
+def test_wiki_init_refuses_a_working_copy_of_the_old_format(tmp_path, monkeypatch, capsys):
+    """A working copy from before the page model (a chat file with `type` and no `author`):
+    `spine wiki init` writes no settings into it (Spine would never touch those files again)
+    and says to delete it and set it up anew, coded for the app; rc 2, nothing written or
+    committed. Deleted, the next init sets it up."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits, git, init_repo
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    repo = init_repo(tmp_path / "wiki")
+    old = repo / "chats" / "2025" / "perplexity-abc.md"
+    old.parent.mkdir(parents=True)
+    old.write_text('---\ntype: chat\nchat_id: "perplexity:abc"\n---\n\nOld.\n',
+                   encoding="utf-8")
+    (repo / "pages").mkdir()
+    (repo / "pages" / "mine.md").write_text('---\nauthor: "Ada"\ntype: note\n---\n',
+                                            encoding="utf-8")   # a person's: no old format
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "old")
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "wiki.old_format",
+                f"sink 'wiki': {repo} holds files of the old format "
+                f"(chats/2025/perplexity-abc.md: a `type` line and no `author`); delete the "
+                f"working copy (and the content of the forge's repository too, if the wiki "
+                f"should start fresh) and run `spine wiki init` again")
+    assert not (repo / "_meta" / "wiki.toml").exists() and commits(repo) == ["old"]
+    shutil.rmtree(repo)
+    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 0
+    assert (repo / "_meta" / "wiki.toml").exists()
+
+
 # --- spine wiki settings: the wiki's _meta/wiki.toml -------------------------------------------
 
 _SETTINGS_SHOWN = [f"maintainer = \"{AUTHOR}\"", 'accepts = ["chats"]', "pages = true",
@@ -2072,6 +2106,32 @@ def test_cli_reject_names_a_chat_file_a_human_adopted(tmp_path, monkeypatch, cap
 
 
 @needs_git
+def test_cli_reject_and_delete_keep_a_trimmed_chat_file_a_human_adopted(tmp_path, monkeypatch,
+                                                                        capsys):
+    """A person adopted the chat file and trimmed its head (no chat_id, content_fingerprint,
+    topics): reject and delete keep it and say so instead of failing, and delete purges the
+    chat's events all the same (a privacy action)."""
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='approval = "manual"\n')
+    assert main(["approve", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path = w.chat_path()
+    trimmed = lambda old: ('---\nauthor: "tcgoellnitz"\ntags: ["ai"]\n---\n'
+                           + old.split("\n---\n", 1)[1])
+    w.web_commit({path: trimmed})
+    capsys.readouterr()
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"rejected {w.doc}: removed from wiki (kept, not spine's: {path})"]
+    kept = text(w.repo / path)
+    assert kept.startswith('---\nauthor: "tcgoellnitz"\ntags: ["ai"]\n---\n')
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
+    assert (f"  wiki: deleted (kept, not spine's: {path})"
+            in capsys.readouterr().out.splitlines())
+    assert text(w.repo / path) == kept
+    assert log_state(w.db, w.doc) == (0, True)
+
+
+@needs_git
 def test_cli_reject_says_removed_when_only_the_publish_failed(tmp_path, monkeypatch, capsys):
     """The chat file was removed and committed, only publishing it failed: reject says so (rc
     2), and a re-run publishes the removal."""
@@ -2238,6 +2298,28 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsy
     assert built["own"].home is None and built["team"].home.resolve() == own.resolve()
     assert built["own"].publisher is None and built["team"].publisher is None
     assert all(client.calls == [] for client in llm.clients)
+
+
+@needs_git
+def test_sync_names_a_home_file_a_person_adopted_once(tmp_path, monkeypatch, capsys):
+    """The home wiki's chat file is a person's: the team wiki never copies it, and the run
+    names the chat once (rc 0: no failure) instead of waiting for the home wiki forever."""
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    _LLM(monkeypatch)
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    home_file = chat_files(own)[doc]
+    home_file.write_text(text(home_file).replace(_AUTHOR_LINE, 'author: "Ada Example"', 1),
+                         encoding="utf-8")
+    path = home_file.relative_to(own).as_posix()
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert (f"  NOT PASSED ON {doc}: the home wiki's chat file {path} is not Spine's (a person "
+            f"adopted it, or it has no author line): Spine passes it on to no other wiki or "
+            f"summary bank") in out
+    assert _HOME_WAITING not in out and chat_files(team) == {}
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert "NOT PASSED ON" not in capsys.readouterr().out
 
 
 @needs_git

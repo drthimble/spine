@@ -68,7 +68,10 @@ The front matter of a page has `author: "spine"`, `topic_id`, `title`, `descript
 of chats), `sources_since_regen`, `regenerated` and `regen_reason` (when and why the page was last
 built from scratch).
 
-Your own pages belong outside `pages/`: a file you put there is overwritten or removed.
+To take a generated page over, put your name in its `author` line: from then on it is yours, and
+spine neither rewrites nor removes it, nor a file of your own that you put under `pages/`. While
+such a file lies where a topic's page belongs, spine builds no page for that topic and names the
+file in `_meta/review.md`. Pages of your own that hold no topic belong outside `pages/`.
 
 ## Topics: `_meta/topics.toml`
 

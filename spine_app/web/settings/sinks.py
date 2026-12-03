@@ -269,8 +269,8 @@ def _routing_values(sink) -> dict:
 
 def _settings_line(wiki) -> str:
     """The line of the row of the wiki `wiki` (a WikiForm) that says its _meta/wiki.toml: its
-    values, why it cannot be read, or that it is missing (once there is a working copy; ""
-    before)."""
+    values, why it cannot be read, that its working copy is of the old format (to be deleted
+    and set up anew), or that it is missing (once there is a working copy; "" before)."""
     settings = wiki.settings
     if settings is not None:
         yes_no = {True: t("settings.sinks.wiki.yes"), False: t("settings.sinks.wiki.no")}
@@ -281,6 +281,8 @@ def _settings_line(wiki) -> str:
                  agents=yes_no[settings.agents])
     if wiki.settings_error:
         return t("settings.sinks.wiki.settings_error", error=wiki.settings_error)
+    if wiki.old_format:                  # `spine wiki init` refuses it: say what to do instead
+        return t("core.wiki.old_format", path=wiki.repo, file=wiki.old_format)
     if wiki.repo_exists:
         return t("settings.sinks.wiki.settings_missing")
     return ""
@@ -479,7 +481,8 @@ def save_wiki_settings(name: str):
     at = f"sink-{name}"
     if wiki is None or wiki.settings is None:
         return render(422, "wiki", t(STALE_SINKS), at=at, view=view)
-    pages = pages and not wiki.home         # the home wiki never builds pages (no box)
+    if wiki.home:                           # no box: its pages stay as its settings say
+        pages = wiki.settings.pages
     if not wiki.maintains:
         return render(422, "wiki", t(NOT_MAINTAINER, maintainer=wiki.settings.maintainer,
                                      author=view.author), at=at, view=view)

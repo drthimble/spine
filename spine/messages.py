@@ -54,6 +54,10 @@ CODES: dict[str, str] = {
     "chat_file.unreadable": "the home wiki's chat file cannot be read ({why})",
     "chat_file.missing": "no chat file in the home wiki yet",
     "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+    # The file is a person's (adopted, or without `author`): never passed on, named once.
+    "chat_file.not_spines": ("the home wiki's chat file {path} is not Spine's (a person adopted "
+                             "it, or it has no author line): Spine passes it on to no other "
+                             "wiki or summary bank"),
     # Why a chat has no summary to write yet (spine.wiki.chatfile.ChatNotRendered, the preview's
     # lines), after `<chat id>: `.
     "chat.no_enrichment": "no enrichment to write",
@@ -72,6 +76,12 @@ CODES: dict[str, str] = {
     # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
     # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
     "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
+    # `spine wiki init` writes no settings into a working copy with a file of the format before
+    # the page model (spine.wiki.init.old_format_file), after `sink '<name>': `.
+    "wiki.old_format": ("{path} holds files of the old format ({file}: a `type` line and no "
+                        "`author`); delete the working copy (and the content of the forge's "
+                        "repository too, if the wiki should start fresh) and run `spine wiki "
+                        "init` again"),
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
                                 "{chats} chat file(s) not written; they are written later only "
                                 "by `spine sync --replay` once accepts has chats again"),
@@ -345,9 +355,11 @@ CODES: dict[str, str] = {
                                 "always carry spine.toml's author"),
     # Whether this instance writes a wiki's topic pages is the wiki's _meta/wiki.toml now
     # (spine.config._parse_sink).
-    "config.maintain_pages": ("{where} maintain_pages is not taken any more: the wiki's "
-                              "_meta/wiki.toml says whether topic pages are built and by whom "
-                              "(spine wiki settings --sink {name} --pages yes|no)"),
+    "config.maintain_pages": ("{where} maintain_pages is not taken any more: remove the line "
+                              "from spine.toml (a `maintain_pages = false` the app wrote for "
+                              "the home wiki needs nothing else); the wiki's _meta/wiki.toml "
+                              "says whether topic pages are built and by whom (spine wiki "
+                              "settings --sink {name} --pages yes|no)"),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

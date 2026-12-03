@@ -1808,6 +1808,22 @@ def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
 SET_UP_SETTINGS = "Einstellungen anlegen"
 
 
+def test_a_working_copy_of_the_old_format_says_to_set_it_up_anew(client, complete):
+    # A working copy from before the page model (a chat file with `type`, no `author`): the
+    # row says what `spine wiki init` says (delete it, set it up anew) instead of offering it.
+    repo = complete.home / "wikis" / HOME
+    old = repo / "chats" / "2025" / "perplexity-abc.md"
+    old.parent.mkdir(parents=True)
+    old.write_text("---\ntype: chat\nchat_id: \"perplexity:abc\"\n---\n", encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert _settings_line(card, HOME) == (
+        f"wikis/{HOME} enthält Dateien im alten Format (chats/2025/perplexity-abc.md: eine "
+        "`type`-Zeile und kein `author`); die Arbeitskopie löschen (und den Inhalt des "
+        "Forge-Repositorys auch, wenn das Wiki neu beginnen soll) und `spine wiki init` erneut "
+        "ausführen")
+    assert _row(card, HOME).all('form[action*="/init"]') == []
+
+
 def test_a_working_copy_without_settings_gets_them_from_wiki_init(client, complete, runner):
     # A wiki set up anew on a working copy that stays (removed and added again, an instance from
     # before _meta/wiki.toml): `spine wiki init` writes the settings into it (the CLI finds the
@@ -1851,6 +1867,12 @@ def test_the_home_wiki_s_settings_form_has_no_box_for_pages(client, complete, ru
     job = runner.current()
     assert job.wait(TIMEOUT)
     assert '"--pages", "no"' in "\n".join(job.tail(100))
+    # Without the box the form keeps what the settings say: pages set by hand stay on.
+    write_wiki_settings(complete.home / "wikis" / HOME, pages=True)
+    assert _wiki_settings(client, HOME).status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    assert '"--pages", "yes"' in "\n".join(job.tail(100))
 
 
 def test_the_settings_of_a_wiki_render_in_english(client, complete):

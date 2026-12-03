@@ -49,7 +49,9 @@ def ensure_home_wiki(config_path: Path, *,
     one from `spine wiki init --sink <name> --pages no` (run with `command`; its _meta/wiki.toml:
     no topic pages); so does one whose working copy is there without a _meta/wiki.toml (an
     instance from before it; one that cannot be read is left to `spine check`). The output of
-    the init is the message when it fails."""
+    the init is the message when it fails: so for a working copy of the format before the page
+    model, which the init refuses (wiki.old_format: delete it and set it up anew), as the
+    settings' row of the wiki says too."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
     if cfg is None or cfg.enrich is None:

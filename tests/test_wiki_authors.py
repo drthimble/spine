@@ -42,6 +42,14 @@ def test_name_problem():
     assert name_problem("t.c") is None
 
 
+def test_name_problem_reserves_spine():
+    # `author: spine` marks a topic page: a person, maintainer or --name of that name would
+    # make human pages Spine's. Case counts, as for the author line ("Spine" is a person).
+    assert name_problem("spine") == "the name 'spine' is reserved for Spine's topic pages"
+    assert name_problem("Spine") is None
+    assert name_problem("spine2") is None
+
+
 @pytest.mark.parametrize("name", ["a\x7fb", "a\nb", "a\tb", "a\ud800b", " anna", "anna ", "\tanna"])
 def test_name_problem_rejects_control_and_surrounding_space(name):
     assert name_problem(name) is not None

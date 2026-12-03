@@ -6,7 +6,7 @@ from typing import Protocol
 
 from spine.enrich.store import EnrichStore, is_current
 from spine.log import EventLog, content_fingerprint
-from spine.wiki.chatfile import home_chat_file
+from spine.wiki.chatfile import home_chat_file, not_deliverable
 
 
 class Precondition(Protocol):
@@ -45,7 +45,9 @@ class HomeWikiCurrent:
     (home_chat_file): find_chat_file finds a file of the chat under its names (chat_paths of
     its oldest event), the file can be read, and its content fingerprint is the chat's current
     one. An unreadable file is not ready, never an exception: the chat waits, and render_chat
-    names the reason."""
+    names the reason. A file that is not spine's (a person adopted it, or it has no `author`)
+    is ready too: it will never be current, so the chat does not wait for it; render_chat
+    refuses it (ChatNotDeliverable) and the runner names it once."""
     name = "home wiki"
     waiting = ("{n} conversation(s) wait for the home wiki (no chat file there for their current "
                "state): run `spine sync` with the home wiki first.")
@@ -56,4 +58,7 @@ class HomeWikiCurrent:
 
     def ready(self, document_id: str) -> bool:
         events = self.log.events_for_document(document_id)
-        return bool(events) and home_chat_file(self.home, document_id, events)[0] is not None
+        if not events:
+            return False
+        text, reason = home_chat_file(self.home, document_id, events)
+        return text is not None or not_deliverable(reason)

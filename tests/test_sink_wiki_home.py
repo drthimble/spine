@@ -242,6 +242,65 @@ def test_an_unreadable_home_file_is_not_ready(wikis):
     assert summary.warnings == [HOME_WARNING]
 
 
+def _not_spines(text: str, how: str) -> str:
+    """The home wiki's chat file `text` as a person left it (`how`): "adopted" (their name in
+    the author line), "trimmed" (adopted, the head cut to author and tags) or "old" (the old
+    format: no author, a `type` line)."""
+    head, body = text.split("\n---\n", 1)
+    if how == "adopted":
+        return text.replace(OURS, 'author: "Ada Example"', 1)
+    if how == "trimmed":
+        return f'---\nauthor: "Ada Example"\ntags: ["ai"]\n---\n{body}'
+    return head.replace(OURS, "type: chat", 1) + "\n---\n" + body
+
+
+@pytest.mark.parametrize("how", ["adopted", "trimmed", "old"])
+def test_a_home_file_that_is_not_spines_is_never_copied(wikis, how):
+    """The home wiki's chat file is a person's (adopted, trimmed by hand, or of the old format
+    without `author`): no other wiki takes it, as no person's text goes out under Spine's name.
+    The chat does not wait for it either (it never becomes current): the run names it once,
+    with the reason, and does not retry it."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    path = wikis.names(doc)[0]
+    home_file = wikis.home_repo / path
+    home_file.write_bytes(_not_spines(text(home_file), how).encode("utf-8"))
+
+    assert HomeWikiCurrent(wikis.log, wikis.home_repo).ready(doc) is True
+    summary = wikis.team_runner.sync()
+    assert (summary.n_deferred, summary.n_items, summary.n_failed, summary.warnings) == (
+        0, 0, 0, [])
+    [(skipped, reason)] = summary.skipped
+    assert skipped == doc
+    assert reason == (f"the home wiki's chat file {path} is not Spine's (a person adopted it, or "
+                      f"it has no author line): Spine passes it on to no other wiki or summary "
+                      f"bank")
+    assert [m.code for m in messages_of(reason)] == ["chat_file.not_spines"]
+    assert list(wikis.team_repo.glob("chats/**/*.md")) == []
+    assert wikis.cursor.pending_get("wiki", wikis.team.namespace) == set()
+    assert wikis.team_runner.sync().skipped == []             # named once
+
+
+def test_a_copy_stays_when_the_home_file_is_adopted(wikis):
+    """The copy was made while the home file was spine's; then a person adopts the home file:
+    the copy is not made equal to the person's text, and the grown chat is not copied."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    copy = text(wikis.team_repo / path)
+    home_file = wikis.home_repo / path
+    home_file.write_bytes(_not_spines(text(home_file), "adopted").encode("utf-8"))
+    assert wikis.team_runner.sync().skipped == []             # nothing delivered: no new events
+    assert text(wikis.team_repo / path) == copy
+    assert wikis.ingest(GROW) is None                         # the chat goes on
+    put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",))
+    wikis.home_runner.sync()                                  # leaves the person's file
+    summary = wikis.team_runner.sync()
+    assert ([d for d, _ in summary.skipped], summary.n_failed) == ([doc], 0)
+    assert text(wikis.team_repo / path) == copy
+
+
 @pytest.mark.parametrize("state", ["missing", "unreadable", "older", "current"])
 def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
     """HomeWikiCurrent and the copy of render_chat judge the home wiki's file alike: a chat is

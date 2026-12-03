@@ -47,9 +47,13 @@ def owned_by_spine(text: str) -> bool:
 
 
 def name_problem(name: str) -> str | None:
-    """Why `name` cannot be the name in a `spine:<name>` author, or None."""
+    """Why `name` cannot be the name in a `spine:<name>` author (and so no maintainer either),
+    or None. `spine` is reserved: as an `author` it marks Spine's topic pages, so a person's
+    pages under that name would count as Spine's."""
     if not name.strip():
         return "the name is empty"
+    if name == SPINE:
+        return "the name 'spine' is reserved for Spine's topic pages"
     if name != name.strip():
         return "the name has surrounding whitespace"
     if ":" in name:

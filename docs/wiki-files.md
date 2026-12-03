@@ -51,7 +51,8 @@ with `spine`: also not when it resolves a merge conflict, and not in `spine dele
 the file of a chat or a topic page, is listed in `_meta/review.md` under "Not written: not
 spine's". To **adopt** a chat file or a topic page, put your name in its `author` line: from then
 on it is yours, and spine leaves it alone (a topic page you adopted pauses its topic: no fold, no
-split, no rendering).
+split, no rendering). A chat file you adopt in the home wiki goes to no other wiki and no summary
+bank: `spine sync` names the chat once (`NOT PASSED ON`) instead of copying your text.
 
 The rest of the front matter of a human page is up to you. Two keys mean something to the wiki
 check (`wiki-schema.toml`): `stale_after` (a number of days, or `"never"`; default 365) after

@@ -22,7 +22,7 @@ from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
 from spine.sink.hindsight import BankMissing, HindsightSink, HindsightSummarySink
 from spine.sink.render import author_context, render_branch, summary_context
-from spine.wiki.chatfile import chat_file_body, chat_paths, home_chat_file
+from spine.wiki.chatfile import ChatNotDeliverable, chat_file_body, chat_paths, home_chat_file
 from tests.cli_helpers import fake_bank
 from tests.helpers import (FakeResponse, answer_probes, auth_follows_redirect, capture_posts,
                            make_event, silent_endpoint)
@@ -379,12 +379,14 @@ def _chat_events():
     return events
 
 
-def _home_file(home, events, *, content_fp=None, body="# Caddy\r\n\r\nSummary text.  \r\n"):
+def _home_file(home, events, *, content_fp=None, body="# Caddy\r\n\r\nSummary text.  \r\n",
+               author="spine:Ada"):
     """Write the home wiki's chat file of the chat of `events` (for their current state unless
-    `content_fp` says otherwise) under its first name; returns its text."""
+    `content_fp` says otherwise; spine's, `author`, unless that names a person) under its first
+    name; returns its text."""
     if content_fp is None:
         content_fp = content_fingerprint([event.id for event in events])
-    text = (f'---\r\nchat_id: "{_CHAT}"\r\nchat_date: "2026-03-01"\r\n'
+    text = (f'---\r\nauthor: "{author}"\r\nchat_id: "{_CHAT}"\r\nchat_date: "2026-03-01"\r\n'
             f'content_fingerprint: "{content_fp}"\r\ntopics: []\r\n---\r\n\r\n{body}')
     path = home / chat_paths(_CHAT, min(event.ts for event in events))[0]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -428,6 +430,17 @@ def test_summary_render_chat_raises_while_the_home_wiki_lacks_the_current_file(t
     reason = home_chat_file(tmp_path, _CHAT, events)[1]
     assert str(err.value) == f"{_CHAT}: {reason}"
     assert messages_of(err.value) == reason.messages         # the runner keeps the code
+
+
+def test_summary_render_chat_never_sends_a_home_file_a_person_adopted(tmp_path):
+    """The home wiki's chat file is a person's: the summary sink never sends it
+    (ChatNotDeliverable, which the runner names once instead of retrying)."""
+    events = _chat_events()
+    _home_file(tmp_path, events, author="Ada Example")
+    sink = HindsightSummarySink("http://h", "team", namespace="c/team", home=tmp_path)
+    with pytest.raises(ChatNotDeliverable) as err:
+        sink.render_chat(_CHAT, events)
+    assert [m.code for m in messages_of(err.value)] == ["chat_file.not_spines"]
 
 
 def test_summary_render_chat_of_no_events_is_empty(tmp_path):

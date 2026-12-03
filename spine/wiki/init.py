@@ -2,7 +2,9 @@
 wiki into its repo, on its branch; a wiki without a forge gets a fresh git repository
 (init_local_wiki). The token reaches git only in its environment (spine/wiki/git.py), never in the
 remote URL, `.git/config` or a message. An existing repo that is a clone of the repository (without
-a forge: any git repository) is left as it is; anything else in its place is refused, untouched."""
+a forge: any git repository) is left as it is; anything else in its place is refused, untouched.
+A working copy with files of the format before the page model (old_format_file) gets no settings:
+such a wiki is deleted and set up anew."""
 from __future__ import annotations
 
 import os
@@ -12,10 +14,11 @@ import shutil
 from pathlib import Path
 
 from spine.wiki import git
+from spine.wiki.chatfile import READ_ERRORS, parse_front_matter
 from spine.wiki.forge import Forge, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.remote import auth_refused, check_origin
-from spine.wiki.repo import check_repo
+from spine.wiki.repo import check_repo, read_wiki_file
 
 # The identity a new wiki without a forge gets when git finds none (init_local_wiki).
 LOCAL_NAME, LOCAL_EMAIL = "spine", "spine@localhost"
@@ -104,6 +107,24 @@ def init_local_wiki(repo: Path) -> str:
         shutil.rmtree(repo, ignore_errors=True)
         raise
     return "created"
+
+
+def old_format_file(repo: Path) -> str | None:
+    """The first file of the format before the page model in the working copy `repo`, by path
+    (relative, with `/`): a `chats/**.md` or `pages/**.md` whose front matter has a `type` line
+    and no `author`. None without one. A file that cannot be read or has no front matter is no
+    such file. Spine would never touch such a file again (no `author`: a person's), so `spine
+    wiki init` writes no settings into a working copy that holds one."""
+    repo = Path(repo)
+    for folder in ("chats", "pages"):
+        for file in sorted((repo / folder).glob("**/*.md")):
+            try:
+                front = parse_front_matter(read_wiki_file(repo, file))
+            except READ_ERRORS:
+                continue
+            if "type" in front and "author" not in front:
+                return file.relative_to(repo).as_posix()
+    return None
 
 
 def _on_branch(clone: Path, branch: str) -> None:

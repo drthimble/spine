@@ -49,7 +49,7 @@ from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import NO_PAGES, PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError, author_of
-from spine.wiki.init import init_local_wiki, init_wiki
+from spine.wiki.init import init_local_wiki, init_wiki, old_format_file
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.settings import (SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings,
@@ -762,7 +762,9 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
 def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
     """What one sink's sync did (`name`, its effective `branch` for a wiki's NOTE): the counts
     line (_summary_line), the finish's lines (_print_finish), the approvals waiting, the
-    warnings, a `FAILED <id>: <reason>` line per failed chat and `FINISH FAILED: <error>`.
+    warnings, a `FAILED <id>: <reason>` line per failed chat, a `NOT PASSED ON <id>: <reason>`
+    line per chat the sink never takes as it is (`skipped`: no failure) and `FINISH FAILED:
+    <error>`.
     Returns 2 when a chat, a page, publishing or the finish failed, else 0."""
     print(_summary_line(summary))
     rc = 0
@@ -775,6 +777,8 @@ def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
         print(f"  WARNING: {w}")
     for document_id, reason in summary.failed:
         say(coded(f"  FAILED {document_id}: {reason}", reason))
+    for document_id, reason in summary.skipped:
+        say(coded(f"  NOT PASSED ON {document_id}: {reason}", reason))
     if summary.n_failed:
         rc = 2
     if summary.finish_error is not None:
@@ -998,7 +1002,9 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
     """The settings of the wiki `sink_cfg` that `spine wiki init` has set up: a repo that was
     there already (`pull`) first brings the forge's branch in (wiring.pull), so a settings file
     there is found. A _meta/wiki.toml that is there stays as it is and counts (one that cannot
-    be read or used is wiring.present_settings' SinkSetupError, rc 2); else it is written with
+    be read or used is wiring.present_settings' SinkSetupError, rc 2); a working copy with a
+    file of the old format (old_format_file: a wiki from before the page model) is refused,
+    rc 2, coded `wiki.old_format`, nothing written; else it is written with
     spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it (yes
     unless no) and agents = false. Either way it is committed and published (_commit_settings),
     so a file an earlier call wrote but could not commit gets its commit now. `record` gets
@@ -1014,6 +1020,10 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
         print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
               f"pages {'yes' if settings.pages else 'no'})")
         return _commit_settings(args, resolved, sink)
+    old = old_format_file(repo)
+    if old is not None:
+        refused = Message("wiki.old_format", {"path": repo, "file": old})
+        return _error(args, coded(f"sink {name!r}: {refused.text}", refused))
     settings = WikiSettings(resolved.author, pages=args.pages == "yes")
     try:
         write_settings(repo, settings)

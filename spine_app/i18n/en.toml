@@ -1105,6 +1105,7 @@ no_part = "No part chosen."
 no_working_copy = "wiki repo {path} does not exist (run spine wiki init)"
 case = "'{found}' differs from '{expected}' only in case; rename it"
 settings_missing = "{path}: no _meta/wiki.toml; run `spine wiki init`"
+old_format = "{path} holds files of the old format ({file}: a `type` line and no `author`); delete the working copy (and the content of the forge's repository too, if the wiki should start fresh) and run `spine wiki init` again"
 chats_not_accepted = "this wiki does not accept chats (accepts in _meta/wiki.toml): {chats} chat file(s) not written; they are written later only by `spine sync --replay` once accepts has chats again"
 not_maintainer = "only the maintainer '{maintainer}' changes the settings of this wiki (you are '{author}')"
 
@@ -1260,7 +1261,7 @@ author_needed = "[sinks.{name}]: with_author = true needs a top-level author = \
 author_missing = "[sinks.{name}]: provider '{provider}' needs a top-level author = \"...\" in spine.toml: chat files and commits carry the name"
 author_invalid = "`author` '{author}' cannot name the chat files (author: \"spine:{author}\"): {why}"
 with_author_wiki = "{where} with_author is not taken by a wiki: its chat files always carry spine.toml's author"
-maintain_pages = "{where} maintain_pages is not taken any more: the wiki's _meta/wiki.toml says whether topic pages are built and by whom (spine wiki settings --sink {name} --pages yes|no)"
+maintain_pages = "{where} maintain_pages is not taken any more: remove the line from spine.toml (a `maintain_pages = false` the app wrote for the home wiki needs nothing else); the wiki's _meta/wiki.toml says whether topic pages are built and by whom (spine wiki settings --sink {name} --pages yes|no)"
 app_not_table = "[app] must be a table"
 unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
 invalid_language = "{where} language pack '{language}' cannot be used: {why}"
@@ -1278,6 +1279,7 @@ enrichment_stale = "the stored enrichment is not current"
 unreadable = "the home wiki's chat file cannot be read ({why})"
 missing = "no chat file in the home wiki yet"
 stale = "the home wiki's chat file is of an older state of the chat"
+not_spines = "the home wiki's chat file {path} is not Spine's (a person adopted it, or it has no author line): Spine passes it on to no other wiki or summary bank"
 
 # The lines of a chat's preview while its item cannot be shown yet ({reason}: why, in the
 # page's language when it is coded itself).

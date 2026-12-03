@@ -2003,7 +2003,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert sync.details == {"sinks": {"main": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
         "n_excluded": 0, "n_unapproved": 0, "n_synced": None, "n_failed": 0, "failed": [],
-        "n_waiting": {}, "warnings": [], "finish_error": None, "finish": None}}}
+        "skipped": [], "n_waiting": {}, "warnings": [], "finish_error": None, "finish": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
