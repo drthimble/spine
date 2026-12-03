@@ -144,7 +144,8 @@ class PagesReport:
     path and topic), the links of human and agent pages to no file (`broken_links`, page and
     destination), the pages without an `author` (`without_author`), the files that cannot be
     read as pages (`unreadable_pages`, path and reason), the human and agent pages without a
-    valid tag (`loose`, by path), and the topic pages deleted in this run (`deleted_paths`)."""
+    valid tag (`loose`, by path), the topic pages deleted in this run (`deleted_paths`) and the
+    kept paths of the pages a person moved, no file left there (`moved_from`)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -161,6 +162,7 @@ class PagesReport:
     unreadable_pages: tuple[tuple[str, str], ...] = ()
     loose: tuple[PageRecord, ...] = ()
     deleted_paths: tuple[str, ...] = ()
+    moved_from: tuple[str, ...] = ()
 
 
 def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
@@ -244,6 +246,8 @@ class _Step:
         # The paths of the pages written in this run, and those deleted.
         self.written: set[str] = set()
         self.deleted_paths: list[str] = []
+        # The kept paths of the pages a person moved, where no file is left.
+        self.moved_from: set[str] = set()
 
     def run(self, state: WikiState, force) -> tuple[PagesReport, WikiState]:
         self._scan(state.topics)
@@ -286,6 +290,7 @@ class _Step:
         report.without_author = self.scan.without_author
         report.unreadable_pages = self.scan.unreadable
         report.deleted_paths = tuple(sorted(self.deleted_paths))
+        report.moved_from = tuple(sorted(self.moved_from))
         return report, state
 
     # --- step 1: where the pages lie ---
@@ -337,6 +342,9 @@ class _Step:
             if where.how == "paused":
                 self.paused.add(topic)
                 continue
+            if (where.how == "moved" and registered is not None
+                    and not os.path.lexists(self.root / registered)):
+                self.moved_from.add(registered)
             path = where.path
             if where.how in ("adopted", "new"):
                 self.fresh.add(topic)

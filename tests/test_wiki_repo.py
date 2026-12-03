@@ -19,7 +19,18 @@ from tests.wiki_helpers import MACHINE, commits, committed_files, git, idents, i
 pytestmark = needs_git
 
 
-def _write(repo, path, text="x\n"):
+# The head of a chat file spine wrote, and of a topic page spine wrote: commit_all commits a chat
+# file or topic page only when it is spine's (or gone).
+CHAT = '---\nauthor: "spine:Ada"\n---\n\n'
+TOPIC = '---\nauthor: "spine"\ntopic_id: "homelab/backup-mac"\n---\n\n'
+
+
+def _write(repo, path, text=None):
+    """Write `text` to `path` in `repo`; by default a chat file of spine's below chats/ (but a
+    year list), `x` elsewhere."""
+    if text is None:
+        chat = path.startswith("chats/") and not path.endswith("/README.md")
+        text = f"{CHAT}x\n" if chat else "x\n"
     file = repo / path
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf-8")
@@ -103,43 +114,123 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
                                                                       "?? notes/"]
     assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "INDEX.md",
                                "_meta/mapping.toml", "_meta/review.md", "_meta/candidates.md",
-                               ":(glob)pages/**/*.md", "_meta/paths.toml",
-                               ":(glob)_meta/pages/**/*.json", "SCHEMA.md", "wiki-schema.toml"}
+                               "_meta/paths.toml", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
+                               "wiki-schema.toml"}
 
 
 def test_commit_all_commits_the_topic_pages_it_is_given(tmp_path):
     """Topic pages lie in free folders: commit_all commits those the caller names (taken
-    literally), with _meta/paths.toml, and no other page."""
+    literally) that are spine's or gone, with _meta/paths.toml, and no other page: never one a
+    person adopted, also not while the person's change is uncommitted."""
     repo = init_repo(tmp_path / "wiki")
-    for path in ("homelab/backup-mac-aaaaaa.md", "homelab/ports.md", "_meta/paths.toml",
-                 "odd/[x]*.md"):
-        _write(repo, path)
-    assert commit_all(repo, "spine: pages",
-                      pages=["homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "gone/never.md"])
+    for path in ("homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "kitchen/kitchen-bbbbbb.md"):
+        _write(repo, path, f"{TOPIC}x\n")
+    _write(repo, "_meta/paths.toml")
+    _write(repo, "homelab/ports.md", '---\nauthor: "tcgoellnitz"\n---\n\nmine\n')
+    pages = ["homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "gone/never.md",
+             "kitchen/kitchen-bbbbbb.md", "homelab/ports.md"]
+    assert commit_all(repo, "spine: pages", pages=pages)
     assert git(repo, "show", "--name-only", "--format=", "HEAD").stdout.split() == [
-        "_meta/paths.toml", "homelab/backup-mac-aaaaaa.md", "odd/[x]*.md"]
+        "_meta/paths.toml", "homelab/backup-mac-aaaaaa.md", "kitchen/kitchen-bbbbbb.md",
+        "odd/[x]*.md"]
+    # A person adopts the kitchen page (not committed) and deletes the backup page by hand.
+    adopted = '---\nauthor: "tcgoellnitz"\ntopic_id: "kitchen"\n---\n\nmine now\n'
+    _write(repo, "kitchen/kitchen-bbbbbb.md", adopted)
     (repo / "homelab" / "backup-mac-aaaaaa.md").unlink()
-    assert commit_all(repo, "spine: deleted", pages=["homelab/backup-mac-aaaaaa.md"])
-    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["?? homelab/"]
+    assert commit_all(repo, "spine: deleted", pages=pages)
+    assert committed_files(repo) == ["homelab/backup-mac-aaaaaa.md"]
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == [
+        " M kitchen/kitchen-bbbbbb.md", "?? homelab/"]
+    assert (repo / "kitchen/kitchen-bbbbbb.md").read_text(encoding="utf-8") == adopted
 
 
-def test_commit_all_includes_pages_page_data_and_schema_files(tmp_path):
+def test_commit_all_asks_git_once_for_all_the_pages_it_is_given(tmp_path, monkeypatch):
+    """Which of the given pages git knows is one `git ls-files`, however many there are."""
+    repo = init_repo(tmp_path / "wiki")
+    pages = [f"t{n}/t{n}-aaaaaa.md" for n in range(5)]
+    for path in pages:
+        _write(repo, path, f"{TOPIC}x\n")
+    calls = []
+    real_run = subprocess.run
+
+    def recording_run(args, **kwargs):
+        calls.append(list(args))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    assert commit_all(repo, "spine: pages", pages=pages)
+    monkeypatch.undo()
+    literal = [args for args in calls
+               if "ls-files" in args and any(arg.startswith(":(literal)") for arg in args)]
+    assert len(literal) == 1
+    assert committed_files(repo) == pages
+
+
+def test_commit_all_commits_only_spines_chat_files(tmp_path):
+    """A chat file a person adopted (its `author` names them) or one without a head of spine's
+    is never committed, also not while the person's change is uncommitted; spine's chat files,
+    the year lists and a chat file deleted by hand are."""
+    repo = init_repo(tmp_path / "wiki")
+    for path in ("chats/2026/a.md", "chats/2026/b.md", "chats/2026/c.md", "chats/2026/README.md"):
+        _write(repo, path)
+    assert commit_all(repo, "first")
+    assert committed_files(repo) == ["chats/2026/README.md", "chats/2026/a.md",
+                                     "chats/2026/b.md", "chats/2026/c.md"]
+    adopted = '---\nauthor: "tcgoellnitz"\n---\n\nmine now\n'
+    _write(repo, "chats/2026/a.md", adopted)
+    _write(repo, "chats/2026/b.md", f"{CHAT}grown\n")
+    (repo / "chats/2026/c.md").unlink()
+    _write(repo, "chats/2026/README.md", "two\n")
+    _write(repo, "chats/2026/d.md", f"{CHAT}new\n")
+    _write(repo, "chats/2026/mine.md", "no head\n")
+    assert commit_all(repo, "second")
+    touched = git(repo, "show", "--name-only", "--no-renames", "--format=", "HEAD").stdout
+    assert sorted(touched.split()) == ["chats/2026/README.md", "chats/2026/b.md",
+                                       "chats/2026/c.md", "chats/2026/d.md"]
+    assert git(repo, "status", "--porcelain", "-uall").stdout.splitlines() == [
+        " M chats/2026/a.md", "?? chats/2026/mine.md"]
+    # Staged by the person, it stays out of the commit all the same.
+    git(repo, "add", "chats/2026/a.md")
+    _write(repo, "chats/2026/b.md", f"{CHAT}grown again\n")
+    assert commit_all(repo, "third")
+    assert committed_files(repo) == ["chats/2026/b.md"]
+    assert git(repo, "status", "--porcelain", "-uall").stdout.splitlines() == [
+        "M  chats/2026/a.md", "?? chats/2026/mine.md"]
+
+
+def test_commit_all_with_only_a_chat_file_not_spines_changed_below_chats(tmp_path):
+    """The one chat file is adopted (uncommitted): chats/ has nothing of spine's to commit and
+    is left out, the other wiki paths go in."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a.md")
+    _write(repo, "README.md")
+    assert commit_all(repo, "first")
+    _write(repo, "chats/2026/a.md", '---\nauthor: "tcgoellnitz"\n---\n\nmine now\n')
+    _write(repo, "README.md", "changed\n")
+    assert commit_all(repo, "second")
+    assert committed_files(repo) == ["README.md"]
+    # A new chat file not spine's alone, untracked: nothing to commit, no failure.
+    _write(repo, "chats/2027/b.md", "no head\n")
+    assert commit_all(repo, "third") is False
+
+
+def test_commit_all_includes_page_data_and_schema_files_but_no_pages_folder(tmp_path):
+    """No `pages/` beside the free paths: a file below pages/ is no wiki path; the page data
+    and the schema files are."""
     repo = init_repo(tmp_path / "wiki")
     git(repo, "config", "core.excludesFile", str(tmp_path / "no-global-ignores"))
-    wiki = ["SCHEMA.md", "_meta/pages/ai/x.json", "_meta/pages/ai/x/sub.json", "pages/ai/x.md",
-            "pages/ai/x/sub.md", "wiki-schema.toml"]
+    wiki = ["SCHEMA.md", "_meta/pages/ai/x.json", "_meta/pages/ai/x/sub.json", "wiki-schema.toml"]
     # Temp files of write_file, stray files, topics.toml and notes/ are not spine's to commit.
-    stray = ["pages/ai/.x.md.abc123.tmp", "pages/ai/.DS_Store", "_meta/pages/ai/.x.json.abc.tmp",
-             "_meta/pages/ai/x.md", "_meta/topics.toml", "notes/mine.md", "schema.md.bak"]
+    stray = ["pages/ai/x.md", "_meta/pages/ai/.x.json.abc.tmp", "_meta/pages/ai/x.md",
+             "_meta/topics.toml", "notes/mine.md", "schema.md.bak"]
     for path in wiki + stray:
-        _write(repo, path)
+        _write(repo, path, f"{TOPIC}x\n" if path.endswith(".md") else "x\n")
     assert commit_all(repo, "spine: pages") is True
     assert committed_files(repo) == wiki
-    # The page of a topic that lost it, and its page data, are deleted: committed too.
-    (repo / "pages/ai/x/sub.md").unlink()
+    # The page data of a topic that lost its page is deleted: committed too.
     (repo / "_meta/pages/ai/x/sub.json").unlink()
     assert commit_all(repo, "spine: orphan") is True
-    assert committed_files(repo) == ["_meta/pages/ai/x/sub.json", "pages/ai/x/sub.md"]
+    assert committed_files(repo) == ["_meta/pages/ai/x/sub.json"]
 
 
 def test_commit_all_commits_a_changed_and_a_deleted_chat_file(tmp_path):
@@ -148,7 +239,7 @@ def test_commit_all_commits_a_changed_and_a_deleted_chat_file(tmp_path):
     _write(repo, "chats/2026/b.md")
     _write(repo, "README.md")
     commit_all(repo, "first")
-    _write(repo, "chats/2026/a.md", "changed\n")
+    _write(repo, "chats/2026/a.md", f"{CHAT}changed\n")
     (repo / "chats/2026/b.md").unlink()
     assert commit_all(repo, "second") is True
     assert committed_files(repo) == ["chats/2026/a.md", "chats/2026/b.md"]
@@ -254,7 +345,7 @@ def test_present_lists_the_wiki_paths_that_match_a_file(tmp_path):
     chats.md, temp files, an ignored chat, notes/) make none present."""
     repo = init_repo(tmp_path / "w")
     git(repo, "config", "core.excludesFile", str(tmp_path / "no-global-ignores"))
-    for path in ("chats/2026/b.md", "pages/ai/p.md", "_meta/pages/ai/p.json", "README.md"):
+    for path in ("chats/2026/b.md", "_meta/pages/ai/p.json", "README.md"):
         _write(repo, path)
     git(repo, "add", "chats/2026/b.md", "README.md")
     git(repo, "commit", "-q", "-m", "first")
@@ -264,17 +355,15 @@ def test_present_lists_the_wiki_paths_that_match_a_file(tmp_path):
         _write(repo, path)
     _write(repo, ".gitignore", "chats/2026/ign.md\n")
     assert repo_module._present(repo) == [
-        ":(glob)chats/**/*.md", "README.md", ":(glob)pages/**/*.md",
-        ":(glob)_meta/pages/**/*.json"]
-    # No page and no page data left: the two page globs match nothing and are not present.
-    shutil.rmtree(repo / "pages")
+        ":(glob)chats/**/*.md", "README.md", ":(glob)_meta/pages/**/*.json"]
+    # No page data left: its glob matches nothing and is not present.
     shutil.rmtree(repo / "_meta" / "pages")
     _write(repo, "_meta/review.md")
     assert repo_module._present(repo) == [":(glob)chats/**/*.md", "README.md", "_meta/review.md"]
 
 
 @pytest.mark.parametrize("wrong, written, expected", [
-    ("Chats", "chats/2026/a.md", "chats"), ("Pages", "pages/ai/p.md", "pages"),
+    ("Chats", "chats/2026/a.md", "chats"),
     ("_Meta", "_meta/mapping.toml", "_meta"), ("_meta/Pages", "_meta/pages/ai/p.json",
                                                  "_meta/pages"),
     ("readme.md", "README.md", "README.md"), ("_meta/Review.md", "_meta/review.md",

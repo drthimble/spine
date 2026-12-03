@@ -36,8 +36,7 @@ def load_paths(repo: Path) -> dict[str, str]:
     """The topic pages' paths of `_meta/paths.toml` in the wiki working copy `repo`: topic id
     (a topic path or one segment) -> path of its page relative to the repo, with `/`. A missing
     file is {}. Raises PathsFileError on a file that cannot be read (refused unread too:
-    refuse_linked), invalid TOML, a key besides `[paths]`, a key that is no topic id, or a value
-    that is no path of a `.md` file inside the repo, outside `chats/` and every `_` folder."""
+    refuse_linked) and on what parse_paths refuses."""
     path = Path(repo) / PATHS_FILE
     try:
         refuse_linked(Path(repo), path)
@@ -46,6 +45,14 @@ def load_paths(repo: Path) -> dict[str, str]:
         return {}
     except OSError as exc:
         raise PathsFileError(f"{PATHS_FILE}: cannot be read ({os_reason(exc)})") from exc
+    return parse_paths(data)
+
+
+def parse_paths(data: bytes) -> dict[str, str]:
+    """The topic pages' paths of the content `data` of a `_meta/paths.toml` (see load_paths).
+    Raises PathsFileError on data that is no UTF-8, invalid TOML, a key besides `[paths]`, a key
+    that is no topic id, or a value that is no path of a `.md` file inside the repo, outside
+    `chats/` and every `_` folder."""
     try:
         parsed = tomllib.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:

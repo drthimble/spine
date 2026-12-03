@@ -19,6 +19,8 @@ from tests.wiki_helpers import Server, commits, committed_files, git, init_repo,
 pytestmark = needs_git
 
 TOKEN = "s3cret-T0ken"
+# The head of a chat file spine wrote: commit_pending commits only spine's chat files.
+CHAT = '---\nauthor: "spine:Ada"\n---\n\n'
 BASIC = base64.b64encode(f"spine:{TOKEN}".encode()).decode("ascii")
 
 
@@ -543,7 +545,7 @@ def test_every_git_call_runs_without_prompts_in_the_c_locale(tmp_path, monkeypat
     assert push(a, "main", None).ok
     _commit(b, "local", {"_meta/topics.toml": "local\n"})
     (b / "chats/2026").mkdir(parents=True)
-    (b / "chats/2026/c-1.md").write_text("chat\n", encoding="utf-8")
+    (b / "chats/2026/c-1.md").write_text(f"{CHAT}chat\n", encoding="utf-8")
     calls = []
     real_run = subprocess.run
 
@@ -695,20 +697,26 @@ def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
 
 # Every file spine generates.
 _GENERATED = ("README.md", "INDEX.md", "SCHEMA.md", "wiki-schema.toml", "_meta/mapping.toml",
-              "_meta/review.md", "_meta/candidates.md", "chats/2026/README.md", "pages/ai/x.md",
+              "_meta/review.md", "_meta/candidates.md", "chats/2026/README.md",
               "_meta/pages/ai/x.json")
+# Spine's topic pages, in free folders, and where _meta/paths.toml keeps them.
+X = "homelab/backup-mac-aaaaaa.md"
+GONE, KEPT = "ai/gone-bbbbbb.md", "ai/kept-cccccc.md"
+_PAGES = (X, GONE, KEPT)
+PATHS = ('[paths]\n"ai/gone" = "ai/gone-bbbbbb.md"\n"ai/kept" = "ai/kept-cccccc.md"\n'
+         '"homelab/backup-mac" = "homelab/backup-mac-aaaaaa.md"\n')
 
 
-def _page(body: str, front: str = 'author: "spine"\nsynthesized: true') -> str:
+def _page(body: str, front: str = 'author: "spine"\ntopic_id: "t/x"\nsynthesized: true') -> str:
     """A page with the front matter `front`: by default one spine wrote; an own page has a
     person's `author`, or none."""
     return f"---\ntitle: A page\n{front}\n---\n\n{body}"
 
 
 def _side(text: str, *paths: str) -> dict:
-    """`paths` with the content `text`: a page spine wrote below pages/, the bare text
+    """`paths` with the content `text`: a page spine wrote for a topic page, the bare text
     elsewhere."""
-    return {path: _page(text) if path.startswith("pages/") else text for path in paths}
+    return {path: _page(text) if path in _PAGES else text for path in paths}
 
 
 def _remove(repo, message, *paths):
@@ -719,19 +727,19 @@ def _remove(repo, message, *paths):
 
 
 def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatch):
-    """A conflict in spine's generated files alone (the forge squash-merged an older state of
-    spine's pull request) resolves itself: spine's side wins, also where one side deleted the
-    file, and the merge is committed, with the forge's other changes. The next run rewrites the
-    files anyway. A page counts when each side that has it is one spine wrote."""
-    pages = ("pages/gone.md", "pages/kept.md")
-    origin, a, b = _base(tmp_path, {**_side("base\n", *_GENERATED, *pages),
-                                    "chats/2026/c-1.md": "chat\n"})
-    _commit(a, "remote", {**_side("remote\n", *_GENERATED, "pages/gone.md"),
+    """A conflict in spine's generated files and topic pages alone (the forge squash-merged an
+    older state of spine's pull request) resolves itself: spine's side wins, also where one side
+    deleted the file, and the merge is committed, with the forge's other changes. The next run
+    rewrites the files anyway. A topic page counts by its head and _meta/paths.toml, wherever it
+    lies."""
+    origin, a, b = _base(tmp_path, {**_side("base\n", *_GENERATED, GONE, KEPT),
+                                    "_meta/paths.toml": PATHS, "chats/2026/c-1.md": "chat\n"})
+    _commit(a, "remote", {**_side("remote\n", *_GENERATED, GONE),
                           "notes/remote.md": "remote\n", "chats/2026/c-2.md": "chat 2\n"})
-    remote = _remove(a, "remote removes", "pages/kept.md")
+    remote = _remove(a, "remote removes", KEPT)
     assert push(a, "main", None).ok
-    _commit(b, "local", _side("local\n", *_GENERATED, "pages/kept.md"))
-    local = _remove(b, "local removes", "pages/gone.md")
+    _commit(b, "local", _side("local\n", *_GENERATED, KEPT))
+    local = _remove(b, "local removes", GONE)
     fetch(b, None)
     calls = []
     real_run = subprocess.run
@@ -745,9 +753,9 @@ def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatc
     monkeypatch.undo()
     assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
     assert _status(b) == "" and not _merging(b)
-    for path, text in _side("local\n", *_GENERATED, "pages/kept.md").items():
+    for path, text in _side("local\n", *_GENERATED, KEPT).items():
         assert (b / path).read_text(encoding="utf-8") == text, path
-    assert not (b / "pages/gone.md").exists()
+    assert not (b / GONE).exists()
     assert (b / "notes/remote.md").exists() and (b / "chats/2026/c-2.md").exists()
     assert (b / "chats/2026/c-1.md").read_text(encoding="utf-8") == "chat\n"
     message = git(b, "log", "-1", "--format=%B").stdout
@@ -760,9 +768,10 @@ def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatc
 
 def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
     """A conflict in _meta/topics.toml, notes/ or a chat file beside generated files aborts the
-    merge, as any conflict did; so does a README.md that is no year list."""
+    merge, as any conflict did; so does a README.md that is no year list, and a file below
+    pages/ (no topic page by its path alone)."""
     for path in ("_meta/topics.toml", "notes/n.md", "chats/2026/c-1.md", "chats/README.md",
-                 "notes/README.md"):
+                 "notes/README.md", "pages/ai/x.md"):
         base = tmp_path / path.replace("/", "_")
         base.mkdir()
         origin, a, b = _base(base, {"README.md": "base\n", path: "base\n"})
@@ -778,18 +787,19 @@ def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
         assert head_commit(b) == local and _status(b) == "" and not _merging(b)
 
 
-def _page_conflict(folder, base, remote, local):
-    """README.md and pages/ai/x.md changed on both sides (`local` None: deleted here); the merge
-    fetched, not run: (the clone b, its HEAD)."""
+def _page_conflict(folder, base, remote, local, *, path=X, paths=PATHS):
+    """README.md and the page `path` (by default spine's topic page X, kept in `paths`, the
+    _meta/paths.toml of both sides) changed on both sides (`local` None: deleted here); the
+    merge fetched, not run: (the clone b, its HEAD)."""
     folder.mkdir()
-    origin, a, b = _base(folder, {"README.md": "base\n", "pages/ai/x.md": base})
-    _commit(a, "remote", {"README.md": "remote\n", "pages/ai/x.md": remote})
+    origin, a, b = _base(folder, {"README.md": "base\n", "_meta/paths.toml": paths, path: base})
+    _commit(a, "remote", {"README.md": "remote\n", path: remote})
     assert push(a, "main", None).ok
     _commit(b, "local", {"README.md": "local\n"})
     if local is None:
-        local_head = _remove(b, "local removes", "pages/ai/x.md")
+        local_head = _remove(b, "local removes", path)
     else:
-        local_head = _commit(b, "local page", {"pages/ai/x.md": local})
+        local_head = _commit(b, "local page", {path: local})
     fetch(b, None)
     return b, local_head
 
@@ -799,27 +809,27 @@ _ADOPTED = 'author: "tcgoellnitz"'
 
 
 def test_conflict_in_a_page_takes_spines_side_while_the_forges_page_is_spines(tmp_path):
-    """The forge's side of a page is spine's (its `author`): this side wins, whatever it holds
-    here (adopted here, deleted here), as spine's generated files do."""
+    """Spine's topic page X (`author: spine` here, its path in this side's _meta/paths.toml):
+    while the forge's side is spine's too, this side wins, also where it deleted the page (the
+    page the merge base had was spine's), as spine's generated files do."""
     for name, base, remote, local in (
             ("spine's on both sides", _page("base\n"), _page("remote\n"), _page("local\n")),
-            ("adopted here", _page("base\n"), _page("remote\n"), _page("local\n", _ADOPTED)),
             ("deleted here", _page("base\n"), _page("remote\n"), None)):
         b, local_head = _page_conflict(tmp_path / name.replace(" ", "-"), base, remote, local)
         assert merge_remote(b, "main") == "merged", name
         assert head_commit(b) != local_head and _status(b) == "" and not _merging(b), name
         assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
         if local is None:
-            assert not (b / "pages/ai/x.md").exists(), name
+            assert not (b / X).exists(), name
         else:
-            assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == local, name
+            assert (b / X).read_text(encoding="utf-8") == local, name
 
 
 def test_conflict_in_a_page_adopted_in_the_forge_keeps_the_persons_text(tmp_path):
-    """The forge's side of a page is not spine's (a person's `author`, none, a front matter that
-    cannot be read): a person adopted it, so that side wins there and spine's rewrite is
-    dropped; the other generated files take spine's side, and the merge is committed. Nothing is
-    lost, and the next pull does not meet the same conflict again."""
+    """The forge's side of spine's topic page is not spine's (a person's `author`, none, a front
+    matter that cannot be read): a person adopted it, so that side wins there and spine's rewrite
+    is dropped; the other generated files take spine's side, and the merge is committed. Nothing
+    is lost, and the next pull does not meet the same conflict again."""
     for name, remote, local in (
             ("adopted in the forge", _page("remote\n", _ADOPTED), _page("local\n")),
             ("no author in the forge", _page("remote\n", "title: Mine"), _page("local\n")),
@@ -829,9 +839,54 @@ def test_conflict_in_a_page_adopted_in_the_forge_keeps_the_persons_text(tmp_path
                                        _page("base\n"), remote, local)
         assert merge_remote(b, "main") == "merged", name
         assert head_commit(b) != local_head and _status(b) == "" and not _merging(b), name
-        assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == remote, name
+        assert (b / X).read_text(encoding="utf-8") == remote, name
         assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
         assert merge_remote(b, "main") == "up to date", name
+
+
+def test_conflict_in_a_page_not_spines_here_aborts(tmp_path):
+    """A page is spine's topic page by this side's head and this side's _meta/paths.toml: a
+    human page, a page adopted here, a page of spine's head at a path paths.toml does not keep
+    (or a paths.toml that cannot be read), and a human page deleted here are the user's; the
+    merge aborts, the tree as before."""
+    human = _page("base\n", _ADOPTED)
+    broken = PATHS + "not toml\n"
+    for name, base, remote, local, paths in (
+            ("a human page", human, _page("remote\n", _ADOPTED), _page("local\n", _ADOPTED),
+             PATHS),
+            ("adopted here", _page("base\n"), _page("remote\n"), _page("local\n", _ADOPTED),
+             PATHS),
+            ("not in paths.toml", _page("base\n"), _page("remote\n"), _page("local\n"),
+             '[paths]\n"ai/kept" = "ai/kept-cccccc.md"\n'),
+            ("paths.toml unreadable", _page("base\n"), _page("remote\n"), _page("local\n"),
+             broken),
+            ("a human page deleted here", human, _page("remote\n", _ADOPTED), None, PATHS)):
+        b, local_head = _page_conflict(tmp_path / name.replace(" ", "-").replace(".", "-"),
+                                       base, remote, local, paths=paths)
+        with pytest.raises(WikiRepoError) as exc:
+            merge_remote(b, "main")
+        assert str(exc.value) == (f"merging origin/main failed (conflict in README.md, {X}); "
+                                  f"resolve it in {b} by hand"), name
+        assert head_commit(b) == local_head and _status(b) == "" and not _merging(b), name
+        assert (b / "README.md").read_text(encoding="utf-8") == "local\n", name
+
+
+def test_a_page_counts_by_this_sides_paths_toml_when_that_is_in_conflict_too(tmp_path):
+    """_meta/paths.toml in conflict itself: this side's (stage 2) tells which pages are spine's
+    and wins, as every generated file does; the forge's names the page under another path."""
+    folder = tmp_path / "w"
+    folder.mkdir()
+    ours = PATHS + '"kitchen" = "kitchen/kitchen-dddddd.md"\n'
+    theirs = '[paths]\n"homelab/backup-mac" = "elsewhere/backup-mac-aaaaaa.md"\n'
+    origin, a, b = _base(folder, {"_meta/paths.toml": PATHS, X: _page("base\n")})
+    _commit(a, "remote", {"_meta/paths.toml": theirs, X: _page("remote\n")})
+    assert push(a, "main", None).ok
+    _commit(b, "local", {"_meta/paths.toml": ours, X: _page("local\n")})
+    fetch(b, None)
+    assert merge_remote(b, "main") == "merged"
+    assert (b / "_meta/paths.toml").read_text(encoding="utf-8") == ours
+    assert (b / X).read_text(encoding="utf-8") == _page("local\n")
+    assert _status(b) == "" and not _merging(b)
 
 
 def test_a_refused_resolution_aborts_the_merge(tmp_path):
@@ -998,13 +1053,42 @@ def test_commit_pending_commits_only_wiki_paths(tmp_path):
     repo = init_repo(tmp_path / "wiki")
     for path in ("chats/2026/c-1.md", "topics.toml", "notes/mine.md"):
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text("x\n", encoding="utf-8")
+        (repo / path).write_text(f"{CHAT}x\n", encoding="utf-8")
     git(repo, "add", "topics.toml")
     assert commit_pending(repo, "spine: changes from an unfinished run") is True
     assert commits(repo) == ["spine: changes from an unfinished run"]
     assert committed_files(repo) == ["chats/2026/c-1.md"]
     assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["topics.toml"]
     assert commit_pending(repo, "again") is False
+
+
+def test_commit_pending_commits_spines_topic_pages_of_paths_toml(tmp_path):
+    """What an aborted run left: the topic pages at the paths of _meta/paths.toml that are
+    spine's go in with it; one a person adopted (not committed yet) and a human page stay out."""
+    repo = init_repo(tmp_path / "wiki")
+    files = {"_meta/paths.toml": PATHS, X: _page("spine's\n"),
+             KEPT: _page("mine now\n", _ADOPTED), "homelab/ports.md": _page("ports\n", _ADOPTED)}
+    for path, text in files.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text, encoding="utf-8")
+    assert commit_pending(repo, "spine: changes from an unfinished run") is True
+    assert committed_files(repo) == ["_meta/paths.toml", X]
+    assert git(repo, "status", "--porcelain", "-uall").stdout.splitlines() == [
+        f"?? {KEPT}", "?? homelab/ports.md"]
+
+
+def test_commit_pending_commits_nothing_while_paths_toml_cannot_be_read(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    for path, text in {"_meta/paths.toml": "not toml [\n", X: _page("spine's\n"),
+                       "chats/2026/c-1.md": f"{CHAT}x\n"}.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text, encoding="utf-8")
+    with pytest.raises(WikiRepoError) as exc:
+        commit_pending(repo, "spine: changes from an unfinished run")
+    assert str(exc.value).startswith(f"wiki repo {repo}: _meta/paths.toml: invalid TOML: ")
+    assert str(exc.value).endswith("; nothing committed (fix or delete the file: spine writes "
+                                   "it anew from the pages)")
+    assert commits(repo) == []
 
 
 # --- the configured author (spine.toml's `author`, `author_email`) --------------------------------
@@ -1016,7 +1100,7 @@ def test_commit_pending_names_the_author(tmp_path):
     from tests.wiki_helpers import MACHINE, idents
     repo = init_repo(tmp_path / "wiki")
     (repo / "chats/2026").mkdir(parents=True)
-    (repo / "chats/2026/c-1.md").write_text("x\n", encoding="utf-8")
+    (repo / "chats/2026/c-1.md").write_text(f"{CHAT}x\n", encoding="utf-8")
     assert commit_pending(repo, "spine: changes from an unfinished run", author=AUTHOR)
     assert idents(repo) == ("Jörg Müller", "joerg@example.org", *MACHINE)
 

@@ -744,6 +744,85 @@ def test_pages_not_spines_are_never_written_and_get_a_new_page_beside(wiki):
                       .stdout.splitlines()}
 
 
+def _status_lines(wiki) -> list[str]:
+    return git(wiki.repo, "status", "--porcelain", "-uall").stdout.splitlines()
+
+
+def test_adopting_in_the_same_run_as_a_new_chat_commits_nothing_adopted(wiki):
+    """A person adopts the topic page and a chat file in the clone and edits a page of their
+    own, none of it committed; a new chat comes in. The run commits the new chat, the new topic
+    page next to the adopted one and _meta/paths.toml, never the adopted files nor the person's
+    page: they stay byte for byte, uncommitted."""
+    base = wiki.ingest(BASE)
+    wiki.enrich(base, "ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(base))]), rules=PROMOTE)
+    ports = wiki.repo / "homelab" / "ports.md"
+    ports.parent.mkdir()
+    ports.write_text('---\nauthor: "tcgoellnitz"\ntags: ["homelab"]\n---\n# Ports\n',
+                     encoding="utf-8")
+    git(wiki.repo, "add", "homelab/ports.md")
+    wiki.runner.sync()
+    assert "homelab/ports.md" not in committed_files(wiki.repo)
+    git(wiki.repo, "commit", "-qm", "my page")
+    page, chat = page_file(wiki.repo, "ai/x"), wiki.path_of(base)
+    adopted_page = wiki.text(page).replace('author: "spine"', 'author: "tcgoellnitz"')
+    adopted_chat = re.sub(r"^author: .*$", 'author: "tcgoellnitz"', wiki.text(chat), count=1,
+                          flags=re.MULTILINE)
+    (wiki.repo / page).write_text(adopted_page, encoding="utf-8")
+    (wiki.repo / chat).write_text(adopted_chat, encoding="utf-8")
+    ports.write_text(ports.read_text(encoding="utf-8") + "\n8080\n", encoding="utf-8")
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(lora))]), rules=PROMOTE)
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed, summary.finish_error) == (1, 0, None)
+    assert summary.finish["page_failures"] == []
+    new_page = page_file(wiki.repo, "ai/x")
+    assert new_page != page and new_page.startswith("ai/x-")
+    committed = committed_files(wiki.repo)
+    assert {wiki.path_of(lora), new_page, "_meta/paths.toml"} <= set(committed)
+    assert {page, chat, "homelab/ports.md"}.isdisjoint(committed)
+    assert (wiki.text(page), wiki.text(chat)) == (adopted_page, adopted_chat)
+    assert sorted(_status_lines(wiki)) == sorted(
+        [f" M {page}", f" M {chat}", " M homelab/ports.md"])
+
+
+def test_a_page_deleted_or_moved_away_is_committed_as_gone(wiki):
+    """A page spine deletes (its topic lost its chats) is committed as deleted; a page a person
+    moved in the clone is committed at its new path and as gone at the old one."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/y")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    x, y = page_file(wiki.repo, "ai/x"), page_file(wiki.repo, "ai/y")
+    moved = f"elsewhere/{x.rsplit('/', 1)[1]}"
+    (wiki.repo / "elsewhere").mkdir()
+    (wiki.repo / x).rename(wiki.repo / moved)
+    wiki.use(FakeChatClient([]), rules=PROMOTE)
+    wiki.sink.delete([lora])
+    details = wiki.runner.sync().finish
+    assert (details["pages_deleted"], details["page_failures"]) == (1, [])
+    assert page_file(wiki.repo, "ai/x") == moved
+    tree = git(wiki.repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.split()
+    assert moved in tree and x not in tree and y not in tree
+    assert _status_lines(wiki) == []
+
+
+def test_no_commit_while_paths_toml_cannot_be_read(wiki):
+    """_meta/paths.toml cannot be read after the page step (here: a folder in its place): the
+    run commits nothing and says why."""
+    base = wiki.ingest(BASE)
+    wiki.enrich(base, "ai/x")
+    (wiki.repo / "_meta" / "paths.toml").mkdir(parents=True)
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(base))]), rules=PROMOTE)
+    summary = wiki.runner.sync()
+    assert "_meta/paths.toml: cannot be read" in summary.finish_error
+    assert summary.finish_error.endswith("; nothing committed")
+    assert commits(wiki.repo) == []
+
+
 def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")

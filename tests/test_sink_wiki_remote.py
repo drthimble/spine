@@ -418,24 +418,37 @@ def test_conflict_on_pull_leaves_the_repo_clean_and_pushes_nothing(wiki):
 
 
 def test_conflict_in_a_page_follows_the_forges_author(wiki):
-    """A page edited here and in the forge beside spine's generated files: while the forge's
-    page is spine's (`author: "spine"`) this side wins; a page that is not spine's there (no
-    `author`, a person's) keeps the forge's text, and the merge goes through all the same."""
+    """Spine's topic page (`author: "spine"` here, its path in _meta/paths.toml) edited here and
+    in the forge beside spine's generated files: while the forge's page is spine's this side
+    wins; a page that is not spine's there (no `author`, a person's) keeps the forge's text, and
+    the merge goes through all the same. A human page edited on both sides is the person's: the
+    merge aborts."""
     _base(wiki)
-    for name, front in (("ours.md", 'author: "spine"\ntitle: Ours'), ("mine.md", "title: Mine")):
-        page = f"pages/ai/{name}"
+    wiki.web_commit({"_meta/paths.toml": '[paths]\n"ai/ours" = "ai/ours-aaaaaa.md"\n'
+                                         '"ai/theirs" = "ai/theirs-bbbbbb.md"\n'})
+    assert wiki.sink.pull() == "merged"
+    spine = 'author: "spine"\ntitle: Ours'
+    for name, front, forge_front in (
+            ("ours-aaaaaa.md", spine, spine),
+            ("theirs-bbbbbb.md", spine, "title: Mine"),
+            ("mine.md", "title: Mine", "title: Mine")):
+        page = f"ai/{name}"
         own = f"---\n{front}\n---\n\nMy notes.\n"
         wiki.web_commit({page: own})
         assert wiki.sink.pull() == "merged"
-        forge = own.replace("My notes.", "My notes, edited in the forge.")
+        forge = f"---\n{forge_front}\n---\n\nMy notes, edited in the forge.\n"
         wiki.web_commit({page: forge, "README.md": f"index, edited in the forge {name}\n"})
         local = own.replace("My notes.", "My notes, edited here.")
         (wiki.repo / page).write_text(local, encoding="utf-8")
         (wiki.repo / "README.md").write_text(f"index, edited here {name}\n", encoding="utf-8")
         git(wiki.repo, "commit", "-q", "-am", "edited here")
-        assert wiki.sink.pull() == "merged"
+        if name == "mine.md":
+            with pytest.raises(WikiRepoError, match=f"conflict in README.md, {page}"):
+                wiki.sink.pull()
+        else:
+            assert wiki.sink.pull() == "merged"
         assert git(wiki.repo, "status", "--porcelain").stdout == ""
-        assert wiki.text(page) == (local if name == "ours.md" else forge)
+        assert wiki.text(page) == (forge if name == "theirs-bbbbbb.md" else local)
         assert wiki.text("README.md") == f"index, edited here {name}\n"
 
 

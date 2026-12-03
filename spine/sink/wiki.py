@@ -36,6 +36,7 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, Chat
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
+from spine.wiki.paths import PathsFileError, load_paths
 from spine.wiki.plan import all_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, may_change, read_wiki_file,
@@ -474,11 +475,8 @@ class WikiSink:
             written = report.new + report.folded + report.rebuilt
             message = (f"spine: {chats}; {written} pages written; {topics} topics, "
                        f"{candidates} candidates")
-            # Spine's topic pages (written now or before) and those deleted in this run; never
-            # an adopted page.
-            topic_pages = [*(status.path for status in report.statuses.values()
-                             if status.linkable), *report.deleted_paths]
-            committed = commit_all(root, message, author=self._commit_author, pages=topic_pages)
+            committed = commit_all(root, message, author=self._commit_author,
+                                   pages=self._topic_pages(root, report))
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
@@ -497,6 +495,18 @@ class WikiSink:
             return self._published(details, message)
         finally:
             self._reset()
+
+    @staticmethod
+    def _topic_pages(root: Path, report: PagesReport) -> list[str]:
+        """The topic pages a run commits (commit_all leaves out each that is not spine's, so
+        never an adopted page): those at the paths of _meta/paths.toml, those deleted in this
+        run and the kept paths a person moved a page away from. Raises WikiRepoError, so that
+        nothing is committed, when paths.toml cannot be read."""
+        try:
+            kept = load_paths(root).values()
+        except PathsFileError as exc:
+            raise WikiRepoError(f"{exc}; nothing committed") from None
+        return [*kept, *report.deleted_paths, *report.moved_from]
 
     def _commit_chats(self, root: Path, synced: int | None) -> dict:
         """The end of a run without a page setup, after the sync of the copies (`synced`
