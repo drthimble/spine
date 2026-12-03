@@ -9,8 +9,14 @@ changes written, moved files removed, one commit, no push (the human looks and p
 with uncommitted changes (untracked files too) is refused. A second run on the moved wiki changes
 nothing.
 
-Per tracked `*.md` file, except README.md, INDEX.md, SCHEMA.md and paths with a segment that
-starts with `_` (as the facts page index picks pages, spine/facts/edits.py):
+Every path the old wiki-schema.toml's `ignore` globs match (as Thalamus matched them:
+PurePosixPath.full_match; the Hermes skill files in skill/**) is left as it is, and so is every
+other `_*.md` that is no template of a type the old schema knows (both listed in one line each);
+only the old `**/_*.md` does not keep a template of a known type in place. The old globs the new
+schema lacks, but for those about `_` files, go into the new `ignore`.
+
+Per other tracked `*.md` file, except README.md, INDEX.md, SCHEMA.md and paths with a segment
+that starts with `_` (as the facts page index picks pages, spine/facts/edits.py):
 - a page that has `author` stays as it is (listed);
 - else `author: "<name>"` becomes its first front matter line, `type: X` becomes `template: X`
   (the rest of the line as written), and `stale_after` is added when the page's `type` (its front
@@ -26,7 +32,7 @@ key): in a moved template a `## X` that is none of the type's `sections` becomes
 `- **K**:` whose K is none of its `keys` becomes `- K:`; every other byte stays. Every type with
 `sections`/`keys` and no template file gets a generated `_templates/<type>.md` (`## <section>`,
 `- **<key>**: `). `_meta/wiki.toml` (when missing) and the new `wiki-schema.toml` (Spine's
-template, the old file's anchor rule kept) are written. Target paths are refused when two differ
+template, the old file's anchor rule and other `ignore` globs kept) are written. Target paths are refused when two differ
 only in case, when one differs only in case from a tracked file, when an untracked (ignored) file
 or folder is in the way, and when a type name is no plain name.
 
@@ -39,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import os
 import re
 import subprocess
@@ -135,12 +142,12 @@ def _read(repo: Path, rel: str) -> str:
     return text
 
 
-def _old_types(repo: Path) -> tuple[dict[str, dict], str | None]:
-    """The `[types.*]` of the old wiki-schema.toml ({} without the file or the table) and its
-    `anchors` (None if not set)."""
+def _old_schema(repo: Path) -> tuple[dict[str, dict], str | None, list[str]]:
+    """The `[types.*]` of the old wiki-schema.toml ({} without the file or the table), its
+    `anchors` (None if not set) and its `ignore` globs ([] if not set)."""
     path = repo / SCHEMA_FILE
     if not path.exists():
-        return {}, None
+        return {}, None, []
     try:
         data = tomllib.loads(_read(repo, SCHEMA_FILE))
     except tomllib.TOMLDecodeError as error:
@@ -151,7 +158,44 @@ def _old_types(repo: Path) -> tuple[dict[str, dict], str | None]:
     anchors = data.get("anchors")
     if anchors is not None and anchors not in FORGES:
         raise MoveError(f"{SCHEMA_FILE}: anchors {anchors!r} is none of {', '.join(FORGES)}")
-    return types, anchors
+    ignore = data.get("ignore", [])
+    if not isinstance(ignore, list) or not all(isinstance(g, str) for g in ignore):
+        raise MoveError(f"{SCHEMA_FILE}: ignore is not a list of strings")
+    return types, anchors, ignore
+
+
+def _matches(rel: str, globs: list[str]) -> list[str]:
+    """Those of `globs` that match the path `rel` as Thalamus' wiki check matches its `ignore`
+    (pages.is_ignored: PurePosixPath.full_match)."""
+    return [glob for glob in globs if PurePosixPath(rel).full_match(glob)]
+
+
+def _underscore_glob(glob: str) -> bool:
+    """Whether `glob` is about files whose name starts with `_` (the old `**/_*.md`, which kept
+    the templates out of the check): the templates now live in _templates/, which the new
+    schema ignores."""
+    return PurePosixPath(glob).name.startswith("_")
+
+
+def _new_schema(anchors: str | None, old_ignore: list[str]) -> str:
+    """Spine's wiki-schema.toml (render_wiki_schema) with the old `ignore` globs it does not
+    have yet added to its `ignore`, but for the underscore ones (_underscore_glob)."""
+    text = render_wiki_schema(anchors)
+    match = re.search(r"^ignore = (\[.*\])$", text, re.MULTILINE)
+    if match is None:
+        raise MoveError("internal error: Spine's wiki-schema.toml has no one-line ignore")
+    ignore = json.loads(match[1])
+    ignore += [glob for glob in dict.fromkeys(old_ignore)
+               if glob not in ignore and not _underscore_glob(glob)]
+    text = (text[:match.start(1)] + json.dumps(ignore, ensure_ascii=False)
+            + text[match.end(1):])
+    try:
+        if tomllib.loads(text).get("ignore") != ignore:
+            raise ValueError
+    except (tomllib.TOMLDecodeError, ValueError):
+        raise MoveError("internal error: the ignore globs do not fit into wiki-schema.toml") \
+            from None
+    return text
 
 
 def _path_type(type_name: str) -> str:
@@ -401,19 +445,22 @@ def _is_page(rel: str) -> bool:
 
 
 def _template_target(rel: str, types: dict[str, dict]) -> tuple[str, str] | None:
-    """(type, new path) for a template file `rel`, None for any other file. Only the file name
-    may start with `_` (no file below `_templates/`, `_meta/` and the like)."""
+    """(type, new path) for a template file `rel` of a type the old schema knows, None for any
+    other file. Only the file name may start with `_` (no file below `_templates/`, `_meta/` and
+    the like)."""
     path = PurePosixPath(rel)
     if any(part.startswith("_") for part in path.parts[:-1]):
         return None
     if rel == _ROOT_TEMPLATE:
         default = [name for name, rule in types.items() if rule.get("paths") == ["**"]]
-        if len(default) != 1:
+        if not default:
+            return None
+        if len(default) > 1:
             raise MoveError(f"{rel}: needs exactly one type with paths = [\"**\"] in "
                             f"{SCHEMA_FILE} (found {len(default)})")
         return default[0], f"{TEMPLATES}/{_path_type(default[0])}.md"
     match = _TYPE_TEMPLATE.fullmatch(path.name)
-    if match is None:
+    if match is None or match["type"] not in types:
         return None
     return match["type"], f"{TEMPLATES}/{match['type']}.md"
 
@@ -474,13 +521,17 @@ def _listed(title: str, items: list[str]) -> list[str]:
 
 def plan_move(repo: Path, name: str) -> Plan:
     settings = WikiSettings(maintainer=name, accepts=("facts",), pages=False, agents=False)
-    types, anchors = _old_types(repo)
+    types, anchors, old_ignore = _old_schema(repo)
     plan = Plan()
     files = _tracked(repo)
     present = set(files)
-    with_author, untyped, unknown, left = [], [], [], []
+    with_author, untyped, unknown, ignored, underscore = [], [], [], [], []
     for rel in files:
+        globs = _matches(rel, old_ignore)
         if _is_page(rel):
+            if globs:
+                ignored.append(rel)           # left as before
+                continue
             old = _read(repo, rel)
             try:
                 head = _head(old)
@@ -503,20 +554,17 @@ def plan_move(repo: Path, name: str) -> Plan:
                 plan.texts[rel], plan.old[rel] = new, old
             continue
         path = PurePosixPath(rel)
-        if path.name == _ROOT_TEMPLATE and rel != _ROOT_TEMPLATE:
-            left.append(rel)
         target = _template_target(rel, types)
-        if target is None:
+        if target is None or any(not _underscore_glob(glob) for glob in globs):
+            if path.suffix == ".md" and path.name.startswith("_") and not any(
+                    part.startswith("_") for part in path.parts[:-1]):
+                (ignored if globs else underscore).append(rel)     # left as before
             continue
         type_name, new_rel = target
         clash = [p for p in (*present, *plan.moves.values()) if p.casefold() == new_rel.casefold()]
         if clash:
             raise MoveError(f"{rel}: {new_rel} would clash with {clash[0]}; merge or rename by "
                             f"hand first")
-        if type_name not in types:
-            unknown.append(f"{rel} (a template of the type {type_name!r}, which "
-                           f"{SCHEMA_FILE} does not know: every ## heading and **key** in it "
-                           f"stops being required)")
         old = _read(repo, rel)
         try:
             new = _convert(old, author=None, stale_after=_stale_after(types, type_name),
@@ -537,15 +585,22 @@ def plan_move(repo: Path, name: str) -> Plan:
     plan.notes += _listed("pages that already have an author and stay as they are", with_author)
     plan.notes += _listed("pages without a type (no template, no stale_after)", untyped)
     plan.notes += _listed(f"types {SCHEMA_FILE} does not know (no stale_after)", unknown)
-    plan.notes += _listed("_template.md files outside the top folder, left where they are (the "
-                          "new wiki-schema.toml no longer ignores them: move or remove them by "
-                          "hand)", left)
+    if ignored:
+        plan.notes.append(f"note: left as before (ignored by the old {SCHEMA_FILE}): "
+                          f"{', '.join(ignored)}")
+    if underscore:
+        plan.notes.append(f"note: left as before (no template of a type the old {SCHEMA_FILE} "
+                          f"knows): {', '.join(underscore)}")
+    schema = _new_schema(anchors, old_ignore)
+    new_ignore = tomllib.loads(schema)["ignore"]
+    if checked := [rel for rel in (*ignored, *underscore) if not _matches(rel, new_ignore)]:
+        plan.notes.append(f"note: the new {SCHEMA_FILE} no longer ignores {', '.join(checked)}: "
+                          f"Thalamus' wiki check reads them now; move or remove them by hand")
     plan.notes += _template_notes(repo, plan, present)
     if SETTINGS_FILE not in present:
         plan.texts[SETTINGS_FILE] = dump_settings(settings)
     else:
         plan.notes.append(f"note: {SETTINGS_FILE} is there and stays as it is")
-    schema = render_wiki_schema(anchors)
     old_schema = _read(repo, SCHEMA_FILE) if SCHEMA_FILE in present else None
     if old_schema != schema:
         plan.texts[SCHEMA_FILE] = schema
