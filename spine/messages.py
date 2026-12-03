@@ -73,7 +73,8 @@ CODES: dict[str, str] = {
     # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
     "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
-                                "{chats} chat file(s) not written"),
+                                "{chats} chat file(s) not written; they are written later only "
+                                "by `spine sync --replay` once accepts has chats again"),
     "wiki.not_maintainer": ("only the maintainer {maintainer!r} changes the settings of this "
                             "wiki (you are {author!r})"),
     "wiki.edit.no_home": "no home wiki in spine.toml",

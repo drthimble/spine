@@ -66,7 +66,7 @@ _PROMOTE = "promote_chats = 1\npromote_days = 0\n"     # one chat promotes its t
 def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = "", *,
                 settings: bool = True):
     """An SSOT with BASE enriched on ai/topic-layer, a fresh wiki repo (with `settings` its
-    _meta/wiki.toml, not committed: AUTHOR builds its pages) and a spine.toml with the wiki sink
+    _meta/wiki.toml, committed: AUTHOR builds its pages) and a spine.toml with the wiki sink
     (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
@@ -114,7 +114,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
     assert f"chat_id: \"{doc}\"" in path.read_text(encoding="utf-8")
     assert f"Fact {_ref(doc)}" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
         encoding="utf-8")
-    assert len(commits(repo)) == 1
+    assert len(commits(repo)) == 2                  # the settings and the run
     counts = runs(db)[0].details["sinks"]["wiki"]
     assert counts["n_items"] == 1 and counts["finish_error"] is None
     assert counts["finish"] == {"chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0,
@@ -133,7 +133,7 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
         "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=0 "
         "pages_deleted=0 pages_failed=0 splits=0 page_calls=0 page_repairs=0 "
         "page_input_tokens=0 page_output_tokens=0 committed=False")
-    assert llm.clients[1].calls == [] and len(commits(repo)) == 1
+    assert llm.clients[1].calls == [] and len(commits(repo)) == 2
 
 
 @needs_git
@@ -159,7 +159,7 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
                        "pages_rebuilt=0 pages_deleted=0 pages_failed=1 splits=0 page_calls=2 "
                        "page_repairs=1 page_input_tokens=200 page_output_tokens=20 "
                        "committed=True"]
-    assert not (repo / "pages").exists() and len(commits(repo)) == 1
+    assert not (repo / "pages").exists() and len(commits(repo)) == 2
     run = runs(db)[0]
     assert run.rc == 2
     assert run.details["sinks"]["wiki"]["finish"]["page_failures"] == [
@@ -281,7 +281,7 @@ def test_cli_wiki_regen_all_and_one_topic(tmp_path, monkeypatch, capsys):
         assert run.details["wiki"]["action"] == "regen"
         assert run.details["wiki"]["sink"] == "wiki"
         assert run.details["wiki"]["finish"]["pages_rebuilt"] == 1
-    assert len(commits(repo)) == 3
+    assert len(commits(repo)) == 4
 
 
 @needs_git
@@ -373,7 +373,7 @@ def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
     assert 'topics: ["ai/other"]' in path.read_text(encoding="utf-8")
     assert (repo / "pages" / "ai" / "other.md").is_file()
     assert not (repo / "pages" / "ai" / "topic-layer.md").exists()
-    assert len(commits(repo)) == 2
+    assert len(commits(repo)) == 3
     run = runs(db)[0]
     assert (run.command, run.rc, run.details["wiki"]["action"]) == ("wiki", 0, "relabel")
     assert run.details["wiki"]["finish"]["relabeled"] == 1
@@ -639,7 +639,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     error = "sink 'wiki': needs the enrichment but no [enrich] is configured (non-LLM mode)"
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == []
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == ["spine: wiki settings"]
 
 
 @needs_git
@@ -718,7 +718,7 @@ def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, caps
         assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
         assert runs(db)[0].details["sinks"]["wiki"] == {"error": error}
     assert main_sink.calls == 1                  # the main sink ran
-    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == []
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == ["spine: wiki settings"]
 
     # Fixed: the own prompts are used.
     split_prompt.write_text("My split.\n", encoding="utf-8")
@@ -765,7 +765,7 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
         "  wiki: deleted", "not touched: main — re-run without --sink to delete there too",
         f"re-run to finish: {doc}"]
     assert not chat.exists()
-    assert commits(repo) == ["spine: delete 1 chat file(s)", "synced"]
+    assert commits(repo) == ["spine: delete 1 chat file(s)", "synced", "spine: wiki settings"]
     assert log_state(db, doc) == (4, True)              # main may still hold it
 
 
@@ -789,7 +789,7 @@ def test_cli_delete_names_a_chat_file_a_human_adopted(tmp_path, capsys):
     assert ("  wiki: deleted (kept, not spine's: chats/2026/perplexity-chat.md)"
             in capsys.readouterr().out.splitlines())
     assert text(chat) == text_before
-    assert commits(repo) == ["mine"]
+    assert commits(repo) == ["mine", "spine: wiki settings"]
 
 
 @needs_git
@@ -871,8 +871,9 @@ class _ForgeWiki:
     other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys; by
     default the author a wiki needs),
     `sinks`, then the wiki sink on its connection of `forge_keys` (cloning origin) with
-    `wiki_keys`, then [enrich]. The repo has its _meta/wiki.toml (not committed): `maintainer`
-    builds its pages (None: no settings file)."""
+    `wiki_keys`, then [enrich]. The repo has its _meta/wiki.toml committed on main and pushed,
+    as `spine wiki init` leaves it: `maintainer` builds its pages (None: no settings file, and
+    the repo is fresh)."""
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
                  top=AUTHOR_LINE, maintainer=AUTHOR):
@@ -882,11 +883,14 @@ class _ForgeWiki:
         from tests.wiki_helpers import FakeForge, clone_from, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
-        if maintainer is not None:
-            write_wiki_settings(self.repo, maintainer=maintainer)
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         git(self.repo, "remote", "add", "origin", self.origin.as_uri())
+        if maintainer is not None:
+            # As `spine wiki init` leaves a wiki: its settings committed on main and pushed.
+            git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+            write_wiki_settings(self.repo, maintainer=maintainer)
+            git(self.repo, "push", "-q", "origin", "main")
         self.web = init_repo(tmp_path / "web")
         git(self.web, "remote", "add", "origin", str(self.origin))
         self.forge, self.built = FakeForge(), []
@@ -986,7 +990,7 @@ def test_cli_sync_pulls_then_pushes(tmp_path, monkeypatch, capsys):
         "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
         _FINISH_CANDIDATE + " pushed=main"]
     assert (w.repo / "notes" / "remote.md").read_text(encoding="utf-8") == "remote\n"
-    assert commits(w.repo) == [_CANDIDATE, "edit in the forge"]
+    assert commits(w.repo) == [_CANDIDATE, "edit in the forge", "spine: wiki settings"]
     assert w.remote() == w.head() and w.chat_path() in w.remote_files()
     assert w.built == [(_WEB_URL, _TOKEN)]
     run = runs(w.db)[0]
@@ -1031,7 +1035,8 @@ def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
         assert details["sinks"]["wiki"] == {"error": error}
         assert _TOKEN not in out and _TOKEN not in json.dumps(details)
     assert w.other.finish_calls == 3                      # the other sink ran every time
-    assert commits(w.repo) == [] and not (w.repo / "chats").exists() and w.remote() is None
+    assert commits(w.repo) == ["spine: wiki settings"] and not (w.repo / "chats").exists()
+    assert w.remote() == w.head()                       # nothing pushed but the settings
     assert w.built == []
 
     # The same for token_env.
@@ -1068,8 +1073,7 @@ def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeyp
     assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
     assert runs(w.db)[0].details["sinks"]["wiki"] == {"error": error}
     assert w.other.finish_calls == 2
-    # Clean but for the test's settings file, which a run never commits.
-    assert git(w.repo, "status", "--porcelain").stdout == "?? _meta/wiki.toml\n"
+    assert git(w.repo, "status", "--porcelain").stdout == ""
     assert commits(w.repo)[0] == "spine: changes from an unfinished run"
     assert w.remote() == remote                           # nothing pushed
 
@@ -1087,11 +1091,13 @@ def test_cli_forge_commits_name_the_configured_author(tmp_path, monkeypatch, cap
     (w.repo / "README.md").write_text("left by an aborted run\n", encoding="utf-8")
     assert main(["sync", "--config", str(w.cfg)]) == 0
     log = git(w.repo, "log", "--format=%H %s").stdout.splitlines()
-    ours = [line.split(" ", 1)[0] for line in log if not line.endswith("edit in the forge")]
+    # Not the forge's edit, nor the settings the test set up (as `spine wiki init` would).
+    ours = [line.split(" ", 1)[0] for line in log
+            if not line.endswith(("edit in the forge", "spine: wiki settings"))]
     subjects = [line.split(" ", 1)[1] for line in log]
     assert "spine: changes from an unfinished run" in subjects
     assert any(subject.startswith("Merge") for subject in subjects)
-    assert len(ours) == len(log) - 1 >= 4
+    assert len(ours) == len(log) - 2 >= 4
     for rev in ours:
         assert idents(w.repo, rev) == ("Jörg Müller", "joerg@example.org", *MACHINE), rev
     forge = next(line.split(" ", 1)[0] for line in log if line.endswith("edit in the forge"))
@@ -1103,6 +1109,7 @@ def test_cli_fallback_prints_the_note(tmp_path, monkeypatch, capsys):
     """direct_write on a protected main: the same state goes out as a pull request, `finish:`
     shows pull_request and fallback=True (not `updated`), and a NOTE says so: `opened` the first
     time, `updated` when the next run finds it open. rc 0; the run record keeps every value."""
+    from tests.wiki_helpers import git
     w = _ForgeWiki(tmp_path, monkeypatch)
     w.protect()
     w.forge.rights = (True, False)
@@ -1111,7 +1118,9 @@ def test_cli_fallback_prints_the_note(tmp_path, monkeypatch, capsys):
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-2:] == [
         _FINISH_CANDIDATE + f" pull_request={_PR} fallback=True", note.format("opened")]
-    assert w.remote("spine/wiki") == w.head() and w.remote() is None
+    assert w.remote("spine/wiki") == w.head()
+    # main holds only the settings the test set up.
+    assert git(w.origin, "log", "--format=%s", "main").stdout == "spine: wiki settings\n"
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-2:] == [
         _FINISH_QUIET + f" pull_request={_PR} fallback=True", note.format("updated")]
@@ -1173,7 +1182,8 @@ def test_cli_delete_pulls_first_and_publishes(tmp_path, monkeypatch, capsys):
     assert commits(w.repo) == before and not (w.repo / "notes").exists()
     assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "  wiki: deleted"
-    assert commits(w.repo) == ["spine: delete 1 chat file(s)", "edit in the forge", _CANDIDATE]
+    assert commits(w.repo) == ["spine: delete 1 chat file(s)", "edit in the forge", _CANDIDATE,
+                               "spine: wiki settings"]
     assert (w.repo / "notes" / "remote.md").exists() and not (w.repo / path).exists()
     assert w.remote() == w.head()
     assert path not in w.remote_files() and "notes/remote.md" in w.remote_files()
@@ -1219,7 +1229,7 @@ def test_cli_delete_with_a_missing_token_touches_nothing(tmp_path, monkeypatch, 
     back()
     assert log_state(w.db, w.doc) == (4, False) and w.other.deleted == []
     assert (w.repo / w.chat_path()).exists() and w.head() == head
-    assert commits(w.repo) == [_CANDIDATE]
+    assert commits(w.repo) == [_CANDIDATE, "spine: wiki settings"]
 
 
 @needs_git
@@ -1356,7 +1366,8 @@ def test_invalid_settings_stop_the_wiki(tmp_path, monkeypatch, capsys):
 @needs_git
 def test_a_wiki_that_accepts_no_chats(tmp_path, monkeypatch, capsys):
     """accepts = [] in _meta/wiki.toml: the sync writes no chat file and says so once
-    (`NOTE: …`, coded wiki.chats_not_accepted); the chat counts as delivered."""
+    (`NOTE: …`, coded wiki.chats_not_accepted, naming `spine sync --replay`); the chat counts
+    as delivered. A run that left no chat out has no NOTE."""
     from spine.messages import MESSAGES_ENV
     from tests.cli_helpers import assert_said
     from tests.wiki_helpers import commits
@@ -1367,11 +1378,14 @@ def test_a_wiki_that_accepts_no_chats(tmp_path, monkeypatch, capsys):
     assert main(["sync", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
     note = ("  NOTE: this wiki does not accept chats (accepts in _meta/wiki.toml): 1 chat "
-            "file(s) not written")
+            "file(s) not written; they are written later only by `spine sync --replay` once "
+            "accepts has chats again")
     assert_said(out, "wiki.chats_not_accepted", note)
     assert out.count("NOTE: ") == 1
-    assert not (repo / "chats").exists() and commits(repo) == []
+    assert not (repo / "chats").exists() and commits(repo) == ["spine: wiki settings"]
     assert runs(db)[0].details["sinks"]["wiki"]["finish"]["chats_not_accepted"] == 1
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert "NOTE: " not in capsys.readouterr().out
 
 
 def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_path):
@@ -1637,6 +1651,52 @@ def test_wiki_settings_are_the_maintainers(tmp_path, monkeypatch, capsys):
             (["--maintainer", "a:b"], "maintainer: ")):
         assert main(["wiki", "settings", *argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.startswith(f"wiki settings: _meta/wiki.toml: {why}")
+
+
+def _refuse_commits(repo):
+    """A pre-commit hook in `repo` that refuses every commit; returns it (unlink to allow)."""
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'no commit today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    return hook
+
+
+@needs_git
+def test_settings_that_could_not_be_committed_are_committed_on_the_next_call(tmp_path,
+                                                                            monkeypatch, capsys):
+    """A settings file written but not committed (git refused the commit: rc 2) is committed by
+    the next `spine wiki init` (`is there`) or `spine wiki settings` (`unchanged`), as a sync
+    never commits it; once git holds it, a call commits nothing more."""
+    from spine.wiki.settings import read_settings
+    from tests.wiki_helpers import commits, git, init_repo
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    repo = init_repo(tmp_path / "wiki")
+    hook = _refuse_commits(repo)
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "sink 'wiki': git commit failed: no commit today")
+    assert read_settings(repo) is not None and commits(repo) == []
+    hook.unlink()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith("wiki init: _meta/wiki.toml is there")
+    assert commits(repo) == ["spine: wiki settings"]
+    assert git(repo, "status", "--porcelain").stdout == ""
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert commits(repo) == ["spine: wiki settings"]
+    # The same for `spine wiki settings`: written, refused; then unchanged, committed.
+    hook = _refuse_commits(repo)
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 2
+    assert read_settings(repo).pages is False and len(commits(repo)) == 1
+    hook.unlink()
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "wiki settings: _meta/wiki.toml unchanged"
+    assert commits(repo) == ["spine: wiki settings", "spine: wiki settings"]
+    assert git(repo, "status", "--porcelain").stdout == ""
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 0
+    assert len(commits(repo)) == 2
 
 
 @needs_git
@@ -2109,7 +2169,7 @@ def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys
 
 
 def _wiki_repo(path, *, pages: bool = True, maintainer: str = _AUTHOR):
-    """A fresh git repo at `path` with its _meta/wiki.toml (not committed): `maintainer`
+    """A fresh git repo at `path` with its _meta/wiki.toml (committed): `maintainer`
     builds its pages with `pages`."""
     from tests.wiki_helpers import init_repo
     return write_wiki_settings(init_repo(path), maintainer=maintainer, pages=pages)
@@ -2151,9 +2211,9 @@ def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
         _synced(_FINISH_CANDIDATE, 0),
         "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]
     assert list(runs(db)[0].details["sinks"]) == ["own", "team", "main"]
-    assert commits(own) == [_CANDIDATE]
+    assert commits(own) == [_CANDIDATE, "spine: wiki settings"]
     assert commits(team) == ["spine: 1 new, 0 rewritten, 0 synced chats; 0 pages written; "
-                             "0 topics, 1 candidates"]
+                             "0 topics, 1 candidates", "spine: wiki settings"]
     assert list(chat_files(team)) == [doc] and main_sink.calls == 1
 
 
@@ -2581,7 +2641,8 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
             assert main([*argv, "--config", str(cfg)]) == 2
             assert capsys.readouterr().out.splitlines() == [
                 f"sink 'team': the home wiki 'own': {reason}"]
-    assert commits(team) == [] and sorted(team.iterdir()) == [team / ".git", team / "_meta"]
+    assert commits(team) == ["spine: wiki settings"]
+    assert sorted(team.iterdir()) == [team / ".git", team / "_meta"]
 
 
 # --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
@@ -2902,7 +2963,7 @@ def test_wiki_edit_replaces_body(tmp_path, capsys):
     assert len(commits(repo)) == n_commits + 1
     assert committed_files(repo) == [name]
     assert git(repo, "show", f"HEAD:{name}").stdout == front + "\n" + _BODY
-    assert git(repo, "status", "--porcelain").stdout == "?? _meta/\n"      # the test's settings
+    assert git(repo, "status", "--porcelain").stdout == ""
     r = runs(db)[0]
     assert (r.command, r.rc) == ("wiki", 0)
     assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
@@ -3015,7 +3076,7 @@ def test_wiki_edit_commits_nothing_else(tmp_path, capsys):
     assert _edit(cfg, doc, "--file", str(body)) == 0
     assert committed_files(repo) == [name]
     assert git(repo, "status", "--porcelain").stdout.splitlines() == [
-        "A  _meta/topics.toml", "?? _meta/wiki.toml", "?? notes/"]
+        "A  _meta/topics.toml", "?? notes/"]
 
 
 @needs_git

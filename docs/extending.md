@@ -213,7 +213,7 @@ SINK_BUILDERS = {
   `bank = "radar"`). A provider whose address Thalamus should read too gets a
   connection table of its own, as Hindsight has (`CONNECTIONS`, `_parse_hindsight_connection`).
 - A default that the CLI or the app needs too is a module constant that `load_config` fills in
-  (`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in
+  (`DEFAULT_MAX_CHAT_AGE_DAYS` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in
   `spine/wiki/forge.py`), so every reader sees the effective value.
 - Give the provider's keys a commented example in [`spine.toml.example`](../spine.toml.example).
 

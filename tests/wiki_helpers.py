@@ -137,19 +137,23 @@ def init_repo(path) -> Path:
     return path
 
 
-def write_wiki_settings(repo, *, commit: bool = False, **kw) -> Path:
+def write_wiki_settings(repo, *, commit: bool | None = None, **kw) -> Path:
     """Write the wiki's _meta/wiki.toml into `repo` (spine.wiki.settings.write_settings): the
     maintainer AUTHOR unless `kw` names one, `accepts` (a list or tuple), `pages` and `agents`
-    as `kw` gives them, else their defaults. With `commit` the file is committed alone. Returns
-    the repo's path."""
-    from spine.wiki.settings import SETTINGS_FILE, WikiSettings, write_settings
+    as `kw` gives them, else their defaults. With `commit` the file is committed alone, as
+    `spine wiki init` and `spine wiki settings` commit it (SETTINGS_SUBJECT); by default (None)
+    whenever `repo` is a git repository (a folder that is none, as the app's tests use, stays
+    uncommitted). Returns the repo's path."""
+    from spine.wiki.settings import SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings, write_settings
     repo = Path(repo)
     if "accepts" in kw:
         kw["accepts"] = tuple(kw["accepts"])
     write_settings(repo, WikiSettings(**{"maintainer": AUTHOR, **kw}))
+    if commit is None:
+        commit = (repo / ".git").exists()
     if commit:
         git(repo, "add", SETTINGS_FILE)
-        git(repo, "commit", "-q", "-m", "wiki settings", "--", SETTINGS_FILE)
+        git(repo, "commit", "-q", "-m", SETTINGS_SUBJECT, "--", SETTINGS_FILE)
     return repo
 
 

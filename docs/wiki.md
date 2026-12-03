@@ -169,8 +169,9 @@ Two switches of every wiki, the home wiki as well as any other:
   (`this instance does not build the pages of this wiki …`). A rewritten chat file still keeps
   the labels a split gave it, from the state the maintaining instance committed. It still needs
   `[enrich]`: the chat files are the enrichment's summaries. A wiki whose `accepts` lacks
-  `chats` writes no chat file, and the run says so once (`NOTE: this wiki does not accept
-  chats …`). `spine check` names a missing or invalid settings file, and who builds the pages
+  `chats` writes no chat file, and a run that left chats out says so once (`NOTE: this wiki
+  does not accept chats …`). Those chats count as delivered: once `chats` is back in `accepts`,
+  only `spine sync --replay` writes their files. `spine check` names a missing or invalid settings file, and who builds the pages
   when it is another instance (`pages built by <maintainer>`). `maintain_pages` in `spine.toml`
   is an error that points here.
 

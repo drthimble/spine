@@ -802,8 +802,9 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     had) and a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `dropped_edits`
     (an invalid edit left out, the page's other edits kept: no failure) and a `NOT WRITTEN
     <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
-    front matter cannot be read: no failure) and, for a wiki that accepts no chats
-    (`chats_not_accepted`), one `NOTE: <wiki.chats_not_accepted>` line, then the other values
+    front matter cannot be read: no failure) and, for a wiki that accepts no chats and left
+    some out (`chats_not_accepted` above 0), one `NOTE: <wiki.chats_not_accepted>` line, then the
+    other values
     as `finish: key=value …`. Of what the wiki's publish added,
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
@@ -826,7 +827,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         print(f"  FACTS DROPPED {page}: {reason}")
     for path in foreign:
         print(f"  NOT WRITTEN {path}: not spine's")
-    if not_accepted is not None:
+    if not_accepted:
         refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
         say(coded(f"  NOTE: {refused.text}", refused))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
@@ -999,7 +1000,8 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
     there is found. A _meta/wiki.toml that is there stays as it is and counts (one that cannot
     be read or used is wiring.present_settings' SinkSetupError, rc 2); else it is written with
     spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it (yes
-    unless no) and agents = false, committed and published (_commit_settings). `record` gets
+    unless no) and agents = false. Either way it is committed and published (_commit_settings),
+    so a file an earlier call wrote but could not commit gets its commit now. `record` gets
     `settings`: "present" or "written"."""
     name = sink_cfg.name
     resolved, sink = wiring.sink_for(args._config, sink_cfg)
@@ -1011,7 +1013,7 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
         record["settings"] = "present"
         print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
               f"pages {'yes' if settings.pages else 'no'})")
-        return 0
+        return _commit_settings(args, resolved, sink)
     settings = WikiSettings(resolved.author, pages=args.pages == "yes")
     try:
         write_settings(repo, settings)
@@ -1025,8 +1027,10 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
 
 def _commit_settings(args, resolved, sink) -> int:
     """Commit the wiki's _meta/wiki.toml alone (`spine: wiki settings`, the author spine.toml's)
-    and publish it as every change of the wiki is (pushed, or a pull request, which is named);
-    rc 2 when the commit fails (`sink '<name>': <why>`) or publishing does (`sink '<name>':
+    when it differs from HEAD (changed or untracked: also a file an earlier call wrote but could
+    not commit; a sync never commits it), and publish as every change of the wiki is (pushed, or
+    a pull request, which is named; nothing when there is nothing to publish); rc 2 when the
+    commit fails (`sink '<name>': <why>`) or publishing does (`sink '<name>':
     _meta/wiki.toml committed, but publish failed: <why>`: the next run publishes it)."""
     name = resolved.config.name
     try:
@@ -1053,7 +1057,8 @@ def _cmd_wiki_settings(args) -> int:
     --accepts, --pages, --agents) the forge's branch is pulled first, and only the maintainer
     (spine.toml's author) may change them (`wiki.not_maintainer`); the new settings are checked
     as a settings file is (WikiSettings), written, committed and published (_commit_settings),
-    and printed after `wiki settings: _meta/wiki.toml written|unchanged`. rc 2 without a
+    and printed after `wiki settings: _meta/wiki.toml written|unchanged`; an unchanged file is
+    committed and published all the same where git does not hold it yet. rc 2 without a
     settings file (`wiki.settings_missing`), with one that cannot be read or used, for a value
     it refuses, or when the commit or publishing fails. Recorded as the run's "wiki": the
     action, the sink and the result ("shown", "written" or "unchanged")."""
@@ -1090,7 +1095,7 @@ def _cmd_wiki_settings(args) -> int:
     record["result"] = "written" if written else "unchanged"
     print(f"wiki settings: {SETTINGS_FILE} {record['result']}")
     _print_settings(new)
-    return _commit_settings(args, resolved, sink) if written else 0
+    return _commit_settings(args, resolved, sink)
 
 
 def _print_settings(settings: WikiSettings) -> None:
