@@ -219,5 +219,6 @@ A wiki that could not run at all (a missing repo, a failed pull) has only its `e
 
 ## Not yet
 
-Several instances that maintain the pages of one wiki (the retry of a push is a safety net; it
+Several instances that maintain the pages of one wiki (today exactly one builds them: the
+maintainer in [`_meta/wiki.toml`](#approval-and-the-wikis-settings); the retry of a push is a safety net; it
 computes no page again), regenerating pages as a check, and compacting a page's history.

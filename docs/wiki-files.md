@@ -179,8 +179,6 @@ the next one.
   - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
-  - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
-    into it;
   - `ignore`: `_meta/**`, `_templates/**`, `_facts/**` and `SCHEMA.md` are not checked (your
     pages are). `README.md` and `INDEX.md`
     are checked as index pages (no front matter needed).

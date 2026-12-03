@@ -284,8 +284,8 @@ file or cannot be read. Without a language model there are no summaries and no c
 3. Saving clones `web_url` + `.git` into `wikis/<name>` of the instance by itself
    (`spine wiki init --pages yes|no`, shown in the run panel), so a wrong address or a missing
    token shows at once. Unless the repository has a `_meta/wiki.toml` already (whose values
-   win), it writes one: your author the maintainer, topic pages as the box says; the working copy's `origin` must be exactly that URL. Only then does **Update now**
-   write into that wiki. While a run or another action is in progress the save only says so,
+   win), it writes one: your author the maintainer, topic pages as the box says. The working
+   copy's `origin` must be exactly that URL. Only then does **Update now** write into that wiki. While a run or another action is in progress the save only says so,
    and while the working copy is missing (a failed clone, say) **Create working copy** tries
    again, as does the next save of the wiki. A save of a wiki that has its working copy clones
    nothing.
@@ -312,8 +312,8 @@ sink. It is the language of the wiki's topic pages, `README.md`, `INDEX.md` and 
 the chat files stay in the language of their summary. Below the choice the form says what a
 change does: `README.md`, `INDEX.md`, the year lists and the page headings are in the new
 language with the next run, the text of a page when the page is next rebuilt, all pages at once
-with `spine wiki regen --all` ([Languages](wiki-pages.md#languages)). A wiki without **Maintain
-pages** has no choice: its language does nothing, and a save keeps it as it stands. A language
+with `spine wiki regen --all` ([Languages](wiki-pages.md#languages)). A wiki without **Build
+topic pages** has no choice: its language does nothing, and a save keeps it as it stands. A language
 that is no pack is refused, and a pack that cannot be used is named with the reason below the
 card's forms.
 
