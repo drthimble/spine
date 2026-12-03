@@ -119,6 +119,7 @@ tag_unlisted = "(not in the list)"
 untagged = "also chats without a tag"
 tags_locked_html = 'Locked until the <a href="{href}">Tags</a> section has a valid list; saving keeps the filter as it is.'
 init_wiki = "Create working copy"
+init_settings = "Set up settings"
 
 # Whether a key or token is set.
 [forms.secret]
@@ -914,6 +915,7 @@ summary_language_pages_html = "In the home wiki, <code>README.md</code>, <code>I
 home_language_by_hand = "The home wiki has a language of its own in spine.toml ({name}); it applies to its pages instead of this one."
 init_clone = "Clones the repository from {forge} into the working copy (spine wiki init)"
 init_local = "Creates the working copy as a git repository (spine wiki init)"
+init_settings = "Writes the _meta/wiki.toml into the existing working copy (spine wiki init)"
 remove_title = "Removes the entry from spine.toml; the token file and the working copy stay"
 remove_local_title = "Removes the entry from spine.toml; the working copy stays"
 next_clone = "Without a working copy, “Update now” does not write to this wiki, and the tags it brings are missing. The app clones the repository itself on saving; if that fails (the run says why), “Create working copy” tries again."
@@ -942,7 +944,7 @@ no = "no"
 accepts_chats = "chats"
 accepts_facts = "facts"
 accepts_none = "nothing"
-settings_missing = "no _meta/wiki.toml: spine wiki init --sink {name} writes it"
+settings_missing = "no _meta/wiki.toml: “Set up settings” writes it"
 settings_error = "Settings cannot be read: {error}"
 # The form of the settings, for the maintainer only, and the title of its run.
 maintainer = "Maintainer"

@@ -86,11 +86,11 @@
 {# The row of a sink in its card (wikis and banks alike): its name, `badges` (chips before what
    it does), what it does (sink_chips), `desc` (one line under it), `extra` (a second line, a
    wiki's settings: none without), and its buttons: the state of its secret (`secret`: its
-   word, none without one), `init` (the title of "Create working copy", none without it; with
-   `init_pages` beside it the box of the topic pages, ticked), "Check", and `remove` ((action,
+   word, none without one), `init` (the title of "Create working copy", or of `init_label`
+   instead, none without it; with `init_pages` beside it the box of the topic pages, ticked), "Check", and `remove` ((action,
    title), none without it). `locked` locks the form of "Remove" as the page's others,
    `checks_locked` the jobs. #}
-{% macro sink_row(sink, provider, desc, badges=(), secret=none, init=none, remove=none, locked=false, checks_locked=false, extra=none, init_pages=false) -%}
+{% macro sink_row(sink, provider, desc, badges=(), secret=none, init=none, remove=none, locked=false, checks_locked=false, extra=none, init_pages=false, init_label=none) -%}
   <div class="row sink" data-sink="{{ sink.name }}">
     <div class="grow">
       <div class="t">{{ sink.name }}{% for badge in badges %}<span class="chip" data-chip>{{ badge }}</span>{% endfor %}{{ sink_chips(sink, provider) }}</div>
@@ -100,7 +100,7 @@
     <div class="acts">
       {% if secret %}<span class="chip" data-chip>{{ secret }} {{ secret_state(sink) }}</span>{% endif %}
       {% if init %}
-      <form method="post" action="{{ url_for('sinks.init_wiki', name=sink.name) }}">{% if init_pages %}<label class="check"><input type="checkbox" name="init_pages" checked{% if checks_locked %} disabled{% endif %}> {{ t("settings.sinks.wiki.init_pages") }}</label> {% endif %}<button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ t("forms.init_wiki") }}</button></form>
+      <form method="post" action="{{ url_for('sinks.init_wiki', name=sink.name) }}">{% if init_pages %}<label class="check"><input type="checkbox" name="init_pages" checked{% if checks_locked %} disabled{% endif %}> {{ t("settings.sinks.wiki.init_pages") }}</label> {% endif %}<button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ init_label or t("forms.init_wiki") }}</button></form>
       {% endif %}
       {{ check_button("sink-" ~ sink.name, checks_locked) }}
       {% if remove %}{{ remove_button(remove[0], remove[1], locked) }}{% endif %}

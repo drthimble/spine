@@ -370,7 +370,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     argv = ["wiki", "init", "--sink", "team_wiki", "--pages", "yes",
             "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
-    (inst.home / "wikis" / "team_wiki").mkdir(parents=True)
+    write_wiki_settings(inst.home / "wikis" / "team_wiki")      # as the init leaves it
     page = _page(client)
     assert "Arbeitskopie vorhanden" in _row(_card(page, "wiki"), "team_wiki").chips
     assert page.all('form[action*="/init"]') == []
@@ -1614,7 +1614,7 @@ def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
     assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
     last = runner.current()
     assert last.wait(TIMEOUT)
-    (inst.home / "wikis" / "wiki").mkdir()
+    write_wiki_settings(inst.home / "wikis" / "wiki")          # as the init leaves it
     card = _card(_page(client), "wiki")
     assert _row(card, "wiki").all('form[action*="/init"]') == []
     assert _infos(card) == [NEXT_INIT]                                     # team has none yet
@@ -1643,7 +1643,8 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n')
-    (inst.home / "wikis" / "local").mkdir()
+    # Its settings, maintained by another: no form of them either.
+    write_wiki_settings(inst.home / "wikis" / "local", maintainer="Bo Other")
     assert read_settings(inst).config_error is None
     card = _card(_page(client), "wiki")
     row = _row(card, "local")
@@ -1779,7 +1780,7 @@ def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
     repo = complete.home / "wikis" / HOME
     card = _card(_page(client), "wiki")
     assert _settings_line(card, HOME) == (
-        f"keine _meta/wiki.toml: spine wiki init --sink {HOME} schreibt sie")
+        "keine _meta/wiki.toml: „Einstellungen anlegen“ schreibt sie")
     assert _settings_form(card, HOME) is None
     write_wiki_settings(repo, maintainer="Bo Other", pages=False, accepts=["chats", "facts"])
     card = _card(_page(client), "wiki")
@@ -1795,12 +1796,61 @@ def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
     assert fields(form_) == {"maintainer": AUTHOR, "accepts": "chats", "topic_pages": "on",
                              "agents": "on"}
     assert form_.one("button[type=submit]").text == "Einstellungen ändern"
-    # One that cannot be used says why; it has no form.
+    # One that cannot be used says why; it has no form, and nothing offers to write it anew.
     (repo / "_meta" / "wiki.toml").write_text("maintainer = 3\n", encoding="utf-8")
     card = _card(_page(client), "wiki")
     assert _settings_line(card, HOME) == (
         "Einstellungen nicht lesbar: _meta/wiki.toml: maintainer must be a string")
     assert _settings_form(card, HOME) is None
+    assert _row(card, HOME).all('form[action*="/init"]') == []
+
+
+SET_UP_SETTINGS = "Einstellungen anlegen"
+
+
+def test_a_working_copy_without_settings_gets_them_from_wiki_init(client, complete, runner):
+    # A wiki set up anew on a working copy that stays (removed and added again, an instance from
+    # before _meta/wiki.toml): `spine wiki init` writes the settings into it (the CLI finds the
+    # repo present). The home wiki never builds pages: no box, always `--pages no`.
+    inst = complete
+    _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n')
+    (inst.home / "wikis" / "local").mkdir()
+    card = _card(_page(client), "wiki")
+    config = str(inst.config_path.resolve())
+    for name, box, pages in ((HOME, False, "no"), ("local", True, "yes")):
+        row = _row(card, name)
+        init = form(row, f"/settings/wiki/{name}/init")
+        button = init.one("button")
+        assert button.text == SET_UP_SETTINGS and not disabled(button)
+        assert button["title"] == ("Schreibt die _meta/wiki.toml in die vorhandene Arbeitskopie "
+                                   "(spine wiki init)")
+        assert (init.first("input[name=init_pages]") is not None) is box, name
+        if box:
+            assert init.one("input[name=init_pages]").has("checked")
+        response = client.post(f"{BASE}/settings/wiki/{name}/init", data={"init_pages": "on"},
+                               headers=OWN)
+        assert response.status_code == 303
+        job = runner.current()
+        assert job.title == SET_UP_SETTINGS and job.wait(TIMEOUT)
+        argv = ["wiki", "init", "--sink", name, "--pages", pages, "--config", config]
+        assert "argv " + json.dumps(argv) in job.tail(100), name
+    # Once written, the row shows them and offers no init.
+    write_wiki_settings(inst.home / "wikis" / "local")
+    assert _row(_card(_page(client), "wiki"), "local").all('form[action*="/init"]') == []
+
+
+def test_the_home_wiki_s_settings_form_has_no_box_for_pages(client, complete, runner):
+    _edit(complete, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    write_wiki_settings(complete.home / "wikis" / HOME, pages=False)
+    form_ = _settings_form(_card(_page(client), "wiki"), HOME)
+    assert form_.first("input[name=topic_pages]") is None
+    assert fields(form_) == {"maintainer": AUTHOR, "accepts": "chats"}
+    assert _wiki_settings(client, HOME, topic_pages="on").status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    assert '"--pages", "no"' in "\n".join(job.tail(100))
 
 
 def test_the_settings_of_a_wiki_render_in_english(client, complete):

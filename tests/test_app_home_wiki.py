@@ -12,7 +12,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import home_wiki, load_config
 from spine.wiki.settings import read_settings
-from spine_app.home_wiki import HOME_SINK, NEEDS_AUTHOR, ensure_home_wiki
+from spine_app.home_wiki import AUTHOR_MISSING, HOME_SINK, ensure_home_wiki
 
 FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
 
@@ -72,10 +72,11 @@ def test_nothing_without_enrich(tmp_path):
 
 def test_the_home_wiki_waits_for_an_author(tmp_path):
     """A wiki's chat files carry the author, so the core refuses a wiki without one: the home
-    wiki waits for it (NEEDS_AUTHOR, which the settings ask for; nothing written, no init)."""
+    wiki waits for it (AUTHOR_MISSING, which the settings ask for; nothing written, no
+    init)."""
     text = ENRICH.replace('author = "Ada Example"\n', "")
     config = _config(tmp_path, text)
-    assert ensure_home_wiki(config, command=FAKE) == NEEDS_AUTHOR
+    assert ensure_home_wiki(config, command=FAKE) is AUTHOR_MISSING
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
     assert not (tmp_path / "wikis").exists()
@@ -124,6 +125,26 @@ def test_a_home_wiki_without_its_repo_only_gets_init(tmp_path):
     assert ensure_home_wiki(config) is None
     assert config.read_bytes() == before
     assert _is_git_repo(tmp_path / "wikis" / "home")
+
+
+def test_a_home_working_copy_without_settings_gets_them(tmp_path):
+    # An instance from before _meta/wiki.toml: its working copy is there, its settings are not.
+    # `spine wiki init --pages no` writes them (the CLI finds the repo present).
+    config = _config(tmp_path, ENRICH + HOME)
+    assert ensure_home_wiki(config) is None
+    (tmp_path / "wikis" / "home" / "_meta" / "wiki.toml").unlink()
+    (tmp_path / "fake.json").write_text('[{"lines": ["x"], "rc": 2}]', encoding="utf-8")
+    message = ensure_home_wiki(config, command=FAKE)
+    assert '"wiki", "init", "--sink", "home", "--pages", "no"' in message
+    assert ensure_home_wiki(config) is None                 # the real core's `spine wiki init`
+    settings = read_settings(tmp_path / "wikis" / "home")
+    assert (settings.maintainer, settings.pages) == ("Ada Example", False)
+    # Settings that cannot be read are left to `spine check`: no init.
+    (tmp_path / "wikis" / "home" / "_meta" / "wiki.toml").write_text("maintainer = 3\n",
+                                                                     encoding="utf-8")
+    calls = _fake_calls(tmp_path)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert _fake_calls(tmp_path) == calls
 
 
 def test_the_init_runs_with_the_home_wikis_name(tmp_path):

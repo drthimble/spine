@@ -712,12 +712,13 @@ def test_settings_show_the_core_complaint_after_a_config_restore(core_client, in
 
 def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
     """A restored config names a home wiki whose working copy is gone: the restore makes it
-    (the part wiki), and the app's next start (ensure_home_wiki) finds it there: no second
-    repository, no error."""
+    (the part wiki), and the app's next start (ensure_home_wiki) finds it there, settings and
+    all: no second repository, no init, no error."""
     from spine.cli import main
     from spine_app.home_wiki import ensure_home_wiki
     from tests.app_helpers import FAKE
-    from tests.wiki_helpers import commits
+    from tests.wiki_helpers import commits, write_wiki_settings
+    write_wiki_settings(home, pages=False)
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')

@@ -239,10 +239,13 @@ needed. **Remove** removes both, once no wiki and no bank with **with author** n
 copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, which
 the home wiki lacks: it never builds them), **Remove** and **Edit**. Once a wiki has its working
 copy, its row has a second line with its settings, read from its `_meta/wiki.toml`: **Topic
-pages: yes · Maintainer: … · accepts: chats · Agents: no**, or that the file is missing
-(`spine wiki init --sink <name>` writes it) or cannot be read, and why. Where your author is the
+pages: yes · Maintainer: … · accepts: chats · Agents: no**, or that the file cannot be read,
+and why, or that it is missing: a working copy kept from a wiki removed and added again, or from
+before the settings, has **Set up settings** (with the box, but not for the home wiki) in place
+of **Create working copy**, the same `spine wiki init`, which writes them into it. The app does
+that for the home wiki itself at the start. Where your author is the
 maintainer, **Edit** holds a form of them, maintainer, what the wiki accepts (chats, facts),
-**Build topic pages** and **Agents may write**: **Change settings** runs `spine wiki settings
+**Build topic pages** (not for the home wiki) and **Agents may write**: **Change settings** runs `spine wiki settings
 --sink <name> …` as a job, which writes, commits and publishes the file. Entering another
 maintainer hands the wiki over. For everyone else the line shows them only. The home wiki says **Home of
 your summaries; stays on this computer**; its **Edit** holds only the language of the summaries

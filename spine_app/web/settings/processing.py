@@ -51,7 +51,7 @@ from spine_app.actions import ActionError, Busy, redo_plan
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import (ConfigRejected, app_table, keep_only, write_secret,
                                    write_text_file)
-from spine_app.home_wiki import NEEDS_AUTHOR, ensure_home_wiki
+from spine_app.home_wiki import AUTHOR_MISSING, ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.redo import RedoView, read_redo
@@ -381,7 +381,7 @@ def _tags_missing(config_dir: Path) -> str | None:
 def set_up_home_wiki(config_path: Path) -> str:
     """Set up the home wiki, as at the start: with [enrich] there are summaries, and that is
     their home. "" once done (or nothing to do), else an ERRORS code: "homeauthor" while
-    spine.toml has no author (NEEDS_AUTHOR), "home" when it cannot be set up, its message
+    spine.toml has no author (AUTHOR_MISSING), "home" when it cannot be set up, its message
     (or an unforeseen error) in the log, as the address carries only a code; "homelater" while
     a job runs or another short action holds the runner, as its `spine wiki init` holds it
     (Runner.hold), left to the next save or start. The model is saved all the same."""
@@ -393,7 +393,7 @@ def set_up_home_wiki(config_path: Path) -> str:
     except Exception:
         log.exception("cannot set up the home wiki")
         return "home"
-    if home == NEEDS_AUTHOR:
+    if home is AUTHOR_MISSING:
         return "homeauthor"
     if home is not None:
         log.warning("%s", home)

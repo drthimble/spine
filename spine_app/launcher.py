@@ -367,7 +367,8 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     POST /quit (the page's "Quit", spine-app --quit), Ctrl-C, or (called on the main thread) SIGTERM
     or SIGHUP: kill, a closed terminal or logging out stop it as a quit does (_stop_on_signals).
     First it removes the copies of the SSOT an earlier app left (remove_ssot_copies), sets up the
-    home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged) and,
+    home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged, its
+    waiting for an author as information) and,
     while [app] switches it on, starts Thalamus without waiting for it (_start_thalamus). Once
     it listens, it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it
     got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
@@ -387,7 +388,9 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     except Exception:
         log.exception("cannot set up the home wiki")
     else:
-        if message is not None:
+        if message is home_wiki.AUTHOR_MISSING:
+            log.info("%s", message)             # it waits; the settings ask for the author
+        elif message is not None:
             log.warning("%s", message)
     _start_thalamus(instance)
     once = threading.Lock()

@@ -22,7 +22,10 @@ author of the card Author its maintainer, and topic pages as the box "Build topi
 form or the button says (init_pages; the home wiki never: `--pages no`). A save of a wiki whose
 working copy is missing starts that job itself (_clone_if_missing), so a clone that fails shows
 at once in the run panel; its row's button "Create working copy" stays as the retry while the
-working copy is missing. A wiki without a connection is shown, checked and given its working
+working copy is missing. A working copy that is there without a _meta/wiki.toml (a wiki removed
+and added again, which keeps it; one from before the settings) has the button "Set up settings"
+instead, the same `spine wiki init` with the same box, which finds the repository present and
+writes the settings into it. A wiki without a connection is shown, checked and given its working
 copy, but has no form. A form names the sink it edits by `original_name` and changes only the
 keys it has fields for. A secret typed in goes into the file of the connection's name (the
 sink's, unless written by hand otherwise). Both forms set the approval and the tag filter
@@ -109,8 +112,10 @@ _NOT_IN_NAME = re.compile(r"[^a-z0-9_]+")
 # The name filled in the form that adds the very first wiki; only there: sent blank, a name is
 # refused (NAME), never filled in.
 DEFAULT_WIKI = "wiki"
-# The key of the title of the job that makes a wiki's working copy: the name of its button.
+# The key of the title of the job that makes a wiki's working copy: the name of its button; and
+# of the one that writes the settings into a working copy that is there without them.
 WIKI_INIT_TITLE = text_key("forms.init_wiki")
+SETTINGS_INIT_TITLE = text_key("forms.init_settings")
 # The key of the title of the job that changes a wiki's settings (save_wiki_settings).
 WIKI_SETTINGS_TITLE = text_key("settings.sinks.wiki.settings_title")
 # What a wiki may accept (its _meta/wiki.toml `accepts`): (value, the key of its name).
@@ -277,7 +282,7 @@ def _settings_line(wiki) -> str:
     if wiki.settings_error:
         return t("settings.sinks.wiki.settings_error", error=wiki.settings_error)
     if wiki.repo_exists:
-        return t("settings.sinks.wiki.settings_missing", name=wiki.name)
+        return t("settings.sinks.wiki.settings_missing")
     return ""
 
 
@@ -327,7 +332,8 @@ def save_author():
     response = _edit("author", change, given)
     if response is not None:
         return response
-    # The home wiki waited for an author (home_wiki.NEEDS_AUTHOR): set up now, as the start does.
+    # The home wiki waited for an author (home_wiki.AUTHOR_MISSING): set up now, as the start
+    # does.
     return saved("author", error=set_up_home_wiki(app_state().config_path))
 
 
@@ -452,8 +458,10 @@ def init_wiki(name: str):
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
         return render(422, "wiki", t(STALE_SINKS), view=view)
-    return _start(t(WIKI_INIT_TITLE),
-                  one_step(_init_argv(wiki, "init_pages" in flask.request.form)), "sinks")
+    # The button of a working copy without settings writes them (the CLI finds it present).
+    title = SETTINGS_INIT_TITLE if wiki.repo_exists else WIKI_INIT_TITLE
+    return _start(t(title), one_step(_init_argv(wiki, "init_pages" in flask.request.form)),
+                  "sinks")
 
 
 @bp.post("/settings/wiki/<name>/settings")
@@ -471,6 +479,7 @@ def save_wiki_settings(name: str):
     at = f"sink-{name}"
     if wiki is None or wiki.settings is None:
         return render(422, "wiki", t(STALE_SINKS), at=at, view=view)
+    pages = pages and not wiki.home         # the home wiki never builds pages (no box)
     if not wiki.maintains:
         return render(422, "wiki", t(NOT_MAINTAINER, maintainer=wiki.settings.maintainer,
                                      author=view.author), at=at, view=view)
