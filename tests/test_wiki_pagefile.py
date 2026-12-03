@@ -678,7 +678,32 @@ def test_quoted():
     # A quote ends where a word ends: a cut-off number or word is no quote.
     assert not quoted("Hindsight läuft auf Port 888", HINDSIGHT)
     assert not quoted("indsight läuft", HINDSIGHT)
-    assert quoted("läuft auf Port 8888", HINDSIGHT) and quoted("(siehe oben)", "x (siehe oben)y")
+    assert quoted("läuft auf Port 8888", HINDSIGHT) and quoted("(siehe oben)", "x (siehe oben) y")
+    # Also where the quote ends or starts with punctuation: the word beside it goes on.
+    assert not quoted("Version 3.", "Wir nutzen Python Version 3.12 im Container.")
+    assert not quoted("A.", "Es gibt A.B") and not quoted("(siehe oben)", "x (siehe oben)y")
+    assert not quoted(".12 im", "Version 3.12 im Container.")
+    assert quoted("Version 3.12", "Wir nutzen Python Version 3.12.")
+
+
+@pytest.mark.parametrize("body", [
+    f"~~{HINDSIGHT}~~",
+    "Alt: ~~Hindsight läuft\nauf Port 8888.~~ Neu: Port 9999.",
+    f"<!-- {HINDSIGHT} -->",
+    f"<!--\n{HINDSIGHT}\n",                                   # never closed: to the end
+    f"<del>{HINDSIGHT}</del>",
+    f"<DEL class=\"x\">{HINDSIGHT}</DEL>",
+    f"<s>{HINDSIGHT}</s>",
+])
+def test_struck_or_hidden_text_is_no_quote(body):
+    """Text a person struck through or commented out is not what the page says."""
+    assert not quoted(HINDSIGHT, body)
+    assert quoted(HINDSIGHT, f"{HINDSIGHT}\n\n{body}")
+
+
+def test_a_strike_does_not_reach_past_its_end():
+    assert quoted("Port 9999.", "~~Port 8888.~~ Port 9999.")
+    assert quoted(HINDSIGHT, f"<s>alt</s> {HINDSIGHT} <span>x</span>")
 
 
 def test_page_refs_link_only_sources_inside_the_repo():
@@ -746,6 +771,22 @@ def test_link_page():
     assert (front["title"], front["tags"], front["parent"], front["updated"],
             front["sources"]) == ("Kitchen", ["kitchen"], None, None, 0)
     assert validate_page(empty, headings, exists, "kitchen/kitchen-aaaaaa.md",
+                         synthesized=False) == []
+
+
+def test_link_page_lists_human_pages_by_encoded_paths_across_folders():
+    """Only human pages make a link list; a path with a blank or an umlaut is URL-encoded, and a
+    page two folders deep links a page in another folder by `..`."""
+    mains = _human("kitchen/Mains Ö.md", "Mains")
+    other = _human("notes/kitchen/seitan.md", "Seitan")
+    agent = _human("kitchen/agent.md", "Agent", kind="agent", author="agent:hermes")
+    ctx = _ctx(pages={mains.ref: mains, other.ref: other, agent.ref: agent})
+    path = "kitchen/vegan/seitan-7f3a9c.md"
+    text = render_link_page("kitchen/vegan/seitan", ctx, LINKS_TEMPLATE, path=path)
+    assert "\n- [Mains](../Mains%20%C3%96.md)\n- [Seitan](../../notes/kitchen/seitan.md)\n" in text
+    assert "agent" not in _body(text).lower() and parse_front_matter(text)["sources"] == 2
+    exists = {mains.path, other.path}.__contains__
+    assert validate_page(text, template_headings(LINKS_TEMPLATE), exists, path,
                          synthesized=False) == []
 
 

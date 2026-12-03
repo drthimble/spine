@@ -305,15 +305,15 @@ def links_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
 
 def quoted(text: str, body: str) -> bool:
     """Whether `text` stands word for word in `body`, the body of a human page: both without
-    source markers and with every whitespace run made one blank, trimmed; `text` not empty and
-    found whole: a word or number at its start or end is not cut off in `body` (`Port 888` is no
-    quote of `Port 8888`)."""
+    source markers and with every whitespace run made one blank, trimmed; `body` also without
+    what a reader does not see as said (_unsaid: struck through or commented out); `text` not
+    empty and found whole: no word goes on right before or after it (`Port 888` is no quote of
+    `Port 8888`, nor `Version 3.` of `Version 3.12`)."""
     said = _plain(text)
     if not said:
         return False
-    start = r"(?<!\w)" if re.match(r"\w", said[0]) else ""
-    end = r"(?!\w)" if re.match(r"\w", said[-1]) else ""
-    return re.search(start + re.escape(said) + end, _plain(body)) is not None
+    found = re.search(rf"(?<!\w){re.escape(said)}(?!\w)", _plain(_UNSAID.sub(" ", body)))
+    return found is not None
 
 
 def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -> str:
@@ -408,13 +408,14 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
     """The link list of `topic` at `path` (relative to the repo): the page of a topic with only
     human pages, made without the LLM. The front matter (`author: "spine"`, the topic, its title
     as PageContent.empty makes it, no description, `tags` the topic, `parent` the context's
-    `parent_topic`, `updated`
-    the newest of the pages', `synthesized: false`, `sources` the number of pages), a blank line,
-    then `template` (a checked link list template text) filled in: `$title`, `$pages` (per page
-    of `ctx.pages` by path, a link by its title, with ` — ` and its description if it has one),
+    `parent_topic`, `updated` the newest of the listed pages', `synthesized: false`, `sources`
+    the number of listed pages), a blank line, then `template` (a checked link list template
+    text) filled in: `$title`, `$pages` (per human page of `ctx.pages` by path, a link by its
+    title, with ` — ` and its description if it has one; an agent page is never listed),
     `$subtopics` and `$related` as on a page (render_page)."""
     at = posixpath.dirname(path)
-    pages = sorted(ctx.pages.values(), key=lambda page: page.path)
+    pages = sorted((page for page in ctx.pages.values() if page.kind == "human"),
+                   key=lambda page: page.path)
     title = PageContent.empty(topic).title
     front = {"author": SPINE, "topic_id": topic, "title": title, "description": "",
              "tags": [topic], "parent": ctx.parent_topic,
@@ -696,6 +697,12 @@ def _page_source(ref: str, data: PageData, ctx: PageContext, at: str) -> str:
     if page is None or _page_target(ref) is None:
         return link
     return f"{link} · {escape(page.author or NONE)} · {page.updated or NONE}"
+
+
+# What a human page holds but does not say: struck-through text (`~~…~~`, `<del>…</del>`,
+# `<s>…</s>`) and HTML comments (an unclosed one hides the rest, as in Markdown).
+_UNSAID = re.compile(r"~~.*?~~|<!--.*?(?:-->|\Z)|<(del|s)(?:\s[^>]*)?>.*?</\1\s*>",
+                     re.DOTALL | re.IGNORECASE)
 
 
 def _plain(text: str) -> str:
