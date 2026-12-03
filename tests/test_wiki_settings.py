@@ -1,0 +1,75 @@
+import pytest
+
+from spine.wiki.settings import (
+    SETTINGS_FILE,
+    WikiSettings,
+    WikiSettingsError,
+    builds_pages,
+    dump_settings,
+    read_settings,
+    write_settings,
+)
+
+
+def _write(repo, text):
+    path = repo / SETTINGS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_missing_file_is_none(tmp_path):
+    assert read_settings(tmp_path) is None
+
+
+def test_defaults():
+    s = WikiSettings(maintainer="anna")
+    assert (s.accepts, s.pages, s.agents) == (("chats",), True, False)
+
+
+@pytest.mark.parametrize("settings", [
+    WikiSettings(maintainer="anna"),
+    WikiSettings(maintainer="Tom Mäx", accepts=("chats", "facts"), pages=False, agents=True),
+    WikiSettings(maintainer="x", accepts=()),
+])
+def test_round_trip(tmp_path, settings):
+    assert write_settings(tmp_path, settings) is True
+    assert write_settings(tmp_path, settings) is False
+    assert read_settings(tmp_path) == settings
+
+
+def test_dump_order_and_comment():
+    lines = dump_settings(WikiSettings(maintainer="anna")).splitlines()
+    assert lines[0].startswith("#")
+    assert "spine wiki settings" in lines[0]
+    keys = [line.split(" =")[0] for line in lines if line and not line.startswith("#")]
+    assert keys == ["maintainer", "accepts", "pages", "agents"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("maintainer = [", "invalid TOML"),
+    ('maintainer = "anna"\nfoo = 1\n', "unknown key"),
+    ("pages = true\n", "maintainer"),
+    ('maintainer = ""\n', "empty"),
+    ('maintainer = "a:b"\n', "colon"),
+    ('maintainer = "a"\naccepts = ["chats", "mail"]\n', "mail"),
+    ("maintainer = 3\n", "maintainer"),
+    ('maintainer = "a"\naccepts = "chats"\n', "accepts"),
+    ('maintainer = "a"\naccepts = [1]\n', "accepts"),
+    ('maintainer = "a"\npages = "yes"\n', "pages"),
+    ('maintainer = "a"\nagents = 1\n', "agents"),
+])
+def test_invalid(tmp_path, text, message):
+    _write(tmp_path, text)
+    with pytest.raises(WikiSettingsError) as err:
+        read_settings(tmp_path)
+    assert str(err.value).startswith(SETTINGS_FILE)
+    assert message in str(err.value)
+
+
+def test_builds_pages():
+    on = WikiSettings(maintainer="anna")
+    assert builds_pages(on, "anna") is True
+    assert builds_pages(on, "bob") is False
+    assert builds_pages(on, None) is False
+    assert builds_pages(WikiSettings(maintainer="anna", pages=False), "anna") is False
+    assert builds_pages(None, "anna") is False
