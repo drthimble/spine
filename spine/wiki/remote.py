@@ -105,10 +105,10 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
     merge: "merged". Spine's side wins, but for a topic page the merged side holds as no page of
     spine's (a person adopted it, or its front matter cannot be read: _adopted): that side wins
     there, the person's text kept and spine's rewrite dropped (the next run makes a new page
-    next to it). Any other conflict aborts the merge, leaving the tree as before, and raises WikiRepoError naming the
-    files; so does a merge left unfinished in `repo`, which stays as it is. Any other failure
-    raises WikiRepoError with git's message. A merge commit names `author` (git.Author; None:
-    git's identity) as its author."""
+    next to it). Any other conflict aborts the merge, leaving the tree as before, and raises
+    WikiRepoError naming the files; so does a merge left unfinished in `repo`, which stays as it
+    is. Any other failure raises WikiRepoError with git's message. A merge commit names
+    `author` (git.Author; None: git's identity) as its author."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -149,19 +149,27 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
 def _topic_pages(repo: Path, files: list[str]) -> set[str]:
     """The conflicted `files` outside _GENERATED that are spine's topic pages: this side's page
     (stage 2) is one (`author: spine`) and lies at a path of this side's _meta/paths.toml (its
-    stage 2 when it is in conflict itself, else `HEAD`'s). A page this side deleted (no stage 2)
-    counts when the merge base's (stage 1) was a topic page of spine's. A paths.toml that cannot
-    be read names no page, nor does a file git cannot show."""
+    stage 2 when it is in conflict itself, else `HEAD`'s), or is the very file `HEAD` holds at
+    such a path (the same blob: git followed the merged side's move of the page, which a person
+    may have adopted in the same edit). A page this side deleted (no stage 2) counts when the
+    merge base's (stage 1) was a topic page of spine's. A paths.toml that cannot be read names
+    no page, nor does a file git cannot show."""
     names = [name for name in files if not _GENERATED.fullmatch(name)]
     if not names:
         return set()
     stages = _stages(repo, names)
     registered = _registered(repo, files)
+    kept: set[str] | None = None
     pages = set()
     for name in names:
-        held = stages.get(name, set())
+        held = stages.get(name, {})
         if "2" in held:
-            if name in registered and _is_topic_page(_show(repo, f":2:{name}")):
+            if name not in registered:
+                if kept is None:
+                    kept = _head_objects(repo, registered)
+                if held["2"] not in kept:
+                    continue
+            if _is_topic_page(_show(repo, f":2:{name}")):
                 pages.add(name)
         elif "1" in held and _is_topic_page(_show(repo, f":1:{name}")):
             pages.add(name)
@@ -179,6 +187,18 @@ def _registered(repo: Path, files: list[str]) -> set[str]:
         return set(parse_paths(text.encode("utf-8")).values())
     except PathsFileError:
         return set()
+
+
+def _head_objects(repo: Path, paths: set[str]) -> set[str]:
+    """The objects (blob ids) of the files `HEAD` of `repo` holds at `paths`; one `git ls-tree`
+    ("<mode> <type> <object>\t<path>" per entry), none without a commit."""
+    if not paths:
+        return set()
+    done = git.run(repo, "ls-tree", "-z", "HEAD", "--", *sorted(paths))
+    if done.returncode != 0:
+        return set()
+    return {entry.split("\t", 1)[0].split()[2]
+            for entry in done.stdout.split("\0") if "\t" in entry}
 
 
 def _show(repo: Path, rev: str) -> str | None:
@@ -215,10 +235,11 @@ def _adopted(repo: Path, pages: set[str]) -> set[str]:
     return adopted
 
 
-def _stages(repo: Path, files: list[str]) -> dict[str, set[str]]:
-    """The stages of the unmerged `files` in `repo`'s index, by name: "2" the current branch's
-    side, "3" the merged one's; a side that deleted the file has none."""
-    stages: dict[str, set[str]] = {}
+def _stages(repo: Path, files: list[str]) -> dict[str, dict[str, str]]:
+    """The stages of the unmerged `files` in `repo`'s index, by name, each with its object
+    (blob id): "1" the merge base's, "2" the current branch's side, "3" the merged one's; a side
+    that deleted the file has none."""
+    stages: dict[str, dict[str, str]] = {}
     if not files:
         return stages
     # Each path literally: a page's name may hold a glob character. "<mode> <object>
@@ -227,7 +248,8 @@ def _stages(repo: Path, files: list[str]) -> dict[str, set[str]]:
     for entry in git.output(repo, "ls-files", "-u", "-z", "--", *specs).split("\0"):
         if entry:
             meta, name = entry.split("\t", 1)
-            stages.setdefault(name, set()).add(meta.split()[2])
+            _mode, blob, stage = meta.split()
+            stages.setdefault(name, {})[stage] = blob
     return stages
 
 
@@ -311,8 +333,9 @@ def commit_pending(repo: Path, message: str, *, author: git.Author | None = None
     the paths of its _meta/paths.toml like commit_all (only spine's: never a page or chat file a
     person adopted), with `author` as its author (None: git's identity); False when nothing
     changed. Raises WikiRepoError while a merge is unfinished, before staging anything: staging
-    would mark the conflicts resolved, their markers in the files; and, committing nothing, when
-    _meta/paths.toml cannot be read."""
+    would mark the conflicts resolved, their markers in the files. A _meta/paths.toml that cannot
+    be read commits nothing (False) and lets the pull go on: the run's page step writes it anew,
+    and the run commits it (or names why it cannot)."""
     files = _unfinished_merge(repo)
     if files is not None:
         detail = f" (conflict in {_names(files)})" if files else ""
@@ -320,9 +343,8 @@ def commit_pending(repo: Path, message: str, *, author: git.Author | None = None
                             f"resolve it by hand")
     try:
         pages = load_paths(repo).values()
-    except PathsFileError as exc:
-        raise WikiRepoError(f"wiki repo {repo}: {exc}; nothing committed (fix or delete the "
-                            f"file: spine writes it anew from the pages)") from None
+    except PathsFileError:
+        return False
     return commit_all(repo, message, author=author, pages=pages)
 
 

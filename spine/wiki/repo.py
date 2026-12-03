@@ -185,13 +185,14 @@ def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
     index tracks a file it matches (so files deleted by hand are committed too) or the working
     tree has an untracked, not ignored one, as `git ls-files` finds (one call per wiki path, one
     for all of `pages`); one without (an empty folder, chats/ with only ignored files or only
-    chat files not spine's) is left out, since `git add -- <it>` would fail. Raises WikiRepoError when git fails or a wiki
-    folder or file is in another letter case (check_case), before anything is staged. `author`
-    (git.Author: spine.toml's `author`, `author_email`) is the commit's author, as for every
-    commit helper here; None leaves git's identity."""
+    chat files not spine's) is left out, since `git add -- <it>` would fail. Raises
+    WikiRepoError when git fails or a wiki folder or file is in another letter case
+    (check_case), before anything is staged. `author` (git.Author: spine.toml's `author`,
+    `author_email`) is the commit's author, as for every commit helper here; None leaves git's
+    identity."""
     check_case(repo)
     theirs = _theirs(repo)
-    paths = _present(repo, theirs)
+    paths = _present(repo, theirs, checked=True)
     paths += _known(repo, [page for page in sorted(set(pages)) if _spines(repo, page)])
     if not paths:
         return False
@@ -276,12 +277,14 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     return True
 
 
-def _present(repo, exclude: Sequence[str] = ()) -> list[str]:
+def _present(repo, exclude: Sequence[str] = (), *, checked: bool = False) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore, but those the pathspecs `exclude` (`:(exclude…)`)
     leave out: a `git ls-files` per path, so git itself decides what a pathspec matches. First
-    check_case: a wiki folder or file in another letter case raises WikiRepoError."""
-    check_case(repo)
+    check_case (unless the caller did: `checked`): a wiki folder or file in another letter case
+    raises WikiRepoError."""
+    if not checked:
+        check_case(repo)
     return [spec for spec in WIKI_PATHS
             if git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
                           "--", spec, *exclude)]

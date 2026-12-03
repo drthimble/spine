@@ -452,6 +452,70 @@ def test_conflict_in_a_page_follows_the_forges_author(wiki):
         assert wiki.text("README.md") == f"index, edited here {name}\n"
 
 
+def test_a_page_adopted_and_moved_in_the_forge_keeps_the_persons_text(wiki):
+    """In one forge edit a person adopts spine's topic page and moves it, while spine's rewrite
+    of the same lines waits unmerged here. git follows the move: the conflict lies at the new
+    path, our side holds spine's page as HEAD has it at its kept path. The merge takes the
+    person's text there and goes through; the next run makes the topic page anew at its kept
+    path."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    b = wiki.ref(doc)
+    wiki.use(FakeChatClient([page_reply("ai/x", b)]), rules=PROMOTE)
+    assert wiki.run().finish["pushed"] == "main"
+    page = page_file(wiki.repo, "ai/x")
+    spine = wiki.text(page)
+    line = f"Fact {b}"
+    assert line in spine
+    # Spine's rewrite, committed here, not published yet.
+    (wiki.repo / page).write_text(spine.replace(line, f"{line}, rewritten"), encoding="utf-8")
+    git(wiki.repo, "commit", "-qam", "spine: rewrite")
+    # The forge: adopted and moved in one edit, the same line edited.
+    moved = "homelab/backup.md"
+    adopted = spine.replace('author: "spine"', 'author: "tcgoellnitz"').replace(
+        line, f"{line}, checked by me")
+    git(wiki.web, "fetch", "-q", "origin")
+    git(wiki.web, "checkout", "-q", "-B", "main", "origin/main")
+    (wiki.web / "homelab").mkdir()
+    git(wiki.web, "mv", page, moved)
+    (wiki.web / moved).write_text(adopted, encoding="utf-8")
+    git(wiki.web, "commit", "-qam", "mine now, in homelab")
+    git(wiki.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+    assert wiki.sink.pull() == "merged"
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.text(moved) == adopted and not (wiki.repo / page).exists()
+    wiki.use(FakeChatClient([page_reply("ai/x", b)]), rules=PROMOTE)
+    summary = wiki.run()
+    assert summary.finish_error is None and summary.finish["page_failures"] == []
+    assert page_file(wiki.repo, "ai/x") == page
+    assert 'author: "spine"' in wiki.text(page) and wiki.text(moved) == adopted
+
+
+def test_a_broken_paths_toml_heals_on_the_next_run(wiki):
+    """An aborted run left _meta/paths.toml unreadable and a change uncommitted: the pull
+    commits nothing and merges all the same; the page step writes the file anew and the run
+    commits it."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    b = wiki.ref(doc)
+    wiki.use(FakeChatClient([page_reply("ai/x", b)]), rules=PROMOTE)
+    assert wiki.run().finish["pushed"] == "main"
+    paths = wiki.text("_meta/paths.toml")
+    (wiki.repo / "_meta/paths.toml").write_text("not toml [\n", encoding="utf-8")
+    (wiki.repo / "_meta/review.md").write_text("# Review\n\nleft by an aborted run\n",
+                                               encoding="utf-8")
+    head = wiki.head()
+    wiki.web_commit({"notes/remote.md": "remote\n"})
+    assert wiki.sink.pull() == "merged"
+    assert git(wiki.repo, "rev-parse", "HEAD^1").stdout.strip() == head   # nothing committed
+    assert (wiki.repo / "notes/remote.md").exists()
+    wiki.use(FakeChatClient([page_reply("ai/x", b)]), rules=PROMOTE)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert wiki.text("_meta/paths.toml") == paths
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+
+
 def test_known_git_refusals_pass_through(wiki):
     """git's own message, with nothing added: a wiki whose history is unrelated to the forge's
     repo, and a staged topics.toml in the way of a merge that is no fast-forward."""

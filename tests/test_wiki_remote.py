@@ -1078,16 +1078,14 @@ def test_commit_pending_commits_spines_topic_pages_of_paths_toml(tmp_path):
 
 
 def test_commit_pending_commits_nothing_while_paths_toml_cannot_be_read(tmp_path):
+    """No commit (P11), and no error either: the pull goes on, and the run's page step writes
+    the file anew."""
     repo = init_repo(tmp_path / "wiki")
     for path, text in {"_meta/paths.toml": "not toml [\n", X: _page("spine's\n"),
                        "chats/2026/c-1.md": f"{CHAT}x\n"}.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text, encoding="utf-8")
-    with pytest.raises(WikiRepoError) as exc:
-        commit_pending(repo, "spine: changes from an unfinished run")
-    assert str(exc.value).startswith(f"wiki repo {repo}: _meta/paths.toml: invalid TOML: ")
-    assert str(exc.value).endswith("; nothing committed (fix or delete the file: spine writes "
-                                   "it anew from the pages)")
+    assert commit_pending(repo, "spine: changes from an unfinished run") is False
     assert commits(repo) == []
 
 
