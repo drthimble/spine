@@ -24,7 +24,7 @@ vocabulary), [topic pages and languages](wiki-pages.md), [several wikis](wiki-sh
 Thalamus).
 
 - [Setting it up](#setting-it-up) · [`spine wiki init`](#spine-wiki-init)
-- [The repo](wiki-files.md#the-repo): chat files, [`spine wiki edit`](wiki-files.md#correcting-a-summary-spine-wiki-edit),
+- [The repo](wiki-files.md#the-repo): [pages and their authors](wiki-files.md#pages-and-their-authors), chat files, [`spine wiki edit`](wiki-files.md#correcting-a-summary-spine-wiki-edit),
   the end of a run
 - [Topics](wiki-files.md#topics) and [topic pages](wiki-pages.md#topic-pages) · [Languages](wiki-pages.md#languages)
 - [The vocabulary for the enrichment](wiki-files.md#the-vocabulary-for-the-enrichment)

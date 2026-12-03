@@ -116,7 +116,7 @@ This happens when the forge squash-merged an older state of spine's pull request
 spine's pull requests with "Create merge commit" rather than squash.
 
 Any other conflict (the same lines changed here and on the forge in a chat file,
-`_meta/topics.toml` or `notes/`) needs you. The merge is aborted and the tree left as it was:
+`_meta/topics.toml` or a human page) needs you. The merge is aborted and the tree left as it was:
 `sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in
 /home/you/wiki by hand`. Resolve it in the repo (`git merge origin/main`, fix the files,
 `git commit`), then run spine again: it publishes the merge. A merge left unfinished is refused
@@ -187,5 +187,5 @@ repo needs the connection's token. Thalamus leaves `_meta/` (spine's bookkeeping
 by default, as every path segment that starts with `_`; `SCHEMA.md` stays searchable, since
 agents need the conventions. Spine is the wiki's only writer.
 `thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
-`_meta/`, `SCHEMA.md` and `notes/`, takes `README.md` and `INDEX.md` as index pages and builds
+`_meta/`, `_templates/`, `_facts/` and `SCHEMA.md`, takes `README.md` and `INDEX.md` as index pages and builds
 heading anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).

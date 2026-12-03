@@ -130,8 +130,8 @@ approval    = "manual"        # only approved chats reach this bank
 with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
 ```
 
-`with_author = true` needs the top-level `author` and is taken by Hindsight and wiki sinks only.
-Whatever `with_author` says, a wiki's commits name `author` (and `author_email`) as their git
+`with_author = true` needs the top-level `author` and is taken by Hindsight sinks only (on a wiki
+sink it is an error: a wiki's chat files always carry the author as `spine:<name>`). A wiki's commits name `author` (and `author_email`) as their git
 author ([A shared wiki](wiki-sharing.md#a-shared-wiki)).
 On Hindsight it changes only the document's `context`; the transcript keeps `User:` and
 `Assistant:`. A wiki writes the author into each chat file's front matter (see
@@ -284,8 +284,9 @@ sending again is harmless. `bank` only names the sync cursor. A radar sink canno
 A sink with `provider = "wiki"` writes one Markdown file per chat into a git repo and, where it
 maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo, GitLab or GitHub,
 its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
-`[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
-sink. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
+`[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` works as for a Hindsight
+sink. A wiki sink needs the top-level `author`; `with_author` is an error there, and so is `maintain_pages`
+(who builds the topic pages is a setting in the wiki's `_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
 ## The facts sink

@@ -12,8 +12,9 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 ├── README.md               # the entry page, generated
 ├── INDEX.md                # the full index, generated
 ├── SCHEMA.md               # the wiki's conventions, generated
-├── wiki-schema.toml        # page types for Thalamus' wiki check, generated
+├── wiki-schema.toml        # page kinds for Thalamus' wiki check, generated
 ├── _meta/
+│   ├── wiki.toml           # the wiki's settings: maintainer, accepts, pages, agents
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
@@ -21,14 +22,41 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
-├── notes/…                 # by hand, never touched
+├── _templates/<name>.md    # by hand, optional: templates for human pages
+├── <your pages>.md         # any path outside chats/, pages/ and _meta/: by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
     └── <source>-<8 chars>.md
 ```
 
-A wiki whose pages this instance does not build (its `_meta/wiki.toml`) writes only the chat files; the rest of this layout, if
+A wiki whose pages this instance does not build (see its `_meta/wiki.toml`) writes only the chat files; the rest of this layout, if
 any, comes from the instance that maintains its pages.
+
+### Pages and their authors
+
+Every page of a wiki says in the first line of its front matter, `author`, whose it is. There is
+no `type`: the author says what a page is.
+
+| `author` | The page | Who writes it |
+|---|---|---|
+| a name (`Ada Example`) | a human page, at any path and in any form | a person; spine never writes it |
+| `spine:<name>` | a chat file, in `chats/` | spine, from a chat of the person `<name>` |
+| `spine` | a topic page, in `pages/` | spine, from the topic's sources |
+| `agent:<client>` | an agent's page | an agent, through Thalamus |
+
+A page with no `author`, or whose front matter cannot be read, is a human page. **Spine writes,
+moves and deletes only files that are its own**, a chat file with `spine:<name>` and a topic page
+with `spine`: also not when it resolves a merge conflict, and not in `spine delete` or
+`spine reject` (they print the paths they kept). Such a file that spine would have written, say
+the file of a chat or a topic page, is listed in `_meta/review.md` under "Not written: not
+spine's". To **adopt** a chat file or a topic page, put your name in its `author` line: from then
+on it is yours, and spine leaves it alone (a topic page you adopted pauses its topic: no fold, no
+split, no rendering).
+
+The rest of the front matter of a human page is up to you. Two keys mean something to the wiki
+check (`wiki-schema.toml`): `stale_after` (a number of days, or `"never"`; default 365) after
+which Thalamus reports the page as outdated, and `template`, the name of a file in
+`_templates/<name>.md` that the page follows. Chat files are exempt from the freshness check.
 
 ### Chat files
 
@@ -38,10 +66,11 @@ already lies under that name, the chat takes 12 characters, then its whole id
 (`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`, then the whole id); spine looks for a
 chat's file under all three names, in this order.
 
-Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
+Its front matter, one `key: <JSON>` line per key (valid YAML), holds `author` (`spine:<name>`,
+`<name>` being spine.toml's `author`; a copy in another wiki keeps the home wiki's `author` line), `chat_id`, `source`,
 `title`, `chat_date`, `updated` (the date of the chat's last message, which Thalamus shows as the
 page's date), `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the primary
-ones first) and, where a wiki sets one, `author` (see [A shared wiki](wiki-sharing.md#a-shared-wiki)).
+ones first).
 The body is the chat template filled in
 (see [Your own templates and prompts](wiki-pages.md#your-own-templates-and-prompts)); in another wiki than the
 home wiki the whole file is a copy of the home wiki's (see [The home wiki](wiki-sharing.md#the-home-wiki)).
@@ -129,7 +158,8 @@ the next one.
 
 - **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
   `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml`,
-  `_meta/candidates.md` and `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
+  `_meta/candidates.md` and `_meta/review.md`; `_meta/wiki.toml` is committed alone by `spine wiki init` and
+  `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
@@ -138,18 +168,21 @@ the next one.
   `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
   agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
-  - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
-    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and `topic`
-    (`pages/**/*.md`);
-  - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
-    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
-    leftover markers is off for chat files;
+  - `[frontmatter]`: every page has an `author`; `stale_after` (days or `"never"`) and `template`
+    are known keys;
+  - the kinds `chat` (an `author` of `spine:<name>`, with the front matter of a chat file:
+    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and
+    `topic` (an `author` of `spine`, with `title`), taken from the author, not from a path;
+  - `skip_rules = ["PLACEHOLDER", "FRESH"]` for `chat`: a chat file sums up a chat, which may
+    well mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
+    leftover markers is off for chat files, and a chat file is never reported as outdated;
   - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
   - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
     into it;
-  - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
+  - `ignore`: `_meta/**`, `_templates/**`, `_facts/**` and `SCHEMA.md` are not checked (your
+    pages are). `README.md` and `INDEX.md`
     are checked as index pages (no front matter needed).
 - **Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to
   it could point at a file of your machine, say a token, whose content would reach the model, a
@@ -199,7 +232,7 @@ aliases = ["homelab/caddy", "homelab/nginx-proxy"]
 [topics."ai/knowledge-pipeline"]            # a table without keys: a canonical topic
 
 [topics."homelab/hindsight"]
-see_also = ["ai/knowledge-pipeline", "notes/hindsight-setup.md"]   # see "Correcting a page"
+see_also = ["ai/knowledge-pipeline", "how-to/hindsight-setup.md"]   # see "Correcting a page"
 ```
 
 Aliases are the one kind of correction; with them you

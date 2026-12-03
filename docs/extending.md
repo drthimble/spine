@@ -198,7 +198,7 @@ SINK_BUILDERS = {
   its `api_key_env` or `api_key_file` (`None` without them; a Hindsight sink's come from its
   connection's `token_env` or `token_file`); a key it does not give is `None`, and
   `_given` leaves those out, so the constructor keeps its default. `resolved.author` is the
-  top-level `author` for a sink with `with_author = true`; `resolved.commit_author` the author of a
+  top-level `author` for a Hindsight sink with `with_author = true`; `resolved.commit_author` the author of a
   wiki's or a facts sink's commits (`author` and `author_email`, a `git.Author`; `None` for
   other providers); `resolved.home` the home wiki's sink for a sink that copies from it.
   `prepared` is `{}` for every provider but the wiki and the facts sink.

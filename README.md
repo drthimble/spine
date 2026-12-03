@@ -18,7 +18,8 @@ See [the app](docs/app.md).
   rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
 - **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
   extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
-  pages writes them through the same LLM when it syncs.
+  pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
+  line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files.
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 
@@ -76,7 +77,7 @@ the file `--config` names; `--db` overrides the database.
 | `stats`, `docs` | counts and the last run; the list of chats |
 | `approvals`, `approve`, `reject` | decide which chats reach a sink with `approval = "manual"` |
 | `delete ID…` | delete whole chats from the SSOT and every sink ([deleting](docs/deleting.md)) |
-| `wiki init` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo, rebuild topic pages, relabel or rewrite chat files, correct a summary |
+| `wiki init` / `settings` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo and settings, show or change them (maintainer), rebuild topic pages, relabel or rewrite chat files, correct a summary |
 | `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/backup.md)) |
 | `export FILE`, `import FILE` | the events and the delete list as JSONL, for repair and moving (not a backup) |
 
@@ -97,7 +98,7 @@ the file `--config` names; `--db` overrides the database.
   banks, `spine check`; [docs/facts.md](docs/facts.md): the facts sink, proposals for your
   facts wiki.
 - [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
-  [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
+  [docs/wiki-files.md](docs/wiki-files.md): the repo, pages and their authors, chat files, topics;
   [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;
   [docs/wiki-sharing.md](docs/wiki-sharing.md): several wikis, the home wiki, a shared wiki;
   [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo, GitLab and GitHub, Thalamus.

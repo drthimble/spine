@@ -6,6 +6,11 @@ compares them with your **facts wiki**, the curated git wiki Thalamus reads as `
 proposes exact edits to its pages. You confirm or reject each proposal; Spine never changes the
 facts wiki on its own.
 
+It routes facts to human pages only: a page whose `author` is a person's name (or that has none), in
+the page model of [the wiki's files](wiki-files.md#pages-and-their-authors). A page of spine's (a
+chat file, a topic page) or of an agent is never offered. The page index's `template` is the
+`template` key of a page's front matter.
+
 A sync collects the facts and makes the proposals; it writes nothing into the facts wiki, it
 reads Spine's clone of it after a pull. Only `spine facts confirm` writes, one proposal at a
 time (see [Deciding](#deciding)).
@@ -67,7 +72,7 @@ other sinks still run.
    notes the pages of the facts wiki: a page it did not have at the last run re-opens every
    `unrouted` entry, to be routed in this run (`reopened`).
 3. Every open entry without a proposal is routed to a page of the facts wiki: one LLM call per
-   60 entries gets the page index (path, title, `type`, `description` and headings of every
+   60 entries gets the page index (path, title, `template`, `description` and headings of every
    page but `README.md`, `INDEX.md`, paths with a segment that starts with `_` and symbolic
    links: a shared wiki must not get a link's target, which may lie outside the clone, into
    the prompt). An entry

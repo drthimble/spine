@@ -26,7 +26,7 @@ without content shows `—`. Every statement cites its chats: the LLM writes a m
 `[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
 markers into links named by the chat's date. A link is made only to what exists after the run.
 
-The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `tags`
+The front matter of a page holds `author: "spine"` (its first line), `topic_id`, `title`, `description`, `tags`
 (a list with the page's tag, as in a chat file), `parent`, `status` (`active` or `dormant`),
 `updated` (the date of the newest source), `synthesized: true`, `sources` (the number of chats),
 `sources_since_regen`, `regenerated` and `regen_reason`.
@@ -80,8 +80,9 @@ from the home wiki takes the correction in before its page step, so the pages ar
 same run. A change to `_meta/topics.toml` reaches a page with `spine wiki regen <topic>`.
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
-Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
-`see_also`. Spine writes and deletes only its own files: a page whose `author` is `spine`, a chat
+Your own pages belong anywhere outside `chats/`, `pages/` and the folders that start with `_`,
+with your name as their `author` (a page without one is yours too); spine never touches them, and
+a topic page links them with `see_also`. Spine writes and deletes only its own files: a page whose `author` is `spine`, a chat
 file whose `author` is `spine:<name>`. A page you adopt (put your name in its `author` line), or
 one whose front matter cannot be read any more, spine neither writes nor deletes: its topic is
 not folded, split or rendered (it pauses), and `_meta/review.md` names the file under
@@ -89,7 +90,7 @@ not folded, split or rendered (it pauses), and `_meta/review.md` names the file 
 of a page wins.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
-entry ending in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a
+entry ending in `.md` is a file relative to the repo (`how-to/hindsight-setup.md`), any other a
 topic with a page (an alias works). An entry that leads nowhere is left out and listed under
 "Page problems".
 

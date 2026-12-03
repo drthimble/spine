@@ -73,7 +73,8 @@ protocol), `hindsight.py`, `radar.py`, `wiki.py`, `facts.py`.
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
 (`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), `README.md`, `INDEX.md`, the year lists and
 `review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
-repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
+the authors of a page and who owns a file (`authors.py`), the wiki's settings, `_meta/wiki.toml`
+(`settings.py`), the repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
 `anchors.py`), `templates/`, `prompts/`.
 
 **Facts** (`facts/`, behind `sink/facts.py`; see [the facts sink](facts.md)): the inbox and the
@@ -131,7 +132,11 @@ confirming and rejecting a proposal (`decide.py`, for `spine facts`), `prompts/`
 - **Approval**: a decision per sink and chat, for a sink with `approval = "manual"`.
 - **Home wiki**: the wiki every other wiki and summary bank copies from; see
   [The home wiki](wiki-sharing.md#the-home-wiki).
-- **Chat file**: a wiki's Markdown file of one chat, its summary.
+- **Page model**: every page of a wiki says in its `author` line whose it is: a name, a human
+  page; `spine:<name>`, a chat file; `spine`, a topic page; `agent:<client>`, an agent's page.
+  Spine writes only its own (see [Pages and their authors](wiki-files.md#pages-and-their-authors));
+  who builds the topic pages is a setting in the wiki, `_meta/wiki.toml`.
+- **Chat file**: a wiki's Markdown file of one chat, its summary (`author: "spine:<name>"`).
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.
 - **Forge**: the server of a wiki's remote repository (Forgejo, GitLab or GitHub).
