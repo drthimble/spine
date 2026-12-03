@@ -42,6 +42,15 @@ def test_name_problem():
     assert name_problem("t.c") is None
 
 
+@pytest.mark.parametrize("name", ["a\x7fb", "a\nb", "a\tb", "a\ud800b", " anna", "anna ", "\tanna"])
+def test_name_problem_rejects_control_and_surrounding_space(name):
+    assert name_problem(name) is not None
+
+
+def test_name_problem_allows_inner_space_and_non_ascii():
+    assert name_problem("Tom Mäx") is None
+
+
 def test_owned(tmp_path):
     assert owned(tmp_path / "missing.md", repo=tmp_path) is True
     spine_file = tmp_path / "a.md"

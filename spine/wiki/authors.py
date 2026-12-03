@@ -4,6 +4,7 @@ the wiki cannot read, is a human page: Spine does not touch it."""
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Literal
 
 from spine.wiki.chatfile import FrontMatterError, parse_front_matter
@@ -49,6 +50,10 @@ def name_problem(name: str) -> str | None:
     """Why `name` cannot be the name in a `spine:<name>` author, or None."""
     if not name.strip():
         return "the name is empty"
+    if name != name.strip():
+        return "the name has surrounding whitespace"
     if ":" in name:
         return "the name has a colon"
+    if any(unicodedata.category(c) in ("Cc", "Cs") for c in name):
+        return "the name has a control character"
     return None

@@ -30,6 +30,9 @@ def test_defaults():
     WikiSettings(maintainer="anna"),
     WikiSettings(maintainer="Tom Mäx", accepts=("chats", "facts"), pages=False, agents=True),
     WikiSettings(maintainer="x", accepts=()),
+    WikiSettings(maintainer='say "hi"'),
+    WikiSettings(maintainer="back\\slash"),
+    WikiSettings(maintainer="Jürgen Łukasz 日本"),
 ])
 def test_round_trip(tmp_path, settings):
     assert write_settings(tmp_path, settings) is True
@@ -51,6 +54,8 @@ def test_dump_order_and_comment():
     ("pages = true\n", "maintainer"),
     ('maintainer = ""\n', "empty"),
     ('maintainer = "a:b"\n', "colon"),
+    ('maintainer = " anna"\n', "whitespace"),
+    ('maintainer = "anna "\n', "whitespace"),
     ('maintainer = "a"\naccepts = ["chats", "mail"]\n', "mail"),
     ("maintainer = 3\n", "maintainer"),
     ('maintainer = "a"\naccepts = "chats"\n', "accepts"),
