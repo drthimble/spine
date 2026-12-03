@@ -27,7 +27,7 @@ from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import approvals as approvals_web, chats as chats_web  # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, body_field, client,  # noqa: E402,F401
                                in_english, in_request, runner, secret, wait_until)
@@ -45,7 +45,9 @@ REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wir
 RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
                      "ändert sich der Chat, wird er wieder gefragt")
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki or facts sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'

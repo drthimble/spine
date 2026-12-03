@@ -16,6 +16,7 @@ from spine_app.config_edit import (ConfigRejected, edit_config, write_secret,  #
                                    write_text_file)
 from spine_app.i18n import KeyedText                            # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
+from tests.helpers import AUTHOR_LINE                           # noqa: E402
 
 HAND_WRITTEN = """\
 # My own spine.toml: keep this comment.
@@ -83,6 +84,8 @@ def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
     # The file is checked where it will lie: a relative token_file is anchored to the instance,
     # where write_secret put the token, not to the current folder or a temporary one.
     write_secret(inst, "wiki.token", "t0ken")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write(AUTHOR_LINE)                                   # a wiki needs the author
     seen = []
 
     def checked(path):

@@ -11,6 +11,7 @@ from spine.backup_zip import BackupError, BackupZip, open_backup, write_backup_z
 from spine.config import config_from_text, load_config
 from spine.wiki.language import PACK_FILES
 from spine.wiki.repo import LinkedFileError
+from tests.helpers import AUTHOR_LINE
 from tests.wiki_helpers import copy_pack
 
 CREATED = "2026-11-19T10:00:00+00:00"
@@ -61,7 +62,7 @@ def _config_with_files(tmp_path: Path) -> tuple[Path, Path, Path]:
     folder = tmp_path / "cfg"
     elsewhere = _write(tmp_path / "elsewhere.md", "prompt\n")
     toml = _write(folder / "spine.toml",
-                  ENRICH + 'tags = "tags.txt"\napi_key_file = "secrets/k"\n'
+                  AUTHOR_LINE + ENRICH + 'tags = "tags.txt"\napi_key_file = "secrets/k"\n'
                   f'prompt = "{elsewhere.as_posix()}"\nmerge_prompt = "missing.md"\n'
                   + HOME + 'page_prompt = "wikis/home/_meta/page.md"\n')
     _write(folder / "tags.txt", "Arbeit\n")
@@ -82,7 +83,7 @@ def test_config_files_never_takes_a_file_in_any_wiki_folder(tmp_path):
     # The home wiki's and a forge wiki's prompt are that wiki's content, versioned
     # there: the part wiki carries the one, a clone brings the other.
     toml = _write(tmp_path / "spine.toml",
-                  ENRICH + 'tags = "tags.txt"\n' + HOME + 'home = true\n'
+                  AUTHOR_LINE + ENRICH + 'tags = "tags.txt"\n' + HOME + 'home = true\n'
                   'page_prompt = "wikis/home/_meta/page.md"\n'
                   '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\nwiki = "team"\n'
                   'page_prompt = "wikis/team/_meta/prompt.md"\n'
@@ -155,7 +156,7 @@ def test_forbidden_paths_are_the_keys_the_database_and_the_archive(tmp_path):
     """Every key file: [enrich]'s, a radar's, and each connection's, also one no sink names
     (Thalamus may read it)."""
     path = _write(tmp_path / "spine.toml",
-                  'db = "d/spine.db"\n[archive]\npath = "raw"\n' + ENRICH
+                  'db = "d/spine.db"\n' + AUTHOR_LINE + '[archive]\npath = "raw"\n' + ENRICH
                   + 'tags = "a.txt"\napi_key_file = "k1"\n'
                   '[hindsight.h]\nurl = "http://h:1"\ntoken_file = "k2"\n'
                   '[sinks.h]\nprovider = "hindsight"\nhindsight = "h"\nbank = "b"\n'
@@ -356,7 +357,7 @@ def test_a_chosen_language_that_is_no_pack_id_names_no_file(tmp_path, enrich, wi
     # config_from_text does not check the packs: a language that is no pack id names no file,
     # none outside the folder languages/.
     path = tmp_path / "spine.toml"
-    _write(path, ENRICH + 'tags = "a.txt"\n' + enrich + HOME + wiki)
+    _write(path, AUTHOR_LINE + ENRICH + 'tags = "a.txt"\n' + enrich + HOME + wiki)
     _write(tmp_path / "a.txt", "A\n")
     for name in PACK_FILES:
         _write(tmp_path / name, "x")

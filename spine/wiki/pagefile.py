@@ -23,6 +23,7 @@ from urllib.parse import quote, unquote
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
+from spine.wiki.authors import SPINE
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
                                  one_line, parse_front_matter, struck)
 from spine.wiki.forges import FORGES
@@ -250,18 +251,18 @@ def page_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
 
 
 def render_page(data: PageData, ctx: PageContext, template: str) -> str:
-    """The page of `data`: the front matter, a blank line, then `template` (a checked page
-    template text) filled in once, `$contents` last (a second pass over the LLM's text would
-    replace `$title` in it). Markers become links relative to the page, named by the chat's date
-    (or the ref, linked to path_of(ref), for a ref without a record in `ctx.chats`). Lists are one
-    line per entry, `—` when empty; the history is newest first; three or more line ends become
-    two, and the page ends with one."""
+    """The page of `data`: the front matter (first `author: "spine"`: the page is spine's), a
+    blank line, then `template` (a checked page template text) filled in once, `$contents` last
+    (a second pass over the LLM's text would replace `$title` in it). Markers become links
+    relative to the page, named by the chat's date (or the ref, linked to path_of(ref), for a
+    ref without a record in `ctx.chats`). Lists are one line per entry, `—` when empty; the
+    history is newest first; three or more line ends become two, and the page ends with one."""
     at = posixpath.dirname(page_path(data.topic))
     content = data.content
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
-    front = {"type": "topic", "topic_id": data.topic, "title": content.title,
+    front = {"author": SPINE, "topic_id": data.topic, "title": content.title,
              "description": content.description, "tags": [data.topic.split("/")[0]],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
@@ -320,7 +321,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
 def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bool],
                   page: str, *, slug: Slug = slug) -> list[str]:
     """The findings on the rendered page `text` at `page` (its path relative to the repo); none
-    means valid: no front matter, `type` other than `topic`, `synthesized` other than true; not
+    means valid: no front matter, `author` other than `spine`, `synthesized` other than true; not
     exactly one H1, or an H1 that is not the first heading; a heading of `headings` that is not
     exactly once a `## ` line; a relative link that leaves the repo or whose target (relative to
     the repo) `exists` does not know; an anchor `#…` that no heading of the page makes by the
@@ -332,8 +333,8 @@ def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bo
     except FrontMatterError as exc:
         findings.append(str(exc))
     else:
-        if front.get("type") != "topic":
-            findings.append(f"type is {front.get('type')!r}, want 'topic'")
+        if front.get("author") != SPINE:
+            findings.append(f"author is {front.get('author')!r}, want {SPINE!r}")
         if front.get("synthesized") is not True:
             findings.append(f"synthesized is {front.get('synthesized')!r}, want true")
     body = _body(text)

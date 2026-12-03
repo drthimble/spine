@@ -12,9 +12,14 @@ from spine_app.instance import open_instance
 from spine_app.queries.settings import read_settings
 from tests.app_helpers import BASE, OWN, SETTINGS_PARTS, settings_page, settings_raw
 from tests.app_html import Node, form, is_open, notes, parse
+from tests.helpers import AUTHOR, AUTHOR_LINE
 
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki needs (config.author_missing; the app's home wiki waits for it).
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
+# The source alone, for what the author card does without one.
+SOURCE_WITHOUT_AUTHOR = SOURCE.replace(AUTHOR_LINE, "")
 
 
 @pytest.fixture
@@ -272,6 +277,7 @@ CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", 
 
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
+author = "{AUTHOR}"
 [[sources]]
 path = "chats"
 format = "claude-chat"

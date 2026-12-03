@@ -20,10 +20,12 @@ from spine_app.queries.facts import read_facts                  # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
                                runner, secret)
 from tests.app_html import Node, english_page, parse           # noqa: E402
-from tests.helpers import ingest_copy                           # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy              # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki or facts sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 FACTS = ('\n[wikis.facts]\nweb_url = "https://forge.invalid/o/facts"\nforge = "forgejo"\n'
          'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "facts"\nwiki = "facts"\n'
          'repo = "facts"\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')

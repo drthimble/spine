@@ -26,14 +26,15 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
     """Set up the home wiki of the spine.toml at `config_path`, as far as it is missing: None
     when there is nothing to do or it is set up now, else why not, in English for the log (the
     settings page names only a code). Nothing to do for a spine.toml the core rejects (the
-    settings show why) or one without [enrich]. Without a wiki that has home = true, HOME_SINK
+    settings show why), one without [enrich] or one without `author` (a wiki's chat files carry
+    it; the core refuses a wiki without it). Without a wiki that has home = true, HOME_SINK
     is added as [sinks.home] (a sink named "home" already, or a change the core refuses, is the
     message instead). Then a home wiki without a connection whose working copy is missing gets
     one from `spine wiki init --sink <name>` (run with `command`); its output is the message when
     it fails."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
-    if cfg is None or cfg.enrich is None:
+    if cfg is None or cfg.enrich is None or cfg.author is None:
         return None
     if not any(sink.provider == "wiki" and sink.home for sink in cfg.sinks.values()):
         if HOME_NAME in cfg.sinks:

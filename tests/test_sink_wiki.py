@@ -1102,7 +1102,7 @@ def test_delete_refuses_a_folder_inside_another_repo(tmp_path):
     text = ('---\nchat_id: "perplexity:abcdefgh"\nchat_date: "2026-06-06"\n'
             'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n')
     file.write_text(text, encoding="utf-8")
-    sink = WikiSink(inner, enrichment_of=lambda document_id: None, pages=None)
+    sink = WikiSink(inner, enrichment_of=lambda document_id: None, pages=None, author="Ada")
     with pytest.raises(WikiRepoError):
         sink.delete(["perplexity:abcdefgh"])
     assert file.read_text(encoding="utf-8") == text

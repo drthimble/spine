@@ -21,7 +21,6 @@ from spine.wiki.chatfile import (
     render_chat_file,
     replace_body,
     scan_chats,
-    set_author,
     struck,
 )
 from spine.wiki.topics import ChatRecord
@@ -33,6 +32,8 @@ FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 ING = "2026-06-06T00:00:00+00:00"
 DOC = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"
+# The user whose chat files these are (spine.toml's `author`).
+AUTHOR = "Ada Example"
 
 
 def _chat(tmp_path, **kwargs):
@@ -69,7 +70,7 @@ def test_chat_path_uses_the_first_event_year_and_eight_chars(tmp_path):
     events = [dataclasses.replace(events[0], ts="2026-01-02T00:00:00+00:00"),
               dataclasses.replace(events[1], ts="2024-12-31T23:59:59+00:00"),
               *events[2:]]
-    cf = render_chat_file(enrichment, events, _default())
+    cf = render_chat_file(enrichment, events, _default(), author=AUTHOR)
     assert cf.path == "chats/2024/perplexity-bfaa5514.md"
 
 
@@ -88,7 +89,7 @@ def test_chat_paths_grow_8_12_full(tmp_path):
         chat_paths("no-source", "2026-03-01T10:00:00Z")
     # A rendered chat file carries the longer names as its fallbacks.
     doc, events, enrichment = _chat(tmp_path)
-    cf = render_chat_file(enrichment, events, _default())
+    cf = render_chat_file(enrichment, events, _default(), author=AUTHOR)
     assert (cf.path, cf.fallbacks) == (
         "chats/2026/perplexity-bfaa5514.md",
         ("chats/2026/perplexity-bfaa551494dd.md",
@@ -97,13 +98,14 @@ def test_chat_paths_grow_8_12_full(tmp_path):
 
 def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
     doc, events, enrichment = _chat(tmp_path, title="Chats exportieren – Übersicht")
-    cf = render_chat_file(enrichment, events, CHAT_TEMPLATE)
+    cf = render_chat_file(enrichment, events, CHAT_TEMPLATE, author="tcgoellnitz")
     assert isinstance(cf, ChatFile)
     assert (cf.path, cf.chat_id, cf.content_fp) == (
         "chats/2026/perplexity-bfaa5514.md", doc, enrichment.content_fp)
+    # The author line first: the chat file is spine's, of the user tcgoellnitz; no `type`.
     assert cf.text.startswith(
         "---\n"
-        'type: "chat"\n'
+        'author: "spine:tcgoellnitz"\n'
         f'chat_id: "{DOC}"\n'
         'source: "perplexity"\n'
         'title: "Chats exportieren – Übersicht"\n'
@@ -114,24 +116,25 @@ def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
         'topics: ["ai/x"]\n'
         "---\n\n# Chats exportieren – Übersicht\n")
     fm = read_front_matter(cf.text)
+    assert "type" not in fm
     assert (fm["chat_id"], fm["content_fingerprint"], fm["topics"]) == (
         doc, enrichment.content_fp, ["ai/x"])
-    assert (fm["type"], fm["source"], fm["chat_date"], fm["updated"], fm["tags"]) == (
-        "chat", "perplexity", "2026-06-06T00:00:00+00:00", "2026-06-06", ["ai"])
+    assert (fm["author"], fm["source"], fm["chat_date"], fm["updated"], fm["tags"]) == (
+        "spine:tcgoellnitz", "perplexity", "2026-06-06T00:00:00+00:00", "2026-06-06", ["ai"])
     # A title with line breaks (JSON keeps U+2028 as is) stays on its front matter line.
     odd = dataclasses.replace(
-        enrichment, result={**enrichment.result, "title": "a\nb c: ---\r\n---"})
-    assert read_front_matter(render_chat_file(odd, events, _default()).text)["title"] \
-        == "a\nb c: ---\r\n---"
-    # DEL and the C1 controls, which a YAML reader (Thalamus) refuses raw, are escaped there, and
-    # so are those of set_author's line; JSON reads them back the same.
+        enrichment, result={**enrichment.result, "title": "a\nb c: ---\r\n---"})
+    assert read_front_matter(render_chat_file(odd, events, _default(), author=AUTHOR).text)[
+        "title"] == "a\nb c: ---\r\n---"
+    # DEL and the C1 controls, which a YAML reader (Thalamus) refuses raw, are escaped there, in
+    # the author line too; JSON reads them back the same.
     odd = dataclasses.replace(enrichment, result={**enrichment.result, "title": "a\x7fb\x85c\x9f"})
-    text = set_author(render_chat_file(odd, events, _default()).text, "A\x80")
+    text = render_chat_file(odd, events, _default(), author="A\x80").text
     front = text[:text.index("\n---\n", 4)]
     assert not re.search("[\x7f-\x9f]", front)
     assert 'title: "a\\u007fb\\u0085c\\u009f"' in front
     fm = read_front_matter(text)
-    assert (fm["title"], fm["author"]) == ("a\x7fb\x85c\x9f", "A\x80")
+    assert (fm["title"], fm["author"]) == ("a\x7fb\x85c\x9f", "spine:A\x80")
 
 
 def test_primary_topics_come_first(tmp_path):
@@ -141,7 +144,7 @@ def test_primary_topics_come_first(tmp_path):
               {"raw": "homelab/c", "role": "secondary", "known": False},
               {"raw": "ai/d", "role": "primary", "known": False}]
     enrichment = dataclasses.replace(enrichment, result={**enrichment.result, "topics": topics})
-    fm = read_front_matter(render_chat_file(enrichment, events, _default()).text)
+    fm = read_front_matter(render_chat_file(enrichment, events, _default(), author=AUTHOR).text)
     assert fm["topics"] == ["ai/a", "ai/d", "ai/b", "homelab/c"]
     assert chat_labels(enrichment) == fm["topics"]
 
@@ -157,7 +160,8 @@ def test_body_lines_and_empty_lists(tmp_path):
               "rejected": [],
               "hard_facts": [fact, {**fact, "value": "30010", "scope": "mini",
                                     "status": "discussed", "origin": "user"}]}
-    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default(),
+                          author=AUTHOR)
     body = cf.text.split("\n---\n\n", 1)[1]
     assert body == (
         "# T\n"
@@ -189,7 +193,7 @@ def test_body_lines_and_empty_lists(tmp_path):
 def test_yaml_style_hand_edits_are_read():
     fm = read_front_matter(
         "---\n"
-        "type: chat\n"
+        "author: spine:ada\n"
         'chat_id: "perplexity:abc"\n'
         "title: Plain text\n"
         "chat_date: 2026-07-14\n"
@@ -199,7 +203,7 @@ def test_yaml_style_hand_edits_are_read():
         "---\n"
         "\n"
         "# Plain text\n")
-    assert fm == {"type": "chat", "chat_id": "perplexity:abc", "title": "Plain text",
+    assert fm == {"author": "spine:ada", "chat_id": "perplexity:abc", "title": "Plain text",
                   "chat_date": "2026-07-14", "content_fingerprint": "fp",
                   "tags": ["ai", "homelab"], "topics": ["ai/x", "homelab/y"]}
     # Raw labels are kept as written; they only have to normalise to a topic path.
@@ -248,7 +252,7 @@ def test_front_matter_errors():
 def test_scan_lists_records_and_unreadable_files(tmp_path):
     doc, events, enrichment = _chat(tmp_path)
     repo = tmp_path / "wiki"
-    cf = render_chat_file(enrichment, events, _default())
+    cf = render_chat_file(enrichment, events, _default(), author=AUTHOR)
     (repo / cf.path).parent.mkdir(parents=True)
     (repo / cf.path).write_text(cf.text, encoding="utf-8")
     (repo / "chats/2026/broken.md").write_text("# no front matter\n", encoding="utf-8")
@@ -339,7 +343,7 @@ def test_scan_chats_sets_body_fp(tmp_path):
 
 def test_parse_front_matter_has_no_chat_checks():
     # The reading a page shares with a chat file: no chat keys required.
-    assert parse_front_matter('---\ntype: "topic"\n---\n') == {"type": "topic"}
+    assert parse_front_matter('---\nauthor: "spine"\n---\n') == {"author": "spine"}
     assert parse_front_matter("---\ntitle: Plain\nsee: [a, b]\n# note\n\n---\nbody\n") == {
         "title": "Plain", "see": ["a", "b"]}
     with pytest.raises(FrontMatterError, match="no front matter"):
@@ -348,7 +352,7 @@ def test_parse_front_matter_has_no_chat_checks():
         parse_front_matter("---\n- x\n---\n")
     # read_front_matter still checks the chat keys.
     with pytest.raises(FrontMatterError, match="chat_id: missing"):
-        read_front_matter('---\ntype: "topic"\n---\n')
+        read_front_matter('---\nauthor: "spine"\n---\n')
 
 
 def test_chat_template_errors(tmp_path):
@@ -375,7 +379,7 @@ def test_custom_template_is_used(tmp_path):
     doc, events, enrichment = _chat(tmp_path)
     path = tmp_path / "mine.md"
     path.write_text("$title|$source|$chat_date|$summary|$open_questions|$$\n", encoding="utf-8")
-    cf = render_chat_file(enrichment, events, load_chat_template(path))
+    cf = render_chat_file(enrichment, events, load_chat_template(path), author=AUTHOR)
     assert cf.text.endswith(
         "\n---\n\nT|perplexity|2026-06-06|Prose, 150-400 words, chronological within the chat."
         "|- How stable is topic normalisation?|$\n")
@@ -384,7 +388,7 @@ def test_custom_template_is_used(tmp_path):
 
 def test_records_without_a_topic_have_no_topic_prefix(tmp_path):
     doc, events, enrichment = _chat(tmp_path, topics=())     # every record's topic is ""
-    cf = render_chat_file(enrichment, events, _default())
+    cf = render_chat_file(enrichment, events, _default(), author=AUTHOR)
     assert read_front_matter(cf.text)["topics"] == []
     assert "``" not in cf.text
     for line in ("- Summaries live in git, no own database\n",
@@ -402,7 +406,8 @@ def test_list_items_stay_one_line(tmp_path):
               "state_changes": [{"topic": "ai/x", "before": "a\nb", "after": "c\n\nd"}],
               "rejected": [{"topic": "ai/x", "option": "x\ny", "reason": "because\nof z"}],
               "open_questions": ["Why\nnot?"]}
-    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default(),
+                          author=AUTHOR)
     for line in ("\n- `ai/x` Summaries live in git now (~~Own database~~)\n- `ai/x` Kept\n",
                  "\n- `ai/x` ~~a b~~ → c d\n",
                  "\n- `ai/x` ~~x y~~: because of z\n",
@@ -421,7 +426,7 @@ def test_chat_file_has_no_hard_facts(tmp_path):
     doc, events, enrichment = _chat(tmp_path)
     result = {**enrichment.result, "hard_facts": FACTS}
     text = render_chat_file(dataclasses.replace(enrichment, result=result), events,
-                            _default()).text
+                            _default(), author=AUTHOR).text
     body = text.split("\n---\n\n", 1)[1]
     for fact in FACTS:
         assert fact["value"] not in body
@@ -445,7 +450,8 @@ def test_empty_struck_through_fields_render_a_dash(tmp_path):
         result = {**enrichment.result,
                   "state_changes": [{"topic": topic, "before": " \n", "after": "now"}],
                   "rejected": [{"topic": topic, "option": "", "reason": "never offered"}]}
-        cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+        cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default(),
+                          author=AUTHOR)
         assert "~~~~" not in cf.text
         assert f"\n{prefix}— → now\n" in cf.text
         assert f"\n{prefix}—: never offered\n" in cf.text
@@ -460,7 +466,7 @@ def test_struck_takes_its_text_on_one_line():
 def test_title_heading_stays_one_line(tmp_path):
     # The body's `# $title` takes the title on one line; the front matter keeps it verbatim.
     doc, events, enrichment = _chat(tmp_path, title="Two\nlines \r\n  here")
-    cf = render_chat_file(enrichment, events, _default())
+    cf = render_chat_file(enrichment, events, _default(), author=AUTHOR)
     assert "\n---\n\n# Two lines here\n\nperplexity · 2026-06-06\n" in cf.text
     assert read_front_matter(cf.text)["title"] == "Two\nlines \r\n  here"
 
@@ -523,28 +529,6 @@ def test_find_chat_file_raises_on_an_unreadable_name(tmp_path):
         find_chat_file(tmp_path, DOC, TS)
 
 
-def test_set_author_adds_or_replaces_and_keeps_bytes():
-    # A hand-edited file with CRLF line ends: the line is added before the closing `---`, with
-    # the front matter's line end; an `author:` in the body is not the front matter's.
-    crlf = ('---\r\ntype: "chat"\r\n# a comment\r\ntopics: [ai/x]  \r\n---\r\n\r\n'
-            "author: not this\r\n---\r\n")
-    added = set_author(crlf, "Ada Example")
-    assert added == crlf.replace("topics: [ai/x]  \r\n---\r\n",
-                                 'topics: [ai/x]  \r\nauthor: "Ada Example"\r\n---\r\n', 1)
-    assert parse_front_matter(added)["author"] == "Ada Example"
-    assert set_author(added, "Ada Example") == added                  # idempotent
-    assert set_author(added, "Zoë") == added.replace('"Ada Example"', '"Zoë"')
-    # An existing line (YAML-style too) is replaced where it stands, every one of them.
-    lf = "---\nauthor: Someone Else\ntopics: []\nauthor: \"x\"\n---\n\nbody\n"
-    assert set_author(lf, "Ada") == '---\nauthor: "Ada"\ntopics: []\nauthor: "Ada"\n---\n\nbody\n'
-    assert set_author("---\ntopics: []\n---\n", "Ada") == '---\ntopics: []\nauthor: "Ada"\n---\n'
-    for broken in ("author: x\n\nbody\n", "---\ntopics: []\n"):
-        with pytest.raises(FrontMatterError, match="^no front matter"):
-            set_author(broken, "Ada")
-    with pytest.raises(FrontMatterError, match="^line 2: 'not key value' is not key: value$"):
-        set_author("---\nnot key value\n---\n", "Ada")
-
-
 def test_author_must_be_a_string():
     for author in ("5", "null", '["Ada"]'):
         with pytest.raises(FrontMatterError, match="^author: must be a string$"):
@@ -602,7 +586,7 @@ def test_replace_body_of_its_own_body_gives_the_rendered_file_back(tmp_path):
     """A rendered chat file whose body is replaced by its own body (chat_file_body) stays byte
     for byte the same: the blank line after the front matter is render_chat_file's."""
     _, events, e = _chat(tmp_path)
-    rendered = render_chat_file(e, events, _default())
+    rendered = render_chat_file(e, events, _default(), author=AUTHOR)
     assert replace_body(rendered.text, chat_file_body(rendered.text)) == rendered.text
 
 

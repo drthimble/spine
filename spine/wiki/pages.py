@@ -4,8 +4,9 @@ The chats that flow into a generated page are folded onto it, or it is rebuilt f
 which rewrites the labels of the chats that move; the page data of a topic without a generated page
 is deleted; every generated page is rendered from its data and checked before it is written.
 
-`pages/` is spine's alone: every page there is generated (the user's own pages live in
-`notes/`), whatever its front matter says. A page that fails is reported and its page file stays as it was (none, for a new one); its page data
+`pages/` is spine's alone: every page there is generated (the user's own pages live anywhere
+outside `chats/`, `pages/` and the folders starting with `_`), whatever its front matter says. A
+page that fails is reported and its page file stays as it was (none, for a new one); its page data
 keeps the batches done, so the next run goes on from there. The other pages go on. Every file
 goes through repo.write_file, so a run without changes calls no LLM and writes nothing."""
 from __future__ import annotations

@@ -32,7 +32,7 @@ from spine_app.web import chats as chats_web, filters  # noqa: E402
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
 from tests.wiki_helpers import git, init_repo                   # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, body_field,  # noqa: E402,F401
                                client, in_english, runner, secret, wait_until)
@@ -44,7 +44,9 @@ LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA
 BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki or facts sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'

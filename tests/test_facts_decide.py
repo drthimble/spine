@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 from contextlib import closing
+from dataclasses import replace
 
 import pytest
 
@@ -16,7 +17,7 @@ from spine.facts import decide
 from spine.facts.decide import Decided, FactsError
 from spine.facts.store import Fact, FactStore
 from spine.wiki.git import author_of
-from tests.helpers import needs_git
+from tests.helpers import AUTHOR_LINE, needs_git
 from tests.test_cli_facts import _FactsSetup
 from tests.test_sink_facts import PAGE
 from tests.wiki_helpers import git
@@ -34,19 +35,25 @@ def fact(key: str = "Grafana port", value: str = "3001", doc: str = "doc-1",
 
 
 class _Decide(_FactsSetup):
-    """_FactsSetup with PAGE_UPDATED on origin and in the clone, spine.toml's `author` Ann (unless
-    `author` is False), and `propose` putting facts into the inbox with one proposal."""
+    """_FactsSetup with PAGE_UPDATED on origin and in the clone, spine.toml's `author` Ann and her
+    email (unless `author` is False: then the loaded config has no author, which load_config
+    refuses for a facts sink, so decide's own check is what is tested), and `propose` putting
+    facts into the inbox with one proposal."""
 
     def __init__(self, tmp_path, monkeypatch, *, author: bool = True):
         super().__init__(tmp_path, monkeypatch)
         if author:
-            self.cfg.write_text('author = "Ann"\nauthor_email = "ann@example.org"\n'
-                                + self.cfg.read_text(encoding="utf-8"), encoding="utf-8")
+            self.cfg.write_text(self.cfg.read_text(encoding="utf-8").replace(
+                AUTHOR_LINE, 'author = "Ann"\nauthor_email = "ann@example.org"\n'),
+                encoding="utf-8")
         self.web_commit({PAGE: PAGE_UPDATED}, "updated")
         git(self.repo, "pull", "-q", "origin", "main")
         self.config = load_config(self.cfg)
+        if not author:
+            self.config = replace(self.config, author=None, author_email=None)
         self.sink = self.config.sinks["facts"]
-        self.author = author_of(self.config.author, self.config.author_email)
+        self.author = (author_of(self.config.author, self.config.author_email) if author
+                       else None)
 
     def propose(self, *facts: Fact, old: str = OLD, new: str = NEW) -> int:
         with closing(FactStore(self.db)) as store:

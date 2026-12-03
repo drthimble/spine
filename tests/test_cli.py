@@ -18,8 +18,8 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, assert_said, del
                                enrich_block, enrich_now, hindsight_posts, hindsight_sink,
                                log_state, runs, toml)
 from tests.fakes import FailingDeleteSink, NoDeleteSink
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
-                           dir_with_a_latin1_file, export_zip, ingest_copy,
+from tests.helpers import (AUTHOR_LINE, FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS,
+                           capture_posts, copy_to, dir_with_a_latin1_file, export_zip, ingest_copy,
                            needs_an_unlistable_folder, needs_git, raising, read_events,
                            unlistable_folder, unsearchable_folder)
 
@@ -693,7 +693,7 @@ def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
     git(team, "add", "-A")
     git(team, "commit", "-q", "-m", "tags")
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + '[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
                          + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
@@ -2675,7 +2675,7 @@ def test_check_with_messages_puts_the_code_before_its_line(tmp_path, monkeypatch
 
 def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypatch, capsys):
     from spine.messages import MESSAGES_ENV
-    cfg = toml(tmp_path, WIKI)
+    cfg = toml(tmp_path, AUTHOR_LINE + WIKI)
     argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--sink", "wiki"]
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(argv) == 2
@@ -2705,7 +2705,7 @@ def test_check_of_the_tag_lists_names_the_codes(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
     (tmp_path / "team" / "_meta" / "tags.txt").mkdir(parents=True)      # unreadable: a folder
-    cfg = toml(tmp_path, ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
+    cfg = toml(tmp_path, AUTHOR_LINE + ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
                + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
                + enrich_block(tmp_path))
     argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]

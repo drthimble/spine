@@ -22,7 +22,7 @@ from spine.sink.cursor import CursorStore
 from spine.messages import MESSAGES_ENV
 from tests.cli_helpers import ONE_SINK, WIKI, assert_said, toml
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import ingest_copy, read_events
+from tests.helpers import AUTHOR_LINE, ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -696,7 +696,7 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
         cursor.set("wiki", str((tmp_path / "wiki").resolve()), 3)
         cursor.set("radar", "", 3)
     src = _backup_of(one, tmp_path / "b" / "copy.db")
-    cfg = toml(tmp_path, ONE_SINK + WIKI)
+    cfg = toml(tmp_path, AUTHOR_LINE + ONE_SINK + WIKI)
     lora = second if first == base else first
     rc, lines = _restore(str(_zip(src)), "--db", str(db), "--config", str(cfg), capsys=capsys)
     assert rc == 2

@@ -8,7 +8,7 @@ from spine.cli import main
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, delete_setup,
                                enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
-from tests.helpers import ingest_copy, needs_git, text
+from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy, needs_git, text
 from datetime import UTC
 
 
@@ -68,7 +68,7 @@ def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = ""):
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + wiki_keys + enrich_block(tmp_path)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI + wiki_keys + enrich_block(tmp_path)
                          + enrich_keys)
     return db, doc, repo, cfg
 
@@ -213,7 +213,7 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     assert out[1:] == ["1 open for wiki"]
     assert main(["approvals", "--sink", "wiki", "--show", doc, "--config", str(cfg)]) == 0
     shown = capsys.readouterr().out
-    assert shown.startswith(f'---\ntype: "chat"\nchat_id: "{doc}"\n')
+    assert shown.startswith(f'---\nauthor: "spine:{AUTHOR}"\nchat_id: "{doc}"\n')
     assert main(["approve", doc, "--sink", "wiki", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "next sync delivers 1 chat(s) to wiki"
     assert commits(repo) == before
@@ -322,7 +322,7 @@ def test_cli_wiki_without_a_wiki_sink_is_rc2(tmp_path, monkeypatch, capsys):
     assert main(["wiki", "relabel", "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
     # --sink must name the wiki sink.
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + ONE_SINK + WIKI)
     for name in ("main", "nope"):
         assert main(["wiki", "relabel", "--sink", name, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [
@@ -331,7 +331,7 @@ def test_cli_wiki_without_a_wiki_sink_is_rc2(tmp_path, monkeypatch, capsys):
 
 def test_cli_wiki_without_enrich_is_rc2(tmp_path, capsys):
     db = tmp_path / "k.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI)
     for argv in (["regen", "--all"], ["relabel"], ["relabel", "--sink", "wiki"]):
         capsys.readouterr()
         assert main(["wiki", *argv, "--config", str(cfg)]) == 2
@@ -491,7 +491,7 @@ def test_cli_wiki_rewrite_refusals(tmp_path, monkeypatch, capsys):
                  f"(e.g. 2026-11-24T10:00:00+00:00): {since!r}")
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(db)[0].details == {"error": error}
-    no_enrich = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="no-enrich.toml")
+    no_enrich = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI, name="no-enrich.toml")
     assert main(["wiki", "rewrite", "--config", str(no_enrich)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "wiki rewrite: needs [enrich] in spine.toml (the chat files are written from the "
@@ -627,7 +627,7 @@ def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     from tests.wiki_helpers import commits, init_repo
     db, _ = _wiki_ssot(tmp_path, enriched=False)
     repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     error = "sink 'wiki': needs the enrichment but no [enrich] is configured (non-LLM mode)"
@@ -646,7 +646,7 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
     outer = init_repo(tmp_path / "outer")
     (outer / "wiki").mkdir()
     wiki = WIKI.replace('repo = "wiki"', 'repo = "outer/wiki"')
-    cfg = toml(tmp_path, f'db = "{db}"\n' + wiki + ONE_SINK + enrich_block(tmp_path))
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + wiki + ONE_SINK + enrich_block(tmp_path))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     error = (f"sink 'wiki': wiki repo {outer / 'wiki'} is not the top of a git work tree "
@@ -674,7 +674,7 @@ def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, caps
     from tests.wiki_helpers import commits, init_repo, page_reply
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI + _PROMOTE
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + ONE_SINK + WIKI + _PROMOTE
                          + 'page_prompt = "page-prompt.md"\n'
                            'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
                          + enrich_block(tmp_path))
@@ -748,7 +748,7 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
                     f'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n', encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "synced")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + WIKI)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + ONE_SINK + WIKI)
     capsys.readouterr()
     assert main(["delete", doc, "--config", str(cfg)]) == 2
     assert "sinks: main, wiki" in capsys.readouterr().out.splitlines()
@@ -773,7 +773,7 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + ONE_SINK + enrich_block(tmp_path))
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI + ONE_SINK + enrich_block(tmp_path))
     real_build, real_recorded = wiring.build_sink, cli._run_recorded
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         FakeSink() if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
@@ -838,12 +838,13 @@ class _ForgeWiki:
     its default branch main) as its origin, and `web`, another clone of origin, stands in for
     the forge's web editor. FORGES["forgejo"] is patched to build `forge` (a FakeForge; `built`
     notes the web_url and token of each build), the token is in SPINE_TEST_TOKEN, and every
-    other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys),
+    other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys; by
+    default the author a wiki needs),
     `sinks`, then the wiki sink on its connection of `forge_keys` (cloning origin) with
     `wiki_keys`, then [enrich]."""
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
-                 top=""):
+                 top=AUTHOR_LINE):
         from spine import wiring
         from tests.fakes import FakeSink
         from spine.wiki.forges import FORGES
@@ -1319,7 +1320,7 @@ def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
     clone_from(monkeypatch, url or bare)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + _wiki_on_forge(wiki_keys)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + _wiki_on_forge(wiki_keys)
                + "".join(sinks))
     return db, cfg, bare
 
@@ -1772,7 +1773,9 @@ def test_print_finish_shows_what_publish_returned(capsys):
 
 _AUTHOR = "Ada Example"
 _OWN = '[sinks.own]\nprovider = "wiki"\nrepo = "own"\nhome = true\n'
-_TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "team"\nwith_author = true\n'
+_TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
+# The author line of the chat files of _AUTHOR.
+_AUTHOR_LINE = f'author: "spine:{_AUTHOR}"'
 _SUMMARY_1 = "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"
 _HOME_WAITS = ("1 conversation(s) wait for the home wiki (no chat file there for their current "
                "state): run `spine sync` with the home wiki first.")
@@ -1797,7 +1800,7 @@ def _wikis_toml(tmp_path, db, *sinks: str, name: str = "spine.toml"):
 
 def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys: str = ""):
     """BASE in a fresh SSOT, enriched on ai/topic-layer (which stays a candidate: no page, no
-    LLM call), the fresh git repos `own` (the home wiki) and `team` (with_author), and a
+    LLM call), the fresh git repos `own` (the home wiki) and `team`, and a
     spine.toml with both wikis (plus `own_keys` and `team_keys` in their tables), the team wiki
     first with `team_first`: (db, doc, own, team, cfg)."""
     from tests.wiki_helpers import init_repo
@@ -1852,11 +1855,10 @@ def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
 
 @needs_git
 def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsys):
-    """The team wiki's chat file is the home wiki's, a hand edit included, with the instance's
-    author (with_author) and under the same name: a copy, not rendered from the SSOT. The home
-    wiki, without with_author, has no author line. The CLI hands the home wiki's working copy to
-    the team wiki only, and a Publisher to neither (no forge)."""
-    from spine.wiki.chatfile import set_author
+    """The team wiki's chat file is the home wiki's, a hand edit and its author line
+    `spine:<author>` included, and under the same name: a copy, not rendered from the SSOT. The
+    CLI hands the home wiki's working copy to the team wiki only, and a Publisher to neither (no
+    forge)."""
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     llm = _LLM(monkeypatch)
     built = _capture_builds(monkeypatch)
@@ -1864,10 +1866,10 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsy
     home_file = chat_files(own)[doc]
     edited = text(home_file) + "My own note.\n"
     home_file.write_bytes(edited.encode("utf-8"))
-    assert "author:" not in edited
+    assert edited.startswith(f"---\n{_AUTHOR_LINE}\n")
     assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
     copy = chat_files(team)[doc]
-    assert text(copy) == set_author(edited, _AUTHOR)
+    assert text(copy) == edited
     assert copy.relative_to(team) == home_file.relative_to(own)
     assert built["own"].home is None and built["team"].home.resolve() == own.resolve()
     assert built["own"].publisher is None and built["team"].publisher is None
@@ -1898,7 +1900,6 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
     waits for (rc 0: waiting is no failure). Once the home wiki ran, the next `--sink team`
     delivers it from the retry list, from the home wiki as its last run left it."""
     from spine.sink.cursor import CursorStore
-    from spine.wiki.chatfile import set_author
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     llm = _LLM(monkeypatch)
     capsys.readouterr()
@@ -1923,7 +1924,7 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
     assert capsys.readouterr().out.splitlines()[:2] == [
         f"[1/1] {doc} -> 1 items",
         "new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"]
-    assert text(chat_files(team)[doc]) == set_author(text(chat_files(own)[doc]), _AUTHOR)
+    assert text(chat_files(team)[doc]) == text(chat_files(own)[doc])
     assert all(client.calls == [] for client in llm.clients)
 
 
@@ -1932,7 +1933,6 @@ def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypat
     """End to end: you correct a shared summary in your home wiki and the chat does
     not change. The next sync takes the correction into the team wiki (its own commit), without
     an LLM call; a second sync changes nothing."""
-    from spine.wiki.chatfile import set_author
     from tests.wiki_helpers import commits, git
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     llm = _LLM(monkeypatch)
@@ -1948,7 +1948,7 @@ def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypat
     finish = [line for line in out if line.startswith("  finish: ")]
     assert finish == [_FINISH_QUIET, _synced(_FINISH_QUIET, 1).replace("committed=False",
                                                                        "committed=True")]
-    assert text(copy) == set_author(corrected, _AUTHOR)
+    assert text(copy) == corrected
     assert commits(team)[0] == ("spine: 0 new, 0 rewritten, 1 synced chats; 0 pages written; "
                                 "0 topics, 1 candidates")
     before = commits(team), commits(own)
@@ -2068,7 +2068,7 @@ def test_relabel_and_regen_of_another_wiki(tmp_path, monkeypatch, capsys):
     assert " chats_synced=0 " in out[1] and out[1].endswith(" committed=True")
     copied = text(copy)
     assert 'topics: ["ai/topic-layer/export", "ai/other"]' in copied
-    assert f'author: "{_AUTHOR}"' in copied
+    assert copied.startswith(f"---\n{_AUTHOR_LINE}\n")
     assert runs(db)[0].details["wiki"]["sink"] == "team"
     assert main(["wiki", "regen", "--all", "--sink", "team", "--config", str(cfg)]) == 0
     record = runs(db)[0]
@@ -2283,7 +2283,8 @@ def _summary_setup(tmp_path, team_keys: str = "", *sinks: str):
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + _SUMMARY_SINK + team_keys + WIKI + "".join(sinks)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE
+               + _SUMMARY_SINK + team_keys + WIKI + "".join(sinks)
                + enrich_block(tmp_path))
     return db, doc, repo, cfg
 
@@ -2543,11 +2544,11 @@ _GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"     # BA
 _BODY = "# Korrigiert\n\nÄnderung über ein Textfeld: Größe und Maß\n"
 
 
-def _edit_setup(tmp_path, *, synced: bool = True, top: str = ""):
+def _edit_setup(tmp_path, *, synced: bool = True, top: str = AUTHOR_LINE):
     """An SSOT with BASE enriched, a home wiki (the only wiki, without pages, so no LLM call)
     and, with `synced`, BASE's chat file written into it by a sync: (db, doc, repo, cfg). The
     sync needs [enrich]; `spine wiki edit` does not (test_wiki_edit_needs_no_enrich). `top`:
-    more top-level keys of the config."""
+    the top-level keys of the config (by default the author a wiki needs)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
@@ -2599,13 +2600,11 @@ _AUTHOR_KEYS = 'author = "Jörg Müller"\nauthor_email = "joerg@example.org"\n'
 @needs_git
 @pytest.mark.parametrize("top, author", [
     (_AUTHOR_KEYS, ("Jörg Müller", "joerg@example.org")),
-    ('author = "Jörg Müller"\n', ("Jörg Müller", "spine-test@example.invalid")),
-    ('author_email = "joerg@example.org"\n', ("Spine Test", "joerg@example.org")),
-    ("", ("Spine Test", "spine-test@example.invalid"))])
+    ('author = "Jörg Müller"\n', ("Jörg Müller", "spine-test@example.invalid"))])
 def test_the_run_and_the_edit_commit_name_the_configured_author(tmp_path, capsys, top, author):
     """spine.toml's author and author_email are the author of the run's commit and of `spine
-    wiki edit`'s (each alone too; neither: git's identity, as before); the committer stays the
-    machine's git identity."""
+    wiki edit`'s (without author_email: git's own email); the committer stays the machine's git
+    identity. A wiki always has an author (config.author_missing)."""
     from tests.wiki_helpers import MACHINE, idents
     db, doc, repo, cfg = _edit_setup(tmp_path, top=top)
     assert idents(repo) == (*author, *MACHINE)                     # the run's commit
@@ -2884,7 +2883,7 @@ def test_wiki_edit_unreadable_file_is_rc2(tmp_path, capsys):
 def test_wiki_edit_needs_no_enrich(tmp_path, capsys):
     """A config without [enrich] (the chat file written by another config): edit works."""
     db, doc, repo, cfg = _edit_setup(tmp_path)
-    plain = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="plain.toml")
+    plain = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI, name="plain.toml")
     body = tmp_path / "body.md"
     body.write_text(_BODY, encoding="utf-8")
     capsys.readouterr()

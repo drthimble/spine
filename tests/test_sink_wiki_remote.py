@@ -221,7 +221,7 @@ def test_a_publisher_needs_the_sinks_name_and_clone_url(tmp_path):
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki", clone_url="r")
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
-                       pages=None, publisher=publisher)
+                       pages=None, publisher=publisher, author="Ada")
     with pytest.raises(WikiRepoError) as exc:
         missing.pull()                                # check_repo first
     assert "does not exist" in str(exc.value)

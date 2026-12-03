@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -28,7 +27,7 @@ from spine.schema import Event
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotRendered, chat_labels, chat_paths,
                                  home_chat_file, keep_split_labels, parse_front_matter,
                                  read_front_matter, relabel_chats, render_chat_file,
-                                 rewrite_topics, scan_chats, set_author)
+                                 rewrite_topics, scan_chats)
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
@@ -79,10 +78,11 @@ class WikiSink:
     `home` is the working copy of the home wiki (v2-wiki-team-app-design §5.5.5); None means this
     wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
     rendering it (the chat template is not used), and every finish first makes the copies equal to
-    the home wiki's files (_sync_from_home). `author` (`with_author`) is set in every chat file this
-    wiki writes; without it, a copy keeps the home file's `author` line as it is. `commit_author`
-    (git.Author: spine.toml's `author` and `author_email`, whatever `with_author` says) is the
-    author of every commit it makes, the keep commit too; None leaves git's identity. `name` is
+    the home wiki's files (_sync_from_home). `author` is spine.toml's: every chat file this wiki
+    renders starts with `author: "spine:<author>"` (render_chat_file); a copy keeps the home
+    file's `author` line as it is. `commit_author` (git.Author: spine.toml's `author` and
+    `author_email`) is the author of every commit it makes, the keep commit too; None leaves
+    git's identity. `name` is
     the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
     for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema)."""
     enrichment = "required"
@@ -92,7 +92,7 @@ class WikiSink:
                  pages: PageSetup | None, rules: Rules = Rules(),
                  chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
-                 home: str | Path | None = None, author: str | None = None,
+                 home: str | Path | None = None, author: str,
                  commit_author: Author | None = None, name: str = "wiki",
                  forge: str | None = None) -> None:
         self.repo = Path(repo)
@@ -127,8 +127,8 @@ class WikiSink:
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
-        """The chat file of the chat, from its stored enrichment, with the `author` line when the
-        wiki has an author (set_author); [] without events. `tags` are not used: the tags come
+        """The chat file of the chat, from its stored enrichment, its author the wiki's
+        (render_chat_file); [] without events. `tags` are not used: the tags come
         from the enrichment. With `home` the chat file is copied from the home wiki (_copy).
         Raises RuntimeError without an enrichment (the runner counts the chat as failed and
         retries it)."""
@@ -138,10 +138,8 @@ class WikiSink:
             return [self._copy(document_id, events)]
         if self._template is None:
             raise RuntimeError(f"{document_id}: this wiki has no chat template to render with")
-        item = render_chat_file(self._enrichment(document_id), events, self._template)
-        if self._author is not None:
-            item = replace(item, text=set_author(item.text, self._author))
-        return [item]
+        return [render_chat_file(self._enrichment(document_id), events, self._template,
+                                 author=self._author)]
 
     def _copy(self, document_id: str, events: list[Event]) -> ChatFile:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
@@ -161,10 +159,8 @@ class WikiSink:
 
     def _as_copy(self, text: str, labels: Sequence[str]) -> str:
         """`text`, a chat file of the home wiki, as this wiki's copy of it: its `topics` line
-        made `labels` (rewrite_topics), then, if the wiki has an author, its own `author` line
-        (set_author); else the home file's line stays as it is."""
-        text = rewrite_topics(text, labels)
-        return text if self._author is None else set_author(text, self._author)
+        made `labels` (rewrite_topics); its `author` line stays the home file's."""
+        return rewrite_topics(text, labels)
 
     def _enrichment(self, document_id: str) -> Enrichment:
         """The chat's stored enrichment; ChatNotRendered (chat.no_enrichment) without one."""
@@ -477,10 +473,9 @@ class WikiSink:
         - another content fingerprint than the home file's: nothing (the chat changed, and
           delivering it takes the change over; with approval = "manual" after a new approval);
         - the target is the home file's text with this file's `topics` line (labels belong to
-          each wiki) and the wiki's own `author` line, if it has an author (else the home
-          file's line stays as it is);
-        - an `author` of this file (or none) other than the target's: nothing (another author's
-          file);
+          each wiki), its `author` line the home file's (_as_copy);
+        - an `author` of this file (or none) other than the target's: nothing (another
+          person's chat file, `spine:<their name>`, or a file that is no copy);
         - else the file is written (write_file) when it differs from the target.
         An unreadable file on either side is skipped (each wiki's review.md names it, if that
         wiki maintains pages). It never

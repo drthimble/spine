@@ -5,8 +5,9 @@ file. Reading the front matter back is tolerant of YAML-style hand edits; for a 
 what the topic model relies on, so a broken file is reported, never half read. Splitting a page
 changes the labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels),
 and a chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a
-split gave it (keep_split_labels). Another wiki copies the chat file of the home wiki
-(home_chat_file), with its own author line (set_author) and the labels of the enrichment
+split gave it (keep_split_labels). A chat file's first front matter line is its author,
+`spine:<name>` (authors.chat_author), the user whose chat it is. Another wiki copies the chat file
+of the home wiki (home_chat_file), author line included, with the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
 the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
 chat file (replace_body). A chat file holds no hard facts: they go to the facts wiki only."""
@@ -36,7 +37,7 @@ from spine.wiki.topics import ChatRecord, normalize_label
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
                  "rejected", "open_questions")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
-# are strings.
+# are strings. A chat file without `author` is still read: whose it is decides spine.wiki.authors.
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
 _STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
 # What a chat file or page shows for nothing: an empty list or struck-through field, an empty
@@ -102,21 +103,25 @@ def front_matter_line(key: str, value) -> str:
     return f"{key}: {_YAML_UNSAFE.sub(lambda m: f'\\u{ord(m[0]):04x}', text)}"
 
 
-def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
+def render_chat_file(e: Enrichment, events: list[Event], template: str, *,
+                     author: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
-    then `template` (a checked chat template text) filled in. The topics are the enrichment's
-    raw labels, the primary ones first; `updated` is the date of the chat's last message (the
-    date of `chat_date`), as Thalamus reads a page's age. `$title` is on one line (whitespace runs
-    made one space; the front matter keeps the title as it is); `$chat_date` is the date only;
+    then `template` (a checked chat template text) filled in. The front matter starts with
+    `author: "spine:<author>"` (chat_author; `author` is spine.toml's, the user whose chat it
+    is). The topics are the enrichment's raw labels, the primary ones first; `updated` is the
+    date of the chat's last message (the date of `chat_date`), as Thalamus reads a page's age.
+    `$title` is on one line (whitespace runs made one space; the front matter keeps the title as
+    it is); `$chat_date` is the date only;
     every list becomes one line per entry (whitespace runs in its fields made one space; no topic
     prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
     is empty. The enrichment's hard facts are not in the file."""
+    # Imported here: authors imports this module.
+    from spine.wiki.authors import chat_author
     result = e.result
     source = events[0].source
-    front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
-             "chat_date": e.chat_date, "updated": e.chat_date[:10],
-             "content_fingerprint": e.content_fp,
-             "tags": list(e.tags), "topics": chat_labels(e)}
+    front = {"author": chat_author(author), "chat_id": e.document_id, "source": source,
+             "title": e.title, "chat_date": e.chat_date, "updated": e.chat_date[:10],
+             "content_fingerprint": e.content_fp, "tags": list(e.tags), "topics": chat_labels(e)}
     head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
     body = Template(template).substitute(
         title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
@@ -158,17 +163,6 @@ def rewrite_topics(text: str, labels: Sequence[str]) -> str:
     if "topics" not in parse_front_matter(text):
         raise FrontMatterError("topics: missing")
     return _set_key(text, "topics", list(labels))
-
-
-def set_author(text: str, author: str) -> str:
-    """`text` (a file with front matter) with the front matter line `author: <author as JSON>`:
-    every `author` line there is rewritten (as rewrite_topics rewrites `topics`), and without
-    one, the line is added as the last before the closing `---`, ending as the front matter's
-    lines do (CRLF after a first line `---` with CRLF). Every other byte stays, CRLF included;
-    read the file with `read_bytes().decode()`. Raises FrontMatterError on what
-    parse_front_matter refuses, a missing front matter too."""
-    parse_front_matter(text)
-    return _set_key(text, "author", author)
 
 
 def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, str] | None:
@@ -452,20 +446,14 @@ def front_matter_end(lines: list[str]) -> int | None:
 
 def _set_key(text: str, key: str, value) -> str:
     """`text` with each front matter line of `key` made `key: <value as JSON>` (its line end
-    kept), or, without one, that line added as the last before the closing `---`, with the line
-    end of the opening `---`. Every other byte stays. Raises FrontMatterError without a front
-    matter."""
+    kept). Every other byte stays. Raises FrontMatterError without a front matter."""
     line = front_matter_line(key, value)
     lines, end = _front_matter(text)
-    found = False
     for i in range(1, end):
         # A comment's key starts with `#`, so it is never `key`.
         name, sep, _ = lines[i].partition(":")
         if sep and name.strip() == key:
             lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
-            found = True
-    if not found:
-        lines.insert(end, line + ("\r" if lines[0].endswith("\r") else ""))
     return "\n".join(lines)
 
 

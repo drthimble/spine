@@ -199,8 +199,9 @@ class Config:
     # The SSOT file: load_config anchors it to the config's folder (DEFAULT_DB below it when
     # spine.toml names none); a Config built without a file has DEFAULT_DB as it stands.
     db: str = DEFAULT_DB
-    # This instance's author: the author name of every commit spine makes in a wiki; sent by
-    # with_author sinks. author_email: the email of those commits (else git's own).
+    # This instance's author: the name in `author: "spine:<author>"` of a wiki's chat files (a
+    # wiki or facts sink needs one) and the author name of every commit spine makes in a wiki;
+    # sent by with_author sinks. author_email: the email of those commits (else git's own).
     author: str | None = None
     author_email: str | None = None
     sources: list[SourceEntry] = field(default_factory=list)
@@ -378,11 +379,12 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
-# providers whose builder hands the author on, async_sources to those with an async mode, content
-# to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and Hindsight
-# take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url, and
-# api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands in
-# spine.toml). A facts sink takes the connection of its facts wiki (`wiki`, which needs a token),
+# providers whose builder hands the author on when asked (a wiki's chat files always carry it, so
+# with_author there is config.with_author_wiki), async_sources to those with an async mode,
+# content to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and
+# Hindsight take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url,
+# and api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands
+# in spine.toml). A facts sink takes the connection of its facts wiki (`wiki`, which needs a token),
 # its clone (`repo`) and the age limit of its chats; it always pushes directly (no mode, no
 # push_attempts).
 SINK_PROVIDER_KEYS = {
@@ -390,7 +392,7 @@ SINK_PROVIDER_KEYS = {
                             "content", "create_bank"}),
     "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
-                       "language", "with_author"}),
+                       "language"}),
     "facts": frozenset({"wiki", "repo", "max_chat_age_days"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
@@ -720,10 +722,11 @@ def _parse_facts(where: str, s: dict, connection: dict, approval: str) -> dict:
 def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
     """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
     _named_tables). In this order: no key outside _SINK_KEYS; a `provider` of
-    SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on
-    a wiki; `base_url`, `bank` and the connection's name (`wiki`, `hindsight`), where given,
-    non-empty strings, those of _SINK_NEEDS given (nothing gives them at run time). The
-    connection's name (CONNECTION_KEY: a facts sink names a wiki connection) is looked up in
+    SINK_PROVIDER_KEYS; no `with_author` on a wiki (config.with_author_wiki); no key that
+    provider does not take (beside the common ones); `repo` on a wiki; `base_url`, `bank` and
+    the connection's name (`wiki`, `hindsight`), where given, non-empty strings, those of
+    _SINK_NEEDS given (nothing gives them at run time). The connection's name (CONNECTION_KEY:
+    a facts sink names a wiki connection) is looked up in
     `connections` (the checked connections by top-level key of CONNECTIONS, then by name): one
     that is none is config.unknown_connection; the sink keeps the name as `connection`. A
     Hindsight sink takes its connection's url as base_url and its token_env/token_file as
@@ -748,6 +751,8 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     if not isinstance(provider, str) or provider not in SINK_PROVIDER_KEYS:
         raise ConfigError("config.unknown_provider", where=where, provider=repr(provider),
                           valid=providers)
+    if provider == "wiki" and "with_author" in s:
+        raise ConfigError("config.with_author_wiki", where=where)
     _reject_unknown_keys(s, COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
                          "config.keys_not_taken", where=where, provider=provider)
     if provider == "wiki" and "repo" not in s:
@@ -1103,6 +1108,16 @@ def config_from_text(text: str, path) -> Config:
     for sink in sinks.values():
         if sink.with_author and author is None:
             raise ConfigError("config.author_needed", name=sink.name)
+    # A wiki's chat files carry `author: "spine:<author>"` and a facts sink commits as the author:
+    # both need one that names chat files. Imported here: spine.wiki.authors loads the chat files'
+    # module, which loads spine.enrich, which imports this module.
+    from spine.wiki.authors import name_problem
+    named = next((sink for sink in sinks.values() if sink.provider in ("wiki", "facts")), None)
+    if named is not None:
+        if author is None:
+            raise ConfigError("config.author_missing", name=named.name, provider=named.provider)
+        if (why := name_problem(author)) is not None:
+            raise ConfigError("config.author_invalid", author=author, why=why)
 
     enrich = _parse_enrich(data["enrich"], config_dir) if "enrich" in data else None
     # A facts sink reads its facts from the enrichment: without [enrich] it could never deliver.

@@ -19,7 +19,7 @@ from spine.wiki.git import WikiRepoError
 # What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
 # below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
 # `*.md` below pages/, `*.json` below _meta/pages/; write_file's temp files end in `.tmp`) and the
-# generated files; never topics.toml or notes/, even when the user staged them.
+# generated files; never topics.toml or a page of the user's, even when the user staged them.
 WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "INDEX.md", "_meta/mapping.toml",
               "_meta/review.md", "_meta/candidates.md", ":(glob)pages/**/*.md",
               ":(glob)_meta/pages/**/*.json",
@@ -211,9 +211,9 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     """Stage everything in the working copy `repo` (`git add -A`: new, changed and deleted
     files, ignored ones left out) and commit it as one commit with `message`; False, without a
     commit, when nothing differs from HEAD (or, without commits yet, nothing is there). Unlike
-    commit_all it takes what spine never commits too (topics.toml, notes/): the restore of a
-    backup records the whole state. Raises WikiRepoError when git fails (no committer identity
-    included)."""
+    commit_all it takes what spine never commits too (topics.toml, the user's pages): the
+    restore of a backup records the whole state. Raises WikiRepoError when git fails (no
+    committer identity included)."""
     git.output(repo, "add", "-A")
     done = git.run(repo, "diff", "--cached", "--quiet")
     if done.returncode == 0:

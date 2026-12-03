@@ -28,6 +28,10 @@ from spine.log import EventLog, document_title
 from spine.schema import Event, RawEvent, finalize
 
 _FIXTURES = Path(__file__).parent / "fixtures"
+# spine.toml's author, which a wiki or facts sink needs (config.author_missing): the chat files of a
+# wiki carry `author: "spine:<AUTHOR>"`. AUTHOR_LINE is the top-level line that sets it.
+AUTHOR = "Ada Example"
+AUTHOR_LINE = f'author = "{AUTHOR}"\n'
 
 # Per source, a fixture file that ingests to 4 events (hermes, hermes-legacy: two sessions of two
 # turns).

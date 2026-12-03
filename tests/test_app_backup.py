@@ -26,7 +26,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
-from tests.helpers import ingest_copy                           # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy              # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                in_english, log_in, runner, secret, settings_raw, strict,
@@ -36,7 +36,9 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki or facts sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "

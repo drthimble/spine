@@ -658,7 +658,6 @@ home = true
 provider = "wiki"
 repo = "team"
 approval = "manual"
-with_author = true
 """
 # A hand correction of the summary in a chat file: (the text as rendered, the corrected text).
 _CORRECTION = ("Prose, 150-400 words, chronological within the chat.",
@@ -668,7 +667,7 @@ _CORRECTION = ("Prose, 150-400 words, chronological within the chat.",
 def _wikis(tmp_path, monkeypatch):
     """An SSOT holding BASE, enriched on ai/topic-layer (a candidate: no page, no LLM call), and
     LORA, not enriched; the git repos `own` (the home wiki, approval "auto") and `team`
-    (approval "manual", with_author); a spine.toml with author _AUTHOR, both wikis and [enrich].
+    (approval "manual"); a spine.toml with author _AUTHOR, both wikis and [enrich].
     Every LLM client is a FakeChatClient without replies, kept in the returned list:
     (db, cfg, own, team, base_doc, lora_doc, clients)."""
     from tests.fakes import FakeChatClient
@@ -700,9 +699,8 @@ def _show(cfg, doc, capsys) -> str:
 @needs_git
 def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeypatch, capsys):
     """`spine approvals --show` for another wiki prints the copy it would get: the home wiki's
-    chat file, a hand edit included, with the instance's author line; the sync after `spine
+    chat file, a hand edit included, its author line `spine:<author>`; the sync after `spine
     approve` writes exactly that. Showing writes nothing."""
-    from spine.wiki.chatfile import set_author
     from tests.wiki_helpers import commits
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
@@ -711,7 +709,7 @@ def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeyp
     home_file.write_bytes(edited.encode("utf-8"))
     before = commits(team)
     shown = _show(cfg, base_doc, capsys)
-    assert shown == set_author(edited, _AUTHOR) and f'author: "{_AUTHOR}"' in shown
+    assert shown == edited and f'author: "spine:{_AUTHOR}"' in shown
     assert commits(team) == before and chat_files(team) == {}
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
@@ -725,7 +723,6 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
     `(not in the home wiki yet: <reason>)` and `approve` `(not in the home wiki yet)`; a chat
     whose enrichment is not current waits for that (the gate's order), never for the home wiki,
     as before. Nothing is written into the team wiki."""
-    from spine.wiki.chatfile import set_author
     db, cfg, own, team, base_doc, lora_doc, clients = _wikis(tmp_path, monkeypatch)
     assert _show(cfg, base_doc, capsys) == (
         f"(not in the home wiki yet: {base_doc}: no chat file in the home wiki yet)\n")
@@ -752,7 +749,7 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[0].endswith("  (not in the home wiki yet)")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
-    assert _show(cfg, base_doc, capsys) == set_author(text(chat_files(own)[base_doc]), _AUTHOR)
+    assert _show(cfg, base_doc, capsys) == text(chat_files(own)[base_doc])
     assert chat_files(team) == {} and all(client.calls == [] for client in clients)
 
 
@@ -763,7 +760,6 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
     not change reaches the team wiki with the next sync, without a new approval (the chat stays
     approved, nothing waits for a decision) and without an LLM call; a second sync changes
     nothing."""
-    from spine.wiki.chatfile import set_author
     from tests.wiki_helpers import commits, git
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
@@ -780,7 +776,7 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
     (team_finish,) = [line for line in out[out.index("--- sink: team ---"):]
                       if line.startswith("  finish: ")]
     assert " chats_synced=1 " in team_finish and team_finish.endswith(" committed=True")
-    assert text(copy) == set_author(corrected, _AUTHOR)
+    assert text(copy) == corrected
     assert _status(db, base_doc) == "approved"
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == ["0 open for team"]
@@ -797,7 +793,6 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
     the team wiki (approval = "manual") keeps the old copy, also through the sync at the end of
     the run, until the chat is approved again; `--show` shows the new copy (a hand edit of the
     home wiki's new file included) before that."""
-    from spine.wiki.chatfile import set_author
     from tests.wiki_helpers import commits
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
@@ -817,13 +812,13 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
                       if line.startswith("  finish: ")]
     assert " chats_synced=0 " in team_finish and team_finish.endswith(" committed=False")
     home_file = chat_files(own)[base_doc]
-    assert text(copy) == old != set_author(text(home_file), _AUTHOR)
+    assert text(copy) == old != text(home_file)
     assert commits(team) == team_commits and _status(db, base_doc) == "changed"
 
     edited = text(home_file) + "My own note.\n"
     home_file.write_bytes(edited.encode("utf-8"))
     shown = _show(cfg, base_doc, capsys)
-    assert shown == set_author(edited, _AUTHOR)
+    assert shown == edited
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0

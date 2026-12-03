@@ -4,7 +4,7 @@ which chats flow into which page, whether a page is folded, rebuilt or kept, its
 a file or calls the LLM; the repo is seen only through the `exists` callable of resolve_see_also.
 
 `pages` are the topics with a page: every page below `pages/` is generated (the user's own pages
-live in `notes/`)."""
+live anywhere outside `chats/`, `pages/` and the folders starting with `_`)."""
 from __future__ import annotations
 
 import posixpath

@@ -11,9 +11,10 @@
 # The SSOT, one SQLite file (default knowledge/spine.db).
 db = "knowledge/spine.db"
 
-# Your name as the author of this instance's chats. Only a sink with `with_author = true` sends
-# it, and such a sink needs it. Every commit spine makes in a wiki names it as its git author
-# (self-declared, not checked; the committer stays this machine's git identity), and
+# Your name as the author of this instance's chats: a wiki's chat files carry it as
+# `author: "spine:<name>"` (so no colon in it), and a wiki or facts sink needs it; a Hindsight
+# sink with `with_author = true` sends it. Every commit spine makes in a wiki names it as its git
+# author (self-declared, not checked; the committer stays this machine's git identity), and
 # `author_email` as the author's email (else git's own). No line breaks, `<` or `>` in either.
 # author = "Your Name"
 # author_email = "you@example.org"
@@ -235,7 +236,6 @@ timeout = 120                            # seconds per request (default 120)
 # repo           = "~/team-wiki"          # every wiki has a repo of its own
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
-# with_author    = true                   # author: "<author>" in every chat file's front matter
 # maintain_pages = true                   # this instance writes the pages
 
 # The facts sink (docs/facts.md): the confirmed hard facts of your chats, compared with the

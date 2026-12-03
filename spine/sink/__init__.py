@@ -20,7 +20,8 @@ from spine.wiki.topics import Rules
 class ResolvedSink:
     """One sink as a command builds it. `config` is its [sinks.<name>] with its api_key read, and
     every value of the sink is read from there: None where the sink gives none, so the
-    constructor's default holds. `author` is the top-level author for a with_author sink, else None;
+    constructor's default holds. `author` is the top-level author for a wiki (its chat files name
+    it; load_config makes sure there is one) and a with_author sink, else None;
     `commit_author` the author of a wiki's commits (spine.toml's author and author_email,
     git.author_of; None without both); `home` is the home wiki's sink for a sink that takes the
     home wiki's chat files (another wiki, v2-wiki-team-app-design §5.5.5, and a summary sink:
@@ -64,7 +65,7 @@ def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
 def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     """The WikiSink of a resolved wiki sink: from its config the name, the repo, the forge (None for
     a local wiki) and the thresholds `wiki_rules`; the home wiki's working copy (`resolved.home`'s
-    repo: another wiki copies from it; None for the home wiki), the author of a `with_author` wiki
+    repo: another wiki copies from it; None for the home wiki), the author its chat files name
     and the author of its commits (`commit_author`, the Publisher's too); the rest from `prepared`,
     what wiring._prepare_wiki returns (wiring._prepare_wiki_forge to delete or check). For a config
     with a `forge`, prepared's `forge`, `token` and `token_source` build the Publisher (a KeyError

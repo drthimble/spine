@@ -21,7 +21,8 @@ from spine_app.web.settings.sinks import suggested_name         # noqa: E402
 from tests.app_helpers import BASE, OWN, TIMEOUT, app, client, runner, secret  # noqa: E402,F401
 from tests.app_html import Node, disabled, fields, form, is_open, options, parse  # noqa: E402
 from tests.app_settings_helpers import (CARDS, HKEY, HOME, HOME_WIKI, KEY, LLM,  # noqa: E402,F401
-                                        NEXT_LOCAL, SOURCE, TAGS, TEAM_WEB, TOKEN, WEB, _bank,
+                                        NEXT_LOCAL, SOURCE, SOURCE_WITHOUT_AUTHOR, TAGS, TEAM_WEB,
+                                        TOKEN, WEB, _bank,
                                         _batch_only, _blank_secret, _card, complete, _edit, _enrich,
                                         _enrich_toml, _followed, _form_of, _forms, _help,
                                         _home_toml, _infos, inst, _lines, _more, _no_thalamus, _ok,
@@ -683,7 +684,7 @@ def test_a_refused_form_says_a_typed_secret_is_not_kept(client, inst, caplog):
 
 
 def test_hindsight_add_edit_remove(client, inst):
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR, encoding="utf-8")
     card = _card(_page(client), "hindsight")
     assert "Keine Bank." in card.text and "Team-Bank" in _help(card).text
     response = _bank(client, api_key=HKEY)
@@ -1021,26 +1022,25 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "erhält ganze Chats" in own and "alle Chats" in own
     assert "Tags" not in _chips(_card(page, "hindsight"), "own")
     assert "nennt den Autor" not in _chips(_card(page, "hindsight"), "own")
-    # By hand: the home wiki as pull requests into its branch, with tags and the author; a
+    # By hand: the home wiki as pull requests into its branch, with tags (a wiki's chat files
+    # always name the author: no with_author there); a
     # further wiki without a forge, approved by me; a bank with tags and the author.
     _edit(inst, 'provider = "wiki"\n',
           'provider = "wiki"\nhome = true\nmode = "pr_only"\n'
-          'tags = ["ai", "homelab"]\ninclude_untagged = true\nwith_author = true\n')
+          'tags = ["ai", "homelab"]\ninclude_untagged = true\n')
     _edit(inst, 'forge = "forgejo"\n', 'forge = "forgejo"\nbranch = "dev"\n')
     _edit(inst, 'bank = "own"\n', 'bank = "own"\ntags = ["homelab"]\nwith_author = true\n'
                                   'content = "summary"\n')
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[sinks.teamwiki]\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n'
                  'approval = "manual"\ntags = ["ai"]\n')
-    inst.config_path.write_text('author = "Ada Example"\n'
-                                + inst.config_path.read_text(encoding="utf-8"), encoding="utf-8")
     (inst.home / "wikis" / "teamwiki").mkdir()
     assert read_settings(inst).config_error is None
     page = _page(client)
     card = _card(page, "wiki")
     wiki = _row(card, HOME).chips
     assert "veröffentlicht per Pull-Request" in wiki and "direkt" not in _chips(card, HOME)
-    assert "Tags: ai, homelab + ohne Tag" in wiki and "nennt den Autor" in wiki
+    assert "Tags: ai, homelab + ohne Tag" in wiki and "nennt den Autor" not in wiki
     assert "alle Chats" not in _chips(card, HOME)   # auto with a filter: the tags say what goes in
     team = _row(card, "teamwiki")
     # No forge: it publishes nowhere. No SSOT yet: nothing open.
@@ -1123,7 +1123,7 @@ def _untagged_box(sink_form: Node) -> tuple[bool, bool]:
 def test_the_author_has_a_card_of_its_own(client, inst):
     # `author` is for every sink with "mit Autor", wiki and bank alike: its own card, not a
     # field of the banks' form.
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR, encoding="utf-8")
     page = _page(client)
     card = _card(page, "author")
     assert "author" not in _opened(page)                    # an author is optional
@@ -1158,7 +1158,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
 
 
 def test_removing_the_author(client, inst):
-    inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _bank(client, with_author="on").status_code == 303
     # The core refuses while a sink names the author: its message at the card.
     before = inst.config_path.read_bytes()
@@ -1233,30 +1233,36 @@ def test_the_author_card_takes_an_email_beside_the_name(client, inst):
 
 
 def test_with_author_points_at_the_author_card(client, inst):
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client).status_code == 303 and _bank(client).status_code == 303
+    # Without an author there is no wiki (config.author_missing): the bank's forms and the
+    # wiki's add form point at the author card.
+    inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR, encoding="utf-8")
+    assert _bank(client).status_code == 303
     page = _page(client)
     hint = "braucht einen Autor (Abschnitt Autor)"
-    for card in ("wiki", "hindsight"):              # "Ändern" and "… hinzufügen" each
-        sinks = _card(page, card)
-        for each in (_form_of(sinks, "wiki" if card == "wiki" else "own"), _form_of(sinks)):
-            assert each.text.count(hint) == 1
-            assert each.one('a[href="/settings/sinks?open=author#author"]').text == "Autor"
+    banks = _card(page, "hindsight")
+    for each in (_form_of(banks, "own"), _form_of(banks), _form_of(_card(page, "wiki"))):
+        assert each.text.count(hint) == 1
+        assert each.one('a[href="/settings/sinks?open=author#author"]').text == "Autor"
     before = inst.config_path.read_bytes()
-    response = _wiki(client, original_name="wiki", with_author="on")
+    response = _bank(client, original_name="own", with_author="on")
     assert response.status_code == 422
-    wiki = _card(_parsed(response), "wiki")
-    assert "braucht ein author = \"...\" auf oberster Ebene" in " ".join(_warns(wiki))
-    assert fields(_form_of(wiki, "wiki"))["with_author"] == "on"       # kept ticked
+    banks = _card(_parsed(response), "hindsight")
+    assert "braucht ein author = \"...\" auf oberster Ebene" in " ".join(_warns(banks))
+    assert fields(_form_of(banks, "own"))["with_author"] == "on"       # kept ticked
     assert inst.config_path.read_bytes() == before
     assert _author(client, "Ada Example").status_code == 303
     assert "braucht einen Autor" not in _page(client).text
-    assert _wiki(client, original_name="wiki", with_author="on").status_code == 303
-    assert load_config(inst.config_path).sinks["wiki"].with_author
-    assert fields(_form_of(_card(_page(client), "wiki"), "wiki"))["with_author"] == "on"
-    assert _wiki(client, original_name="wiki").status_code == 303        # unticked
-    assert not load_config(inst.config_path).sinks["wiki"].with_author
+    assert _bank(client, original_name="own", with_author="on").status_code == 303
+    assert load_config(inst.config_path).sinks["own"].with_author
+    assert fields(_form_of(_card(_page(client), "hindsight"), "own"))["with_author"] == "on"
+    assert _bank(client, original_name="own").status_code == 303         # unticked
+    assert not load_config(inst.config_path).sinks["own"].with_author
     assert _lines(inst, "with_author") == []
+    # A wiki's chat files always name the author: with_author there is refused.
+    response = _wiki(client, with_author="on")
+    assert response.status_code == 422
+    assert "with_author gibt es an einem Wiki nicht" in " ".join(
+        _warns(_card(_parsed(response), "wiki")))
 
 
 def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):

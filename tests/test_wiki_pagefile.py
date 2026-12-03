@@ -158,11 +158,12 @@ def test_render_front_matter_and_template_order():
     text = render_page(_data(), _ctx(), _template())
     front = parse_front_matter(text)
     assert list(front.items()) == [
-        ("type", "topic"), ("topic_id", "ai/hermes-agent"), ("title", "Hermes Agent"),
+        ("author", "spine"), ("topic_id", "ai/hermes-agent"), ("title", "Hermes Agent"),
         ("description", "Der Agent auf dem Mini."), ("tags", ["ai"]), ("parent", None),
         ("status", "active"), ("updated", "2026-09-06"), ("synthesized", True), ("sources", 2),
         ("sources_since_regen", 3), ("regenerated", "2026-11-13"), ("regen_reason", "new")]
-    assert text.startswith('---\ntype: "topic"\ntopic_id: "ai/hermes-agent"\n')
+    assert text.startswith('---\nauthor: "spine"\ntopic_id: "ai/hermes-agent"\n')
+    assert "type" not in front
     body = _body(text)
     assert body.startswith("\n# Hermes Agent\n\nHermes läuft auf dem Mini (")
     assert "\n\n2 Chats · 2026-08-31 – 2026-09-06\n\n" in body
@@ -379,7 +380,7 @@ def test_template_headings_are_the_literal_h2_lines():
 
 
 PAGE = "pages/ai/hermes-agent.md"
-FRONT = '---\ntype: "topic"\ntitle: "T"\nsynthesized: true\n---\n'
+FRONT = '---\nauthor: "spine"\ntitle: "T"\nsynthesized: true\n---\n'
 
 
 def test_validate_page_finds_missing_heading_dead_link_and_bad_anchor():
@@ -413,11 +414,13 @@ def test_validate_page_wants_one_h1_first():
         "expected exactly one H1, found 0"]
     assert validate_page("# T\n", (), exists, PAGE) == [
         "no front matter (a line --- at the top, closed by another ---)"]
-    other = '---\ntype: "chat"\nsynthesized: false\n---\n# T\n'
+    other = '---\nauthor: "x"\nsynthesized: false\n---\n# T\n'
     assert validate_page(other, (), exists, PAGE) == [
-        "type is 'chat', want 'topic'", "synthesized is False, want true"]
+        "author is 'x', want 'spine'", "synthesized is False, want true"]
+    assert validate_page('---\nauthor: "spine:x"\nsynthesized: true\n---\n# T\n', (),
+                         exists, PAGE) == ["author is 'spine:x', want 'spine'"]
     assert validate_page('---\ntitle: "T"\n---\n# T\n', (), exists, PAGE) == [
-        "type is None, want 'topic'", "synthesized is None, want true"]
+        "author is None, want 'spine'", "synthesized is None, want true"]
 
 
 def _exists(*paths):
@@ -478,23 +481,35 @@ def test_sources_carry_no_edit_links():
     assert "edit_url" not in {field.name for field in dataclasses.fields(PageContext)}
 
 
+CHAT_KEYS = ["author", "chat_id", "source", "chat_date", "updated", "content_fingerprint",
+             "tags", "topics"]
+
+
 def test_shipped_schema_files_parse():
     schema = tomllib.loads(render_wiki_schema(None))
     assert schema["base"] == 1
-    # INDEX.md is an index page like README.md for Thalamus' check: it is checked.
-    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
-    assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
-    assert schema["types"]["chat"]["frontmatter"]["required"] == [
-        "type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags",
-        "topics"]
-    assert schema["types"]["topic"] == {
-        "paths": ["pages/**/*.md"],
-        "frontmatter": {"required": ["type", "title"],
-                        "properties": {"type": {"const": "topic"}}}}
+    # INDEX.md is an index page like README.md for Thalamus' check: it is checked. A human page
+    # may lie anywhere outside chats/, pages/ and _…: no notes/ any more.
+    assert schema["ignore"] == ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]
+    # The kind of a page comes from its author, not from its path: no types, no managed_by.
+    assert "types" not in schema and "managed_by" not in schema
+    assert schema["frontmatter"] == {
+        "type": "object", "required": ["author"],
+        "properties": {
+            "author": {"type": "string"},
+            "stale_after": {"oneOf": [{"type": "integer", "minimum": 1}, {"const": "never"}]},
+            "template": {"type": "string"}}}
+    assert schema["kinds"] == {
+        # A chat file is a record of its chat: never reported as outdated (FRESH).
+        "chat": {"frontmatter": {"required": CHAT_KEYS},
+                 "skip_rules": ["PLACEHOLDER", "FRESH"]},
+        "topic": {"frontmatter": {"required": ["author", "title"]}}}
     text = SCHEMA_MD.read_text(encoding="utf-8")
     assert text.startswith("# ")
-    for word in ("notes/", "topics.toml", "pages/", "chats/", "[2026/"):
+    for word in ("author", "spine:", "topics.toml", "pages/", "chats/", "[2026/"):
         assert word in text
+    for gone in ("notes/", "type: "):
+        assert gone not in text
 
 
 def test_render_wiki_schema_per_forge():
@@ -505,19 +520,17 @@ def test_render_wiki_schema_per_forge():
 
 def test_schema_for_a_gitlab_wiki():
     data = tomllib.loads(render_wiki_schema("gitlab"))
-    assert data["anchors"] == "gitlab" and data["managed_by"] == "spine"
-    assert data["types"]["chat"]["frontmatter"]["required"] == [
-        "type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags",
-        "topics"]
-    assert data["types"]["chat"]["skip_rules"] == ["PLACEHOLDER"]
-    assert "skip_rules" not in data["types"]["topic"]
+    assert data["anchors"] == "gitlab"
+    assert data["kinds"]["chat"]["frontmatter"]["required"] == CHAT_KEYS
+    assert data["kinds"]["chat"]["skip_rules"] == ["PLACEHOLDER", "FRESH"]
+    assert "skip_rules" not in data["kinds"]["topic"]
     assert "INDEX.md" not in data["ignore"]
 
 
 @pytest.mark.parametrize("forge", [None, "forgejo"])
 def test_local_and_forgejo_wikis_get_forgejo_anchors(forge):
     data = tomllib.loads(render_wiki_schema(forge))
-    assert data["anchors"] == "forgejo" and data["managed_by"] == "spine"
+    assert data["anchors"] == "forgejo"
 
 
 def test_is_date_wants_ascii_digits_of_a_real_day():

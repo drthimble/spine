@@ -21,7 +21,7 @@ from spine.schema import RawEvent, finalize
 from tests.cli_helpers import WIKI, assert_said, hindsight_posts
 from tests.enrich_helpers import stored_enrichments, valid_result
 from tests.fakes import FakeChatClient, FakeSink
-from tests.helpers import copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
+from tests.helpers import AUTHOR_LINE, copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -57,12 +57,13 @@ def frozen_clock(monkeypatch):
 
 def _config(tmp_path, text: str, tags: str | None = "ai\nhomelab\n",
             name: str = "spine.toml") -> Path:
-    """A spine.toml of `text` plus an [enrich] block whose tag list `tags.txt` (next to it)
-    holds `tags`; tags=None leaves the file out."""
+    """A spine.toml of the author (a wiki needs it), `text` and an [enrich] block whose tag list
+    `tags.txt` (next to it) holds `tags`; tags=None leaves the file out."""
     if tags is not None:
         (tmp_path / "tags.txt").write_text(tags, encoding="utf-8")
     p = tmp_path / name
-    p.write_text(text + '\n[enrich]\nbase_url = "http://llm"\nmodel = "m"\ntags = "tags.txt"\n',
+    p.write_text(AUTHOR_LINE + text
+                 + '\n[enrich]\nbase_url = "http://llm"\nmodel = "m"\ntags = "tags.txt"\n',
                  encoding="utf-8")
     return p
 

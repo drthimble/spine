@@ -327,6 +327,14 @@ CODES: dict[str, str] = {
                                   'approval = "manual" needs a bank of its own'),
     "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
+    # A wiki's chat files carry `author: "spine:<author>"`, a facts sink commits as the author
+    # (spine.config.config_from_text); `why` is spine.wiki.authors.name_problem's.
+    "config.author_missing": ('[sinks.{name}]: provider {provider!r} needs a top-level author = '
+                              '"..." in spine.toml: chat files and commits carry the name'),
+    "config.author_invalid": ('`author` {author!r} cannot name the chat files '
+                              '(author: "spine:{author}"): {why}'),
+    "config.with_author_wiki": ('{where} with_author is not taken by a wiki: its chat files '
+                                "always carry spine.toml's author"),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

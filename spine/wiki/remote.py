@@ -14,7 +14,7 @@ from spine.wiki.repo import commit_all
 
 # The files spine generates and rewrites (the WIKI_PATHS but the chat files; pages/ is spine's
 # alone): a merge whose conflicts all lie in them takes spine's side. Never a chat file,
-# _meta/topics.toml or notes/, which are the user's too.
+# _meta/topics.toml or a page of the user's, which are the user's too.
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|chats/[0-9]{4}/README\.md"
                         r"|pages/.+|_meta/pages/.+")

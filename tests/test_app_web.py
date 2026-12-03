@@ -48,7 +48,7 @@ from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  #
                                secret, strict, thalamus_scenario, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
-from tests.helpers import alive                                 # noqa: E402
+from tests.helpers import AUTHOR_LINE, alive                    # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -65,7 +65,9 @@ class Shutdown:
         self.calls += 1
 
 
-CONFIGURED = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki or facts sink needs.
+CONFIGURED = ('db = "spine.db"\n' + AUTHOR_LINE
+              + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 
 
 def strict_app(*args, **kwargs):
@@ -806,10 +808,10 @@ def _target(page: Node, name: str) -> list[str]:
 
 def test_the_targets_say_what_each_sink_does(client, inst, secret):
     inst.config_path.write_text(
-        'author = "Ada Example"\n' + CONFIGURED +
+        CONFIGURED +
         '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
         'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
-        'repo = "wiki"\nhome = true\nwiki = "wiki"\nwith_author = true\n'
+        'repo = "wiki"\nhome = true\nwiki = "wiki"\n'
         '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
         'forge = "forgejo"\nbranch = "dev"\ntoken_env = "TEAM_TOKEN"\n'
         '[sinks.team_wiki]\nprovider = "wiki"\nrepo = "team"\n'
@@ -818,6 +820,7 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'
         '[hindsight.own]\nurl = "http://h:1"\n'
         '[sinks.own]\nprovider = "hindsight"\nhindsight = "own"\nbank = "own"\n'
+        'with_author = true\n'
         '[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
         'provider = "hindsight"\nhindsight = "team"\nbank = "team"\n'
         'content = "summary"\ntags = ["ai"]\n'
@@ -826,12 +829,13 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
     page = _page(log_in(client, secret))
     # No filter: every tag, no "Tags" chip.
     assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
-                                     "alle Chats", "nennt den Autor"]
+                                     "alle Chats"]
     # An auto sink with a filter takes the chats of its tags: its "Tags" chip says so.
     assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht per Pull-Request",
                                           "Tags: ai, homelab + ohne Tag"]
     assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
-    assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats"]
+    assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats",
+                                    "nennt den Autor"]
     assert _target(page, "team") == ["Hindsight", "erhält Zusammenfassungen", "Tags: ai"]
     assert _target(page, "r") == ["Radar", "alle Chats"]
 

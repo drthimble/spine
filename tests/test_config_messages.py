@@ -30,6 +30,8 @@ RADAR = 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
 FORGE = 'web_url = "https://git.example/o/r"\nforge = "forgejo"\n'
 ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
 RULE = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
+# The top-level author a wiki or facts sink needs (config.author_missing).
+AUTHOR = 'author = "Ada"\n'
 
 
 def _sink(name: str, body: str) -> str:
@@ -153,7 +155,7 @@ CASES = {
                      "config.facts_manual",
                      "[sinks.f]: provider 'facts' takes no approval = \"manual\" (you confirm or "
                      "reject each of its proposals)"),
-    "facts_needs_enrich": ('[wikis.f]\n' + FORGE + 'token_env = "T"\n'
+    "facts_needs_enrich": (AUTHOR + '[wikis.f]\n' + FORGE + 'token_env = "T"\n'
                            + _sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
                            "config.facts_needs_enrich",
                            "[sinks.f]: provider 'facts' needs [enrich] (its facts come from the "
@@ -319,8 +321,18 @@ CASES = {
     "author_needed": (_hs("h", "with_author = true\n"), "config.author_needed",
                       "[sinks.h]: with_author = true needs a top-level author = \"...\" in "
                       "spine.toml"),
+    "author_missing": (_hs("h") + _wiki("w", "w"), "config.author_missing",
+                       "[sinks.w]: provider 'wiki' needs a top-level author = \"...\" in "
+                       "spine.toml: chat files and commits carry the name"),
+    "author_invalid": ('author = "a:b"\n' + _wiki("w", "w"), "config.author_invalid",
+                       "`author` 'a:b' cannot name the chat files (author: \"spine:a:b\"): "
+                       "the name has a colon"),
+    "with_author_wiki": (_wiki("w", "w", "with_author = true\n"), "config.with_author_wiki",
+                         "[sinks.w]: with_author is not taken by a wiki: its chat files always "
+                         "carry spine.toml's author"),
     "app_not_table": ("app = 1\n", "config.app_not_table", "[app] must be a table"),
-    "unknown_language": (_wiki("w", "w", 'language = "German"\n'), "config.unknown_language",
+    "unknown_language": (AUTHOR + _wiki("w", "w", 'language = "German"\n'),
+                         "config.unknown_language",
                          "[sinks.w]: language 'German' is no language pack; available: de, en"),
 }
 

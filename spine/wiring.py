@@ -145,13 +145,13 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     """Resolve ONE sink of `cfg` into its ResolvedSink. Its config is the sink as
     spine.toml gives it (load_config has checked its keys for its provider), with the api_key
     read from its api_key_env or api_key_file (read_secret; None without either, so the sink's
-    constructor holds its default). The author is the top-level `author` for a `with_author`
-    sink, else None; the commit author is `author` and `author_email` (git.author_of) for a
-    wiki and a facts sink, else None; the home is the home wiki's sink (home_wiki; as
-    configured, unchecked: prepared_sink_for checks it) for a sink that takes the home wiki's
-    chat files — another wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary
-    sink (provider "hindsight", content = "summary") — else (the home wiki itself, any other
-    sink) None.
+    constructor holds its default). The author is the top-level `author` for a wiki (its chat
+    files name it) and a `with_author` sink, else None; the commit author is `author` and
+    `author_email` (git.author_of) for a wiki and a facts sink, else None; the home is the home
+    wiki's sink (home_wiki; as configured, unchecked: prepared_sink_for checks it) for a sink
+    that takes the home wiki's chat files — another wiki than the home wiki
+    (v2-wiki-team-app-design §5.5.5) and a summary sink (provider "hindsight", content =
+    "summary") — else (the home wiki itself, any other sink) None.
     Raises SinkSetupError, `sink '<name>': …`, when the api_key's source is missing, empty or
     unreadable (the message names the source as written, a Hindsight connection's token_env or
     token_file, never the key)."""
@@ -164,7 +164,7 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     except ValueError as exc:
         raise SinkSetupError(f"sink {name!r}: {exc}")
     config = replace(sink, api_key=api_key)
-    author = cfg.author if config.with_author else None
+    author = cfg.author if config.provider == "wiki" or config.with_author else None
     commit_author = (author_of(cfg.author, cfg.author_email)
                      if config.provider in ("wiki", "facts") else None)
     takes_home = config.provider == "wiki" or is_summary_sink(config)

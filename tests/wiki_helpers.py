@@ -34,7 +34,7 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PR
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
-from tests.helpers import ingest_copy
+from tests.helpers import AUTHOR, ingest_copy
 
 # The Perplexity fixtures the wiki sink tests ingest: the folder and file names in it.
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -326,14 +326,15 @@ class Wiki:
         """Build the sink and its runner anew, as the next CLI command does: the shipped chat
         template; with `maintain_pages` the page setup (page_setup) with the LLM `client`
         (None: UnreachableLLM), `progress`, the language pack `pack` and its page template and
-        the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw`."""
+        the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw` (the author
+        AUTHOR unless they name one)."""
         pages = None
         if maintain_pages:
             pages = page_setup(client, progress=progress, template=pack.page, pack=pack,
                                slug=slug if publisher is None else publisher.forge.slug)
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
                              chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,
-                             **kw)
+                             **{"author": AUTHOR, **kw})
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
                                  gate=Gate(self.log, tags_of=self.store.tags,
                                            preconditions=[EnrichmentCurrent(self.log,

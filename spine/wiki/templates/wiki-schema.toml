@@ -1,14 +1,25 @@
 # wiki-schema.toml – written by spine on every wiki run, for Thalamus' wiki check
 base = 1
 anchors = "{anchors}"
-managed_by = "spine"
-ignore = ["_meta/**", "SCHEMA.md", "notes/**"]
+ignore = ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]
 
-[types.chat]
-paths = ["chats/*/*.md"]
-frontmatter = { required = ["type", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags", "topics"], properties = { type = { const = "chat" } } }
-skip_rules = ["PLACEHOLDER"]
+# Every page: `author` says who wrote it (a name: a person; "spine:<name>": a chat file;
+# "spine": a topic page; "agent:<client>": an agent), `stale_after` how many days it stays
+# current ("never": always), `template` the template in _templates/ it follows.
+[frontmatter]
+type = "object"
+required = ["author"]
 
-[types.topic]
-paths = ["pages/**/*.md"]
-frontmatter = { required = ["type", "title"], properties = { type = { const = "topic" } } }
+[frontmatter.properties]
+author = { type = "string" }
+stale_after = { oneOf = [{ type = "integer", minimum = 1 }, { const = "never" }] }
+template = { type = "string" }
+
+# What each kind of page has besides, the kind taken from its author.
+# A chat file is the record of its chat: never reported as outdated (FRESH); a topic page is.
+[kinds.chat]
+frontmatter = { required = ["author", "chat_id", "source", "chat_date", "updated", "content_fingerprint", "tags", "topics"] }
+skip_rules = ["PLACEHOLDER", "FRESH"]
+
+[kinds.topic]
+frontmatter = { required = ["author", "title"] }

@@ -13,7 +13,7 @@ from spine.facts.store import FactStore
 from spine.log import EventLog
 from tests.cli_helpers import BASE, enrich_block, runs, toml
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import ingest_copy, needs_git
+from tests.helpers import AUTHOR_LINE, ingest_copy, needs_git
 from tests.test_sink_facts import PAGE, PAGE_TEXT, change, edits, hard_fact, routes
 
 TOKEN = "s3cret-T0ken"
@@ -76,7 +76,8 @@ class _FactsSetup:
             return client
 
         monkeypatch.setattr(wiring, "build_llm_client", build)
-        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + FACTS + enrich_block(tmp_path))
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + AUTHOR_LINE + FACTS
+                        + enrich_block(tmp_path))
 
     def web_commit(self, files: dict, message: str = "edit in the forge") -> None:
         from tests.wiki_helpers import git
@@ -301,18 +302,22 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
 
 
 @needs_git
-def test_facts_confirm_without_author_rc2_reject_works(tmp_path, monkeypatch, capsys):
+def test_facts_without_author_is_a_config_error(tmp_path, monkeypatch, capsys):
+    """A facts sink commits as spine.toml's author: without one the config is refused
+    (config.author_missing) before any decision; the proposals stay."""
     from tests.test_facts_decide import _Decide, fact
     s = _Decide(tmp_path, monkeypatch, author=False)
     first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
+    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(AUTHOR_LINE, ""),
+                     encoding="utf-8")
     cfg = ["--sink", "facts", "--config", str(s.cfg)]
     capsys.readouterr()
-    assert main(["facts", "confirm", str(first), str(second), *cfg]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "facts: confirm needs `author` in spine.toml (the author of the commit)"]
+    for command in ("confirm", "reject"):
+        assert main(["facts", command, str(first), str(second), *cfg]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            "config error: [sinks.facts]: provider 'facts' needs a top-level author = \"...\" in "
+            "spine.toml: chat files and commits carry the name"]
     assert len(s.proposals()) == 2
-    assert main(["facts", "reject", str(first), *cfg]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"{first}: rejected"]
 
 
 @needs_git
@@ -437,7 +442,8 @@ def test_two_facts_sinks_keep_their_inboxes_apart(tmp_path, monkeypatch, capsys)
     s = _FactsSetup(tmp_path, monkeypatch, clone=False)
     for name in ("work", "home"):
         git(tmp_path, "clone", "-q", s.origin.as_uri(), str(tmp_path / name))
-    s.cfg = toml(tmp_path, f'db = "{s.db}"\n' + _two_facts_sinks() + enrich_block(tmp_path))
+    s.cfg = toml(tmp_path, f'db = "{s.db}"\n' + AUTHOR_LINE + _two_facts_sinks()
+                 + enrich_block(tmp_path))
     answer = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: FakeChatClient(list(answer)))
     capsys.readouterr()
@@ -461,7 +467,7 @@ def test_a_tags_filter_keeps_a_chat_out_of_the_other_facts_wiki(tmp_path, monkey
     s = _FactsSetup(tmp_path, monkeypatch, clone=False)
     for name in ("work", "home"):
         git(tmp_path, "clone", "-q", s.origin.as_uri(), str(tmp_path / name))
-    s.cfg = toml(tmp_path, f'db = "{s.db}"\n'
+    s.cfg = toml(tmp_path, f'db = "{s.db}"\n' + AUTHOR_LINE
                  + _two_facts_sinks('tags = ["ai"]', 'tags = ["garden"]') + enrich_block(tmp_path))
     s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
     assert main(["sync", "--config", str(s.cfg)]) == 0

@@ -18,6 +18,7 @@ FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py
 ENRICH = """\
 # My own spine.toml: keep this comment.
 db = "spine.db"   # next to the file
+author = "Ada Example"
 
 [enrich]
 base_url = "http://127.0.0.1:4000"
@@ -65,6 +66,17 @@ def test_nothing_without_enrich(tmp_path):
     config = _config(tmp_path, 'db = "spine.db"\n')
     assert ensure_home_wiki(config, command=FAKE) is None
     assert config.read_text(encoding="utf-8") == 'db = "spine.db"\n'
+    assert _fake_calls(tmp_path) == 0
+    assert not (tmp_path / "wikis").exists()
+
+
+def test_nothing_without_an_author(tmp_path):
+    """A wiki's chat files carry the author, so the core refuses a wiki without one: the home
+    wiki waits for it (no error, nothing written, no init)."""
+    text = ENRICH.replace('author = "Ada Example"\n', "")
+    config = _config(tmp_path, text)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
     assert not (tmp_path / "wikis").exists()
 

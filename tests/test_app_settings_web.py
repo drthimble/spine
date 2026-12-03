@@ -36,6 +36,7 @@ from tests.app_settings_helpers import (CARDS, COMPLETE, EXPORT, HKEY, HOME,  # 
                                         _row, _run, _send_manifest, _source_rows, _states,
                                         _summary_form, _summary_hint, _summary_language, _tags,
                                         _text, _upload, _warns, _wiki)
+from tests.helpers import AUTHOR                                # noqa: E402
 from tests.wiki_helpers import copy_pack                        # noqa: E402
 
 
@@ -331,7 +332,7 @@ def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
     page = english_page(in_english(client).get(f"{BASE}/settings/sinks"))
     assert "[app] must be a table" in " ".join(_warns(page))
     # A form the core refuses: its message at the form, in English too.
-    inst.config_path.write_text('author = "A"\n' + SOURCE, encoding="utf-8")
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
     response = _bank(client, name="team", bank="team", approval="manual")
     assert response.status_code == 303
     response = _bank(client, name="mine", bank="team", approval="manual")
@@ -520,7 +521,7 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {"sources": CHAT, "archive": "aus", "tags": "2",
-                             "enrich": "ExampleLLM", "author": "kein Autor",
+                             "enrich": "ExampleLLM", "author": AUTHOR,
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
                              "hindsight": "1 Bank", "backup": BACKUP_STATE,
                              "thalamus": "nicht installiert"}
@@ -721,7 +722,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     assert _states(page) == {
         "sources": CHAT, "archive": "aus", "tags": "2",
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
-        "author": "kein Autor",
+        "author": AUTHOR,
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE,
         "thalamus": "nicht installiert"}
@@ -1388,7 +1389,7 @@ def test_sinks_renders_in_english(client, complete):
         assert text in shared, text
     # The author.
     card = _card(page, "author")
-    assert card.one("h3").text == "Author" and card.one("[data-state]").text == "no author"
+    assert card.one("h3").text == "Author" and card.one("[data-state]").text == AUTHOR
     author = form(card, "/settings/author")
     name, email = author.all("label")
     assert name.text == "Name" and name.one("input")["placeholder"] == "Jane Doe"

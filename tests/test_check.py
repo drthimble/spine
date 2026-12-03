@@ -24,7 +24,7 @@ from spine.wiki.forge import ForgeError
 from spine.wiki.forges import FORGES
 from spine.wiki.forges.forgejo import ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
-from tests.helpers import FakeResponse, ingest_copy, needs_git
+from tests.helpers import AUTHOR_LINE, FakeResponse, ingest_copy, needs_git
 from tests.wiki_helpers import forgejo_stand_in
 
 SECRET = "s3cret-K3y-value"
@@ -33,7 +33,8 @@ WEB_URL = "https://forge.invalid/o/wiki"
 
 
 def _config(tmp_path, text):
-    return load_config(toml(tmp_path, text))
+    """The config `text`, with the author a wiki or facts sink needs (config.author_missing)."""
+    return load_config(toml(tmp_path, AUTHOR_LINE + text))
 
 
 def _by_subject(results: list[CheckResult]) -> dict[str, CheckResult]:
