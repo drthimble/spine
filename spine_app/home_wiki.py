@@ -20,22 +20,27 @@ HOME_NAME = "home"
 # Its table [sinks.home] (HOME_NAME): a local wiki names no connection.
 HOME_SINK = {"provider": "wiki", "repo": "wikis/home", "home": True}
 NAME_TAKEN = "cannot set up the home wiki: a sink is already named 'home'"
+# A wiki's chat files and commits carry the top-level author, and it is a new wiki's maintainer:
+# the home wiki waits for it (the settings ask for it).
+NEEDS_AUTHOR = "the home wiki waits for an author: set `author` in spine.toml"
 
 
 def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> str | None:
     """Set up the home wiki of the spine.toml at `config_path`, as far as it is missing: None
     when there is nothing to do or it is set up now, else why not, in English for the log (the
     settings page names only a code). Nothing to do for a spine.toml the core rejects (the
-    settings show why), one without [enrich] or one without `author` (a wiki's chat files carry
-    it; the core refuses a wiki without it). Without a wiki that has home = true, HOME_SINK
-    is added as [sinks.home] (a sink named "home" already, or a change the core refuses, is the
-    message instead). Then a home wiki without a connection whose working copy is missing gets
+    settings show why) or one without [enrich]; NEEDS_AUTHOR for one without `author` (a wiki's
+    chat files carry it; the core refuses a wiki without it). Without a wiki that has home =
+    true, HOME_SINK is added as [sinks.home] (a sink named "home" already, or a change the core
+    refuses, is the message instead). Then a home wiki without a connection whose working copy is missing gets
     one from `spine wiki init --sink <name> --pages no` (run with `command`; its _meta/wiki.toml:
     no topic pages); its output is the message when it fails."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
-    if cfg is None or cfg.enrich is None or cfg.author is None:
+    if cfg is None or cfg.enrich is None:
         return None
+    if cfg.author is None:              # the core refuses any wiki without it: none is there
+        return NEEDS_AUTHOR
     if not any(sink.provider == "wiki" and sink.home for sink in cfg.sinks.values()):
         if HOME_NAME in cfg.sinks:
             return NAME_TAKEN

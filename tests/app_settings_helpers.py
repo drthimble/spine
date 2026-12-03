@@ -256,10 +256,11 @@ NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie a
 
 def _wiki(client, **fields):
     """Post the wiki form, named "wiki" unless given; a field given as None is not sent (an
-    unticked box). As the page sends it with the tag boxes unlocked (tags_editable);
-    tags_editable=None as it sends it with them locked."""
+    unticked box). As the page sends it with the tag boxes unlocked (tags_editable) and the box
+    of the topic pages of a wiki without working copy ticked (init_pages); tags_editable=None as
+    it sends it with them locked."""
     data = {"name": "wiki", "original_name": "", "web_url": WEB, "branch": "", "language": "",
-            "token": "", "tags_editable": "1"}
+            "token": "", "tags_editable": "1", "init_pages": "on"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
 
@@ -376,3 +377,6 @@ def _refusal(card: Node) -> str:
 
 
 NOT_INSTALLED = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
+# The wiki card's note without an author (and its refusal of a wiki form).
+NEEDS_AUTHOR = ("Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und "
+                "ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt Autor ein.")

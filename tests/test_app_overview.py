@@ -379,6 +379,9 @@ def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
     today = TODAY
     ov = read_overview(cfg, today=today)
     assert (ov.topics, ov.topics_wiki) == (None, None)           # no settings yet
+    write_wiki_settings(tmp_path / "wiki", maintainer="Bo Other")
+    ov = read_overview(cfg, today=today)
+    assert (ov.topics, ov.topics_wiki) == (None, None)           # another one builds them
     write_wiki_settings(tmp_path / "wiki")
     ov = read_overview(cfg, today=today)
     assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/pages/ yet

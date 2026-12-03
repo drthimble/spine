@@ -211,8 +211,9 @@ common:
   without a tag** those without one too. No box ticked means every tag. What a sink got
   already stays. A tag that is in no list is refused. Without a valid tag list the boxes are
   locked and a save keeps the filter as it is.
-- **with author** (`with_author`): the sink sends the name of the card **Author** with every
-  chat. It needs an author.
+- **with author** (`with_author`, banks only): the bank gets the name of the card **Author**
+  with every chat. It needs an author. A wiki has no such box: its chat files always carry the
+  author.
 - A sink's **name** is its name in Spine (lowercase letters, digits and `_`, starting with a
   letter, at most 40; the rule Thalamus shares), not the repository's or the bank's.
   A name the rule refuses gets a valid one proposed (`Team Bank` → `team_bank`).
@@ -225,14 +226,25 @@ common:
   connection written by hand under another name, or shared by several sinks, is shown in each
   sink's form, and saving a sink writes into the connection its reference names.
 
-**Author** sets the top-level `author` of `spine.toml`, the name every sink with **with author**
-sends, and beside it `author_email` (optional). Every commit Spine makes in a wiki names both as
+**Author** sets the top-level `author` of `spine.toml`, the name in every wiki's chat files and
+commits, the maintainer of a new wiki and the name a bank with **with author** sends, and beside
+it `author_email` (optional). A wiki needs it: without one the **Wiki** card says so with a link
+here, its form is refused, and the home wiki waits (saving the language model says so); saving
+the author sets the home wiki up. Every commit Spine makes in a wiki names both as
 its git author, self-declared and not checked; with a forge token the team shares, the forge
 shows the token's owner as the pusher. A field left empty removes its key; one of the two is
-needed. **Remove** removes both, once no sink has **with author** any more.
+needed. **Remove** removes both, once no wiki and no bank with **with author** needs it.
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
-copy** (while its working copy is missing), **Remove** and **Edit**. The home wiki says **Home of
+copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, which
+the home wiki lacks: it never builds them), **Remove** and **Edit**. Once a wiki has its working
+copy, its row has a second line with its settings, read from its `_meta/wiki.toml`: **Topic
+pages: yes · Maintainer: … · accepts: chats · Agents: no**, or that the file is missing
+(`spine wiki init --sink <name>` writes it) or cannot be read, and why. Where your author is the
+maintainer, **Edit** holds a form of them, maintainer, what the wiki accepts (chats, facts),
+**Build topic pages** and **Agents may write**: **Change settings** runs `spine wiki settings
+--sink <name> …` as a job, which writes, commits and publishes the file. Entering another
+maintainer hands the wiki over. For everyone else the line shows them only. The home wiki says **Home of
 your summaries; stays on this computer**; its **Edit** holds only the language of the summaries
 (below), and **Remove** shows only while there is no language model (with one, the app would set
 it up again). What the home wiki is, and how
@@ -243,7 +255,7 @@ With a language model, the home wiki's row has, folded under **Edit** as every w
 their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
 `languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
 summaries of new and growing chats, and existing summaries stay as they are. Only for a home wiki
-whose pages this instance builds (its `_meta/wiki.toml`, by hand; the app sets it up without) does it add that
+whose pages this instance builds (its `_meta/wiki.toml`; the app sets it up without) does it add that
 `README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text of
 a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The home wiki
 has no `language` of its own, and its own form (with a connection, by hand) has no language field.
@@ -261,14 +273,15 @@ file or cannot be read. Without a language model there are no summaries and no c
    browser (`web_url`: `https://host/owner/repo` on Forgejo, `https://host/group/project` on
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
-   **Language of the wiki**, the token, how it publishes, approval, tags
-   and author, and save. Forge, address, branch and token go into the connection
+   **Language of the wiki**, the token, how it publishes, **Build topic pages**, approval and
+   tags, and save. Forge, address, branch and token go into the connection
    `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
    `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
    for the first push.
 3. Saving clones `web_url` + `.git` into `wikis/<name>` of the instance by itself
-   (`spine wiki init`, shown in the run panel), so a wrong address or a missing token shows at
-   once; the working copy's `origin` must be exactly that URL. Only then does **Update now**
+   (`spine wiki init --pages yes|no`, shown in the run panel), so a wrong address or a missing
+   token shows at once. Unless the repository has a `_meta/wiki.toml` already (whose values
+   win), it writes one: your author the maintainer, topic pages as the box says; the working copy's `origin` must be exactly that URL. Only then does **Update now**
    write into that wiki. While a run or another action is in progress the save only says so,
    and while the working copy is missing (a failed clone, say) **Create working copy** tries
    again, as does the next save of the wiki. A save of a wiki that has its working copy clones
@@ -278,8 +291,8 @@ file or cannot be read. Without a language model there are no summaries and no c
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
 change from the branch `spine/<name>`, for you or your team to merge on the forge.
 Whether the wiki gets topic pages, and which instance writes them, is the wiki's own
-`_meta/wiki.toml` (`spine wiki settings`), not the form: a wiki whose pages another instance
-maintains writes only its chat files.
+`_meta/wiki.toml` (its maintainer's form under **Edit**, or `spine wiki settings`), not the
+sink's form: a wiki whose pages another instance maintains writes only its chat files.
 
 A wiki whose pages this instance builds (a wiki without its settings yet counts as one, as
 `spine wiki init` sets it up; the home wiki without a forge does not) has the thresholds of its

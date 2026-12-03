@@ -27,7 +27,8 @@ from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client, in_english
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             options, parse, posts_to)
 from tests.app_settings_helpers import (CARDS, COMPLETE, EXPORT, HKEY, HOME,  # noqa: E402,F401
-                                        HOME_WIKI, KEY, LLM, NEXT_LOCAL, NO_USER, NOT_INSTALLED,
+                                        HOME_WIKI, KEY, LLM, NEEDS_AUTHOR, NEXT_LOCAL, NO_USER,
+                                        NOT_INSTALLED,
                                         PARTS, SOURCE, TAGS, TEAM_WEB, TOKEN, WEB, _add, _bank,
                                         _card, complete, _edit, _enrich, _enrich_toml, _entry,
                                         _export_url, _fold, _followed, _form_of, _forms, _help,
@@ -50,7 +51,8 @@ def test_unconfigured_instance_opens_settings(client, inst):
     assert page.one("h2").text == "Einstellungen" and _card(page, "sources").one("h3").text \
         == "Quellen"
     first, *others = _infos(page)
-    assert others == [NOT_INSTALLED]                         # the Thalamus card's
+    # The wiki card's (no author yet: a wiki needs one) and the Thalamus card's.
+    assert others == [NEEDS_AUTHOR, NOT_INSTALLED]
     assert first.startswith("Zuerst eine Quelle eintragen Eine Quelle ist ein Weg, auf dem deine "
                             "Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine "
                             "eingetragen ist,")
@@ -979,10 +981,11 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
     # the home wiki, the author's name and e-mail, the language model's two token limits and
-    # its sampling table of two rows of six fields (each also at its help in "Erweitert"), and
-    # the five page rules of each wiki form with pages (team, wiki, the one that adds; not the
-    # home wiki)
-    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5
+    # its sampling table of two rows of six fields (each also at its help in "Erweitert"), the
+    # five page rules of each wiki form with pages (team, wiki, the one that adds; not the
+    # home wiki), and the box of the topic pages of each wiki form without working copy (team,
+    # wiki, the one that adds)
+    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5 + 3
     assert sum("tokens_help" in target for target in targets) == 2
     assert sum("advanced_help" in target for target in targets) == 2 * 6
     for target in targets:
@@ -1383,7 +1386,8 @@ def test_sinks_renders_in_english(client, complete):
     for text in ('Approval: by me (approval = "manual"): only chats you approve under '
                  "“Approvals” go in;",
                  "Tags (tags): only chats the language model gives a ticked tag go in",
-                 "With author (with_author) adds the name from Author to every chat",
+                 "With author (with_author, banks only) adds the name from Author to every "
+                 "chat",
                  "Tokens and keys are kept in the instance's secrets/ (a wiki's token in "
                  "secrets/wiki-<name>-token"):
         assert text in shared, text
@@ -1398,8 +1402,9 @@ def test_sinks_renders_in_english(client, complete):
     assert author.one(".hint").text.startswith(
         "Shown as the author of every commit Spine makes in a wiki, self-declared and not "
         "checked")
-    assert _help(card).text.startswith("The name every sink with “with author” adds, wiki or "
-                                       "bank (author at the top of spine.toml)")
+    assert _help(card).text.startswith("The name in the chat files and commits of every wiki, "
+                                       "the maintainer of a new wiki, and the name a bank with "
+                                       "“with author” adds (author at the top of spine.toml)")
     # The wikis: the state line, the rows with their badges, buttons and notes.
     card = _card(page, "wiki")
     assert card.one("[data-state]").text == (
@@ -1436,8 +1441,9 @@ def test_sinks_renders_in_english(client, complete):
     labels = [label.text for label in wiki_form.all("label")]
     for label in ("Name", "Forge", "Repository address (https)",
                   "Branch", "Language of the wiki",
-                  "Token", "Publish", "Approval", "with author"):
+                  "Token", "Publish", "Build topic pages", "Approval"):
         assert any(text.startswith(label) for text in labels), label
+    assert wiki_form.first("input[name=with_author]") is None      # a bank's box only
     assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
         "directly to the branch", "as a merge request"]
     assert options(wiki_form.one("select[name=language]")) == [
@@ -1565,7 +1571,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
     assert refused(client.post(f"{BASE}/settings/author", data={"author": " "}, headers=OWN),
                    "author") == [
         "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no "
-        "sink has “with author”)."]
+        "wiki and no bank with “with author” needs it)."]
     rule = ("The name may only contain lowercase letters, digits and underscores, must start "
             "with a letter, and can be at most 40 characters long.")
     not_kept = ("The token you entered has not been saved; enter it again the next time you "

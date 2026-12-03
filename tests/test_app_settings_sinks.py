@@ -18,10 +18,13 @@ from spine_app.i18n import catalog                              # noqa: E402
 from spine_app.queries.settings import read_settings            # noqa: E402
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.sinks import suggested_name         # noqa: E402
-from tests.app_helpers import BASE, OWN, TIMEOUT, app, client, runner, secret  # noqa: E402,F401
-from tests.app_html import Node, disabled, fields, form, is_open, options, parse  # noqa: E402
+from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
+                               runner, secret)
+from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
+                            options, parse)
 from tests.app_settings_helpers import (CARDS, HKEY, HOME, HOME_WIKI, KEY, LLM,  # noqa: E402,F401
-                                        NEXT_LOCAL, SOURCE, SOURCE_WITHOUT_AUTHOR, TAGS, TEAM_WEB,
+                                        NEEDS_AUTHOR, NEXT_LOCAL, SOURCE, SOURCE_WITHOUT_AUTHOR,
+                                        TAGS, TEAM_WEB,
                                         TOKEN, WEB, _bank,
                                         _batch_only, _blank_secret, _card, complete, _edit, _enrich,
                                         _enrich_toml, _followed, _form_of, _forms, _help,
@@ -29,6 +32,8 @@ from tests.app_settings_helpers import (CARDS, HKEY, HOME, HOME_WIKI, KEY, LLM, 
                                         _opened, _own_packs, _page, _parsed, _raw, _refusal, _row,
                                         _run, _states, _summary_form, _summary_hint,
                                         _summary_language, _tags, _text, _warns, _wiki)
+from tests.helpers import AUTHOR                                 # noqa: E402
+from spine.wiki.settings import read_settings as read_wiki_settings  # noqa: E402
 from tests.wiki_helpers import copy_pack, write_wiki_settings   # noqa: E402
 
 
@@ -356,12 +361,14 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     # Without a working copy, cloning is the next step: a line says so.
     assert _infos(card) == [NEXT_INIT]
     form(row, "/settings/check/sink-team_wiki")                       # "Prüfen" of the wiki
-    response = client.post(f"{BASE}/settings/wiki/team_wiki/init", headers=OWN)
+    response = client.post(f"{BASE}/settings/wiki/team_wiki/init", data={"init_pages": "on"},
+                           headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/settings/sinks"
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
-    argv = ["wiki", "init", "--sink", "team_wiki", "--config", str(inst.config_path.resolve())]
+    argv = ["wiki", "init", "--sink", "team_wiki", "--pages", "yes",
+            "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
     (inst.home / "wikis" / "team_wiki").mkdir(parents=True)
     page = _page(client)
@@ -387,7 +394,8 @@ def test_saving_a_wiki_without_working_copy_clones_it(client, inst, runner):
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
-    argv = ["wiki", "init", "--sink", "team", "--config", str(inst.config_path.resolve())]
+    argv = ["wiki", "init", "--sink", "team", "--pages", "yes",
+            "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
     page = _page(client, "?cloning=wiki&item=team")
     assert _ok(_card(page, "wiki")) == [CLONING]
@@ -577,10 +585,10 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert named[0].has("readonly")
     assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
-    # summaries) and its five page rules (the help of its "Erweitert"), the author's name and
-    # e-mail (their hint), and the language model's two token limits and its sampling table of
-    # two rows of six fields (their help in "Erweitert")
-    assert len(page.all("[aria-describedby]")) == 7 + 5 + 2 + 2 * 6
+    # summaries), its box of the topic pages and its five page rules (the help of its
+    # "Erweitert"), the author's name and e-mail (their hint), and the language model's two
+    # token limits and its sampling table of two rows of six fields (their help in "Erweitert")
+    assert len(page.all("[aria-describedby]")) == 7 + 1 + 5 + 2 + 2 * 6
 
 
 NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "
@@ -1080,12 +1088,15 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     assert view.config_error is not None                   # the core rejects "odd"
     wiki = view.wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
-            wiki.include_untagged, wiki.with_author, wiki.forge, wiki.pages) == (
-        "pr_only", "dev", "dev", "manual", ("ai",), True, True, "forgejo", False)
+            wiki.include_untagged, wiki.forge, wiki.pages) == (
+        "pr_only", "dev", "dev", "manual", ("ai",), True, "forgejo", False)
+    assert (wiki.settings.maintainer, wiki.settings.pages, wiki.maintains) == (
+        "Ada Example", False, True)
     odd, local = view.other_wikis
     assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
-            odd.include_untagged, odd.with_author, odd.forge, odd.pages) == (
-        None, None, "", "auto", (), False, False, "forgejo", True)
+            odd.include_untagged, odd.forge, odd.pages) == (
+        None, None, "", "auto", (), False, "forgejo", True)
+    assert (odd.settings, odd.settings_error, odd.maintains) == (None, "", False)
     assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
     assert (local.forge, local.pages) == (None, True)
     (own,) = view.hindsight
@@ -1236,14 +1247,14 @@ def test_the_author_card_takes_an_email_beside_the_name(client, inst):
 
 
 def test_with_author_points_at_the_author_card(client, inst):
-    # Without an author there is no wiki (config.author_missing): the bank's forms and the
-    # wiki's add form point at the author card.
+    # Without an author the bank's forms point at the author card (the wiki card has a note of
+    # its own: test_a_wiki_needs_an_author_first).
     inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR, encoding="utf-8")
     assert _bank(client).status_code == 303
     page = _page(client)
     hint = "braucht einen Autor (Abschnitt Autor)"
     banks = _card(page, "hindsight")
-    for each in (_form_of(banks, "own"), _form_of(banks), _form_of(_card(page, "wiki"))):
+    for each in (_form_of(banks, "own"), _form_of(banks)):
         assert each.text.count(hint) == 1
         assert each.one('a[href="/settings/sinks?open=author#author"]').text == "Autor"
     before = inst.config_path.read_bytes()
@@ -1261,11 +1272,6 @@ def test_with_author_points_at_the_author_card(client, inst):
     assert _bank(client, original_name="own").status_code == 303         # unticked
     assert not load_config(inst.config_path).sinks["own"].with_author
     assert _lines(inst, "with_author") == []
-    # A wiki's chat files always name the author: with_author there is refused.
-    response = _wiki(client, with_author="on")
-    assert response.status_code == 422
-    assert "with_author gibt es an einem Wiki nicht" in " ".join(
-        _warns(_card(_parsed(response), "wiki")))
 
 
 def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
@@ -1437,7 +1443,8 @@ def test_the_fields_are_explained(client, inst):
                  "Schon Übertragenes bleibt", "von wem ein Chat stammt"):
         assert text in more.text
         assert text not in wiki and text not in banks
-    assert "Wiki wie Bank" in author
+    assert "der Maintainer eines neuen Wikis" in author and "mit Autor" in author
+    assert "nur bei Banken" in more.text
 
 
 def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
@@ -1623,7 +1630,9 @@ def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
-    argv = ["wiki", "init", "--sink", "team", "--config", str(inst.config_path.resolve())]
+    # The box of its topic pages unticked: `--pages no`.
+    argv = ["wiki", "init", "--sink", "team", "--pages", "no",
+            "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
 
 
@@ -1720,7 +1729,8 @@ def test_a_local_wiki_without_working_copy_gets_one_from_the_cli(client, inst, r
     assert response.status_code == 303
     job = runner.current()
     assert job.title == "Arbeitskopie anlegen" and job.wait(TIMEOUT)
-    argv = ["wiki", "init", "--sink", "home", "--config", str(inst.config_path.resolve())]
+    argv = ["wiki", "init", "--sink", "home", "--pages", "no",
+            "--config", str(inst.config_path.resolve())]
     assert "argv " + json.dumps(argv) in job.tail(100)
 
 
@@ -1740,6 +1750,207 @@ def test_a_wiki_form_has_no_box_for_its_pages(client, inst):
     assert _wiki(client, original_name="wiki", maintain_pages="on").status_code == 303
     assert _lines(inst, "maintain_pages") == []
     load_config(inst.config_path)
+
+
+# --- the settings of a wiki: its _meta/wiki.toml ----------------------------------------------
+
+def _settings_line(card: Node, name: str) -> str:
+    """The line of the wiki `name`'s row that says its _meta/wiki.toml."""
+    return _row(card, name).one("[data-wiki-settings]").text
+
+
+def _settings_form(card: Node, name: str) -> Node | None:
+    """The form that changes the settings of the wiki `name`; None without one."""
+    found = card.all(f'form[action^="/settings/wiki/{name}/settings"]')
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def _wiki_settings(client, name: str, **sent):
+    """Post the settings form of the wiki `name` as the page sends it: the maintainer AUTHOR and
+    the box "Chats" unless given; a box given as None is not sent (unticked)."""
+    data = {"maintainer": AUTHOR, "accepts": ["chats"], **sent}
+    data = {key: value for key, value in data.items() if value is not None}
+    return client.post(f"{BASE}/settings/wiki/{name}/settings", data=data, headers=OWN)
+
+
+def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
+    # Read from the working copy's _meta/wiki.toml, never written by the app itself.
+    repo = complete.home / "wikis" / HOME
+    card = _card(_page(client), "wiki")
+    assert _settings_line(card, HOME) == (
+        f"keine _meta/wiki.toml: spine wiki init --sink {HOME} schreibt sie")
+    assert _settings_form(card, HOME) is None
+    write_wiki_settings(repo, maintainer="Bo Other", pages=False, accepts=["chats", "facts"])
+    card = _card(_page(client), "wiki")
+    assert _settings_line(card, HOME) == (
+        "Themenseiten: nein · Maintainer: Bo Other · nimmt an: Chats, Fakten · Agenten: nein")
+    assert _settings_form(card, HOME) is None             # only the maintainer changes them
+    write_wiki_settings(repo, agents=True)                # the author is the maintainer
+    card = _card(_page(client), "wiki")
+    assert _settings_line(card, HOME) == (
+        f"Themenseiten: ja · Maintainer: {AUTHOR} · nimmt an: Chats · Agenten: ja")
+    form_ = _settings_form(card, HOME)
+    assert form_.closest(".sink-item")["id"] == f"sink-{HOME}"
+    assert fields(form_) == {"maintainer": AUTHOR, "accepts": "chats", "topic_pages": "on",
+                             "agents": "on"}
+    assert form_.one("button[type=submit]").text == "Einstellungen ändern"
+    # One that cannot be used says why; it has no form.
+    (repo / "_meta" / "wiki.toml").write_text("maintainer = 3\n", encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert _settings_line(card, HOME) == (
+        "Einstellungen nicht lesbar: _meta/wiki.toml: maintainer must be a string")
+    assert _settings_form(card, HOME) is None
+
+
+def test_the_settings_of_a_wiki_render_in_english(client, complete):
+    write_wiki_settings(complete.home / "wikis" / HOME, accepts=["facts"])
+    page = english_page(in_english(client).get(f"{BASE}/settings/sinks"))
+    card = _card(page, "wiki")
+    assert _settings_line(card, HOME) == (
+        f"Topic pages: yes · Maintainer: {AUTHOR} · accepts: facts · Agents: no")
+    form_ = _settings_form(card, HOME)
+    assert [label.text for label in form_.all("label")] == [
+        "Maintainer", "chats", "facts", "Build topic pages", "Agents may write"]
+    assert form_.one("button[type=submit]").text == "Change settings"
+
+
+def test_the_maintainer_changes_the_settings_by_a_job(client, complete, runner):
+    write_wiki_settings(complete.home / "wikis" / HOME)
+    response = _wiki_settings(client, HOME, accepts=["chats", "facts"], agents="on")
+    assert response.status_code == 303 and response.headers["Location"] == "/settings/sinks"
+    job = runner.current()
+    assert job is not None and job.title == "Wiki-Einstellungen ändern"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "settings", "--sink", HOME, f"--maintainer={AUTHOR}", "--accepts",
+            "chats,facts", "--pages", "no", "--agents", "yes",
+            "--config", str(complete.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    # Nothing ticked: it accepts nothing (the CLI takes an empty list).
+    response = _wiki_settings(client, HOME, accepts=None, topic_pages="on")
+    assert response.status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "settings", "--sink", HOME, f"--maintainer={AUTHOR}", "--accepts", "",
+            "--pages", "yes", "--agents", "no", "--config", str(complete.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+
+
+def test_the_settings_of_a_wiki_are_refused_to_another_than_its_maintainer(
+        client, complete, runner):
+    repo = complete.home / "wikis" / HOME
+    before = complete.config_path.read_bytes()
+    # No settings file (or a sink that is gone): the page is stale.
+    for name in (HOME, "gone"):
+        response = _wiki_settings(client, name)
+        assert response.status_code == 422, name
+        assert "inzwischen geändert" in _text(response)
+    write_wiki_settings(repo, maintainer="Bo Other")
+    response = _wiki_settings(client, HOME)
+    assert response.status_code == 422
+    assert _warns(_card(_parsed(response), "wiki")) == [
+        f"Nur der Maintainer „Bo Other“ ändert die Einstellungen dieses Wikis (du bist "
+        f"„{AUTHOR}“)"]
+    write_wiki_settings(repo)
+    for maintainer in ("", "Bo:Other", " Bo"):
+        response = _wiki_settings(client, HOME, maintainer=maintainer)
+        assert response.status_code == 422, maintainer
+        card = _card(_parsed(response), "wiki")
+        assert _warns(card) == [
+            "Der Maintainer ist ein Name: nicht leer, ohne Doppelpunkt und ohne Leerzeichen "
+            "am Anfang oder Ende."]
+        field = _settings_form(card, HOME).one("input[name=maintainer]")
+        assert field["value"] == maintainer and field["aria-invalid"] == "true"
+    assert runner.current() is None
+    assert complete.config_path.read_bytes() == before
+
+
+def test_with_author_is_a_box_of_the_banks_only(client, inst):
+    # A wiki's chat files always name the author (config.with_author_wiki): its forms have no
+    # box, and one sent anyway is not written.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client).status_code == 303
+    assert _wiki(client).status_code == 303
+    page = _page(client)
+    wikis, banks = _card(page, "wiki"), _card(page, "hindsight")
+    for each in (_form_of(wikis), _form_of(wikis, "wiki")):
+        assert each.first("input[name=with_author]") is None
+    for each in (_form_of(banks), _form_of(banks, "own")):
+        assert each.one("input[name=with_author]").closest("label").text == "mit Autor"
+    assert _wiki(client, original_name="wiki", with_author="on").status_code == 303
+    assert _lines(inst, "with_author") == []
+
+
+HOME_NEEDS_AUTHOR = "Sobald er gesetzt ist, legt die App das Home-Wiki an."
+
+
+def test_a_wiki_needs_an_author_first(client, inst, runner):
+    inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR, encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert _infos(card) == [NEEDS_AUTHOR]
+    assert card.one('a[href="/settings/sinks?open=author#author"]').text == "Autor"
+    # Its form forced past the note: refused before the core sees it, nothing written.
+    before = inst.config_path.read_bytes()
+    response = _wiki(client)
+    assert response.status_code == 422 and runner.current() is None
+    assert _warns(_card(_parsed(response), "wiki")) == [NEEDS_AUTHOR]
+    assert inst.config_path.read_bytes() == before
+    assert _author(client, AUTHOR).status_code == 303
+    assert NEEDS_AUTHOR not in _page(client).text
+    assert _wiki(client).status_code == 303
+    assert runner.current().wait(TIMEOUT)
+
+
+def test_the_home_wiki_waits_for_the_author_and_comes_with_it(client, inst, runner):
+    # With a language model and no author the app sets up no home wiki: the card says what is
+    # missing; saving the author sets it up (`spine wiki init --pages no`).
+    (inst.home / "tags.txt").write_text(TAGS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE_WITHOUT_AUTHOR + LLM, encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert _infos(card) == [f"{NEEDS_AUTHOR} {HOME_NEEDS_AUTHOR}"]
+    response = _author(client, AUTHOR)
+    assert response.headers["Location"] == "/settings/sinks?saved=author#author"
+    assert load_config(inst.config_path).sinks["home"].home is True
+    settings = read_wiki_settings(inst.home / "wikis" / "home")
+    assert (settings.maintainer, settings.pages) == (AUTHOR, False)
+    card = _card(_page(client), "wiki")
+    assert _infos(card) == [] and _settings_line(card, "home") == (
+        f"Themenseiten: nein · Maintainer: {AUTHOR} · nimmt an: Chats · Agenten: nein")
+
+
+def test_creating_a_working_copy_asks_for_the_topic_pages(client, inst, runner):
+    # `spine wiki init --pages yes|no`: what a new _meta/wiki.toml says (one the repository has
+    # already wins). The home wiki never builds pages: no box, always `no`.
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    add = _form_of(_card(_page(client), "wiki"))
+    box = add.one("input[type=checkbox][name=init_pages]")
+    assert box.has("checked") and box.closest("label").text == "Themenseiten bauen"
+    assert ("Hat das Repository schon eine _meta/wiki.toml, gelten deren Werte."
+            in add.text)
+    assert _wiki(client, name="team", web_url=TEAM_WEB, init_pages=None).status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    config = str(inst.config_path.resolve())
+    argv = ["wiki", "init", "--sink", "team", "--pages", "no", "--config", config]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    card = _card(_page(client), "wiki")
+    init = form(_row(card, "team"), "/settings/wiki/team/init")
+    assert init.one("input[type=checkbox][name=init_pages]").has("checked")
+    assert _form_of(card, "team").one("input[name=init_pages]").has("checked")
+    assert form(_row(card, "home"), "/settings/wiki/home/init").first(
+        "input[name=init_pages]") is None
+    for name, pages in (("team", "yes"), ("home", "no")):
+        response = client.post(f"{BASE}/settings/wiki/{name}/init", data={"init_pages": "on"},
+                               headers=OWN)
+        assert response.status_code == 303
+        job = runner.current()
+        assert job.wait(TIMEOUT)
+        argv = ["wiki", "init", "--sink", name, "--pages", pages, "--config", config]
+        assert "argv " + json.dumps(argv) in job.tail(100), name
+    # With its working copy there is nothing to set up: no box.
+    (inst.home / "wikis" / "team").mkdir(parents=True)
+    assert _form_of(_card(_page(client), "wiki"), "team").first(
+        "input[name=init_pages]") is None
 
 
 # --- the page rules of a wiki: its fold "Erweitert" ------------------------------------------

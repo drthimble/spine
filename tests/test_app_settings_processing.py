@@ -22,7 +22,7 @@ from tests.app_settings_helpers import (HOME_WIKI, KEY, LLM, NO_USER, SOURCE,  #
                                         TAGS, _batch_only, _blank_secret, _card, _enrich,
                                         _enrich_toml, _help, _infos, inst, _no_thalamus, _ok, _page,
                                         _parsed, _raw, _summary_language, _tags, _text, _warns)
-from tests.helpers import make_event                            # noqa: E402
+from tests.helpers import AUTHOR_LINE, make_event               # noqa: E402
 from tests.wiki_helpers import write_wiki_settings              # noqa: E402
 
 
@@ -783,6 +783,24 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     before = inst.config_path.read_bytes()
     assert _enrich(client).status_code == 303
     assert inst.config_path.read_bytes() == before
+
+
+HOME_NEEDS_AUTHOR = ("Das Home-Wiki ist noch nicht angelegt: Ein Wiki braucht einen Autor. Die "
+                     "App legt es an, sobald er unter „Ziele“, Abschnitt Autor, gesetzt ist.")
+
+
+def test_without_an_author_the_language_model_says_the_home_wiki_waits_for_it(
+        client, inst, runner):
+    inst.config_path.write_text(SOURCE.replace(AUTHOR_LINE, ""), encoding="utf-8")
+    assert _tags(client, TAGS).status_code == 303
+    response = _enrich(client)
+    assert response.headers["Location"] \
+        == "/settings/processing?checking=enrich&error=homeauthor#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
+    assert load_config(inst.config_path).sinks == {}
+    page = _page(client, "?checking=enrich&error=homeauthor")
+    assert notes(_card(page, "enrich")) == [("ok", CHECKING), ("warn", HOME_NEEDS_AUTHOR)]
+    assert runner.current().wait(TIMEOUT)
 
 
 def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(

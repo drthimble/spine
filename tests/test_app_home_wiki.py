@@ -12,7 +12,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import home_wiki, load_config
 from spine.wiki.settings import read_settings
-from spine_app.home_wiki import HOME_SINK, ensure_home_wiki
+from spine_app.home_wiki import HOME_SINK, NEEDS_AUTHOR, ensure_home_wiki
 
 FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
 
@@ -70,12 +70,12 @@ def test_nothing_without_enrich(tmp_path):
     assert not (tmp_path / "wikis").exists()
 
 
-def test_nothing_without_an_author(tmp_path):
+def test_the_home_wiki_waits_for_an_author(tmp_path):
     """A wiki's chat files carry the author, so the core refuses a wiki without one: the home
-    wiki waits for it (no error, nothing written, no init)."""
+    wiki waits for it (NEEDS_AUTHOR, which the settings ask for; nothing written, no init)."""
     text = ENRICH.replace('author = "Ada Example"\n', "")
     config = _config(tmp_path, text)
-    assert ensure_home_wiki(config, command=FAKE) is None
+    assert ensure_home_wiki(config, command=FAKE) == NEEDS_AUTHOR
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
     assert not (tmp_path / "wikis").exists()
