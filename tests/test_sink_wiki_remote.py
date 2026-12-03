@@ -14,15 +14,15 @@ from spine.delete import delete_document
 from spine.sink.wiki import WikiSink
 from spine.wiki.forges.gitlab import gitlab_slug
 from spine.wiki.forge import ForgeError
-from spine.wiki.pagefile import page_path, validate_page
+from spine.wiki.pagefile import validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
 from spine.wiki.git import WikiRepoError
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
-                                Wiki, commits, committed_files, git, init_repo, page_reply,
-                                section, unauthorized)
+                                Wiki, commits, committed_files, git, init_repo, page_file,
+                                page_reply, section, unauthorized)
 
 pytestmark = needs_git
 
@@ -1012,7 +1012,7 @@ def test_page_has_no_edit_links(wiki):
     forge's editor (a summary is corrected in the home wiki), and stays valid."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    path, page = wiki.path_of(doc), page_path("ai/x")
+    path, page = wiki.path_of(doc), page_file("ai/x")
     wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
     summary = wiki.run()
     assert summary.finish_error is None
@@ -1032,7 +1032,7 @@ def test_review_keeps_edit_link_for_unreadable_chat(wiki):
     changes renders the same links: it writes and commits nothing."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    page, broken = page_path("ai/x"), "chats/2026/broken.md"
+    page, broken = page_file("ai/x"), "chats/2026/broken.md"
     (wiki.repo / broken).parent.mkdir(parents=True)
     (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
     edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
@@ -1065,7 +1065,7 @@ def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
     GitLab's keeps every hyphen, and validate_page checks the page by the same rule."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    ref, page = wiki.ref(doc), page_path("ai/x")
+    ref, page = wiki.ref(doc), page_file("ai/x")
     reply = json.loads(page_reply("ai/x", ref))
     reply["sections"] = [{"heading": "Fragen & Antworten", "text": f"Prosa [{ref}]."},
                          {"heading": "Version 3.5", "text": "Prosa."}]
@@ -1157,7 +1157,7 @@ def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     mapping.toml and index; an instance that builds no pages pulls them, commits only
     its chat file and pushes it to main, and the maintained files on main stay as they were,
     without an LLM call. The pull request route (on a protected main) works the same."""
-    maintained = {page_path("ai/x"): "maintained page\n", "_meta/review.md": "review\n",
+    maintained = {page_file("ai/x"): "maintained page\n", "_meta/review.md": "review\n",
                   "_meta/mapping.toml": "# mapping\n", "README.md": "index\n"}
     wiki.web_commit(maintained, "the maintaining instance")
     llm = FakeChatClient([])

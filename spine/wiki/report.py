@@ -34,7 +34,8 @@ _NOT_SPINES = ("A human adopted these files (their `author` is not spine's), or 
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                   pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
     """README.md, the entry page of the wiki `name` (its sink's name), from the pack's
-    readme.md: the date of the newest chat, the chats and the pages that exist; recently added,
+    readme.md: the date of the newest chat, the chats and the pages that exist, the link to the
+    chats' year lists (`$years`, after ` · `); recently added,
     the topics with a page (any depth) by their newest chat, newest first, then by id, at most
     `rules.recent_limit`, each with that chat's date; per tag (alphabetically) one line of its
     topics with a page and no promoted ancestor, by their link text. A topic without a page shows
@@ -56,6 +57,7 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                     + " · ".join(_link(pages[topic.id]) for topic in ordered))
     return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
+                 years=f" · [{escape(pack.years)}](chats/)",
                  recent="\n".join(lines) or f"- {pack.none}", tags="\n\n".join(tags))
 
 
@@ -63,7 +65,8 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
     """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics and
     the pages that exist; per tag (alphabetically, only tags with one) the tree of the topics
-    and dormant topics, each subtopic indented below its parent; then the candidates with at
+    and dormant topics, each subtopic indented below its parent; the pages without a topic
+    (`$loose`; none yet); then the candidates with at
     least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
     enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
     and the others (the shipped templates show only their number and link
@@ -89,7 +92,8 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  chats=pack.count("chats", len(chats)),
                  topics=pack.count("topics", len(promoted)),
                  pages=pack.count("pages", len(_linked(model, pages))),
-                 tree="\n\n".join(tree), vocabulary_chats=str(rules.vocabulary_chats),
+                 tree="\n\n".join(tree), loose=f"- {pack.none}",
+                 vocabulary_chats=str(rules.vocabulary_chats),
                  candidates=", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several)
                  or pack.none,
                  fewer_count=str(len(fewer)),

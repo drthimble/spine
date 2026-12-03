@@ -1,5 +1,7 @@
 # $title
 
+**Geprüft:** $checked
+
 $overview
 
 $chat_count Chats · $first – $last
@@ -17,6 +19,10 @@ $sections
 ## Unterthemen
 
 $subtopics
+
+## Widersprüche
+
+$conflicts
 
 ## Entscheidungen
 

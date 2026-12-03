@@ -50,11 +50,18 @@ PROMOTE = Rules(promote_chats=1, promote_days=0)
 GERMAN = find_pack("de", None)
 CHAT_TEMPLATE = GERMAN.chat
 PAGE_TEMPLATE = GERMAN.page
+LINKS_TEMPLATE = GERMAN.links
 PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
 SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
 HEADINGS = template_headings(PAGE_TEMPLATE)
 # Why a page fails whose LLM is UnreachableLLM.
 UNREACHABLE = "the LLM is out of reach"
+
+
+def page_file(topic: str) -> str:
+    """Where the page step writes the page of `topic`, relative to the repo (as
+    spine.wiki.pages does until topic pages take the paths of `_meta/paths.toml`)."""
+    return f"pages/{topic}.md"
 
 
 def copy_pack(folder, source: str = "en", **files: str | None) -> Path:

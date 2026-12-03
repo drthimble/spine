@@ -25,9 +25,12 @@ from spine.wiki.pagefile import (
     data_path,
     dump_page_data,
     is_date,
+    links_template_findings,
+    load_links_template,
     load_page_template,
-    page_path,
     page_template_findings,
+    quoted,
+    render_link_page,
     render_wiki_schema,
     parse_page_data,
     path_of,
@@ -37,8 +40,9 @@ from spine.wiki.pagefile import (
     template_headings,
     validate_page,
 )
+from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord
-from tests.wiki_helpers import PAGE_TEMPLATE
+from tests.wiki_helpers import LINKS_TEMPLATE, PAGE_TEMPLATE
 
 WHERE = "_meta/pages/ai/hermes-agent.json"
 
@@ -82,6 +86,11 @@ def _template() -> str:
     return PAGE_TEMPLATE
 
 
+def _path(topic: str) -> str:
+    """A path of the page of `topic` as deep as the topic: its links keep their form."""
+    return f"pages/{topic}.md"
+
+
 def _body(text: str) -> str:
     return text.split("\n---\n", 1)[1]
 
@@ -89,7 +98,7 @@ def _body(text: str) -> str:
 def test_paths_and_refs():
     assert ref_of("chats/2026/hermes-c80d2500.md") == "2026/hermes-c80d2500"
     assert path_of("2026/hermes-c80d2500") == "chats/2026/hermes-c80d2500.md"
-    assert page_path("ai/hermes-agent") == "pages/ai/hermes-agent.md"
+    assert PAGE == "pages/ai/hermes-agent.md"
     assert data_path("ai/x/y") == "_meta/pages/ai/x/y.json"
     for path in ("notes/x.md", "chats/2026/sub/x.md", "chats/2026/X.md", "chats/2026/x.txt"):
         with pytest.raises(ValueError, match="not a chat file"):
@@ -201,21 +210,21 @@ def test_page_data_errors_name_the_file(text, problem):
 
 
 def test_render_front_matter_and_template_order():
-    text = render_page(_data(), _ctx(), _template())
+    text = render_page(_data(), _ctx(), _template(), path=PAGE)
     front = parse_front_matter(text)
     assert list(front.items()) == [
         ("author", "spine"), ("topic_id", "ai/hermes-agent"), ("title", "Hermes Agent"),
-        ("description", "Der Agent auf dem Mini."), ("tags", ["ai"]), ("parent", None),
+        ("description", "Der Agent auf dem Mini."), ("tags", ["ai/hermes-agent"]), ("parent", None),
         ("status", "active"), ("updated", "2026-09-06"), ("synthesized", True), ("sources", 2),
         ("sources_since_regen", 3), ("regenerated", "2026-11-13"), ("regen_reason", "new")]
     assert text.startswith('---\nauthor: "spine"\ntopic_id: "ai/hermes-agent"\n')
     assert "type" not in front
     body = _body(text)
-    assert body.startswith("\n# Hermes Agent\n\nHermes läuft auf dem Mini (")
+    assert body.startswith("\n# Hermes Agent\n\n**Geprüft:** —\n\nHermes läuft auf dem Mini (")
     assert "\n\n2 Chats · 2026-08-31 – 2026-09-06\n\n" in body
     order = [body.index(f"\n## {heading}\n") for heading in (
-        "Aktueller Stand", "Betrieb", "Unterthemen", "Entscheidungen", "Verworfen", "Verlauf",
-        "Quellen")]
+        "Aktueller Stand", "Betrieb", "Unterthemen", "Widersprüche", "Entscheidungen", "Verworfen",
+        "Verlauf", "Quellen")]
     assert order == sorted(order)
     assert "## Betrieb\n\nDocker Compose ([2026-09-06](../../chats/2026/b.md)).\n" in body
     assert "\n- 2026-07-14 Compose statt Kubernetes ([2026-08-31](../../chats/2026/a.md))\n" \
@@ -228,37 +237,38 @@ def test_render_front_matter_and_template_order():
 
 def test_front_matter_of_a_dormant_subtopic():
     text = render_page(_data(topic="ai/hermes-agent/memory"), _ctx(status="dormant"),
-                       _template())
+                       _template(), path=_path("ai/hermes-agent/memory"))
     front = parse_front_matter(text)
-    assert (front["tags"], front["parent"], front["status"]) == (["ai"], "ai/hermes-agent",
-                                                                 "dormant")
+    assert (front["tags"], front["parent"], front["status"]) == (
+        ["ai/hermes-agent/memory"], "ai/hermes-agent", "dormant")
 
 
 def test_citations_become_links_relative_to_the_page():
-    text = render_page(_data(topic="ai/x/y"), _ctx(), _template())
+    text = render_page(_data(topic="ai/x/y"), _ctx(), _template(), path=_path("ai/x/y"))
     assert ("Hermes läuft auf dem Mini ([2026-08-31](../../../chats/2026/a.md), "
             "[2026-09-06](../../../chats/2026/b.md)).") in text
     assert "\n- Läuft als Container ([2026-08-31](../../../chats/2026/a.md))\n" in text
     # A citation at the start of a line gets no leading blank; adjacent ones form one group.
     content = dataclasses.replace(CONTENT, overview="[2026/a][2026/b] am Anfang.")
-    text = render_page(_data(content=content), _ctx(), _template())
+    text = render_page(_data(content=content), _ctx(), _template(), path=PAGE)
     assert ("\n([2026-08-31](../../chats/2026/a.md), [2026-09-06](../../chats/2026/b.md)) "
             "am Anfang.\n") in text
     # A run of markers stays within its line: paragraphs are not joined.
     content = dataclasses.replace(CONTENT, overview="Eins [2026/a]\n\n[2026/b] zwei.")
-    text = render_page(_data(content=content), _ctx(), _template())
+    text = render_page(_data(content=content), _ctx(), _template(), path=PAGE)
     assert ("\nEins ([2026-08-31](../../chats/2026/a.md))\n\n"
             "([2026-09-06](../../chats/2026/b.md)) zwei.\n") in text
 
 
 def test_empty_lists_render_a_dash_and_no_sections_render_nothing():
     data = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
-    text = render_page(data, _ctx(chats={}), _template())
+    text = render_page(data, _ctx(chats={}), _template(), path=PAGE)
     body = _body(text)
-    assert body.startswith("\n# Hermes Agent\n\n")
+    assert body.startswith("\n# Hermes Agent\n\n**Geprüft:** —\n\n")
     assert "\n0 Chats · — – —\n" in body
     assert "\n**Hängt zusammen mit:** —\n" in body
-    assert "\n## Aktueller Stand\n\n—\n\n## Unterthemen\n\n—\n\n## Entscheidungen\n\n—\n\n" \
+    assert "\n## Aktueller Stand\n\n—\n\n## Unterthemen\n\n—\n\n## Widersprüche\n\n—\n\n" \
+           "## Entscheidungen\n\n—\n\n" \
            "## Verworfen\n\n—\n\n## Verlauf\n\n—\n\n## Quellen\n\n—\n" in body
     assert body.endswith("## Quellen\n\n—\n")
     assert parse_front_matter(text)["updated"] is None
@@ -269,7 +279,7 @@ def test_history_is_newest_first():
                Dated("2026-09-06", "zweitens", ("2026/b",)),
                Dated("2026-08-31", "drittens", ("2026/a",)))
     content = dataclasses.replace(CONTENT, history=history)
-    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    body = _body(render_page(_data(content=content), _ctx(), _template(), path=PAGE))
     section = body.split("## Verlauf\n\n", 1)[1].split("\n\n", 1)[0]
     assert [line.split(" (")[0] for line in section.split("\n")] == [
         "- 2026-09-06 zweitens", "- 2026-08-31 erstens", "- 2026-08-31 drittens"]
@@ -303,7 +313,7 @@ def test_gitlab_contents_and_validation_agree():
     content = dataclasses.replace(
         CONTENT, sections=(Section("Fragen & Antworten", "Prosa."),
                            Section("Version 3.5", "Prosa.")))
-    text = render_page(_data(content=content), _ctx(slug=gitlab_slug), _template())
+    text = render_page(_data(content=content), _ctx(slug=gitlab_slug), _template(), path=PAGE)
     assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
     headings = template_headings(_template())
 
@@ -321,10 +331,10 @@ def test_contents_lists_headings_with_counts_and_forgejo_anchors():
     content = dataclasses.replace(
         CONTENT, sections=(Section("Überblick", "Prosa.\n\n- keine Liste"),
                            Section("Hermes Agent", "Der Name wiederholt die H1.")))
-    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    body = _body(render_page(_data(content=content), _ctx(), _template(), path=PAGE))
     assert ("\n**Inhalt:** [Aktueller Stand](#aktueller-stand) (1) · [Überblick](#überblick) · "
             "[Hermes Agent](#hermes-agent-1) · [Unterthemen](#unterthemen) (0) · "
-            "[Entscheidungen](#entscheidungen) (1) · [Verworfen](#verworfen) (1) · "
+            "[Widersprüche](#widersprüche) (0) · [Entscheidungen](#entscheidungen) (1) · [Verworfen](#verworfen) (1) · "
             "[Verlauf](#verlauf) (2) · [Quellen](#quellen) (2)\n") in body
 
 
@@ -337,7 +347,7 @@ def test_related_line_parent_see_also_related_and_subtopics():
                subtopics=(Link("Gedächtnis", "pages/ai/x/y/memory.md",
                                "Wie Hermes sich erinnert. (5)"),
                           Link("Skills", "pages/ai/x/y/skills.md", "Fähigkeiten. (3)")))
-    body = _body(render_page(_data(topic="ai/x/y"), ctx, _template()))
+    body = _body(render_page(_data(topic="ai/x/y"), ctx, _template(), path=_path("ai/x/y")))
     assert ("\n**Hängt zusammen mit:** ↑ [X](../x.md) · [Notiz](../../../notes/hermes.md) · "
             "[LiteLLM](../../homelab/litellm.md) · [Hindsight](../hindsight.md) (14) · "
             "[Docker Hosts](../../homelab/docker%20hosts.md) (2)\n") in body
@@ -349,7 +359,7 @@ def test_link_without_path_is_plain_text():
     ctx = _ctx(parent=Link("Elter", None), related=(Link("Fremd", None, "(3)"),),
                subtopics=(Link("Skills", None, "Fähigkeiten. (3)"),),
                see_also=(Link("A [b] <c> `d` \\e", "notes/x.md"),))
-    body = _body(render_page(_data(), ctx, _template()))
+    body = _body(render_page(_data(), ctx, _template(), path=PAGE))
     assert ("\n**Hängt zusammen mit:** ↑ Elter · [A \\[b\\] \\<c\\> \\`d\\` \\\\e]"
             "(../../notes/x.md) · Fremd (3)\n") in body
     assert "\n## Unterthemen\n\n- Skills: Fähigkeiten. (3)\n" in body
@@ -359,7 +369,7 @@ def test_dollar_signs_in_llm_text_survive_rendering():
     content = dataclasses.replace(
         CONTENT, overview="Kostet $5, siehe $title und ${sources} [2026/a].",
         sections=(Section("Kosten in $", "Mehr als $$10 $state."),))
-    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    body = _body(render_page(_data(content=content), _ctx(), _template(), path=PAGE))
     assert "\nKostet $5, siehe $title und ${sources} ([2026-08-31](../../chats/2026/a.md)).\n" \
         in body
     assert "\n## Kosten in $\n\nMehr als $$10 $state.\n" in body
@@ -368,9 +378,10 @@ def test_dollar_signs_in_llm_text_survive_rendering():
 
 def test_page_template_errors(tmp_path):
     path = tmp_path / "page.md"
-    allowed = ("$title, $overview, $chat_count, $first, $last, $related, $contents, $state, "
-               "$sections, $subtopics, $decisions, $rejected, $history, $sources")
-    path.write_text("$overview $state $sections $sources $foo $bar\n", encoding="utf-8")
+    allowed = ("$title, $checked, $overview, $chat_count, $first, $last, $related, $contents, "
+               "$state, $sections, $subtopics, $conflicts, $decisions, $rejected, $history, "
+               "$sources")
+    path.write_text("$overview $state $sections $sources $conflicts $foo $bar\n", encoding="utf-8")
     with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
         load_page_template(path)
@@ -380,12 +391,13 @@ def test_page_template_errors(tmp_path):
     path.write_text("$overview $sources\n", encoding="utf-8")
     with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $state is missing")):
         load_page_template(path)
-    path.write_text("$overview $state $sections $sources costs $ 5\n", encoding="utf-8")
+    path.write_text("$overview $state $sections $sources $conflicts costs $ 5\n", encoding="utf-8")
     with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: invalid placeholder (use $overview, $state, …; $$ for a literal $)")):
         load_page_template(path)
-    path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")
-    assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
+    path.write_text("${overview} $state $sections $sources $conflicts $$5 {x}\n",
+                    encoding="utf-8")
+    assert load_page_template(path) == "${overview} $state $sections $sources $conflicts $$5 {x}\n"
 
 
 def test_page_template_findings_check_anchors_by_the_forges_rule():
@@ -413,14 +425,15 @@ def test_page_template_findings_check_the_structure_of_an_empty_page():
         "heading '## Quellen' occurs 2 times, want once"]
     assert page_template_findings(shipped + "\n[up](#nowhere)\n") == ["anchor #nowhere not found"]
     # Links are the template's own: only one that leaves the repository is a finding.
-    assert page_template_findings(shipped + "\n[notes](../../notes/x.md)\n") == []
-    assert page_template_findings(shipped + "\n[out](../../../x.md)\n") == [
-        "link leaves the repository: ../../../x.md"]
+    assert page_template_findings(shipped + "\n[notes](../notes/x.md)\n") == []
+    assert page_template_findings(shipped + "\n[out](../../x.md)\n") == [
+        "link leaves the repository: ../../x.md"]
 
 
 def test_template_headings_are_the_literal_h2_lines():
     assert template_headings(_template()) == (
-        "Aktueller Stand", "Unterthemen", "Entscheidungen", "Verworfen", "Verlauf", "Quellen")
+        "Aktueller Stand", "Unterthemen", "Widersprüche", "Entscheidungen", "Verworfen", "Verlauf",
+        "Quellen")
     assert template_headings("# $title\n## A\n### B\n##C\n## Kosten in $$\n $sections\n") == (
         "A", "Kosten in $")
 
@@ -480,20 +493,20 @@ def test_rendered_page_is_valid():
                related=(Link("Hindsight", "pages/ai/hindsight.md", "(4)"),),
                subtopics=(Link("Gedächtnis", "pages/ai/x/y/memory.md", "Satz. (5)"),))
     template = _template()
-    text = render_page(_data(topic="ai/x/y", content=content), ctx, template)
+    text = render_page(_data(topic="ai/x/y", content=content), ctx, template, path=_path("ai/x/y"))
     exists = _exists("pages/ai/x.md", "notes/n.md", "pages/ai/hindsight.md",
                      "pages/ai/x/y/memory.md")
-    assert validate_page(text, template_headings(template), exists, page_path("ai/x/y")) == []
+    assert validate_page(text, template_headings(template), exists, _path("ai/x/y")) == []
     empty = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
-    text = render_page(empty, _ctx(chats={}), template)
+    text = render_page(empty, _ctx(chats={}), template, path=PAGE)
     assert validate_page(text, template_headings(template), _exists(),
-                         page_path("ai/hermes-agent")) == []
+                         PAGE) == []
 
 
 def test_cited_ref_without_record_renders_and_is_reported():
     content = dataclasses.replace(CONTENT, overview="Neu [2026/zzz] und alt [2026/a].")
     data = _data(content=content, sources={"2026/a": "fp-a", "2026/zzz": "fp-z"})
-    text = render_page(data, _ctx(), _template())
+    text = render_page(data, _ctx(), _template(), path=PAGE)
     assert ("Neu ([2026/zzz](../../chats/2026/zzz.md)) und alt "
             "([2026-08-31](../../chats/2026/a.md)).") in text
     # The page counts the source without a record in the front matter, but has no date for it.
@@ -503,13 +516,13 @@ def test_cited_ref_without_record_renders_and_is_reported():
     assert text.endswith("- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md)\n"
                          "- [2026/zzz](../../chats/2026/zzz.md)\n")
     findings = validate_page(text, template_headings(_template()), _exists(),
-                             page_path("ai/hermes-agent"))
+                             PAGE)
     assert findings == ["link target missing: chats/2026/zzz.md"]
 
 
 def test_chat_title_falls_back_to_the_ref_in_sources():
     untitled = dataclasses.replace(A, title="  ")
-    text = render_page(_data(), _ctx(chats={"2026/a": untitled, "2026/b": B}), _template())
+    text = render_page(_data(), _ctx(chats={"2026/a": untitled, "2026/b": B}), _template(), path=PAGE)
     assert "\n- 2026-08-31 [2026/a](../../chats/2026/a.md)\n" in text
 
 
@@ -517,7 +530,7 @@ def test_sources_carry_no_edit_links():
     """A page links its sources' chat files and nothing else: no link to a forge's editor (a
     summary is corrected in the home wiki), and the page context has no editor to give one."""
     data = _data(sources={"2026/a": "fp-a", "2026/b": "fp-b", "2026/zzz": "fp-z"})
-    body = _body(render_page(data, _ctx(), _template()))
+    body = _body(render_page(data, _ctx(), _template(), path=PAGE))
     assert body.endswith(
         "## Quellen\n\n"
         "- 2026-09-06 [Update](../../chats/2026/b.md)\n"
@@ -589,3 +602,168 @@ def test_is_date_wants_ascii_digits_of_a_real_day():
     assert not is_date("2026-02-28T10:00:00Z")
     assert not is_date(20260228)
     assert not is_date(None)
+
+
+# --- topic pages at free paths: checked pages, contradictions, link lists ---
+
+FREE = "homelab/backup-mac-7f3a9c.md"
+HINDSIGHT = "Hindsight läuft auf Port 8888."
+
+
+def _human(path: str = "homelab/ports.md", title: str = "Ports", body: str = HINDSIGHT,
+           description: str = "", updated: str | None = "2026-10-01",
+           author: str | None = "tcgoellnitz", kind: str = "human") -> PageRecord:
+    return PageRecord(path=path, kind=kind, author=author, title=title, description=description,
+                      updated=updated, tags=("homelab",), body=f"# {title}\n\n- {body}\n",
+                      body_fp="fp-" + path)
+
+
+def test_render_at_free_path():
+    data = _data(topic="homelab/backup-mac", content=dataclasses.replace(
+        CONTENT, overview="Backup [2026/x].", state=(), sections=(), decisions=(), rejected=(),
+        history=()), sources={"2026/x": "fp-x"})
+    x = _record("2026/x", "2026-09-01", "Backup")
+    text = render_page(data, _ctx(chats={"2026/x": x}), _template(), path=FREE)
+    assert "Backup ([2026-09-01](../chats/2026/x.md))." in text
+    assert "- 2026-09-01 [Backup](../chats/2026/x.md)\n" in text
+    assert parse_front_matter(text)["tags"] == ["homelab/backup-mac"]
+    assert '\ntags: ["homelab/backup-mac"]\n' in text
+    assert validate_page(text, template_headings(_template()), {x.path}.__contains__, FREE) == []
+
+
+def test_checked_only_for_verbatim_quotes():
+    """Review Focus: a sentence of a human page cited as it stands gets ✓; reworded, the page is
+    linked without ✓; a marker in running text never gets one."""
+    ports = _human()
+    content = dataclasses.replace(
+        CONTENT, overview=f"Siehe [{PORTS}].",
+        state=(Statement(HINDSIGHT, (PORTS,)), Statement("Hindsight nutzt 8888", (PORTS,)),
+               Statement("Hindsight  läuft\nauf Port 8888. [2026/a]", (PORTS, "2026/a"))),
+        sections=(), decisions=(Dated("2026-10-01", HINDSIGHT, (PORTS,)),),
+        rejected=(Rejection("Port 8889", HINDSIGHT, (PORTS,)),),
+        history=(Dated("2026-10-01", "Port geändert", (PORTS,)),))
+    data = _data(topic="homelab/backup-mac", content=content,
+                 sources={"2026/a": "fp-a", PORTS: "fp-p"})
+    text = render_page(data, _ctx(pages={PORTS: ports}), _template(), path=FREE)
+    lines = text.split("\n")
+    assert f"- {HINDSIGHT} (✓ [Ports](ports.md))" in lines
+    assert "- Hindsight nutzt 8888 ([Ports](ports.md))" in lines
+    # Blanks and markers do not count: the text is the human page's word for word.
+    assert ("- Hindsight läuft auf Port 8888. ([2026-08-31](../chats/2026/a.md)) "
+            "(✓ [Ports](ports.md), [2026-08-31](../chats/2026/a.md))") in lines
+    assert f"- 2026-10-01 {HINDSIGHT} (✓ [Ports](ports.md))" in lines
+    assert "- 2026-10-01 Port geändert ([Ports](ports.md))" in lines
+    # A rejection is checked only if its option is quoted too ("Port 8889" is not).
+    assert f"- ~~Port 8889~~: {HINDSIGHT} ([Ports](ports.md))" in lines
+    assert "Siehe ([Ports](ports.md))." in lines
+    assert "**Geprüft:** ✓ [Ports](ports.md)" in lines
+    assert "- [Ports](ports.md) · tcgoellnitz · 2026-10-01" in lines
+    # An agent page is never checked, even quoted word for word.
+    agent = _human(kind="agent", author="agent:hermes")
+    text = render_page(data, _ctx(pages={PORTS: agent}), _template(), path=FREE)
+    assert f"- {HINDSIGHT} ([Ports](ports.md))" in text.split("\n")
+    assert "**Geprüft:** —" in text
+    assert validate_page(text, template_headings(_template()),
+                         {A.path, ports.path}.__contains__, FREE) == []
+
+
+def test_quoted():
+    assert quoted(HINDSIGHT, f"# Ports\n\n- {HINDSIGHT}\n")
+    assert quoted("läuft auf\n Port [2026/a] 8888", "Hindsight läuft  auf Port\n8888.")
+    assert not quoted("Hindsight nutzt 8888", HINDSIGHT)
+    assert not quoted(" [2026/a] ", HINDSIGHT) and not quoted("", HINDSIGHT)
+    # A quote ends where a word ends: a cut-off number or word is no quote.
+    assert not quoted("Hindsight läuft auf Port 888", HINDSIGHT)
+    assert not quoted("indsight läuft", HINDSIGHT)
+    assert quoted("läuft auf Port 8888", HINDSIGHT) and quoted("(siehe oben)", "x (siehe oben)y")
+
+
+def test_page_refs_link_only_sources_inside_the_repo():
+    """A page ref renders as a link to its page only if the page data has it as a source and its
+    path stays inside the repo, written as page_ref writes it; else as plain text."""
+    content = dataclasses.replace(CONTENT, overview=(
+        f"A [{PORTS}] B [@homelab/gone.md] C [@../x.md] D [@homelab/./ports.md] E [@%2Fetc.md] "
+        "F [2026/zzz]."), state=(), sections=(), decisions=(), rejected=(), history=())
+    sources = {PORTS: "fp", "@../x.md": "fp", "@homelab/./ports.md": "fp", "@%2Fetc.md": "fp"}
+    data = _data(topic="homelab/backup-mac", content=content, sources=sources)
+    text = render_page(data, _ctx(pages={PORTS: _human()}), _template(), path=FREE)
+    assert ("A ([Ports](ports.md)) B (@homelab/gone.md) C (@../x.md) D (@homelab/./ports.md) "
+            "E (@%2Fetc.md) F (2026/zzz).") in text
+    # Pages by ref, after the chats.
+    assert text.endswith("## Quellen\n\n- @%2Fetc.md\n- @../x.md\n- @homelab/./ports.md\n"
+                         "- [Ports](ports.md) · tcgoellnitz · 2026-10-01\n")
+    # A source page the topic no longer has: linked by its ref, as a chat without a record.
+    data = _data(topic="homelab/backup-mac", content=content, sources={PORTS: "fp"})
+    text = render_page(data, _ctx(), _template(), path=FREE)
+    assert "A ([@homelab/ports.md](ports.md))" in text
+    assert text.endswith("## Quellen\n\n- [@homelab/ports.md](ports.md)\n")
+
+
+def test_conflicts_rendered():
+    content = dataclasses.replace(CONTENT, conflicts=(CONFLICT,))
+    data = _data(topic="homelab/backup-mac", content=content,
+                 sources={"2026/b": "fp-b", PORTS: "fp-p"})
+    text = render_page(data, _ctx(pages={PORTS: _human()}), _template(), path=FREE)
+    assert ("\n## Widersprüche\n\n- **Port von Hindsight**\n"
+            f"  - {HINDSIGHT} (✓ [Ports](ports.md))\n"
+            "  - Hindsight nutzt Port 8889 ([2026-09-06](../chats/2026/b.md))\n"
+            "\n## Entscheidungen\n") in text
+    assert "[Widersprüche](#widersprüche) (1)" in text
+    assert validate_page(text, template_headings(_template()),
+                         {A.path, B.path, "homelab/ports.md"}.__contains__, FREE) == []
+    text = render_page(_data(), _ctx(), _template(), path=FREE)
+    assert "\n## Widersprüche\n\n—\n\n## Entscheidungen\n" in text
+
+
+def test_link_page():
+    pages = {"@homelab/ports.md": _human(description="Alle Ports"),
+             "@homelab/hosts.md": _human("homelab/hosts.md", "Hosts", "Mini und Pi.",
+                                         updated="2026-11-02", author=None)}
+    ctx = _ctx(pages=pages, parent=Link("Homelab", "homelab/homelab-aaaaaa.md"),
+               subtopics=(Link("Backup", "homelab/backup-bbbbbb.md", "(2)"),))
+    path = "homelab/dns-7f3a9c.md"
+    text = render_link_page("homelab/dns-server", ctx, LINKS_TEMPLATE, path=path)
+    front = parse_front_matter(text)
+    assert list(front.items()) == [
+        ("author", "spine"), ("topic_id", "homelab/dns-server"), ("title", "Dns Server"),
+        ("description", ""), ("tags", ["homelab/dns-server"]), ("parent", None),
+        ("updated", "2026-11-02"), ("synthesized", False), ("sources", 2)]
+    body = _body(text)
+    assert body.startswith("\n# Dns Server\n")
+    assert "\n- [Hosts](hosts.md)\n- [Ports](ports.md) — Alle Ports\n" in body
+    assert "↑ [Homelab](homelab-aaaaaa.md)" in body and "- [Backup](backup-bbbbbb.md): (2)" in body
+    exists = {"homelab/ports.md", "homelab/hosts.md", "homelab/homelab-aaaaaa.md",
+              "homelab/backup-bbbbbb.md"}.__contains__
+    headings = template_headings(LINKS_TEMPLATE)
+    assert validate_page(text, headings, exists, path, synthesized=False) == []
+    assert validate_page(text, headings, exists, path) == ["synthesized is False, want true"]
+    empty = render_link_page("kitchen", _ctx(), LINKS_TEMPLATE, path="kitchen/kitchen-aaaaaa.md")
+    front = parse_front_matter(empty)
+    assert (front["title"], front["tags"], front["parent"], front["updated"],
+            front["sources"]) == ("Kitchen", ["kitchen"], None, None, 0)
+    assert validate_page(empty, headings, exists, "kitchen/kitchen-aaaaaa.md",
+                         synthesized=False) == []
+
+
+def test_links_template_errors(tmp_path):
+    path = tmp_path / "links.md"
+    path.write_text("# $title\n\n$subtopics $related\n", encoding="utf-8")
+    with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $pages is missing")):
+        load_links_template(path)
+    path.write_text("# $title\n\n$pages $state\n", encoding="utf-8")
+    with pytest.raises(TemplateFileError, match=re.escape("unknown placeholder(s): $state")):
+        load_links_template(path)
+    path.write_text("# $title\n\n$pages\n", encoding="utf-8")
+    assert load_links_template(path) == "# $title\n\n$pages\n"
+    assert links_template_findings(LINKS_TEMPLATE) == []
+    assert links_template_findings("$pages\n") == ["expected exactly one H1, found 0"]
+
+
+def test_page_template_wants_conflicts(tmp_path):
+    path = tmp_path / "page.md"
+    path.write_text("$overview $state $sections $sources\n", encoding="utf-8")
+    with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $conflicts is missing")):
+        load_page_template(path)
+    path.write_text("# $title\n$checked $overview $state $sections $sources $conflicts\n",
+                    encoding="utf-8")
+    assert load_page_template(path).startswith("# $title\n$checked")

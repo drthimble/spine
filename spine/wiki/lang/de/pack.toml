@@ -4,9 +4,12 @@ date = "{day}.{month}.{year}"
 none = "keine"
 dormant = "ruht"
 page_from = "neu aufgebaut {date}"
+years = "Chats nach Jahr"
 
 [count]
 chats = { one = "{count} Chat", other = "{count} Chats" }
 topics = { one = "{count} Thema", other = "{count} Themen" }
 pages = { one = "{count} Themenseite", other = "{count} Themenseiten" }
 missing = { one = "{count} Chat fehlt", other = "{count} Chats fehlen" }
+checked = { one = "{count} geprüfte Seite", other = "{count} geprüfte Seiten" }
+agent_pages = { one = "{count} Agenten-Seite", other = "{count} Agenten-Seiten" }

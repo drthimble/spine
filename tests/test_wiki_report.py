@@ -141,6 +141,10 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
         "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20"
         " · rebuilt 2026-04-20\n"
         "\n"
+        "## Pages without a topic\n"
+        "\n"
+        "- none\n"
+        "\n"
         "## Candidates\n"
         "\n"
         "With 2 or more chats: `web/c` (2)\n"
@@ -234,6 +238,10 @@ def test_index_counts_candidates_and_single_labels():
         "# All pages\n"
         "\n"
         "As of none · 0 chats · 0 topics · 0 topic pages\n"
+        "\n"
+        "## Pages without a topic\n"
+        "\n"
+        "- none\n"
         "\n"
         "## Candidates\n"
         "\n"
@@ -361,14 +369,15 @@ def test_year_list_follows_the_pack():
 def symbol_pack(folder) -> LanguagePack:
     """A pack whose texts are symbols and whose list templates are only their placeholders."""
     return LanguagePack(
-        id="xx", name="∅", llm_language="∅", folder=folder, chat="", page="",
-        readme="$wiki $latest $chats $pages\n\n$recent\n\n$tags\n",
-        index="$latest $chats $topics $pages\n\n$tree\n\n$vocabulary_chats $candidates\n\n"
-              "$fewer_count\n\n$fewer\n",
+        id="xx", name="∅", llm_language="∅", folder=folder, chat="", page="", links="",
+        readme="$wiki $latest $chats $pages$years\n\n$recent\n\n$tags\n",
+        index="$latest $chats $topics $pages\n\n$tree\n\n$loose\n\n$vocabulary_chats "
+              "$candidates\n\n$fewer_count\n\n$fewer\n",
         year="$year\n\n$list\n", date_pattern="{day}/{month}/{year}", none="∅", dormant="⌛",
-        page_from="⏱{date}",
+        page_from="⏱{date}", years="⧗",
         counts=MappingProxyType({kind: ("{count}#", "{count}#")
-                                 for kind in ("chats", "topics", "pages", "missing")}))
+                                 for kind in ("chats", "topics", "pages", "missing", "checked",
+                                              "agent_pages")}))
 
 
 def words_of(model, chats, pages, *more: str) -> set[str]:
@@ -392,12 +401,12 @@ def test_no_word_of_the_lists_is_in_the_code(tmp_path, tree):
              render_year_index("2026", chats, pack), render_year_index("2024", chats, pack),
              render_readme("w", build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {},
                            Rules(), pack)]
-    given = words_of(model, chats, pages, "w")
+    given = words_of(model, chats, pages, "w", "chats")      # the link to chats/
     for text in texts:
         assert set(re.findall(r"[A-Za-z]{2,}", text)) <= given
     # The symbols are there: a dormant page, the empty fewer list, the date and the counts.
     assert "· ⌛ · ⏱20/01/2025\n" in texts[1] and "\n- ∅\n" in texts[1] and "25/05/2026 22#" in texts[0]
-    assert texts[3] == "2024\n\n- ∅\n" and texts[4].startswith("w ∅ 0# 0#\n")
+    assert texts[3] == "2024\n\n- ∅\n" and texts[4].startswith("w ∅ 0# 0# · [⧗](chats/)\n")
 
 
 def test_review_sections_in_order_with_counts():

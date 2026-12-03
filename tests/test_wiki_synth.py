@@ -9,8 +9,8 @@ from spine.enrich.llm import Completion, LLMTally
 
 from spine.template import TemplateFileError
 from spine.wiki.pagefile import (Conflict, Dated, PageContent, PageContext, PageData, Rejection,
-                                 Section, Statement, page_path,
-                                 path_of, render_page, template_headings, validate_page)
+                                 Section, Statement, path_of, render_page, template_headings,
+                                 validate_page)
 from spine.wiki.plan import PageRules
 from spine.wiki.records import PageRecord
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
@@ -22,6 +22,8 @@ from tests.helpers import LENGTH_ERROR, REPAIR
 from tests.wiki_helpers import PAGE_PROMPT, PAGE_TEMPLATE
 
 TOPIC = "ai/hermes-agent"
+# Where the topic page lies (any path).
+PATH = "ai/hermes-agent-7f3a9c.md"
 TEMPLATE = PAGE_TEMPLATE
 RESERVED = template_headings(TEMPLATE)
 
@@ -739,7 +741,7 @@ def _findings(data: dict) -> list[str]:
     ctx = PageContext("topic", None, (), (), (),
                       {ref: _record(ref, f"2026-01-0{i}") for i, ref in enumerate(refs, 1)})
     exists = {path_of(ref) for ref in refs}.__contains__
-    return validate_page(render_page(page, ctx, TEMPLATE), RESERVED, exists, page_path(TOPIC))
+    return validate_page(render_page(page, ctx, TEMPLATE, path=PATH), RESERVED, exists, PATH)
 
 
 @pytest.mark.parametrize("override", [

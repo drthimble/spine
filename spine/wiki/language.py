@@ -1,8 +1,8 @@
-"""Language packs of the wiki: a folder `<id>/` with the six files PACK_FILES. `pack.toml` names
-the language (for people and for the LLM) and holds the words the lists use, the date format and
-the singular and plural of each count; `chat.md` and `page.md` are the chat and page templates,
-`readme.md`, `index.md` and `year.md` the templates of README.md, INDEX.md and a year's list of
-chats. The packs `de` and `en` ship in `lang/`; own packs lie in a folder `languages/` next to the
+"""Language packs of the wiki: a folder `<id>/` with the seven files PACK_FILES. `pack.toml`
+names the language (for people and for the LLM) and holds the words the lists use, the date format
+and the singular and plural of each count; `chat.md` and `page.md` are the chat and page templates,
+`links.md` the template of a topic page that only lists its human pages (a link list), `readme.md`,
+`index.md` and `year.md` the templates of README.md, INDEX.md and a year's list of chats. The packs `de` and `en` ship in `lang/`; own packs lie in a folder `languages/` next to the
 configuration, and one replaces the shipped pack of its id, even when it is broken. A pack is
 checked whole when it is read: a broken one is never half used.
 
@@ -30,12 +30,12 @@ DEFAULT_LLM_LANGUAGE = "German"
 # The folder of the own packs, next to the configuration.
 LANGUAGES_DIR = "languages"
 SHIPPED_LANGUAGES = Path(__file__).parent / "lang"
-PACK_FILES = ("pack.toml", "chat.md", "page.md", "readme.md", "index.md", "year.md")
+PACK_FILES = ("pack.toml", "chat.md", "page.md", "links.md", "readme.md", "index.md", "year.md")
 
 # The placeholders of the list templates, in the order of the shipped ones, and the required ones.
-README_PLACEHOLDERS = ("wiki", "latest", "chats", "pages", "recent", "tags")
+README_PLACEHOLDERS = ("wiki", "latest", "chats", "pages", "years", "recent", "tags")
 README_REQUIRED = ("tags",)
-INDEX_PLACEHOLDERS = ("latest", "chats", "topics", "pages", "tree", "vocabulary_chats",
+INDEX_PLACEHOLDERS = ("latest", "chats", "topics", "pages", "tree", "loose", "vocabulary_chats",
                       "candidates", "fewer_count", "fewer")
 INDEX_REQUIRED = ("tree",)
 YEAR_PLACEHOLDERS = ("year", "list")
@@ -47,9 +47,10 @@ _ID = re.compile(r"[a-z][a-z0-9-]*")
 _TEXTS = ("name", "llm_language", "date", "none", "dormant")
 _KINDS = ("chats", "topics", "pages")
 # Optional since they came later: an own pack without them takes them from the shipped pack of its
-# id, else from the English one (_fallback). `page_from` has the field {date}.
-_OPTIONAL_TEXTS = ("page_from",)
-_OPTIONAL_KINDS = ("missing",)
+# id, else from the English one (_fallback). `page_from` has the field {date}; `years` names the
+# chats' year lists in README.md.
+_OPTIONAL_TEXTS = ("page_from", "years")
+_OPTIONAL_KINDS = ("missing", "checked", "agent_pages")
 _FALLBACK_PACK = "en"
 _FORMS = ("one", "other")
 
@@ -83,9 +84,10 @@ class BrokenPack(PackError):
 @dataclass(frozen=True)
 class LanguagePack:
     """A checked language pack: its id, its name, the language the LLM writes in, its folder,
-    the texts of its five templates (placeholders not yet filled in), the date format (`{day}`,
-    `{month}`, `{year}`), the words for nothing and for a dormant topic, and per kind of count
-    (chats, topics, pages) its singular and plural (`{count}`). Its hash leaves the counts out
+    the texts of its six templates (placeholders not yet filled in), the date format (`{day}`,
+    `{month}`, `{year}`), the words for nothing, for a dormant topic, for a page's last rebuild
+    and for the chats' year lists, and per kind of count (chats, topics, pages, missing chats,
+    checked pages, agent pages) its singular and plural (`{count}`). Its hash leaves the counts out
     (a mapping has none); equal packs still hash alike."""
     id: str
     name: str
@@ -93,6 +95,7 @@ class LanguagePack:
     folder: Path
     chat: str
     page: str
+    links: str
     readme: str
     index: str
     year: str
@@ -100,6 +103,7 @@ class LanguagePack:
     none: str
     dormant: str
     page_from: str
+    years: str
     counts: Mapping[str, tuple[str, str]] = field(hash=False)
 
     def date(self, iso: str) -> str:
@@ -115,8 +119,8 @@ class LanguagePack:
         return self.page_from.format(date=self.date(iso))
 
     def count(self, kind: str, n: int) -> str:
-        """`n` things of `kind` (chats, topics, pages): the singular at exactly 1, else the
-        plural."""
+        """`n` things of `kind` (chats, topics, pages, missing, checked, agent_pages): the
+        singular at exactly 1, else the plural."""
         one, other = self.counts[kind]
         return (one if n == 1 else other).format(count=n)
 
@@ -205,7 +209,8 @@ class _Broken(Exception):
 def _check(pack_id: str, folder: Path) -> LanguagePack:
     # Imported here, not at the top: see the module's docstring.
     from spine.wiki.chatfile import load_chat_template
-    from spine.wiki.pagefile import load_page_template, page_template_findings
+    from spine.wiki.pagefile import (links_template_findings, load_links_template,
+                                     load_page_template, page_template_findings)
 
     if not is_pack_id(pack_id):
         raise _Broken("the folder's name is not a language id (a-z first, then a-z, 0-9 and -)")
@@ -236,14 +241,18 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
     findings = page_template_findings(page)
     if findings:
         raise _Broken(f"page.md: {'; '.join(findings)}")
+    links = template("links.md", load_links_template)
+    findings = links_template_findings(links)
+    if findings:
+        raise _Broken(f"links.md: {'; '.join(findings)}")
     return LanguagePack(
         id=pack_id, name=texts["name"], llm_language=texts["llm_language"], folder=folder,
-        chat=chat, page=page,
+        chat=chat, page=page, links=links,
         readme=template("readme.md", listing(README_PLACEHOLDERS, README_REQUIRED)),
         index=template("index.md", listing(INDEX_PLACEHOLDERS, INDEX_REQUIRED)),
         year=template("year.md", listing(YEAR_PLACEHOLDERS, YEAR_REQUIRED)),
         date_pattern=texts["date"], none=texts["none"], dormant=texts["dormant"],
-        page_from=texts["page_from"], counts=MappingProxyType(counts))
+        page_from=texts["page_from"], years=texts["years"], counts=MappingProxyType(counts))
 
 
 def _fallback(pack_id: str) -> Path:

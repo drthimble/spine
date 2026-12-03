@@ -1,11 +1,13 @@
 """Topic pages of the wiki (v2-wiki-team-app-design §5.5.2): the page data the LLM writes
-(`_meta/pages/<topic>.json`), the page template, the Markdown page `pages/<topic>.md` rendered
-from both on every run, and the check of a rendered page. Nothing here writes a file or calls the
-LLM.
+(`_meta/pages/<topic>.json`), the page template, the Markdown page rendered from both on every
+run at the path the caller gives (a topic page lies anywhere in the wiki), the link list of a
+topic with only human pages, and the check of a rendered page. Nothing here writes a file or
+calls the LLM.
 
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
 chat file without `chats/` and `.md`, or `[@homelab/ports.md]`, the ref of a human or agent page
-(spine.wiki.records). Rendering turns every run of markers into links named by the chat's date.
+(spine.wiki.records). Rendering turns every run of markers into links named by the chat's date or
+the page's title; a human page cited by a list entry that quotes it word for word gets a ✓.
 Heading anchors are built as the wiki's forge builds them: as GitLab on GitLab, else as Forgejo
 and Thalamus (spine/wiki/anchors.py)."""
 from __future__ import annotations
@@ -19,6 +21,7 @@ from datetime import date
 from itertools import count
 from pathlib import Path
 from string import Template
+from types import MappingProxyType
 from urllib.parse import quote, unquote
 
 from spine.enrich.schema import TOPIC_PATH
@@ -29,7 +32,7 @@ from spine.wiki.authors import SPINE
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
                                  one_line, parse_front_matter, struck)
 from spine.wiki.forges import FORGES
-from spine.wiki.records import PAGE_REF
+from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -61,9 +64,15 @@ _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 # The placeholders of a page template, in the order of the shipped ones, and the required ones.
-_PLACEHOLDERS = ("title", "overview", "chat_count", "first", "last", "related", "contents",
-                 "state", "sections", "subtopics", "decisions", "rejected", "history", "sources")
-_REQUIRED = ("overview", "state", "sections", "sources")
+_PLACEHOLDERS = ("title", "checked", "overview", "chat_count", "first", "last", "related",
+                 "contents", "state", "sections", "subtopics", "conflicts", "decisions", "rejected",
+                 "history", "sources")
+_REQUIRED = ("overview", "state", "sections", "sources", "conflicts")
+# The same for the template of a link list.
+_LINKS_PLACEHOLDERS = ("title", "related", "pages", "subtopics")
+_LINKS_REQUIRED = ("pages",)
+# A check mark before a human page cited by a list entry that quotes it word for word.
+CHECKED = "✓"
 # Topic.status -> the page's status.
 _STATUS = {"topic": "active"}
 
@@ -168,8 +177,9 @@ class Link:
 class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
-    of every source by ref, and `slug`: the rule of the heading anchors, the forge's
-    (the forge class's slug; anchors.slug without a forge)."""
+    of every chat source by ref, `slug`: the rule of the heading anchors, the forge's
+    (the forge class's slug; anchors.slug without a forge), and `pages`: the human and agent
+    pages of the topic by ref (records.page_ref)."""
     status: str
     parent: Link | None
     see_also: tuple[Link, ...]
@@ -177,6 +187,7 @@ class PageContext:
     subtopics: tuple[Link, ...]
     chats: Mapping[str, ChatRecord]
     slug: Slug = slug
+    pages: Mapping[str, PageRecord] = MappingProxyType({})
 
 
 def ref_of(path: str) -> str:
@@ -191,10 +202,6 @@ def ref_of(path: str) -> str:
 def path_of(ref: str) -> str:
     """The chat file of a ref, relative to the repo."""
     return f"chats/{ref}.md"
-
-
-def page_path(topic_id: str) -> str:
-    return f"pages/{topic_id}.md"
 
 
 def data_path(topic_id: str) -> str:
@@ -238,14 +245,22 @@ def content_chars(content: PageContent) -> int:
 
 def load_page_template(path) -> str:
     """Read a page template (UTF-8) and check its string.Template placeholders: `$title`,
-    `$overview`, `$chat_count`, `$first`, `$last`, `$related`, `$contents`, `$state`,
-    `$sections`, `$subtopics`, `$decisions`, `$rejected`, `$history` and `$sources` (or
-    `${title}` ...) are allowed; `$overview`, `$state`, `$sections` and `$sources` must be used;
-    `$$` is a literal `$`. Returns the text as written. Raises TemplateFileError (spine.template)
-    on a `$` that starts no placeholder, an unknown placeholder or a missing required one;
-    OSError and UnicodeDecodeError from reading the file propagate as-is."""
+    `$checked`, `$overview`, `$chat_count`, `$first`, `$last`, `$related`, `$contents`, `$state`,
+    `$sections`, `$subtopics`, `$conflicts`, `$decisions`, `$rejected`, `$history` and `$sources`
+    (or `${title}` ...) are allowed; `$overview`, `$state`, `$sections`, `$sources` and
+    `$conflicts` must be used (a contradiction never leaves a page); `$$` is a literal `$`.
+    Returns the text as written. Raises TemplateFileError (spine.template) on a `$` that starts
+    no placeholder, an unknown placeholder or a missing required one; OSError and
+    UnicodeDecodeError from reading the file propagate as-is."""
     return load_template(path, allowed=_PLACEHOLDERS, required=_REQUIRED,
                          hint="$overview, $state, …")
+
+
+def load_links_template(path) -> str:
+    """Read the template of a link list (UTF-8) as load_page_template reads a page template:
+    `$title`, `$related`, `$pages` and `$subtopics` are allowed, `$pages` must be used."""
+    return load_template(path, allowed=_LINKS_PLACEHOLDERS, required=_LINKS_REQUIRED,
+                         hint="$pages, …")
 
 
 def template_headings(template: str) -> tuple[str, ...]:
@@ -257,44 +272,78 @@ def template_headings(template: str) -> tuple[str, ...]:
                  if match and match.group(1) == "##")
 
 
+# Where page_template_findings and links_template_findings render their page: a topic page
+# beside its parent, one folder deep, as most are.
+_SAMPLE_TOPIC = "tag/topic"
+_SAMPLE_PATH = "tag/topic-000000.md"
+
+
 def page_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
     """validate_page's findings on the page that `template` (a checked page template text)
-    renders for a two-segment topic without content, chats or links: what would make every page
-    invalid, such as a missing H1. The template's own links are taken to exist; one that leaves
-    the repository is a finding. Its anchors are made and checked by the rule `slug`, the
-    wiki's forge's (as in PageContext)."""
-    topic = "tag/topic"
+    renders for a two-segment topic without content, chats or links, at a path one folder deep:
+    what would make every page invalid, such as a missing H1. The template's own links are taken
+    to exist; one that leaves the repository is a finding. Its anchors are made and checked by
+    the rule `slug`, the wiki's forge's (as in PageContext)."""
+    topic = _SAMPLE_TOPIC
     data = PageData(topic, PageContent.empty(topic), {}, "2000-01-01", "new", 0)
-    text = render_page(data, PageContext("topic", None, (), (), (), {}, slug=slug), template)
-    return validate_page(text, template_headings(template), lambda path: True, page_path(topic),
+    text = render_page(data, PageContext("topic", None, (), (), (), {}, slug=slug), template,
+                       path=_SAMPLE_PATH)
+    return validate_page(text, template_headings(template), lambda path: True, _SAMPLE_PATH,
                          slug=slug)
 
 
-def render_page(data: PageData, ctx: PageContext, template: str) -> str:
-    """The page of `data`: the front matter (first `author: "spine"`: the page is spine's), a
-    blank line, then `template` (a checked page template text) filled in once, `$contents` last
-    (a second pass over the LLM's text would replace `$title` in it). Markers become links
-    relative to the page, named by the chat's date (or the ref, linked to path_of(ref), for a
-    ref without a record in `ctx.chats`). Lists are one line per entry, `—` when empty; the
-    history is newest first; three or more line ends become two, and the page ends with one."""
-    at = posixpath.dirname(page_path(data.topic))
+def links_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
+    """page_template_findings for the template of a link list (a checked one): validate_page's
+    findings on the link list it renders for a topic without pages or links."""
+    ctx = PageContext("topic", None, (), (), (), {}, slug=slug)
+    text = render_link_page(_SAMPLE_TOPIC, ctx, template, path=_SAMPLE_PATH)
+    return validate_page(text, template_headings(template), lambda path: True, _SAMPLE_PATH,
+                         slug=slug, synthesized=False)
+
+
+def quoted(text: str, body: str) -> bool:
+    """Whether `text` stands word for word in `body`, the body of a human page: both without
+    source markers and with every whitespace run made one blank, trimmed; `text` not empty and
+    found whole: a word or number at its start or end is not cut off in `body` (`Port 888` is no
+    quote of `Port 8888`)."""
+    said = _plain(text)
+    if not said:
+        return False
+    start = r"(?<!\w)" if re.match(r"\w", said[0]) else ""
+    end = r"(?!\w)" if re.match(r"\w", said[-1]) else ""
+    return re.search(start + re.escape(said) + end, _plain(body)) is not None
+
+
+def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -> str:
+    """The page of `data` at `path` (relative to the repo): the front matter (first
+    `author: "spine"`: the page is spine's; `tags` the whole topic path), a blank line, then
+    `template` (a checked page template text) filled in once, `$contents` last (a second pass
+    over the LLM's text would replace `$title` in it). Markers become links relative to the
+    page's folder: a chat's named by its date (or its ref, for a ref without a record in
+    `ctx.chats`), a page's by its title (or its ref, without a record in `ctx.pages`). A marker
+    of a ref that is not a source of `data`, or of a page outside the repo or written otherwise
+    than page_ref writes it, stays plain text. A human page cited by a list entry (state,
+    decisions, rejected, history, a claim of a contradiction) whose text it quotes (`quoted`)
+    gets a ✓; a marker in running text never does. `$checked` lists every human page of
+    `ctx.pages` with ✓. Lists are one line per entry, `—` when empty; the history is newest
+    first; three or more line ends become two, and the page ends with one."""
+    at = posixpath.dirname(path)
     content = data.content
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
     days = [record.chat_date[:10] for _, record in records]
     front = {"author": SPINE, "topic_id": data.topic, "title": content.title,
-             "description": content.description, "tags": [data.topic.split("/")[0]],
+             "description": content.description, "tags": [data.topic],
              "parent": next(iter(ancestors(data.topic)), None),
              "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
              "synthesized": True, "sources": len(data.sources),
              "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
              "regen_reason": data.reason}
-    head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
+    head = _head(front)
 
-    def cites(refs: Iterable[str]) -> str:
-        links = (f"[{escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"
-                 f"({_href(path_of(ref), at)})" for ref in refs)
-        return f"({', '.join(links)})"
+    def cites(refs: Iterable[str], said: Sequence[str] = ()) -> str:
+        """The links of `refs` in brackets; a human page that quotes all of `said` with ✓."""
+        return f"({', '.join(_cite(ref, data, ctx, at, said) for ref in refs)})"
 
     def cite(text: str) -> str:
         def run(match: re.Match) -> str:
@@ -303,19 +352,27 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
             return lead + cites(CITE.findall(match.group()))
         return _RUN.sub(run, text)
 
-    def item(text: str, sources: tuple[str, ...]) -> str:
+    def item(text: str, sources: tuple[str, ...], *said: str) -> str:
+        """A list entry: `text` with its markers, then its `sources`; a human page among them
+        that quotes `text` and every one of `said` gets ✓."""
         line = cite(one_line(text))
-        return f"{line} {cites(sources)}" if sources else line
+        return f"{line} {cites(sources, (*said, text))}" if sources else line
 
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
         _link(link, at, " ") for link in ctx.see_also + ctx.related]
     newest = sorted(content.history, key=lambda d: d.date, reverse=True)
     sources = [f"- {record.chat_date[:10]} [{escape(record.title) or ref}]"
                f"({_href(path_of(ref), at)})" for ref, record in reversed(records)]
-    sources += [f"- [{ref}]({_href(path_of(ref), at)})"
-                for ref in data.sources if ref not in ctx.chats]
+    sources += [f"- {_cite(ref, data, ctx, at)}"
+                for ref in data.sources if ref not in ctx.chats and not _is_page(ref)]
+    sources += [f"- {_page_source(ref, data, ctx, at)}"
+                for ref in sorted(ref for ref in data.sources if _is_page(ref))]
+    checked = [f"{CHECKED} [{escape(page.title)}]({_href(page.path, at)})"
+               for page in sorted(ctx.pages.values(), key=lambda page: page.path)
+               if page.kind == "human"]
     values = {
         "title": one_line(content.title),
+        "checked": " · ".join(checked) or NONE,
         "overview": cite(content.overview),
         "chat_count": str(len(records)),
         "first": days[0] if days else NONE,
@@ -325,8 +382,13 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
         "sections": "\n\n".join(f"## {one_line(s.heading)}\n\n{cite(s.text)}"
                                 for s in content.sections),
         "subtopics": _lines(f"- {_link(link, at, ': ')}" for link in ctx.subtopics),
+        "conflicts": _lines(
+            f"- **{one_line(c.subject)}**"
+            + "".join(f"\n  - {item(claim.text, claim.sources)}" for claim in c.claims)
+            for c in content.conflicts),
         "decisions": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in content.decisions),
-        "rejected": _lines(f"- {struck(r.option)}: {item(r.reason, r.sources)}"
+        # A rejection's line shows its option too: checked only if the page says both.
+        "rejected": _lines(f"- {struck(r.option)}: {item(r.reason, r.sources, r.option)}"
                            for r in content.rejected),
         "history": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in newest),
         "sources": _lines(sources),
@@ -334,14 +396,40 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
     mark = _mark(template, *values.values())
     body = Template(template).substitute(values, contents=mark)
     body = body.replace(mark, _contents(body, ctx.slug))
-    text = re.sub(r"\n{3,}", "\n\n", f"---\n{head}---\n\n{body}")
-    return text.rstrip("\n") + "\n"
+    return _page(head, body)
+
+
+def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) -> str:
+    """The link list of `topic` at `path` (relative to the repo): the page of a topic with only
+    human pages, made without the LLM. The front matter (`author: "spine"`, the topic, its title
+    as PageContent.empty makes it, no description, `tags` the topic, the parent topic, `updated`
+    the newest of the pages', `synthesized: false`, `sources` the number of pages), a blank line,
+    then `template` (a checked link list template text) filled in: `$title`, `$pages` (per page
+    of `ctx.pages` by path, a link by its title, with ` — ` and its description if it has one),
+    `$subtopics` and `$related` as on a page (render_page)."""
+    at = posixpath.dirname(path)
+    pages = sorted(ctx.pages.values(), key=lambda page: page.path)
+    title = PageContent.empty(topic).title
+    front = {"author": SPINE, "topic_id": topic, "title": title, "description": "",
+             "tags": [topic], "parent": next(iter(ancestors(topic)), None),
+             "updated": max((page.updated for page in pages if page.updated), default=None),
+             "synthesized": False, "sources": len(pages)}
+    related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
+        _link(link, at, " ") for link in ctx.see_also + ctx.related]
+    lines = (f"- [{escape(page.title)}]({_href(page.path, at)})"
+             + (f" — {escape(page.description)}" if one_line(page.description) else "")
+             for page in pages)
+    body = Template(template).substitute(
+        title=one_line(title), pages=_lines(lines), related=" · ".join(related) or NONE,
+        subtopics=_lines(f"- {_link(link, at, ': ')}" for link in ctx.subtopics))
+    return _page(_head(front), body)
 
 
 def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bool],
-                  page: str, *, slug: Slug = slug) -> list[str]:
+                  page: str, *, slug: Slug = slug, synthesized: bool = True) -> list[str]:
     """The findings on the rendered page `text` at `page` (its path relative to the repo); none
-    means valid: no front matter, `author` other than `spine`, `synthesized` other than true; not
+    means valid: no front matter, `author` other than `spine`, `synthesized` other than
+    `synthesized` (true for a page the LLM wrote, false for a link list); not
     exactly one H1, or an H1 that is not the first heading; a heading of `headings` that is not
     exactly once a `## ` line; a relative link that leaves the repo or whose target (relative to
     the repo) `exists` does not know; an anchor `#…` that no heading of the page makes by the
@@ -355,8 +443,9 @@ def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bo
     else:
         if front.get("author") != SPINE:
             findings.append(f"author is {front.get('author')!r}, want {SPINE!r}")
-        if front.get("synthesized") is not True:
-            findings.append(f"synthesized is {front.get('synthesized')!r}, want true")
+        if front.get("synthesized") is not synthesized:
+            findings.append(f"synthesized is {front.get('synthesized')!r}, "
+                            f"want {str(synthesized).lower()}")
     body = _body(text)
     outline = _outline(body)
     levels = [level for level, _, _ in outline]
@@ -542,6 +631,70 @@ def _page_topic(raw, at: str) -> str:
 _FIELDS = {"text": _str, "heading": _str, "option": _str, "reason": _str, "date": _date,
            "subject": _str, "sources": lambda raw, at: _list(raw, at, _ref),
            "claims": lambda raw, at: _list(raw, at, _entry_of(Statement))}
+
+
+def _head(front: Mapping[str, object]) -> str:
+    """The lines of a front matter, without its `---` lines."""
+    return "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
+
+
+def _page(head: str, body: str) -> str:
+    """A page of the front matter lines `head` and `body`: three or more line ends made two,
+    one line end at the end."""
+    text = re.sub(r"\n{3,}", "\n\n", f"---\n{head}---\n\n{body}")
+    return text.rstrip("\n") + "\n"
+
+
+def _is_page(ref: str) -> bool:
+    """Whether a source ref names a human or agent page (a chat ref never starts with `@`)."""
+    return ref.startswith("@")
+
+
+def _page_target(ref: str) -> str | None:
+    """The path of the page the page ref `ref` names, if it may be linked: written as page_ref
+    writes it, relative, normalised and inside the repo; else None."""
+    path = page_path_of(ref)
+    if (ref != page_ref(path) or path.startswith("/") or posixpath.normpath(path) != path
+            or leaves_repo(path)):
+        return None
+    return path
+
+
+def _cite(ref: str, data: PageData, ctx: PageContext, at: str,
+          said: Sequence[str] = ()) -> str:
+    """One cited source from the folder `at`: a chat by its date, a page by its title (each by
+    its ref without a record), a human page whose body quotes every one of `said` (quoted; at
+    least one) with ✓ before it; plain text for a ref that is not a source of `data` or a page
+    that may not be linked (_page_target)."""
+    if ref not in data.sources:
+        return escape(ref)
+    if not _is_page(ref):
+        chat = ctx.chats.get(ref)
+        return f"[{escape(chat.chat_date[:10] if chat else ref)}]({_href(path_of(ref), at)})"
+    target = _page_target(ref)
+    if target is None:
+        return escape(ref)
+    page = ctx.pages.get(ref)
+    link = f"[{escape(page.title if page else ref)}]({_href(target, at)})"
+    if (page is not None and page.kind == "human" and said
+            and all(quoted(text, page.body) for text in said)):
+        return f"{CHECKED} {link}"
+    return link
+
+
+def _page_source(ref: str, data: PageData, ctx: PageContext, at: str) -> str:
+    """A page in the list of sources: its link (_cite), then its author and the date it was
+    last updated (`—` for none) if the topic has the page."""
+    page = ctx.pages.get(ref)
+    link = _cite(ref, data, ctx, at)
+    if page is None or _page_target(ref) is None:
+        return link
+    return f"{link} · {escape(page.author or NONE)} · {page.updated or NONE}"
+
+
+def _plain(text: str) -> str:
+    """`text` without source markers, every whitespace run one blank, trimmed (quoted)."""
+    return one_line(CITE.sub(" ", text))
 
 
 def _href(path: str, at: str) -> str:

@@ -9,15 +9,16 @@ import pytest
 
 from spine.enrich.llm import Completion, LLMTally
 from spine.wiki.chatfile import body_fingerprint, parse_front_matter, replace_body
-from spine.wiki.pagefile import (PageContent, data_path, page_path, parse_page_data,
-                                 template_headings, validate_page)
+from spine.wiki.pagefile import (PageContent, data_path, parse_page_data, template_headings,
+                                 validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
-from tests.wiki_helpers import GERMAN, PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_setup
+from tests.wiki_helpers import (GERMAN, PAGE_TEMPLATE, UNREACHABLE, UnreachableLLM, page_file,
+                                page_setup)
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
@@ -142,12 +143,12 @@ def data(root, topic: str):
 
 
 def page(root, topic: str) -> str:
-    return (root / page_path(topic)).read_text(encoding="utf-8")
+    return (root / page_file(topic)).read_text(encoding="utf-8")
 
 
 def valid(root, topic: str) -> list[str]:
     return validate_page(page(root, topic), HEADINGS, lambda path: (root / path).is_file(),
-                         page_path(topic))
+                         page_file(topic))
 
 
 def labels(root, ref: str) -> list[str]:
@@ -313,7 +314,7 @@ def test_failed_page_keeps_its_old_files_and_others_are_written(tmp_path):
         ("ai/a", "invalid page after 2 attempts: state[0].sources: '2026/zz' is not a source "
                  "of this page (repaired: state[0].sources: '2026/zz' is not a source of this "
                  "page)")]
-    for path in (page_path("ai/a"), data_path("ai/a")):
+    for path in (page_file("ai/a"), data_path("ai/a")):
         assert files(tmp_path)[path] == old[path]
     assert counts(report) == (0, 1, 0, 0, 0)
     assert b4 in data(tmp_path, "ai/b").sources
@@ -377,7 +378,7 @@ def test_a_page_not_spines_is_never_written(tmp_path):
     report, _ = run(tmp_path, PageBot(), today=LATER)
     assert report.foreign == ("pages/ai/x/own.md", "pages/homelab/u.md", "pages/web/h.md")
     rendered = page(tmp_path, "ai/x")
-    (tmp_path / page_path("ai/x")).write_text('---\nauthor: "spine"\ntitle: "X by hand"\n---\n'
+    (tmp_path / page_file("ai/x")).write_text('---\nauthor: "spine"\ntitle: "X by hand"\n---\n'
                                               '# X\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot)
@@ -440,10 +441,10 @@ def test_a_page_broken_by_hand_or_adopted_is_neither_written_nor_deleted(tmp_pat
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
     broken = page(tmp_path, "ai/x").replace('title: "Page ai/x"', "title Page ai/x", 1)
-    (tmp_path / page_path("ai/x")).write_text(broken, encoding="utf-8")
+    (tmp_path / page_file("ai/x")).write_text(broken, encoding="utf-8")
     adopted = page(tmp_path, "web/old").replace('author: "spine"', 'author: "tcgoellnitz"', 1)
     assert adopted != page(tmp_path, "web/old")
-    (tmp_path / page_path("web/old")).write_text(adopted, encoding="utf-8")
+    (tmp_path / page_file("web/old")).write_text(adopted, encoding="utf-8")
     kept = (tmp_path / data_path("ai/x")).read_bytes()
     chat(tmp_path, "x4", "2026-02-01", "ai/x")          # ai/x has work: it waits
     # web/old loses its page: topics.toml renames it.
@@ -489,7 +490,7 @@ def test_broken_page_data_rebuilds_the_page(tmp_path):
 def test_renamed_topic_moves_its_page(tmp_path):
     chats(tmp_path, "w", "web/old")
     run(tmp_path, PageBot())
-    assert (tmp_path / page_path("web/old")).exists()
+    assert (tmp_path / page_file("web/old")).exists()
     (tmp_path / "_meta" / "topics.toml").write_text(
         '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
     bot = PageBot()
@@ -737,7 +738,7 @@ def test_split_undone_in_topics_toml_is_not_done_again(tmp_path):
     assert (report.failures, counts(report)) == ([], (0, 0, 1, 1, 0))
     saved = data(tmp_path, "ai/big")
     assert (list(saved.sources), saved.reason, saved.split_checked) == (refs, "late chat", 8)
-    assert not (tmp_path / page_path("ai/big/alpha")).exists()
+    assert not (tmp_path / page_file("ai/big/alpha")).exists()
     assert not (tmp_path / data_path("ai/big/alpha")).exists()
     bot = PageBot(big={"ai/big"}, splits={"ai/big": {"first-steps": refs[:4]}})
     run(tmp_path, bot, page_rules=SPLIT, today=LATER)
@@ -853,7 +854,7 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     assert list(saved.sources) == x[:2]
     assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
     # The batches done are in the data; the page waits for a run that finishes it.
-    assert not (tmp_path / page_path("ai/x")).exists()
+    assert not (tmp_path / page_file("ai/x")).exists()
     assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (1, False)
     bot = PageBot()
     report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
@@ -865,12 +866,12 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     assert valid(tmp_path, "ai/x") == []
     # A rebuild of the written page that fails after its first batch leaves the page as it was.
     early = chat(tmp_path, "x0", "2025-12-20", "ai/x")
-    written = (tmp_path / page_path("ai/x")).read_bytes()
+    written = (tmp_path / page_file("ai/x")).read_bytes()
     bot = PageBot(script={"ai/x": [None, RuntimeError("endpoint down")]})
     report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
     assert bot.did() == [("page", "ai/x", (early,)), ("page", "ai/x", (x[0],))]
     assert report.failures == [("ai/x", "endpoint down")]
-    assert (tmp_path / page_path("ai/x")).read_bytes() == written
+    assert (tmp_path / page_file("ai/x")).read_bytes() == written
     assert list(data(tmp_path, "ai/x").sources) == [early]
     assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (3, True)
     # The next run folds the rest onto it, and writes the page.
@@ -920,7 +921,7 @@ def test_first_run_links_only_pages_that_exist_after_it(tmp_path):
             "- ai/x/z: (3)\n") in text
     assert "↑ [Page ai/x](../x.md)" in page(tmp_path, "ai/x/y")
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/x/y") == []
-    assert not (tmp_path / page_path("ai/x/z")).exists()
+    assert not (tmp_path / page_file("ai/x/z")).exists()
 
 
 def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
@@ -930,7 +931,7 @@ def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
     report, state = run(tmp_path, bot, page_rules=PageRules(batch_tokens=1))
     assert report.failures == [("ai/x/z", "endpoint down")]
     assert list(data(tmp_path, "ai/x/z").sources) == ["2026/z1"]
-    assert not (tmp_path / page_path("ai/x/z")).exists()
+    assert not (tmp_path / page_file("ai/x/z")).exists()
     # Its title is known from the batch done, but there is no page to link.
     assert "\n## Unterthemen\n\n- Page ai/x/z: About ai/x/z. (3)\n" in page(tmp_path, "ai/x")
     assert valid(tmp_path, "ai/x") == []
@@ -953,7 +954,7 @@ def test_invalid_page_is_a_failure_and_the_old_page_stays(tmp_path):
     chats(tmp_path, "y", "homelab/y")
     report, _ = run(tmp_path, PageBot(), template=TEMPLATE + "\n# Again\n")
     assert [topic for topic, _ in report.failures] == ["ai/x", "homelab/y"]
-    assert not (tmp_path / page_path("homelab/y")).exists()
+    assert not (tmp_path / page_file("homelab/y")).exists()
     assert (tmp_path / data_path("homelab/y")).exists()
 
 

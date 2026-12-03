@@ -72,7 +72,8 @@ def test_a_pack_formats_the_page_date_and_missing_chats():
 
 def _without_new_words(toml: str) -> str:
     lines = [line for line in toml.splitlines(keepends=True)
-             if not line.startswith(("page_from", "missing"))]
+             if not line.startswith(("page_from", "missing", "years", "checked",
+                                     "agent_pages"))]
     return "".join(lines)
 
 
@@ -80,6 +81,8 @@ def test_every_shipped_pack_has_the_optional_words():
     for folder in sorted(SHIPPED_LANGUAGES.iterdir()):
         text = (folder / "pack.toml").read_text(encoding="utf-8")
         assert "page_from = " in text and "missing = " in text, folder.name
+        for word in ("years = ", "checked = ", "agent_pages = "):
+            assert word in text, (folder.name, word)
 
 
 def test_own_pack_without_new_words_falls_back(tmp_path):
@@ -94,6 +97,13 @@ def test_own_pack_without_new_words_falls_back(tmp_path):
     fr = find_pack("fr", tmp_path / "languages")
     assert (fr.page_date("2026-05-28"), fr.count("missing", 1)) == (
         "rebuilt 2026-05-28", "1 chat missing")
+    # The words of the topic pages from every source: an own pack without them takes the
+    # shipped pack's of its id, else the English ones.
+    assert (fr.years, fr.count("checked", 2), fr.count("agent_pages", 1)) == (
+        "Chats by year", "2 checked pages", "1 agent page")
+    de = find_pack("de", tmp_path / "languages")
+    assert (de.years, de.count("checked", 1), de.count("agent_pages", 3)) == (
+        "Chats nach Jahr", "1 geprüfte Seite", "3 Agenten-Seiten")
 
 
 def test_an_own_pack_is_listed_and_replaces_a_shipped_one(tmp_path):
@@ -140,6 +150,12 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
 
 @pytest.mark.parametrize("files, why", [
     ({"year.md": None}, "year.md is missing"),
+    ({"links.md": None}, "links.md is missing"),
+    ({"links.md": "# $title\n\n$subtopics\n"}, "$pages is missing"),
+    ({"links.md": "$pages\n"}, "links.md: expected exactly one H1"),   # links_template_findings
+    ({"page.md": "# $title\n$overview $state $sections $sources\n"}, "$conflicts is missing"),
+    ({"pack.toml": EN_TOML.replace('"Chats by year"', '""')}, "years must be a non-empty string"),
+    ({"pack.toml": EN_TOML.replace('"{count} checked page"', '"one"')}, "count.checked.one"),
     ({"pack.toml": "name = "}, "pack.toml"),
     ({"pack.toml": 'extra = "x"\n' + EN_TOML}, "unknown key(s): extra"),
     ({"pack.toml": EN_TOML + 'extra = "x"\n'}, "unknown key(s): count.extra"),   # in [count]
@@ -160,7 +176,7 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
     ({"readme.md": "# $wiki\n"}, "$tags is missing"),
     ({"index.md": "$tree $oops\n"}, "unknown placeholder(s): $oops"),
     ({"year.md": "# $year $chats\n"}, "unknown placeholder(s): $chats"),
-    ({"page.md": "$overview $state $sections $sources\n"}, "H1"),   # page_template_findings
+    ({"page.md": "$overview $state $sections $sources $conflicts\n"}, "H1"),   # findings
 ])
 def test_a_broken_pack_is_listed_with_its_reason_and_hides_a_shipped_one(tmp_path, files, why):
     own_pack(tmp_path, "de", **files)                     # None: the file is removed
@@ -220,3 +236,21 @@ def test_the_module_imports_first_without_the_config():
         out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent,
                              capture_output=True, check=False, text=True)
         assert out.returncode == 0, out.stderr
+
+
+def test_the_shipped_packs_have_link_lists_and_the_words_of_pages():
+    de, en = find_pack("de", None), find_pack("en", None)
+    assert "$pages" in de.links and "$pages" in en.links
+    assert (de.years, en.years) == ("Chats nach Jahr", "Chats by year")
+    assert (de.count("checked", 1), de.count("checked", 2)) == ("1 geprüfte Seite",
+                                                                "2 geprüfte Seiten")
+    assert (de.count("agent_pages", 1), en.count("agent_pages", 2)) == ("1 Agenten-Seite",
+                                                                        "2 agent pages")
+    assert "**Geprüft:** $checked" in de.page and "**Checked:** $checked" in en.page
+    assert template_headings(de.page).index("Widersprüche") + 1 == \
+        template_headings(de.page).index("Entscheidungen")
+    assert template_headings(en.page).index("Contradictions") + 1 == \
+        template_headings(en.page).index("Decisions")
+    assert "$years" in de.readme and "chats/" not in de.readme and "chats/" not in en.readme
+    assert "## Seiten ohne Thema\n\n$loose" in de.index
+    assert "## Pages without a topic\n\n$loose" in en.index

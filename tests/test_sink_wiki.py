@@ -14,8 +14,7 @@ from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import NO_PAGES, WikiSink
 from spine.wiki.chatfile import (body_fingerprint, chat_file_body, read_front_matter,
                                  rewrite_topics)
-from spine.wiki.pagefile import (SCHEMA_MD, data_path, page_path, render_wiki_schema,
-                                 validate_page)
+from spine.wiki.pagefile import SCHEMA_MD, data_path, render_wiki_schema, validate_page
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import find_pack
 from spine.wiki.state import load_vocabulary
@@ -25,7 +24,7 @@ from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNREACHABLE,
                                 UnreachableLLM, Wiki, commits, committed_files, git, init_repo,
-                                page_reply, section, user_messages)
+                                page_file, page_reply, section, user_messages)
 
 pytestmark = needs_git
 
@@ -494,7 +493,7 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
     ref, path = wiki.ref(doc), wiki.path_of(doc)
-    topic, page = "ai/perplexity-export", page_path("ai/perplexity-export")
+    topic, page = "ai/perplexity-export", page_file("ai/perplexity-export")
     llm, seen = FakeChatClient([page_reply(topic, ref)]), []
     wiki.use(llm, rules=PROMOTE, progress=seen.append)
     summary = wiki.runner.sync()
@@ -600,7 +599,7 @@ def test_edited_summary_flows_in_on_the_next_sync_and_stays(wiki):
     assert (data.regenerated, data.reason, list(data.sources)) == (
         TODAY, "changed chat", list(refs))
     assert data.content.overview.startswith(f"Export over the API. [{refs[0]}]")
-    assert "Export over the API." in wiki.text(page_path("ai/x"))
+    assert "Export over the API." in wiki.text(page_file("ai/x"))
     assert wiki.text(path) == edited
     assert commits(wiki.repo)[0] == (
         "spine: 0 new, 0 rewritten chats; 1 pages written; 1 topics, 0 candidates")
@@ -636,9 +635,9 @@ def test_page_failures_are_in_the_details(wiki):
     assert failure.startswith("ai/a: invalid page after 2 attempts: ")
     assert (details["pages_failed"], details["pages_new"], details["pages"],
             details["page_calls"], details["committed"]) == (1, 1, 1, 3, True)
-    assert not (wiki.repo / page_path("ai/a")).exists()
+    assert not (wiki.repo / page_file("ai/a")).exists()
     assert not (wiki.repo / data_path("ai/a")).exists()
-    assert (wiki.repo / page_path("ai/b")).exists()
+    assert (wiki.repo / page_file("ai/b")).exists()
     assert "**ai/a**: 1 chats not yet on the page" in wiki.text("_meta/review.md")
 
     wiki.use(UnreachableLLM(), rules=PROMOTE)         # the LLM out of reach: it fails again
@@ -679,7 +678,7 @@ def test_regenerate_rebuilds_a_page_of_spines_edited_by_hand(wiki):
     b, l = wiki.ref(base), wiki.ref(lora)
     wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
     wiki.runner.sync()
-    own = wiki.repo / page_path("ai/y")
+    own = wiki.repo / page_file("ai/y")
     for text in ('---\nauthor: "spine"\ntitle: "Mine"\n---\n\n# Mine\n',
                  '---\nauthor: " spine "\nsynthesized: false\n---\n# Mine\n'):
         own.write_text(text, encoding="utf-8")
@@ -701,20 +700,20 @@ def test_pages_not_spines_are_never_written_and_named_in_review(wiki):
     b, l = wiki.ref(base), wiki.ref(lora)
     wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
     wiki.runner.sync()
-    adopted = wiki.text(page_path("ai/x")).replace('author: "spine"', 'author: "tcgoellnitz"')
-    assert adopted != wiki.text(page_path("ai/x"))
-    (wiki.repo / page_path("ai/x")).write_text(adopted, encoding="utf-8")
-    broken = wiki.text(page_path("ai/y")).replace('title: "', "title ", 1)
-    (wiki.repo / page_path("ai/y")).write_text(broken, encoding="utf-8")
+    adopted = wiki.text(page_file("ai/x")).replace('author: "spine"', 'author: "tcgoellnitz"')
+    assert adopted != wiki.text(page_file("ai/x"))
+    (wiki.repo / page_file("ai/x")).write_text(adopted, encoding="utf-8")
+    broken = wiki.text(page_file("ai/y")).replace('title: "', "title ", 1)
+    (wiki.repo / page_file("ai/y")).write_text(broken, encoding="utf-8")
     git(wiki.repo, "commit", "-qam", "mine now")
     llm = FakeChatClient([])
     wiki.use(llm, rules=PROMOTE)
     details = wiki.sink.regenerate(None)
     assert llm.calls == []
-    assert (wiki.text(page_path("ai/x")), wiki.text(page_path("ai/y"))) == (adopted, broken)
-    assert details["foreign"] == [page_path("ai/x"), page_path("ai/y")]
+    assert (wiki.text(page_file("ai/x")), wiki.text(page_file("ai/y"))) == (adopted, broken)
+    assert details["foreign"] == [page_file("ai/x"), page_file("ai/y")]
     assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
-        f"- {page_path('ai/x')}", f"- {page_path('ai/y')}"]
+        f"- {page_file('ai/x')}", f"- {page_file('ai/y')}"]
 
 
 def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
@@ -1181,7 +1180,7 @@ def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     b, l = wiki.ref(base), wiki.ref(lora)
     wiki.use(FakeChatClient([page_reply("ai/x", b, l)]), rules=PROMOTE)
     wiki.runner.sync()
-    path, page = wiki.path_of(base), wiki.text(page_path("ai/x"))
+    path, page = wiki.path_of(base), wiki.text(page_file("ai/x"))
 
     llm = FakeChatClient([page_reply("ai/x", l)])
     wiki.use(llm, rules=PROMOTE)
@@ -1190,7 +1189,7 @@ def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     assert not (wiki.repo / path).exists()
     assert commits(wiki.repo)[0] == "spine: delete 1 chat file(s)"
     assert committed_files(wiki.repo) == [path]
-    assert wiki.text(page_path("ai/x")) == page       # the pages wait for the next run
+    assert wiki.text(page_file("ai/x")) == page       # the pages wait for the next run
     assert llm.calls == []
     wiki.sink.delete([base])                          # gone already: done, nothing to commit
     assert len(commits(wiki.repo)) == 2
@@ -1336,7 +1335,7 @@ def test_without_pages_leaves_the_maintained_files_alone(wiki):
     wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
     wiki.runner.sync()
     before = wiki.files()
-    assert {page_path("ai/x"), *DERIVED} <= set(before)
+    assert {page_file("ai/x"), *DERIVED} <= set(before)
 
     llm = FakeChatClient([])
     wiki.use(llm, rules=PROMOTE, pages=False)
@@ -1420,8 +1419,8 @@ def test_a_wiki_without_pages_writes_no_index(wiki):
 
 
 def _overview(page: str) -> str:
-    """The paragraph after the H1 of a page."""
-    return page.split("\n# ", 1)[1].split("\n\n")[1]
+    """The paragraph after the H1 and the line of checked pages."""
+    return page.split("\n# ", 1)[1].split("\n\n")[2]
 
 
 def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
@@ -1438,7 +1437,7 @@ def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
     wiki.use(FakeChatClient([json.dumps(reply), page_reply("ai/y", l, overview="Kept.")]),
              rules=PROMOTE)
     wiki.runner.sync()
-    x, y = wiki.text(page_path("ai/x")), wiki.text(page_path("ai/y"))
+    x, y = wiki.text(page_file("ai/x")), wiki.text(page_file("ai/y"))
     assert "## Aktueller Stand" in y and "## Zuletzt dazugekommen" in wiki.text("README.md")
 
     wiki.use(rules=PROMOTE, pack=find_pack("en", None))           # UnreachableLLM
@@ -1450,10 +1449,10 @@ def test_switching_a_wiki_to_en_rewrites_lists_and_headings(wiki):
     assert "## Recently added" in readme and readme.startswith("# Wiki “wiki”\n")
     assert index.startswith("# All pages\n") and "Zuletzt" not in readme + index
     assert "- [2026-06-06 " in wiki.text("chats/2026/README.md")
-    other = wiki.text(page_path("ai/y"))
+    other = wiki.text(page_file("ai/y"))
     assert "## Current state" in other and "## Aktueller Stand" not in other
     assert _overview(other) == _overview(y)
-    assert wiki.text(page_path("ai/x")) == x and "## Decisions\n\nKept" in x
+    assert wiki.text(page_file("ai/x")) == x and "## Decisions\n\nKept" in x
 
 
 def test_a_compact_chat_date_renders_in_the_packs_format(wiki):

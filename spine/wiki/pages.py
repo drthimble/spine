@@ -29,7 +29,7 @@ from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter
                                  read_front_matter, rewrite_topics, split_labels)
 from spine.wiki.language import LanguagePack
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
-                                 content_chars, data_path, dump_page_data, page_path,
+                                 content_chars, data_path, dump_page_data,
                                  parse_page_data, ref_of, render_page, template_headings,
                                  validate_page)
 from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, orphans,
@@ -42,6 +42,12 @@ from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
 
 # `force` for every generated page (`spine wiki regen --all`).
 ALL = object()
+
+
+def _page_path(topic_id: str) -> str:
+    """Where the page step writes the page of `topic_id`, relative to the repo, until it reads
+    the paths of the topic pages from `_meta/paths.toml`."""
+    return f"pages/{topic_id}.md"
 
 
 @dataclass(frozen=True)
@@ -244,8 +250,8 @@ class _Step:
                     f"left out of the pages")
         want = wanted(state.model, state.chats, frozenset(pages))
         foreign = {topic for topic in {*pages, *data_topics}
-                   if not may_change(self.root / page_path(topic), repo=self.root)}
-        self.foreign.update(page_path(topic) for topic in foreign)
+                   if not may_change(self.root / _page_path(topic), repo=self.root)}
+        self.foreign.update(_page_path(topic) for topic in foreign)
         return _View(state, pages, datas, invalid, data_topics, want, foreign)
 
     # --- step 3: fold or rebuild ---
@@ -393,7 +399,7 @@ class _Step:
         for topic in orphans(view.data_topics, frozenset(view.pages)):
             if topic in view.foreign:
                 continue
-            data, md = self.root / data_path(topic), self.root / page_path(topic)
+            data, md = self.root / data_path(topic), self.root / _page_path(topic)
             try:
                 for path in (md, data):
                     refuse_linked(self.root, path)    # never a file in a link's target
@@ -416,7 +422,7 @@ class _Step:
         stays. A page links what exists after the step: files on disk and the pages rendered
         here."""
         skip = self.unfinished | view.foreign
-        rendered = {page_path(topic) for topic in view.pages
+        rendered = {_page_path(topic) for topic in view.pages
                     if topic in view.datas and topic not in skip}
 
         def exists(path: str) -> bool:
@@ -429,13 +435,14 @@ class _Step:
             data = view.datas.get(topic)
             if data is None or topic in skip:
                 continue
-            text = render_page(data, self._context(view, topic, exists, records), self.template)
-            findings = validate_page(text, headings, exists, page_path(topic), slug=self.slug)
+            text = render_page(data, self._context(view, topic, exists, records), self.template,
+                               path=_page_path(topic))
+            findings = validate_page(text, headings, exists, _page_path(topic), slug=self.slug)
             if findings:
                 self._fail(topic, "invalid page: " + "; ".join(findings))
                 continue
             try:
-                write_file(self.root / page_path(topic), text, repo=self.root)
+                write_file(self.root / _page_path(topic), text, repo=self.root)
             except OSError as exc:
                 self._fail(topic, os_reason(exc))
 
@@ -447,7 +454,7 @@ class _Step:
         with_page = frozenset(view.pages)
 
         def link(other: str, note: str = "") -> Link:
-            path = page_path(other)
+            path = _page_path(other)
             return Link(self._title(view, other), path if exists(path) else None, note)
 
         entry = topics.entries.get(topic)
@@ -476,14 +483,14 @@ class _Step:
         sources = data.sources if data else {}
         return PageStatus(
             topic=topic, title=self._title(view, topic),
-            description=self._description(view, topic), path=page_path(topic),
+            description=self._description(view, topic), path=_page_path(topic),
             regenerated=data.regenerated if data else None,
             reason=data.reason if data else None, split_on=data.split_on if data else None,
             split_into=data.split_into if data else (),
             tokens=tokens,
             split_checked=data.split_checked if data else None,
             behind=sum(ref not in sources for ref in view.want.get(topic, {})),
-            linkable=(self.root / page_path(topic)).is_file())
+            linkable=(self.root / _page_path(topic)).is_file())
 
     def _title(self, view: _View, topic: str) -> str:
         return self._about(view, topic, "title") or topic
