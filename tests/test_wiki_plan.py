@@ -4,11 +4,14 @@ from spine.wiki.pagefile import PageContent, PageData, ref_of
 from spine.wiki.plan import (
     Action,
     PageRules,
+    all_topics,
     keep_promotable,
     labels_into,
     orphans,
     oversize_tokens,
     owner,
+    page_form,
+    page_parent,
     page_topics,
     plan_page,
     related,
@@ -16,6 +19,7 @@ from spine.wiki.plan import (
     split_due,
     wanted,
 )
+from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord, Rules, TopicsFile, build_model, parse_topics
 from tests.wiki_helpers import record
 
@@ -31,11 +35,23 @@ def refs(*chats: ChatRecord) -> dict[str, ChatRecord]:
     return {ref_of(chat.path): chat for chat in chats}
 
 
-def data(topic: str, *sources: ChatRecord, **split) -> PageData:
-    """Page data of `topic` with `sources` folded in, by the fingerprint of their body."""
+def data(topic: str, *sources: ChatRecord | PageRecord, **split) -> PageData:
+    """Page data of `topic` with `sources` (chats and pages) folded in, by the fingerprint of
+    their body."""
     return PageData(topic, PageContent.empty(topic),
-                    {ref_of(chat.path): chat.body_fp for chat in sources},
+                    {(source.ref if isinstance(source, PageRecord) else ref_of(source.path)):
+                     source.body_fp for source in sources},
                     "2026-05-01", "new", 0, **split)
+
+
+def page(path: str, body_fp: str, kind: str = "human") -> PageRecord:
+    """A human (or agent) page at `path` whose body has the fingerprint `body_fp`."""
+    return PageRecord(path=path, kind=kind, author="tcgoellnitz", title=path, description="",
+                      updated="2026-05-01", tags=("homelab",), body="", body_fp=body_fp)
+
+
+def by_ref(*pages: PageRecord) -> dict[str, PageRecord]:
+    return {each.ref: each for each in pages}
 
 
 def test_helper_paths_are_chat_files():
@@ -360,3 +376,109 @@ def test_own_pages_are_no_owners():
 def test_page_rules_defaults():
     assert PageRules() == PageRules(batch_tokens=20000, split_tokens=4000, related_limit=5,
                                     related_min_shared=2, split_excerpt_chars=600)
+
+
+def test_changed_page_alone_is_folded():
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    ports = page("homelab/ports.md", "p1")
+    changed = page("homelab/ports.md", "p2")
+    assert plan_page("homelab", data("homelab", c1, ports), refs(c1), None,
+                     pages=by_ref(changed)) == Action("homelab", "fold", "", (), (changed,))
+    # Unchanged: keep.
+    assert plan_page("homelab", data("homelab", c1, ports), refs(c1), None,
+                     pages=by_ref(ports)) == Action("homelab", "keep", "", ())
+    # A page new to the topic is folded like a changed one; a page without chats too.
+    notes = page("notes/nas.md", "n1", "agent")
+    assert plan_page("homelab", data("homelab", ports), {}, None,
+                     pages=by_ref(ports, notes)) == Action("homelab", "fold", "", (), (notes,))
+
+
+def test_new_chat_and_changed_pages_fold_in_one_action():
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "homelab/x", body_fp="b")
+    ports = page("homelab/ports.md", "p1")
+    backup = page("backup.md", "b1")
+    changed = page("homelab/ports.md", "p2")
+    new = page("aaa.md", "x1")
+    assert plan_page("homelab", data("homelab", c1, ports, backup), refs(c1, c2), None,
+                     pages=by_ref(changed, backup, new)) == Action(
+        "homelab", "fold", "", (c2,), (new, changed))
+
+
+def test_removed_page_rebuilds_with_all_chats_and_pages():
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "homelab/x", body_fp="b")
+    ports = page("homelab/ports.md", "p1")
+    backup = page("backup.md", "b1")
+    assert plan_page("homelab", data("homelab", c1, ports, backup), refs(c2, c1), None,
+                     pages=by_ref(ports)) == Action(
+        "homelab", "rebuild", "source removed", (c1, c2), (ports,))
+    # Before the chat rules: a changed chat as well still reads "source removed".
+    edited = record("c:1", "2026-05-01", "homelab/x", body_fp="a2")
+    assert plan_page("homelab", data("homelab", c1, ports), refs(edited), None,
+                     pages={}).reason == "source removed"
+    # A chat file that cannot be read keeps the page before that.
+    assert plan_page("homelab", data("homelab", c1, ports), {}, None, {"2026/c-1"},
+                     pages={}) == Action("homelab", "keep", "", ())
+
+
+def test_changed_chat_and_changed_page_rebuild():
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    edited = record("c:1", "2026-05-01", "homelab/x", body_fp="a2")
+    ports = page("homelab/ports.md", "p1")
+    changed = page("homelab/ports.md", "p2")
+    assert plan_page("homelab", data("homelab", c1, ports), refs(edited), None,
+                     pages=by_ref(changed)) == Action(
+        "homelab", "rebuild", "changed chat", (edited,), (changed,))
+
+
+def test_page_refs_do_not_count_as_chats():
+    """Page refs are no chats: they are never "removed" for want of a chat, and never the
+    newest source a new chat must follow."""
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "homelab/x", body_fp="b")
+    ports = page("homelab/ports.md", "p1")
+    assert plan_page("homelab", data("homelab", c1, ports), refs(c1, c2), None,
+                     pages=by_ref(ports)) == Action("homelab", "fold", "", (c2,))
+    late = record("c:0", "2026-04-01", "homelab/x", body_fp="z")
+    assert plan_page("homelab", data("homelab", c1, ports), refs(late, c1), None,
+                     pages=by_ref(ports)) == Action(
+        "homelab", "rebuild", "late chat", (late, c1), (ports,))
+
+
+def test_new_or_forced_rebuild_carries_all_pages():
+    c1 = record("c:1", "2026-05-01", "homelab/x", body_fp="a")
+    ports = page("homelab/ports.md", "p1")
+    backup = page("backup.md", "b1")
+    assert plan_page("homelab", None, {}, None, pages=by_ref(ports, backup)) == Action(
+        "homelab", "rebuild", "new", (), (backup, ports))
+    assert plan_page("homelab", data("homelab", c1, ports), refs(c1), "command",
+                     pages=by_ref(ports, backup)) == Action(
+        "homelab", "rebuild", "command", (c1,), (backup, ports))
+
+
+def test_page_form_is_links_without_chats_and_agent_pages():
+    assert page_form(0, 0) == "links"
+    assert page_form(0, 1) == "llm"
+    assert page_form(2, 0) == "llm"
+    assert page_form(3, 2) == "llm"
+
+
+def test_page_parent_is_the_nearest_ancestor_with_a_page():
+    assert page_parent("homelab/backup-mac/nas", {"homelab"}) == "homelab"
+    assert page_parent("homelab/backup-mac/nas", {"homelab", "homelab/backup-mac"}) == (
+        "homelab/backup-mac")
+    assert page_parent("homelab/backup-mac/nas", {"homelab/backup-mac/nas"}) is None
+    assert page_parent("homelab/backup-mac", {"homelab"}) == "homelab"
+    assert page_parent("homelab", {"homelab"}) is None
+    assert page_parent("homelab/x/y", set()) is None
+
+
+def test_all_topics_joins_promoted_and_tagged():
+    chats = [record("c:1", "2026-05-01", "ai/x"), record("c:2", "2026-05-05", "ai/x"),
+             record("c:3", "2026-05-15", "ai/x")]
+    model = model_of(chats)
+    assert page_topics(model) == ["ai/x"]
+    assert all_topics(model, {"homelab", "ai/x", "kitchen/bread"}) == [
+        "ai/x", "homelab", "kitchen/bread"]
+    assert all_topics(model, ()) == ["ai/x"]

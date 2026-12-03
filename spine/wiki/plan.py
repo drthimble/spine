@@ -1,18 +1,22 @@
 """What each topic page needs (v2-wiki-team-app-design §5.5.2): which topics get a generated page,
-which chats flow into which page, whether a page is folded, rebuilt or kept, its related topics and
-`see_also` entries, and when and into what it is split. Pure functions: nothing here reads or writes
-a file or calls the LLM; the repo is seen only through the `exists` callable of resolve_see_also.
+which chats and human or agent pages flow into which page, whether a page is folded, rebuilt or
+kept, its form, its parent, its related topics and `see_also` entries, and when and into what it
+is split. Pure functions: nothing here reads or writes a file or calls the LLM; the repo is seen
+only through the `exists` callable of resolve_see_also.
 
-`pages` are the topics with a page: every page below `pages/` is generated (the user's own pages
-live anywhere outside `chats/`, `pages/` and the folders starting with `_`)."""
+A topic gets a page if it is promoted (page_topics) or a human or agent page is tagged with it
+(all_topics); Spine knows its pages by their front matter, not by where they lie."""
 from __future__ import annotations
 
 import posixpath
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from types import MappingProxyType
+from typing import Literal
 
 from spine.wiki.pagefile import PageData, ref_of
+from spine.wiki.records import PageRecord
 from spine.wiki.topics import (
     ChatRecord,
     Rules,
@@ -26,6 +30,9 @@ from spine.wiki.topics import (
 # The values of plan_page's `forced` besides None: `spine wiki regen`, a split of the page, page
 # data that could not be read.
 FORCED = ("command", "split", "invalid data")
+
+# plan_page's default `pages`: none, read only.
+_NO_PAGES: Mapping[str, PageRecord] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -44,18 +51,40 @@ class PageRules:
 
 @dataclass(frozen=True)
 class Action:
-    """What to do with one page: `kind` is "fold" (the chats onto the page as it is), "rebuild"
-    (the chats onto an empty page) or "keep" (nothing); `reason` says why a page is rebuilt (""
-    otherwise); `chats` are the chats to fold, by (chat_date, chat_id)."""
+    """What to do with one page: `kind` is "fold" (the chats and pages onto the page as it is),
+    "rebuild" (the chats and pages onto an empty page) or "keep" (nothing); `reason` says why a
+    page is rebuilt ("" otherwise); `chats` are the chats to fold, by (chat_date, chat_id);
+    `pages` the human and agent pages to fold, by path."""
     topic: str
     kind: str
     reason: str
     chats: tuple[ChatRecord, ...]
+    pages: tuple[PageRecord, ...] = ()
 
 
 def page_topics(model: TopicModel) -> list[str]:
     """The topics that get a page: the promoted ones (Topic.promoted), by id."""
     return sorted(topic.id for topic in model.topics.values() if topic.promoted)
+
+
+def all_topics(model: TopicModel, tagged: Collection[str]) -> list[str]:
+    """The topics that get a page: the promoted ones (page_topics) and the topics of `tagged`,
+    those a human or agent page is tagged with (one segment or more), each once, by id."""
+    return sorted({*page_topics(model), *tagged})
+
+
+def page_form(chats: int, agent_pages: int) -> Literal["links", "llm"]:
+    """How a topic page is written: a list of links to its human pages, without the LLM, if no
+    chat (`chats`) and no agent page (`agent_pages`) flows into it; else by the LLM."""
+    return "links" if chats == 0 and agent_pages == 0 else "llm"
+
+
+def page_parent(topic: str, with_page: Collection[str]) -> str | None:
+    """The parent of the page `topic`: its nearest ancestor in `with_page`, the first segment
+    included (a one-segment topic comes only from a tag); None if none has a page. One notion
+    for where a page is created, its parent link and its subtopics."""
+    first = (topic.split("/", 1)[0],) if "/" in topic else ()
+    return next((up for up in (*ancestors(topic), *first) if up in with_page), None)
 
 
 def owner(topic: str, pages: Collection[str]) -> str | None:
@@ -93,44 +122,57 @@ def labels_into(chat: ChatRecord, topic: str, model: TopicModel,
 
 
 def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
-              forced: str | None, unreadable: Collection[str] = ()) -> Action:
+              forced: str | None, unreadable: Collection[str] = (),
+              pages: Mapping[str, PageRecord] = _NO_PAGES) -> Action:
     """What to do with the page `topic`, whose page data is `data` (None without) and into which
-    the chats `want` (ref -> record) flow; `unreadable` are the refs of the chat files that
-    cannot be read. The first case that fits wins:
-    - `forced` (one of FORCED): rebuild from all chats, the reason `forced`;
-    - no page data: rebuild from all chats, "new";
+    the chats `want` (ref -> record) and the human and agent pages `pages` (ref -> record, the
+    pages tagged with the topic) flow; `unreadable` are the refs of the chat files that cannot be
+    read. The sources of `data` hold both kinds of ref: a page's (`@` and its path) is compared
+    with `pages`, a chat's with `want`. The first case that fits wins:
+    - `forced` (one of FORCED): rebuild from all chats and pages, the reason `forced`;
+    - no page data: rebuild from all, "new";
     - a source's chat file cannot be read: keep, until it can (the file is no removed source;
       a fold could not show the LLM that source, and a rebuild would drop it, to rebuild again
       once the file is fixed);
-    - a source of `data` is not in `want`: rebuild from all, "source removed";
+    - a page that is a source is not in `pages` (deleted, or its tag is gone): rebuild from
+      all, "source removed", so its statements surely leave the page;
+    - a chat that is a source is not in `want`: rebuild from all, "source removed";
     - a source's fingerprint differs from its chat's `body_fp` (the body of its chat file
       changed: corrected by hand, or written anew for a grown chat; the front matter does not
       count): rebuild from all, "changed chat";
-    - a new chat lies before the newest source, by (chat_date, chat_id): rebuild from all,
+    - a new chat lies before the newest chat source, by (chat_date, chat_id): rebuild from all,
       "late chat";
-    - new chats: fold them;
+    - new chats, or new pages or pages whose body changed (their `body_fp` differs from the
+      source's fingerprint): fold them, all in one action;
     - else keep.
+    Every rebuild carries all chats of `want` and all pages of `pages`.
     Raises ValueError on another `forced`."""
     if forced is not None and forced not in FORCED:
         raise ValueError(f"forced must be None or one of {', '.join(map(repr, FORCED))}, "
                          f"not {forced!r}")
     every = tuple(sorted(want.values(), key=_key))
+    all_pages = tuple(sorted(pages.values(), key=lambda page: page.path))
     if forced is not None:
-        return Action(topic, "rebuild", forced, every)
+        return Action(topic, "rebuild", forced, every, all_pages)
     if data is None:
-        return Action(topic, "rebuild", "new", every)
-    if any(ref in unreadable for ref in data.sources):
+        return Action(topic, "rebuild", "new", every, all_pages)
+    chat_sources = {ref: fp for ref, fp in data.sources.items() if not _is_page_ref(ref)}
+    page_sources = {ref: fp for ref, fp in data.sources.items() if _is_page_ref(ref)}
+    if any(ref in unreadable for ref in chat_sources):
         return Action(topic, "keep", "", ())
-    if any(ref not in want for ref in data.sources):
-        return Action(topic, "rebuild", "source removed", every)
-    if any(want[ref].body_fp != fingerprint for ref, fingerprint in data.sources.items()):
-        return Action(topic, "rebuild", "changed chat", every)
-    new = tuple(sorted((chat for ref, chat in want.items() if ref not in data.sources), key=_key))
-    newest = max((_key(want[ref]) for ref in data.sources), default=None)
+    if any(ref not in pages for ref in page_sources):
+        return Action(topic, "rebuild", "source removed", every, all_pages)
+    if any(ref not in want for ref in chat_sources):
+        return Action(topic, "rebuild", "source removed", every, all_pages)
+    if any(want[ref].body_fp != fingerprint for ref, fingerprint in chat_sources.items()):
+        return Action(topic, "rebuild", "changed chat", every, all_pages)
+    new = tuple(sorted((chat for ref, chat in want.items() if ref not in chat_sources), key=_key))
+    newest = max((_key(want[ref]) for ref in chat_sources), default=None)
     if new and newest is not None and _key(new[0]) < newest:
-        return Action(topic, "rebuild", "late chat", every)
-    if new:
-        return Action(topic, "fold", "", new)
+        return Action(topic, "rebuild", "late chat", every, all_pages)
+    changed = tuple(page for page in all_pages if page_sources.get(page.ref) != page.body_fp)
+    if new or changed:
+        return Action(topic, "fold", "", new, changed)
     return Action(topic, "keep", "", ())
 
 
@@ -237,6 +279,12 @@ def _would_promote(chats: Sequence[ChatRecord], rules: Rules) -> bool:
 def _topic_of(label: str, model: TopicModel) -> str:
     """The topic the raw label `label` was assigned to."""
     return model.assignments[normalize_label(label)].topic
+
+
+def _is_page_ref(ref: str) -> bool:
+    """Whether a source ref of page data names a human or agent page (records.PAGE_REF, `@`
+    first) rather than a chat (pagefile.REF, which never starts with `@`)."""
+    return ref.startswith("@")
 
 
 def _key(chat: ChatRecord) -> tuple[str, str]:
