@@ -788,9 +788,9 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     their aliases, and every topic with at least the sink's vocabulary_chats chats. The system
     message lists it (topics outside the tag list left out), and a raw label among its ids and
     aliases is stored as known."""
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
-    (repo / "_meta").mkdir()
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
+    (repo / "_meta").mkdir(exist_ok=True)
     (repo / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n\n[topics."garden/roses"]\n',
         encoding="utf-8")
@@ -828,12 +828,12 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
     """With several wikis the enrichment reuses the topics of every one: their vocabularies are
     merged, every topic once with the aliases of all of them. A topic only the team wiki has
     reaches $topics, and a raw label naming it is stored as known."""
-    from tests.wiki_helpers import init_repo
+    from tests.wiki_helpers import init_repo, write_wiki_settings
     for name, topics in (("wiki", '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n'),
                          ("team", '[topics."ai/topic-layer"]\naliases = ["ai/layers"]\n\n'
                                   '[topics."ai/hindsight"]\n')):
-        repo = init_repo(tmp_path / name)
-        (repo / "_meta").mkdir()
+        repo = write_wiki_settings(init_repo(tmp_path / name))
+        (repo / "_meta").mkdir(exist_ok=True)
         (repo / "_meta" / "topics.toml").write_text(topics, encoding="utf-8")
     db = tmp_path / "t.db"
     log = EventLog(db)
@@ -860,9 +860,9 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     ends with rc 2. The run log keeps the warning. The wikis filter by tag, so the tag list
     matters to their sync too: a side wiki whose tags are left out warns once in `run --enrich`
     (its sync does not repeat what the enrichment said) and once in a `run` without it."""
-    from tests.wiki_helpers import init_repo
-    home = init_repo(tmp_path / "wiki")
-    (home / "_meta").mkdir()
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    home = write_wiki_settings(init_repo(tmp_path / "wiki"))
+    (home / "_meta").mkdir(exist_ok=True)
     (home / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
     wikis = WIKI + 'home = true\ntags = ["ai"]\n' + _TEAM + 'tags = ["ai"]\n'
@@ -871,8 +871,8 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
         reason = f"wiki repo {tmp_path / 'team'} does not exist (run spine wiki init)"
         left_out = ["sink 'team': no working copy (run spine wiki init); its tags are left out"]
     else:
-        team = init_repo(tmp_path / "team")
-        (team / "_meta").mkdir()
+        team = write_wiki_settings(init_repo(tmp_path / "team"))
+        (team / "_meta").mkdir(exist_ok=True)
         topics = team / "_meta" / "topics.toml"
         topics.write_text('[topics."ai/team-only"]\nalias = ["ai/x"]\n', encoding="utf-8")
         reason = (f"the wiki's topics are invalid: {topics}: [topics.'ai/team-only'] unknown "
@@ -947,10 +947,10 @@ def _team_wiki_with_tags(tmp_path, tags: str):
     """The home wiki `wiki` and the team wiki `team` (its _meta/tags.txt holding `tags`, its
     topics.toml the topic kunden/projekt-x), and BASE in a fresh SSOT with a spine.toml whose own
     tag list is "ai"; returns (db, cfg, doc, the team's tag file)."""
-    from tests.wiki_helpers import init_repo
-    init_repo(tmp_path / "wiki")
-    team = init_repo(tmp_path / "team")
-    (team / "_meta").mkdir()
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "wiki"))
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
+    (team / "_meta").mkdir(exist_ok=True)
     (team / "_meta" / "topics.toml").write_text('[topics."kunden/projekt-x"]\n',
                                                 encoding="utf-8")
     tag_file = team / "_meta" / "tags.txt"
@@ -1007,8 +1007,8 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
     """The home wiki's vocabulary is a must: when it cannot be read (a missing repo, an invalid
     topics.toml), `spine enrich` and `--enrich` stop with rc 2 and name it, though the side wiki
     (declared first here) reads fine; nothing is read in or sent to the LLM."""
-    from tests.wiki_helpers import init_repo
-    init_repo(tmp_path / "team")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "team"))
     folder = tmp_path / "ppx"
     folder.mkdir()
     shutil.copy(BASE, folder)
@@ -1062,13 +1062,13 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
     """A broken topics.toml (invalid TOML, an alias at two topics, an unknown
     key) stops `spine enrich` and `--enrich` with the file and the reason, rc 2, before anything
     is read in or sent to the LLM."""
-    from tests.wiki_helpers import init_repo
+    from tests.wiki_helpers import init_repo, write_wiki_settings
     folder = tmp_path / "ppx"
     folder.mkdir()
     shutil.copy(BASE, folder)
     db = tmp_path / "t.db"
-    repo = init_repo(tmp_path / "wiki")
-    (repo / "_meta").mkdir()
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
+    (repo / "_meta").mkdir(exist_ok=True)
     topics = repo / "_meta" / "topics.toml"
     cfg = _config(tmp_path, f'db = "{db}"\n[[sources]]\npath = "{folder}"\n'
                             f'format = "perplexity"\n' + WIKI)
@@ -1181,8 +1181,8 @@ def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, cap
     """A chat file whose chat_date was broken by hand is unreadable: it does not count for the
     vocabulary, and `spine enrich` runs instead of ending in a traceback (with three chats the
     topic model compares their dates for the promotion)."""
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     (repo / "chats" / "2026").mkdir(parents=True)
     for name, chat_date in (("perplexity-aaaaaaaa.md", "06.06.2026"),
                             ("perplexity-bbbbbbbb.md", "2026-06-07"),
@@ -1204,14 +1204,14 @@ def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, cap
 def test_enrich_sends_the_corrected_summary_of_a_grown_chat(tmp_path, monkeypatch):
     """A summary corrected by hand (`spine wiki edit`) goes into the next enrichment of the chat
     once it grew, though the chat file is now of an older state of the chat."""
-    from tests.wiki_helpers import init_repo, user_messages
-    init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, user_messages, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "wiki"), pages=False)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
-    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n")
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
     _client(monkeypatch, [AI])
     assert main(["enrich", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
@@ -1232,14 +1232,14 @@ def test_enrich_sends_the_corrected_summary_of_a_grown_chat(tmp_path, monkeypatc
 def test_enrich_fresh_sends_no_previous_summary(tmp_path, monkeypatch):
     """--fresh writes each summary from the chat alone: a corrected home-wiki file does not go
     along; without it, it does."""
-    from tests.wiki_helpers import init_repo, user_messages
-    init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, user_messages, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "wiki"), pages=False)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
-    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n")
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
     _client(monkeypatch, [AI])
     assert main(["enrich", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0

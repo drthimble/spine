@@ -7,14 +7,15 @@ through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta
 and `delete` removes a chat's file.
 With a forge (v2-wiki-team-app-design §5.5.4), its Publisher (spine/wiki/publish.py) brings the
 forge's branch in before a run and publishes every commit, pushed or as a pull request. Without
-a page setup (`maintain_pages = false`) the sink writes and commits the chat files only: the pages
-and the derived files are another instance's. Another wiki than the home wiki
-(v2-wiki-team-app-design §5.5.5, `home`) copies its chat files from the home wiki's working copy
-instead of rendering them, waits for them there (HomeWikiCurrent), and at the end of every run
-makes its copies equal to the home wiki's files of the same chat state. Spine writes and deletes
-only its own files: a chat file or page that a human adopted (its `author` names them) or whose
-front matter cannot be read is left as it is, and named (`foreign`, review.md). The walkthrough is
-docs/wiki.md."""
+a page setup (the wiki's _meta/wiki.toml has pages = false, or another maintainer) the sink
+writes and commits the chat files only: the pages and the derived files are another
+instance's, or none's. A wiki whose settings do not accept chats writes no chat file. Another
+wiki than the home wiki (v2-wiki-team-app-design §5.5.5, `home`) copies its chat files from the
+home wiki's working copy instead of rendering them, waits for them there (HomeWikiCurrent), and
+at the end of every run makes its copies equal to the home wiki's files of the same chat state.
+Spine writes and deletes only its own files: a chat file or page that a human adopted (its
+`author` names them) or whose front matter cannot be read is left as it is, and named
+(`foreign`, review.md). The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import re
@@ -49,6 +50,9 @@ _YEAR = re.compile(r"\d{4}")
 # The titles of the pull requests of a run and of a deletion.
 _UPDATE_TITLE = "spine: wiki update"
 _DELETE_TITLE = "spine: delete chat files"
+# Why page work (regenerate, relabel) is refused on a wiki whose pages this instance does not build.
+NO_PAGES = ("this instance does not build the pages of this wiki (its _meta/wiki.toml: pages = "
+            "false, or another maintainer)")
 
 
 class PublishError(RuntimeError):
@@ -68,10 +72,13 @@ class WikiSink:
 
     `pages` is how the page step writes the pages (pages.PageSetup: the LLM, the page template,
     the wiki's language pack, the thresholds, the anchor rule, the progress line). With None
-    another instance maintains the pages (`maintain_pages = false`): `finish` commits the chat
-    files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
-    LLM call); `regenerate` and `relabel` are a ValueError (`rewrite` is not). `upsert` still
-    keeps the labels a split gave a chat file, from the state that instance commits.
+    this instance builds no pages (the wiki's _meta/wiki.toml: pages = false, or another
+    maintainer): `finish` commits the chat files and publishes, and touches nothing else (no
+    topics.toml read, no page, derived file or LLM call); `regenerate` and `relabel` are a
+    ValueError (`rewrite` is not). `upsert` still keeps the labels a split gave a chat file, from
+    the state that instance commits. Without `accepts_chats` (the settings' `accepts` lacks
+    "chats") `render_chat` gives no chat file, and finish counts the chats it left out
+    (`chats_not_accepted`).
 
     With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
     `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
@@ -97,8 +104,9 @@ class WikiSink:
                  publisher: Publisher | None = None,
                  home: str | Path | None = None, author: str,
                  commit_author: Author | None = None, name: str = "wiki",
-                 forge: str | None = None) -> None:
+                 forge: str | None = None, accepts_chats: bool = True) -> None:
         self.repo = Path(repo)
+        self.accepts_chats = accepts_chats
         self.name = name
         self.forge = forge
         self.namespace = str(Path(repo).resolve())
@@ -134,11 +142,15 @@ class WikiSink:
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
         """The chat file of the chat, from its stored enrichment, its author the wiki's
-        (render_chat_file); [] without events. `tags` are not used: the tags come
+        (render_chat_file); [] without events, and without `accepts_chats` (the chat counted as
+        not accepted). `tags` are not used: the tags come
         from the enrichment. With `home` the chat file is copied from the home wiki (_copy).
         Raises RuntimeError without an enrichment (the runner counts the chat as failed and
         retries it)."""
         if not events:
+            return []
+        if not self.accepts_chats:
+            self._not_accepted += 1
             return []
         if self.home is not None:
             return [self._copy(document_id, events)]
@@ -352,7 +364,10 @@ class WikiSink:
             return None
         if since is not None and enriched_before(e, since):
             return None
-        (item,) = self.render_chat(chat.chat_id, events)
+        items = self.render_chat(chat.chat_id, events)
+        if not items:                  # the wiki accepts no chats
+            return None
+        (item,) = items
         return item if chat.path in (item.path, *item.fallbacks) else None
 
     def delete(self, document_ids: list[str]) -> None:
@@ -476,11 +491,13 @@ class WikiSink:
     def _chats(self, synced: int | None) -> tuple[str, dict]:
         """The chat counts of the run, for the commit message ("<n> new, <n> rewritten chats";
         with `home` "<n> new, <n> rewritten, <n> synced chats") and as details (`chats_new`,
-        `chats_rewritten`, `chats_unchanged`, and with `home` `chats_synced`, the copies the
-        sync wrote)."""
+        `chats_rewritten`, `chats_unchanged`, without `accepts_chats` `chats_not_accepted`, the
+        chats left out, and with `home` `chats_synced`, the copies the sync wrote)."""
         new, rewritten = self._counts["new"], self._counts["rewritten"]
         details = {"chats_new": new, "chats_rewritten": rewritten,
                    "chats_unchanged": self._counts["unchanged"]}
+        if not self.accepts_chats:
+            details["chats_not_accepted"] = self._not_accepted
         if synced is None:
             return f"{new} new, {rewritten} rewritten chats", details
         details["chats_synced"] = synced
@@ -501,7 +518,7 @@ class WikiSink:
           file, `spine:<their name>`, or a file that is no copy);
         - else the file is written (write_file) when it differs from the target.
         An unreadable file on either side is skipped (each wiki's review.md names it, if that
-        wiki maintains pages). It never
+        wiki builds its pages here). It never
         creates or removes a file, reads no topics.toml or mapping.toml, and calls no LLM. Files
         are read as bytes and decoded as UTF-8, so CRLF stays."""
         home = {chat.chat_id: chat for chat in scan_chats(self.home)[0]}
@@ -539,7 +556,7 @@ class WikiSink:
         per-run state starts again, as after a failed finish."""
         if self.pages is None:
             self._reset()
-            raise ValueError("this wiki does not maintain pages (maintain_pages = false)")
+            raise ValueError(NO_PAGES)
 
     def _foreign_paths(self, root: Path, state: WikiState, report: PagesReport) -> list[str]:
         """The files not spine's, by path: those this run left (upsert, delete, the sync of the
@@ -610,10 +627,11 @@ class WikiSink:
         return self._today_of_run
 
     def _reset(self) -> None:
-        """The state of a run, before the first upsert: the chat counts, the files not spine's
-        left so far (by path), the date (not asked yet) and the topics of labels (not read
-        yet)."""
+        """The state of a run, before the first upsert: the chat counts (those not accepted
+        too), the files not spine's left so far (by path), the date (not asked yet) and the
+        topics of labels (not read yet)."""
         self._counts = {"new": 0, "rewritten": 0, "unchanged": 0}
+        self._not_accepted = 0
         self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None

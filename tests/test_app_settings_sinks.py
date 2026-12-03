@@ -29,7 +29,7 @@ from tests.app_settings_helpers import (CARDS, HKEY, HOME, HOME_WIKI, KEY, LLM, 
                                         _opened, _own_packs, _page, _parsed, _raw, _refusal, _row,
                                         _run, _states, _summary_form, _summary_hint,
                                         _summary_language, _tags, _text, _warns, _wiki)
-from tests.wiki_helpers import copy_pack                        # noqa: E402
+from tests.wiki_helpers import copy_pack, write_wiki_settings   # noqa: E402
 
 
 # --- the language of the summaries: chosen at the home wiki -----------------------------------
@@ -504,11 +504,12 @@ def test_a_wiki_language_outside_the_packs_shows_as_unknown(client, inst):
 
 
 def test_a_wiki_without_pages_shows_no_language_and_keeps_it(client, inst):
+    # Its _meta/wiki.toml says this instance builds no pages (pages = false).
     inst.config_path.write_text(SOURCE + f'[wikis.wiki]\nweb_url = "{WEB}"\n'
                                          'forge = "forgejo"\n'
                                          '[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
-                                         'wiki = "wiki"\nmaintain_pages = false\n'
-                                         'language = "en"\n', encoding="utf-8")
+                                         'wiki = "wiki"\nlanguage = "en"\n', encoding="utf-8")
+    write_wiki_settings(inst.home / "wikis" / "wiki", pages=False)
     form_ = _form_of(_card(_page(client), "wiki"), "wiki")
     assert form_.first("select[name=language]") is None
     sent = fields(form_)                                    # what the page sends: no language
@@ -516,12 +517,12 @@ def test_a_wiki_without_pages_shows_no_language_and_keeps_it(client, inst):
     response = client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN)
     assert response.status_code == 303
     assert load_config(inst.config_path).sinks["wiki"].language == "en"
-    # A refused form without the field shows the language as it is stored, once it has pages.
+    # A refused form without the field still shows none, and the language stays as stored.
     response = client.post(f"{BASE}/settings/wiki", headers=OWN,
-                           data=sent | {"name": "Mein Wiki", "maintain_pages": "on"})
+                           data=sent | {"name": "Mein Wiki"})
     assert response.status_code == 422
     refused = _form_of(_card(_parsed(response), "wiki"), "wiki")
-    assert refused.one("select[name=language] option[selected]")["value"] == "en"
+    assert refused.first("select[name=language]") is None
     assert load_config(inst.config_path).sinks["wiki"].language == "en"
 
 
@@ -1066,25 +1067,27 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
                  'provider = "wiki"\nrepo = "wiki"\nhome = true\nwiki = "wiki"\n'
                  'mode = "pr_only"\napproval = "manual"\ntags = ["ai"]\n'
                  'include_untagged = true\nwith_author = true\n'
-                 'maintain_pages = false\n'
                  '[wikis.odd]\nforge = "forgejo"\n[sinks.odd]\nprovider = "wiki"\n'
                  'repo = "odd"\nwiki = "odd"\nmode = "sometimes"\ntags = "ai"\n'
-                 'include_untagged = "yes"\nwith_author = 1\nmaintain_pages = "no"\n'
+                 'include_untagged = "yes"\nwith_author = 1\n'
                  '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'
                  '[sinks.own]\nprovider = "hindsight"\ntags = ["ai", 3]\n'
                  'include_untagged = true\n', encoding="utf-8")
+    # Whether this instance builds a wiki's pages is its working copy's _meta/wiki.toml; a wiki
+    # without one yet gets pages, as `spine wiki init` writes them.
+    write_wiki_settings(inst.home / "wiki", pages=False)
     view = read_settings(inst)
     assert view.config_error is not None                   # the core rejects "odd"
     wiki = view.wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
-            wiki.include_untagged, wiki.with_author, wiki.forge, wiki.maintain_pages) == (
+            wiki.include_untagged, wiki.with_author, wiki.forge, wiki.pages) == (
         "pr_only", "dev", "dev", "manual", ("ai",), True, True, "forgejo", False)
     odd, local = view.other_wikis
     assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
-            odd.include_untagged, odd.with_author, odd.forge, odd.maintain_pages) == (
+            odd.include_untagged, odd.with_author, odd.forge, odd.pages) == (
         None, None, "", "auto", (), False, False, "forgejo", True)
     assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
-    assert (local.forge, local.maintain_pages) == (None, True)
+    assert (local.forge, local.pages) == (None, True)
     (own,) = view.hindsight
     assert (own.tags, own.include_untagged) == (("ai",), True)
     # A forge wiki without mode and branch: direct to the default branch.
@@ -1727,33 +1730,16 @@ def test_the_hindsight_help_names_no_condition_of_a_wiki(client, complete):
     assert "gibt es, sobald das Sprachmodell eingerichtet ist" in banks
 
 
-def _pages_box(wiki_form: Node) -> bool:
-    """Whether the box "Seitenpflege" of a wiki's form is ticked."""
-    box = wiki_form.one("input[type=checkbox][name=maintain_pages]")
-    assert box.closest("label").text == "Seitenpflege"
-    return box.has("checked")
-
-
-def test_seitenpflege_of_a_wiki(client, inst):
-    # Ticked (the default) removes maintain_pages, unticked writes maintain_pages = false.
+def test_a_wiki_form_has_no_box_for_its_pages(client, inst):
+    # Whether this instance builds a wiki's pages is the wiki's _meta/wiki.toml, not spine.toml:
+    # the form neither shows nor writes it.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    add = _form_of(_card(_page(client), "wiki"))
-    assert _pages_box(add) is True
-    assert _wiki(client, maintain_pages=None).status_code == 303
-    assert load_config(inst.config_path).sinks["wiki"].maintain_pages is False
-    assert _lines(inst, "maintain_pages") == ["maintain_pages = false"]
-    card = _card(_page(client), "wiki")
-    assert _pages_box(_form_of(card, "wiki")) is False and _pages_box(_form_of(card)) is True
-    # A refused form keeps the box as it was sent.
-    response = _wiki(client, original_name="wiki", name="Bad Name")
-    assert response.status_code == 422
-    assert _pages_box(_form_of(_card(_parsed(response), "wiki"), "wiki")) is True
-    assert _wiki(client, original_name="wiki").status_code == 303
+    assert _form_of(_card(_page(client), "wiki")).first("input[type=checkbox][name="
+                                                         "maintain_pages]") is None
+    assert _wiki(client).status_code == 303
+    assert _wiki(client, original_name="wiki", maintain_pages="on").status_code == 303
     assert _lines(inst, "maintain_pages") == []
-    with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write("maintain_pages = true\n")
-    assert _wiki(client, original_name="wiki").status_code == 303
-    assert _lines(inst, "maintain_pages") == []
+    load_config(inst.config_path)
 
 
 # --- the page rules of a wiki: its fold "Erweitert" ------------------------------------------
@@ -1834,20 +1820,19 @@ def test_a_page_rule_that_is_no_whole_number_is_refused(client, inst, value):
     assert inst.config_path.read_bytes() == before
 
 
-def test_a_wiki_without_pages_has_no_page_rules_and_unticking_takes_them_out(client, inst):
+def test_a_wiki_without_pages_has_no_page_rules_and_keeps_them(client, inst):
+    # A wiki whose pages this instance does not build (its _meta/wiki.toml) shows no page
+    # rules; a save sends none, so those written stay as they are.
     _enrich_toml(inst, "m")
     assert _wiki(client).status_code == 303
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write("split_tokens = 9000\n")
-    sent = fields(_form_of(_card(_page(client), "wiki"), "wiki"))
-    # Unticking "Seitenpflege" takes the page rules the form shows out: the core refuses them
-    # without pages.
-    sent.pop("maintain_pages")
-    response = client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN)
+    write_wiki_settings(inst.home / "wikis" / "wiki", maintainer="Bea")
+    form_ = _form_of(_card(_page(client), "wiki"), "wiki")
+    assert _pages_fold(form_) is None
+    response = client.post(f"{BASE}/settings/wiki", data=fields(form_), headers=OWN)
     assert response.status_code == 303, _warns(_parsed(response))
-    sink = load_config(inst.config_path).sinks["wiki"]
-    assert sink.maintain_pages is False and sink.page_rules == {}
-    assert _pages_fold(_form_of(_card(_page(client), "wiki"), "wiki")) is None
+    assert load_config(inst.config_path).sinks["wiki"].page_rules == {"split_tokens": 9000}
 
 
 # --- wikis on GitLab --------------------------------------------------------------------------

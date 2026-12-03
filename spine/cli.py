@@ -10,7 +10,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -46,12 +46,14 @@ from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkRunner
 from spine.sink.runner import SyncSummary
 from spine.sink.preconditions import HomeWikiCurrent
-from spine.sink.wiki import PublishError
+from spine.sink.wiki import NO_PAGES, PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
+from spine.wiki.settings import (SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings,
+                                 WikiSettingsError, dump_settings, write_settings)
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 from spine.wiki.versions import EDIT_SUBJECT
@@ -800,7 +802,8 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     had) and a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `dropped_edits`
     (an invalid edit left out, the page's other edits kept: no failure) and a `NOT WRITTEN
     <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
-    front matter cannot be read: no failure), then the other values
+    front matter cannot be read: no failure) and, for a wiki that accepts no chats
+    (`chats_not_accepted`), one `NOTE: <wiki.chats_not_accepted>` line, then the other values
     as `finish: key=value …`. Of what the wiki's publish added,
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
@@ -811,6 +814,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     facts_failures = rest.pop("failed_pages", None) or []
     facts_dropped = rest.pop("dropped_edits", None) or []
     foreign = rest.pop("foreign", None) or []
+    not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
@@ -822,6 +826,9 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         print(f"  FACTS DROPPED {page}: {reason}")
     for path in foreign:
         print(f"  NOT WRITTEN {path}: not spine's")
+    if not_accepted is not None:
+        refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
+        say(coded(f"  NOTE: {refused.text}", refused))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
         print(f"  NOTE: push to {branch} refused (protected branch); "
@@ -838,9 +845,11 @@ def _cmd_wiki(args) -> int:
     current enrichment (WikiSink.rewrite; --since: only chats enriched at or after that time).
     All then finish the wiki run as sync does (the pages, the derived files, one commit; another
     wiki first makes its copies equal to the home wiki's files). regen and relabel take --sink,
-    else the wiki that maintains pages (wiring.page_wiki: none or several is rc 2), and need
-    maintain_pages; rewrite is always the home wiki (wiring.wiki_sink), maintain_pages or not.
-    The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo), and
+    else the wiki whose pages this instance builds (wiring.page_wiki: none or several is rc 2),
+    and need a wiki whose pages this instance builds (its _meta/wiki.toml); rewrite is always
+    the home wiki (wiring.wiki_sink), pages or not.
+    The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo, its
+    _meta/wiki.toml: without it the wiki does not run), and
     needs [enrich] (its LLM writes the pages); every check comes before the first LLM call or
     write, a --since without a time zone or unreadable (rc 2) first of all. With a
     forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
@@ -871,14 +880,13 @@ def _cmd_wiki(args) -> int:
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
-    if action != "rewrite" and not sink_cfg.maintain_pages:
-        # A wiki named by --sink: WikiSink's own refusal, before anything is read, pulled or
-        # written.
-        return _error(args, f"wiki {action}: this wiki does not maintain pages "
-                            f"(maintain_pages = false)")
     db = _resolve_db(args)
     with closing(EnrichStore(db)) as enrich_store:
         resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
+        if action != "rewrite" and sink.pages is None:
+            # A wiki named by --sink: WikiSink's own refusal, before anything is pulled or
+            # written.
+            return _error(args, f"wiki {action}: {NO_PAGES}")
         wiring.pull(sink_cfg.name, sink)
         record = {"action": action, "sink": sink_cfg.name}
         try:
@@ -902,7 +910,7 @@ def _cmd_wiki(args) -> int:
             print(f"  FINISH FAILED: {record['finish_error']}")
             return 2
         except ValueError as exc:
-            # A topic without a page or with an own one; a wiki without maintain_pages.
+            # A topic without a page or with an own one.
             return _error(args, f"wiki {action}: {exc}")
     record["finish"] = dict(details)
     args._run_details["wiki"] = record
@@ -946,13 +954,15 @@ def _cmd_wiki_init(args) -> int:
     a facts sink's facts wiki (--sink, wiring.init_sink) into its repo, on its branch
     (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
     without a forge gets a fresh git repository in its repo (init_local_wiki); a git
-    repository there already is left as it is. Needs no [enrich] and no
-    maintain_pages, and does not check the repo as sync does (that refuses a missing one). rc 2:
+    repository there already is left as it is. Needs no [enrich], and does not check the repo
+    as sync does (that refuses a missing one). A wiki (not a facts sink) then gets its settings
+    (_init_settings). rc 2:
     a token that cannot be read, a clone that fails (one the forge refuses names the token's
     source, wiring.token_source), a repo that is no clone of it (without a forge: no git
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
-    the result ("cloned", "created" or "present")."""
+    the result ("cloned", "created" or "present"), for a wiki also `settings` ("written" or
+    "present")."""
     sink_cfg = wiring.init_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
@@ -970,14 +980,124 @@ def _cmd_wiki_init(args) -> int:
     except OSError as exc:
         # Making the folders or renaming the clone: the OS's message, with the repo.
         return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {os_reason(exc)}")
-    args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
+    record = {"action": "init", "sink": name, "result": result}
+    args._run_details["wiki"] = record
     if result == "cloned":
         print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
     elif result == "created":
         print(f"wiki init: created a git repository in {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
+    if sink_cfg.provider != "wiki":                 # a facts sink's facts wiki
+        return 0
+    return _init_settings(args, sink_cfg, pull=result == "present", record=record)
+
+
+def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> int:
+    """The settings of the wiki `sink_cfg` that `spine wiki init` has set up: a repo that was
+    there already (`pull`) first brings the forge's branch in (wiring.pull), so a settings file
+    there is found. A _meta/wiki.toml that is there stays as it is and counts (one that cannot
+    be read or used is wiring.present_settings' SinkSetupError, rc 2); else it is written with
+    spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it (yes
+    unless no) and agents = false, committed and published (_commit_settings). `record` gets
+    `settings`: "present" or "written"."""
+    name = sink_cfg.name
+    resolved, sink = wiring.sink_for(args._config, sink_cfg)
+    if pull:
+        wiring.pull(name, sink)
+    repo = Path(sink_cfg.repo)
+    settings = wiring.present_settings(sink_cfg)
+    if settings is not None:
+        record["settings"] = "present"
+        print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
+              f"pages {'yes' if settings.pages else 'no'})")
+        return 0
+    settings = WikiSettings(resolved.author, pages=args.pages == "yes")
+    try:
+        write_settings(repo, settings)
+    except OSError as exc:
+        return _error(args, f"sink {name!r}: {SETTINGS_FILE}: {os_reason(exc)}")
+    record["settings"] = "written"
+    print(f"wiki init: wrote {SETTINGS_FILE} (maintainer {settings.maintainer!r}, "
+          f"pages {args.pages})")
+    return _commit_settings(args, resolved, sink)
+
+
+def _commit_settings(args, resolved, sink) -> int:
+    """Commit the wiki's _meta/wiki.toml alone (`spine: wiki settings`, the author spine.toml's)
+    and publish it as every change of the wiki is (pushed, or a pull request, which is named);
+    rc 2 when the commit fails (`sink '<name>': <why>`) or publishing does (`sink '<name>':
+    _meta/wiki.toml committed, but publish failed: <why>`: the next run publishes it)."""
+    name = resolved.config.name
+    try:
+        commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    try:
+        published = sink.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT)
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish failed: "
+                            f"{exc}")
+    if published.get("pull_request"):
+        print(f"  pull request {published['pull_request']}")
+    elif published.get("pushed"):
+        print(f"  pushed to {published['pushed']}")
     return 0
+
+
+def _cmd_wiki_settings(args) -> int:
+    """`spine wiki settings` shows or changes the settings of a wiki (--sink, else the home
+    wiki; wiring.wiki_sink), its _meta/wiki.toml. The wiki is built as `spine delete` builds it
+    (wiring.sink_for: its repo and forge checked). Without an option it prints the settings as
+    the working copy holds them, one `key = value` line each. With options (--maintainer,
+    --accepts, --pages, --agents) the forge's branch is pulled first, and only the maintainer
+    (spine.toml's author) may change them (`wiki.not_maintainer`); the new settings are checked
+    as a settings file is (WikiSettings), written, committed and published (_commit_settings),
+    and printed after `wiki settings: _meta/wiki.toml written|unchanged`. rc 2 without a
+    settings file (`wiki.settings_missing`), with one that cannot be read or used, for a value
+    it refuses, or when the commit or publishing fails. Recorded as the run's "wiki": the
+    action, the sink and the result ("shown", "written" or "unchanged")."""
+    cfg = args._config
+    sink_cfg = wiring.wiki_sink(cfg, args.sink)
+    changes = {key: value for key, value in (
+        ("maintainer", args.maintainer),
+        ("accepts", None if args.accepts is None
+         else tuple(part.strip() for part in args.accepts.split(",") if part.strip())),
+        ("pages", None if args.pages is None else args.pages == "yes"),
+        ("agents", None if args.agents is None else args.agents == "yes")) if value is not None}
+    resolved, sink = wiring.sink_for(cfg, sink_cfg)
+    record = {"action": "settings", "sink": sink_cfg.name}
+    args._run_details["wiki"] = record
+    if changes:
+        wiring.pull(sink_cfg.name, sink)
+    settings = wiring.wiki_settings(sink_cfg)
+    if not changes:
+        record["result"] = "shown"
+        _print_settings(settings)
+        return 0
+    if resolved.author != settings.maintainer:
+        refused = Message("wiki.not_maintainer", {"maintainer": settings.maintainer,
+                                                  "author": resolved.author})
+        return _error(args, coded(f"wiki settings: {refused.text}", refused))
+    try:
+        new = replace(settings, **changes)
+    except WikiSettingsError as exc:
+        return _error(args, f"wiki settings: {exc}")
+    try:
+        written = write_settings(Path(sink_cfg.repo), new)
+    except OSError as exc:
+        return _error(args, f"sink {sink_cfg.name!r}: {SETTINGS_FILE}: {os_reason(exc)}")
+    record["result"] = "written" if written else "unchanged"
+    print(f"wiki settings: {SETTINGS_FILE} {record['result']}")
+    _print_settings(new)
+    return _commit_settings(args, resolved, sink) if written else 0
+
+
+def _print_settings(settings: WikiSettings) -> None:
+    """The settings as the file holds them, `key = value` per line (no comment)."""
+    for line in dump_settings(settings).splitlines():
+        if not line.startswith("#"):
+            print(line)
 
 
 def _cmd_wiki_edit(args) -> int:
@@ -1873,14 +1993,16 @@ def _build_parser() -> argparse.ArgumentParser:
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
-                              "pages, relabel or rewrite its chat files, or edit a summary in "
-                              "the home wiki (needs a wiki sink; regen, relabel and "
+    pw = command("wiki", help="set up a wiki's repo, show or change its settings, rebuild the "
+                              "wiki's topic pages, relabel or rewrite its chat files, or edit a "
+                              "summary in the home wiki (needs a wiki sink; regen, relabel and "
                               "rewrite need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
-                                 metavar="{init,regen,relabel,rewrite,edit}")
+                                 metavar="{init,settings,regen,relabel,rewrite,edit}")
+    yes_no = ("yes", "no")
 
-    def wiki_command(name, func=_cmd_wiki, sink="the wiki that maintains pages", **kwargs):
+    def wiki_command(name, func=_cmd_wiki, sink="the wiki whose pages this instance builds",
+                     **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         if sink:
             sp.add_argument("--sink", default=None, metavar="NAME",
@@ -1889,10 +2011,27 @@ def _build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=func)
         return sp
 
-    wiki_command("init", func=_cmd_wiki_init, sink="the home wiki; a facts sink: its facts wiki",
-                 help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
-                      "with the token in git's environment only; without a forge, git init its "
-                      "repo; a repo already set up is left as it is")
+    pi = wiki_command("init", func=_cmd_wiki_init,
+                      sink="the home wiki; a facts sink: its facts wiki",
+                      help="clone the wiki's forge repository (web_url) into its repo, on its "
+                           "branch, with the token in git's environment only; without a forge, "
+                           "git init its repo; a repo already set up is left as it is; a wiki "
+                           "without _meta/wiki.toml gets one (you as its maintainer), committed "
+                           "and pushed")
+    pi.add_argument("--pages", choices=yes_no, default="yes",
+                    help="a new _meta/wiki.toml: whether you build the wiki's topic pages "
+                         "(default yes)")
+    ps = wiki_command("settings", func=_cmd_wiki_settings, sink="the home wiki",
+                      help="show the wiki's settings (_meta/wiki.toml); with options, change "
+                           "them (only their maintainer), commit and push")
+    ps.add_argument("--maintainer", default=None, metavar="NAME",
+                    help="hand the wiki over: who builds its pages and changes its settings")
+    ps.add_argument("--accepts", default=None, metavar="LIST",
+                    help="what the wiki takes, comma-separated: chats, facts (empty: nothing)")
+    ps.add_argument("--pages", choices=yes_no, default=None,
+                    help="whether the maintainer builds topic pages")
+    ps.add_argument("--agents", choices=yes_no, default=None,
+                    help="whether agents may write pages")
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
                                     "(edited summaries flow in)")

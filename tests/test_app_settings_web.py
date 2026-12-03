@@ -1436,7 +1436,7 @@ def test_sinks_renders_in_english(client, complete):
     labels = [label.text for label in wiki_form.all("label")]
     for label in ("Name", "Forge", "Repository address (https)",
                   "Branch", "Language of the wiki",
-                  "Token", "Publish", "Maintain pages", "Approval", "with author"):
+                  "Token", "Publish", "Approval", "with author"):
         assert any(text.startswith(label) for text in labels), label
     assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
         "directly to the branch", "as a merge request"]
@@ -1462,7 +1462,7 @@ def test_sinks_renders_in_english(client, complete):
                  "Token: on Forgejo, an access token with write access",
                  "GitLab: the first push to an empty project needs a Maintainer",
                  "Publish: “directly to the branch” writes every change straight into it;",
-                 "Maintain pages (maintain_pages): the wiki uses the language model",
+                 "Topic pages: whether the wiki uses the language model to write topic pages",
                  "Language of the wiki: that of the topic pages, the README.md, the INDEX.md and "
                  "the year lists. The chat files stay in the language of their summary.",
                  "Several wikis: every additional wiki copies its chat files from the home wiki",

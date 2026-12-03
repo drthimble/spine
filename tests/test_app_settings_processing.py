@@ -12,6 +12,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
+from spine.wiki.settings import read_settings                   # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
                                runner, secret, wait_until)
@@ -22,6 +23,7 @@ from tests.app_settings_helpers import (HOME_WIKI, KEY, LLM, NO_USER, SOURCE,  #
                                         _enrich_toml, _help, _infos, inst, _no_thalamus, _ok, _page,
                                         _parsed, _raw, _summary_language, _tags, _text, _warns)
 from tests.helpers import make_event                            # noqa: E402
+from tests.wiki_helpers import write_wiki_settings              # noqa: E402
 
 
 # --- Sprachmodell, Tags, [app] ----------------------------------------------------------
@@ -772,9 +774,10 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     cfg = load_config(inst.config_path)
     home = cfg.sinks["home"]
-    assert (home.provider, home.home, home.maintain_pages, home.forge) == (
-        "wiki", True, False, None)
+    assert (home.provider, home.home, home.forge) == ("wiki", True, None)
     assert (inst.home / "wikis" / "home" / ".git").is_dir()      # the real core's wiki init
+    # ... with --pages no: the home wiki has no topic pages.
+    assert read_settings(inst.home / "wikis" / "home").pages is False
     assert runner.current().wait(TIMEOUT)
     # Saved again: nothing more to do.
     before = inst.config_path.read_bytes()
@@ -942,15 +945,16 @@ def test_redo_page_counts(client, inst):
 
 
 def test_redo_page_names_only_what_the_instance_has(client, inst):
-    # One chat; no home wiki, a bank alone; a wiki that maintains pages names its topic pages.
+    # One chat; no home wiki, a bank alone; a wiki whose pages this instance builds (its
+    # _meta/wiki.toml) names its topic pages.
     _redo_instance(inst, chats=1, deleted=0, config=SOURCE + LLM + HINDSIGHT_BANK)
     text = _text(client.get(f"{BASE}/settings/redo"))
     assert ("1 Chat wird neu zusammengefasst: ein Aufruf des Sprachmodells, bei einem sehr "
             "langen Chat einer je Teil und einer zum Zusammenführen.") in text
     assert "Chat-Dateien im Home-Wiki" not in text and "Jede bisherige Fassung" not in text
     assert "Zum Schluss ein Abgleich" not in text
-    pages = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true")
-    inst.config_path.write_text(SOURCE + LLM + pages, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
+    write_wiki_settings(inst.home / "wikis" / "home")
     text = _text(client.get(f"{BASE}/settings/redo"))
     assert "Themenseiten, deren Chats sich ändern, schreibt das Sprachmodell neu." in text
 

@@ -49,6 +49,7 @@ from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  #
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, options, parse)
 from tests.helpers import AUTHOR_LINE, alive                    # noqa: E402
+from tests.wiki_helpers import write_wiki_settings              # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -453,9 +454,8 @@ def _spec_example(inst) -> None:
     inst.config_path.write_text(
         CONFIGURED +
         '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n'
+        'home = true\n'
         '[sinks.my_test_wiki]\nprovider = "wiki"\nrepo = "wikis/my"\n'
-        'maintain_pages = false\n'
         '[hindsight.test_install]\nurl = "http://h:1"\n'
         '[sinks.test_install]\nprovider = "hindsight"\n'
         'hindsight = "test_install"\nbank = "b"\n'
@@ -756,6 +756,7 @@ def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
     inst.config_path.write_text(CONFIGURED + team, encoding="utf-8")
     pages = inst.home / "wikis" / "team" / "_meta" / "pages"
     (pages / "ai").mkdir(parents=True)
+    write_wiki_settings(inst.home / "wikis" / "team")      # this instance builds its pages
     (pages / "ai" / "a.json").write_text("{}", encoding="utf-8")
     (pages / "b.json").write_text("{}", encoding="utf-8")
     topics = _page(log_in(client, secret)).one("[data-card=topics]")
@@ -767,8 +768,8 @@ def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
     pages.rmdir()
     topics = _page(client).one("[data-card=topics]")
     assert topics.text == "Themenseiten im Wiki „team“ – noch keine Themenseite angelegt"
-    # No wiki maintains pages.
-    inst.config_path.write_text(CONFIGURED + team + "maintain_pages = false\n", encoding="utf-8")
+    # No wiki whose pages this instance builds.
+    write_wiki_settings(inst.home / "wikis" / "team", pages=False)
     topics = _page(client).one("[data-card=topics]")
     assert topics.text == "Themenseiten – kein Wiki pflegt Themenseiten"
     inst.config_path.write_text(CONFIGURED, encoding="utf-8")
@@ -1029,7 +1030,7 @@ def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     assert ("info", HOME_NONE) in notes(_page(log_in(client, secret)))
     inst.config_path.write_text(
         CONFIGURED + enrich + '[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-                              'home = true\nmaintain_pages = false\n', encoding="utf-8")
+                              'home = true\n', encoding="utf-8")
     page = _page(client)
     assert ("info", HOME_NO_COPY) in notes(page) and HOME_NONE not in page.text
     (inst.home / "wikis" / "home").mkdir(parents=True)

@@ -59,25 +59,25 @@ class _Wikis:
         self.use_home()
         self.use_team()
 
-    def use_home(self, client=None, *, maintain_pages: bool = True, **kw) -> None:
-        """The home wiki with the shipped chat template, with `maintain_pages` the page setup
+    def use_home(self, client=None, *, pages: bool = True, **kw) -> None:
+        """The home wiki with the shipped chat template, with `pages` the page setup
         with the LLM `client` (page_setup), and the WikiSink arguments `kw` (the author AUTHOR
         unless they name one)."""
         self.home = WikiSink(self.home_repo, enrichment_of=self.store.get, today=lambda: TODAY,
                              chat_template=CHAT_TEMPLATE,
-                             pages=page_setup(client) if maintain_pages else None,
+                             pages=page_setup(client) if pages else None,
                              **{"author": AUTHOR, **kw})
         self.home_runner = self._runner(self.home)
 
     def use_team(self, approvals: ApprovalGate | None = None, client=None, *,
-                 maintain_pages: bool = True, **kw) -> None:
+                 pages: bool = True, **kw) -> None:
         """The team wiki (no chat template: it copies the home wiki's files), with
-        `maintain_pages` the page setup with the LLM `client` (page_setup), and the WikiSink
+        `pages` the page setup with the LLM `client` (page_setup), and the WikiSink
         arguments `kw` (the author AUTHOR unless they name one); its runner with `approvals`
         (None: approval = "auto")."""
         self.team = WikiSink(self.team_repo, enrichment_of=self.store.get, today=lambda: TODAY,
                              home=self.home_repo,
-                             pages=page_setup(client) if maintain_pages else None,
+                             pages=page_setup(client) if pages else None,
                              **{"author": AUTHOR, **kw})
         self.team_runner = self._runner(self.team, approvals)
 
@@ -533,14 +533,14 @@ def test_a_copy_a_human_adopted_is_left_alone(wikis):
     assert text(wikis.team_repo / path) == adopted
     review = text(wikis.team_repo / "_meta" / "review.md")
     assert section(review, "Not written: not spine's")[1:] == [f"- {path}"]
-    wikis.use_team(maintain_pages=False)
+    wikis.use_team(pages=False)
     details = wikis.team.finish()
     assert (details["chats_synced"], details["foreign"]) == (0, [path])
     assert text(wikis.team_repo / path) == adopted
 
 
-def test_sync_runs_without_maintain_pages(wikis):
-    """With maintain_pages = false the sync still runs and its copy is committed. It reads no
+def test_sync_runs_without_pages(wikis):
+    """Without a page setup the sync still runs and its copy is committed. It reads no
     topics.toml or mapping.toml (broken ones, in both wikis, fail nothing) and calls no LLM."""
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
@@ -552,7 +552,7 @@ def test_sync_runs_without_maintain_pages(wikis):
     git(wikis.team_repo, "commit", "-qam", "broken by hand")    # the run commits the copy only
     corrected = _correct(wikis.home_repo / path)
     llm = FakeChatClient([])
-    wikis.use_team(rules=PROMOTE, client=llm, maintain_pages=False)
+    wikis.use_team(rules=PROMOTE, client=llm, pages=False)
     summary = wikis.team_runner.sync()
     assert summary.finish_error is None
     assert summary.finish == {"chats_new": 0, "chats_rewritten": 0,
@@ -597,14 +597,14 @@ def test_unreadable_files_are_skipped(wikis):
 
 def test_the_home_itself_does_not_sync(wikis):
     """The home wiki has nothing to sync from: no chats_synced, the commit message as before,
-    with maintain_pages false too."""
+    without a page setup too."""
     doc = wikis.chat("ai/x")
     details = wikis.home_runner.sync().finish
     assert "chats_synced" not in details
     assert commits(wikis.home_repo) == [
         "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"]
 
-    wikis.use_home(maintain_pages=False)
+    wikis.use_home(pages=False)
     _correct(wikis.home_repo / wikis.names(doc)[0])
     assert wikis.home.finish() == {"chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0,
                                    "committed": True, "foreign": []}

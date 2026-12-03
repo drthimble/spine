@@ -243,7 +243,7 @@ With a language model, the home wiki's row has, folded under **Edit** as every w
 their names, the shipped ones (**Deutsch**, the default, and **English**) and your own in
 `languages/` next to `spine.toml`. Below it the row says what a change does: it applies to the
 summaries of new and growing chats, and existing summaries stay as they are. Only for a home wiki
-with pages (`maintain_pages = true`, by hand; the app sets it up without) does it add that
+whose pages this instance builds (its `_meta/wiki.toml`, by hand; the app sets it up without) does it add that
 `README.md`, `INDEX.md`, the year lists and the page headings follow with the next run, the text of
 a page when the page is next rebuilt, all pages at once with `spine wiki regen --all`. The home wiki
 has no `language` of its own, and its own form (with a connection, by hand) has no language field.
@@ -261,7 +261,7 @@ file or cannot be read. Without a language model there are no summaries and no c
    browser (`web_url`: `https://host/owner/repo` on Forgejo, `https://host/group/project` on
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
-   **Language of the wiki**, the token, how it publishes, **Maintain pages**, approval, tags
+   **Language of the wiki**, the token, how it publishes, approval, tags
    and author, and save. Forge, address, branch and token go into the connection
    `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
    `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
@@ -277,16 +277,18 @@ file or cannot be read. Without a language model there are no summaries and no c
 **Publish**: **directly to the branch** pushes every change to it (as a pull request when the
 branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
 change from the branch `spine/<name>`, for you or your team to merge on the forge.
-Unticking **Maintain pages** makes the wiki write only its chat files, no topic pages, as when
-another instance maintains the pages of a team wiki.
+Whether the wiki gets topic pages, and which instance writes them, is the wiki's own
+`_meta/wiki.toml` (`spine wiki settings`), not the form: a wiki whose pages another instance
+maintains writes only its chat files.
 
-A wiki with **Maintain pages** has the thresholds of its topic pages under **Advanced** (folded,
+A wiki whose pages this instance builds (a wiki without its settings yet counts as one, as
+`spine wiki init` sets it up; the home wiki without a forge does not) has the thresholds of its
+topic pages under **Advanced** (folded,
 open while one is set): `page_batch_tokens`, `split_tokens`, `related_limit`,
 `related_min_shared` and `split_excerpt_chars`, whole numbers ([Topic pages](wiki-pages.md)). An
 empty field takes the key out, so the default applies (shown in the field). Its help gives the
 rule of thumb: `split_tokens` about a third of `max_output_tokens`, with the value the language
-model has. Unticking **Maintain pages** takes the thresholds the form shows out of the sink: the
-core refuses them without pages.
+model has. A wiki without pages shows no thresholds; those written stay as they are.
 
 **Language of the wiki** (`language`) is a choice of the language packs, first **as the
 summaries (…)**, which names the language of the summaries and leaves `language` out of the

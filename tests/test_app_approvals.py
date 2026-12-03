@@ -28,7 +28,7 @@ from spine_app.web import approvals as approvals_web, chats as chats_web  # noqa
 from spine_app.web.filters import local_time                    # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
-from tests.wiki_helpers import init_repo                        # noqa: E402
+from tests.wiki_helpers import init_repo, write_wiki_settings   # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, body_field, client,  # noqa: E402,F401
                                in_english, in_request, runner, secret, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, form,  # noqa: E402
@@ -58,7 +58,7 @@ RADAR = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r:1"\n'
 # The sinks of summaries (`wiki`fixture): the home wiki, a manual wiki copying it, a manual bank
 # of summaries; [enrich] (a chat file is made from the enrichment).
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 WIKI = '\n[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
 SUMMARY = ('\n[hindsight.summary]\nurl = "http://h:1"\n[sinks.summary]\n'
            'provider = "hindsight"\nhindsight = "summary"\nbank = "summary"\n'
@@ -1042,8 +1042,8 @@ def wiki(inst):
         put_enrichment(db, log, BASE_ID, topics=("ai/topic-layer",))
     finally:
         log.close()
-    for repo in ("home", "team"):
-        init_repo(inst.home / "wikis" / repo)
+    for repo in ("home", "team"):      # the home wiki as the app sets it up: no pages
+        write_wiki_settings(init_repo(inst.home / "wikis" / repo), pages=repo != "home")
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, WIKI, SUMMARY, TEAM, RADAR, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0

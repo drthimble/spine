@@ -33,7 +33,7 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
                             notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
-from tests.wiki_helpers import git, init_repo                   # noqa: E402
+from tests.wiki_helpers import git, init_repo, write_wiki_settings  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, body_field,  # noqa: E402,F401
                                client, in_english, runner, secret, wait_until)
 
@@ -50,7 +50,7 @@ SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
@@ -82,7 +82,7 @@ def wiki(inst):
         put_enrichment(db, log, BASE_ID, topics=("ai/topic-layer",))
     finally:
         log.close()
-    init_repo(inst.home / "wikis" / "home")
+    write_wiki_settings(init_repo(inst.home / "wikis" / "home"), pages=False)
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, AUTO, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0

@@ -545,10 +545,42 @@ def test_no_sink_is_a_skip(tmp_path):
 
 @needs_git
 def test_a_local_wiki_is_ok(tmp_path):
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
     assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult("ok", "sink 'wiki'", "local repo")
+
+
+@needs_git
+def test_a_wiki_has_a_line_for_its_settings(tmp_path):
+    """A wiki's working copy has its _meta/wiki.toml checked, a second line after the sink's:
+    none while this instance builds its pages, an ok line when another instance does (`pages
+    built by <maintainer>`) or nobody (pages = false), a fail line for a missing file (coded
+    wiki.settings_missing: the wiki does not run) or one it cannot use. A wiki without a
+    working copy yet has its sink line only."""
+    from spine.messages import messages_of
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = init_repo(tmp_path / "wiki")
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
+    local = CheckResult("ok", "sink 'wiki'", "local repo")
+    missing = _sinks(tmp_path, text, "wiki")
+    assert missing[0] == local and len(missing) == 2
+    assert (missing[1].status, missing[1].detail) == (
+        "fail", f"{repo}: no _meta/wiki.toml; run `spine wiki init`")
+    assert [m.code for m in messages_of(missing[1].detail)] == ["wiki.settings_missing"]
+    for kw, line in (({"maintainer": "Bea"}, CheckResult("ok", "sink 'wiki'",
+                                                          "pages built by Bea")),
+                     ({"pages": False}, CheckResult("ok", "sink 'wiki'",
+                                                    "no topic pages (pages = false)"))):
+        write_wiki_settings(repo, **kw)
+        assert _sinks(tmp_path, text, "wiki") == [local, line]
+    write_wiki_settings(repo)
+    assert _sinks(tmp_path, text, "wiki") == [local]
+    (repo / "_meta" / "wiki.toml").write_text("pages = true\n", encoding="utf-8")
+    assert _sinks(tmp_path, text, "wiki")[1] == CheckResult(
+        "fail", "sink 'wiki'", "_meta/wiki.toml: maintainer is missing")
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{tmp_path / "none"}"\n'
+    assert len(_sinks(tmp_path, text, "wiki")) == 1
 
 
 @needs_git
@@ -566,8 +598,8 @@ class _ForgeWiki:
     SPINE_TEST_TOKEN."""
 
     def __init__(self, tmp_path, monkeypatch, keys="", token=True):
-        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo
-        self.repo = init_repo(tmp_path / "wiki")
+        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo, write_wiki_settings
+        self.repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
         origin = tmp_path / "o" / "wiki.git"
         clone_from(monkeypatch, origin)
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
@@ -1016,8 +1048,8 @@ def test_parts_select_the_checks(tmp_path, monkeypatch):
 def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     _llm(monkeypatch, "reachable")
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     text = (f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
             + f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
             + enrich_block(tmp_path))
@@ -1056,8 +1088,8 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
 
     monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
         lambda web_url, token: ForgejoForge(web_url, token, transport=transport)))
-    from tests.wiki_helpers import clone_from, git, init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import clone_from, git, init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
     clone_from(monkeypatch, tmp_path / "o" / "wiki.git")
     git(repo, "remote", "add", "origin", (tmp_path / "o" / "wiki.git").as_uri())

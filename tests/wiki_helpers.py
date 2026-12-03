@@ -137,6 +137,22 @@ def init_repo(path) -> Path:
     return path
 
 
+def write_wiki_settings(repo, *, commit: bool = False, **kw) -> Path:
+    """Write the wiki's _meta/wiki.toml into `repo` (spine.wiki.settings.write_settings): the
+    maintainer AUTHOR unless `kw` names one, `accepts` (a list or tuple), `pages` and `agents`
+    as `kw` gives them, else their defaults. With `commit` the file is committed alone. Returns
+    the repo's path."""
+    from spine.wiki.settings import SETTINGS_FILE, WikiSettings, write_settings
+    repo = Path(repo)
+    if "accepts" in kw:
+        kw["accepts"] = tuple(kw["accepts"])
+    write_settings(repo, WikiSettings(**{"maintainer": AUTHOR, **kw}))
+    if commit:
+        git(repo, "add", SETTINGS_FILE)
+        git(repo, "commit", "-q", "-m", "wiki settings", "--", SETTINGS_FILE)
+    return repo
+
+
 def commits(repo) -> list[str]:
     """The subjects of the commits of `repo`, newest first; [] without a commit."""
     done = git(repo, "log", "--format=%s", check=False)
@@ -321,19 +337,19 @@ class Wiki:
         self.cursor = CursorStore(self.db)
         self.use()
 
-    def use(self, client=None, *, maintain_pages: bool = True, progress=None,
+    def use(self, client=None, *, pages: bool = True, progress=None,
             publisher=None, pack: LanguagePack = GERMAN, **kw) -> None:
         """Build the sink and its runner anew, as the next CLI command does: the shipped chat
-        template; with `maintain_pages` the page setup (page_setup) with the LLM `client`
+        template; with `pages` the page setup (page_setup) with the LLM `client`
         (None: UnreachableLLM), `progress`, the language pack `pack` and its page template and
         the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw` (the author
         AUTHOR unless they name one)."""
-        pages = None
-        if maintain_pages:
-            pages = page_setup(client, progress=progress, template=pack.page, pack=pack,
+        setup = None
+        if pages:
+            setup = page_setup(client, progress=progress, template=pack.page, pack=pack,
                                slug=slug if publisher is None else publisher.forge.slug)
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
-                             chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,
+                             chat_template=CHAT_TEMPLATE, pages=setup, publisher=publisher,
                              **{"author": AUTHOR, **kw})
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
                                  gate=Gate(self.log, tags_of=self.store.tags,

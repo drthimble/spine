@@ -38,14 +38,13 @@ The language of the summaries ([enrich] language) is chosen at the home wiki's r
 is an [enrich] (save_summary_language), in its fold "Edit" as every wiki's form (with the home
 wiki's own form, when it has a forge): the home wiki follows it, and its own form (with a
 connection, by hand) then has no language. A `language` of its own, by hand, counts only for its
-pages (with maintain_pages): the row says so then, and no form changes it. The form of the language
-model has no language.
+pages (where this instance builds them): the row says so then, and no form changes it. The form
+of the language model has no language.
 
-A wiki with pages has the thresholds of its topic pages (PAGE_RULE_KEYS: split_tokens, ...) in
-its form's fold "Advanced", each a whole number: an empty field takes the key out (the core's
-default, PAGE_DEFAULTS, holds), a field the request lacks leaves its key as written, the core
-checks the range. A form that unticks the pages takes out those it sent, which the core refuses
-without pages (config.page_keys_unused).
+A wiki whose pages this instance builds (WikiForm.pages: its _meta/wiki.toml) has the thresholds
+of its topic pages (PAGE_RULE_KEYS: split_tokens, ...) in its form's fold "Advanced", each a
+whole number: an empty field takes the key out (the core's default, PAGE_DEFAULTS, holds), a
+field the request lacks leaves its key as written, the core checks the range.
 
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
@@ -56,7 +55,7 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
+from spine.config import CONNECTIONS, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
 from spine.errtext import os_reason
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE
 from spine.wiki.forges import FORGES
@@ -128,9 +127,10 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
         language=view.enrich.language if view.enrich else DEFAULT_LANGUAGE))
     summary_form.languages = language_choices(view.languages, summary_form.language)
-    # A home wiki's own `language` (by hand) counts only for its pages: with maintain_pages.
+    # A home wiki's own `language` (by hand) counts only for its pages: where this instance
+    # builds them.
     home = view.wiki
-    home_pages = home is not None and home.maintain_pages
+    home_pages = home is not None and home.pages
     home_language = home.language if home_pages else ""
     max_output = (view.enrich.tokens or {}).get("max_output_tokens") if view.enrich else None
     if type(max_output) is not int or max_output < 1:     # unset, or one the core refuses
@@ -177,14 +177,13 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     not `own_language`)."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
-                      branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
-                      maintain_pages=DEFAULT_MAINTAIN_PAGES,
+                      branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE, pages=True,
                       **dict.fromkeys(PAGE_RULE_KEYS, ""), **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
-                      mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
+                      mode=wiki.mode or DEFAULT_MODE, pages=wiki.pages,
                       **{key: "" if value is None else str(value)
                          for key in PAGE_RULE_KEYS
                          for value in ((wiki.page_rules or {}).get(key),)},
@@ -655,7 +654,6 @@ class _WikiInput:
     branch: str
     language: str | None        # None from a page without the field (no pages): kept as it is
     mode: str
-    maintain_pages: bool
     page_rules: dict            # the fields of PAGE_RULE_KEYS sent, stripped
     routing: _Routing
     raw_name: str               # the name and the branch as typed, for a refused form
@@ -672,7 +670,6 @@ class _WikiInput:
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
                    mode=form.get("mode", "").strip() or DEFAULT_MODE,
-                   maintain_pages="maintain_pages" in form,
                    page_rules={key: form[key].strip() for key in PAGE_RULE_KEYS if key in form},
                    routing=_Routing.of(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
@@ -684,15 +681,12 @@ class _WikiInput:
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
-                    language=self.raw_language, mode=self.mode,
-                    maintain_pages=self.maintain_pages, **self.page_rules,
+                    language=self.raw_language, mode=self.mode, **self.page_rules,
                     **self.routing.kept())
 
     def bad_page_rule(self) -> str | None:
         """The first page rule sent that is neither empty nor a whole number (digits only);
-        None when there is none, or when the form unticks the pages (they go anyway)."""
-        if not self.maintain_pages:
-            return None
+        None when there is none."""
         return next((key for key, given in self.page_rules.items()
                      if given and not _DIGITS.fullmatch(given)), None)
 
@@ -718,14 +712,10 @@ class _WikiInput:
             table.pop("mode", None)
         else:
             table["mode"] = self.mode       # the core checks it (pr_only needs a token)
-        if self.maintain_pages == DEFAULT_MAINTAIN_PAGES:
-            table.pop("maintain_pages", None)
-        else:
-            table["maintain_pages"] = self.maintain_pages
-        # The page rules sent (bad_page_rule checked them): an empty one, or any without pages,
-        # goes; the core checks the range.
+        # The page rules sent (bad_page_rule checked them): an empty one goes; the core checks
+        # the range.
         for key, given in self.page_rules.items():
-            if given and self.maintain_pages:
+            if given:
                 table[key] = int(given)
             else:
                 table.pop(key, None)

@@ -20,6 +20,7 @@ from spine_app.instance import open_instance
 from spine_app.queries.overview import (Failure, Overview, SinkInfo, SinkRunInfo, chat_titles,
                                         failed_chats, read_overview, run_outcome)
 from tests.helpers import AUTHOR_LINE, table_names
+from tests.wiki_helpers import write_wiki_settings
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 TODAY = date(2026, 11, 14)
@@ -373,8 +374,12 @@ def test_unreadable_config_shows_a_message(tmp_path):
 
 
 def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
+    # The wiki whose pages this instance builds, as its _meta/wiki.toml says (builds_pages).
     cfg = _config(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki"\n')
     today = TODAY
+    ov = read_overview(cfg, today=today)
+    assert (ov.topics, ov.topics_wiki) == (None, None)           # no settings yet
+    write_wiki_settings(tmp_path / "wiki")
     ov = read_overview(cfg, today=today)
     assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/pages/ yet
     pages = tmp_path / "wiki" / "_meta" / "pages"
@@ -390,13 +395,15 @@ def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
 
 
 def test_topics_skip_the_home_wiki_without_pages(tmp_path):
-    # The home wiki keeps no pages: the first wiki of spine.toml that maintains them counts.
+    # The home wiki keeps no pages: the first wiki of spine.toml whose pages this instance
+    # builds counts.
     cfg = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI + _forge_wiki("team") + _forge_wiki("other"))
     for name, count in (("home", 5), ("team", 2), ("other", 1)):
         pages = tmp_path / name / "_meta" / "pages"
         pages.mkdir(parents=True)
         for i in range(count):
             (pages / f"{i}.json").write_text("{}", encoding="utf-8")
+        write_wiki_settings(tmp_path / name, pages=name != "home")
     ov = read_overview(cfg, today=TODAY)
     assert (ov.topics, ov.topics_wiki) == (2, "team")
     only_home = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI)
@@ -492,8 +499,7 @@ def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
 _FORGE_WIKI = ('[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
                'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                'repo = "wiki"\nwiki = "wiki"\n')
-_HOME_WIKI = ('[sinks.home]\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
-              'maintain_pages = false\n')
+_HOME_WIKI = '[sinks.home]\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
 
 
 def _forge_wiki(name: str) -> str:

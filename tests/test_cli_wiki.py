@@ -9,6 +9,7 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, dele
                                enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
 from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy, needs_git, text
+from tests.wiki_helpers import write_wiki_settings
 from datetime import UTC
 
 
@@ -62,12 +63,16 @@ def _ref(doc: str) -> str:
 _PROMOTE = "promote_chats = 1\npromote_days = 0\n"     # one chat promotes its topic
 
 
-def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = ""):
-    """An SSOT with BASE enriched on ai/topic-layer, a fresh wiki repo and a spine.toml with the
-    wiki sink (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
+def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = "", *,
+                settings: bool = True):
+    """An SSOT with BASE enriched on ai/topic-layer, a fresh wiki repo (with `settings` its
+    _meta/wiki.toml, not committed: AUTHOR builds its pages) and a spine.toml with the wiki sink
+    (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
+    if settings:
+        write_wiki_settings(repo)
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI + wiki_keys + enrich_block(tmp_path)
                          + enrich_keys)
     return db, doc, repo, cfg
@@ -623,17 +628,18 @@ def test_cli_wiki_regen_repo_error_is_finish_failed(tmp_path, monkeypatch, capsy
 @needs_git
 def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
     """Spec §5.6: without [enrich] the wiki sink is skipped with the existing non-LLM message
-    (rc 2). The repo is checked first, so this one is a valid repo; nothing is written to it."""
+    (rc 2). The repo and its settings are checked first, so this one is a valid repo with
+    them; nothing is written to it."""
     from tests.wiki_helpers import commits, init_repo
     db, _ = _wiki_ssot(tmp_path, enriched=False)
-    repo = init_repo(tmp_path / "wiki")
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     error = "sink 'wiki': needs the enrichment but no [enrich] is configured (non-LLM mode)"
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == []
 
 
 @needs_git
@@ -673,7 +679,7 @@ def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, caps
     from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
     from tests.wiki_helpers import commits, init_repo, page_reply
     db, doc = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + ONE_SINK + WIKI + _PROMOTE
                          + 'page_prompt = "page-prompt.md"\n'
                            'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
@@ -712,7 +718,7 @@ def test_cli_bad_page_or_split_prompt_skips_the_wiki(tmp_path, monkeypatch, caps
         assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
         assert runs(db)[0].details["sinks"]["wiki"] == {"error": error}
     assert main_sink.calls == 1                  # the main sink ran
-    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "_meta"] and commits(repo) == []
 
     # Fixed: the own prompts are used.
     split_prompt.write_text("My split.\n", encoding="utf-8")
@@ -741,7 +747,7 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
     commits that."""
     from tests.wiki_helpers import commits, git, init_repo
     db, doc = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     chat = repo / "chats" / "2026" / "perplexity-chat.md"
     chat.parent.mkdir(parents=True)
     chat.write_text(f'---\nauthor: "spine:Ada Example"\nchat_id: "{doc}"\n'
@@ -769,7 +775,7 @@ def test_cli_delete_names_a_chat_file_a_human_adopted(tmp_path, capsys):
     the delete says so; the deletion itself goes through."""
     from tests.wiki_helpers import commits, git, init_repo
     db, doc = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     chat = repo / "chats" / "2026" / "perplexity-chat.md"
     chat.parent.mkdir(parents=True)
     text_before = (f'---\nauthor: "tcgoellnitz"\nchat_id: "{doc}"\nchat_date: "2026-06-06"\n'
@@ -796,7 +802,7 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
     from tests.fakes import FakeSink
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    init_repo(tmp_path / "wiki")
+    write_wiki_settings(init_repo(tmp_path / "wiki"))
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + WIKI + ONE_SINK + enrich_block(tmp_path))
     real_build, real_recorded = wiring.build_sink, cli._run_recorded
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -865,16 +871,19 @@ class _ForgeWiki:
     other sink is built as `other` (a FakeSink). The config holds `top` (top-level keys; by
     default the author a wiki needs),
     `sinks`, then the wiki sink on its connection of `forge_keys` (cloning origin) with
-    `wiki_keys`, then [enrich]."""
+    `wiki_keys`, then [enrich]. The repo has its _meta/wiki.toml (not committed): `maintainer`
+    builds its pages (None: no settings file)."""
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS,
-                 top=AUTHOR_LINE):
+                 top=AUTHOR_LINE, maintainer=AUTHOR):
         from spine import wiring
         from tests.fakes import FakeSink
         from spine.wiki.forges import FORGES
         from tests.wiki_helpers import FakeForge, clone_from, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
+        if maintainer is not None:
+            write_wiki_settings(self.repo, maintainer=maintainer)
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         git(self.repo, "remote", "add", "origin", self.origin.as_uri())
@@ -1059,7 +1068,8 @@ def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeyp
     assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
     assert runs(w.db)[0].details["sinks"]["wiki"] == {"error": error}
     assert w.other.finish_calls == 2
-    assert git(w.repo, "status", "--porcelain").stdout == ""
+    # Clean but for the test's settings file, which a run never commits.
+    assert git(w.repo, "status", "--porcelain").stdout == "?? _meta/wiki.toml\n"
     assert commits(w.repo)[0] == "spine: changes from an unfinished run"
     assert w.remote() == remote                           # nothing pushed
 
@@ -1070,7 +1080,8 @@ def test_cli_forge_commits_name_the_configured_author(tmp_path, monkeypatch, cap
     branch and the run's commit carry spine.toml's author and author_email; the committer stays
     the machine's git identity, the forge's own commit keeps its author."""
     from tests.wiki_helpers import MACHINE, git, idents
-    w = _ForgeWiki(tmp_path, monkeypatch, sinks=ONE_SINK, top=_AUTHOR_KEYS)
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks=ONE_SINK, top=_AUTHOR_KEYS,
+                   maintainer="Jörg Müller")
     assert main(["sync", "--config", str(w.cfg)]) == 0
     w.web_commit({"notes/forge.md": "from the forge\n"})
     (w.repo / "README.md").write_text("left by an aborted run\n", encoding="utf-8")
@@ -1246,15 +1257,16 @@ def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
-def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
-    """maintain_pages = false: sync writes and publishes the chat files without reading the
-    shipped page template or the prompts and without an LLM client (a page key of its own is a
-    config error, test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds); `spine wiki
-    regen` and `relabel` are an error (rc 2, no traceback) before anything is pulled or written:
-    named by --sink, this wiki's refusal (without --sink there is no wiki that maintains pages,
-    test_relabel_no_page_wiki)."""
+def test_cli_wiki_whose_pages_another_instance_builds(tmp_path, monkeypatch, capsys):
+    """_meta/wiki.toml names another maintainer: sync writes and publishes the chat files
+    without reading the shipped page template or the prompts and without an LLM client; `spine
+    wiki regen` and `relabel` are an error (rc 2, no traceback) before anything is pulled or
+    written: named by --sink, this wiki's refusal (without --sink there is no wiki whose pages
+    this instance builds, test_relabel_no_page_wiki); `spine check` says who builds them."""
+    from spine.sink.wiki import NO_PAGES
     from tests.wiki_helpers import committed_files
-    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n')
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    write_wiki_settings(w.repo, maintainer="Bea")
     llm = _LLM(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(w.cfg)]) == 0
@@ -1264,27 +1276,102 @@ def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
     back = w.unreachable()
     for action, argv in (("regen", ["regen", "--all"]), ("relabel", ["relabel"])):
         assert main(["wiki", *argv, "--sink", "wiki", "--config", str(w.cfg)]) == 2
-        error = f"wiki {action}: this wiki does not maintain pages (maintain_pages = false)"
+        error = f"wiki {action}: {NO_PAGES}"
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(w.db)[0].details == {"error": error}
     back()
+    capsys.readouterr()
+    main(["check", "--sink", "wiki", "--config", str(w.cfg)])
+    assert "ok    sink 'wiki': pages built by Bea" in capsys.readouterr().out.splitlines()
 
 
 @needs_git
-@pytest.mark.parametrize("value", [True, False])
-def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, monkeypatch,
-                                                                       close_after, value):
+@pytest.mark.parametrize("maintainer, pages, builds", [
+    (AUTHOR, True, True), (AUTHOR, False, False), ("Bea", True, False)])
+def test_the_wiki_builds_its_pages_as_its_settings_say(tmp_path, monkeypatch, close_after,
+                                                       maintainer, pages, builds):
     """The CLI chooses a wiki's checks (wiring._prepare_wiki) and `spine wiki`'s refusal by the
-    wiki's maintain_pages (load_config fills in DEFAULT_MAINTAIN_PAGES where its table names
-    none), and the wiki built from what _prepare_wiki returns has a page setup exactly then."""
-    from spine.config import SinkConfig
+    wiki's _meta/wiki.toml: pages = true and spine.toml's author as its maintainer
+    (builds_pages); the wiki built from what _prepare_wiki returns has a page setup exactly
+    then."""
+    from spine import wiring
+    from spine.config import EnrichConfig, SinkConfig
+    from spine.enrich import EnrichStore
     from spine.sink import SINK_BUILDERS, ResolvedSink
-    prepared, _ = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
-                                 maintain_pages=value)
-    config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path / "wiki"),
-                        maintain_pages=value)
-    built = SINK_BUILDERS["wiki"](ResolvedSink(config), prepared)
-    assert (built.pages is not None) is value
+    from tests.wiki_helpers import init_repo
+    _LLM(monkeypatch)
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"), maintainer=maintainer, pages=pages)
+    resolved = ResolvedSink(SinkConfig(name="wiki", provider="wiki", repo=str(repo)),
+                            author=AUTHOR)
+    enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"))
+    store = close_after(EnrichStore(tmp_path / "t.db"))
+    prepared = wiring._prepare_wiki(resolved, enrich, store, None)
+    built = SINK_BUILDERS["wiki"](resolved, prepared)
+    assert (built.pages is not None, built.accepts_chats) == (builds, True)
+
+
+@needs_git
+def test_a_wiki_without_settings_does_not_run(tmp_path, monkeypatch, capsys):
+    """A wiki whose working copy has no _meta/wiki.toml (not set up with `spine wiki init`)
+    does not run: sync is rc 2 with `sink 'wiki': <repo>: no _meta/wiki.toml; run `spine wiki
+    init`` (coded wiki.settings_missing), nothing is written, committed or asked of the LLM,
+    and `spine wiki rewrite` and `spine check` say the same. Never are its files skipped as not
+    spine's quietly."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, settings=False)
+    llm = _LLM(monkeypatch)
+    error = f"sink 'wiki': {repo}: no _meta/wiki.toml; run `spine wiki init`"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "wiki.settings_missing", error)
+    monkeypatch.delenv(MESSAGES_ENV)
+    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+    assert llm.configs == []
+    assert main(["wiki", "rewrite", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    main(["check", "--sink", "wiki", "--config", str(cfg)])
+    assert (f"fail  sink 'wiki': {repo}: no _meta/wiki.toml; run `spine wiki init`"
+            in capsys.readouterr().out.splitlines())
+
+
+@needs_git
+def test_invalid_settings_stop_the_wiki(tmp_path, monkeypatch, capsys):
+    """A _meta/wiki.toml the wiki cannot use: `sink 'wiki': _meta/wiki.toml: <why>`, rc 2, in
+    sync as in `spine check`."""
+    db, doc, repo, cfg = _wiki_setup(tmp_path, settings=False)
+    (repo / "_meta").mkdir()
+    (repo / "_meta" / "wiki.toml").write_text('accepts = ["chats"]\n', encoding="utf-8")
+    error = "sink 'wiki': _meta/wiki.toml: maintainer is missing"
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert error in capsys.readouterr().out.splitlines()
+    main(["check", "--sink", "wiki", "--config", str(cfg)])
+    assert ("fail  sink 'wiki': _meta/wiki.toml: maintainer is missing"
+            in capsys.readouterr().out.splitlines())
+
+
+@needs_git
+def test_a_wiki_that_accepts_no_chats(tmp_path, monkeypatch, capsys):
+    """accepts = [] in _meta/wiki.toml: the sync writes no chat file and says so once
+    (`NOTE: …`, coded wiki.chats_not_accepted); the chat counts as delivered."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, settings=False)
+    write_wiki_settings(repo, accepts=[], pages=False)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    note = ("  NOTE: this wiki does not accept chats (accepts in _meta/wiki.toml): 1 chat "
+            "file(s) not written")
+    assert_said(out, "wiki.chats_not_accepted", note)
+    assert out.count("NOTE: ") == 1
+    assert not (repo / "chats").exists() and commits(repo) == []
+    assert runs(db)[0].details["sinks"]["wiki"]["finish"]["chats_not_accepted"] == 1
 
 
 def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_path):
@@ -1351,22 +1438,56 @@ def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str
 
 @needs_git
 def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
-    """`spine wiki init` clones the home wiki's forge repository into its repo, without [enrich]
-    and whatever maintain_pages says; a second call finds it set up. Each is recorded as the
-    run's "wiki"."""
-    from tests.wiki_helpers import git
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch, _FORGE_KEYS + "maintain_pages = false\n")
+    """`spine wiki init` clones the home wiki's forge repository into its repo, without
+    [enrich]; the wiki gets its _meta/wiki.toml (spine.toml's author its maintainer, pages
+    yes), committed alone as `spine: wiki settings` and pushed. A second call finds both set
+    up and leaves the settings as they are. Each is recorded as the run's "wiki"."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, git
+    db, cfg, bare = _init_setup(tmp_path, monkeypatch)
     repo = tmp_path / "wiki"
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {_WEB_URL} into {repo}"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: cloned {_WEB_URL} into {repo}",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages yes)",
+        "  pushed to main"]
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
+    assert read_settings(repo) == WikiSettings(AUTHOR, ("chats",), True, False)
+    assert commits(repo) == ["spine: wiki settings"]
+    assert git(bare, "show", "main:_meta/wiki.toml").stdout == (
+        repo / "_meta" / "wiki.toml").read_text(encoding="utf-8")
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
-                                            "result": "cloned"}}
+                                            "result": "cloned", "settings": "written"}}
+    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: {repo} is already set up",
+        f"wiki init: _meta/wiki.toml is there (maintainer {AUTHOR!r}, pages yes)"]
+    assert commits(repo) == ["spine: wiki settings"]
+    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
+                                            "result": "present", "settings": "present"}}
+
+
+@needs_git
+def test_wiki_init_takes_the_settings_the_forge_has(tmp_path, monkeypatch, capsys):
+    """A clone that was set up before the forge got its _meta/wiki.toml (another instance
+    pushed it): `spine wiki init` pulls first and leaves the forge's settings as they are, even
+    with another maintainer; --pages counts only for a file it writes."""
+    from spine.wiki.settings import read_settings
+    from tests.wiki_helpers import git, init_repo
+    db, cfg, bare = _init_setup(tmp_path, monkeypatch)
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
-    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
-                                            "result": "present"}}
+    other = init_repo(tmp_path / "other")
+    git(other, "remote", "add", "origin", str(bare))
+    git(other, "fetch", "-q", "origin")
+    git(other, "checkout", "-q", "-B", "main", "origin/main")
+    write_wiki_settings(other, commit=True, maintainer="Bea", pages=False)
+    git(other, "push", "-q", "origin", "main")
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "wiki init: _meta/wiki.toml is there (maintainer 'Bea', pages no)")
+    assert read_settings(tmp_path / "wiki").maintainer == "Bea"
 
 
 @needs_git
@@ -1380,9 +1501,9 @@ def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch,
     repo = tmp_path / "wiki"
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {web_url} into {repo}"]
+    assert capsys.readouterr().out.splitlines()[0] == f"wiki init: cloned {web_url} into {repo}"
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    assert capsys.readouterr().out.splitlines()[0] == f"wiki init: {repo} is already set up"
     git(repo, "remote", "set-url", "origin", "https://gitlab.example/g2/s/p.git")
     error = (f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p (its origin "
              f"must be {bare.as_uri()})")
@@ -1401,32 +1522,158 @@ def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypat
     capsys.readouterr()
     assert main(["wiki", "init", "--sink", "team", "--config", str(cfg)]) == 0
     repo = tmp_path / "team"
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {_WEB_URL} into {repo}"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: cloned {_WEB_URL} into {repo}",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages yes)",
+        "  pushed to wiki"]
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/wiki"
     assert not (tmp_path / "wiki").exists()
-    assert runs(db)[0].details["wiki"] == {"action": "init", "sink": "team", "result": "cloned"}
+    assert runs(db)[0].details["wiki"] == {"action": "init", "sink": "team", "result": "cloned",
+                                           "settings": "written"}
 
 
 @needs_git
 def test_wiki_init_local(tmp_path, monkeypatch, capsys):
-    """The home wiki without a forge: `spine wiki init` makes its missing repo a git repository
-    (git init, core.autocrlf false), rc 0; a second call finds it set up. Each is recorded as the
-    run's "wiki"."""
-    from tests.wiki_helpers import git
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "maintain_pages = false\n")
+    """The home wiki without a forge: `spine wiki init --pages no` makes its missing repo a git
+    repository (git init, core.autocrlf false) with its _meta/wiki.toml (pages = false), the
+    first commit, rc 0; a second call finds both set up. Each is recorded as the run's
+    "wiki"."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, git
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
     repo = tmp_path / "wiki"
     capsys.readouterr()
-    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"wiki init: created a git repository in {repo}"]
+        f"wiki init: created a git repository in {repo}",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages no)"]
     assert git(repo, "rev-parse", "--show-toplevel").stdout.strip() == str(repo.resolve())
     assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
+    assert read_settings(repo) == WikiSettings(AUTHOR, ("chats",), False, False)
+    assert commits(repo) == ["spine: wiki settings"]
+    assert git(repo, "status", "--porcelain").stdout == ""
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
-                                            "result": "created"}}
+                                            "result": "created", "settings": "written"}}
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: {repo} is already set up",
+        f"wiki init: _meta/wiki.toml is there (maintainer {AUTHOR!r}, pages no)"]
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
-                                            "result": "present"}}
+                                            "result": "present", "settings": "present"}}
+
+
+# --- spine wiki settings: the wiki's _meta/wiki.toml -------------------------------------------
+
+_SETTINGS_SHOWN = [f"maintainer = \"{AUTHOR}\"", 'accepts = ["chats"]', "pages = true",
+                   "agents = false"]
+
+
+@needs_git
+def test_wiki_settings_shows_and_changes_the_settings(tmp_path, monkeypatch, capsys):
+    """Without an option `spine wiki settings` prints the settings; --pages no writes them,
+    commits the file alone (`spine: wiki settings`) and prints them; the same again is
+    unchanged, without a commit. --accepts takes a comma-separated list (empty: nothing). Each
+    is recorded as the run's "wiki"."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, committed_files, git
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    repo = tmp_path / "wiki"
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    (repo / "notes.md").write_text("mine\n", encoding="utf-8")      # never committed by it
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == _SETTINGS_SHOWN
+    assert runs(db)[0].details == {"wiki": {"action": "settings", "sink": "wiki",
+                                            "result": "shown"}}
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "wiki settings: _meta/wiki.toml written",
+        *[line.replace("true", "false") if line.startswith("pages") else line
+          for line in _SETTINGS_SHOWN]]
+    assert read_settings(repo) == WikiSettings(AUTHOR, ("chats",), False, False)
+    assert commits(repo) == ["spine: wiki settings", "spine: wiki settings"]
+    assert committed_files(repo) == ["_meta/wiki.toml"]
+    assert git(repo, "status", "--porcelain").stdout == "?? notes.md\n"
+    assert runs(db)[0].details == {"wiki": {"action": "settings", "sink": "wiki",
+                                            "result": "written"}}
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "wiki settings: _meta/wiki.toml unchanged"
+    assert len(commits(repo)) == 2
+    assert main(["wiki", "settings", "--accepts", "chats, facts", "--agents", "yes",
+                 "--config", str(cfg)]) == 0
+    assert read_settings(repo) == WikiSettings(AUTHOR, ("chats", "facts"), False, True)
+    assert main(["wiki", "settings", "--accepts", "", "--config", str(cfg)]) == 0
+    assert read_settings(repo).accepts == ()
+
+
+@needs_git
+def test_wiki_settings_are_the_maintainers(tmp_path, monkeypatch, capsys):
+    """Only the maintainer changes the settings: anyone else is refused (wiki.not_maintainer),
+    rc 2, nothing written or committed; showing them is anyone's. The maintainer hands the wiki
+    over with --maintainer, after which they are no longer theirs."""
+    from spine.messages import MESSAGES_ENV
+    from spine.wiki.settings import read_settings
+    from tests.cli_helpers import assert_said
+    from tests.wiki_helpers import commits
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    repo = tmp_path / "wiki"
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert main(["wiki", "settings", "--maintainer", "Bea", "--config", str(cfg)]) == 0
+    assert read_settings(repo).maintainer == "Bea" and len(commits(repo)) == 2
+    before = (repo / "_meta" / "wiki.toml").read_bytes()
+    error = f"wiki settings: only the maintainer 'Bea' changes the settings of this wiki (you " \
+            f"are {AUTHOR!r})"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 2
+    assert_said(capsys.readouterr().out, "wiki.not_maintainer", error)
+    assert (repo / "_meta" / "wiki.toml").read_bytes() == before and len(commits(repo)) == 2
+    monkeypatch.delenv(MESSAGES_ENV)
+    assert main(["wiki", "settings", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == 'maintainer = "Bea"'
+    write_wiki_settings(repo)                       # back to AUTHOR, by hand
+    for argv, why in (
+            (["--accepts", "chats,bogus"], "accepts: 'bogus' is not one of chats, facts"),
+            (["--maintainer", "a:b"], "maintainer: ")):
+        assert main(["wiki", "settings", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.startswith(f"wiki settings: _meta/wiki.toml: {why}")
+
+
+@needs_git
+def test_wiki_settings_without_a_settings_file(tmp_path, monkeypatch, capsys):
+    """A wiki without _meta/wiki.toml: `spine wiki settings` is rc 2 with the message of the
+    wiki that does not run, shown or changed."""
+    from tests.wiki_helpers import init_repo
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    repo = init_repo(tmp_path / "wiki")
+    error = f"sink 'wiki': {repo}: no _meta/wiki.toml; run `spine wiki init`"
+    capsys.readouterr()
+    for argv in ([], ["--pages", "no"]):
+        assert main(["wiki", "settings", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+    assert not (repo / "_meta").exists()
+
+
+@needs_git
+def test_wiki_settings_of_a_forge_wiki_pull_first_and_push(tmp_path, monkeypatch, capsys):
+    """On a forge: the change is made on the forge's branch as it is (pulled first) and
+    pushed."""
+    from spine.wiki.settings import read_settings
+    from tests.wiki_helpers import git
+    db, cfg, bare = _init_setup(tmp_path, monkeypatch)
+    repo = tmp_path / "wiki"
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    web = tmp_path / "web"
+    git(tmp_path, "clone", "-q", str(bare), str(web))
+    (web / "notes.md").write_text("remote\n", encoding="utf-8")
+    git(web, "add", "notes.md")
+    git(web, "commit", "-qm", "edit in the forge")
+    git(web, "push", "-q", "origin", "main")
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--pages", "no", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "  pushed to main"
+    assert (repo / "notes.md").exists() and read_settings(repo).pages is False
+    assert git(bare, "show", "main:_meta/wiki.toml").stdout.count("pages = false") == 1
 
 
 @needs_git
@@ -1526,9 +1773,10 @@ def test_wiki_init_names_the_repo_when_its_folder_cannot_be_made(tmp_path, monke
 # --- a wiki's language: its pages are written in it, else in [enrich] language -----------------
 
 def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
-                   languages: str | None = None, **wiki_keys):
-    """wiring._prepare_wiki for the home wiki on a fresh repo (its SinkConfig fields beside name,
-    provider and repo: `wiki_keys`; maintain_pages true unless they say otherwise) with [enrich]
+                   languages: str | None = None, pages: bool = True, **wiki_keys):
+    """wiring._prepare_wiki for the home wiki on a fresh repo whose _meta/wiki.toml names AUTHOR,
+    the resolved author, its maintainer, with `pages` (its SinkConfig fields beside name,
+    provider and repo: `wiki_keys`) with [enrich]
     language `enrich_language` and the own language packs in `languages` (None: the shipped
     ones only); the LLM client is a fake with one page answer for the topic ai/x citing
     2026/c-1 (_page_system). Returns (prepared, the _LLM); raises SinkSetupError."""
@@ -1539,13 +1787,13 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
     from tests.wiki_helpers import init_repo, page_reply
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply("ai/x", "2026/c-1")]
-    repo = init_repo(tmp_path / "wiki")
-    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo),
-                        **{"maintain_pages": True, **wiki_keys})
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"), pages=pages)
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo), **wiki_keys)
     enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))
-    return wiring._prepare_wiki(ResolvedSink(config), enrich, store, languages), llm
+    return (wiring._prepare_wiki(ResolvedSink(config, author=AUTHOR), enrich, store, languages),
+            llm)
 
 
 def _page_system(prepared, llm) -> str:
@@ -1628,12 +1876,14 @@ def test_prepare_wiki_refuses_a_pack_it_cannot_use(tmp_path, monkeypatch, close_
 
 
 @needs_git
-def test_prepare_wiki_without_maintain_pages_takes_no_llm(tmp_path, monkeypatch, close_after):
-    """maintain_pages = false: no page setup, so no LLM and no language either (another
-    instance writes the pages, in the language its own config gives)."""
+def test_prepare_wiki_without_pages_takes_no_llm(tmp_path, monkeypatch, close_after):
+    """pages = false in the wiki's _meta/wiki.toml: no page setup, so no LLM and no language
+    either (another instance writes the pages, in the language its own config gives). The
+    wiki accepts chats."""
     prepared, llm = _prepared_wiki(tmp_path, monkeypatch, close_after, "de",
-                                   language="en", maintain_pages=False)
+                                   language="en", pages=False)
     assert "pages" not in prepared and llm.clients == []
+    assert prepared["accepts_chats"] is True
 
 
 @needs_git
@@ -1647,8 +1897,8 @@ def test_prepare_wiki_without_enrich_looks_up_no_chat_pack(tmp_path, close_after
     from spine.sink import ResolvedSink
     from tests.wiki_helpers import copy_pack, init_repo
     copy_pack(tmp_path / "languages" / "de", **{"pack.toml": "broken"})
-    config = SinkConfig(name="wiki", provider="wiki", repo=str(init_repo(tmp_path / "wiki")),
-                        maintain_pages=False)
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"), pages=False)
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo))
     store = close_after(EnrichStore(tmp_path / "t.db"))
     prepared = wiring._prepare_wiki(ResolvedSink(config), None, store,
                                     str(tmp_path / "languages"))
@@ -1844,17 +2094,25 @@ def _wikis_toml(tmp_path, db, *sinks: str, name: str = "spine.toml"):
                 + enrich_block(tmp_path), name=name)
 
 
-def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys: str = ""):
+def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys: str = "",
+               own_pages: bool = True):
     """BASE in a fresh SSOT, enriched on ai/topic-layer (which stays a candidate: no page, no
-    LLM call), the fresh git repos `own` (the home wiki) and `team`, and a
+    LLM call), the fresh git repos `own` (the home wiki; _AUTHOR builds its pages with
+    `own_pages`) and `team` (_AUTHOR builds its pages), each with its _meta/wiki.toml, and a
     spine.toml with both wikis (plus `own_keys` and `team_keys` in their tables), the team wiki
     first with `team_first`: (db, doc, own, team, cfg)."""
-    from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    own, team = _wiki_repo(tmp_path / "own", pages=own_pages), _wiki_repo(tmp_path / "team")
     sinks = [_OWN + own_keys, _TEAM + team_keys]
     cfg = _wikis_toml(tmp_path, db, *(sinks[::-1] if team_first else sinks))
     return db, doc, own, team, cfg
+
+
+def _wiki_repo(path, *, pages: bool = True, maintainer: str = _AUTHOR):
+    """A fresh git repo at `path` with its _meta/wiki.toml (not committed): `maintainer`
+    builds its pages with `pages`."""
+    from tests.wiki_helpers import init_repo
+    return write_wiki_settings(init_repo(path), maintainer=maintainer, pages=pages)
 
 
 def _capture_builds(monkeypatch) -> dict:
@@ -1878,9 +2136,9 @@ def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
     into the team wiki."""
     from spine import wiring
     from tests.fakes import FakeSink
-    from tests.wiki_helpers import commits, init_repo
+    from tests.wiki_helpers import commits
     db, doc = _wiki_ssot(tmp_path)
-    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    own, team = _wiki_repo(tmp_path / "own"), _wiki_repo(tmp_path / "team")
     cfg = _wikis_toml(tmp_path, db, _TEAM, ONE_SINK, _OWN)
     real_build, main_sink = wiring.build_sink, FakeSink("knowledge")
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -1931,7 +2189,7 @@ def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
     w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n',
                    wiki_keys="home = true\npush_attempts = 5\n")
-    init_repo(tmp_path / "team")
+    write_wiki_settings(init_repo(tmp_path / "team"))
     built = _capture_builds(monkeypatch)
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert built["wiki"].publisher._push_attempts == 5
@@ -2007,13 +2265,13 @@ def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypat
 
 @needs_git
 def test_regen_defaults_to_page_wiki(tmp_path, monkeypatch, capsys):
-    """Without --sink, `spine wiki relabel` and `regen` mean the one wiki that maintains pages:
-    with a home wiki without pages, the other wiki, also when spine.toml names the home wiki
-    first; the home wiki is left alone."""
+    """Without --sink, `spine wiki relabel` and `regen` mean the one wiki whose pages this
+    instance builds: with a home wiki without pages, the other wiki, also when spine.toml names
+    the home wiki first; the home wiki is left alone."""
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     from tests.wiki_helpers import commits
-    db, doc, own, team, cfg = _two_wikis(tmp_path, own_keys="maintain_pages = false\n")
+    db, doc, own, team, cfg = _two_wikis(tmp_path, own_pages=False)
     _LLM(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     log = EventLog(db)
@@ -2031,14 +2289,16 @@ def test_regen_defaults_to_page_wiki(tmp_path, monkeypatch, capsys):
     assert commits(own) == own_commits
 
 
+@needs_git
 @pytest.mark.parametrize("team_first, names", [(False, "own, team"), (True, "team, own")])
 def test_regen_several_page_wikis_needs_sink(tmp_path, capsys, team_first, names):
-    """Several wikis that maintain pages: without --sink, `spine wiki regen` and `relabel` name
-    them (in spine.toml's order) and stop, rc 2, recorded as the run's error."""
+    """Several wikis whose pages this instance builds: without --sink, `spine wiki regen` and
+    `relabel` name them (in spine.toml's order) and stop, rc 2, recorded as the run's error."""
     db = tmp_path / "k.db"
+    _wiki_repo(tmp_path / "own"), _wiki_repo(tmp_path / "team")
     sinks = [_OWN, _TEAM]
     cfg = _wikis_toml(tmp_path, db, *(sinks[::-1] if team_first else sinks))
-    error = f"wiki: several wikis maintain pages ({names}); name one with --sink"
+    error = f"wiki: several wikis build their pages here ({names}); name one with --sink"
     for argv in (["regen", "--all"], ["relabel"]):
         capsys.readouterr()
         assert main(["wiki", *argv, "--config", str(cfg)]) == 2
@@ -2053,7 +2313,7 @@ def test_cli_wiki_rewrite_is_the_home_wiki(tmp_path, monkeypatch, capsys):
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     from tests.wiki_helpers import commits
-    db, doc, own, team, cfg = _two_wikis(tmp_path, own_keys="maintain_pages = false\n")
+    db, doc, own, team, cfg = _two_wikis(tmp_path, own_pages=False)
     _LLM(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     log = EventLog(db)
@@ -2070,21 +2330,31 @@ def test_cli_wiki_rewrite_is_the_home_wiki(tmp_path, monkeypatch, capsys):
     assert runs(db)[0].details["wiki"]["sink"] == "own"
 
 
+@needs_git
 def test_relabel_no_page_wiki(tmp_path, capsys):
-    """No wiki maintains pages: without --sink, `spine wiki relabel` and `regen` stop, rc 2;
-    with --sink the named wiki's own refusal."""
+    """No wiki whose pages this instance builds (pages = false; another maintainer; a wiki
+    without a working copy or without settings yet; settings it cannot use): without --sink,
+    `spine wiki relabel` and `regen` stop, rc 2; with --sink the named wiki's own refusal."""
+    from spine.sink.wiki import NO_PAGES
+    from tests.wiki_helpers import init_repo
     db = tmp_path / "k.db"
-    cfg = _wikis_toml(tmp_path, db, _OWN + "maintain_pages = false\n",
-                      _TEAM + "maintain_pages = false\n")
-    error = "wiki: no wiki maintains pages (maintain_pages = false on every wiki)"
+    _wiki_repo(tmp_path / "own", pages=False), _wiki_repo(tmp_path / "team", maintainer="Bea")
+    init_repo(tmp_path / "bare")
+    broken = init_repo(tmp_path / "broken") / "_meta"
+    broken.mkdir()
+    (broken / "wiki.toml").write_text("pages = [\n", encoding="utf-8")
+    more = ''.join(f'[sinks.{name}]\nprovider = "wiki"\nrepo = "{name}"\n'
+                   for name in ("missing", "bare", "broken"))
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, more)
+    error = (f"wiki: no wiki builds its pages here (none has pages = true and maintainer = "
+             f"{_AUTHOR!r} in its _meta/wiki.toml)")
     for argv in (["relabel"], ["regen", "--all"]):
         capsys.readouterr()
         assert main(["wiki", *argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(db)[0].details == {"error": error}
     assert main(["wiki", "relabel", "--sink", "team", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "wiki relabel: this wiki does not maintain pages (maintain_pages = false)"]
+    assert capsys.readouterr().out.splitlines() == [f"wiki relabel: {NO_PAGES}"]
 
 
 @needs_git
@@ -2132,8 +2402,8 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
     from tests.fakes import FakeSink
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    init_repo(tmp_path / "own")
-    init_repo(tmp_path / "team")
+    write_wiki_settings(init_repo(tmp_path / "own"))
+    write_wiki_settings(init_repo(tmp_path / "team"))
     bank = '[sinks.{}]\nprovider = "hindsight"\nhindsight = "mini"\nbank = "shared"\n'
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, '[hindsight.mini]\nurl = "http://x"\n',
                       bank.format("first"), bank.format("second"))
@@ -2185,7 +2455,7 @@ def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypat
     from tests.wiki_helpers import git, init_repo
     w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n', wiki_keys="home = true\n")
-    team = init_repo(tmp_path / "team")
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     w.web_commit({"notes/plan.md": "plan\n"})
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert set(chat_files(team)) == {w.doc}
@@ -2271,7 +2541,7 @@ def test_delete_publishes_only_from_the_wiki_with_a_forge(tmp_path, monkeypatch,
     from tests.wiki_helpers import commits, init_repo
     w = _ForgeWiki(tmp_path, monkeypatch, sinks='[sinks.team]\nprovider = "wiki"\n'
                                                 'repo = "team"\n', wiki_keys="home = true\n")
-    team = init_repo(tmp_path / "team")
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert list(chat_files(team)) == [w.doc]
     built = _capture_builds(monkeypatch)
@@ -2292,7 +2562,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
     wiki."""
     from tests.wiki_helpers import commits, init_repo
     db, doc = _wiki_ssot(tmp_path)
-    team = init_repo(tmp_path / "team")
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     own = tmp_path / "own"
     _LLM(monkeypatch)
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')
@@ -2311,7 +2581,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
             assert main([*argv, "--config", str(cfg)]) == 2
             assert capsys.readouterr().out.splitlines() == [
                 f"sink 'team': the home wiki 'own': {reason}"]
-    assert commits(team) == [] and list(team.iterdir()) == [team / ".git"]
+    assert commits(team) == [] and sorted(team.iterdir()) == [team / ".git", team / "_meta"]
 
 
 # --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
@@ -2328,7 +2598,7 @@ def _summary_setup(tmp_path, team_keys: str = "", *sinks: str):
     (db, doc, repo, cfg)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE
                + _SUMMARY_SINK + team_keys + WIKI + "".join(sinks)
                + enrich_block(tmp_path))
@@ -2597,9 +2867,8 @@ def _edit_setup(tmp_path, *, synced: bool = True, top: str = AUTHOR_LINE):
     the top-level keys of the config (by default the author a wiki needs)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    repo = init_repo(tmp_path / "wiki")
-    cfg = toml(tmp_path, f'db = "{db}"\n' + top + WIKI + "maintain_pages = false\n"
-                         + enrich_block(tmp_path))
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"), pages=False)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + top + WIKI + enrich_block(tmp_path))
     if synced:
         assert main(["sync", "--config", str(cfg)]) == 0
     return db, doc, repo, cfg
@@ -2633,7 +2902,7 @@ def test_wiki_edit_replaces_body(tmp_path, capsys):
     assert len(commits(repo)) == n_commits + 1
     assert committed_files(repo) == [name]
     assert git(repo, "show", f"HEAD:{name}").stdout == front + "\n" + _BODY
-    assert git(repo, "status", "--porcelain").stdout == ""
+    assert git(repo, "status", "--porcelain").stdout == "?? _meta/\n"      # the test's settings
     r = runs(db)[0]
     assert (r.command, r.rc) == ("wiki", 0)
     assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
@@ -2746,7 +3015,7 @@ def test_wiki_edit_commits_nothing_else(tmp_path, capsys):
     assert _edit(cfg, doc, "--file", str(body)) == 0
     assert committed_files(repo) == [name]
     assert git(repo, "status", "--porcelain").stdout.splitlines() == [
-        "A  _meta/topics.toml", "?? notes/"]
+        "A  _meta/topics.toml", "?? _meta/wiki.toml", "?? notes/"]
 
 
 @needs_git
@@ -3025,7 +3294,7 @@ def test_the_home_wiki_s_refusal_says_its_code(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import assert_said
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
-    init_repo(tmp_path / "team")
+    write_wiki_settings(init_repo(tmp_path / "team"))
     own = tmp_path / "own"
     _LLM(monkeypatch)
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')

@@ -12,6 +12,9 @@ from spine.wiki.authors import name_problem
 from spine.wiki.repo import write_file
 
 SETTINGS_FILE = "_meta/wiki.toml"
+# The message of the commit of a settings file Spine wrote (`spine wiki init`, `spine wiki
+# settings`).
+SETTINGS_SUBJECT = "spine: wiki settings"
 ACCEPTS = ("chats", "facts")
 
 
@@ -97,3 +100,13 @@ def builds_pages(settings: WikiSettings | None, author: str | None) -> bool:
     """Whether `author` builds topic pages: the wiki has settings, pages are on and `author` is
     the maintainer."""
     return settings is not None and settings.pages and settings.maintainer == author
+
+
+def builds_pages_in(repo: Path, author: str | None) -> bool:
+    """builds_pages for the wiki in `repo`, its settings read from there: False also before the
+    wiki has a working copy or settings, and for settings that cannot be read or used (the wiki
+    sink then refuses to run: spine.wiring)."""
+    try:
+        return builds_pages(read_settings(repo), author)
+    except (WikiSettingsError, OSError, UnicodeDecodeError):
+        return False

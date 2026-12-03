@@ -134,9 +134,10 @@ spine wiki regen --all                # rebuild every generated page
 spine wiki relabel                    # the labels of the current enrichment, then a run
 ```
 
-Both need a wiki that maintains pages and `[enrich]`. Without `--sink` they take the one wiki
-with `maintain_pages = true`, whether it is the home wiki or not; with none or several they stop
-and say so (several: `name one with --sink`), rc 2. The wiki is checked as in `sync` (the repo,
+Both need a wiki whose pages this instance builds (`pages = true` and spine.toml's `author` as
+the maintainer in its `_meta/wiki.toml`) and `[enrich]`. Without `--sink` they take the only wiki
+sink, else the one wiki whose pages this instance builds, whether it is the home wiki or not;
+with none or several they stop and say so (several: `name one with --sink`), rc 2. The wiki is checked as in `sync` (the repo,
 the token and the forge, the templates, the prompts, the LLM key) before the first call;
 with a forge, its branch is pulled first. Then they finish a wiki run as `sync` does (a wiki that
 copies from the home wiki first takes in its corrections), with the same `PAGE FAILED`,
@@ -228,10 +229,11 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   not the template.
 
 `README.md`, `INDEX.md` and the year lists, too, take their templates from the wiki's pack. A
-wiki with `maintain_pages = false` refuses the prompts, the page thresholds,
-`review_limit` and `recent_limit` (`… not used with maintain_pages = false`): nothing would use
-them. Its `language` (which must still name a pack) and the other thresholds of the topic model
-are taken: the enrichment reads them.
+wiki whose pages this instance does not build (its `_meta/wiki.toml`, see
+[the wiki's settings](wiki.md#approval-and-the-wikis-settings)) does not use the prompts, the page
+thresholds, `review_limit` or `recent_limit`; `spine.toml` takes them all the same, as only the
+wiki knows who builds its pages. Its `language` (which must still name a pack) and the other
+thresholds of the topic model count: the enrichment reads them.
 
 ## Languages
 
@@ -326,5 +328,5 @@ The configuration part of a backup carries the files of the own packs `spine.tom
   [When a page is written](#when-a-page-is-written)); until then a page has headings in the new
   language and text in the old one. `spine wiki regen --all` rebuilds every page at once (see
   [What it costs](#spine-wiki-regen-and-spine-wiki-relabel)).
-- **A wiki with `maintain_pages = false`** writes no pages, index or year lists: its language
-  does nothing there.
+- **A wiki whose pages this instance does not build** writes no pages, index or year lists: its
+  language does nothing there.

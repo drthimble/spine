@@ -30,7 +30,7 @@ Thalamus).
 - [The vocabulary for the enrichment](wiki-files.md#the-vocabulary-for-the-enrichment)
 - [Several wikis](wiki-sharing.md#several-wikis): [the home wiki](wiki-sharing.md#the-home-wiki), a shared wiki, the tags a
   wiki brings along
-- [Approval and `maintain_pages`](#approval-and-maintain_pages)
+- [Approval and the wiki's settings](#approval-and-the-wikis-settings)
 - [A forge (Forgejo, GitLab, GitHub)](wiki-forges.md#a-forge-forgejo-gitlab-github)
 - [Deleting a chat](#deleting-a-chat) · [The run log](#the-run-log) ·
   [Reading the wiki through Thalamus](wiki-forges.md#reading-the-wiki-through-thalamus)
@@ -38,18 +38,18 @@ Thalamus).
 ## Setting it up
 
 The [local app](app.md) sets up a home wiki by itself once `spine.toml` has `[enrich]`: when no
-wiki sink has `home = true`, it adds this sink, and it makes the repo with `spine wiki init`:
+wiki sink has `home = true`, it adds this sink, and it makes the repo with
+`spine wiki init --sink home --pages no` (chat files only: no topic pages):
 
 ```toml
 [sinks.home]
 provider       = "wiki"
 repo           = "wikis/home"    # relative paths are anchored to the config file's directory
 home           = true
-maintain_pages = false          # chat files only: no topic pages
 ```
 
-Without the app, write the sink yourself and run `spine wiki init` (or `git init` the
-folder). Then:
+Without the app, write the sink yourself and run `spine wiki init` (it also writes the wiki's
+[settings](#approval-and-the-wikis-settings), `_meta/wiki.toml`). Then:
 
 ```bash
 spine enrich                    # the chat files are made from the enrichments
@@ -96,8 +96,8 @@ then the wiki's counts:
 - With a forge, `pushed`, `pull_request`, `fallback` and `push_retries` say how the run was
   published (see [Publishing](wiki-forges.md#publishing-mode-and-the-fallback)).
 
-A wiki with `maintain_pages = false` shows only the chat counts, `committed` and what publishing
-did. A page that failed makes the run end with rc 2; the next run tries it again.
+A wiki whose pages this instance does not build shows only the chat counts, `committed` and what
+publishing did. A page that failed makes the run end with rc 2; the next run tries it again.
 
 ### `spine wiki init`
 
@@ -107,7 +107,12 @@ spine wiki init --sink team     # another wiki
 ```
 
 sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made, and
-`core.autocrlf` is `false` in the new repo, so no checkout rewrites line endings.
+`core.autocrlf` is `false` in the new repo, so no checkout rewrites line endings. A wiki without
+`_meta/wiki.toml` then gets one, committed alone (`spine: wiki settings`) and published: you
+(spine.toml's `author`) its maintainer, `accepts = ["chats"]`, `pages` as `--pages yes|no` says
+(default `yes`), `agents = false`: `wiki init: wrote _meta/wiki.toml (maintainer 'You', pages
+yes)`. A settings file that is there (on a clone set up before, after pulling the forge's
+branch) stays as it is and counts.
 
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
@@ -137,7 +142,7 @@ a sink that copies from such a home wiki. For a wiki with a forge whose repo is 
 whether the repository is empty or has `branch`; once it is there, whether `origin` is
 `web_url` + `.git` and the token may push to `branch` (or the branch is protected).
 
-## Approval and `maintain_pages`
+## Approval and the wiki's settings
 
 Two switches of every wiki, the home wiki as well as any other:
 
@@ -150,14 +155,24 @@ Two switches of every wiki, the home wiki as well as any other:
   [Deleting a chat](#deleting-a-chat)). A chat whose enrichment is not current yet shows
   `(not summarized yet: …)`: approve after `spine enrich`, or you approve a summary
   nobody has seen.
-- **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages: this
-  one writes, commits and publishes the chat files only, with no topic pages, no `mapping.toml`,
-  `README.md`, `INDEX.md`, year lists, `review.md` or schema files, and no LLM call.
-  `spine wiki regen` and `relabel` refuse it (`this wiki does not maintain pages
-  (maintain_pages = false)`). A rewritten chat file still keeps the labels a split gave it, from
-  the state the maintaining instance committed. It still needs `[enrich]`: the chat files are the
-  enrichment's summaries. The keys only pages use are refused then (see
-  [Your own templates and prompts](wiki-pages.md#your-own-templates-and-prompts)).
+- **The wiki's settings**, `_meta/wiki.toml` in the wiki itself (not in `spine.toml`):
+  `maintainer` (who builds the topic pages and changes the settings), `accepts` (`chats`,
+  `facts`), `pages` and `agents`. `spine wiki init` writes them; `spine wiki settings --sink
+  NAME` shows them and, with `--maintainer`, `--accepts chats,facts`, `--pages yes|no` or
+  `--agents yes|no`, changes, commits (`spine: wiki settings`) and publishes them, for the
+  maintainer only (anyone else gets `only the maintainer '…' changes the settings of this
+  wiki`). A wiki without the file does not run: `sink 'wiki': <repo>: no _meta/wiki.toml; run
+  `spine wiki init``. This instance builds the pages exactly when `pages = true` and the
+  maintainer is spine.toml's `author`; otherwise it writes, commits and publishes the chat
+  files only, with no topic pages, no `mapping.toml`, `README.md`, `INDEX.md`, year lists,
+  `review.md` or schema files, and no LLM call, and `spine wiki regen` and `relabel` refuse it
+  (`this instance does not build the pages of this wiki …`). A rewritten chat file still keeps
+  the labels a split gave it, from the state the maintaining instance committed. It still needs
+  `[enrich]`: the chat files are the enrichment's summaries. A wiki whose `accepts` lacks
+  `chats` writes no chat file, and the run says so once (`NOTE: this wiki does not accept
+  chats …`). `spine check` names a missing or invalid settings file, and who builds the pages
+  when it is another instance (`pages built by <maintainer>`). `maintain_pages` in `spine.toml`
+  is an error that points here.
 
 ## Deleting a chat
 

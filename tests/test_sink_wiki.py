@@ -11,7 +11,7 @@ import pytest
 from spine.enrich.llm import Completion
 
 from spine.enrich.schema import ENRICH_VERSION
-from spine.sink.wiki import WikiSink
+from spine.sink.wiki import NO_PAGES, WikiSink
 from spine.wiki.chatfile import (body_fingerprint, chat_file_body, read_front_matter,
                                  rewrite_topics)
 from spine.wiki.pagefile import (SCHEMA_MD, data_path, page_path, render_wiki_schema,
@@ -182,7 +182,7 @@ def test_every_commit_of_the_sink_names_the_commit_author(wiki):
     author and author_email) as their author; the committer stays the machine's git identity."""
     from spine.wiki.git import Author
     from tests.wiki_helpers import MACHINE, idents
-    wiki.use(maintain_pages=False, commit_author=Author("Jörg Müller", "joerg@example.org"))
+    wiki.use(pages=False, commit_author=Author("Jörg Müller", "joerg@example.org"))
     doc, path, _ = _hand_edit_then_grow(wiki, staged=False)
     wiki.runner.sync()
     wiki.sink.delete([doc])
@@ -195,7 +195,7 @@ def test_every_commit_of_the_sink_names_the_commit_author(wiki):
 
 def test_without_a_commit_author_the_sinks_commits_are_gits(wiki):
     from tests.wiki_helpers import MACHINE, idents
-    wiki.use(maintain_pages=False)
+    wiki.use(pages=False)
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     wiki.runner.sync()
@@ -1247,13 +1247,11 @@ def test_delete_with_an_unreadable_file_of_the_chat_fails(wiki):
     assert other.read_text(encoding="utf-8") == "no front matter\n"
 
 
-# --- maintain_pages = false (M3b) --------------------------------------------------------------
+# --- a wiki whose pages this instance does not build (M3b; _meta/wiki.toml) -------------------
 
-_CHATS_ONLY = "this wiki does not maintain pages (maintain_pages = false)"
-
-
-def test_maintain_pages_false_writes_only_chat_files(wiki):
-    """With maintain_pages = false finish commits the chat files and nothing
+def test_without_pages_writes_only_chat_files(wiki):
+    """Without a page setup (pages = false, or another maintainer) finish commits the chat files
+    and nothing
     else: no page, no review.md, no mapping.toml, no index, year list or schema file, and no
     LLM call, although the rules promote both topics. It reads no topics.toml (a broken one
     fails nothing) and asks for no date."""
@@ -1264,7 +1262,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
     wiki.enrich(base, "ai/x")
     wiki.enrich(lora, "ai/x", "ai/y")
     llm = FakeChatClient([])
-    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    wiki.use(llm, rules=PROMOTE, pages=False)
     summary = wiki.runner.sync()
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
     assert summary.finish == {"chats_new": 2, "chats_rewritten": 0,
@@ -1282,9 +1280,9 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
     assert len(commits(wiki.repo)) == 1 and llm.calls == []
 
 
-def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
-    """Next to a maintaining instance (here the same repo, first built with
-    maintain_pages = true): the chat grows and its file is rewritten; the page, now behind its
+def test_without_pages_leaves_the_maintained_files_alone(wiki):
+    """Next to a maintaining instance (here the same repo, first built with a page setup): the
+    chat grows and its file is rewritten; the page, now behind its
     chat, review.md, mapping.toml, the index and the year list stay as the maintaining instance
     wrote them, the commit holds the chat file only, and no LLM is called. The maintaining
     instance then folds the grown chat into the page."""
@@ -1297,7 +1295,7 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     assert {page_path("ai/x"), *DERIVED} <= set(before)
 
     llm = FakeChatClient([])
-    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    wiki.use(llm, rules=PROMOTE, pages=False)
     assert wiki.ingest(GROW) is None
     grown = wiki.enrich(doc, "ai/x", title="Grown")
     summary = wiki.runner.sync()
@@ -1317,8 +1315,8 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     assert wiki.data("ai/x").sources == {ref: body_fingerprint(wiki.text(path))}
 
 
-def test_regenerate_without_maintain_pages_is_an_error(wiki):
-    """regenerate and relabel are page work: with maintain_pages = false each is a ValueError
+def test_regenerate_without_pages_is_an_error(wiki):
+    """regenerate and relabel are page work: without a page setup each is a ValueError
     before anything is read, written or asked of the LLM."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
@@ -1327,12 +1325,12 @@ def test_regenerate_without_maintain_pages_is_an_error(wiki):
     wiki.enrich(doc, "ai/y")                   # same content, new labels: relabel would act
     before, head = wiki.files(), wiki.head()
     llm = FakeChatClient([])
-    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    wiki.use(llm, rules=PROMOTE, pages=False)
     for call in (lambda: wiki.sink.regenerate(None), lambda: wiki.sink.regenerate(["ai/x"]),
                  wiki.sink.relabel):
         with pytest.raises(ValueError) as exc:
             call()
-        assert str(exc.value) == _CHATS_ONLY
+        assert str(exc.value) == NO_PAGES
     assert (llm.calls, wiki.today_calls) == ([], 1)   # the date of the first run only
     assert (wiki.files(), wiki.head()) == (before, head)
 
@@ -1354,10 +1352,25 @@ def test_index_md_belongs_to_spine(wiki):
     assert "[Alle Seiten](INDEX.md)" in wiki.text("README.md")
 
 
+def test_a_wiki_that_accepts_no_chats_writes_none(wiki):
+    """Settings whose `accepts` lacks "chats" (accepts_chats=False): the chat is delivered
+    without a chat file, finish counts it as not accepted (once per run) and commits nothing."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.use(rules=PROMOTE, pages=False, accepts_chats=False)
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed, summary.finish_error) == (0, 0, None)
+    assert summary.finish == {"chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0,
+                              "chats_not_accepted": 1, "committed": False, "foreign": []}
+    assert wiki.files() == {} and commits(wiki.repo) == []
+    # A run with nothing to deliver says it all the same, with 0.
+    assert wiki.runner.sync().finish["chats_not_accepted"] == 0
+
+
 def test_a_wiki_without_pages_writes_no_index(wiki):
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    wiki.use(rules=PROMOTE, maintain_pages=False)
+    wiki.use(rules=PROMOTE, pages=False)
     assert wiki.runner.sync().finish["committed"] is True
     assert not (wiki.repo / "INDEX.md").exists() and not (wiki.repo / "README.md").exists()
 

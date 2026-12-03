@@ -100,8 +100,8 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # description = "My notes, written from my chats"   # read by Thalamus only
 
 # A wiki shared with colleagues. Each colleague gives the same forge repo a connection and a sink
-# of their own: their own token and `author`, and maintain_pages = false (one instance writes the
-# pages).
+# of their own: their own token and `author`. The wiki's _meta/wiki.toml names its maintainer, the
+# one instance that writes the pages (`spine wiki settings --sink team_wiki`).
 # [wikis.team_wiki]
 # web_url    = "https://git.example/team/wiki"
 # forge      = "forgejo"
@@ -189,12 +189,13 @@ timeout = 120                            # seconds per request (default 120)
 # is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
 # timeout, content; it needs [enrich]. Without `wiki` it is a local repo, which
-# `spine wiki init --sink home` creates.
+# `spine wiki init --sink home --pages no` creates (chat files only: no topic pages, no LLM).
+# Whether a wiki gets topic pages, and who writes them, is its own _meta/wiki.toml, which
+# `spine wiki init` writes and `spine wiki settings` changes, not spine.toml.
 # [sinks.home]
 # provider       = "wiki"
 # repo           = "wikis/home"           # a git repo of its own (required)
 # home           = true
-# maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
 
 # Another wiki, here your own on the forge of [wikis.wiki], with topic pages written by the LLM
 # of [enrich]. It copies its chat files from the home wiki.
@@ -203,7 +204,6 @@ timeout = 120                            # seconds per request (default 120)
 # wiki          = "wiki"                  # its connection; `repo` is then a clone of it
 # repo          = "~/wiki"
 # approval      = "manual"
-# maintain_pages = true                   # false: chat files only; another instance writes the pages
 # language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich])
 # With a connection:
 # mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
@@ -221,8 +221,8 @@ timeout = 120                            # seconds per request (default 120)
 # merge_min_shared = 5                    # ... and from this many shared chats
 # review_limit     = 30                   # lines per section of _meta/review.md
 # recent_limit     = 10                   # topics under "recently added" in README.md
-# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). With
-# maintain_pages = false these, the page files above, review_limit and recent_limit are refused:
+# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). Used only where
+# this instance writes the pages (pages = true and you the maintainer in _meta/wiki.toml):
 # page_batch_tokens   = 20_000            # chats folded onto a page per LLM call
 # split_tokens        = 4000              # a larger page is split into subpages
 # related_limit       = 5                 # at most this many related topics on a page ...
@@ -236,7 +236,6 @@ timeout = 120                            # seconds per request (default 120)
 # repo           = "~/team-wiki"          # every wiki has a repo of its own
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
-# maintain_pages = true                   # this instance writes the pages
 
 # The facts sink (docs/facts.md): the confirmed hard facts of your chats, compared with the
 # facts wiki of [wikis.facts]; each difference becomes a proposal you confirm or reject. A sync

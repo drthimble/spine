@@ -67,6 +67,15 @@ CODES: dict[str, str] = {
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
     # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
     # was saved, its commit failed (`why` is git's error as it is).
+    # A wiki's settings (spine.wiki.settings): a wiki without _meta/wiki.toml does not run
+    # (spine.wiring._prepare_wiki, `spine wiki settings`, `spine check`), after `sink '<name>': `;
+    # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
+    # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
+    "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
+    "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
+                                "{chats} chat file(s) not written"),
+    "wiki.not_maintainer": ("only the maintainer {maintainer!r} changes the settings of this "
+                            "wiki (you are {author!r})"),
     "wiki.edit.no_home": "no home wiki in spine.toml",
     "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
     "wiki.edit.empty_body": "empty body",
@@ -239,8 +248,6 @@ CODES: dict[str, str] = {
     "config.facts_needs_enrich": ("[sinks.{name}]: provider 'facts' needs [enrich] (its facts "
                                   "come from the chats' enrichment)"),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
-    "config.page_keys_unused": "{where} {keys} not used with maintain_pages = false (no topic "
-                               "pages)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
     "config.bad_name": ("{kind} name {name!r}: a lowercase letter, then up to 39 lowercase "
@@ -335,6 +342,11 @@ CODES: dict[str, str] = {
                               '(author: "spine:{author}"): {why}'),
     "config.with_author_wiki": ('{where} with_author is not taken by a wiki: its chat files '
                                 "always carry spine.toml's author"),
+    # Whether this instance writes a wiki's topic pages is the wiki's _meta/wiki.toml now
+    # (spine.config._parse_sink).
+    "config.maintain_pages": ("{where} maintain_pages is not taken any more: the wiki's "
+                              "_meta/wiki.toml says whether topic pages are built and by whom "
+                              "(spine wiki settings --sink {name} --pages yes|no)"),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

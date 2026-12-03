@@ -560,7 +560,7 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
                "content, create_bank, dormant_days, hindsight, home, include_untagged, "
-               "language, maintain_pages, max_chat_age_days, merge_min_shared, "
+               "language, max_chat_age_days, merge_min_shared, "
                "merge_overlap, mode, page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
                "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
@@ -601,8 +601,7 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
 @pytest.mark.parametrize("provider, keys, refused", [
     ("hindsight", 'repo = "w"\n', "repo"),
     ("hindsight", 'wiki = "w"\nbase_url = "http://x"\n', "base_url, wiki"),
-    ("hindsight", "home = true\nmaintain_pages = true\npush_attempts = 2\n",
-     "home, maintain_pages, push_attempts"),
+    ("hindsight", "home = true\npush_attempts = 2\n", "home, push_attempts"),
     ("hindsight", 'page_prompt = "p.md"\npromote_chats = 2\n', "page_prompt, promote_chats"),
     ("hindsight", 'api_key_env = "T"\n', "api_key_env"),
     ("radar", "with_author = false\n", "with_author"),
@@ -798,7 +797,7 @@ def test_facts_sink_keys_and_errors(tmp_path):
     assert error(_facts('wiki = "facts"\nrepo = "f"\n', token="")) == (
         "[sinks.facts]: provider 'facts' needs a wiki connection with a token (token_env or "
         "token_file in its [wikis.<name>]): Spine pushes the facts you confirm directly")
-    for key in ('mode = "direct_write"\n', "push_attempts = 2\n", "maintain_pages = false\n",
+    for key in ('mode = "direct_write"\n', "push_attempts = 2\n",
                 "with_author = true\n", 'bank = "b"\n'):
         assert error(_facts('wiki = "facts"\nrepo = "f"\n' + key)).startswith(
             f"[sinks.facts]: not taken by provider 'facts': {key.split(' =')[0]}; valid: ")
@@ -873,9 +872,9 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # First the local home wiki: no forge, no pages, no approval, no tags (spec §5.1).
     from spine.config import home_wiki
     home = cfg.sinks["home"]
-    assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
+    assert (home.provider, home.repo, home.home, home.forge, home.web_url,
             home.approval, home.tags) == (
-        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", ())
+        "wiki", str(tmp_path / "wikis" / "home"), True, None, None, "auto", ())
     assert home_wiki(cfg) is home
     # Then your wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
@@ -883,17 +882,17 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # Its connection's keys and the switches (token_file is the alternative to token_env, so
     # the example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.clone_url, wiki.token_env, wiki.token_file,
-            wiki.branch, wiki.mode, wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
+            wiki.branch, wiki.mode, wiki.approval, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "https://git.example/you/wiki.git",
-        "SPINE_WIKI_TOKEN", None, "main", "direct_write", "manual", True, 3)
+        "SPINE_WIKI_TOKEN", None, "main", "direct_write", "manual", 3)
     assert cfg.wikis["wiki"]["description"] == "My notes, written from my chats"
     assert wiki.language == "en"
     # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team_wiki"]
     assert (shared.provider, shared.repo, shared.home, shared.tags,
-            shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
+            shared.approval, shared.with_author, shared.token_file) == (
         "wiki", str(Path.home() / "team-wiki"), None, ("homelab", "ai"), "manual", False,
-        True, str(tmp_path / ".team-wiki-token"))
+        str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
                                "merge_min_shared": 5, "review_limit": 30,
@@ -1125,7 +1124,7 @@ def test_manual_wiki_is_allowed(tmp_path):
 
 # The wiki's remote fields of SinkConfig, and its switches.
 _FORGE_KEYS = ("forge", "web_url", "clone_url", "branch", "mode", "token_env", "token_file",
-               "maintain_pages", "home", "push_attempts")
+               "home", "push_attempts")
 # The keys of a wiki connection on Forgejo.
 _FORGE = 'web_url = "https://git.example/Karl/wiki"\nforge = "forgejo"\n'
 
@@ -1139,52 +1138,55 @@ def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
             f'wiki = "{name}"\n' + keys)
 
 
-def test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds(tmp_path):
-    # They count without pages too: the language must name a pack, the topic thresholds feed
-    # the enrichment's vocabulary. The page keys are refused (config.page_keys_unused).
-    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
-        'maintain_pages = false\nlanguage = "en"\nvocabulary_chats = 7\npromote_chats = 2\n'
-    ))).sinks["wiki"]
-    assert (sink.maintain_pages, sink.language, sink.wiki_rules) == (
-        False, "en", {"vocabulary_chats": 7, "promote_chats": 2})
+def test_maintain_pages_is_refused_with_a_pointer_at_the_wiki_settings(tmp_path):
+    # Whether this instance writes a wiki's pages is the wiki's own _meta/wiki.toml: the old
+    # key is an error (config.maintain_pages), true or false, before any other check of the
+    # table; another provider does not know it at all.
+    for value in ("false", "true", '"no"'):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"maintain_pages = {value}\n"
+                                                             "bogus = 1\n")))
+        assert exc.value.message.code == "config.maintain_pages", value
+        assert str(exc.value) == (
+            "[sinks.wiki]: maintain_pages is not taken any more: the wiki's _meta/wiki.toml "
+            "says whether topic pages are built and by whom (spine wiki settings --sink wiki "
+            "--pages yes|no)")
+    assert _config_error(tmp_path, _HINDSIGHT + "maintain_pages = false\n").startswith(
+        "[sinks.main]: unknown key(s): maintain_pages; valid: ")
+
+
+def test_a_wiki_takes_its_page_keys_whoever_builds_its_pages(tmp_path):
+    # Whether this instance builds the pages is known only from the wiki's repo: spine.toml
+    # takes the page keys of any wiki.
     for key, value in (("page_prompt", '"p.md"'), ("split_prompt", '"s.md"'),
                        ("page_batch_tokens", "9"), ("related_limit", "1"),
                        ("related_min_shared", "1"), ("split_excerpt_chars", "9"),
                        ("recent_limit", "1")):
-        with pytest.raises(ConfigError) as exc:
-            load_config(_write(tmp_path, AUTHOR_LINE
-                               + _wiki(f"maintain_pages = false\n{key} = {value}\n")))
-        assert exc.value.message.code == "config.page_keys_unused", key
-        # With pages they are taken.
         load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"{key} = {value}\n")))
 
 
 def test_wiki_forge_keys_parse(tmp_path):
     sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
-        'mode = "pr_only"\nmaintain_pages = false\n',
+        'mode = "pr_only"\n',
         conn=_FORGE + 'branch = "trunk"\ntoken_env = "SPINE_WIKI_TOKEN"\n'))).sinks["wiki"]
     assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.mode, sink.token_env,
-            sink.token_file, sink.maintain_pages) == (
+            sink.token_file) == (
         "forgejo", "https://git.example/Karl/wiki", "https://git.example/Karl/wiki.git",
-        "trunk", "pr_only", "SPINE_WIKI_TOKEN", None, False)
+        "trunk", "pr_only", "SPINE_WIKI_TOKEN", None)
     # token_file is a path, anchored like repo: relative below the config's folder, ~ expanded.
     for given, anchored in ((".forgejo-token", str(tmp_path / ".forgejo-token")),
                             ("~/tok", str(Path.home() / "tok")), ("/run/tok", "/run/tok")):
         sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
-            'mode = "direct_write"\nmaintain_pages = true\n',
+            'mode = "direct_write"\n',
             conn=_FORGE + f'token_file = "{given}"\n'))).sinks["wiki"]
-        assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
-            anchored, None, "direct_write", True)
-    # With a connection, an absent branch, mode, push_attempts and maintain_pages are their
-    # effective defaults (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS,
-    # DEFAULT_MAINTAIN_PAGES).
+        assert (sink.token_file, sink.token_env, sink.mode) == (anchored, None, "direct_write")
+    # With a connection, an absent branch, mode and push_attempts are their effective defaults
+    # (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS).
     sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki("", conn=_FORGE))).sinks["wiki"]
-    assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
-        "main", 3, "direct_write", True)
-    # Without a connection: None, but a wiki's maintain_pages is its default.
+    assert (sink.branch, sink.push_attempts, sink.mode) == ("main", 3, "direct_write")
+    # Without a connection: None.
     sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(""))).sinks["wiki"]
-    assert {key: getattr(sink, key) for key in _FORGE_KEYS} == {
-        **dict.fromkeys(_FORGE_KEYS), "maintain_pages": True}
+    assert {key: getattr(sink, key) for key in _FORGE_KEYS} == dict.fromkeys(_FORGE_KEYS)
     sink = load_config(_write(tmp_path, AUTHOR_LINE + _HINDSIGHT)).sinks["main"]
     assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
     # A forge without a token is legal (a public repo, direct_write).
@@ -1269,7 +1271,7 @@ def test_wiki_forge_key_errors(tmp_path):
             ('mode = true\n', _FORGE, 'mode must be "direct_write" or "pr_only"'),
             ('mode = "pr_only"\n', _FORGE, pr_only),
             ('mode = "pr_only"\n', None, pr_only),
-            ('maintain_pages = "no"\n', _FORGE, "maintain_pages must be a boolean"),
+            ('home = "no"\n', _FORGE, "home must be a boolean"),
             # A key that only a wiki on a forge uses is an error without one (it would be
             # ignored).
             ('mode = "direct_write"\n', None, "mode not used without a wiki connection (wiki)"),

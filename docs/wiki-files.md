@@ -27,7 +27,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
     └── <source>-<8 chars>.md
 ```
 
-A wiki with `maintain_pages = false` writes only the chat files; the rest of this layout, if
+A wiki whose pages this instance does not build (its `_meta/wiki.toml`) writes only the chat files; the rest of this layout, if
 any, comes from the instance that maintains its pages.
 
 ### Chat files

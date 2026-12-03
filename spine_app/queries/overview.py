@@ -13,6 +13,7 @@ from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
 from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
+from spine.wiki.settings import builds_pages_in
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     read_only)
@@ -139,7 +140,8 @@ class Overview:
     db_error: str | None = None
     chats_total: int = 0
     chats_this_week: int = 0
-    # Page data files of the first wiki of spine.toml that maintains pages; None without one.
+    # Page data files of the first wiki of spine.toml whose pages this instance builds
+    # (builds_pages_in: its _meta/wiki.toml); None without one.
     topics: int | None = None
     topics_wiki: str | None = None      # the name of that wiki; None without one
     last_run: RunInfo | None = None
@@ -173,7 +175,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     sources = tuple(map(_source_info, cfg.sources))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
-    topics_wiki = next((w for w in wikis if w.maintain_pages), None)
+    topics_wiki = next((w for w in wikis if builds_pages_in(Path(w.repo), cfg.author)), None)
     home_missing = cfg.enrich is not None and (
         home is None or (home.forge is None and _without_copy(home)))
     common = dict(db_path=db_path,

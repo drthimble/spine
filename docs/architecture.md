@@ -272,7 +272,8 @@ Hindsight server keep a cursor each, and both deliver into the bank. `sync` warn
 chat into a git repo. The home wiki renders it from the chat's enrichment; every other wiki
 copies the home wiki's file of the chat and, at the end of each run, brings its copies up to the
 home wiki's corrections. A chat file is written when it is missing or the chat changed, so hand
-edits stay. With `maintain_pages`, `finish` maps the chats' topic labels onto topics, writes the
+edits stay. Where this instance builds the wiki's pages (the wiki's `_meta/wiki.toml`: `pages`
+and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes the
 topic pages through the LLM, then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)
 and publishes after: a push to the branch, retried when the branch moved on, or a pull request

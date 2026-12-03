@@ -46,6 +46,8 @@ from spine.wiki.pages import PageSetup
 from spine.wiki.plan import PageRules
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import MissingWorkingCopy, check_repo
+from spine.wiki.settings import (SETTINGS_FILE, WikiSettings, WikiSettingsError, builds_pages,
+                                 builds_pages_in, read_settings)
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
@@ -119,17 +121,23 @@ def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
 
 def page_wiki(cfg: Config | None, name: str | None) -> SinkConfig:
     """The wiki sink of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
-    as wiki_sink takes it), else the one wiki that maintains pages (maintain_pages). Raises
-    SinkSetupError when none does, or several (named in spine.toml's order)."""
+    as wiki_sink takes it), else the only wiki sink (its own checks say what it lacks: a working
+    copy, settings, pages), else the one wiki whose pages this instance builds: its working
+    copy's _meta/wiki.toml has pages = true and spine.toml's author as its maintainer
+    (builds_pages_in). A wiki without a working copy or settings yet builds none here, nor does
+    one whose settings cannot be read or used (its own run names why). Raises SinkSetupError
+    when no wiki builds its pages here, or several do (named in spine.toml's order)."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if name is not None or not wikis:
         return wiki_sink(cfg, name)
-    pages = [s for s in wikis if s.maintain_pages]
+    if len(wikis) == 1:
+        return wikis[0]
+    pages = [s for s in wikis if builds_pages_in(Path(s.repo), cfg.author)]
     if not pages:
-        raise SinkSetupError(
-            "wiki: no wiki maintains pages (maintain_pages = false on every wiki)")
+        raise SinkSetupError(f"wiki: no wiki builds its pages here (none has pages = true and "
+                             f"maintainer = {cfg.author!r} in its {SETTINGS_FILE})")
     if len(pages) > 1:
-        raise SinkSetupError(f"wiki: several wikis maintain pages "
+        raise SinkSetupError(f"wiki: several wikis build their pages here "
                              f"({', '.join(s.name for s in pages)}); name one with --sink")
     return pages[0]
 
@@ -192,6 +200,31 @@ def check_home(resolved: ResolvedSink) -> None:
     else:
         return
     raise SinkSetupError(coded(f"sink {resolved.config.name!r}: {refused.text}", refused))
+
+
+def wiki_settings(sink: SinkConfig) -> WikiSettings:
+    """The settings of the wiki `sink`, from its working copy's _meta/wiki.toml
+    (present_settings). Raises SinkSetupError `sink '<name>': …` when the file is missing (the
+    coded wiki.settings_missing: the wiki does not run before `spine wiki init` writes it), and
+    present_settings' when it cannot be read or used."""
+    settings = present_settings(sink)
+    if settings is None:
+        missing = Message("wiki.settings_missing", {"path": sink.repo})
+        raise SinkSetupError(coded(f"sink {sink.name!r}: {missing.text}", missing))
+    return settings
+
+
+def present_settings(sink: SinkConfig) -> WikiSettings | None:
+    """The settings of the wiki `sink` (read_settings of its repo); None without the file.
+    Raises SinkSetupError `sink '<name>': …` when it cannot be read or is invalid (the message
+    names the file)."""
+    try:
+        return read_settings(Path(sink.repo))
+    except WikiSettingsError as exc:
+        raise SinkSetupError(f"sink {sink.name!r}: {exc}")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SinkSetupError(
+            f"sink {sink.name!r}: {SETTINGS_FILE} cannot be read ({os_reason(exc)})")
 
 
 def _prepare_wiki_forge(resolved: ResolvedSink) -> dict:
@@ -292,26 +325,31 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
     (another wiki renders none): that of the pack of [enrich] language, as the chat files hold
-    the summary (without [enrich] none: the wiki cannot deliver, see below). With
-    maintain_pages, the wiki's pack (wiki_language: its `language`, else the summaries'
+    the summary (without [enrich] none: the wiki cannot deliver, see below). The wiki's
+    settings (wiki_settings: a wiki without its _meta/wiki.toml does not run); whether the wiki
+    writes chat files at all is their `accepts` (`accepts_chats`), and this instance builds its
+    pages when builds_pages holds for them and the resolved author. Then, building the pages,
+    the wiki's pack (wiki_language: its `language`, else the summaries'
     language), the page prompt and the split prompt (each configured or shipped) readable and
     valid, the pack's page template also in the structure of the page it renders
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
     Forgejo's without one). Packs are found among the own ones in `languages`
     (Config.languages) or the shipped ones; one that is none or broken is
     `sink '<name>': <why>`. The chat files come from the stored enrichments (`enrichment_of`).
-    With maintain_pages and [enrich] (`enrich`), its key must be readable (llm_client), and
+    Building the pages and with [enrich] (`enrich`), its key must be readable (llm_client), and
     `pages` is the PageSetup the page step writes with: through its LLM, with the wiki's pack
     (the LLM writes in its llm_language), with its token estimate, the sink's page_rules
     and the forge's anchor rule, printing a progress line per page fold or rebuild and per split
     check. Without [enrich] the wiki gets no page setup: it cannot deliver anyway
-    (preconditions_for refuses a sink that needs the enrichment), and without maintain_pages
-    the page template, the prompts, the LLM and the wiki's pack are left alone (another instance
-    writes the pages)."""
+    (preconditions_for refuses a sink that needs the enrichment), and without the pages the
+    page template, the prompts, the LLM and the wiki's pack are left alone (another instance
+    builds them, or none)."""
     prepared = _prepare_wiki_forge(resolved)
     c, home = resolved.config, resolved.home
     name = c.name
-    maintain_pages = c.maintain_pages
+    settings = wiki_settings(c)
+    pages = builds_pages(settings, resolved.author)
+    prepared["accepts_chats"] = "chats" in settings.accepts
 
     def pack_of(pack_id: str) -> LanguagePack:
         """The language pack `pack_id`. Raises SinkSetupError when it is none or broken (why,
@@ -327,7 +365,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
         check_home(resolved)
     elif enrich is not None:
         texts["chat_template"] = pack_of(enrich.language).chat
-    if maintain_pages:
+    if pages:
         pack = pack_of(wiki_language(c, enrich))
         texts["page_template"] = pack.page
         files += [
@@ -346,7 +384,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     prepared["enrichment_of"] = enrich_store.get
     if "chat_template" in texts:
         prepared["chat_template"] = texts["chat_template"]
-    if not maintain_pages:
+    if not pages:
         return prepared
     # The anchors as the wiki's forge makes them; Forgejo's rule without a forge.
     forge = prepared.get("forge")

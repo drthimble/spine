@@ -684,10 +684,9 @@ def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
     the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
     warning. Only a filter makes the list matter to the sync: without one among the sinks
     synced there is no warning."""
-    from tests.wiki_helpers import git, init_repo
-    init_repo(tmp_path / "wiki")
-    team = init_repo(tmp_path / "team")
-    (team / "_meta").mkdir()
+    from tests.wiki_helpers import git, init_repo, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "wiki"))
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     tag_file = team / "_meta" / "tags.txt"
     tag_file.write_text("Kunden\n", encoding="utf-8")
     git(team, "add", "-A")

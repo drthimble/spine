@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("tomlkit")
 
 from spine.config import home_wiki, load_config
+from spine.wiki.settings import read_settings
 from spine_app.home_wiki import HOME_SINK, ensure_home_wiki
 
 FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
@@ -30,7 +31,6 @@ HOME = """
 provider = "wiki"
 repo = "wikis/home"
 home = true
-maintain_pages = false
 """
 FORGE_WIKI = """
 [wikis.team]
@@ -89,11 +89,13 @@ def test_with_enrich_and_no_wiki_sets_up_the_home_wiki(tmp_path):
     cfg = load_config(config)
     [sink] = cfg.sinks.values()
     assert sink is home_wiki(cfg)
-    assert (sink.name, sink.provider, sink.home, sink.maintain_pages, sink.forge) == \
-        ("home", "wiki", True, False, None)
+    assert (sink.name, sink.provider, sink.home, sink.forge) == ("home", "wiki", True, None)
     assert sink.repo == str(tmp_path / "wikis" / "home")
     assert sink.approval == "auto" and sink.tags == ()
     assert _is_git_repo(tmp_path / "wikis" / "home")
+    # Without pages: its _meta/wiki.toml (`spine wiki init --pages no`) says so.
+    settings = read_settings(tmp_path / "wikis" / "home")
+    assert (settings.maintainer, settings.pages) == (cfg.author, False)
 
 
 def test_home_wiki_lands_in_sinks_home(tmp_path):
@@ -104,7 +106,7 @@ def test_home_wiki_lands_in_sinks_home(tmp_path):
     assert "name" not in HOME_SINK
     assert tomllib.loads(text)["sinks"] == {"home": HOME_SINK}
     assert text == ENRICH + '\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n' \
-        'home = true\nmaintain_pages = false\n'
+        'home = true\n'
 
 
 def test_a_second_call_changes_nothing(tmp_path):
@@ -136,7 +138,8 @@ def test_a_failed_init_is_the_message(tmp_path):
     message = ensure_home_wiki(config, command=FAKE)
     assert message.startswith("cannot create the home wiki's working copy: ")
     assert "boom" in message
-    assert '"wiki", "init", "--sink", "home"' in message      # the fake prints its argv
+    # The fake prints its argv.
+    assert '"wiki", "init", "--sink", "home", "--pages", "no"' in message
 
 
 def test_a_forge_wiki_without_home_becomes_a_further_wiki(tmp_path):

@@ -671,7 +671,7 @@ def _wikis(tmp_path, monkeypatch):
     Every LLM client is a FakeChatClient without replies, kept in the returned list:
     (db, cfg, own, team, base_doc, lora_doc, clients)."""
     from tests.fakes import FakeChatClient
-    from tests.wiki_helpers import init_repo
+    from tests.wiki_helpers import init_repo, write_wiki_settings
     db = tmp_path / "a.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
@@ -680,7 +680,8 @@ def _wikis(tmp_path, monkeypatch):
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
     log.close()
-    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    own = write_wiki_settings(init_repo(tmp_path / "own"))
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     cfg = tmp_path / "spine.toml"
     cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _WIKIS + enrich_beside(tmp_path),
                    encoding="utf-8")
@@ -876,7 +877,7 @@ def _summary(tmp_path, monkeypatch):
     (db, cfg, own, bank, base_doc, lora_doc, clients)."""
     from tests.fakes import FakeChatClient
     from tests.cli_helpers import fake_bank
-    from tests.wiki_helpers import init_repo
+    from tests.wiki_helpers import init_repo, write_wiki_settings
     db = tmp_path / "a.db"
     log = EventLog(db)
     ingest_copy(BASE, source="perplexity", log=log, now=ING)
@@ -885,7 +886,7 @@ def _summary(tmp_path, monkeypatch):
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     put_enrichment(db, log, base_doc, tags=("garden",), topics=("garden/topic-layer",))
     log.close()
-    own = init_repo(tmp_path / "own")
+    own = write_wiki_settings(init_repo(tmp_path / "own"))
     cfg = tmp_path / "spine.toml"
     cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _SUMMARY_SINKS
                    + enrich_beside(tmp_path), encoding="utf-8")

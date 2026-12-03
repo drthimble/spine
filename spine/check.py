@@ -8,8 +8,8 @@ origin read from git's configuration and its branch's rights read from the forge
 fetch, no commit, no push), and before spine wiki init has cloned its repo, the forge asked
 about the repository, the token's right to push and the branch; a facts sink's clone of the
 facts wiki is checked the same way, and its token must be allowed to push to the branch
-directly. No detail holds a key or a token: every message it passes on names a secret's source,
-never its value."""
+directly. A wiki's working copy has its settings read (_meta/wiki.toml). No detail holds a key or
+a token: every message it passes on names a secret's source, never its value."""
 from __future__ import annotations
 
 import os
@@ -37,6 +37,7 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
 from spine.wiki.repo import check_repo
+from spine.wiki.settings import builds_pages
 
 # What a sink check turns into a fail line: a failure of the sink's repo, forge, files or service.
 # Any other exception is a bug and goes on.
@@ -62,7 +63,8 @@ def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
     [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
-    [enrich]), every sink (in spine.toml's order); each result is yielded as its check
+    [enrich]), every sink (in spine.toml's order; a wiki may have a second line for its
+    settings, _check_settings); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of "db", "sources", "enrich" and to the sinks named
     `sink:<name>` (a name spine.toml does not define is a fail line); None checks everything."""
@@ -89,6 +91,11 @@ def iter_checks(cfg: Config, *, db: str,
         names = [name for name in cfg.sinks if name in named] + sorted(named - set(cfg.sinks))
     for name in names:
         yield _check_sink(cfg, name)
+        sink = cfg.sinks.get(name)
+        if sink is not None and sink.provider == "wiki":
+            settings = _check_settings(cfg, sink)
+            if settings is not None:
+                yield settings
 
 
 def _count(n: int, noun: str) -> str:
@@ -274,6 +281,29 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
                                                   f"no reachability check for {provider}"))
     except _SINK_FAILURES as exc:
         return CheckResult("fail", subject, coded(str(exc), exc))
+
+
+def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
+    """The settings of the wiki `sink` in its working copy (wiring.wiki_settings): a fail when
+    its _meta/wiki.toml is missing (`wiki.settings_missing`: the wiki does not run), cannot be
+    read or is invalid; an ok line `pages built by <maintainer>` when another instance builds
+    its pages, `no topic pages (pages = false)` when nobody does; None when this instance builds
+    them (builds_pages with spine.toml's author), and before the wiki has a working copy
+    (check_repo refuses it: the sink's own line says why)."""
+    subject = f"sink {sink.name!r}"
+    try:
+        check_repo(sink.repo)
+    except WikiRepoError:
+        return None
+    try:
+        settings = wiring.wiki_settings(sink)
+    except wiring.SinkSetupError as exc:
+        return CheckResult("fail", subject, coded(exc.text.removeprefix(f"{subject}: "), exc.text))
+    if builds_pages(settings, cfg.author):
+        return None
+    if not settings.pages:
+        return CheckResult("ok", subject, "no topic pages (pages = false)")
+    return CheckResult("ok", subject, f"pages built by {settings.maintainer}")
 
 
 def _check_facts(subject: str, sink: SinkConfig) -> CheckResult:

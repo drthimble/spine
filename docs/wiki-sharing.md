@@ -16,7 +16,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   `wiki sinks 'home', 'team_ada': set home = true on exactly one (the home wiki, the home of the
   summaries)`). A single wiki sink is the home wiki without it, and `home = false` on it is an
   error. The home wiki the app sets up is local, without a forge and without pages
-  (`maintain_pages = false`); spine does not require that, so a single wiki on a forge with pages
+  (`spine wiki init --pages no`: `pages = false` in its `_meta/wiki.toml`); spine does not require that, so a single wiki on a forge with pages
   is the home wiki too (set `home = true` on it, or the app, once there is `[enrich]`, adds a
   home wiki of its own).
 - **Own repo, own branch.** Every wiki needs a repo of its own, since the sync cursor and the
@@ -43,8 +43,8 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   chat's current content fingerprint). Until then it waits on that wiki's retry list
   (`deferred`); see [Chats that wait for the home wiki](#chats-that-wait-for-the-home-wiki). A
   chat the filter routes elsewhere never waits.
-- **Always like the home wiki.** At the end of every run of another wiki (also with
-  `maintain_pages = false`, and in `spine wiki regen` and `relabel`), it makes its copies equal
+- **Always like the home wiki.** At the end of every run of another wiki (also one whose pages
+  this instance does not build, and in `spine wiki regen` and `relabel`), it makes its copies equal
   to the home wiki's files, without a new approval and without an LLM call: every chat file
   whose chat the home wiki has a file of with the same content fingerprint gets that file's text,
   with its own `topics` line (and its own `author` line, with `with_author`). So a summary you
@@ -115,7 +115,6 @@ branch     = "main"
 provider       = "wiki"
 repo           = "wikis/home"
 home           = true                    # the home wiki: your own, on this computer
-maintain_pages = false
 
 [sinks.wiki]                             # your pages, on your forge
 provider   = "wiki"
@@ -129,14 +128,19 @@ repo           = "~/team-wiki"          # your clone of the shared repo
 tags           = ["homelab", "ai"]      # only the chats of these tags
 approval       = "manual"               # only the chats you approve for it
 with_author    = true                   # author: "Ada Example" in every chat file it writes
-maintain_pages = true                   # your instance writes the pages
 ```
+
+`spine wiki init --sink home --pages no` sets up the home wiki without pages; `spine wiki init
+--sink team_ada` clones the shared wiki and, as long as it has none, writes its `_meta/wiki.toml`
+with you as its maintainer: your instance writes the pages.
 
 A colleague runs a spine of their own (their own SSOT, enrichment and approvals) and sets:
 
-- **`maintain_pages = false`**: one instance maintains the pages of a wiki, here yours. Every
-  other writes and publishes its chat files only, and the maintaining instance folds them into
-  the pages on its next run.
+- **Nothing for the pages**: the wiki's `_meta/wiki.toml` names one maintainer, the instance
+  that builds its pages, here yours (`spine check` tells them `pages built by Ada Example`).
+  Every other writes and publishes its chat files only, and the maintaining instance folds them
+  into the pages on its next run. Handing the wiki over is the maintainer's
+  `spine wiki settings --sink team_ada --maintainer <name>`.
 - **Their own token**, of their own account on the forge, or a token the team shares.
 - **Their own `author`** (and `author_email`, optional): every commit spine makes in a wiki (a
   run's, `spine wiki edit`'s, the keep commit before a rewrite, a delete's, a merge of the

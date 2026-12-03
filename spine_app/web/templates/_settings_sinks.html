@@ -66,10 +66,10 @@
    "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
    the first choice. Every form's name points at the one help paragraph Name (an id stands
    once, aria-describedby may name it from several fields). The language (form.languages: "as the
-   summaries" first) only for a wiki with pages (as saved, or as sent): without the field a save
-   leaves it as it is. Its hint, what a switch does, is the form's own (an id per form,
-   none of the sink-<name> ids of the rows). A refused form that also unticked the pages hides
-   it too: its next save sends no language, which stays as stored. So does the home wiki's form
+   summaries" first) only for a wiki whose pages this instance builds (form.pages, its
+   _meta/wiki.toml): without the field a save leaves it as it is. Its hint, what a switch does,
+   is the form's own (an id per form, none of the sink-<name> ids of the rows). So does the home
+   wiki's form
    while its row chooses the summaries' language (form.own_language false). #}
 {% macro wiki_fields(form) -%}
     <input type="hidden" name="original_name" value="{{ form.original_name }}">
@@ -81,7 +81,7 @@
     {{ text_field(form, t("settings.sinks.wiki.web_url"), "web_url", t("settings.sinks.wiki.web_url_placeholder"), "grow", also=web_url_help) }}
     <span class="hint wide" id="{{ web_url_help }}">{{ t("settings.sinks.wiki.web_url_hint") }}</span>
     {{ text_field(form, t("settings.sinks.wiki.branch"), "branch", default_branch) }}
-    {% if form.maintain_pages and form.own_language %}
+    {% if form.pages and form.own_language %}
     {% set help_id = "language-help-" ~ form.at %}
     {{ select_field(form, t("settings.sinks.wiki.language"), "language", form.languages, also=help_id) }}
     <span class="hint wide" id="{{ help_id }}">{{ t("settings.sinks.wiki.language_change_html") }}</span>
@@ -90,10 +90,9 @@
     <label class="field">{{ t("settings.sinks.wiki.publish") }}
       <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.direct") }}</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.pr", pr=form.forge|pr_term) }}</option></select>
     </label>
-    <label class="field check"><input type="checkbox" name="maintain_pages"{% if form.maintain_pages %} checked{% endif %}> {{ t("settings.sinks.wiki.maintain_pages") }}</label>
     {#- The thresholds of the topic pages (PAGE_RULE_KEYS), only with pages: an empty field is
        the core's default, its placeholder; open while one is set or refused. #}
-    {% if form.maintain_pages %}
+    {% if form.pages %}
     {% set pages_help = "pages-help-" ~ form.at %}
     <details class="advanced"{% if form.pages_open %} open{% endif %}><summary>{{ t("settings.processing.advanced") }}</summary>
       <div class="fields">

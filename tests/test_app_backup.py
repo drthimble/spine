@@ -44,7 +44,7 @@ HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine V
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "
               "Rohdaten.")
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 NO_HOME_WIKI = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
                "weitergeben.")

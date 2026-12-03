@@ -8,6 +8,7 @@ from pathlib import Path
 
 from spine.config import home_wiki, is_summary_sink
 from spine.log import EventLog
+from spine.wiki.settings import builds_pages_in
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     read_only)
 
@@ -20,7 +21,9 @@ class RedoView:
     followers: bool         # a wiki besides the home wiki or a bank of summaries: the `sync`
                             # at the end passes the new texts on to them
     error: str | None = None    # why spine.toml or the SSOT cannot be read (the page's message)
-    pages: bool = False     # a wiki that maintains topic pages: those of changed chats are rebuilt
+    # A wiki whose pages this instance builds (builds_pages_in): those of changed chats are
+    # rebuilt.
+    pages: bool = False
 
 
 def read_redo(config_path: Path) -> RedoView:
@@ -37,7 +40,8 @@ def read_redo(config_path: Path) -> RedoView:
     known = dict(enrich=cfg.enrich is not None, home_wiki=home is not None,
                  followers=any((sink.provider == "wiki" and sink is not home)
                                or is_summary_sink(sink) for sink in cfg.sinks.values()),
-                 pages=any(sink.provider == "wiki" and sink.maintain_pages
+                 pages=any(sink.provider == "wiki"
+                           and builds_pages_in(Path(sink.repo), cfg.author)
                            for sink in cfg.sinks.values()))
     if not ssot.exists:
         return RedoView(chats=0, **known)

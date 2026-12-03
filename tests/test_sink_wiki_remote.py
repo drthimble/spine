@@ -1158,16 +1158,16 @@ def test_a_refused_token_names_its_source(wiki):
     assert TOKEN not in message
 
 
-def test_maintain_pages_false_pulls_and_publishes_only_chat_files(wiki):
+def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     """With a forge: the maintaining instance pushed its page, review.md,
-    mapping.toml and index; the instance with maintain_pages = false pulls them, commits only
+    mapping.toml and index; an instance that builds no pages pulls them, commits only
     its chat file and pushes it to main, and the maintained files on main stay as they were,
     without an LLM call. The pull request route (on a protected main) works the same."""
     maintained = {page_path("ai/x"): "maintained page\n", "_meta/review.md": "review\n",
                   "_meta/mapping.toml": "# mapping\n", "README.md": "index\n"}
     wiki.web_commit(maintained, "the maintaining instance")
     llm = FakeChatClient([])
-    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    wiki.use(llm, rules=PROMOTE, pages=False)
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     summary = wiki.run()
@@ -1185,7 +1185,7 @@ def test_maintain_pages_false_pulls_and_publishes_only_chat_files(wiki):
     wiki.forge.rights = (True, False)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
-    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    wiki.use(llm, rules=PROMOTE, pages=False)
     details = wiki.run().finish
     assert _published(details) == {"pull_request": "https://forge.invalid/o/wiki/pulls/1",
                                    "fallback": True}
