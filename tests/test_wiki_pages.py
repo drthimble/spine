@@ -454,6 +454,29 @@ def test_a_page_broken_by_hand_or_adopted_stays_and_gets_a_new_page_beside_it(tm
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/new") == []
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+def test_a_page_that_cannot_be_written_fails_and_the_next_run_writes_it(tmp_path):
+    """The page data is saved, but the page file cannot be written (a read-only folder): the
+    page fails with the system's reason; the next run writes it from the saved data, without a
+    call."""
+    chats(tmp_path, "x", "ai/x")
+    folder = tmp_path / "ai"
+    folder.mkdir()
+    folder.chmod(0o555)
+    try:
+        report, _ = run(tmp_path, PageBot())
+    finally:
+        folder.chmod(0o755)
+    assert [topic for topic, _ in report.failures] == ["ai/x"]
+    assert "ermission denied" in report.failures[0][1]
+    assert data(tmp_path, "ai/x").reason == "new"
+    assert not (tmp_path / "ai" / "x-aaaaaa.md").exists()
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (bot.calls, report.failures) == ([], [])
+    assert valid(tmp_path, "ai/x") == []
+
+
 def test_broken_page_data_rebuilds_the_page(tmp_path):
     chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "y", "homelab/y")

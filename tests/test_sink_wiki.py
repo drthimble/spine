@@ -287,6 +287,21 @@ def test_colliding_chat_gets_the_longer_name(wiki):
     assert wiki.text(item.path) == taken
 
 
+def test_a_persons_file_of_another_chat_under_the_short_name_is_skipped(wiki):
+    """A person adopted another chat's file that lies under this chat's 8-character name: it is
+    not this chat's (its chat_id says so), so it stays as it is, is named nowhere, and the chat
+    gets its longer name."""
+    doc, item, taken = _collide(wiki)
+    adopted = re.sub(r"^author: .*$", 'author: "tcgoellnitz"', taken, count=1,
+                     flags=re.MULTILINE)
+    (wiki.repo / item.path).write_text(adopted, encoding="utf-8")
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed) == (1, 0)
+    assert wiki.text(item.path) == adopted
+    assert read_front_matter(wiki.text(item.fallbacks[0]))["chat_id"] == doc
+    assert (summary.finish["chats_new"], summary.finish["foreign"]) == (1, [])
+
+
 def test_chat_is_found_under_its_longer_name_after_the_short_one_is_gone(wiki):
     """The other chat's file is deleted: the chat keeps its longer name, no second copy is
     written under the short one, and a grown chat is rewritten there."""
@@ -1558,6 +1573,22 @@ def test_a_wiki_that_accepts_no_chats_writes_none(wiki):
     assert wiki.files() == {} and commits(wiki.repo) == []
     # A run with nothing to deliver says it all the same, with 0.
     assert wiki.runner.sync().finish["chats_not_accepted"] == 0
+
+
+def test_rewrite_on_a_wiki_that_accepts_no_chats_writes_none(wiki):
+    """A wiki whose chat files are there but that accepts no chats any more: rewrite renders no
+    chat file, so every file is skipped and stays as it is."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    before = wiki.text(path)
+    wiki.enrich(doc, "ai/x", title="Anew")
+    wiki.use(rules=PROMOTE, pages=False, accepts_chats=False)
+    details = wiki.sink.rewrite(wiki.log.events_for_document)
+    assert (details["rewrite_skipped"], details["chats_rewritten"],
+            details["rewrite_failures"]) == (1, 0, [])
+    assert wiki.text(path) == before
 
 
 def test_a_wiki_without_pages_writes_no_index(wiki):
