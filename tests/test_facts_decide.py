@@ -40,8 +40,8 @@ class _Decide(_FactsSetup):
     refuses for a facts sink, so decide's own check is what is tested), and `propose` putting
     facts into the inbox with one proposal."""
 
-    def __init__(self, tmp_path, monkeypatch, *, author: bool = True):
-        super().__init__(tmp_path, monkeypatch)
+    def __init__(self, tmp_path, monkeypatch, *, author: bool = True, settings: bool = True):
+        super().__init__(tmp_path, monkeypatch, settings=settings)
         if author:
             self.cfg.write_text(self.cfg.read_text(encoding="utf-8").replace(
                 AUTHOR_LINE, 'author = "Ann"\nauthor_email = "ann@example.org"\n'),
@@ -189,6 +189,29 @@ def test_push_refused_resets_clone_keeps_proposal_rc2(tmp_path, monkeypatch):
     assert s.clean_at_origin()                        # the local commit is gone
     (kept,) = s.proposals()
     assert kept.id == proposal and len(kept.entries) == 1
+
+
+@needs_git
+def test_confirm_needs_the_facts_wiki_settings(tmp_path, monkeypatch, capsys):
+    """A facts wiki without _meta/wiki.toml: confirm fails after the pull with the coded
+    wiki.settings_missing (rc 2), nothing written or pushed, the proposal kept."""
+    from spine.cli import main
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    s = _Decide(tmp_path, monkeypatch, settings=False)
+    proposal = s.propose()
+    before = s.origin_log()
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["facts", "confirm", str(proposal), "--sink", "facts",
+                 "--config", str(s.cfg)]) == 2
+    assert_said(capsys.readouterr().out, "wiki.settings_missing",
+                f"{proposal}: sink 'facts': {s.repo}: no _meta/wiki.toml; run `spine wiki init`")
+    assert s.origin_log() == before
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+    assert s.clean_at_origin()
+    (kept,) = s.proposals()
+    assert kept.id == proposal
 
 
 def _moving_origin(s: _Decide, monkeypatch, edits: list[dict]) -> list[int]:

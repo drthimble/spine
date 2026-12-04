@@ -298,6 +298,57 @@ def test_wiki_settings_of_the_facts_wiki(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
+def test_a_failed_push_of_the_facts_wiki_settings_leaves_a_clean_clone(tmp_path, monkeypatch,
+                                                                       capsys):
+    """The facts wiki's sync only fast-forwards, so its settings are never left committed in the
+    clone: a push that fails puts the clone back at origin (no commit ahead, no file), rc 2, and
+    says nothing was published; the same command again, once pushing works, publishes. So for
+    `wiki settings`: the clone keeps origin's settings."""
+    from spine.wiki.settings import read_settings
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch, clone=False, settings=False)
+    hook = s.origin / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    origin_head = git(s.origin, "rev-parse", "main").stdout
+    init = ["wiki", "init", "--sink", "facts", "--config", str(s.cfg)]
+    capsys.readouterr()
+    assert main(init) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == [f"wiki init: cloned {WEB_URL} into {s.repo}",
+                       f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages yes)"]
+    error = "\n".join(out[2:])                     # git's report may span lines
+    assert error.startswith("sink 'facts': _meta/wiki.toml not published: git push to main "
+                            "failed: ") and "no pushes today" in error
+    assert error.endswith("; the clone is back at origin/main; run the command again once "
+                          "pushing works")
+    assert git(s.repo, "rev-parse", "HEAD").stdout == origin_head
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert not (s.repo / "_meta" / "wiki.toml").exists()
+    hook.unlink()
+    assert main(init) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: {s.repo} is already set up",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages yes)",
+        "  pushed to main"]
+    assert git(s.origin, "show", "main:_meta/wiki.toml").stdout == (
+        s.repo / "_meta" / "wiki.toml").read_text(encoding="utf-8")
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    origin_head = git(s.origin, "rev-parse", "main").stdout
+    assert main(["wiki", "settings", "--sink", "facts", "--pages", "no",
+                 "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.rstrip("\n").endswith(
+        "; the clone is back at origin/main; run the command again once pushing works")
+    assert git(s.repo, "rev-parse", "HEAD").stdout == origin_head
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert read_settings(s.repo).pages is True
+    hook.unlink()
+    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+
+
+@needs_git
 def test_a_facts_sink_without_settings_does_not_run(tmp_path, monkeypatch, capsys):
     """A facts wiki without _meta/wiki.toml: the sink is skipped (rc 2) with the coded
     wiki.settings_missing, before any LLM client is built; nothing goes into its inbox."""

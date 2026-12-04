@@ -1042,8 +1042,12 @@ def _commit_settings(args, resolved, sink) -> int:
     not commit; a sync never commits it), and publish as every change of the wiki is (the
     sink's `publisher`: pushed, or a pull request, which is named; nothing without a publisher
     or when there is nothing to publish); rc 2 when the commit fails (`sink '<name>': <why>`)
-    or publishing does (`sink '<name>': _meta/wiki.toml committed, but publish failed: <why>`:
-    the next run publishes it)."""
+    or publishing does. A wiki keeps its commit (`sink '<name>': _meta/wiki.toml committed, but
+    publish failed: <why>`: the next run publishes it). A facts sink's clone must never be
+    ahead of origin (its sync only fast-forwards), so it is put back to origin/<branch>
+    (decide.reset_clone: the commit and the file as written are gone) and nothing is published
+    (`sink '<name>': _meta/wiki.toml not published: <why>; the clone is back at
+    origin/<branch>; run the command again once pushing works`)."""
     name = resolved.config.name
     try:
         commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
@@ -1054,8 +1058,17 @@ def _commit_settings(args, resolved, sink) -> int:
         published = ({} if publisher is None
                      else publisher.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT))
     except WikiRepoError as exc:
-        return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish failed: "
-                            f"{exc}")
+        if resolved.config.provider != "facts":
+            return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish "
+                                f"failed: {exc}")
+        branch = resolved.config.branch
+        failure = f"sink {name!r}: {SETTINGS_FILE} not published: {exc}"
+        try:
+            decide.reset_clone(Path(sink.repo), branch, failure)
+        except decide.FactsError as reset_failed:
+            return _error(args, str(reset_failed))
+        return _error(args, f"{failure}; the clone is back at origin/{branch}; run the command "
+                            f"again once pushing works")
     if published.get("pull_request"):
         print(f"  pull request {published['pull_request']}")
     elif published.get("pushed"):
@@ -1581,14 +1594,14 @@ def _cmd_facts_decide(args) -> int:
                 # other error; the others still run.
                 record["failed"].append(proposal_id)
                 text = exc.text if isinstance(exc, wiring.SinkSetupError) else str(exc)
-                errors.append(f"{proposal_id}: {text}")
-                print(errors[-1])
+                errors.append(coded(f"{proposal_id}: {text}", text))
+                say(errors[-1])
                 continue
             record[decided.outcome].append(proposal_id)
             note = f" ({decided.message})" if decided.message else ""
             print(f"{proposal_id}: {decided.outcome}{note}")
     if errors:
-        args._run_details["error"] = "\n".join(errors)
+        args._run_details["error"] = coded("\n".join(errors), *errors)
         return 2
     return 0
 

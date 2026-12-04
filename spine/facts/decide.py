@@ -119,7 +119,9 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     """Write the edit of the proposal `id` into the facts wiki of `sink` (its clone, `repo`):
     1. the proposal (unknown: FactsError) and spine.toml's `author` (missing: FactsError),
        before anything is pulled or written; then the pull (_pull: uncommitted changes, commits
-       origin lacks and any other failure are a FactsError, nothing written);
+       origin lacks and any other failure are a FactsError, nothing written) and the facts
+       wiki's settings (wiring.wiki_settings: without a valid _meta/wiki.toml its
+       SinkSetupError, coded wiki.settings_missing for a missing one, nothing written);
     2. apply the edit to the page's text (edits.apply); its `old` not exactly once there (or
        the page gone): the proposal is released, its entries stay in the inbox: "changed";
        an edit that would touch the front matter is a FactsError;
@@ -141,6 +143,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
     repo, branch = Path(sink.repo), sink.branch
     _pull(publisher)
+    wiring.wiki_settings(sink)              # every wiki has a maintainer, the facts wiki too
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
         after = None if text is None else apply(
@@ -157,7 +160,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
                                      _message(cfg.author, proposal), author=author)
         except (OSError, WikiRepoError) as exc:
             failure = f"writing {proposal.page} failed: {_reason(exc)}"
-            _reset(repo, branch, failure)
+            reset_clone(repo, branch, failure)
             raise FactsError(failure) from None
         if not committed:
             done = f"{proposal.page} says so already"
@@ -169,7 +172,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         failure = f"git push to {branch} failed: {pushed.stderr}"
         if auth_refused(failure):
             failure += f" ({token_hint(wiring.token_source(sink))})"
-        _reset(repo, branch, failure)
+        reset_clone(repo, branch, failure)
         if not behind(pushed) or attempt == 2:
             raise FactsError(failure)
         _pull(publisher)                              # another push came first
@@ -208,10 +211,10 @@ def _reason(exc: Exception) -> str:
     return os_reason(exc) if isinstance(exc, OSError) else str(exc)
 
 
-def _reset(repo: Path, branch: str, failure: str) -> None:
+def reset_clone(repo: Path, branch: str, failure: str) -> None:
     """Put the clone back to origin/<branch> as last fetched, after `failure`: the local commit
     and the written page are gone (files git does not track stay). When that fails too, a
-    FactsError names both."""
+    FactsError names both. Also for the facts wiki's settings whose push failed (spine.cli)."""
     try:
         git.output(repo, "reset", "-q", "--hard", f"origin/{branch}")
     except WikiRepoError as exc:
