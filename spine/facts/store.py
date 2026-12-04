@@ -59,7 +59,7 @@ def _entry(row) -> Entry:
     return Entry(row[0], Fact(*row[1:10], tuple(json.loads(row[10])), *row[11:14]), row[14])
 
 
-def _keys(fact: Fact) -> tuple[str, str]:
+def fact_key(fact: Fact) -> tuple[str, str]:
     """The basket's key of `fact`: its normalized topic + key, and scope."""
     return norm(f"{fact.topic} {fact.key}"), norm(fact.scope)
 
@@ -115,7 +115,7 @@ class FactStore:
             row = self._con.execute(
                 "SELECT id, chat_date, proposal, value FROM fact_inbox "
                 "WHERE sink = ? AND norm_key = ? AND norm_scope = ?",
-                (sink, *_keys(fact))).fetchone()
+                (sink, *fact_key(fact))).fetchone()
             if row is None:
                 self._insert(sink, fact)
                 return True
@@ -144,9 +144,9 @@ class FactStore:
         deleted). One transaction."""
         by_key: dict[tuple[str, str], Fact] = {}
         for fact in facts:
-            if _keys(fact) in by_key:
+            if fact_key(fact) in by_key:
                 raise ValueError(f"fact {fact.topic} {fact.key!r} ({fact.scope}) given twice")
-            by_key[_keys(fact)] = fact
+            by_key[fact_key(fact)] = fact
         new = 0
         with self._con:
             rows = {(norm_key, norm_scope): (entry_id, proposal, value, settled)
@@ -337,7 +337,7 @@ class FactStore:
         self._con.execute(
             f"INSERT INTO fact_inbox (sink, norm_key, norm_scope, {_FACT_COLS}) "
             f"VALUES (?, ?, ?, {', '.join('?' * len(_values(fact)))})",
-            (sink, *_keys(fact), *_values(fact)))
+            (sink, *fact_key(fact), *_values(fact)))
 
     def _overwrite(self, entry_id: int, proposal: int | None, fact: Fact) -> None:
         """Inside a transaction: `fact` replaces the entry `entry_id` (another value): it keeps

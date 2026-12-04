@@ -31,3 +31,10 @@ def test_missing_or_malformed_hard_facts_give_nothing():
     assert candidates_of({"hard_facts": None}, document_id="d", chat_date="2026-01-01") == []
     assert candidates_of({"hard_facts": ["x", 3, {"key": "k"}]},
                          document_id="d", chat_date="2026-01-01") == []
+
+
+def test_tags_and_title_go_with_each_fact():
+    got = candidates_of({"hard_facts": [_fact()]}, document_id="doc1", chat_date="2026-11-30",
+                        tags=["homelab", "ai"], title="Ports")
+    assert got[0].tags == ("homelab", "ai") and got[0].title == "Ports"
+    assert got[0].user == "" and got[0].chat_path is None

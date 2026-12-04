@@ -92,6 +92,13 @@ class EnrichStore:
         e = self.get(document_id)
         return () if e is None else e.tags
 
+    def recent(self, oldest: str) -> list[str]:
+        """The ids of the enriched chats whose chat_date is not before `oldest` (an ISO date,
+        compared as strings), sorted."""
+        return [row[0] for row in self._con.execute(
+            "SELECT document_id FROM enrichments WHERE chat_date >= ? ORDER BY document_id",
+            (oldest,))]
+
     def forget(self, document_id: str) -> None:
         """Drop the chat's enrichment (it was deleted)."""
         self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
