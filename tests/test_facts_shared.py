@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import pytest
 
+from spine.facts import shared
 from spine.facts.shared import (
     FactsFileError,
     FactsSetup,
@@ -62,6 +64,14 @@ def _entry(**over) -> dict:
     json.dumps({"facts": [_entry(key=None)]}),
     json.dumps({"facts": [{k: v for k, v in _entry().items() if k != "value"}]}),
     json.dumps({"facts": [_entry(extra="x")]}),
+    json.dumps({"facts": [_entry(key=" ")]}),
+    json.dumps({"facts": [_entry(chat_id="")]}),
+    json.dumps({"facts": [_entry(chat_date="2026-11-10T08:00:00+00:00")]}),
+    json.dumps({"facts": [_entry(chat_date="2026-02-30")]}),
+    json.dumps({"facts": [_entry(chat_date="１２３４-11-10")]}),
+    json.dumps({"facts": [_entry(value="a\ud800b")]}),        # json escapes it: "\\ud800"
+    json.dumps({"facts": [_entry(tags=["\udfff"])]}),
+    json.dumps({"facts": [_entry(chat_path="chats/\ud800.md")]}),
 ])
 def test_parse_refuses(text):
     with pytest.raises(FactsFileError):
@@ -92,6 +102,56 @@ def test_read_facts_files(tmp_path):
     assert "colon" in reasons["_facts/x:y.json"]
 
 
+def test_parse_refuses_too_many_facts(monkeypatch):
+    monkeypatch.setattr(shared, "MAX_FACTS", 1)
+    text = render_facts_file([fact("a"), fact("b")])
+    with pytest.raises(FactsFileError, match="more than 1 facts"):
+        parse_facts_file(text, "otto")
+    assert len(parse_facts_file(render_facts_file([fact("a")]), "otto")) == 1
+
+
+def test_render_leaves_out_what_cannot_be_read_back():
+    """A lone surrogate (an LLM's JSON can carry one), an empty key or chat id, no date: the
+    fact stays out, so the text always encodes as UTF-8 and parses again."""
+    good = fact("good")
+    bad = [fact("bad", "a\ud800b"), fact("bad2", tags=("\udfff",)), fact(" "),
+           fact("x", chat=""), fact("y", chat_date=""), fact("z", chat_path="\ud800")]
+    text = render_facts_file([*bad, good])
+    text.encode("utf-8")
+    assert parse_facts_file(text, "otto") == [replace(good, user="otto")]
+
+
+def test_render_writes_the_day_only():
+    text = render_facts_file([fact(chat_date="2026-11-10T08:30:00+00:00")])
+    assert '"chat_date": "2026-11-10"' in text and "08:30" not in text
+    assert parse_facts_file(text, "otto") == [fact(chat_date="2026-11-10", user="otto")]
+
+
+def test_read_facts_files_refuses_large_files(tmp_path, monkeypatch):
+    folder = tmp_path / "_facts"
+    folder.mkdir()
+    small = render_facts_file([])
+    (folder / "otto.json").write_text(small, encoding="utf-8")
+    (folder / "karl.json").write_text(render_facts_file([fact()]), encoding="utf-8")
+    monkeypatch.setattr(shared, "MAX_FILE_BYTES", len(small))
+    assert read_facts_files(tmp_path) == (
+        [], [("_facts/karl.json", f"larger than {len(small)} bytes")])
+
+
+def test_read_facts_files_refuses_names_that_differ_only_in_case(tmp_path, monkeypatch):
+    """Two files whose names differ only in letter case are one problem, neither read (the
+    test lists them itself: on a case-insensitive file system there is only one)."""
+    folder = tmp_path / "_facts"
+    folder.mkdir()
+    for name in ("otto.json", "karl.json"):
+        (folder / name).write_text(render_facts_file([fact(user="")]), encoding="utf-8")
+    listed = [folder / "otto.json", folder / "Otto.json", folder / "karl.json"]
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(listed))
+    facts, problems = read_facts_files(tmp_path)
+    assert facts == [fact(user="karl")]
+    assert problems == [("_facts/Otto.json", "differs only in letter case from _facts/otto.json")]
+
+
 def test_read_facts_files_refuses_a_linked_folder(tmp_path):
     (tmp_path / "elsewhere").mkdir()
     (tmp_path / "elsewhere" / "otto.json").write_text(render_facts_file([fact()]),
@@ -101,10 +161,12 @@ def test_read_facts_files_refuses_a_linked_folder(tmp_path):
 
 
 def test_facts_path_refuses():
-    for name in ("a/b", "a\\b", "..x", ".otto", "a:b", "", "spine", " otto"):
+    for name in ("a/b", "a\\b", "..x", ".otto", "a:b", "", "spine", " otto", "a" * 196,
+                 "ä" * 98, "a\ud800"):
         with pytest.raises(ValueError, match="_facts"):
             facts_path(name)
     assert facts_path("tcgoellnitz") == "_facts/tcgoellnitz.json"
+    assert facts_path("a" * 195) == f"_facts/{'a' * 195}.json"           # 200 bytes
 
 
 def test_newest_across_users():
@@ -154,6 +216,10 @@ def test_own_facts_newest_per_key():
     got = own_facts([], ["perplexity:a", "perplexity:b"], lambda chat: "deliver",
                     {"perplexity:a": [older], "perplexity:b": [newer]}.get, "2026-11-01")
     assert got == [newer]
+    broken = replace(newer, value="\ud800")           # cannot be written: the older one stays
+    got = own_facts([], ["perplexity:a", "perplexity:b"], lambda chat: "deliver",
+                    {"perplexity:a": [older], "perplexity:b": [broken]}.get, "2026-11-01")
+    assert got == [older]
 
 
 def test_facts_setup_oldest():
