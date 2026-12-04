@@ -75,9 +75,7 @@ def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore,
         try:
             refuse_linked(repo, repo / page)              # never a link's target
             text = (repo / page).read_text(encoding="utf-8")
-            dropped: list[str] = []
-            edits = page_edits(client, page, text, [e.fact for e in on_page], tally,
-                               dropped=dropped)
+            edits, dropped = page_edits(client, page, text, [e.fact for e in on_page], tally)
         except FactsLLMError as exc:
             failed.append([page, str(exc)])
             if exc.invalid:

@@ -139,15 +139,12 @@ def check_edits(text: str, edits: list[Edit], n: int) -> None:
     exactly once in the text or that reaches into the front matter (confirm never edits it), two
     changes whose `old` share a character, a change that names no entry, an entry index twice,
     not at all or outside range(n). `same` edits need no `old`."""
-    front_matter = front_matter_length(text)
-    spans: list[tuple[int, int, int]] = []
-    seen: set[int] = set()
-    for number, edit in enumerate(edits):
-        error = _edit_error(text, front_matter, number, edit, n, seen, spans)
-        if error is not None:
-            raise ValueError(error)
+    kept, dropped = valid_edits(text, edits, n)
+    if dropped:
+        raise ValueError(dropped[0])
+    named = {index for edit in kept for index in edit.entries}
     for index in range(n):
-        if index not in seen:
+        if index not in named:
             raise ValueError(f"entry {index} has no edit")
 
 

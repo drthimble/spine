@@ -172,15 +172,14 @@ def route_by_tags(client, index: list[PageInfo], facts: list[Fact],
     return result
 
 
-def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally, *,
-               dropped: list[str] | None = None) -> list[Edit]:
+def page_edits(client, path: str, text: str, facts: list[Fact],
+               tally: LLMTally) -> tuple[list[Edit], list[str]]:
     """The edits that put `facts` on the page `path` with the full `text`, checked with
     check_edits and the value check, an `old` that differs from the page only in spaces at line
-    ends taken as the page has it (fit_old). Raises FactsLLMError. With `dropped` (a list), an
-    answer still invalid after the repair round keeps the edits that hold on their own
-    (valid_edits and the value check, each edit alone) and `dropped` gets why each other one
-    went: its facts are named by no edit and wait for the next run. Nothing kept: FactsLLMError
-    as without."""
+    ends taken as the page has it (fit_old), and why each edit left out went. An answer still
+    invalid after the repair round keeps the edits that hold on their own (valid_edits and the
+    value check, each edit alone): the facts of the others are named by no edit and wait for
+    the next run. Raises FactsLLMError when nothing is kept."""
     answered: list[list[Edit]] = []         # the edits of the latest answer that parsed
     edit = strict_object({"kind": {"type": "string", "enum": ["change", "same"]},
                           "entries": {"type": "array", "items": {"type": "integer"}},
@@ -212,9 +211,9 @@ def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally,
     user = (f"Page {path}:\n<<<PAGE\n{text}\nPAGE>>>\n\nFacts:\n{_facts_text(facts)}")
     try:
         return _ask(client, _prompt("page.md"), user, response_format, validate, tally,
-                    f"edits for {path}")
+                    f"edits for {path}"), []
     except FactsLLMError:
-        if dropped is None or not answered:
+        if not answered:
             raise
         edits = answered[0]
         fitting, reasons = valid_edits(text, edits, len(facts))
@@ -229,5 +228,4 @@ def page_edits(client, path: str, text: str, facts: list[Fact], tally: LLMTally,
                 reasons.append(error)
         if not kept:
             raise
-        dropped.extend(reasons)
-        return kept
+        return kept, reasons
