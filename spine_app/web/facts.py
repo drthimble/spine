@@ -103,7 +103,7 @@ def decide(command: str):
                      one_step(("facts", command, *ids, *only, "--sink", name)))
     if code:
         return _to_page(error=code)
-    page = form.get("page")                 # back at the page of the facts wiki decided on
+    page = form.get("page")                 # back at the page of the wiki decided on
     return _to_page(_anchor=page_anchor(name, page) if page else None)
 
 

@@ -257,9 +257,9 @@ def _latest(chats: Iterable[ChatRecord]) -> str:
 
 def _latest_in(chats: Iterable[ChatRecord], pages: Mapping[str, PageStatus],
                loose: Iterable[PageRecord], pack: LanguagePack) -> str:
-    """The date of the newest chat in the pack's format; without chats (a facts wiki) the newest
-    `updated` of the human and agent pages (those of the topics in `pages` and the `loose`
-    ones); the pack's word for nothing when neither has a date."""
+    """The date of the newest chat in the pack's format; without chats (a wiki that accepts no
+    chats) the newest `updated` of the human and agent pages (those of the topics in `pages`
+    and the `loose` ones); the pack's word for nothing when neither has a date."""
     newest = max((chat.chat_date[:10] for chat in chats), default=None)
     if newest is None:
         records = [*(page for status in pages.values() for page in status.pages), *loose]

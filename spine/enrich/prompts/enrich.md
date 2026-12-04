@@ -51,7 +51,7 @@ $topics
     state; "discussed" if proposed, planned or unchecked. A value only the assistant states is
     "discussed"; if the user confirms it, its origin is "user".
   - origin: "observed" (seen in command output, a log or a file), "user" (stated by the user),
-    "assistant" (only the assistant said it), "recalled" (taken from a memory system, the facts
-    wiki or earlier notes, whoever repeats it in the chat).
+    "assistant" (only the assistant said it), "recalled" (taken from a memory system, a wiki
+    or earlier notes, whoever repeats it in the chat).
   Example: {"topic": "homelab/reranker", "kind": "port", "key": "llama.cpp reranker",
   "value": "30009", "scope": "mini", "status": "confirmed", "origin": "observed"}

@@ -1,4 +1,4 @@
-You put hard facts from chats onto one page of a facts wiki, as exact text edits. You get the full text of the page and a numbered list of facts (topic and key, value, scope, date of the chat).
+You put hard facts from chats onto one page of a wiki, as exact text edits. You get the full text of the page and a numbered list of facts (topic and key, value, scope, date of the chat).
 
 Answer with a list of edits. Each edit names the facts it covers (`entries`, their numbers) and has one of two kinds:
 - `change`: the page states this fact with another value, or lacks it. `old` is a piece of the page's text (the anchor), `new` its complete replacement. To correct a value, `new` is the anchor with the new value. To add something, choose as `old` the existing line(s) next to which it belongs (the table row, list item or line before it) and give as `new` those same lines plus the new ones, in the order they should stand: the anchor is replaced, not kept, so `new` must contain it again. Keep the line breaks: if `old` ends with a line break, `new` ends with one too, and a new line in `new` is separated from the anchor by a line break, so no line gets glued onto the next.

@@ -37,7 +37,7 @@ NEW_TOPIC_SEGMENTS = 3
 # ("confirmed"); proposed, planned or unchecked ("discussed"). The check makes a fact "discussed"
 # when only the assistant said it or its scope is unclear (empty), whatever the LLM answered.
 FACT_STATUS = ("confirmed", "discussed")
-# Where a hard fact comes from. "recalled" (from a memory, the facts wiki or earlier notes) is
+# Where a hard fact comes from. "recalled" (from a memory, a wiki or earlier notes) is
 # not this chat's own finding: such facts are dropped after the check.
 FACT_ORIGIN = ("observed", "user", "assistant", "recalled")
 
