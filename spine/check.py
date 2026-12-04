@@ -377,9 +377,10 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     the token's rights on the branch: spine pushes straight to it, so a token that cannot push
     there fails, protected or not (with publish's push_rights_hint). When the forge cannot tell
     (GitHub: a protected branch, unless the user is an admin whose rule for admins can be read)
-    it is a warning, never a failure: a rejected push says so. Without a token the forge's answer is an anonymous user's (a 404,
-    or no right to push) and git pushes with the user's own credentials, whose rights cannot be
-    checked: a protected branch is a warning, any other branch ok (_NO_TOKEN). A forge error is
+    it is a warning, never a failure: a rejected push says so. Without a token the forge's
+    answer is an anonymous user's (a 404, or no right to push) and git pushes with the user's
+    own credentials, whose rights cannot be checked: a protected branch is a warning, any other
+    branch ok (_NO_TOKEN). A forge error is
     the detail as _forge_failure gives it, with the hint at the token's source (`source`).
     Raises WikiRepoError."""
     publisher = wiki.publisher

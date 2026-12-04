@@ -203,7 +203,9 @@ the wiki, and the chat's tags.
 - `spine delete` of a chat removes its entries in your own basket, settled or not, with the
   proposals they are part of, and takes them out of your facts file; the other facts of those
   proposals are routed again by the next sync. So does a restore that deletes again what was
-  deleted since the backup.
+  deleted since the backup. Another maintainer's basket is not touched: its open entries of
+  the chat leave at its next run (their key is in no file), its tombstones only when they age
+  out.
 
 ## `max_chat_age_days`
 

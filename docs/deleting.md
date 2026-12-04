@@ -50,7 +50,18 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. Only once **every** configured sink that can delete has deleted it in this run: the chat's
    events are removed from the SSOT, then its enrichment, its approvals for every sink and its
-   entries in the facts basket (see [facts.md](facts.md#the-basket)).
+   entries in this instance's facts basket, with their proposals (see
+   [facts.md](facts.md#the-basket)).
+
+The facts basket lives in the SSOT of the wiki maintainer's instance; a delete cleans only the
+local SSOT. When you delete a chat on your own instance and someone else maintains the wiki, the
+chat's facts leave your `_facts/<name>.json` (step 2), and the maintainer's basket follows at the
+maintainer's next run: an open entry whose key no facts file has any more is deleted, with its
+proposal (if another chat still has the key, the entry stays with that chat as its evidence).
+Settled entries (a fact decided, already on the page, fitting no page, or failed) stay as they
+are, with the deleted chat as their evidence (its id, title, chat file and your name), until
+they age out `max_chat_age_days` after their decision (see
+[facts.md](facts.md#max_chat_age_days)).
 
 If a sink fails (`failed: <reason>`), or `--sink` left out a sink that can delete, the chat stays
 on the delete list **with its events**: ingest, sync, the enrichment and the approvals skip it
