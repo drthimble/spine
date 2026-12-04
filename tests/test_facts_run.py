@@ -223,14 +223,33 @@ def test_an_invalid_edit_drops_alone_the_valid_ones_become_proposals(tmp_path):
     assert w.run(facts) == counts(inbox=1) and w.client.calls == []
 
 
-def test_an_entry_older_than_oldest_ages_out_with_its_proposal(tmp_path):
+def test_an_entry_older_than_oldest_goes_with_its_proposal(tmp_path):
+    """A fact older than `oldest` counts as absent: its open entry is gone with its proposal."""
     w = _Wiki(tmp_path)
     old = fact(chat_date="2026-11-01")
     w.run([old], routes(PAGE), edits(GRAFANA))           # the oldest day still counts
     assert len(w.proposals()) == 1
     result = w.run([old], oldest="2026-11-02")
-    assert result == counts(expired=1)
+    assert result == counts(gone=1)
     assert w.proposals() == [] and w.inbox() == 0 and w.client.calls == []
+
+
+def test_a_stale_fact_in_another_file_neither_churns_nor_overwrites_a_tombstone(tmp_path):
+    """Karl's instance no longer syncs: his file keeps a fact older than `oldest`. Run after run
+    it changes nothing (no entry, no call), and the rejected tombstone of Otto's other value
+    stays: when Otto's value comes back, it is still rejected."""
+    w = _Wiki(tmp_path)
+    otto = fact("3001", user="otto", chat="c1", chat_date="2026-11-20")
+    w.run([otto], routes(PAGE), edits(GRAFANA))
+    (proposal,) = w.proposals()
+    with closing(FactStore(w.db)) as store:
+        store.resolve(SINK, proposal.id, "rejected")
+    stale = fact("3005", user="karl", chat="c9", chat_date="2026-10-15")
+    for _ in range(3):
+        assert w.run([stale]) == counts()                # no reply queued: a call would fail
+        assert w.client.calls == [] and w.inbox() == 0
+    assert w.run([otto, stale]) == counts() and w.client.calls == []
+    assert w.proposals() == [] and w.inbox() == 0
 
 
 def test_a_linked_page_never_reaches_the_llm(tmp_path):

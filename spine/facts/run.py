@@ -20,10 +20,14 @@ from spine.wiki.repo import refuse_linked
 def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore, client,
               oldest: str) -> dict:
     """The run over the basket of `sink` on the working copy `repo`, with `facts` from all
-    users' facts files (read_facts_files). The newest fact per key and scope sets the basket
+    users' facts files (read_facts_files). A fact whose chat_date is before `oldest` counts as
+    absent (a stale file of a user who no longer syncs neither re-inserts it nor overwrites a
+    tombstone every run). The newest of the others per key and scope sets the basket
     (FactStore.take: `new` counts the entries added or overwritten, `gone` the open ones whose
-    key is in no file, deleted with their proposals); then entries older than `oldest` leave it
-    with their proposals (`expired` counts the open ones). The human pages of `repo` with their
+    key is in no file or only in stale facts, deleted with their proposals); then entries older
+    than `oldest` leave it with their proposals (`expired` counts the open ones; after take it
+    is 0, as every open entry then holds a fresh fact's chat_date: only tombstones age out here,
+    silently). The human pages of `repo` with their
     tags are noted (FactStore.note_pages): a new page or changed tags re-open the unrouted
     entries (`reopened`). Every open entry without a proposal is routed (route_by_tags: only
     pages whose tags match the fact's, no call without one); one that fits no page is settled
@@ -40,7 +44,7 @@ def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore,
     FactsLLMError (the basket stays as take and expire left it). Returns the counts of the
     run."""
     repo, tally = Path(repo), LLMTally()
-    new, gone = store.take(sink, newest(facts))
+    new, gone = store.take(sink, newest(f for f in facts if f.chat_date >= oldest))
     counts = {"new": new, "gone": gone, "expired": store.expire(sink, oldest), "reopened": 0,
               "routed": 0, "unrouted": 0, "pages": 0, "proposals": 0, "same": 0, "failed": 0}
     failed: list[list[str]] = []
