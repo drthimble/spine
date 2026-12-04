@@ -1,5 +1,6 @@
 import pytest
 
+from spine.wiki.repo import LinkedFileError
 from spine.wiki.settings import (
     SETTINGS_FILE,
     WikiSettings,
@@ -21,6 +22,17 @@ def _write(repo, text):
 
 def test_missing_file_is_none(tmp_path):
     assert read_settings(tmp_path) is None
+
+
+def test_a_linked_settings_file_is_refused_unread(tmp_path):
+    """_meta/wiki.toml can be committed as a symbolic link: it is never followed."""
+    outside = tmp_path / "outside.toml"
+    outside.write_text('maintainer = "anna"\n', encoding="utf-8")
+    repo = tmp_path / "repo"
+    (repo / SETTINGS_FILE).parent.mkdir(parents=True)
+    (repo / SETTINGS_FILE).symlink_to(outside)
+    with pytest.raises(LinkedFileError):
+        read_settings(repo)
 
 
 def test_defaults():

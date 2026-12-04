@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.wiki.authors import name_problem
-from spine.wiki.repo import write_file
+from spine.wiki.repo import read_wiki_file, write_file
 
 SETTINGS_FILE = "_meta/wiki.toml"
 # The message of the commit of a settings file Spine wrote (`spine wiki init`, `spine wiki
@@ -56,10 +56,10 @@ class WikiSettings:
 def read_settings(repo: Path) -> WikiSettings | None:
     """The settings of the wiki in `repo`; None when the file is missing. Raises
     WikiSettingsError for invalid TOML, an unknown key, a missing `maintainer` or any value
-    WikiSettings refuses."""
-    path = Path(repo) / SETTINGS_FILE
+    WikiSettings refuses; a file that is a symbolic link (or lies outside `repo`) is refused
+    unread (read_wiki_file: LinkedFileError)."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_wiki_file(Path(repo), Path(repo) / SETTINGS_FILE)
     except FileNotFoundError:
         return None
     try:
