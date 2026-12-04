@@ -274,7 +274,7 @@ def test_delete_forgets_the_chats_facts(tmp_path):
     facts = FactStore(tmp_path / "t.db")
     facts.take("facts", [fact(doc, "a"), fact(other, "b"), fact(doc, "c")])
     by_key = {e.fact.key: e.id for e in facts.unassigned("facts")}
-    pid = facts.add_proposal("facts", "p.md", "change", "o", "n", "r",
+    pid = facts.add_proposal("facts", "p.md", "o", "n", "r",
                              [by_key["a"], by_key["b"]], when=ING)
     facts.settle("facts", [by_key["c"]], "same")
     delete_document(doc, log=log, sinks=[("bad", FailingDeleteSink())], deleted_at=ING,

@@ -73,12 +73,12 @@ def inst(tmp_path):
     with closing(FactStore(db)) as store:
         store.take("facts", TAKEN)
         by_key = {e.fact.key: e.id for e in store.unassigned("facts")}
-        store.add_proposal("facts", PORTS, "change", "| 3000 | Grafana |", "| 3001 | Grafana |",
+        store.add_proposal("facts", PORTS, "| 3000 | Grafana |", "| 3001 | Grafana |",
                            "Another port.", [by_key["Grafana port"]], when="2026-12-01T00:00:00")
-        store.add_proposal("facts", PORTS, "change", "| 9090 | Prometheus |",
+        store.add_proposal("facts", PORTS, "| 9090 | Prometheus |",
                            "| 9091 | Prometheus |", "Newer.", [by_key["Prometheus port"]],
                            when="2026-12-01T00:00:00")
-        store.add_proposal("facts", HOSTS, "change", "| mini | 10.0.0.2 |", "| mini | 10.0.0.3 |",
+        store.add_proposal("facts", HOSTS, "| mini | 10.0.0.2 |", "| mini | 10.0.0.3 |",
                            "New address.", [by_key["mini ip"]], when="2026-12-01T00:00:00")
     return inst
 
@@ -316,7 +316,7 @@ def test_no_per_fact_with_more_than_one_fact(client, inst, runner):
         extra = [e.id for e in store.unassigned("facts") if e.fact.key in ("mini ssh", "mini user")]
         store.release("facts", two.id)
         ids = [e.id for e in two.entries] + extra
-        pid = store.add_proposal("facts", HOSTS, "change", two.old, two.new, "two", ids,
+        pid = store.add_proposal("facts", HOSTS, two.old, two.new, "two", ids,
                                  when="2026-12-01T00:00:00+00:00")
     page = _page(client)
     item = page.one(f'[data-proposal="{pid}"]')
@@ -368,7 +368,7 @@ def test_two_wikis_whose_facts_are_decided_here_each_have_their_card(client, ins
     with closing(FactStore(inst.home / "spine.db")) as store:
         store.take("home", [fact("mini ip", "10.0.0.4")])
         (entry,) = store.unassigned("home")
-        pid = store.add_proposal("home", HOSTS, "change", "| mini | 10.0.0.2 |",
+        pid = store.add_proposal("home", HOSTS, "| mini | 10.0.0.2 |",
                                  "| mini | 10.0.0.4 |", "Home.", [entry.id],
                                  when="2026-12-01T00:00:00")
     page = _page(client)
@@ -398,7 +398,7 @@ def _otto(inst, *facts) -> int:
         store.take("facts", (*TAKEN, *facts))
         keys = {f.key for f in facts}
         ids = [e.id for e in store.unassigned("facts") if e.fact.key in keys]
-        return store.add_proposal("facts", HOSTS, "change", "| mini | 10.0.0.2 |",
+        return store.add_proposal("facts", HOSTS, "| mini | 10.0.0.2 |",
                                   "| mini | 10.0.0.9 |", "Otto's.", ids,
                                   when="2026-12-01T00:00:00")
 

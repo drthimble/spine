@@ -117,24 +117,17 @@ def test_page_index_title_and_headings(tmp_path):
 
 
 def test_apply_change_and_not_unique():
-    assert apply("a\nb\n", "change", "b", "c") == "a\nc\n"
-    assert apply("b\nb\n", "change", "b", "c") is None
-    assert apply("a\n", "change", "zz", "c") is None
-    assert apply("a\n", "change", "", "c") is None
-
-
-def test_apply_knows_no_other_kind():
-    """`change` is the only kind apply knows: an `add` (a proposal stored before it was
-    dropped) gives None, the place changed, so confirm puts its facts back for a new match."""
-    assert apply("a\nb\n", "add", "a", "x") is None
-    assert context("a\nb\n", "add", "a", "x") is None
+    assert apply("a\nb\n", "b", "c") == "a\nc\n"
+    assert apply("b\nb\n", "b", "c") is None
+    assert apply("a\n", "zz", "c") is None
+    assert apply("a\n", "", "c") is None
 
 
 def test_change_adds_a_row_by_replacing_its_anchor_with_anchor_and_row():
     """Something new goes in as a change: `old` the line it belongs next to, `new` that line
     and the new one. The anchor stays once, nothing is duplicated."""
     page = "# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n\nEnd\n"
-    after = apply(page, "change", "| 3000 | Grafana |", "| 3000 | Grafana |\n| 3100 | Loki |")
+    after = apply(page, "| 3000 | Grafana |", "| 3000 | Grafana |\n| 3100 | Loki |")
     assert after == ("# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n"
                      "| 3100 | Loki |\n\nEnd\n")
     assert after.count("| 3000 | Grafana |") == 1 and after.count("# Ports") == 1
@@ -143,16 +136,16 @@ def test_change_adds_a_row_by_replacing_its_anchor_with_anchor_and_row():
 def test_change_adds_a_list_item_on_a_crlf_page_bytes_exact():
     page = "# Hosts\r\n\r\n- nas: 10.0.0.2\r\n- mini: 10.0.0.3\r\n"
     old, new = with_line_ends(page, "- nas: 10.0.0.2", "- nas: 10.0.0.2\n- pi: 10.0.0.4")
-    after = apply(page, "change", old, new)
+    after = apply(page, old, new)
     assert after.encode() == (b"# Hosts\r\n\r\n- nas: 10.0.0.2\r\n- pi: 10.0.0.4\r\n"
                               b"- mini: 10.0.0.3\r\n")
     assert after.count("- nas: 10.0.0.2") == 1
-    assert context(page, "change", old, new, lines=1) == [
+    assert context(page, old, new, lines=1) == [
         (" ", "- nas: 10.0.0.2"), ("+", "- pi: 10.0.0.4"), (" ", "- mini: 10.0.0.3")]
 
 
 def test_apply_is_exact_no_fuzzy_whitespace():
-    assert apply("| 3000 |  Grafana |\n", "change", "| 3000 | Grafana |", "x") is None
+    assert apply("| 3000 |  Grafana |\n", "| 3000 | Grafana |", "x") is None
 
 
 def _text() -> str:
@@ -222,7 +215,7 @@ def test_check_edits_same_edits_do_not_overlap_anything():
 
 def test_context_five_lines_each_side():
     text = "".join(f"l{i}\n" for i in range(1, 21))
-    got = context(text, "change", "l10", "X", 5)
+    got = context(text, "l10", "X", 5)
     assert got[0] == (" ", "l5") and got[-1] == (" ", "l15")
     assert ("-", "l10") in got and ("+", "X") in got
     assert len(got) == 5 + 2 + 5
@@ -234,26 +227,26 @@ def test_context_marks_the_gap_between_two_places_of_one_edit():
     text = "".join(f"l{i}\n" for i in range(1, 31))
     old = "".join(f"l{i}\n" for i in range(5, 26))
     new = old.replace("l5\n", "X\n").replace("l25\n", "Y\n")
-    got = context(text, "change", old, new, 5)
+    got = context(text, old, new, 5)
     assert got.count(("@", "…")) == 1
     gap = got.index(("@", "…"))
     assert ("-", "l5") in got[:gap] and ("-", "l25") in got[gap:]
     assert got[gap - 1] == (" ", "l10") and got[gap + 1] == (" ", "l20")
-    assert ("@", "…") not in context(text, "change", "l10", "X", 5)     # one place: no gap
+    assert ("@", "…") not in context(text, "l10", "X", 5)     # one place: no gap
 
 
 def test_context_anchor_kept_and_none():
-    got = context("a\nb\nc\n", "change", "b", "b\nx")
+    got = context("a\nb\nc\n", "b", "b\nx")
     assert got == [(" ", "a"), (" ", "b"), ("+", "x"), (" ", "c")]
-    assert context("a\n", "change", "zz", "x") is None
+    assert context("a\n", "zz", "x") is None
 
 
 def test_context_keeps_lines_that_start_with_dashes_or_pluses():
-    assert context("a\n--port 1\nb\n", "change", "--port 1", "--port 2") == [
+    assert context("a\n--port 1\nb\n", "--port 1", "--port 2") == [
         (" ", "a"), ("-", "--port 1"), ("+", "--port 2"), (" ", "b")]
-    assert context("a\n---\nb\n", "change", "---\n", "") == [
+    assert context("a\n---\nb\n", "---\n", "") == [
         (" ", "a"), ("-", "---"), (" ", "b")]
-    assert context("a\nb\n", "change", "a", "a\n++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
+    assert context("a\nb\n", "a", "a\n++x") == [(" ", "a"), ("+", "++x"), (" ", "b")]
 
 
 def test_with_line_ends_maps_old_and_new_to_crlf_on_a_crlf_page():
@@ -263,19 +256,19 @@ def test_with_line_ends_maps_old_and_new_to_crlf_on_a_crlf_page():
     assert with_line_ends(crlf, "a\r\nb", "x") == ("a\r\nb", "x")
     assert with_line_ends(crlf, "a", "a\nx\ny\n") == ("a", "a\r\nx\r\ny\r\n")
     old, new = with_line_ends(crlf, "a\nb", "x\ny")
-    assert apply(crlf, "change", old, new) == "x\r\ny\r\nc\r\n"
+    assert apply(crlf, old, new) == "x\r\ny\r\nc\r\n"
     old, new = with_line_ends(crlf, "a", "a\nx\ny")
-    assert apply(crlf, "change", old, new) == "a\r\nx\r\ny\r\nb\r\nc\r\n"
-    assert context(crlf, "change", old, new, lines=1) == [(" ", "a"), ("+", "x"), ("+", "y"),
+    assert apply(crlf, old, new) == "a\r\nx\r\ny\r\nb\r\nc\r\n"
+    assert context(crlf, old, new, lines=1) == [(" ", "a"), ("+", "x"), ("+", "y"),
                                                           (" ", "b")]
     # Mixed line ends: an old across a bare LF matches nothing.
     old, new = with_line_ends("a\nb\r\n", "a\nb", "x")
-    assert apply("a\nb\r\n", "change", old, new) is None
+    assert apply("a\nb\r\n", old, new) is None
 
 
 def test_change_at_a_crlf_last_line_without_line_end():
     old, new = with_line_ends("a\r\nb", "b", "b\nx")
-    assert apply("a\r\nb", "change", old, new) == "a\r\nb\r\nx"
+    assert apply("a\r\nb", old, new) == "a\r\nb\r\nx"
 
 
 TABLE = ("### Dev\n\n| Port | Service |\n|------|---------|\n|      |         |  \n\n## Next\n")

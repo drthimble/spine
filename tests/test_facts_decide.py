@@ -120,7 +120,7 @@ class _Decide:
             store.take(SINK, self.taken)
             keys = {f.key for f in facts}
             ids = [e.id for e in store.unassigned(SINK) if e.fact.key in keys]
-            return store.add_proposal(SINK, PAGE, "change", old, new, "The chat names another "
+            return store.add_proposal(SINK, PAGE, old, new, "The chat names another "
                                       "port.", ids, when="2026-12-01T00:00:00+00:00")
 
     def confirm(self, proposal: int) -> Decided:

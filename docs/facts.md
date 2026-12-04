@@ -243,7 +243,7 @@ clone has it now (nothing is pulled). When the edit's `old` text is no longer ex
 the page, it says `the place changed` instead.
 
 ```text
-proposal 12: homelab/ports.md (change)
+proposal 12: homelab/ports.md
 fact 41: homelab Grafana port = 3001, chat perplexity:3f2a… of Ann (2026-11-30)
 reason: The chat names another port.
  | Port | Service |

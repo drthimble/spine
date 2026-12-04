@@ -1516,7 +1516,7 @@ def _cmd_facts_list(args) -> int:
 
 
 def _cmd_facts_show(args) -> int:
-    """`spine facts show ID`: the proposal's page and kind, its facts (`fact <id>: ` and
+    """`spine facts show ID`: the proposal's page, its facts (`fact <id>: ` and
     decide.fact_line, the id for `reject --fact`), the LLM's reason and the edit as a diff with 5
     lines of context against the page in the clone as it is (nothing pulled), or `the place
     changed`. rc 2 for an unknown id or a page that cannot be read."""
@@ -1527,7 +1527,7 @@ def _cmd_facts_show(args) -> int:
             lines = decide.diff(sink_cfg, proposal)
         except decide.FactsError as exc:
             return _error(args, str(exc))
-    print(f"proposal {proposal.id}: {proposal.page} ({proposal.kind})")
+    print(f"proposal {proposal.id}: {proposal.page}")
     for entry in proposal.entries:
         print(f"fact {entry.id}: {decide.fact_line(entry)}")
     print(f"reason: {proposal.reason}")

@@ -263,7 +263,7 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
         f"{second}  {PAGE}  homelab Prometheus port = 9091  2026-11-30"]
     assert main(["facts", "show", str(first), *cfg]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"proposal {first}: {PAGE} (change)",
+        f"proposal {first}: {PAGE}",
         f"fact {s.entry_ids(first)[0]}: homelab Grafana port = 3001, chat doc-1 (2026-11-30)",
         f"fact {s.entry_ids(first)[1]}: homelab Grafana bind = 0.0.0.0, chat doc-2 (2026-11-29)",
         "reason: The chat names another port.",

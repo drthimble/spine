@@ -37,7 +37,6 @@ class Proposal:
     id: int
     sink: str
     page: str
-    kind: str          # "change"
     old: str
     new: str
     reason: str
@@ -228,12 +227,12 @@ class FactStore:
 
     # --- proposals -------------------------------------------------------------------------
 
-    def add_proposal(self, sink: str, page: str, kind: str, old: str, new: str, reason: str,
+    def add_proposal(self, sink: str, page: str, old: str, new: str, reason: str,
                      entry_ids: Iterable[int], *, when: str) -> int:
         with self._con:
             proposal = self._con.execute(
-                "INSERT INTO fact_proposals (sink, page, kind, old, new, reason, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)", (sink, page, kind, old, new, reason, when)
+                "INSERT INTO fact_proposals (sink, page, old, new, reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (sink, page, old, new, reason, when)
             ).lastrowid
             self._con.executemany(
                 "UPDATE fact_inbox SET proposal = ? WHERE sink = ? AND id = ?",
@@ -249,7 +248,7 @@ class FactStore:
     def open(self, sink: str) -> list[Proposal]:
         """The open proposals by page, then by the newest chat_date of their entries, descending."""
         rows = self._con.execute(
-            "SELECT p.id, p.sink, p.page, p.kind, p.old, p.new, p.reason, p.created_at "
+            "SELECT p.id, p.sink, p.page, p.old, p.new, p.reason, p.created_at "
             "FROM fact_proposals p WHERE p.sink = ? "
             "ORDER BY p.page, (SELECT MAX(chat_date) FROM fact_inbox WHERE proposal = p.id) DESC, "
             "p.id", (sink,)).fetchall()
@@ -257,7 +256,7 @@ class FactStore:
 
     def get(self, sink: str, proposal_id: int) -> Proposal | None:
         row = self._con.execute(
-            "SELECT id, sink, page, kind, old, new, reason, created_at FROM fact_proposals "
+            "SELECT id, sink, page, old, new, reason, created_at FROM fact_proposals "
             "WHERE sink = ? AND id = ?", (sink, proposal_id)).fetchone()
         return self._proposal(row) if row else None
 

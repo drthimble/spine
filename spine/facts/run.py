@@ -97,7 +97,7 @@ def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore,
                 store.settle(sink, ids, "same")
                 counts["same"] += len(ids)
             else:
-                store.add_proposal(sink, page, edit.kind, edit.old, edit.new, edit.reason, ids,
+                store.add_proposal(sink, page, edit.old, edit.new, edit.reason, ids,
                                    when=when)
                 counts["proposals"] += 1
     return {"inbox": store.inbox_count(sink), **counts, "calls": tally.calls,

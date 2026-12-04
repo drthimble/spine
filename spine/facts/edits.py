@@ -192,13 +192,10 @@ def fit_old(text: str, edit: Edit) -> Edit:
     return replace(edit, old=found[0].group())
 
 
-def apply(text: str, kind: str, old: str, new: str) -> str | None:
-    """`text` with `old` replaced by `new`, or None if `old` is not exactly once in it or `kind`
-    is not change (a proposal of a kind since dropped: its place counts as changed). Something
+def apply(text: str, old: str, new: str) -> str | None:
+    """`text` with `old` replaced by `new`, or None if `old` is not exactly once in it. Something
     new comes as a change of the line(s) it belongs next to into those lines plus the new ones.
     Matching is exact, no whitespace tolerance."""
-    if kind != "change":
-        return None
     span = _span(text, old)
     if isinstance(span, str):
         return None
@@ -218,12 +215,12 @@ def with_line_ends(text: str, old: str, new: str) -> tuple[str, str]:
     return old, new
 
 
-def context(text: str, kind: str, old: str, new: str,
+def context(text: str, old: str, new: str,
             lines: int = 5) -> list[tuple[str, str]] | None:
     """The edit as a diff of its place with `lines` lines of context, as `(" "|"-"|"+", line)`
     pairs without headers; where the edit's changes lie so far apart that the diff has several
     hunks, a ("@", "…") row stands between two of them. None if `apply` would give None."""
-    after = apply(text, kind, old, new)
+    after = apply(text, old, new)
     if after is None:
         return None
     diff = list(difflib.unified_diff(text.splitlines(), after.splitlines(), n=lines,

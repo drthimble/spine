@@ -81,7 +81,6 @@ CREATE TABLE IF NOT EXISTS fact_proposals (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   sink       TEXT NOT NULL,
   page       TEXT NOT NULL,     -- the wiki page the proposal edits
-  kind       TEXT NOT NULL CHECK (kind IN ('change')),
   old        TEXT NOT NULL,
   new        TEXT NOT NULL,
   reason     TEXT NOT NULL,
