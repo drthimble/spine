@@ -7,7 +7,6 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
@@ -40,10 +39,8 @@ class SinkInfo:
     target: str
     approval: str        # "auto": every chat; "manual": only the chats approved for it
     content: str | None  # hindsight only; None means "chat"
-    # A wiki with a forge: how it publishes, "direct_write" (push to publish_branch) or "pr_only"
-    # (a pull request into it), and that branch (the core's DEFAULT_BRANCH when it names none).
-    # Both None for any other sink: a wiki without a forge publishes nowhere.
-    mode: str | None = None
+    # A wiki with a forge: the branch it pushes to (the core's DEFAULT_BRANCH when it names
+    # none). None for any other sink: a wiki without a forge publishes nowhere.
     publish_branch: str | None = None
     forge: str | None = None         # a wiki's forge (its key in FORGES), else None
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
@@ -79,33 +76,16 @@ class SinkRunInfo:
     failures: tuple[Failure, ...] = ()   # "failed": each chat once, with its last reason
     finish_error: str | None = None      # the finish or the correction pass failed
     pushed: str | None = None         # the branch it pushed to
-    pull_request: str | None = None   # the address of the pull request it opened or updated
-    fallback: bool = False            # the push to a protected branch became that pull request
     publish_error: str | None = None  # why publishing failed (the next run tries again)
     pages_failed: int = 0             # the pages that failed, each once
     page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
     # A wiki's facts step that failed (spine.sink.wiki._facts_step): each failed page and each
     # facts file that cannot be read, "<path>: <reason>", and a failed basket run (facts_error).
     facts_failures: tuple[str, ...] = ()
-    # The forge, the provider and whether it is the home wiki, of the sink of this name in
-    # spine.toml now (the forge: what it calls its pull request); None (False) without one, also
-    # for a sink no longer there.
-    forge: str | None = None
+    # The provider and whether it is the home wiki, of the sink of this name in spine.toml now;
+    # None (False) for a sink no longer there.
     provider: str | None = None
     home: bool = False
-
-    @property
-    def pull_request_link(self) -> str | None:
-        """The pull request's address when it is one to link: http or https with a host. It
-        comes from the forge's answer, so anything else (javascript:, a relative path, one
-        urlsplit refuses such as a malformed bracketed host) is shown without a link."""
-        if self.pull_request is None:
-            return None
-        try:
-            parts = urlsplit(self.pull_request)
-        except ValueError:
-            return None
-        return self.pull_request if parts.scheme in ("http", "https") and parts.netloc else None
 
 
 @dataclass(frozen=True)
@@ -218,12 +198,11 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
         target = sink.web_url or sink.repo
     else:
         target = f"{sink.base_url} · {sink.bank}"
-    mode = branch = None
+    branch = None
     if sink.provider == "wiki" and sink.forge is not None:    # effective: load_config's
-        mode, branch = sink.mode, sink.branch
+        branch = sink.branch
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
-                    approval=sink.approval, content=sink.content, mode=mode,
-                    publish_branch=branch, forge=sink.forge, tags=sink.tags,
+                    approval=sink.approval, content=sink.content, publish_branch=branch, forge=sink.forge, tags=sink.tags,
                     include_untagged=sink.include_untagged, with_author=sink.with_author,
                     home=_is_home(sink))
 
@@ -419,11 +398,8 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
                        failures=_failures(values.get("failed"), titles, messages),
                        finish_error=values.get("finish_error"),
                        pushed=finish.get("pushed") or None,
-                       pull_request=finish.get("pull_request") or None,
-                       fallback=bool(finish.get("fallback")),
                        publish_error=finish.get("publish_error"),
                        pages_failed=len(failures) if pages_failed is None else pages_failed,
                        page_failures=failures, facts_failures=facts,
-                       forge=sink.forge if sink is not None else None,
                        provider=sink.provider if sink is not None else None,
                        home=sink is not None and _is_home(sink))

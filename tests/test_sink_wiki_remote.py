@@ -1,8 +1,7 @@
 """The wiki sink with a forge (spec §5.5.4): pull before a run, publish after every commit,
-straight to the branch (direct_write) or as a pull request from spine/<name> (pr_only), and the
-fallback to a pull request when the forge refuses the push on a protected branch. A local bare
-repo is the forge's git side (`origin`), a fake forge its API, and a second clone its web
-editor."""
+always straight to the branch: a push the forge refuses on a protected branch is an error with
+the hint at push rights, never a pull request. A local bare repo is the forge's git side
+(`origin`), a fake forge its API, and a second clone its web editor."""
 import json
 import subprocess
 from pathlib import Path
@@ -13,14 +12,13 @@ import spine.wiki.publish as publish_module
 from spine.delete import delete_document
 from spine.sink.wiki import WikiSink
 from spine.wiki.forges.gitlab import gitlab_slug
-from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
 from spine.wiki.git import WikiRepoError
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
-from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
+from tests.wiki_helpers import (BASE, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
                                 Wiki, commits, committed_files, git, init_repo, page_file,
                                 page_reply, section, unauthorized)
 
@@ -28,11 +26,11 @@ pytestmark = needs_git
 
 TOKEN = "s3cret-T0ken"
 SOURCE = "token_env SPINE_WIKI_TOKEN"
-UPDATE = "spine: wiki update"
 UNFINISHED = "spine: changes from an unfinished run"
 # The keys publish adds to the details of finish.
-PUBLISH_KEYS = {"pushed", "pull_request", "fallback", "updated", "push_retries",
-                "publish_error"}
+PUBLISH_KEYS = {"pushed", "push_retries", "publish_error"}
+# What a push the forge rejected on main ends with.
+RIGHTS_HINT = "(spine pushes straight to main: give the token push rights there)"
 
 
 class _Forged(Wiki):
@@ -56,8 +54,7 @@ class _Forged(Wiki):
         `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `clone_url`
         the origin, `token` TOKEN and `token_source` SOURCE unless given; the rest go to the
         WikiSink."""
-        keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts",
-                "clone_url")
+        keys = ("forge", "token", "token_source", "branch", "name", "push_attempts", "clone_url")
         publishing = {key: value for key, value in kw.items() if key in keys}
         rest = {key: value for key, value in kw.items() if key not in keys}
         forge = publishing.pop("forge", self.forge)
@@ -96,12 +93,11 @@ class _Forged(Wiki):
         return git(self.web, "rev-parse", "HEAD").stdout.strip()
 
     def squash_merge(self, head: str) -> str:
-        """The forge squash-merges the pull request from `head` into main (and closes it)."""
+        """Someone squash-merges origin's branch `head` into main on the forge."""
         self._web_sync()
         git(self.web, "merge", "-q", "--squash", f"origin/{head}")
-        git(self.web, "commit", "-q", "-m", "squash-merged pull request")
+        git(self.web, "commit", "-q", "-m", "squash-merged")
         git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
-        self.forge.open.pop((head, "main"), None)
         return git(self.web, "rev-parse", "HEAD").stdout.strip()
 
     def _web_sync(self):
@@ -200,7 +196,7 @@ def test_pull_without_forge_is_local(wiki):
     assert summary.finish_error is None
     assert summary.finish["committed"] is True
     assert not PUBLISH_KEYS & set(summary.finish)
-    assert wiki.sink.publish(UPDATE, "body") == {}
+    assert wiki.sink.publish() == {}
     # Nothing fetched, nothing pushed.
     assert git(wiki.repo, "rev-parse", "-q", "--verify", "refs/remotes/origin/main",
                check=False).returncode != 0
@@ -210,8 +206,7 @@ def test_pull_without_forge_is_local(wiki):
 
 
 def test_a_publisher_needs_the_sinks_name_and_clone_url(tmp_path):
-    # The name goes into the branch of its pull requests (spine/<name>), clone_url is what origin
-    # must be: never a default.
+    # The name is the sink's, clone_url is what origin must be: never a default.
     with pytest.raises(TypeError, match="name"):
         Publisher(tmp_path, FakeForge(), clone_url="r")
     with pytest.raises(TypeError, match="clone_url"):
@@ -278,7 +273,7 @@ def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
 
 def test_origin_must_be_the_clone_url(wiki, monkeypatch):
     """With origin another URL than the clone URL, the token would go there and publishing would
-    split (the branch pushed there, the pull request opened through web_url): pull and publish
+    split (the branch pushed there, the forge's API asked through web_url): pull and publish
     refuse before git fetches anything, without the credentials of origin's URL. Another URL of
     the same repository is refused too: only the clone URL counts."""
     git(wiki.repo, "remote", "set-url", "origin",
@@ -286,7 +281,7 @@ def test_origin_must_be_the_clone_url(wiki, monkeypatch):
     calls = _git_calls(monkeypatch, wiki.repo)
     error = (f"wiki repo {wiki.root}: origin is not {wiki.origin}, the clone URL of its wiki "
              f"connection; clone it (spine wiki init)")
-    for attempt in (wiki.sink.pull, lambda: wiki.sink.publish(UPDATE, "body")):
+    for attempt in (wiki.sink.pull, lambda: wiki.sink.publish()):
         git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "news")
         with pytest.raises(WikiRepoError) as exc:
             attempt()
@@ -338,8 +333,9 @@ def test_failed_push_is_retried_by_the_next_run(wiki):
     assert (details["chats_new"], details["committed"]) == (1, True)
     assert details["publish_error"].startswith("git push to main failed: ")
     assert "does not appear to be a git repository" in details["publish_error"]
-    assert not {"pushed", "pull_request"} & set(details)
-    assert wiki.forge.calls == [("branch_rights", "main")]
+    assert RIGHTS_HINT not in details["publish_error"]      # no refusal: the forge is away
+    assert "pushed" not in details
+    assert wiki.forge.calls == []
     assert wiki.remote() == pushed
 
     # The next run has no news, but pushes what the last one could not.
@@ -540,8 +536,11 @@ def test_known_git_refusals_pass_through(wiki):
     assert "topics.toml" in message and "(check the token" not in message
 
 
-def test_protected_main_falls_back_to_a_pull_request(wiki):
-    base = _base(wiki)
+def test_a_protected_main_is_an_error_with_the_hint_at_push_rights(wiki):
+    """The forge refuses the push to main (protected, the token may not push there): an error
+    with git's report and the hint at push rights, no branch spine/<name> on origin and no call
+    of the forge's API. The commit stays; the next run pushes it once the token may."""
+    _base(wiki)
     pushed = wiki.remote()
     wiki.protect()
     wiki.forge.rights = (True, False)
@@ -549,88 +548,31 @@ def test_protected_main_falls_back_to_a_pull_request(wiki):
     wiki.enrich(lora, "ai/y")
     summary = wiki.run()
     assert summary.finish_error is None
-    url = "https://forge.invalid/o/wiki/pulls/1"
-    assert _published(summary.finish) == {"pull_request": url, "fallback": True}
-    assert wiki.forge.opened == [("spine/wiki", "main", UPDATE, commits(wiki.repo)[0])]
-    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
-                                ("open_pull", "spine/wiki", "main")]
-    assert wiki.remote("spine/wiki") == wiki.head()
-    assert wiki.remote() == pushed
-
-    # The next run with news updates the same pull request.
-    wiki.ingest(GROW)
-    wiki.enrich(base, "ai/x")
-    wiki.use()
-    summary = wiki.run()
-    assert summary.finish["chats_rewritten"] == 1
-    assert _published(summary.finish) == {"pull_request": url, "fallback": True,
-                                                  "updated": True}
-    assert len(wiki.forge.opened) == 1
-    assert wiki.remote("spine/wiki") == wiki.head()
-    assert wiki.remote() == pushed
-
-
-def test_squash_merged_fallback_on_a_protected_main_publishes_nothing_more(wiki, monkeypatch):
-    """Probe P1 of the final review: the fallback's pull request was squash-merged and main is
-    still protected. HEAD is then a merge commit ahead of origin/main with the same tree: runs
-    without news push nothing and ask the forge nothing."""
-    _base(wiki)
-    wiki.protect()
-    wiki.forge.rights = (True, False)
-    lora = wiki.ingest(LORA)
-    wiki.enrich(lora, "ai/y")
-    assert _published(wiki.run().finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True}
-    wiki.unprotect()                                  # the forge's merge button is no push
-    squashed = wiki.squash_merge("spine/wiki")
-    wiki.protect()
-    calls = _git_calls(monkeypatch, wiki.repo)
-    for _ in range(2):
-        wiki.use()
-        wiki.forge.calls.clear()
-        summary = wiki.run()
-        assert summary.finish_error is None
-        assert summary.finish["committed"] is False
-        assert not PUBLISH_KEYS & set(summary.finish)
-        assert wiki.head() != squashed                # a merge commit ahead, the same tree
-        assert wiki.forge.calls == []
-    assert "push" not in [args[0] for args in calls]
-    assert wiki.remote() == squashed
-    assert len(wiki.forge.opened) == 1
-
-
-def test_other_push_failures_stay_errors(wiki):
-    _base(wiki)
-    pushed = wiki.remote()
-    wiki.protect()                                    # refused, but the forge's rights say
-    lora = wiki.ingest(LORA)                          # spine may push: (False, True)
-    wiki.enrich(lora, "ai/y")
-    summary = wiki.run()
-    assert summary.finish_error is None
-    error = summary.finish["publish_error"]
+    details = summary.finish
+    error = details["publish_error"]
+    assert _published(details) == {"publish_error": error}
     assert error.startswith("git push to main failed: ")
     assert "refs/heads/main is protected" in error and "pre-receive hook declined" in error
-    assert "pull_request" not in summary.finish
-    assert wiki.forge.calls == [("branch_rights", "main")]
-    assert wiki.forge.opened == []
+    assert error.endswith(f" {RIGHTS_HINT}")
+    assert "(check the token" not in error
+    assert (details["chats_new"], details["committed"]) == (1, True)
     assert wiki.remote() == pushed
     assert wiki.remote("spine/wiki") is None
-    # Only (protected, may not push) falls back.
-    for rights in ((True, True), (False, False)):
+    assert wiki.forge.calls == []
+    # Whatever the forge would say of the branch: it is not asked.
+    for rights in ((True, True), (False, False), (False, True)):
         wiki.forge.rights = rights
         with pytest.raises(WikiRepoError) as exc:
-            wiki.sink.publish(UPDATE, "body")
-        assert str(exc.value).startswith("git push to main failed: ")
-    assert wiki.forge.opened == []
+            wiki.sink.publish()
+        assert str(exc.value) == error
+    assert wiki.forge.calls == []
+    assert wiki.remote("spine/wiki") is None
 
-    # A refused push of the pull request's branch is an error too.
-    wiki.protect("refs/heads/*")
-    wiki.forge.rights = (True, False)
-    with pytest.raises(WikiRepoError) as exc:
-        wiki.sink.publish(UPDATE, "body")
-    assert str(exc.value).startswith("git push to spine/wiki failed: ")
-    assert "refs/heads/spine/wiki is protected" in str(exc.value)
-    assert wiki.forge.opened == []
+    wiki.unprotect()
+    wiki.use()
+    summary = wiki.run()
+    assert _published(summary.finish) == {"pushed": "main"}
+    assert wiki.remote() == wiki.head()
 
 
 # --- the retry loop: origin moved on before the push (§5.5.5) -----------------------------------
@@ -729,21 +671,20 @@ def test_a_conflict_in_the_retry_merge_is_a_publish_error(wiki):
 
 
 def test_nothing_left_to_publish_after_the_merge(wiki):
-    """While this run went on, someone lifted main's protection and squash-merged spine's pull
-    request of the last run (its fallback): the push is behind, and after the merge HEAD's tree
-    is origin/main's. Nothing is left to push; the details say only push_retries."""
+    """The last run could not push to the protected main; its commit reached origin some other
+    way (a copy on another branch, squash-merged into main by hand) while this run went on: the
+    push is behind, and after the merge HEAD's tree is origin/main's. Nothing is left to push;
+    the details say only push_retries."""
     _base(wiki)
     wiki.protect()
-    wiki.forge.rights = (True, False)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
-    assert _published(wiki.run().finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True}
+    assert wiki.run().finish["publish_error"].endswith(RIGHTS_HINT)
+    git(wiki.repo, "push", "-q", str(wiki.origin), "HEAD:refs/heads/copy")
     wiki.unprotect()
-    wiki.forge.rights = (False, True)
     wiki.use()
     assert wiki.sink.pull() == "up to date"
-    squashed = wiki.squash_merge("spine/wiki")
+    squashed = wiki.squash_merge("copy")
     wiki.forge.calls.clear()
     summary = wiki.runner.sync()
     assert summary.finish_error is None
@@ -757,50 +698,46 @@ def test_nothing_left_to_publish_after_the_merge(wiki):
     assert wiki.forge.calls == []
 
 
-def test_a_protected_branch_still_falls_back(wiki, monkeypatch):
+def test_a_protected_branch_is_no_retry(wiki, monkeypatch):
     """A refusal by the remote (`[remote rejected]`, here the hook of the protected main) is not
-    behind: one push to main, no fetch or merge after it, and the fallback without
-    push_retries."""
+    behind: one push to main, no fetch or merge after it, and no push_retries."""
     _base(wiki)
     wiki.protect()
-    wiki.forge.rights = (True, False)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     assert wiki.sink.pull() == "up to date"
     calls = _git_calls(monkeypatch, wiki.repo)
     summary = wiki.runner.sync()
     assert summary.finish_error is None
-    assert _published(summary.finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True}
-    assert _steps(calls) == ["push main", "push spine/wiki"]
-    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
-                                ("open_pull", "spine/wiki", "main")]
+    error = summary.finish["publish_error"]
+    assert _published(summary.finish) == {"publish_error": error}
+    assert error.endswith(RIGHTS_HINT)
+    assert _steps(calls) == ["push main"]
+    assert wiki.forge.calls == []
 
 
-def test_behind_then_protected_merges_and_falls_back(wiki, monkeypatch):
-    """The loop meets the fallback: another instance pushed to main after this
-    run fetched, and then main was protected. git refuses the first push itself (fetch first,
-    before the forge's hook runs); after the merge the hook refuses the second, and the merged
-    state goes out as the pull request, with push_retries."""
+def test_behind_then_protected_merges_and_fails(wiki, monkeypatch):
+    """Another instance pushed to main after this run fetched, and then main was protected. git
+    refuses the first push itself (fetch first, before the forge's hook runs); after the merge
+    the hook refuses the second: an error with the hint at push rights, nothing on origin but
+    the other instance's commit."""
     _base(wiki)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     assert wiki.sink.pull() == "up to date"
     other = wiki.web_commit({"notes/colleague.md": "a colleague's note\n"}, "another instance")
     wiki.protect()
-    wiki.forge.rights = (True, False)
     calls = _git_calls(monkeypatch, wiki.repo)
     summary = wiki.runner.sync()
     assert summary.finish_error is None
-    assert _published(summary.finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True,
-        "push_retries": 1}
-    assert _steps(calls) == ["push main", "fetch", "merge", "push main", "push spine/wiki"]
+    error = summary.finish["publish_error"]
+    assert _published(summary.finish) == {"publish_error": error}
+    assert error.startswith("git push to main failed: ") and error.endswith(RIGHTS_HINT)
+    assert _steps(calls) == ["push main", "fetch", "merge", "push main"]
     assert wiki.remote() == other
-    assert wiki.remote("spine/wiki") == wiki.head()
+    assert wiki.remote("spine/wiki") is None
     assert _parents(wiki.repo)[1] == other
-    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
-                                ("open_pull", "spine/wiki", "main")]
+    assert wiki.forge.calls == []
 
 
 def test_delete_retries_its_push_too(wiki, monkeypatch):
@@ -815,139 +752,26 @@ def test_delete_retries_its_push_too(wiki, monkeypatch):
                              deleted_at="2026-11-13T00:00:00+00:00")
     assert report.sinks["wiki"] == "deleted"
     assert pending == []
-    assert wiki.sink.last_publish == {"pushed": "main", "push_retries": 1}
     assert wiki.remote() == wiki.head()
     assert git(wiki.origin, "cat-file", "-e", f"main:{path}", check=False).returncode != 0
     assert git(wiki.origin, "show", "main:notes/colleague.md").stdout == "a colleague's note\n"
 
 
-def test_pr_only_pushes_the_spine_branch_and_reuses_an_open_pull(wiki):
-    start = wiki.web_commit({"notes/welcome.md": "welcome\n"})
-    wiki.use(mode="pr_only", name="team")
-    assert wiki.sink.pull() == "merged"
-    doc = wiki.ingest(BASE)
-    wiki.enrich(doc, "ai/x")
-    summary = wiki.runner.sync()
-    assert summary.finish_error is None
-    url = "https://forge.invalid/o/wiki/pulls/1"
-    assert _published(summary.finish) == {"pull_request": url}
-    assert wiki.forge.opened == [("spine/team", "main", UPDATE, commits(wiki.repo)[0])]
-    assert wiki.remote("spine/team") == wiki.head()
-    assert wiki.remote() == start                     # main is the forge's to merge into
-    assert ("branch_rights", "main") not in wiki.forge.calls
-
-    # More news: the same pull request, its branch moved on. The branch is spine's: a commit
-    # the forge put on it is pushed over.
-    git(wiki.web, "fetch", "-q", "origin")
-    git(wiki.web, "checkout", "-q", "-B", "team", "origin/spine/team")
-    git(wiki.web, "commit", "-q", "--allow-empty", "-m", "edited the pull request's branch")
-    git(wiki.web, "push", "-q", "origin", "HEAD:refs/heads/spine/team")
-    lora = wiki.ingest(LORA)
-    wiki.enrich(lora, "ai/y")
-    wiki.use(mode="pr_only", name="team")
-    summary = wiki.run()
-    assert summary.finish_error is None
-    assert _published(summary.finish) == {"pull_request": url, "updated": True}
-    assert len(wiki.forge.opened) == 1
-    assert wiki.remote("spine/team") == wiki.head()
-
-    # Closed without a merge: the next run opens a new one, as long as there is something to
-    # publish, even without news.
-    wiki.forge.open.clear()
-    summary = wiki.run()
-    assert summary.finish["committed"] is False
-    assert _published(summary.finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/2"}
-    assert len(wiki.forge.opened) == 2
-    assert wiki.remote() == start
-    assert ("branch_rights", "main") not in wiki.forge.calls
-
-
-def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
-    """The forge squash-merged spine's pull request (after another edit on main);
-    the next run pulls without a conflict and opens no empty pull request."""
-    wiki.web_commit({"notes/welcome.md": "welcome\n"})
-    wiki.use(mode="pr_only")
-    doc = wiki.ingest(BASE)
-    wiki.enrich(doc, "ai/x")
-    assert wiki.run().finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
-    branch = wiki.remote("spine/wiki")
-    wiki.web_commit({"notes/other.txt": "other\n"})          # no page: changes no index
-    squashed = wiki.squash_merge("spine/wiki")
-
-    wiki.use(mode="pr_only")
-    assert wiki.sink.pull() == "merged"
-    assert git(wiki.repo, "status", "--porcelain").stdout == ""
-    assert wiki.head() != squashed                    # a merge commit ahead, the same tree
-    summary = wiki.runner.sync()
-    assert summary.finish_error is None
-    assert summary.finish["committed"] is False
-    assert _published(summary.finish) == {}
-    assert len(wiki.forge.opened) == 1
-    assert wiki.remote("spine/wiki") == branch        # not pushed again
-    assert wiki.remote() == squashed
-    assert (wiki.repo / "notes/other.txt").exists()
-
-
-def test_squash_merge_of_an_older_state_resolves_itself(wiki):
-    """Probe P2 of the final review: run 1 opens the pull request, run 2 commits more but cannot
-    push it, and the forge squash-merges the pull request as it stood (run 1's state). Run 3's
-    pull conflicts in spine's generated files only: it takes spine's side, and the run proposes
-    run 2's state."""
-    wiki.web_commit({"notes/welcome.md": "welcome\n"})
-    wiki.use(mode="pr_only")
-    doc = wiki.ingest(BASE)
-    wiki.enrich(doc, "ai/x")
-    assert wiki.run().finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
-    wiki.protect("refs/heads/spine/*")
-    lora = wiki.ingest(LORA)
-    wiki.enrich(lora, "ai/y")
-    wiki.use(mode="pr_only")
-    error = wiki.run().finish["publish_error"]
-    assert error.startswith("git push to spine/wiki failed: ")
-    second = wiki.head()
-    generated = {path: wiki.text(path)
-                 for path in ("README.md", "_meta/mapping.toml", "chats/2026/README.md")}
-    wiki.unprotect()
-    squashed = wiki.squash_merge("spine/wiki")
-
-    wiki.use(mode="pr_only")
-    assert wiki.sink.pull() == "merged"
-    parents = git(wiki.repo, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
-    assert parents == [second, squashed]
-    assert git(wiki.repo, "status", "--porcelain").stdout == ""
-    for path, text in generated.items():
-        assert wiki.text(path) == text, path
-    summary = wiki.runner.sync()
-    assert summary.finish_error is None
-    assert _published(summary.finish) == {
-        "pull_request": "https://forge.invalid/o/wiki/pulls/2"}
-    assert wiki.remote("spine/wiki") == wiki.head()
-    assert wiki.path_of(lora) in git(wiki.origin, "ls-tree", "-r", "--name-only",
-                                     "spine/wiki").stdout.split()
-
-
 def test_publish_fetches_once_without_pull(wiki, monkeypatch):
-    """Without pull in this process, publish fetches before it decides: after a squash-merged
-    pull request (and nothing else on main) the trees match, so there is nothing to publish."""
-    wiki.web_commit({"notes/welcome.md": "welcome\n"})
-    wiki.use(mode="pr_only")
-    doc = wiki.ingest(BASE)
-    wiki.enrich(doc, "ai/x")
-    assert wiki.run().finish["pull_request"]
-    wiki.squash_merge("spine/wiki")
-
-    wiki.use(mode="pr_only")
+    """Without pull in this process, publish fetches before it decides: after a run that pushed
+    (and nothing else on main) the trees match, so there is nothing to publish."""
+    _base(wiki)
+    wiki.use()
     calls = _git_calls(monkeypatch, wiki.repo)
-    assert wiki.sink.publish(UPDATE, "body") == {}
-    assert wiki.sink.publish(UPDATE, "body") == {}
+    assert wiki.sink.publish() == {}
+    assert wiki.sink.publish() == {}
     assert [args[0] for args in calls].count("fetch") == 1
-    assert len(wiki.forge.opened) == 1
+    assert "push" not in [args[0] for args in calls]
     # After pull, publish fetches no more.
-    wiki.use(mode="pr_only")
+    wiki.use()
     wiki.sink.pull()
     calls.clear()
-    wiki.sink.publish(UPDATE, "body")
+    wiki.sink.publish()
     assert "fetch" not in [args[0] for args in calls]
 
 
@@ -991,7 +815,7 @@ def test_a_page_added_on_the_forge_is_indexed_in_one_commit(wiki):
     assert wiki.head() == head == wiki.remote()
 
 
-def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
+def test_a_run_without_news_pushes_nothing(wiki, monkeypatch):
     _base(wiki)
     wiki.use()
     calls = _git_calls(monkeypatch, wiki.repo)
@@ -1009,11 +833,9 @@ def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
 
 
 def test_publish_error_is_a_detail_not_an_exception(wiki):
-    """A failing API call after a refused push keeps git's report of the push."""
+    """A refused push keeps the counts of the run; publish itself raises the WikiRepoError."""
     _base(wiki)
     wiki.protect()
-    api = "Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500"
-    wiki.forge.fail["branch_rights"] = ForgeError(api)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     summary = wiki.run()
@@ -1021,52 +843,14 @@ def test_publish_error_is_a_detail_not_an_exception(wiki):
     details = summary.finish
     error = details["publish_error"]
     assert error.startswith("git push to main failed: ")
-    assert "refs/heads/main is protected" in error and "pre-receive hook declined" in error
-    assert error.endswith(f"; reading the branch's protection failed: {api}")
-    assert "(check the token" not in error
+    assert error.endswith(f" {RIGHTS_HINT}")
     # The counts of the run stay.
     assert (details["chats_new"], details["chats"], details["committed"],
             details["page_failures"]) == (1, 2, True, [])
     assert TOKEN not in repr(details)
-    # publish itself raises a WikiRepoError, never the ForgeError.
     with pytest.raises(WikiRepoError) as exc:
-        wiki.sink.publish(UPDATE, "body")
+        wiki.sink.publish()
     assert str(exc.value) == error
-
-
-def test_forge_api_refusals_name_the_token_source(wiki):
-    """The forge's API refusing the token (401, 403) names its source like git's refusals do; a
-    ForgeError of any API call is a WikiRepoError."""
-    _base(wiki)
-    wiki.protect()
-    refused = ('Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 401: '
-               '{"message":"token is invalid"}')
-    wiki.forge.fail["branch_rights"] = ForgeError(refused)
-    lora = wiki.ingest(LORA)
-    wiki.enrich(lora, "ai/y")
-    error = wiki.run().finish["publish_error"]
-    assert error.startswith("git push to main failed: ")
-    assert error.endswith(f"; reading the branch's protection failed: {refused} "
-                          f"(check the token in {SOURCE})")
-
-    # The pull request route: the branch is pushed, the pull request fails.
-    wiki.unprotect()
-    wiki.use(mode="pr_only")
-    wiki.forge.fail = {"open_pull": ForgeError(
-        "Forgejo API POST /api/v1/repos/o/wiki/pulls: HTTP 403: forbidden")}
-    with pytest.raises(WikiRepoError) as exc:
-        wiki.sink.publish(UPDATE, "body")
-    assert str(exc.value) == (
-        "pushed spine/wiki, but the pull request into main failed: Forgejo API POST "
-        f"/api/v1/repos/o/wiki/pulls: HTTP 403: forbidden (check the token in {SOURCE})")
-    assert wiki.remote("spine/wiki") == wiki.head()
-    wiki.forge.fail = {"find_pull": ForgeError(
-        "Forgejo API GET /api/v1/repos/o/wiki/pulls?state=open&limit=50: HTTP 500")}
-    with pytest.raises(WikiRepoError) as exc:
-        wiki.sink.publish(UPDATE, "body")
-    assert str(exc.value) == (
-        "pushed spine/wiki, but the pull request into main failed: Forgejo API GET "
-        "/api/v1/repos/o/wiki/pulls?state=open&limit=50: HTTP 500")
 
 
 def test_delete_publishes(wiki):
@@ -1077,19 +861,18 @@ def test_delete_publishes(wiki):
     pushed = wiki.remote()
     path, lora_path = wiki.path_of(base), wiki.path_of(lora)
 
-    # On a protected main the deletion goes out as a pull request with its own title.
+    # On a protected main the deletion is committed here but not published: delete_document
+    # reports the wiki as failed, with the hint at push rights; a re-run publishes, although it
+    # has nothing left to delete.
     wiki.protect()
     wiki.forge.rights = (True, False)
-    assert wiki.sink.delete([base]) is None
+    report = delete_document(base, log=wiki.log, sinks=[("wiki", wiki.sink)],
+                             deleted_at="2026-11-13T00:00:00+00:00")
+    assert report.sinks["wiki"].startswith("failed: publish failed: git push to main failed: ")
+    assert report.sinks["wiki"].endswith(RIGHTS_HINT)
     assert commits(wiki.repo)[0] == "spine: delete 1 chat file(s)"
-    assert wiki.forge.opened == [("spine/wiki", "main", "spine: delete chat files",
-                                  "spine: delete 1 chat file(s)")]
-    assert wiki.remote("spine/wiki") == wiki.head()
-    assert wiki.remote() == pushed
-
-    # A failed push: delete_document reports the wiki as failed; a re-run publishes, although
-    # it has nothing left to delete.
-    wiki.forge.rights = (False, True)
+    assert wiki.remote("spine/wiki") is None
+    assert wiki.forge.calls == []
     report = delete_document(lora, log=wiki.log, sinks=[("wiki", wiki.sink)],
                              deleted_at="2026-11-13T00:00:00+00:00")
     assert report.sinks["wiki"].startswith("failed: publish failed: git push to main failed: ")
@@ -1098,9 +881,10 @@ def test_delete_publishes(wiki):
     assert wiki.remote() == pushed
     wiki.unprotect()
     head = wiki.head()
-    report = delete_document(lora, log=wiki.log, sinks=[("wiki", wiki.sink)],
-                             deleted_at="2026-11-13T00:00:00+00:00")
-    assert report.sinks["wiki"] == "deleted"
+    for doc in (base, lora):
+        report = delete_document(doc, log=wiki.log, sinks=[("wiki", wiki.sink)],
+                                 deleted_at="2026-11-13T00:00:00+00:00")
+        assert report.sinks["wiki"] == "deleted"
     assert wiki.head() == head                        # no new commit
     assert wiki.remote() == head
     for gone in (path, lora_path):
@@ -1129,7 +913,7 @@ def test_page_has_no_edit_links(wiki):
 
 def test_review_keeps_edit_link_for_unreadable_chat(wiki):
     """review.md's unreadable chat files link the forge's editor, its pages written their
-    history: on the configured branch, with pr_only too (never on spine/<name>). A run without
+    history: on the configured branch (never on spine/<name>). A run without
     changes renders the same links: it writes and commits nothing."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
@@ -1138,12 +922,12 @@ def test_review_keeps_edit_link_for_unreadable_chat(wiki):
     (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
     edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
         "https://forge.invalid/o/wiki/commits/branch/trunk/")
-    use = {"rules": PROMOTE, "mode": "pr_only", "branch": "trunk"}
+    use = {"rules": PROMOTE, "branch": "trunk"}
     wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), **use)
     summary = wiki.run()
     assert summary.finish_error is None
     assert summary.finish["page_failures"] == []
-    assert summary.finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
+    assert summary.finish["pushed"] == "trunk"
 
     page = page_file(wiki.repo, "ai/x")
     review = wiki.text("_meta/review.md")
@@ -1232,7 +1016,7 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
     git(wiki.repo, "commit", "-q", "-m", "news")
     wiki.forge.calls.clear()
     with pytest.raises(WikiRepoError) as exc:
-        wiki.sink.publish(UPDATE, "body")
+        wiki.sink.publish()
     assert str(exc.value) == f"git push to main failed: {refused} (check the token in {SOURCE})"
     assert wiki.forge.calls == []                     # the token, not the branch's protection
 
@@ -1259,7 +1043,7 @@ def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     """With a forge: the maintaining instance pushed its page, review.md,
     mapping.toml and index; an instance that builds no pages pulls them, commits only
     its chat file and pushes it to main, and the maintained files on main stay as they were,
-    without an LLM call. The pull request route (on a protected main) works the same."""
+    without an LLM call. A protected main refuses it as any run's push."""
     maintained = {"ai/x-7f3a9c.md": "maintained page\n", "_meta/review.md": "review\n",
                   "_meta/mapping.toml": "# mapping\n", "README.md": "index\n"}
     wiki.web_commit(maintained, "the maintaining instance")
@@ -1284,7 +1068,7 @@ def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     wiki.enrich(lora, "ai/y")
     wiki.use(llm, rules=PROMOTE, pages=False)
     details = wiki.run().finish
-    assert _published(details) == {"pull_request": "https://forge.invalid/o/wiki/pulls/1",
-                                   "fallback": True}
+    assert details["publish_error"].endswith(RIGHTS_HINT)
+    assert wiki.remote("spine/wiki") is None
     assert committed_files(wiki.repo) == [wiki.path_of(lora)]
     assert llm.calls == []

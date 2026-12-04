@@ -754,11 +754,11 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
     details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
     if stale:
         details["stale_tags"] = list(stale)
-    return max(rc, _print_summary(summary, sink_cfg.name, resolved.config.branch))
+    return max(rc, _print_summary(summary, sink_cfg.name))
 
 
-def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
-    """What one sink's sync did (`name`, its effective `branch` for a wiki's NOTE): the counts
+def _print_summary(summary: SyncSummary, name: str) -> int:
+    """What one sink's sync did (`name`): the counts
     line (_summary_line), the finish's lines (_print_finish), the approvals waiting, the
     warnings, a `FAILED <id>: <reason>` line per failed chat, a `NOT PASSED ON <id>: <reason>`
     line per chat the sink never takes as it is (`skipped`: no failure) and `FINISH FAILED:
@@ -766,7 +766,7 @@ def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
     Returns 2 when a chat, a page, publishing or the finish failed, else 0."""
     print(_summary_line(summary))
     rc = 0
-    if summary.finish and _print_finish(summary.finish, branch):
+    if summary.finish and _print_finish(summary.finish):
         rc = 2                           # a page or publishing failed; the next run retries
     if summary.n_unapproved:
         print(f"  {summary.n_unapproved} conversation(s) await approval: "
@@ -797,7 +797,7 @@ def _summary_line(summary: SyncSummary) -> str:
     return line
 
 
-def _print_finish(details: dict, branch: str | None = None) -> bool:
+def _print_finish(details: dict) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
     `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per
     [path, reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the
@@ -810,10 +810,8 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     front matter cannot be read: no failure) and, for a wiki that accepts no chats and left
     some out (`chats_not_accepted` above 0), one `NOTE: <wiki.chats_not_accepted>` line, then the
     other values
-    as `finish: key=value …`. Of what the wiki's publish added,
-    `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
-    effective one, refused) a NOTE line names the pull request, opened or updated, and a
-    `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page failed, a facts
+    as `finish: key=value …`. A `publish_error` of the wiki's publish is a `PUBLISH FAILED:
+    <error>` line. True if a page failed, a facts
     file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
@@ -824,8 +822,6 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     foreign = rest.pop("foreign", None) or []
     not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
-    updated = rest.pop("updated", False)
-    url = rest.get("pull_request")
     for entry in failures:
         say(coded(f"  PAGE FAILED {entry}", entry))
     for path, reason in facts_files:
@@ -842,9 +838,6 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
         say(coded(f"  NOTE: {refused.text}", refused))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
-    if rest.get("fallback") and url:
-        print(f"  NOTE: push to {branch} refused (protected branch); "
-              f"{'updated' if updated else 'opened'} pull request {url}")
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
     return (bool(failures) or bool(facts_files) or bool(facts_failures)
@@ -895,7 +888,7 @@ def _cmd_wiki(args) -> int:
                             "LLM)")
     db = _resolve_db(args)
     with closing(EnrichStore(db)) as enrich_store:
-        resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
+        _, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
         if action != "rewrite" and sink.pages is None:
             # A wiki named by --sink: WikiSink's own refusal, before anything is pulled or
             # written.
@@ -939,7 +932,7 @@ def _cmd_wiki(args) -> int:
               f"unchanged={shown['chats_unchanged']} skipped={shown.pop('rewrite_skipped')} "
               f"failed={len(failures)}")
         failed = bool(failures)
-    return 2 if _print_finish(shown, resolved.config.branch) or failed else 0
+    return 2 if _print_finish(shown) or failed else 0
 
 
 def _aware_time(text: str) -> tuple[datetime | None, str | None]:
@@ -1043,8 +1036,8 @@ def _commit_settings(args, resolved, sink) -> int:
     """Commit the wiki's _meta/wiki.toml alone (`spine: wiki settings`, the author spine.toml's)
     when it differs from HEAD (changed or untracked: also a file an earlier call wrote but could
     not commit; a sync never commits it), and publish as every change of the wiki is (the
-    sink's `publisher`: pushed, or a pull request, which is named; nothing without a publisher
-    or when there is nothing to publish); rc 2 when the commit fails (`sink '<name>': <why>`)
+    sink's `publisher`: pushed; nothing without a publisher or when there is nothing to
+    publish); rc 2 when the commit fails (`sink '<name>': <why>`)
     or publishing does. The wiki keeps its commit (`sink '<name>': _meta/wiki.toml committed,
     but publish failed: <why>`: the next run publishes it)."""
     name = resolved.config.name
@@ -1054,14 +1047,11 @@ def _commit_settings(args, resolved, sink) -> int:
         return _error(args, f"sink {name!r}: {exc}")
     publisher = sink.publisher
     try:
-        published = ({} if publisher is None
-                     else publisher.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT))
+        published = {} if publisher is None else publisher.publish()
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish "
                             f"failed: {exc}")
-    if published.get("pull_request"):
-        print(f"  pull request {published['pull_request']}")
-    elif published.get("pushed"):
+    if published.get("pushed"):
         print(f"  pushed to {published['pushed']}")
     return 0
 
@@ -1212,8 +1202,7 @@ def _cmd_delete(args) -> int:
     the delete list with its events, the run ends with rc 2 and the line `re-run to finish: <ids>`,
     and a re-run finishes it. Without sinks, --ssot-only deletes from the SSOT alone; it is refused
     with sinks. The run's "delete" details hold one entry per chat: its id, `purged`, the status per
-    sink and the `pending` deleting sinks (failed or not touched). A pull request that published a
-    deletion is named on the wiki's status line."""
+    sink and the `pending` deleting sinks (failed or not touched)."""
     cfg = getattr(args, "_config", None)
     has_sinks = cfg is not None and bool(cfg.sinks)
     if args.ssot_only and has_sinks:
@@ -1265,7 +1254,7 @@ def _cmd_delete(args) -> int:
                 report = delete_document(document_id, log=log, sinks=sinks, deleted_at=deleted_at,
                                          enrichments=enrichments, approvals=approvals,
                                          facts=facts, every_sink=not untouched)
-                chats.append(_deleted_chat(report, sinks, untouched))
+                chats.append(_deleted_chat(report, untouched))
         except (LookupError, RuntimeError) as exc:   # UnknownDocument, V1Database: coded
             return _error(args, coded(f"delete: {exc}", exc))
     args._run_details["delete"] = {"chats": chats}
@@ -1278,18 +1267,14 @@ def _cmd_delete(args) -> int:
     return 0
 
 
-def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
-                  untouched: list[str]) -> dict:
+def _deleted_chat(report: DeleteReport, untouched: list[str]) -> dict:
     """Print what delete_document did with one chat and return its entry of the run's details:
     the sinks that failed and the deleting sinks this run did not touch are `pending`."""
     kept = "" if report.purged else " (kept on the delete list until every sink has deleted)"
     print(f"{report.document_id}: events_purged={report.n_events_purged} "
           f"branches={len(report.branch_ids)}{kept}")
-    pull_requests = {name: getattr(sink, "last_publish", {}).get("pull_request")
-                     for name, sink in sinks}
     for name, status in report.sinks.items():
-        url = pull_requests.get(name) if status.startswith("deleted") else None
-        print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
+        print(f"  {name}: {status}")
     return {"document_id": report.document_id, "purged": report.purged,
             "sinks": dict(report.sinks), "pending": report.failed + list(untouched)}
 

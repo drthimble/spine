@@ -17,7 +17,7 @@ from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
+from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
 from spine.wiki import settings as wiki_settings
 from spine.wiki.init import old_format_file
@@ -156,10 +156,8 @@ class WikiForm:
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
-    # With a forge: how it publishes, "direct_write" or "pr_only" (DEFAULT_MODE when absent), and
-    # the branch (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere)
-    # and for a mode the core does not know.
-    mode: str | None = None
+    # With a forge: the branch it pushes to (DEFAULT_BRANCH when absent). None without a forge
+    # (it publishes nowhere).
     publish_branch: str | None = None
     approval: str = "auto"
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
@@ -663,21 +661,18 @@ def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], insta
     repo = _str(table, "repo")
     language = _str(table, "language")
     branch = _str(connection, "branch")
-    mode = publish_branch = None
     routing = _routing(table)
     forge = connection.get("forge") if isinstance(connection.get("forge"), str) else None
     settings = _wiki_settings(anchored(repo, instance.config_path.parent), author,
                               local_home=is_home and forge is None)
-    if forge is not None:                           # the core's defaults, as load_config's
-        mode = table.get("mode", DEFAULT_MODE)
-        mode = mode if mode in MODES else None
-        publish_branch = (branch or DEFAULT_BRANCH) if mode else None
+    # The core's default, as load_config's.
+    publish_branch = (branch or DEFAULT_BRANCH) if forge is not None else None
     return WikiForm(name=name, web_url=_url(connection, "web_url"),
                     branch=branch,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
-                    mode=mode, publish_branch=publish_branch,
+                    publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     **settings,
                     page_rules={key: table[key] for key in PAGE_RULE_KEYS if key in table},

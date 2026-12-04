@@ -196,9 +196,7 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
 class FakeForge:
     """The forge's API for the repository o/wiki: the same rights on every branch, the
     repository's (empty, can_push) in `repo` and its branches in `branch_names` (has_branch
-    looks there), and pull requests kept in `open` ((head, base) -> web URL): find_pull gives
-    the open one, open_pull opens the next. `calls` notes each API call, `opened` each opened
-    pull request with its title and body. `fail` maps a method's name to the ForgeError it
+    looks there). `calls` notes each API call. `fail` maps a method's name to the ForgeError it
     raises."""
 
     full_name = "o/wiki"
@@ -209,8 +207,6 @@ class FakeForge:
         self.repo = (False, True)
         self.branch_names = ["main"]
         self.fail: dict[str, ForgeError] = {}
-        self.open: dict[tuple[str, str], str] = {}
-        self.opened: list[tuple[str, str, str, str]] = []
         self.calls: list[tuple[str, ...]] = []
 
     def edit_url(self, branch, path):
@@ -238,17 +234,6 @@ class FakeForge:
         self._call("branches")
         return list(self.branch_names)
 
-    def find_pull(self, head, base):
-        self._call("find_pull", head, base)
-        return self.open.get((head, base))
-
-    def open_pull(self, head, base, title, body):
-        self._call("open_pull", head, base)
-        url = f"https://forge.invalid/o/wiki/pulls/{len(self.opened) + 1}"
-        self.opened.append((head, base, title, body))
-        self.open[(head, base)] = url
-        return url
-
     def _call(self, *call):
         self.calls.append(call)
         if call[0] in self.fail:
@@ -258,9 +243,9 @@ class FakeForge:
 def forgejo_stand_in(build):
     """`build(web_url, token)` as a stand-in for FORGES["forgejo"]: wiring builds the forge with
     it, while config still checks web_url with ForgejoForge's own parse_web_url and the pages read
-    its class parts (NAME, ANCHORS, PULL_TERM, slug)."""
+    its class parts (NAME, ANCHORS, slug)."""
     build.parse_web_url = ForgejoForge.parse_web_url
-    for part in ("NAME", "ANCHORS", "PULL_TERM", "slug"):
+    for part in ("NAME", "ANCHORS", "slug"):
         setattr(build, part, getattr(ForgejoForge, part))
     return build
 

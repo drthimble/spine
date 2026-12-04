@@ -40,9 +40,6 @@ months = ["January", "February", "March", "April", "May", "June", "July", "Augus
 long_date = "{weekday}, {month} {day}"
 # A moment in local time, "14 November 2026, 09:41" ({hhmm} is the 24-hour time).
 time = "{day} {month} {year}, {hhmm}"
-# What a forge calls a pull request: GitLab a merge request, any other forge a pull request.
-pull_request = "pull request"
-merge_request = "merge request"
 
 # The name of a source format that is no proper name, by its [[sources]] format
 # (spine_app.queries.settings.FORMAT_NAMES).
@@ -333,8 +330,6 @@ error = "not sent (error): {error}"
 finish_error = "finishing failed: {error}"
 publish_failed = "Publishing failed: {error}. The next run tries again."
 pushed = "published to the branch {branch}"
-pull_request = "published as a {pr}"
-protected = "(branch protected)"
 nothing_new = "nothing to send"
 
 [overview.sink.delivered]
@@ -374,7 +369,6 @@ other = "facts not reconciled ({count} errors)"
 [chips]
 home = "Home wiki"
 direct = "publishes directly to {branch}"
-pull_request = "publishes as a {pr}"
 summaries = "gets summaries"
 whole_chats = "gets whole chats"
 manual = "approved only"
@@ -935,9 +929,6 @@ branch = "Branch"
 language = "Language of the wiki"
 language_same = "as the summaries ({name})"
 language_change_html = "After a change of language, <code>README.md</code>, <code>INDEX.md</code>, the year lists and the page headings are in the new language with the next run. The text of a page follows when the page is next rebuilt, all pages at once with <code>spine wiki regen --all</code>."
-publish = "Publish"
-direct = "directly to the branch"
-pr = "as a {pr}"
 # The box of the topic pages for the _meta/wiki.toml that “Create working copy” writes, and in
 # the form of a wiki's settings.
 init_pages = "Build topic pages"
@@ -968,10 +959,10 @@ pages_help_html = "The thresholds of the topic pages, in tokens estimated as for
 help_html = "The app creates the home wiki once the language model is set up: the instance's <code>wikis/home</code>, a git repository without a forge and without pages, the home of your summaries; it stays on this computer. Add other wikis here, such as a team wiki."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as wiki), not the repository's name."
 more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo, GitLab (gitlab.com or self-hosted) or GitHub (github.com or GitHub Enterprise). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address in the browser (without <code>.git</code>, without user name or password), and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included, on GitHub <code>https://github.com/owner/repo</code>. Spine clones from that address (with <code>.git</code> appended). The address, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. On saving, the app clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>, shown in the run); if that fails, say with a wrong address or without a token, “Create working copy” tries again once the error is fixed."
-more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>api</code> and <code>write_repository</code> (<code>read_api</code> is not enough); on GitHub, a fine-grained token for this repository only, with Contents and Pull requests: Read and write. It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
-more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers, so changes then come as a merge request."
-more_github_html = "<b>GitHub:</b> a protected branch counts as one the token cannot push to: a refused push then comes as a pull request. Branch protection on a private repository needs GitHub Pro or Team. An admin pushes into a protected branch anyway unless the rule forbids bypassing it; on your own account you are always admin, so give Spine an account of its own if pushes should go as pull requests."
-more_publish_html = "<b>Publish:</b> “directly to the branch” writes every change straight into it; if the branch is protected, the change comes as a pull request. “as a pull request” proposes every change from the branch <code>spine/&lt;name&gt;</code>, which you or your team merge on the forge; this needs the token. GitLab calls it a merge request."
+more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>read_api</code> and <code>write_repository</code>; on GitHub, a fine-grained token for this repository only, with Contents: Read and write. It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
+more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers: give the token push rights there (Maintainer, or allow Developers to push)."
+more_github_html = "<b>GitHub:</b> a protected branch counts as one the token cannot push to: “Check” fails it. An admin pushes into a protected branch anyway unless the rule forbids bypassing it; on your own account you are always admin."
+more_publish_html = "<b>Publish:</b> Spine writes every change straight into the branch, so the token needs push rights there, also on a protected branch. The review is the maintainer's: changes to human pages go as proposals that the maintainer confirms in the app."
 more_summary_language_html = "<b>Language of the summaries and the home wiki</b> (<code>[enrich] language</code>): the choice holds the shipped language packs and those in the folder <code>languages/</code> next to <code>spine.toml</code>. The other wikis take it while their language is “as the summaries”."
 more_pages_html = "<b>Topic pages</b>: whether the wiki uses the language model to write topic pages and overviews from its chats, and which instance does it, is in its <code>_meta/wiki.toml</code> (<code>pages</code>, <code>maintainer</code>); its row shows them, and if your author is the maintainer, the form under “Edit” changes them (<code>spine wiki settings</code>). Otherwise it only writes the chat files, for example when another instance maintains the pages of a team wiki."
 more_language_html = "<b>Language of the wiki:</b> that of the topic pages, the <code>README.md</code>, the <code>INDEX.md</code> and the year lists. The chat files stay in the language of their summary."
@@ -1213,7 +1204,6 @@ forge_missing = "{where} forge is missing; valid: {valid}"
 unknown_forge = "{where} unknown forge {forge}; valid: {valid}"
 web_url = "{where} {why}"
 not_a_branch = "{where} branch {branch} is not a branch name"
-pr_only = "{where} mode = \"pr_only\" needs a wiki connection with a token (token_env or token_file in its [wikis.NAME])"
 forge_keys_unused = "{where} {keys} not used without a wiki connection (wiki)"
 bad_name = "{kind} name '{name}': a lowercase letter, then up to 39 lowercase letters, digits or '_'"
 sinks_not_tables = "{key} must hold one table per name ([{key}.NAME])"

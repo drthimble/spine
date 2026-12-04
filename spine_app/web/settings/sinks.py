@@ -71,7 +71,7 @@ import flask
 
 from spine.config import CONNECTIONS, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
 from spine.errtext import os_reason
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE
+from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.forges import FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
 from spine.wiki.authors import name_problem
@@ -214,14 +214,14 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     the home wiki) has the box init_pages, ticked unless a refused form sent it unticked."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
-                      branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE, pages=True,
+                      branch=DEFAULT_BRANCH, language="", pages=True,
                       init_pages=True, **dict.fromkeys(PAGE_RULE_KEYS, ""),
                       **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
-                      mode=wiki.mode or DEFAULT_MODE, pages=wiki.pages, init_pages=True,
+                      pages=wiki.pages, init_pages=True,
                       **{key: "" if value is None else str(value)
                          for key in PAGE_RULE_KEYS
                          for value in ((wiki.page_rules or {}).get(key),)},
@@ -796,7 +796,6 @@ class _WikiInput:
     web_url: str
     branch: str
     language: str | None        # None from a page without the field (no pages): kept as it is
-    mode: str
     page_rules: dict            # the fields of PAGE_RULE_KEYS sent, stripped
     routing: _Routing
     init_pages: bool            # the box of its topic pages, for a new working copy
@@ -813,7 +812,6 @@ class _WikiInput:
                    web_url=form.get("web_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
-                   mode=form.get("mode", "").strip() or DEFAULT_MODE,
                    page_rules={key: form[key].strip() for key in PAGE_RULE_KEYS if key in form},
                    routing=_Routing.of(form), init_pages="init_pages" in form,
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
@@ -825,7 +823,7 @@ class _WikiInput:
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
-                    language=self.raw_language, mode=self.mode, **self.page_rules,
+                    language=self.raw_language, **self.page_rules,
                     init_pages=self.init_pages, **self.routing.kept())
 
     def bad_page_rule(self) -> str | None:
@@ -851,11 +849,6 @@ class _WikiInput:
             table["language"] = self.language
         elif self.language is not None:
             table.pop("language", None)     # "as the summaries": [enrich] language
-        # A default is not written (R3): the core fills it in.
-        if self.mode == DEFAULT_MODE:
-            table.pop("mode", None)
-        else:
-            table["mode"] = self.mode       # the core checks it (pr_only needs a token)
         # The page rules sent (bad_page_rule checked them): an empty one goes; the core checks
         # the range.
         for key, given in self.page_rules.items():

@@ -6,7 +6,7 @@ folded, rebuilt or split through the LLM, or a list of links), writes the index,
 `relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
 and `delete` removes a chat's file.
 With a forge (v2-wiki-team-app-design §5.5.4), its Publisher (spine/wiki/publish.py) brings the
-forge's branch in before a run and publishes every commit, pushed or as a pull request. Without
+forge's branch in before a run and publishes every commit by pushing it to that branch. Without
 a page setup (the wiki's _meta/wiki.toml has pages = false, or another maintainer) the sink
 writes and commits the chat files only: the pages and the derived files are another
 instance's, or none's. A wiki whose settings do not accept chats writes no chat file. Another
@@ -66,9 +66,6 @@ from spine.wiki.versions import KEEP_SUBJECT
 
 # A year folder below chats/: only there does spine write (and remove) a year list README.md.
 _YEAR = re.compile(r"\d{4}")
-# The titles of the pull requests of a run and of a deletion.
-_UPDATE_TITLE = "spine: wiki update"
-_DELETE_TITLE = "spine: delete chat files"
 # Why page work (regenerate, relabel) is refused on a wiki whose pages this instance does not build.
 NO_PAGES = ("this instance does not build the pages of this wiki (its _meta/wiki.toml: pages = "
             "false, or another maintainer)")
@@ -158,9 +155,6 @@ class WikiSink:
         self._commit_author = commit_author
         # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
-        # What publish returned in the last delete ({} before one, or when it failed): the CLI
-        # names a pull request of a deletion from it.
-        self.last_publish: dict = {}
         # The chat files the last delete left because they are not spine's (by path): the CLI
         # names them.
         self.last_kept: tuple[str, ...] = ()
@@ -177,10 +171,10 @@ class WikiSink:
         publisher."""
         return "local" if self.publisher is None else self.publisher.pull()
 
-    def publish(self, title: str, body: str) -> dict:
-        """Publish `HEAD` to the forge after a commit (Publisher.publish, with the pull
-        request's `title` and `body`): {} without a publisher."""
-        return {} if self.publisher is None else self.publisher.publish(title, body)
+    def publish(self) -> dict:
+        """Publish `HEAD` to the forge after a commit (Publisher.publish): {} without a
+        publisher."""
+        return {} if self.publisher is None else self.publisher.publish()
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
@@ -439,12 +433,10 @@ class WikiSink:
         neither removed nor committed, and kept as `last_kept` (its path;
         the CLI names it, the next run's review.md too). The entries of the chat leave the
         user's facts file (_drop_facts) in the same commit; when only that file shrinks, it is
-        committed alone. Then, with a forge, it publishes (titled
-        `spine: delete chat files`), also when nothing was left to remove, so a re-run publishes
-        what a failed call could not; a failure there is a PublishError (a RuntimeError)
-        "publish failed: …", with the chat file removed and committed. What publish returned is
-        kept as `last_publish` ({} on any failure)."""
-        self.last_publish, self.last_kept = {}, ()
+        committed alone. Then, with a forge, it publishes, also when nothing was left to remove,
+        so a re-run publishes what a failed call could not; a failure there is a PublishError (a
+        RuntimeError) "publish failed: …", with the chat file removed and committed."""
+        self.last_kept = ()
         root = check_repo(self.repo)
         ids = set(document_ids)
         names = {name.rsplit("/", 1)[1]
@@ -481,7 +473,7 @@ class WikiSink:
             commit_all(root, message, author=self._commit_author, own=self._own_files())
         # Always: a call with nothing left to remove publishes what an earlier one could not.
         try:
-            self.last_publish = self.publish(_DELETE_TITLE, message)
+            self.publish()
         except WikiRepoError as exc:
             raise PublishError(f"publish failed: {exc}") from None
 
@@ -494,8 +486,8 @@ class WikiSink:
         `foreign` (_foreign_paths: the files not spine's the run left). Every value
         is an int or bool but `page_failures` and `foreign`, lists.
         `pages` counts the pages that exist after the run, `pages_failed` the pages that failed
-        (each once). Then come the values of publish (titled `spine: wiki update`, the commit
-        message as its body; none without a forge or with nothing to publish), or
+        (each once). Then come the values of publish (none without a forge or with nothing to
+        publish), or
         `publish_error`, the message of its WikiRepoError: a failed publish keeps the counts and
         is retried by the next run. Without a page setup the details are the chat counts of the
         run and `committed`, then publish's (see _commit_chats). The commit message
@@ -540,7 +532,7 @@ class WikiSink:
                        "page_failures": [coded(f"{topic}: {reason}", reason)
                                          for topic, reason in report.failures],
                        "foreign": foreign, **shared}
-            return self._published(details, message)
+            return self._published(details)
         finally:
             self._reset()
 
@@ -570,7 +562,7 @@ class WikiSink:
                                           own=self._own_files())
         details["foreign"] = sorted(self._foreign)
         details.update(shared)
-        return self._published(details, message)
+        return self._published(details)
 
     def _own_files(self) -> list[str]:
         """Spine's own files besides the wiki paths that every commit takes along: the facts
@@ -731,12 +723,12 @@ class WikiSink:
                 synced += 1
         return synced
 
-    def _published(self, details: dict, message: str) -> dict:
-        """`details` with the values of publish (the commit `message` as its body), or
-        `publish_error`. Always, also without a new commit: a run publishes what an earlier one
-        could not. A failure is reported, not raised, so the counts of the run stay."""
+    def _published(self, details: dict) -> dict:
+        """`details` with the values of publish, or `publish_error`. Always, also without a new
+        commit: a run publishes what an earlier one could not. A failure is reported, not raised,
+        so the counts of the run stay."""
         try:
-            details.update(self.publish(_UPDATE_TITLE, message))
+            details.update(self.publish())
         except WikiRepoError as exc:
             details["publish_error"] = str(exc)
         return details

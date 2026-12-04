@@ -7,7 +7,7 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import slug
-from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, ref, same_repo
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge
 
 # http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path.
 _URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
@@ -22,7 +22,6 @@ class ForgejoForge(RestForge):
 
     NAME = "Forgejo"
     ANCHORS = "forgejo"
-    PULL_TERM = "pull_request"
     _PUSH_FIELD = "user_can_push"
     slug = staticmethod(slug)
 
@@ -77,30 +76,6 @@ class ForgejoForge(RestForge):
             raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'empty' and "
                              f"'permissions.push'")
         return found
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """Only a pull request whose head lies in the base's repository: a fork's branch of the
-        same name is not spine's. Reads one page: at most 50 open pull requests (Forgejo's
-        default maximum per page), in the forge's default order. With more open ones, a match
-        beyond them goes unseen."""
-        url = f"{self._api}/pulls?state=open&limit=50"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        if not isinstance(data, list):
-            raise ForgeError(
-                f"{self._where('GET', url)}: the answer is not a list of pull requests")
-        for pull in data:
-            if (ref(pull, "head") == head and ref(pull, "base") == base
-                    and same_repo(pull)):
-                return self._link("GET", url, pull, "html_url")
-        return None
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        url = f"{self._api}/pulls"
-        status, data = self._transport(
-            "POST", url, {"head": head, "base": base, "title": title, "body": body})
-        self._check("POST", url, status, data)
-        return self._link("POST", url, data, "html_url")
 
     # -- helpers -------------------------------------------------------------------------------
 

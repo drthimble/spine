@@ -1,5 +1,4 @@
 """GitHubForge: addresses, links, anchors and the API, on a recording transport (no network)."""
-import json
 
 import pytest
 
@@ -20,8 +19,7 @@ def _forge(*answers, token=TOKEN):
 
 def test_github_is_registered():
     assert FORGES["github"] is GitHubForge
-    assert (GitHubForge.NAME, GitHubForge.ANCHORS, GitHubForge.PULL_TERM) == (
-        "GitHub", "github", "pull_request")
+    assert (GitHubForge.NAME, GitHubForge.ANCHORS) == ("GitHub", "github")
     assert GitHubForge.slug is github_slug
 
 
@@ -128,33 +126,6 @@ def test_github_branch_with_slash():
     assert transport.calls[0][1] == API + "/branches?per_page=100"
 
 
-def _pull(head_repo_id=1, head="spine/wiki", base="main"):
-    return {"html_url": "https://github.com/example-user/wiki/pull/4",
-            "head": {"ref": head, "repo": {"id": head_repo_id, "full_name": "x"}},
-            "base": {"ref": base, "repo": {"id": 1, "full_name": "example-user/wiki"}}}
-
-
-def test_github_find_pull_query():
-    forge, transport = _forge((200, [_pull()]))
-    assert forge.find_pull("spine/wiki", "main") == "https://github.com/example-user/wiki/pull/4"
-    assert transport.calls == [(
-        "GET", API + "/pulls?state=open&head=example-user%3Aspine%2Fwiki&base=main&per_page=100",
-        None)]
-
-
-def test_github_find_pull_ignores_fork():
-    forge, _ = _forge((200, [_pull(head_repo_id=2), _pull(base="dev")]))
-    assert forge.find_pull("spine/wiki", "main") is None
-
-
-def test_github_open_pull():
-    forge, transport = _forge((201, {"html_url": "https://github.com/example-user/wiki/pull/5"}))
-    assert forge.open_pull("spine/wiki", "main", "t", "b") == (
-        "https://github.com/example-user/wiki/pull/5")
-    assert transport.calls == [("POST", API + "/pulls",
-                                {"head": "spine/wiki", "base": "main", "title": "t", "body": "b"})]
-
-
 def test_github_without_token():
     forge, _ = _forge((200, {"full_name": "example-user/wiki"}), (200, [{"sha": "1"}]), token=None)
     assert forge.repository() == (False, False)
@@ -163,14 +134,13 @@ def test_github_without_token():
 
 
 def test_github_default_transport_headers(monkeypatch):
-    seen = stub_https(monkeypatch, (201, {"html_url": WEB + "/pull/9"}, {}))
-    assert GitHubForge(WEB, TOKEN).open_pull("spine/wiki", "main", "t", "b") == WEB + "/pull/9"
+    seen = stub_https(monkeypatch, (200, [{"name": "main"}], {}))
+    assert GitHubForge(WEB, TOKEN).branches() == ["main"]
     req = seen[0]
-    assert req.full_url == API + "/pulls"
+    assert req.full_url == API + "/branches?per_page=100"
     assert req.get_header("Authorization") == f"Bearer {TOKEN}"
     assert req.get_header("Accept") == "application/vnd.github+json"
     assert req.get_header("X-github-api-version") == "2022-11-28"
-    assert json.loads(req.data)["head"] == "spine/wiki"
 
 
 RATE_LIMITED = {"message": "API rate limit exceeded for 192.0.2.1. (But here's the good news: "

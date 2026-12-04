@@ -11,7 +11,6 @@
    and which of its filter stand in no list, each with its button (tag_notes). #}
 {% from "_ui.html" import note, more, remove_button %}
 {% from "_forms.html" import form_note, marked, text_field, select_field, secret_field, approval_field, author_field, tag_fields, sink_row with context %}
-{% from "_sink_chips.html" import publish_mode with context %}
 {% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, tag_notes, broken_languages with context %}
 
 <div class="help plain" data-help>
@@ -62,7 +61,7 @@
 
 {# The fields of a wiki's form (`form`: sinks._wiki_form); `original_name` names the sink it
    edits. Forge, address, branch and token are those of its connection ([wikis.*]),
-   the rest the sink's. The forge names the mode's pull request. A forge outside the choices (by hand,
+   the rest the sink's. A forge outside the choices (by hand,
    "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
    the first choice. Every form's name points at the one help paragraph Name (an id stands
    once, aria-describedby may name it from several fields). The language (form.languages: "as the
@@ -90,9 +89,6 @@
     <span class="hint wide" id="{{ help_id }}">{{ t("settings.sinks.wiki.language_change_html") }}</span>
     {% endif %}
     {{ secret_field(t("settings.secret.token"), "token") }}
-    <label class="field">{{ t("settings.sinks.wiki.publish") }}
-      <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.direct") }}</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>{{ t("settings.sinks.wiki.pr", pr=form.forge|pr_term) }}</option></select>
-    </label>
     {#- The thresholds of the topic pages (PAGE_RULE_KEYS), only with pages: an empty field is
        the core's default, its placeholder; open while one is set or refused. #}
     {% if form.pages %}
@@ -144,7 +140,7 @@
    "Create working copy": the same `spine wiki init`, which writes them into it. #}
 {% set wiki = view.wiki %}
 {% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
-{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.sinks.wiki.working_copy") if wiki.repo_exists else t("settings.sinks.wiki.no_working_copy") }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}{{ t("settings.sinks.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.sinks.wiki.others", count=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ t("settings.sinks.wiki.working_copy") if wiki.repo_exists else t("settings.sinks.wiki.no_working_copy") }}){% if wiki.publish_branch %} · {{ t("chips.direct", branch=wiki.publish_branch) }}{% endif %}{% else %}{{ t("settings.sinks.wiki.none") }}{% endif %}{% if view.other_wikis %} · {{ t("settings.sinks.wiki.others", count=view.other_wikis|length) }}{% endif %}{{ unset(t("settings.secret.token_word"), wikis|selectattr("forge")|list) }}{% endset %}
 {% call settings_card("wiki", t("settings.sinks.wiki.title"), wiki_state) %}
   {{ section_note("wiki") }}
   {% if not view.author %}

@@ -207,8 +207,8 @@ def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
      '[sinks.home]\nprovider = "wiki"  # mine\nrepo = "h"\n\n[sinks.team]\nprovider = "wiki"\n'
      'repo = "r"\n'),
     # One of that name: its keys are laid over, the others and the comments stay.
-    ('[sinks.team]\nprovider = "wiki"  # mine\nrepo = "old"\nmode = "pr_only"\n',
-     '[sinks.team]\nprovider = "wiki"  # mine\nrepo = "r"\nmode = "pr_only"\n'),
+    ('[sinks.team]\nprovider = "wiki"  # mine\nrepo = "old"\napproval = "manual"\n',
+     '[sinks.team]\nprovider = "wiki"  # mine\nrepo = "r"\napproval = "manual"\n'),
 ])
 def test_set_named_sets_a_named_table(before, after):
     doc = tomlkit.parse(before)

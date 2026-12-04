@@ -848,7 +848,8 @@ def _wiki_on_forge(keys: str, sink: str = WIKI, name: str = "wiki") -> str:
         return sink + rest
     return (f'[wikis.{name}]\n{conn}' + sink + f'wiki = "{name}"\n'
             + rest)
-_PR = "https://forge.invalid/o/wiki/pulls/1"
+# What a push the forge rejected on main ends with.
+_RIGHTS_HINT = "(spine pushes straight to main: give the token push rights there)"
 # A sync of BASE whose topic stays a candidate (no page, no LLM call): its commit and counts.
 _CANDIDATE = "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"
 _FINISH_CANDIDATE = (
@@ -927,16 +928,6 @@ class _ForgeWiki:
         git(self.web, "commit", "-q", "-m", message)
         git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
         return self.remote()
-
-    def squash_merge(self, head: str) -> None:
-        """The forge squash-merges the pull request from `head` into main (and closes it)."""
-        from tests.wiki_helpers import git
-        git(self.web, "fetch", "-q", "origin")
-        git(self.web, "checkout", "-q", "-B", "main", "origin/main")
-        git(self.web, "merge", "-q", "--squash", f"origin/{head}")
-        git(self.web, "commit", "-q", "-m", "squash-merged pull request")
-        git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
-        self.forge.open.pop((head, "main"), None)
 
     def remote(self, branch: str = "main") -> str | None:
         """The commit of `branch` in origin; None without it."""
@@ -1105,65 +1096,35 @@ def test_cli_forge_commits_name_the_configured_author(tmp_path, monkeypatch, cap
 
 
 @needs_git
-def test_cli_fallback_prints_the_note(tmp_path, monkeypatch, capsys):
-    """direct_write on a protected main: the same state goes out as a pull request, `finish:`
-    shows pull_request and fallback=True (not `updated`), and a NOTE says so: `opened` the first
-    time, `updated` when the next run finds it open. rc 0; the run record keeps every value."""
+def test_cli_protected_main_is_publish_failed(tmp_path, monkeypatch, capsys):
+    """A protected main the token may not push to: the run's commit stays, `PUBLISH FAILED:
+    <error>` with git's report and the hint at push rights follows the finish line (which leaves
+    it out), rc 2; no branch spine/<name> on origin, no call of the forge's API. The run record
+    keeps the error, and the next run publishes once the push goes through."""
     from tests.wiki_helpers import git
     w = _ForgeWiki(tmp_path, monkeypatch)
     w.protect()
     w.forge.rights = (True, False)
-    note = "  NOTE: push to main refused (protected branch); {} pull request " + _PR
     capsys.readouterr()
-    assert main(["sync", "--config", str(w.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-2:] == [
-        _FINISH_CANDIDATE + f" pull_request={_PR} fallback=True", note.format("opened")]
-    assert w.remote("spine/wiki") == w.head()
+    assert main(["sync", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out
+    # git's report spans lines.
+    finish, failed = out.rstrip("\n").rsplit("\n  PUBLISH FAILED: ", 1)
+    assert finish.endswith(f"\n{_FINISH_CANDIDATE}")
+    assert failed.startswith("git push to main failed: ")
+    assert failed.endswith(f" {_RIGHTS_HINT}")
+    assert "pull request" not in out and "NOTE" not in out
+    assert w.remote("spine/wiki") is None
+    assert w.forge.calls == []
     # main holds only the settings the test set up.
     assert git(w.origin, "log", "--format=%s", "main").stdout == "spine: wiki settings\n"
-    assert main(["sync", "--config", str(w.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-2:] == [
-        _FINISH_QUIET + f" pull_request={_PR} fallback=True", note.format("updated")]
-    assert runs(w.db)[0].details["sinks"]["wiki"]["finish"] == {
-        **runs(w.db)[0].details["sinks"]["wiki"]["finish"],
-        "pull_request": _PR, "fallback": True, "updated": True}
-    assert len(w.forge.opened) == 1
-
-
-@needs_git
-def test_cli_pr_only_and_publish_failed(tmp_path, monkeypatch, capsys):
-    """pr_only prints the pull request (left out when there is nothing to publish) and no
-    NOTE. A publish that fails is `PUBLISH FAILED: <error>` after the finish line, which leaves
-    it out, and rc 2; the run record keeps it, and the next run publishes."""
-    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='mode = "pr_only"\n')
-    w.web_commit({"notes/welcome.md": "welcome\n"})
-    capsys.readouterr()
-    assert main(["sync", "--config", str(w.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        _FINISH_CANDIDATE + f" pull_request={_PR}")
-    assert w.remote("spine/wiki") == w.head()
-
-    # The forge merged the pull request: nothing to publish, no pull_request on the line.
-    w.squash_merge("spine/wiki")
-    assert main(["sync", "--config", str(w.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == _FINISH_QUIET
-
-    # News (a chat file of the user's); the forge's API fails after the push of spine/wiki.
-    from spine.wiki.forge import ForgeError
-    (w.repo / "chats" / "2026" / "extra.md").write_text("no front matter\n", encoding="utf-8")
-    w.forge.fail["find_pull"] = ForgeError("Forgejo API GET /api/v1/repos/o/wiki/pulls: HTTP 500")
-    assert main(["sync", "--config", str(w.cfg)]) == 2
-    out = capsys.readouterr().out.splitlines()
-    error = ("pushed spine/wiki, but the pull request into main failed: Forgejo API GET "
-             "/api/v1/repos/o/wiki/pulls: HTTP 500")
-    assert out[-2].startswith("  finish: ") and "publish_error" not in out[-2]
-    assert "pull_request" not in out[-2] and out[-1] == f"  PUBLISH FAILED: {error}"
     run = runs(w.db)[0]
-    assert run.rc == 2 and run.details["sinks"]["wiki"]["finish"]["publish_error"] == error
-    del w.forge.fail["find_pull"]
-    assert main(["sync", "--config", str(w.cfg)]) == 0      # #1 was closed by its merge
-    assert capsys.readouterr().out.splitlines()[-1].endswith(
-        " committed=False pull_request=https://forge.invalid/o/wiki/pulls/2")
+    assert run.rc == 2
+    assert run.details["sinks"]["wiki"]["finish"]["publish_error"] == failed
+    (w.origin / "hooks" / "pre-receive").unlink()
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == _FINISH_QUIET + " pushed=main"
+    assert w.remote() == w.head()
 
 
 @needs_git
@@ -1191,18 +1152,24 @@ def test_cli_delete_pulls_first_and_publishes(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
-def test_cli_delete_prints_the_pull_request(tmp_path, monkeypatch, capsys):
-    """A deletion published as a pull request (here: the fallback on a protected main) names
-    it on the wiki's status line."""
+def test_cli_delete_on_a_protected_main_fails_with_the_push_rights_hint(tmp_path, monkeypatch,
+                                                                         capsys):
+    """A deletion the forge refuses on a protected main: the wiki's status line says the publish
+    failed, with the hint at push rights; the chat stays on the delete list (rc 2)."""
     w = _ForgeWiki(tmp_path, monkeypatch)
     assert main(["sync", "--config", str(w.cfg)]) == 0
     w.protect()
     w.forge.rights = (True, False)
+    w.forge.calls.clear()
     capsys.readouterr()
-    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == f"  wiki: deleted (pull request: {_PR})"
-    assert w.forge.opened[0][2:] == ("spine: delete chat files", "spine: delete 1 chat file(s)")
-    assert runs(w.db)[0].details["delete"]["chats"][0]["sinks"] == {"wiki": "deleted"}
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out
+    # git's report spans lines.
+    status = out[out.index("  wiki: "):]
+    assert status.startswith("  wiki: failed: publish failed: git push to main failed: ")
+    assert f" {_RIGHTS_HINT}\n" in status
+    assert w.remote("spine/wiki") is None
+    assert w.forge.calls == []
 
 
 @needs_git
@@ -2156,15 +2123,10 @@ def test_cli_reject_says_removed_when_only_the_publish_failed(tmp_path, monkeypa
 
 
 def test_print_finish_shows_what_publish_returned(capsys):
-    """`updated` is never printed; the NOTE needs a pull request and a fallback (not pr_only);
-    a publish_error is its own line and makes the result True, like a page that failed."""
+    """What publish returned is on the finish line; a publish_error is its own line and makes
+    the result True, like a page that failed."""
     from spine.cli import _print_finish
     cases = [
-        ({"committed": True, "pull_request": "u", "fallback": True, "updated": True}, False,
-         ["  finish: committed=True pull_request=u fallback=True",
-          "  NOTE: push to trunk refused (protected branch); updated pull request u"]),
-        ({"committed": True, "pull_request": "u", "updated": True}, False,
-         ["  finish: committed=True pull_request=u"]),
         ({"committed": True, "pushed": "trunk"}, False,
          ["  finish: committed=True pushed=trunk"]),
         ({"committed": True, "page_failures": ["a/b: x"], "publish_error": "boom"}, True,
@@ -2190,7 +2152,7 @@ def test_print_finish_shows_what_publish_returned(capsys):
           "  NOT WRITTEN pages/ai/b.md: not spine's", "  finish: committed=False"]),
         ({"committed": False, "foreign": []}, False, ["  finish: committed=False"])]
     for details, failed, lines in cases:
-        assert _print_finish(details, "trunk") is failed
+        assert _print_finish(details) is failed
         assert capsys.readouterr().out.splitlines() == lines
 
 

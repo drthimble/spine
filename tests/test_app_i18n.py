@@ -23,8 +23,7 @@ from spine_app.i18n import (DEFAULT_LANGUAGE, LANGUAGE_NAMES, LANGUAGES, Catalog
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import FORMAT_NAMES             # noqa: E402
 from spine_app.web import language                              # noqa: E402
-from spine_app.web.filters import (format_name, local_time, long_date,  # noqa: E402
-                                   pr_term)
+from spine_app.web.filters import format_name, local_time, long_date  # noqa: E402
 from spine_app.web.language import STRICT, language_cookie     # noqa: E402
 from tests.app_helpers import (BASE, OWN, app, client, in_request,  # noqa: E402,F401
                                runner, secret)
@@ -537,13 +536,10 @@ def test_format_names_by_language(app):
         assert format_name("claude-chat") == "claude.ai – console (with attachments)"
         assert format_name("chatgpt") == "ChatGPT"                      # a proper name
         assert format_name("own-format") == "own-format"                # unknown: as it is
-        assert [pr_term("gitlab"), pr_term("forgejo"), pr_term(None)] == [
-            "merge request", "pull request", "pull request"]
     with in_request(app, "de"):
         assert format_name("claude-chat-export") == "claude.ai – offizieller Export"
         assert format_name("claude-chat") == "claude.ai – Konsole (mit Anhängen)"
         assert format_name("claude-code") == "Claude Code"
-        assert [pr_term("gitlab"), pr_term("forgejo")] == ["Merge-Request", "Pull-Request"]
 
 
 def test_a_filter_of_a_literal_follows_each_request_s_language(app):
@@ -552,10 +548,10 @@ def test_a_filter_of_a_literal_follows_each_request_s_language(app):
     # request that rendered it.
     with in_request(app, "en"):
         template = app.jinja_env.from_string(
-            '{{ "claude-chat"|format_name }} · {{ "gitlab"|pr_term }}')
-        assert template.render() == "claude.ai – console (with attachments) · merge request"
+            '{{ "claude-chat"|format_name }}')
+        assert template.render() == "claude.ai – console (with attachments)"
     with in_request(app, "de"):
-        assert template.render() == "claude.ai – Konsole (mit Anhängen) · Merge-Request"
+        assert template.render() == "claude.ai – Konsole (mit Anhängen)"
 
 
 # --- no German left in the app's code -----------------------------------------------------------

@@ -266,7 +266,7 @@ def token_source(sink: SinkConfig) -> str:
 
 def wiki_publisher(sink: SinkConfig, *, author: Author | None) -> Publisher | None:
     """The Publisher of the wiki sink `sink` as the sink is built with it (sink._build_wiki): its
-    repo on its connection's forge, clone_url, branch, mode and push_attempts, with the token of
+    repo on its connection's forge, clone_url, branch and push_attempts, with the token of
     its connection (wiki_forge) and `author` as the author of the commits it makes; None for a
     local wiki (no forge). Nothing on the network. Raises SinkSetupError, `sink '<name>':
     <reason>`, when the token's source is missing, empty or unreadable or the forge refuses it
@@ -278,7 +278,7 @@ def wiki_publisher(sink: SinkConfig, *, author: Author | None) -> Publisher | No
     except ValueError as exc:
         raise SinkSetupError(f"sink {sink.name!r}: {exc}")
     return Publisher(sink.repo, forge, name=sink.name, clone_url=sink.clone_url, token=token,
-                     token_source=token_source(sink), branch=sink.branch, mode=sink.mode,
+                     token_source=token_source(sink), branch=sink.branch,
                      push_attempts=sink.push_attempts, author=author)
 
 

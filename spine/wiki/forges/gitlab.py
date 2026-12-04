@@ -1,6 +1,6 @@
 """GitLab (gitlab.com and self-hosted): address http(s)://host/group[/subgroup…]/project, API
-https://host/api/v4/projects/<the path, "/" as %2F>, the token in `PRIVATE-TOKEN`, a pull request
-is a merge request, and GitLab's rule of heading anchors (gitlab_slug)."""
+https://host/api/v4/projects/<the path, "/" as %2F>, the token in `PRIVATE-TOKEN`, and GitLab's
+rule of heading anchors (gitlab_slug)."""
 from __future__ import annotations
 
 import re
@@ -28,12 +28,10 @@ def gitlab_slug(heading: str, seen: dict[str, int]) -> str:
 class GitLabForge(RestForge):
     """GitLab (gitlab.com and self-hosted). `web_url` is the project's address
     https://host/group[/subgroup…]/project (`full_name` the whole path); the API lives at
-    https://host/api/v4/projects/<the path, "/" as %2F>. A pull request is a merge request. The
-    default transport sends `PRIVATE-TOKEN: …` when there is a token."""
+    https://host/api/v4/projects/<the path, "/" as %2F>. The default transport sends `PRIVATE-TOKEN: …` when there is a token."""
 
     NAME = "GitLab"
     ANCHORS = "gitlab"
-    PULL_TERM = "merge_request"
     _PUSH_FIELD = "can_push"
     slug = staticmethod(gitlab_slug)
 
@@ -85,38 +83,6 @@ class GitLabForge(RestForge):
         if not isinstance(empty, bool):
             raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean 'empty_repo'")
         return empty, bool(self._token) and self._member_can_push()
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """The open merge requests from `head` into `base`, filtered by the forge and checked
-        again here (source_branch, target_branch), so that a forge that ignores the filter cannot
-        make another merge request count; only one from the project itself (source_project_id ==
-        target_project_id): a fork's branch of the same name is not spine's. Reads one page of
-        100."""
-        query = urllib.parse.urlencode({"state": "opened", "source_branch": head,
-                                        "target_branch": base, "per_page": 100})
-        url = f"{self._api}/merge_requests?{query}"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        if not isinstance(data, list):
-            raise ForgeError(
-                f"{self._where('GET', url)}: the answer is not a list of merge requests")
-        for pull in data:
-            if not isinstance(pull, dict):
-                continue
-            source = pull.get("source_project_id")
-            if (pull.get("source_branch") == head and pull.get("target_branch") == base
-                    and source is not None and source == pull.get("target_project_id")):
-                return self._link("GET", url, pull, "web_url")
-        return None
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        """`body` goes into the merge request's `description`; the answer's `web_url` returned."""
-        url = f"{self._api}/merge_requests"
-        status, data = self._transport(
-            "POST", url,
-            {"source_branch": head, "target_branch": base, "title": title, "description": body})
-        self._check("POST", url, status, data)
-        return self._link("POST", url, data, "web_url")
 
     # -- helpers -------------------------------------------------------------------------------
 

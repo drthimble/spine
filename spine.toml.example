@@ -206,7 +206,6 @@ timeout = 120                            # seconds per request (default 120)
 # approval      = "manual"
 # language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich])
 # With a connection:
-# mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
 # push_attempts = 3                       # pushes in all while the branch moves on (default 3)
 # Your own copies of the shipped prompts (the templates come from the language pack: an own
 # pack in languages/<id>/ changes them):

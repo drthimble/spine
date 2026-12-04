@@ -1368,7 +1368,7 @@ def test_sinks_renders_in_english(client, complete):
     team = ('[wikis.team]\nweb_url = "https://gitlab.com/g/team"\n'
             'forge = "gitlab"\n'
             '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
-            'wiki = "team"\nmode = "pr_only"\nlanguage = "en"\n'
+            'wiki = "team"\nlanguage = "en"\n'
             'tags = ["ai", "old"]\n')
     local_wiki = '[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n'
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
@@ -1441,11 +1441,10 @@ def test_sinks_renders_in_english(client, complete):
     labels = [label.text for label in wiki_form.all("label")]
     for label in ("Name", "Forge", "Repository address (https)",
                   "Branch", "Language of the wiki",
-                  "Token", "Publish", "Build topic pages", "Approval"):
+                  "Token", "Build topic pages", "Approval"):
         assert any(text.startswith(label) for text in labels), label
     assert wiki_form.first("input[name=with_author]") is None      # a bank's box only
-    assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
-        "directly to the branch", "as a merge request"]
+    assert wiki_form.first("select[name=mode]") is None            # spine only pushes
     assert options(wiki_form.one("select[name=language]")) == [
         ("", "as the summaries (Deutsch)", False), ("de", "Deutsch", False),
         ("en", "English", True)]
@@ -1467,7 +1466,8 @@ def test_sinks_renders_in_english(client, complete):
     for text in ("Setup: an additional wiki lives on a forge, Forgejo, GitLab",
                  "Token: on Forgejo, an access token with write access",
                  "GitLab: the first push to an empty project needs a Maintainer",
-                 "Publish: “directly to the branch” writes every change straight into it;",
+                 "Publish: Spine writes every change straight into the branch, so the token "
+                 "needs push rights there",
                  "Topic pages: whether the wiki uses the language model to write topic pages",
                  "Language of the wiki: that of the topic pages, the README.md, the INDEX.md and "
                  "the year lists. The chat files stay in the language of their summary.",

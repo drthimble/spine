@@ -48,7 +48,7 @@ from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  #
                                in_english, in_german, in_request, log_in, output_value, runner,
                                secret, strict, thalamus_scenario, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
-                            notes, options, parse)
+                            notes, parse)
 from tests.helpers import AUTHOR_LINE, alive                    # noqa: E402
 from tests.wiki_helpers import write_wiki_settings              # noqa: E402
 
@@ -815,7 +815,7 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
         'forge = "forgejo"\nbranch = "dev"\ntoken_env = "TEAM_TOKEN"\n'
         '[sinks.team_wiki]\nprovider = "wiki"\nrepo = "team"\n'
-        'wiki = "team_wiki"\nmode = "pr_only"\ntags = ["ai", "homelab"]\n'
+        'wiki = "team_wiki"\ntags = ["ai", "homelab"]\n'
         'include_untagged = true\n'
         '[sinks.local]\nprovider = "wiki"\nrepo = "local"\n'
         '[hindsight.own]\nurl = "http://h:1"\n'
@@ -831,7 +831,7 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
     assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
                                      "alle Chats"]
     # An auto sink with a filter takes the chats of its tags: its "Tags" chip says so.
-    assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht per Pull-Request",
+    assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht direkt in dev",
                                           "Tags: ai, homelab + ohne Tag"]
     assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
     assert _target(page, "own") == ["Hindsight", "erhält ganze Chats", "alle Chats",
@@ -845,93 +845,33 @@ def _wiki_finish(inst, finish, **counts) -> None:
     _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, **counts, "finish": finish}}})
 
 
-def _link(page: Node, sink: str) -> tuple[str, str]:
-    """The address and the text of the link in the one last-run line of `sink`; it opens in a new
-    tab without telling the forge where it came from."""
-    link = _last_run(page).one(f'[data-sink="{sink}"]').one("a")
-    assert link["target"] == "_blank" and link["rel"] == "noreferrer"
-    return link["href"], link.text
-
-
 def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True, "page_failures": []})
     page = _page(log_in(client, secret))
     assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · im Zweig main veröffentlicht"]
-    url = "https://forgejo.example/me/wiki/pulls/7"
-    _wiki_finish(inst, {"pull_request": url, "updated": True})
-    page = _page(client)
-    assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · als Pull-Request veröffentlicht"]
-    assert _link(page, "wiki") == (url, "Pull-Request")
-    assert "Zweig geschützt" not in page.text and "im Zweig" not in page.text
-    # The push to the protected branch was refused: the pull request instead.
-    _wiki_finish(inst, {"pull_request": url, "fallback": True})
-    page = _page(client)
-    assert _lines(page, "wiki") == [
-        "wiki: 1 Chat übertragen · als Pull-Request veröffentlicht (Zweig geschützt)"]
-    assert _link(page, "wiki") == (url, "Pull-Request")
+    assert _last_run(page).one("[data-sink=wiki]").first("a") is None
 
 
-def test_merge_request_wording_on_gitlab(client, inst, secret):
-    # GitLab says merge request: in the targets, the settings' rows and form, and the run line.
+def test_no_page_offers_another_way_to_publish(client, inst, secret):
+    """Spine only pushes straight to the branch (on GitLab too): the targets, the settings and
+    the last run never say pull request or merge request, and the wiki form has no choice."""
     inst.config_path.write_text(
         CONFIGURED +
         '[wikis.wiki]\nweb_url = "https://gitlab.com/g/s/p"\n'
         'forge = "gitlab"\n'
         'token_env = "WIKI_TOKEN"\n[sinks.wiki]\nprovider = "wiki"\n'
-        'repo = "wiki"\nhome = true\nwiki = "wiki"\nmode = "pr_only"\n'
-        '[wikis.team_wiki]\nweb_url = "https://forgejo.example/team/wiki"\n'
-        'forge = "forgejo"\ntoken_env = "TEAM_TOKEN"\n[sinks.team_wiki]\n'
-        'provider = "wiki"\nrepo = "team"\nwiki = "team_wiki"\n'
-        'mode = "pr_only"\n', encoding="utf-8")
-    mr = "https://gitlab.com/g/s/p/-/merge_requests/7"
-    pr = "https://forgejo.example/team/wiki/pulls/7"
-    _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, "finish": {"pull_request": mr}},
-                                   "team_wiki": {"n_conversations": 1,
-                                                 "finish": {"pull_request": pr}}}})
+        'repo = "wiki"\nhome = true\nwiki = "wiki"\n', encoding="utf-8")
+    _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True})
     page = _page(log_in(client, secret))
-    assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht per Merge-Request",
+    assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
                                      "alle Chats"]
-    assert _target(page, "team_wiki") == ["Wiki", "veröffentlicht per Pull-Request", "alle Chats"]
-    assert _lines(page, "wiki") == [
-        "Home-Wiki wiki: 1 Chat übertragen · als Merge-Request veröffentlicht"]
-    assert _link(page, "wiki") == (mr, "Merge-Request")
-    assert _lines(page, "team_wiki") == [
-        "team_wiki (Wiki): 1 Chat übertragen · als Pull-Request veröffentlicht"]
-    assert _link(page, "team_wiki") == (pr, "Pull-Request")
-    card = _page(client, "/settings/sinks").one("[data-card=wiki]")
-
-    def edit(name):         # the form that changes the sink `name`; "" the one that adds one
-        return card.one(f'input[name=original_name][value="{name}"]').closest("form")
-
-    def mode(name):
-        return options(edit(name).one("select[name=mode]"))
-
-    assert "veröffentlicht per Merge-Request" in card.one("[data-sink=wiki]").chips
-    assert "Pull-Request" not in card.one("[data-sink=wiki]").text
-    assert mode("wiki") == [("direct_write", "direkt in den Zweig", False),
-                            ("pr_only", "als Merge-Request", True)]
-    assert "veröffentlicht per Pull-Request" in card.one("[data-sink=team_wiki]").chips
-    assert "Merge-Request" not in card.one("[data-sink=team_wiki]").text
-    assert mode("team_wiki") == [("direct_write", "direkt in den Zweig", False),
-                                 ("pr_only", "als Pull-Request", True)]
-    assert mode("") == [("direct_write", "direkt in den Zweig", True),         # new: Forgejo
-                        ("pr_only", "als Pull-Request", False)]
-    # The card's state line names the home wiki's way.
+    settings = _page(client, "/settings/sinks")
+    card = settings.one("[data-card=wiki]")
     assert card.one("[data-state]").text.startswith(
-        "wiki (ohne Arbeitskopie) · veröffentlicht per Merge-Request")
-
-
-@pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[x", "http://[abc]/pulls/7"])
-def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst, secret, url):
-    # Also one urlsplit refuses: the page still loads.
-    _wiki_finish(inst, {"pull_request": url})
-    response = log_in(client, secret).get(f"{BASE}/")
-    assert response.status_code == 200
-    raw = response.get_data(as_text=True)
-    assert url not in raw
-    page = parse(raw)
-    assert _lines(page, "wiki") == ["wiki: 1 Chat übertragen · als Pull-Request veröffentlicht"]
-    assert _last_run(page).one("[data-sink=wiki]").first("a") is None
+        "wiki (ohne Arbeitskopie) · veröffentlicht direkt in main")
+    assert card.first("select[name=mode]") is None
+    for text in (page.text, card.text):
+        assert "Pull-Request" not in text and "Merge-Request" not in text
 
 
 def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, inst, secret):

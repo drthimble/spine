@@ -366,6 +366,13 @@ def behind(pushed: Pushed) -> bool:
     return _BEHIND.search(pushed.stderr) is not None
 
 
+def remote_rejected(pushed: Pushed) -> bool:
+    """Whether the remote itself refused the push: a line `! [remote rejected] …` in git's report
+    (a hook, a protected branch). Not a push that never reached it (the network, a missing
+    repository), nor one that was behind."""
+    return "! [remote rejected]" in pushed.stderr
+
+
 def auth_refused(message: str) -> bool:
     """Whether `message` (git's report, or the forge API's error) says the forge refused the
     token (_AUTH_FAILURE)."""

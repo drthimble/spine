@@ -1031,11 +1031,11 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "erhält ganze Chats" in own and "alle Chats" in own
     assert "Tags" not in _chips(_card(page, "hindsight"), "own")
     assert "nennt den Autor" not in _chips(_card(page, "hindsight"), "own")
-    # By hand: the home wiki as pull requests into its branch, with tags (a wiki's chat files
+    # By hand: the home wiki on another branch, with tags (a wiki's chat files
     # always name the author: no with_author there); a
     # further wiki without a forge, approved by me; a bank with tags and the author.
     _edit(inst, 'provider = "wiki"\n',
-          'provider = "wiki"\nhome = true\nmode = "pr_only"\n'
+          'provider = "wiki"\nhome = true\n'
           'tags = ["ai", "homelab"]\ninclude_untagged = true\n')
     _edit(inst, 'forge = "forgejo"\n', 'forge = "forgejo"\nbranch = "dev"\n')
     _edit(inst, 'bank = "own"\n', 'bank = "own"\ntags = ["homelab"]\nwith_author = true\n'
@@ -1048,12 +1048,11 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     page = _page(client)
     card = _card(page, "wiki")
     wiki = _row(card, HOME).chips
-    assert "veröffentlicht per Pull-Request" in wiki and "direkt" not in _chips(card, HOME)
+    assert "veröffentlicht direkt in dev" in wiki
     assert "Tags: ai, homelab + ohne Tag" in wiki and "nennt den Autor" not in wiki
     assert "alle Chats" not in _chips(card, HOME)   # auto with a filter: the tags say what goes in
     team = _row(card, "teamwiki")
     # No forge: it publishes nowhere. No SSOT yet: nothing open.
-    assert "Pull-Request" not in _chips(card, "teamwiki")
     assert "direkt" not in _chips(card, "teamwiki")
     approvals = team.one("a[data-chip]")                    # the chip links to the approvals
     assert approvals.text == "nur freigegebene"                 # no "· 0 Freigaben offen"
@@ -1064,16 +1063,16 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "erhält Zusammenfassungen" in own and "Tags: homelab" in own
     assert "nennt den Autor" in own and "ohne Tag" not in _chips(_card(page, "hindsight"), "own")
     assert "alle Chats" not in _chips(_card(page, "hindsight"), "own")
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht per Pull-Request · 1 weiteres"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in dev · 1 weiteres"
 
 
 def test_the_settings_read_what_the_sinks_do_as_written(inst):
-    # As written, a value of the wrong type as absent; a mode the core does not know shows none.
+    # As written, a value of the wrong type as absent.
     inst.config_path.write_text(
         SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
                  'forge = "forgejo"\nbranch = "dev"\n[sinks.wiki]\n'
                  'provider = "wiki"\nrepo = "wiki"\nhome = true\nwiki = "wiki"\n'
-                 'mode = "pr_only"\napproval = "manual"\ntags = ["ai"]\n'
+                 'approval = "manual"\ntags = ["ai"]\n'
                  'include_untagged = true\nwith_author = true\n'
                  '[wikis.odd]\nforge = "forgejo"\n[sinks.odd]\nprovider = "wiki"\n'
                  'repo = "odd"\nwiki = "odd"\nmode = "sometimes"\ntags = "ai"\n'
@@ -1087,28 +1086,28 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     view = read_settings(inst)
     assert view.config_error is not None                   # the core rejects "odd"
     wiki = view.wiki
-    assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
+    assert (wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
             wiki.include_untagged, wiki.forge, wiki.pages) == (
-        "pr_only", "dev", "dev", "manual", ("ai",), True, "forgejo", False)
+        "dev", "dev", "manual", ("ai",), True, "forgejo", False)
     assert (wiki.settings.maintainer, wiki.settings.pages, wiki.maintains) == (
         "Ada Example", False, True)
     odd, local = view.other_wikis
-    assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
+    assert (odd.publish_branch, odd.branch, odd.approval, odd.tags,
             odd.include_untagged, odd.forge, odd.pages) == (
-        None, None, "", "auto", (), False, "forgejo", True)
+        "main", "", "auto", (), False, "forgejo", True)
     assert (odd.settings, odd.settings_error, odd.maintains) == (None, "", False)
-    assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
+    assert local.publish_branch is None                     # no forge: publishes nowhere
     assert (local.forge, local.pages) == (None, True)
     (own,) = view.hindsight
     assert (own.tags, own.include_untagged) == (("ai",), True)
-    # A forge wiki without mode and branch: direct to the default branch.
+    # A forge wiki without a branch: direct to the default branch.
     inst.config_path.write_text(
         SOURCE + '[wikis.wiki]\nweb_url = "https://forgejo.example/me/wiki"\n'
                  'forge = "forgejo"\n[sinks.wiki]\nprovider = "wiki"\n'
                  'repo = "wiki"\nwiki = "wiki"\n',
         encoding="utf-8")
     wiki = read_settings(inst).wiki
-    assert (wiki.mode, wiki.publish_branch, wiki.branch) == ("direct_write", "main", "")
+    assert (wiki.publish_branch, wiki.branch) == ("main", "")
 
 
 # --- the author, and how a sink publishes and what it takes (plan E4) --------------------------
@@ -1274,29 +1273,16 @@ def test_with_author_points_at_the_author_card(client, inst):
     assert _lines(inst, "with_author") == []
 
 
-def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
+def test_the_wiki_form_has_no_publish_choice(client, inst):
+    """Spine only pushes straight to the branch: neither the form that adds a wiki nor the one
+    that edits it has a field `mode`, and a `mode` sent anyway is not written."""
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    add = _form_of(_card(_page(client), "wiki"))
-    assert options(add.one("select[name=mode]")) == [
-        ("direct_write", "direkt in den Zweig", True), ("pr_only", "als Pull-Request", False)]
-    # A pull request needs a token: the core says so, the file stays, the choice is kept.
-    before = inst.config_path.read_bytes()
-    response = _wiki(client, mode="pr_only")
-    assert response.status_code == 422
-    wiki = _card(_parsed(response), "wiki")
-    assert "braucht eine Wiki-Verbindung mit Token" in " ".join(_warns(wiki))
-    assert fields(_form_of(wiki))["mode"] == "pr_only"
-    assert inst.config_path.read_bytes() == before
+    page = _page(client)
+    assert 'name="mode"' not in str(_card(page, "wiki"))
+    assert "mode" not in fields(_form_of(_card(page, "wiki")))
     assert _wiki(client, mode="pr_only", token=TOKEN).status_code == 303
-    assert load_config(inst.config_path).sinks["wiki"].mode == "pr_only"
-    assert fields(_form_of(_card(_page(client), "wiki"), "wiki"))["mode"] == "pr_only"
-    # Directly is the default: the key goes, also a direct_write written by hand.
-    assert _wiki(client, original_name="wiki", mode="direct_write").status_code == 303
     assert _lines(inst, "mode") == []
-    with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write('mode = "direct_write"\n')
-    assert _wiki(client, original_name="wiki", mode="direct_write").status_code == 303
-    assert _lines(inst, "mode") == []
+    assert 'name="mode"' not in str(_card(_page(client), "wiki"))
 
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
@@ -1433,7 +1419,8 @@ def test_the_fields_are_explained(client, inst):
     page = _page(client)
     wiki, banks, author = (_help(_card(page, card)).text for card in ("wiki", "hindsight",
                                                                           "author"))
-    assert "den du oder dein Team in der Forge mergt" in wiki
+    assert "Spine schreibt jede Änderung direkt in den Zweig" in wiki
+    assert "Pull-Request" not in wiki and "Merge-Request" not in wiki
     # What both sink forms share is said once, in the help of the page "Ziele", folded.
     shared = _page_help(page, "sinks")
     more = shared.one("summary", text="Was beide Formulare gemeinsam haben").closest("details")
@@ -2247,9 +2234,9 @@ def test_wiki_help_names_both_forges(client, inst):
     help = _help(_card(_page(client), "wiki")).text
     assert "Forgejo" in help and "GitLab" in help
     assert "Developer" in help
-    assert "mit den Scopes api und write_repository (read_api reicht nicht)" in help
+    assert "mit den Scopes read_api und write_repository" in help
     assert "Der erste Push in ein leeres Projekt braucht einen Maintainer" in help
-    assert "Merge-Request" in help
+    assert "Gib dem Token dort Push-Rechte" in help
 
 
 def _regen_form(card: Node, name: str) -> Node | None:

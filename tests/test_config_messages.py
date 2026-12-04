@@ -108,8 +108,8 @@ CASES = {
                       "[sinks.h]: with_author must be a boolean"),
     "not_a_choice": (_hs("h", 'approval = "later"\n'), "config.not_a_choice",
                      "[sinks.h]: approval must be \"auto\" or \"manual\""),
-    "not_a_choice mode": (_wiki("w", "w", 'mode = "push"\n', FORGE), "config.not_a_choice",
-                          "[sinks.w]: mode must be \"direct_write\" or \"pr_only\""),
+    "not_a_choice content": (_hs("h", 'content = "all"\n'), "config.not_a_choice",
+                             "[sinks.h]: content must be \"chat\" or \"summary\""),
     "not_event_sources": (_hs("h", 'async_sources = "x"\n'), "config.not_event_sources",
                           "[sinks.h]: async_sources must be a list of event sources (e.g. "
                           "claude-code)"),
@@ -140,13 +140,9 @@ CASES = {
                      "[wikis.w]: branch 'a b' is not a branch name"),
     "not_a_branch number": ('[wikis.w]\n' + FORGE + "branch = 7\n", "config.not_a_branch",
                             "[wikis.w]: branch 7 is not a branch name"),
-    "pr_only": (_wiki("w", "w", 'mode = "pr_only"\n', FORGE), "config.pr_only",
-                "[sinks.w]: mode = \"pr_only\" needs a wiki connection with a token (token_env "
-                "or token_file in its [wikis.<name>])"),
-    "forge_keys_unused": (_wiki("w", "w", 'mode = "direct_write"\npush_attempts = 2\n'),
+    "forge_keys_unused": (_wiki("w", "w", "push_attempts = 2\n"),
                           "config.forge_keys_unused",
-                          "[sinks.w]: mode, push_attempts not used without a wiki connection "
-                          "(wiki)"),
+                          "[sinks.w]: push_attempts not used without a wiki connection (wiki)"),
     "maintain_pages": (_wiki("w", "w", "maintain_pages = false\n"), "config.maintain_pages",
                        "[sinks.w]: maintain_pages is not taken any more: remove the line from "
                        "spine.toml (a `maintain_pages = false` the app wrote for the home wiki "

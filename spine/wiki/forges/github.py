@@ -4,8 +4,7 @@ on a server of one's own, the token in `Authorization: Bearer …`, and GitHub's
 anchors (github_slug).
 
 GitHub says of a branch only whether it is protected, not whether the token's user may push to it.
-So a protected branch counts as one the user cannot push to: a push it refuses goes as a pull
-request (publish's fallback), and `spine check` says changes go as pull requests. An admin may
+So a protected branch counts as one the user cannot push to: `spine check` fails it. An admin may
 still push into it unless the protection forbids bypassing; then the push simply succeeds. The
 protection's own rules (`/protection`, admin only, and on a private repository without GitHub Pro
 not at all) are never read."""
@@ -15,7 +14,7 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import numbered
-from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, ref, same_repo
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge
 
 # http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path.
 _URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
@@ -36,7 +35,6 @@ class GitHubForge(RestForge):
 
     NAME = "GitHub"
     ANCHORS = "github"
-    PULL_TERM = "pull_request"
     slug = staticmethod(github_slug)
     _EXTRA_HEADERS = (("Accept", "application/vnd.github+json"),
                       ("X-GitHub-Api-Version", "2022-11-28"))
@@ -109,31 +107,6 @@ class GitHubForge(RestForge):
             if protected:
                 return True, False
         return False, self._push_right() if self._token else True
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """The open pull requests from `head` (as owner:head) into `base`, filtered by GitHub and
-        checked again here, and only one whose head lies in the base's repository (a fork's
-        branch of the same name is not spine's). Reads one page of 100."""
-        owner = self.full_name.split("/", 1)[0]
-        query = urllib.parse.urlencode({"state": "open", "head": f"{owner}:{head}",
-                                        "base": base, "per_page": 100})
-        url = f"{self._api}/pulls?{query}"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        if not isinstance(data, list):
-            raise ForgeError(
-                f"{self._where('GET', url)}: the answer is not a list of pull requests")
-        for pull in data:
-            if ref(pull, "head") == head and ref(pull, "base") == base and same_repo(pull):
-                return self._link("GET", url, pull, "html_url")
-        return None
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        url = f"{self._api}/pulls"
-        status, data = self._transport(
-            "POST", url, {"head": head, "base": base, "title": title, "body": body})
-        self._check("POST", url, status, data)
-        return self._link("POST", url, data, "html_url")
 
     # -- helpers -------------------------------------------------------------------------------
 

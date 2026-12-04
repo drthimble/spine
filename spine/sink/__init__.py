@@ -68,7 +68,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     and the author of its commits (`commit_author`, the Publisher's too); the rest from `prepared`,
     what wiring._prepare_wiki returns (wiring._prepare_wiki_forge to delete or check). For a config
     with a `forge`, prepared's `forge`, `token` and `token_source` build the Publisher (a KeyError
-    where they are missing), with the sink's name, `clone_url`, `branch`, `mode` and `push_attempts`
+    where they are missing), with the sink's name, `clone_url`, `branch` and `push_attempts`
     (load_config gives a wiki with a forge all of them); without a forge the wiki has none. Every
     other key is a WikiSink keyword: the enrichment lookup, the checked chat template, the page
     setup (`pages`; without it the wiki maintains no pages, as a wiki built to delete or check),
@@ -82,7 +82,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
         publisher = Publisher(c.repo, keywords.pop("forge"), token=keywords.pop("token"),
                               token_source=keywords.pop("token_source"), name=c.name,
                               clone_url=c.clone_url,
-                              branch=c.branch, mode=c.mode, push_attempts=c.push_attempts,
+                              branch=c.branch, push_attempts=c.push_attempts,
                               author=resolved.commit_author)
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), publisher=publisher,
                     home=resolved.home.repo if resolved.home is not None else None,

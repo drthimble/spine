@@ -62,17 +62,16 @@ def test_each_forge_names_its_anchor_rule():
 
 def test_gitlab_sends_private_token_header(monkeypatch):
     seen = stub_https(monkeypatch,
-                      (201, {"web_url": WEB + "/-/merge_requests/3"}, {}),
+                      (200, {"name": "main"}, {}),
                       (200, {"protected": False, "can_push": True}, {}))
     forge = GitLabForge(WEB, TOKEN)
-    assert forge.open_pull("spine/w", "main", "t", "b") == WEB + "/-/merge_requests/3"
+    assert forge.has_branch("main") is True
     req = seen[0]
-    assert req.get_method() == "POST" and req.full_url == API + "/merge_requests"
+    assert req.get_method() == "GET" and req.full_url == API + "/repository/branches/main"
     # Unredirected: urllib would not copy it onto a follow-up request.
     assert req.unredirected_hdrs.get("Private-token") == TOKEN
     assert "Private-token" not in req.headers
     assert not req.has_header("Authorization")
-    assert req.get_header("Content-type") == "application/json"
     assert req.timeout == 15
     # Without a token neither header is sent.
     assert GitLabForge(WEB, None).branch_rights("main") == (False, True)
@@ -210,57 +209,6 @@ def test_gitlab_branch_rights():
     forge, transport = _forge((404, None), token=None)
     assert forge.branch_rights("dev") == (False, True)
     assert len(transport.calls) == 1
-
-
-def test_gitlab_find_pull_encodes_branches():
-    url = (API + "/merge_requests?state=opened&source_branch=spine%2Fw&target_branch=main"
-           "&per_page=100")
-    branches = {"source_branch": "spine/w", "target_branch": "main"}
-    fork = {"source_project_id": 99, "target_project_id": 42, **branches,
-            "web_url": WEB + "/-/merge_requests/1"}
-    own = {"source_project_id": 42, "target_project_id": 42, **branches,
-           "web_url": WEB + "/-/merge_requests/2"}
-    forge, transport = _forge((200, [fork, own]), (200, [fork]), (200, []),
-                              (200, [{"target_project_id": 42, **branches, "web_url": "x"}]))
-    assert forge.find_pull("spine/w", "main") == WEB + "/-/merge_requests/2"
-    assert forge.find_pull("spine/w", "main") is None
-    assert forge.find_pull("spine/w", "main") is None
-    assert forge.find_pull("spine/w", "main") is None    # no source project: not ours
-    assert transport.calls == [("GET", url, None)] * 4
-    forge, _ = _forge((200, {"message": "x"}))
-    with pytest.raises(ForgeError, match="not a list of merge requests"):
-        forge.find_pull("spine/w", "main")
-    forge, _ = _forge((200, [{**own, "web_url": None}]))
-    with pytest.raises(ForgeError, match="web_url"):
-        forge.find_pull("spine/w", "main")
-
-
-def test_gitlab_find_pull_checks_the_branches():
-    # A server that ignores the filter cannot make a merge request of other branches count.
-    other = {"source_project_id": 42, "target_project_id": 42, "source_branch": "feature",
-             "target_branch": "main", "web_url": WEB + "/-/merge_requests/1"}
-    own = {"source_project_id": 42, "target_project_id": 42, "source_branch": "spine/w",
-           "target_branch": "main", "web_url": WEB + "/-/merge_requests/2"}
-    other_base = {**own, "target_branch": "dev", "web_url": WEB + "/-/merge_requests/3"}
-    forge, _ = _forge((200, [other, own]), (200, [other]), (200, [other_base]))
-    assert forge.find_pull("spine/w", "main") == WEB + "/-/merge_requests/2"
-    assert forge.find_pull("spine/w", "main") is None
-    assert forge.find_pull("spine/w", "main") is None
-
-
-def test_gitlab_open_pull():
-    forge, transport = _forge((201, {"iid": 3, "web_url": WEB + "/-/merge_requests/3"}))
-    assert forge.open_pull("spine/w", "main", "t", "b") == WEB + "/-/merge_requests/3"
-    assert transport.calls == [("POST", API + "/merge_requests",
-                                {"source_branch": "spine/w", "target_branch": "main",
-                                 "title": "t", "description": "b"})]
-    forge, _ = _forge((201, {"iid": 3}))
-    with pytest.raises(ForgeError, match=r"^GitLab API POST /api/v4/projects/g%2Fs%2Fp/"
-                                         r"merge_requests: the answer has no web_url$"):
-        forge.open_pull("spine/w", "main", "t", "b")
-    forge, _ = _forge((409, {"message": ["Another open merge request already exists"]}))
-    with pytest.raises(ForgeError, match="HTTP 409: .*Another open merge request"):
-        forge.open_pull("spine/w", "main", "t", "b")
 
 
 def test_gitlab_errors_never_show_the_token():

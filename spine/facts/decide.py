@@ -2,7 +2,7 @@
 """A human decides a proposal of a wiki sink whose facts this instance decides (spec
 2026-12-01-fakten-abgleich §8, §9; spine.wiki.settings.decides_facts_in): confirm writes exactly
 its edit into the wiki: pull fast-forward, apply, commit that page alone, push straight to the
-branch (never a pull request; a local wiki without a forge only commits); then the proposal is
+branch (a local wiki without a forge only commits); then the proposal is
 gone and its entries stay in the basket settled (FactStore.resolve: the same fact delivered
 again is not proposed again) until they age out. reject does the same and leaves the wiki
 alone. release (Match again) deletes the proposal and puts its entries back unassigned, for the

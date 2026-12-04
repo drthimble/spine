@@ -13,7 +13,7 @@ from spine.errtext import os_reason
 from spine.messages import CodedError
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, MODES, clone_url
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_PUSH_ATTEMPTS, clone_url
 from spine.wiki.forges import FORGES
 from spine.wiki.language import (DEFAULT_LANGUAGE, LANGUAGES_DIR, BrokenPack, UnknownPack,
                                  find_pack)
@@ -32,8 +32,6 @@ DEFAULT_DB = "knowledge/spine.db"
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
-# config.not_a_choice names two choices (_choice): each choice of a sink's key has two.
-assert len(CONTENTS) == len(MODES) == 2, "config.not_a_choice names two choices"
 # The sources of the chats' events (a normalizer's `source`), sorted: what a Hindsight sink's
 # async_sources may name. Not always the format name: claude-chat-export files give claude-chat.
 EVENT_SOURCES = tuple(sorted({normalizer.source for normalizer in NORMALIZERS.values()}))
@@ -91,14 +89,12 @@ class SinkConfig:
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
     # The wiki's remote, from the connection [wikis.<name>] its `wiki` names (None for a local
     # wiki), and its switches (WIKI_FORGE_KEYS): None when absent, but load_config gives a wiki
-    # with a connection its effective branch, mode and push_attempts (DEFAULT_BRANCH,
-    # DEFAULT_MODE and DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names
-    # them. Whether it writes topic pages is the wiki's own _meta/wiki.toml (spine.wiki.settings).
+    # with a connection its effective branch and push_attempts (DEFAULT_BRANCH and
+    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names them. Whether it writes topic pages is the wiki's own _meta/wiki.toml (spine.wiki.settings).
     forge: str | None = None              # wiki: a key of spine.wiki.forges.FORGES
     web_url: str | None = None            # wiki: the repo's page on the forge (FORGES)
     clone_url: str | None = None          # wiki: clone_url(web_url); origin must be exactly it
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
-    mode: str | None = None               # wiki: "direct_write" | "pr_only"
     token_env: str | None = None          # wiki: the forge token's environment variable ...
     token_file: str | None = None         # ... or file, anchored to the config's directory
     home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
@@ -347,7 +343,7 @@ CONNECTION_KEY = {"wiki": "wiki", "hindsight": "hindsight"}
 WIKI_PATH_KEYS = ("repo", "page_prompt", "split_prompt")
 # The wiki's connection and switches: `wiki` names its [wikis.<name>]; the rest are SinkConfig
 # fields.
-WIKI_FORGE_KEYS = ("wiki", "mode", "home", "push_attempts")
+WIKI_FORGE_KEYS = ("wiki", "home", "push_attempts")
 # The key a wiki took before its _meta/wiki.toml said whether this instance writes its pages:
 # refused with a pointer at `spine wiki settings` (config.maintain_pages).
 _MOVED_KEY = "maintain_pages"
@@ -661,30 +657,25 @@ def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
     """The wiki's remote and switches as SinkConfig fields: those of its `connection` (the
     checked [wikis.<name>] its `wiki` names; None for a local wiki) and the switches the sink
     table `s` gives, checked. Only a wiki takes them (_parse_sink has refused them on any other
-    provider). Each value: home is a boolean, push_attempts an integer of at least 1, mode one
-    of MODES. How they combine: mode = "pr_only" needs a connection with a token, mode and
-    push_attempts are errors without a connection. With one, branch, mode and push_attempts get
+    provider). Each value: home is a boolean, push_attempts an integer of at least 1.
+    push_attempts is an error without a connection. With one, branch and push_attempts get
     their defaults where neither table names them. Which wiki is the home wiki load_config
     checks across the sinks."""
     def fail(code: str, **params: str):
         raise ConfigError(code, where=where, **params)
 
-    mode = _choice(s, "mode", where, MODES)
     home = _bool(s, "home", where)
     given = {} if home is None else {"home": home}
     push_attempts = _int(s, "push_attempts", where)
     token = {key: connection[key] for key in ("token_env", "token_file")
              if connection is not None and key in connection}
-    if mode == "pr_only" and not token:
-        fail("config.pr_only")
     if connection is None:
-        unused = [key for key in ("mode", "push_attempts") if key in s]
-        if unused:
-            fail("config.forge_keys_unused", keys=", ".join(unused))
+        if "push_attempts" in s:
+            fail("config.forge_keys_unused", keys="push_attempts")
         return given
     return {"forge": connection["forge"], "web_url": connection["web_url"],
             "clone_url": clone_url(connection["web_url"]),
-            "branch": connection.get("branch", DEFAULT_BRANCH), "mode": mode or DEFAULT_MODE,
+            "branch": connection.get("branch", DEFAULT_BRANCH),
             "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS, **token, **given}
 
 

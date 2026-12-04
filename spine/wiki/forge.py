@@ -1,5 +1,5 @@
-"""The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links, the rights
-on a branch and pull requests (GitLab: merge requests). What the forges share lives here: their
+"""The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links and the
+rights on a branch. What the forges share lives here: their
 protocol, errors, the token and the HTTP below the API (RestForge). Each forge has a file of its
 own in spine/wiki/forges/, whose FORGES lists the known types, as in Thalamus; `forge` in a wiki
 connection [wikis.<name>] names the entry. The API goes over urllib, the token only in a header,
@@ -21,12 +21,8 @@ TIMEOUT = 15.0
 EXCERPT_CHARS = 300
 # The forge branch a wiki pulls and publishes when its connection names none.
 DEFAULT_BRANCH = "main"
-# The ways a wiki with a forge publishes (its sink's `mode`): push to its branch, or a pull request
-# from spine/<name>.
-MODES = ("direct_write", "pr_only")
-# How it publishes, and how often it pushes while the forge's branch moves on, when its
-# sink says nothing.
-DEFAULT_MODE = "direct_write"
+# How often a wiki with a forge pushes while the forge's branch moves on, when its sink says
+# nothing.
 DEFAULT_PUSH_ATTEMPTS = 3
 
 # (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
@@ -95,14 +91,6 @@ class Forge(Protocol):
         when the forge does not show it, else the user's right to push to it), without one it is
         (False, True): the answer is an anonymous user's, which git's own credentials may
         outdo."""
-        ...
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """The web URL of an open pull request from `head` into `base`, or None."""
-        ...
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        """Opens a pull request from `head` into `base` and returns its web URL."""
         ...
 
 
@@ -178,7 +166,6 @@ class RestForge:
 
     NAME: str           # the forge's name on the pages and in messages
     ANCHORS: str        # the name of its anchor rule in wiki-schema.toml (Thalamus reads it)
-    PULL_TERM: str      # what it calls a pull request: "pull_request" or "merge_request"
     _PUSH_FIELD: str    # Forgejo, GitLab; GitHub has its own branch_rights instead
     # Request headers of every API call besides the token's, (name, value) pairs.
     _EXTRA_HEADERS: tuple[tuple[str, str], ...] = ()
@@ -299,14 +286,6 @@ class RestForge:
             f"the forge shows no repository {self.full_name} without a token (HTTP 404: it does "
             f"not exist, or it is not public; {token_hint('')})")
 
-    def _link(self, method: str, url: str, data: object, field: str) -> str:
-        """The non-empty string `field` of the answer `data` (the web URL of a pull request, say);
-        its absence is a ForgeError."""
-        link = data.get(field) if isinstance(data, dict) else None
-        if not isinstance(link, str) or not link:
-            raise ForgeError(f"{self._where(method, url)}: the answer has no {field}")
-        return link
-
     def _http(self, method: str, url: str, body: dict | None) -> tuple[int, object]:
         """The default transport: one request, (status, parsed answer) for every HTTP status. A
         refused redirect and a failure below HTTP (DNS, refused, timeout, also while reading an
@@ -351,28 +330,8 @@ def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
             exc.close()    # the error carries the open response body
 
 
-def ref(pull: object, side: str) -> object:
-    """pull[side]["ref"] (the branch of a pull request's head or base), None when absent."""
-    return field(pull, side, "ref")
-
-
-def same_repo(pull: object) -> bool:
-    """Whether the head of the pull request lies in the repository of its base: the same `id`
-    or the same `full_name`. False when either is unknown (a fork that was deleted)."""
-    head, base = field(pull, "head", "repo"), field(pull, "base", "repo")
-    if not (isinstance(head, dict) and isinstance(base, dict)):
-        return False
-    return any(head.get(key) is not None and head.get(key) == base.get(key)
-               for key in ("id", "full_name"))
-
-
 def integer(data: object, key: str) -> int | None:
     """data[key] when it is an integer (not a bool), else None."""
     value = data.get(key) if isinstance(data, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
-
-def field(pull: object, side: str, key: str) -> object:
-    """pull[side][key], None when absent."""
-    branch = pull.get(side) if isinstance(pull, dict) else None
-    return branch.get(key) if isinstance(branch, dict) else None

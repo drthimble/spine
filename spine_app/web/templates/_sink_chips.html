@@ -1,8 +1,7 @@
 {# What a sink does, as chips: the overview's targets and the settings' rows of wikis and banks
    (plan E3). `sink` is a SinkInfo (queries.overview) or a WikiForm or HindsightForm
-   (queries.settings), `provider` its provider: a wiki's mode and publish_branch (no chip when
-   it publishes nowhere; a pull request by its forge's word, pr_term; publish_mode is also the
-   settings' wiki state), a bank's content, then
+   (queries.settings), `provider` its provider: a wiki's publish_branch (no chip when it
+   publishes nowhere: it always pushes straight there), a bank's content, then
    for every sink its approval, its tags (no chip without a filter: it takes every tag) and a
    bank's with_author (a wiki has none). "all chats" is an auto sink without a filter; with one, its "Tags" chip
    says what goes in. The chip of a manual sink counts the chats open now (approvals_open, the
@@ -10,11 +9,8 @@
    when they cannot be counted its title says why, and when the counts do not know the sink (a
    spine.toml the core rejects) it has neither number nor link. Import it with context: approvals_open comes from the
    context. #}
-{% macro publish_mode(sink) -%}
-{% if sink.mode == "pr_only" %}{{ t("chips.pull_request", pr=sink.forge|pr_term) }}{% else %}{{ t("chips.direct", branch=sink.publish_branch) }}{% endif %}
-{%- endmacro %}
 {% macro sink_chips(sink, provider) -%}
-{% if provider == "wiki" and sink.mode %}<span class="chip" data-chip>{{ publish_mode(sink) }}</span>
+{% if provider == "wiki" and sink.publish_branch %}<span class="chip" data-chip>{{ t("chips.direct", branch=sink.publish_branch) }}</span>
 {%- elif provider == "hindsight" %}<span class="chip" data-chip>{{ t("chips.summaries") if sink.content == "summary" else t("chips.whole_chats") }}</span>{% endif %}
 {%- if sink.approval == "manual" %}{% set count = approvals_open(sink.name) %}
 {%- if count is none %}<span class="chip" data-chip>{{ t("chips.manual") }}</span>

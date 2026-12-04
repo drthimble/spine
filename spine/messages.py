@@ -248,8 +248,6 @@ CODES: dict[str, str] = {
     "config.unknown_forge": "{where} unknown forge {forge}; valid: {valid}",
     "config.web_url": "{where} {why}",
     "config.not_a_branch": "{where} branch {branch} is not a branch name",
-    "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
-                       'or token_file in its [wikis.<name>])'),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
