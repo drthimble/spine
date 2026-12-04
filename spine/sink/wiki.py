@@ -184,12 +184,12 @@ class WikiSink:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
         (home_chat_file) as it is, hand edits and line ends included, its `author` line too, with
         the `topics` line made the labels of the stored enrichment (rewrite_topics, chat_labels:
-        labels belong to each wiki). Its names are the chat's (chat_paths), not the home file's. Raises ChatNotRendered (a
-        RuntimeError "<document_id>: <reason>", the reason's code kept) when the home wiki has
-        no file of the chat, cannot read one under its names, or has one of an older state of
-        the chat (another content fingerprint than `events`), and without an enrichment.
-        ChatNotDeliverable when the home wiki's file is not spine's (a person adopted it, or it
-        has no `author`): no person's text is copied under Spine's name."""
+        labels belong to each wiki). Its names are the chat's (chat_paths), not the home file's.
+        Raises ChatNotRendered (a RuntimeError "<document_id>: <reason>", the reason's code kept)
+        when the home wiki has no file of the chat, cannot read one under its names, or has one of
+        an older state of the chat (another content fingerprint than `events`), and without an
+        enrichment. ChatNotDeliverable when the home wiki's file is not spine's (a person adopted
+        it, or it has no `author`): no person's text is copied under Spine's name."""
         home_text, reason = home_chat_file(self.home, document_id, events)
         if home_text is None:
             raise (ChatNotDeliverable if not_deliverable(reason) else ChatNotRendered)(
@@ -398,13 +398,13 @@ class WikiSink:
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
         own. Both before anything is removed. A file of the chat that is not spine's (a human
         adopted it; told before its head is read as a chat file's, so a head trimmed by hand
-        without `chat_id` under one of the chat's names is the chat's: chat_head, is_theirs) is left,
-        neither removed nor committed, and kept as `last_kept` (its path;
-        the CLI names it, the next run's review.md too). The entries of the chat leave the
-        instance's facts file (_drop_facts) in the same commit; when only that file shrinks, it is
-        committed alone. Then, with a forge, it publishes, also when nothing was left to remove,
-        so a re-run publishes what a failed call could not; a failure there is a PublishError (a
-        RuntimeError) "publish failed: …", with the chat file removed and committed."""
+        without `chat_id` under one of the chat's names is the chat's: chat_head, is_theirs) is
+        left, neither removed nor committed, and kept as `last_kept` (its path; the CLI names it,
+        the next run's review.md too). The entries of the chat leave the instance's facts file
+        (_drop_facts) in the same commit; when only that file shrinks, it is committed alone. Then,
+        with a forge, it publishes, also when nothing was left to remove, so a re-run publishes what
+        a failed call could not; a failure there is a PublishError (a RuntimeError) "publish failed:
+        …", with the chat file removed and committed."""
         self.last_kept = ()
         root = check_repo(self.repo)
         ids = set(document_ids)
@@ -575,8 +575,10 @@ class WikiSink:
         Without `instance` nothing is written: `facts_error` is the coded
         wiki.instance_missing. A previous file that is no facts file counts as empty and is a
         `facts_files` problem [path, reason]; one that cannot be read as a file (a link, a
-        folder) is named and not written. Returns `facts_shared` (the number of entries) and
-        `facts_files` when there is a problem."""
+        folder) is named and not written. A previous file that cannot be read is so rewritten
+        from the local database: the entries of deferred chats come back once those chats are
+        delivered, and the problem shows as `facts_files`. Returns `facts_shared` (the number of
+        entries) and `facts_files` when there is a problem."""
         if self.facts is None or self._verdict is None:
             return {}
         if self._instance is None:
