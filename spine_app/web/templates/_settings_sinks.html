@@ -201,6 +201,12 @@
 {{ wiki_settings_fields(each.name, settings_forms[each.name], each.home) }}
     <button class="btn primary" type="submit">{{ t("settings.sinks.wiki.settings_save") }}</button>
   </fieldset></form>
+  {% if each.settings and each.settings.pages %}
+  <form class="row form" method="post" action="{{ url_for('sinks.regen_wiki', name=each.name, _anchor=at) }}" onsubmit="return confirm({{ t('settings.sinks.wiki.regen_confirm')|tojson|forceescape }})"><fieldset{% if off %} disabled{% endif %}>
+    <button class="btn plain" type="submit">{{ t("settings.sinks.wiki.regen") }}</button>
+    <span class="hint wide">{{ t("settings.sinks.wiki.regen_hint") }}</span>
+  </fieldset></form>
+  {% endif %}
   {% endif %}
   {% endcall %}
   {% endif %}

@@ -962,6 +962,9 @@ agents = "Agenten dürfen schreiben"
 settings_hint = "Die Einstellungen stehen in der _meta/wiki.toml des Wikis, und nur sein Maintainer ändert sie; Themenseiten baut nur die Instanz des Maintainers. „Einstellungen ändern“ schreibt, committet und veröffentlicht die Datei (spine wiki settings, im Lauf zu sehen). Wer einen anderen Maintainer einträgt, gibt das Wiki ab."
 settings_save = "Einstellungen ändern"
 settings_title = "Wiki-Einstellungen ändern"
+regen = "Alle Themenseiten neu bauen"
+regen_confirm = "Baut jede Themenseite über das LLM neu; kostet einen Aufruf je Seite. Fortfahren?"
+regen_hint = "Baut jede Themenseite aus allen ihren Chats neu (spine wiki regen --all)."
 # Ohne Autor (Karte Autor) gibt es kein Wiki; mit Sprachmodell und noch ohne Home-Wiki der Zusatz.
 needs_author_html = 'Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt <a href="{href}">Autor</a> ein.'
 needs_author_home = "Sobald er gesetzt ist, legt die App das Home-Wiki an."
@@ -1026,6 +1029,7 @@ no_author = "Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entferne
 no_tag_list = "Ein Tag-Filter braucht eine gültige Tag-Liste: zuerst die Tags speichern (Abschnitt „Tags“)."
 needs_author = "Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt Autor ein."
 bad_maintainer = "Der Maintainer ist ein Name: nicht leer, ohne Doppelpunkt und ohne Leerzeichen am Anfang oder Ende."
+no_pages_built = "Dieses Wiki baut keine Themenseiten (Themenseiten: nein in seiner _meta/wiki.toml)."
 unlisted_tags = "Diese Tags stehen nicht in der Tag-Liste: {tags}. Zuerst im Abschnitt „Tags“ eintragen."
 
 # Die Seite Daten & Instanz (_settings_data.html, spine_app/web/settings/data.py): die Karten

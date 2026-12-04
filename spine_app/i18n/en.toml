@@ -953,6 +953,9 @@ agents = "Agents may write"
 settings_hint = "The settings are in the wiki's _meta/wiki.toml, and only its maintainer changes them; only the maintainer's instance builds topic pages. “Change settings” writes, commits and publishes the file (spine wiki settings, shown in the run). Entering another maintainer hands the wiki over."
 settings_save = "Change settings"
 settings_title = "Change wiki settings"
+regen = "Rebuild all topic pages"
+regen_confirm = "Rebuilds every topic page through the LLM; costs one call per page. Continue?"
+regen_hint = "Rebuilds every topic page from all of its chats (spine wiki regen --all)."
 # Without an author (card Author) there is no wiki; with a language model and no home wiki yet, the addition.
 needs_author_html = 'A wiki needs an author: the name is in its chat files and commits and is the maintainer of a new wiki. Set it in the <a href="{href}">Author</a> section first.'
 needs_author_home = "Once it is set, the app sets up the home wiki."
@@ -1017,6 +1020,7 @@ no_author = "Please enter a name or an e-mail. For no author, use “Remove” (
 no_tag_list = "A tag filter needs a valid tag list: save the tags first (in the Tags section)."
 needs_author = "A wiki needs an author: the name is in its chat files and commits and is the maintainer of a new wiki. Set it in the Author section first."
 bad_maintainer = "The maintainer is a name: not empty, without a colon and without spaces at its start or end."
+no_pages_built = "This wiki does not build topic pages (topic pages: no in its _meta/wiki.toml)."
 unlisted_tags = "These tags are not in the tag list: {tags}. Add them in the Tags section first."
 
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and

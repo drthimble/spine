@@ -118,6 +118,9 @@ WIKI_INIT_TITLE = text_key("forms.init_wiki")
 SETTINGS_INIT_TITLE = text_key("forms.init_settings")
 # The key of the title of the job that changes a wiki's settings (save_wiki_settings).
 WIKI_SETTINGS_TITLE = text_key("settings.sinks.wiki.settings_title")
+# The key of the title of the job that rebuilds all topic pages (regen_wiki).
+WIKI_REGEN_TITLE = text_key("settings.sinks.wiki.regen")
+NO_PAGES_BUILT = text_key("settings.sinks.errors.no_pages_built")
 # What a wiki may accept (its _meta/wiki.toml `accepts`): (value, the key of its name).
 ACCEPT_NAMES = {"chats": text_key("settings.sinks.wiki.accepts_chats"),
                 "facts": text_key("settings.sinks.wiki.accepts_facts")}
@@ -494,6 +497,24 @@ def save_wiki_settings(name: str):
             "--accepts", ",".join(accepts), "--pages", "yes" if pages else "no",
             "--agents", "yes" if agents else "no")
     return _start(t(WIKI_SETTINGS_TITLE), one_step(argv), "sinks")
+
+
+@bp.post("/settings/wiki/<name>/regen")
+def regen_wiki(name: str):
+    # `spine wiki regen --all`: only the maintainer's wiki that builds pages (the CLI checks
+    # both again after pulling the forge's branch). The button asks first: one LLM call a page.
+    view = read_settings(app_state().instance)
+    wiki = next((w for w in _wikis(view) if w.name == name), None)
+    at = f"sink-{name}"
+    if wiki is None or wiki.settings is None:
+        return render(422, "wiki", t(STALE_SINKS), at=at, view=view)
+    if not wiki.maintains:
+        return render(422, "wiki", t(NOT_MAINTAINER, maintainer=wiki.settings.maintainer,
+                                     author=view.author), at=at, view=view)
+    if not wiki.settings.pages:
+        return render(422, "wiki", t(NO_PAGES_BUILT), at=at, view=view)
+    argv = ("wiki", "regen", "--sink", name, "--all")
+    return _start(t(WIKI_REGEN_TITLE), one_step(argv), "sinks")
 
 
 @bp.post("/settings/wiki/<name>/remove")

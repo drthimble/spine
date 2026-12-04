@@ -2250,3 +2250,45 @@ def test_wiki_help_names_both_forges(client, inst):
     assert "mit den Scopes api und write_repository (read_api reicht nicht)" in help
     assert "Der erste Push in ein leeres Projekt braucht einen Maintainer" in help
     assert "Merge-Request" in help
+
+
+def _regen_form(card: Node, name: str) -> Node | None:
+    """The form that rebuilds all topic pages of the wiki `name`; None without one."""
+    found = card.all(f'form[action^="/settings/wiki/{name}/regen"]')
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def test_the_regen_button_is_the_maintainers_with_pages_only(client, complete):
+    repo = complete.home / "wikis" / HOME
+    write_wiki_settings(repo, pages=False)
+    assert _regen_form(_card(_page(client), "wiki"), HOME) is None
+    write_wiki_settings(repo, pages=True, maintainer="Bo Other")
+    assert _regen_form(_card(_page(client), "wiki"), HOME) is None
+    write_wiki_settings(repo, pages=True)
+    form_ = _regen_form(_card(_page(client), "wiki"), HOME)
+    assert form_.one("button[type=submit]").text == "Alle Themenseiten neu bauen"
+    assert "kostet einen Aufruf je Seite" in form_["onsubmit"]
+
+
+def test_the_regen_button_rebuilds_all_pages_by_a_job(client, complete, runner):
+    write_wiki_settings(complete.home / "wikis" / HOME, pages=True)
+    response = client.post(f"{BASE}/settings/wiki/{HOME}/regen", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings/sinks"
+    job = runner.current()
+    assert job is not None and job.title == "Alle Themenseiten neu bauen"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "regen", "--sink", HOME, "--all",
+            "--config", str(complete.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+
+
+def test_the_regen_is_refused_to_another_than_the_maintainer(client, complete, runner):
+    repo = complete.home / "wikis" / HOME
+    for kw in ({"maintainer": "Bo Other", "pages": True}, {"pages": False}):
+        write_wiki_settings(repo, **kw)
+        response = client.post(f"{BASE}/settings/wiki/{HOME}/regen", headers=OWN)
+        assert response.status_code == 422
+        assert runner.current() is None
+    response = client.post(f"{BASE}/settings/wiki/gone/regen", headers=OWN)
+    assert response.status_code == 422 and runner.current() is None
