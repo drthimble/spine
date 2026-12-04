@@ -1316,7 +1316,7 @@ def test_the_wiki_builds_its_pages_as_its_settings_say(tmp_path, monkeypatch, cl
                             author=AUTHOR)
     enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"))
     store = close_after(EnrichStore(tmp_path / "t.db"))
-    prepared = wiring._prepare_wiki(resolved, enrich, store, None)
+    prepared = wiring._prepare_wiki(resolved, enrich, store, None, tmp_path / "t.db")
     built = SINK_BUILDERS["wiki"](resolved, prepared)
     assert (built.pages is not None, built.accepts_chats) == (builds, True)
 
@@ -1887,8 +1887,8 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, *,
     enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))
-    return (wiring._prepare_wiki(ResolvedSink(config, author=AUTHOR), enrich, store, languages),
-            llm)
+    return (wiring._prepare_wiki(ResolvedSink(config, author=AUTHOR), enrich, store, languages,
+                                 tmp_path / "t.db"), llm)
 
 
 def _page_system(prepared, llm) -> str:
@@ -1996,7 +1996,7 @@ def test_prepare_wiki_without_enrich_looks_up_no_chat_pack(tmp_path, close_after
     config = SinkConfig(name="wiki", provider="wiki", repo=str(repo))
     store = close_after(EnrichStore(tmp_path / "t.db"))
     prepared = wiring._prepare_wiki(ResolvedSink(config), None, store,
-                                    str(tmp_path / "languages"))
+                                    str(tmp_path / "languages"), tmp_path / "t.db")
     assert "chat_template" not in prepared
 
 
@@ -2176,6 +2176,19 @@ def test_print_finish_shows_what_publish_returned(capsys):
          ["  FACTS DROPPED p.md: edit 1: x", "  finish: proposals=1"]),
         ({"proposals": 0, "failed_pages": [["p.md", "y"]], "dropped_edits": []}, True,
          ["  FACTS FAILED p.md: y", "  finish: proposals=0"]),
+        # A wiki's facts step (facts_*): a file that cannot be read, a failed page and a failed
+        # routing are failures; a dropped edit is said, no failure.
+        ({"facts_shared": 1, "facts_files": [["_facts/otto.json", "not JSON: x"]]}, True,
+         ["  FACTS FILE _facts/otto.json: not JSON: x", "  finish: facts_shared=1"]),
+        ({"facts_proposals": 1, "facts_failed_pages": [["p.md", "y"]],
+          "facts_dropped_edits": [["q.md", "edit 1: x"]]}, True,
+         ["  FACTS FAILED p.md: y", "  FACTS DROPPED q.md: edit 1: x",
+          "  finish: facts_proposals=1"]),
+        ({"facts_proposals": 1, "facts_failed_pages": [],
+          "facts_dropped_edits": [["q.md", "edit 1: x"]]}, False,
+         ["  FACTS DROPPED q.md: edit 1: x", "  finish: facts_proposals=1"]),
+        ({"committed": True, "facts_error": "fact routing: boom"}, True,
+         ["  FACTS ERROR fact routing: boom", "  finish: committed=True"]),
         # A wiki's files that are not spine's: said, no failure.
         ({"committed": False, "foreign": ["chats/2026/a.md", "pages/ai/b.md"]}, False,
          ["  NOT WRITTEN chats/2026/a.md: not spine's",

@@ -1,20 +1,24 @@
 """Every instance writes its user's facts file `_facts/<name>.json` from its wiki sink: the facts
 of the chats the wiki's gate would deliver (one verdict per young chat and per chat of the file as
 it was), the newest per key and scope, written only when it changes and committed with the run;
-`delete` takes a chat's facts out in the same commit as its chat file. The gate here is a fake
-verdict per chat, as wiring.gate_for hands the real one in (use_gate)."""
+`delete` takes a chat's facts out in the same commit as its chat file. The maintainer's instance
+then reads every user's file and reconciles its basket (spine/facts/run.py) in the same run. The
+gate here is a fake verdict per chat, as wiring.gate_for hands the real one in (use_gate)."""
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from spine.facts.shared import FactsSetup
+from spine.facts.shared import FactsSetup, render_facts_file
+from spine.facts.store import Fact, FactStore
 from spine.sink.runner import Verdict
+from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
-from tests.wiki_helpers import (BASE, LORA, Wiki, commits, committed_files, init_repo,
+from tests.wiki_helpers import (BASE, LORA, Wiki, commits, committed_files, git, init_repo,
                                 write_wiki_settings)
 
 pytestmark = needs_git
@@ -22,6 +26,12 @@ pytestmark = needs_git
 USER = "tcgoellnitz"
 FACTS = f"_facts/{USER}.json"
 TODAY = date(2026, 12, 1)
+OTTO = "_facts/otto.json"
+PAGE = "homelab/ports.md"
+PAGE_TEXT = ("---\nauthor: otto\ntags: [homelab]\ndescription: Ports of the homelab services\n"
+             "---\n# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n")
+GRAFANA = {"kind": "change", "entries": [0], "old": "| 3000 | Grafana |",
+           "new": "| 3001 | Grafana |", "reason": "The chat names another port."}
 
 
 def hard_fact(value: str = "8888", key: str = "hindsight port", scope: str = "mini") -> dict:
@@ -43,11 +53,16 @@ class _Own:
         self.wiki = Wiki(tmp_path)
         self.kinds: dict[str, str] = {}
 
-    def build(self, *, accepts=("chats", "facts"), gate: bool = True, pages: bool = False):
+    def build(self, *, accepts=("chats", "facts"), gate: bool = True, pages: bool = False,
+              replies=None):
         """Build the sink anew as the next command does: with `facts` in `accepts` a
-        FactsSetup for USER; with `gate` the fake verdict handed in (gate_for), else none (as
-        sink_for builds it)."""
-        facts = (FactsSetup(USER, self.wiki.store.recent, 30, today=lambda: TODAY)
+        FactsSetup for USER; with `replies` USER is the maintainer: the setup gets a
+        FakeChatClient of them (kept in `client`) and the SSOT file; with `gate` the fake
+        verdict handed in (gate_for), else none (as sink_for builds it)."""
+        self.client = None if replies is None else FakeChatClient(list(replies))
+        facts = (FactsSetup(USER, self.wiki.store.recent, 30, today=lambda: TODAY,
+                            client=self.client,
+                            db=None if replies is None else self.wiki.db)
                  if "facts" in accepts else None)
         self.wiki.use(pages=pages, author=USER, accepts_chats="chats" in accepts, facts=facts)
         if gate:
@@ -71,6 +86,28 @@ class _Own:
 
     def entries(self) -> list[dict]:
         return json.loads(self.wiki.text(FACTS))["facts"]
+
+    def hand(self, path: str, text: str) -> None:
+        """A file a human (or another instance) put into the wiki, committed."""
+        (self.wiki.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.wiki.repo / path).write_text(text, encoding="utf-8")
+        git(self.wiki.repo, "add", path)
+        git(self.wiki.repo, "commit", "-q", "-m", f"hand: {path}")
+
+    def otto(self, value: str = "3001") -> None:
+        """Otto's facts file with his Grafana port, from a chat of 2026-11-25."""
+        self.hand(OTTO, render_facts_file([Fact(
+            "c-otto", "2026-11-25", "homelab", "port", "Grafana port", value, "mini",
+            "confirmed", "observed", ("homelab",), "otto", "Otto's chat",
+            "chats/2026/otto.md")]))
+
+    def proposals(self):
+        with closing(FactStore(self.wiki.db)) as store:
+            return store.open("wiki")
+
+    def inbox_rows(self) -> int:
+        with closing(FactStore(self.wiki.db)) as store:
+            return store._con.execute("SELECT COUNT(*) FROM fact_inbox").fetchone()[0]
 
     def close(self):
         self.wiki.close()
@@ -260,15 +297,43 @@ def test_name_refused(tmp_path, close_after):
     config = SinkConfig(name="wiki", provider="wiki", repo=str(repo), max_chat_age_days=30)
     enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"))
     store = close_after(EnrichStore(tmp_path / "t.db"))
+    db = tmp_path / "t.db"
     with pytest.raises(wiring.SinkSetupError, match=r"^sink 'wiki': .*_facts"):
-        wiring._prepare_wiki(ResolvedSink(config, author="a/b"), enrich, store, None)
-    prepared = wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich, store, None)
+        wiring._prepare_wiki(ResolvedSink(config, author="a/b"), enrich, store, None, db)
+    prepared = wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich, store, None, db)
     setup = prepared["facts"]
     assert (setup.user, setup.max_chat_age_days, setup.recent) == (USER, 30, store.recent)
     # Without facts in accepts, no setup and no check of the name.
     write_wiki_settings(repo, accepts=["chats"], pages=False)
     assert "facts" not in wiring._prepare_wiki(ResolvedSink(config, author="a/b"), enrich,
-                                               store, None)
+                                               store, None, db)
+
+
+@pytest.mark.parametrize("maintainer, decides", [(USER, True), ("otto", False)])
+def test_prepare_wiki_gives_the_maintainer_its_basket(tmp_path, close_after, monkeypatch,
+                                                      maintainer, decides):
+    """The FactsSetup gets the strict LLM client and the SSOT file exactly where this instance
+    decides the facts (decides_facts: the maintainer), pages or not; another instance gets
+    neither and builds no client for them."""
+    from spine import wiring
+    from spine.config import EnrichConfig, SinkConfig
+    from spine.enrich import EnrichStore
+    from spine.sink import ResolvedSink
+    built = []
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or cfg)
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"), accepts=["facts"], pages=False,
+                               maintainer=maintainer)
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo), max_chat_age_days=30)
+    enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"))
+    store = close_after(EnrichStore(tmp_path / "t.db"))
+    db = tmp_path / "s.db"
+    setup = wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich, store, None,
+                                 db)["facts"]
+    if decides:
+        assert (setup.client, setup.db) == (enrich.in_mode("strict"), db)
+        assert built == [enrich.in_mode("strict")]
+    else:
+        assert (setup.client, setup.db, built) == (None, None, [])
 
 
 def test_gate_for_hands_the_gate_to_the_sink(monkeypatch):
@@ -289,3 +354,113 @@ def test_gate_for_hands_the_gate_to_the_sink(monkeypatch):
     _, sink, gate = wiring.gate_for(SimpleNamespace(enrich=None), resolved.config, log=None,
                                     enrich_store=None, approval_store=None, tag_error=None)
     assert sink is built and built.handed == gate.verdict
+
+
+def routes(*paths) -> str:
+    return json.dumps({"routes": [{"index": i, "path": p} for i, p in enumerate(paths)]})
+
+
+def _maintained(own, *, pages: bool) -> SimpleNamespace:
+    """The maintainer's run: PAGE (Otto's human page, tagged homelab), Otto's file and USER's
+    own chat, whose fact fits no page (tagged cooking: no call); Otto's fact is routed to PAGE
+    and gets a proposal."""
+    own.hand(PAGE, PAGE_TEXT)
+    own.otto()
+    own.build(pages=pages, replies=[routes(PAGE), json.dumps({"edits": [GRAFANA]})])
+    own.chat(BASE, tags=("cooking",))
+    return own.sync()
+
+
+def test_maintainer_reads_all_files(own):
+    summary = _maintained(own, pages=True)
+    (proposal,) = own.proposals()
+    assert (proposal.page, proposal.old, proposal.new) == (
+        PAGE, "| 3000 | Grafana |", "| 3001 | Grafana |")
+    (entry,) = proposal.entries
+    assert (entry.fact.user, entry.fact.document_id, entry.fact.chat_path) == (
+        "otto", "c-otto", "chats/2026/otto.md")
+    finish = summary.finish
+    assert (finish["facts_proposals"], finish["facts_new"], finish["facts_routed"],
+            finish["facts_unrouted"], finish["facts_calls"]) == (1, 2, 1, 1, 2)
+    assert finish["facts_failed_pages"] == [] and finish["facts_dropped_edits"] == []
+    assert "facts_files" not in finish and "facts_error" not in finish
+    assert finish["facts_shared"] == 1 and "pages" in finish         # the pages ran too
+    assert len(own.client.calls) == 2
+    assert own.wiki.text(PAGE) == PAGE_TEXT                          # nothing written
+    assert FACTS in committed_files(own.wiki.repo)
+
+
+def test_facts_without_pages(own):
+    """Decision 12: the maintainer reconciles wherever it decides the facts, pages or not."""
+    summary = _maintained(own, pages=False)
+    assert summary.finish["facts_proposals"] == 1
+    assert [p.entries[0].fact.user for p in own.proposals()] == ["otto"]
+    assert "pages" not in summary.finish
+
+
+def test_other_instance_no_basket(own):
+    """Another maintainer: the own file is written, no call, no row in the basket."""
+    own.hand(PAGE, PAGE_TEXT)
+    own.otto()
+    own.build()                                    # FactsSetup without client and db
+    own.chat(BASE)
+    summary = own.sync()
+    assert [entry["value"] for entry in own.entries()] == ["8888"]
+    assert own.inbox_rows() == 0
+    assert not any(key.startswith("facts_") and key != "facts_shared" for key in summary.finish)
+
+
+def test_broken_file_stops_basket(own, capsys):
+    """Review focus: another user's file breaks; the run over the basket stops for this run
+    (FACTS FILE, rc 2), no open entry and no proposal is lost, no call is made."""
+    from spine.cli import _print_finish
+    _maintained(own, pages=False)
+    (before,) = own.proposals()
+    own.hand(OTTO, "<<<<<<< merge rest\n")
+    own.build(replies=[])
+    summary = own.sync()
+    ((path, reason),) = summary.finish["facts_files"]
+    assert path == OTTO and reason.startswith("not JSON")
+    assert not any(key.startswith("facts_") and key not in ("facts_shared", "facts_files")
+                   for key in summary.finish)
+    assert own.proposals() == [before]
+    assert own.client.calls == []
+    capsys.readouterr()
+    assert _print_finish(summary.finish) is True
+    lines = capsys.readouterr().out.splitlines()
+    assert f"  FACTS FILE {OTTO}: {reason}" in lines
+    # Repaired, the next run reconciles again: Otto's value is the same, no new call.
+    own.otto()
+    own.build(replies=[])
+    summary = own.sync()
+    assert "facts_files" not in summary.finish and summary.finish["facts_calls"] == 0
+    assert own.proposals() == [before]
+
+
+def test_a_failed_routing_is_facts_error_and_the_pages_still_run(own):
+    """Decision 27: the routing call fails: `facts_error`, the basket stays, the wiki's run goes
+    on (pages, commit)."""
+    own.hand(PAGE, PAGE_TEXT)
+    own.otto()
+    own.build(pages=True, replies=[ConnectionError("forge out of reach")])
+    own.chat(BASE, tags=("cooking",))
+    summary = own.sync()
+    assert "forge out of reach" in summary.finish["facts_error"]
+    assert "pages" in summary.finish and summary.finish["committed"] is True
+    assert own.proposals() == []
+    with closing(FactStore(own.wiki.db)) as store:
+        # Nothing settled: both entries are routed again next run.
+        assert sorted(e.fact.user for e in store.unassigned("wiki")) == ["otto", USER]
+
+
+def test_problem_paths_are_stored_safely(own, monkeypatch):
+    """A name in `_facts/` may carry a lone surrogate (surrogateescape): the details hold it
+    replaced, so they can be printed and stored as UTF-8."""
+    import spine.sink.wiki as wiki_module
+    monkeypatch.setattr(wiki_module, "read_facts_files",
+                        lambda root: ([], [("_facts/\udcff.json", "name \udcff refused")]))
+    own.build(replies=[])
+    own.chat(BASE)
+    summary = own.sync()
+    assert summary.finish["facts_files"] == [["_facts/?.json", "name ? refused"]]
+    assert own.client.calls == []

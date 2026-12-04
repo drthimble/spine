@@ -48,7 +48,7 @@ from spine.wiki.plan import PageRules
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import MissingWorkingCopy, check_repo
 from spine.wiki.settings import (SETTINGS_FILE, WikiSettings, WikiSettingsError, builds_pages,
-                                 builds_pages_in, read_settings)
+                                 builds_pages_in, decides_facts, read_settings)
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
@@ -321,7 +321,7 @@ def _prepare_facts(resolved: ResolvedSink, enrich: EnrichConfig | None,
 
 
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_store: EnrichStore,
-                  languages: str | None) -> dict:
+                  languages: str | None, db: str | Path) -> dict:
     """Check a resolved wiki sink before it is built and return the keywords its builder takes
     besides the resolved sink. Raises SinkSetupError when one of these checks fails: the repo
     and the forge as _prepare_wiki_forge checks them (its keywords, which build the Publisher;
@@ -350,7 +350,9 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     builds them, or none). A wiki whose `accepts` has "facts" needs an author that can be a
     file name in `_facts/` (facts_path; else `sink '<name>': …`), and with [enrich] it gets
     `facts`, the FactsSetup of its user's facts file: the author, the chats enriched since a
-    date (enrich_store.recent) and the sink's max_chat_age_days."""
+    date (enrich_store.recent) and the sink's max_chat_age_days; where the resolved author
+    decides the wiki's facts (decides_facts: the maintainer, pages or not) also the LLM client
+    of [enrich] in strict mode (llm_client) and the SSOT file `db` of its basket."""
     prepared = _prepare_wiki_forge(resolved)
     c, home = resolved.config, resolved.home
     name = c.name
@@ -363,8 +365,16 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
         except ValueError as exc:
             raise SinkSetupError(f"sink {name!r}: {exc}")
         if enrich is not None:
+            client = None
+            if decides_facts(settings, resolved.author):
+                try:
+                    client = llm_client(enrich, "strict")
+                except SinkSetupError as exc:
+                    raise SinkSetupError(f"sink {name!r}: {exc.text}")
             prepared["facts"] = FactsSetup(user=resolved.author, recent=enrich_store.recent,
-                                           max_chat_age_days=c.max_chat_age_days)
+                                           max_chat_age_days=c.max_chat_age_days,
+                                           client=client,
+                                           db=None if client is None else Path(db))
 
     def pack_of(pack_id: str) -> LanguagePack:
         """The language pack `pack_id`. Raises SinkSetupError when it is none or broken (why,
@@ -496,13 +506,15 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
     """Resolve ONE sink (_resolve), prepare it whole and build it, as everything that writes
     chats into it needs it (sync, the approval commands, `spine wiki`): (resolved, the built
     sink). Raises SinkSetupError when it cannot be resolved or prepared. A wiki is prepared by
-    _prepare_wiki (its chat files come from `enrich_store`), a facts sink by _prepare_facts (its
-    inbox in the SSOT file `db`, else cfg.db; the caller closes the built sink), a summary sink
+    _prepare_wiki (its chat files come from `enrich_store`; the basket of the maintainer's
+    facts in the SSOT file `db`, else cfg.db), a facts sink by _prepare_facts (its inbox in
+    `db`, else cfg.db; the caller closes the built sink), a summary sink
     gets the home wiki's repo checked (check_home: it sends the chat files from there)."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
-        prepared = _prepare_wiki(resolved, cfg.enrich, enrich_store, cfg.languages)
+        prepared = _prepare_wiki(resolved, cfg.enrich, enrich_store, cfg.languages,
+                                 cfg.db if db is None else db)
     elif resolved.config.provider == "facts":
         prepared = _prepare_facts(resolved, cfg.enrich, enrich_store,
                                   cfg.db if db is None else db)

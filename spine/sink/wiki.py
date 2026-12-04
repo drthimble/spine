@@ -17,12 +17,16 @@ Spine writes and deletes only its own files: a chat file or page that a human ad
 `author` names them) or whose front matter cannot be read is left as it is; a chat file is
 named (`foreign`, review.md), a topic page gets a new page next to it (pages.update_pages).
 A wiki whose settings accept facts gets its user's facts file `_facts/<name>.json` from every
-run that has the gate (spine/facts/shared.py): the facts the user shares with this wiki now.
+run that has the gate (spine/facts/shared.py): the facts the user shares with this wiki now. On
+the instance that decides the wiki's facts (its maintainer) every run then reads all users'
+files and reconciles the basket (spine/facts/run.py): proposals for the human pages, nothing
+written to the wiki.
 The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -30,9 +34,11 @@ from pathlib import Path
 from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.errtext import os_reason
 from spine.facts.candidates import candidates_of
+from spine.facts.llm import FactsLLMError
+from spine.facts.run import reconcile
 from spine.facts.shared import (FactsFileError, FactsSetup, facts_path, own_facts,
-                                parse_facts_file, render_facts_file)
-from spine.facts.store import Fact
+                                parse_facts_file, read_facts_files, render_facts_file)
+from spine.facts.store import Fact, FactStore
 from spine.log import content_fingerprint
 from spine.messages import Message, coded
 from spine.schema import Event
@@ -65,6 +71,12 @@ _DELETE_TITLE = "spine: delete chat files"
 # Why page work (regenerate, relabel) is refused on a wiki whose pages this instance does not build.
 NO_PAGES = ("this instance does not build the pages of this wiki (its _meta/wiki.toml: pages = "
             "false, or another maintainer)")
+
+
+def _safe(text: str) -> str:
+    """`text` with each lone surrogate (a file name's undecodable byte, surrogateescape)
+    replaced by "?": it can then be printed and stored as UTF-8."""
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 class PublishError(RuntimeError):
@@ -112,7 +124,9 @@ class WikiSink:
     run with the gate (use_gate, from wiring.gate_for) write the user's facts file first
     (_share_facts); without the gate (delete, `spine check`, regenerate, relabel and rewrite
     from `spine wiki`) the file stays as it is. Every commit takes the facts file of `author`
-    (facts_path) along, and `delete` takes a deleted chat's facts out of it."""
+    (facts_path) along, and `delete` takes a deleted chat's facts out of it. With the setup's
+    `client` and `db` (the instance decides the wiki's facts: settings.decides_facts) every
+    finish then runs the basket over all users' files (_facts_step)."""
     enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
@@ -484,13 +498,14 @@ class WikiSink:
         `publish_error`, the message of its WikiRepoError: a failed publish keeps the counts and
         is retried by the next run. Without a page setup the details are the chat counts of the
         run and `committed`, then publish's (see _commit_chats). The commit message
-        starts `spine: <chats>` (_chats). Before the state is read, with `facts` and the gate,
-        the user's facts file is written (_share_facts; its details come last but publish's),
-        and the commit takes it along."""
+        starts `spine: <chats>` (_chats). Before the state is read, the facts step runs
+        (_facts_step: with `facts` and the gate the user's facts file is written, and the
+        commit takes it along; on the maintainer's instance the basket is reconciled); its
+        details come last but publish's."""
         try:
             root = check_repo(self.repo)
             synced = None if self.home is None else self._sync_from_home(root)
-            shared = self._share_facts(root)
+            shared = self._facts_step(root)
             if self.pages is None:
                 return self._commit_chats(root, synced, shared)
             today = self._day()
@@ -542,8 +557,8 @@ class WikiSink:
 
     def _commit_chats(self, root: Path, synced: int | None, shared: dict) -> dict:
         """The end of a run without a page setup, after the sync of the copies (`synced`
-        written; None without `home`) and the facts file (`shared`, the details of
-        _share_facts): commit the wiki paths and the facts file (commit_all; in effect the chat
+        written; None without `home`) and the facts step (`shared`, the details of
+        _facts_step): commit the wiki paths and the facts file (commit_all; in effect the chat
         files of the run, since the pages and derived files come in committed from the
         maintaining instance) and publish as _finish does. No state is read (no topics.toml, no
         date), nothing else written, no LLM called. `foreign` names the chat files not spine's
@@ -564,6 +579,36 @@ class WikiSink:
             return [facts_path(self._author)]
         except ValueError:
             return []
+
+    def _facts_step(self, root: Path) -> dict:
+        """The facts step of a run: the user's facts file (_share_facts), then, with the
+        setup's `client` and `db` (this instance decides the wiki's facts), the run over the
+        basket of this sink: all users' files (read_facts_files) reconciled (reconcile, with
+        the basket opened on `db` and closed here), each of its values as `facts_<key>`. A file
+        that cannot be read stops the basket for this run (decision 8: reconcile never gets a
+        part of the facts, which would delete the open entries of that user): it is named in
+        `facts_files` ([path, reason], each path once, a lone surrogate of a file name
+        replaced, so the details print and store as UTF-8) and nothing else happens. A failed
+        routing call (FactsLLMError) is `facts_error`, its reason: the basket stays as it is
+        and the wiki's run goes on. Returns the details ({} without `facts`)."""
+        details = self._share_facts(root)
+        facts = self.facts
+        if facts is None or facts.client is None or facts.db is None:
+            return details
+        found, problems = read_facts_files(root)
+        if problems:
+            named = [[_safe(path), _safe(reason)]
+                     for path, reason in [*details.get("facts_files", []), *problems]]
+            details["facts_files"] = [problem for i, problem in enumerate(named)
+                                      if problem[0] not in {p for p, _ in named[:i]}]
+            return details
+        try:
+            with closing(FactStore(facts.db)) as store:
+                counts = reconcile(root, self.name, found, store=store, client=facts.client,
+                                   oldest=facts.oldest())
+        except FactsLLMError as exc:
+            return {**details, "facts_error": str(exc)}
+        return {**details, **{f"facts_{key}": value for key, value in counts.items()}}
 
     def _share_facts(self, root: Path) -> dict:
         """Write the user's facts file anew (with `facts` and the gate; else {} and the file

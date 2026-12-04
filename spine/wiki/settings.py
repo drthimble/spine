@@ -110,3 +110,18 @@ def builds_pages_in(repo: Path, author: str | None) -> bool:
         return builds_pages(read_settings(repo), author)
     except (WikiSettingsError, OSError, UnicodeDecodeError):
         return False
+
+
+def decides_facts(settings: WikiSettings | None, author: str | None) -> bool:
+    """Whether `author` decides the facts of the wiki (runs its basket, spine/facts/run.py): the
+    wiki has settings, accepts facts and `author` is the maintainer; pages on or off."""
+    return settings is not None and "facts" in settings.accepts and settings.maintainer == author
+
+
+def decides_facts_in(repo: Path, author: str | None) -> bool:
+    """decides_facts for the wiki in `repo`, its settings read from there: False also before the
+    wiki has a working copy or settings, and for settings that cannot be read or used."""
+    try:
+        return decides_facts(read_settings(repo), author)
+    except (WikiSettingsError, OSError, UnicodeDecodeError):
+        return False

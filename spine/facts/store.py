@@ -208,20 +208,16 @@ class FactStore:
         """Delete the entries older than `before` and the proposals that had one of them (their
         other entries become unassigned): an open entry by its chat_date (the newest chat that
         named it), a settled one by `settled_from` (the chat_date when it was settled: it ages
-        from its decision, however often chats repeat it). The number of open entries deleted
-        (settled ones go silently, as inbox_count does not count them)."""
+        from its decision, however often chats repeat it). The number of entries deleted, open
+        or settled."""
         age = "COALESCE(settled_from, chat_date)"
         with self._con:
             proposals = [p for (p,) in self._con.execute(
                 "SELECT DISTINCT proposal FROM fact_inbox "
                 "WHERE sink = ? AND chat_date < ? AND proposal IS NOT NULL", (sink, before))]
             self._delete_proposals(proposals)
-            expired = self._con.execute(
-                "SELECT COUNT(*) FROM fact_inbox WHERE sink = ? AND chat_date < ? "
-                "AND settled IS NULL", (sink, before)).fetchone()[0]
-            self._con.execute(f"DELETE FROM fact_inbox WHERE sink = ? AND {age} < ?",
-                              (sink, before))
-            return expired
+            return self._con.execute(f"DELETE FROM fact_inbox WHERE sink = ? AND {age} < ?",
+                                     (sink, before)).rowcount
 
     def forget(self, document_id: str) -> None:
         """A deleted chat (spine delete): delete its entries in every sink, settled or not, and

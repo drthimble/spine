@@ -239,6 +239,10 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (2, {"sinks": {"a": {"finish": {"page_failures": ["p: x"]}}}, "warnings": ["w"]}, "errors"),
     (2, {"sinks": {"a": {"finish": {"failed_pages": [["p", "x"]]}}}, "warnings": ["w"]},
      "errors"),                                  # a facts sink's failed page
+    (2, {"sinks": {"a": {"finish": {"facts_failed_pages": [["p", "x"]]}}}, "warnings": ["w"]},
+     "errors"),                                  # a wiki's facts step: a failed page,
+    (2, {"sinks": {"a": {"finish": {"facts_files": [["_facts/o.json", "x"]]}}}}, "errors"),
+    (2, {"sinks": {"a": {"finish": {"facts_error": "x"}}}}, "errors"),   # a failed routing
     (2, {"ingest": {"n_rejected": 1}}, "errors"),
     (2, {"ingest": {"unarchived": [["f", "why"]]}, "warnings": ["w"]}, "errors"),
     (2, {"approve": {"failed": ["a"]}, "warnings": ["w"]}, "errors"),
@@ -678,6 +682,21 @@ def test_a_facts_sink_shows_its_facts_wiki_and_its_failed_pages(tmp_path):
     (run,) = overview.last_run.sinks
     assert run.pages_failed == 1 and run.page_failures == ("homelab/ports.md: invalid edits",)
     assert run.provider == "facts" and overview.last_run.outcome == "errors"
+
+
+def test_a_wiki_shows_the_failures_of_its_facts_step(tmp_path):
+    """A wiki whose facts step failed shows it as a facts sink shows its failed pages: each
+    failed page, each facts file that cannot be read and a failed routing are failures, counted
+    with the topic pages that failed."""
+    run = _wiki_run(tmp_path, {"pages_failed": 1, "page_failures": ["ai/x: timed out"],
+                               "facts_failed_pages": [["homelab/ports.md", "invalid edits"]],
+                               "facts_files": [["_facts/otto.json", "not JSON"]],
+                               "facts_error": "fact routing: boom"})
+    assert run.page_failures == ("ai/x: timed out", "homelab/ports.md: invalid edits",
+                                 "_facts/otto.json: not JSON", "fact routing: boom")
+    assert run.pages_failed == 4
+    run = _wiki_run(tmp_path, {"facts_failed_pages": [["homelab/ports.md", "invalid edits"]]})
+    assert (run.pages_failed, run.page_failures) == (1, ("homelab/ports.md: invalid edits",))
 
 
 def test_provider_names_know_the_facts_sink():

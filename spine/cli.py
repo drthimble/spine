@@ -801,10 +801,14 @@ def _summary_line(summary: SyncSummary) -> str:
 
 def _print_finish(details: dict, branch: str | None = None) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
-    `page_failures` (the wiki's pages that failed) and a `FACTS FAILED <page>: <reason>` line
-    per [page, reason] of its `failed_pages` (the facts wiki's pages whose edits could not be
-    had) and a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `dropped_edits`
-    (an invalid edit left out, the page's other edits kept: no failure) and a `NOT WRITTEN
+    `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per
+    [path, reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the
+    maintainer's basket stops for the run), a `FACTS FAILED <page>: <reason>` line per [page,
+    reason] of its `failed_pages` or a wiki's `facts_failed_pages` (the pages whose edits could
+    not be had), a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its
+    `dropped_edits` or `facts_dropped_edits` (an invalid edit left out, the page's other edits
+    kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error` (the routing
+    call failed) and a `NOT WRITTEN
     <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
     front matter cannot be read: no failure) and, for a wiki that accepts no chats and left
     some out (`chats_not_accepted` above 0), one `NOTE: <wiki.chats_not_accepted>` line, then the
@@ -813,11 +817,15 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
     `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page (of a wiki or
-    a facts wiki) failed or publishing did."""
+    a facts wiki) failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
-    facts_failures = rest.pop("failed_pages", None) or []
-    facts_dropped = rest.pop("dropped_edits", None) or []
+    facts_files = rest.pop("facts_files", None) or []
+    facts_failures = [*(rest.pop("failed_pages", None) or []),
+                      *(rest.pop("facts_failed_pages", None) or [])]
+    facts_dropped = [*(rest.pop("dropped_edits", None) or []),
+                     *(rest.pop("facts_dropped_edits", None) or [])]
+    facts_error = rest.pop("facts_error", None)
     foreign = rest.pop("foreign", None) or []
     not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
@@ -825,10 +833,14 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     url = rest.get("pull_request")
     for entry in failures:
         say(coded(f"  PAGE FAILED {entry}", entry))
+    for path, reason in facts_files:
+        print(f"  FACTS FILE {path}: {reason}")
     for page, reason in facts_failures:
         print(f"  FACTS FAILED {page}: {reason}")
     for page, reason in facts_dropped:
         print(f"  FACTS DROPPED {page}: {reason}")
+    if facts_error is not None:
+        print(f"  FACTS ERROR {facts_error}")
     for path in foreign:
         print(f"  NOT WRITTEN {path}: not spine's")
     if not_accepted:
@@ -840,7 +852,8 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
               f"{'updated' if updated else 'opened'} pull request {url}")
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
-    return bool(failures) or bool(facts_failures) or error is not None
+    return (bool(failures) or bool(facts_files) or bool(facts_failures)
+            or facts_error is not None or error is not None)
 
 
 def _cmd_wiki(args) -> int:

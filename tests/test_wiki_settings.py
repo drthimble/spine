@@ -5,6 +5,8 @@ from spine.wiki.settings import (
     WikiSettings,
     WikiSettingsError,
     builds_pages,
+    decides_facts,
+    decides_facts_in,
     dump_settings,
     read_settings,
     write_settings,
@@ -78,6 +80,32 @@ def test_builds_pages():
     assert builds_pages(on, None) is False
     assert builds_pages(WikiSettings(maintainer="anna", pages=False), "anna") is False
     assert builds_pages(None, "anna") is False
+
+
+@pytest.mark.parametrize("accepts, maintainer, author, decides", [
+    (("chats", "facts"), "anna", "anna", True),
+    (("facts",), "anna", "anna", True),
+    (("chats",), "anna", "anna", False),
+    ((), "anna", "anna", False),
+    (("chats", "facts"), "anna", "bob", False),
+    (("chats", "facts"), "anna", None, False),
+])
+def test_decides_facts(accepts, maintainer, author, decides):
+    """The maintainer of a wiki that accepts facts decides them, pages or not."""
+    for pages in (True, False):
+        settings = WikiSettings(maintainer=maintainer, accepts=accepts, pages=pages)
+        assert decides_facts(settings, author) is decides
+    assert decides_facts(None, "anna") is False
+
+
+def test_decides_facts_in(tmp_path):
+    assert decides_facts_in(tmp_path, "anna") is False              # no settings file
+    assert decides_facts_in(tmp_path / "missing", "anna") is False  # no working copy
+    write_settings(tmp_path, WikiSettings(maintainer="anna", accepts=("facts",), pages=False))
+    assert decides_facts_in(tmp_path, "anna") is True
+    assert decides_facts_in(tmp_path, "bob") is False
+    _write(tmp_path, "maintainer = 1\n")                             # unusable settings
+    assert decides_facts_in(tmp_path, "anna") is False
 
 
 @pytest.mark.parametrize("name", ["a\x7fb", "a\ud800b", "a\nb", " a", ""])

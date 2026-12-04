@@ -184,7 +184,7 @@ def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
 def test_expire_ages_out_settled_entries(store):
     store.put("s", fact(key="a", chat_date="2026-01-10"))
     store.settle("s", [store.unassigned("s")[0].id], "same")
-    assert store.expire("s", "2026-01-11") == 0          # counts open entries only
+    assert store.expire("s", "2026-01-11") == 1          # a settled one counts too
     assert _settled(store) == {}
     # Gone: the same fact from a chat still young enough is new again.
     assert store.put("s", fact(key="a", chat_date="2026-01-12"))
@@ -415,7 +415,7 @@ def test_take_gone_keeps_tombstones(store):
     assert _settled(store, "w") == {"a": "confirmed"}
     assert store.expire("w", "2026-01-10") == 0
     assert _settled(store, "w") == {"a": "confirmed"}
-    assert store.expire("w", "2026-01-11") == 0
+    assert store.expire("w", "2026-01-11") == 1
     assert _settled(store, "w") == {}
 
 
@@ -432,6 +432,6 @@ def test_a_settled_entry_ages_from_its_decision(store):
     (entry,) = store.unassigned("s")
     store.settle("s", [entry.id], "unrouted")
     assert not store.put("s", fact(key="a", chat_date="2026-02-20"))
-    assert store.expire("s", "2026-02-01") == 0                 # settled: not counted
+    assert store.expire("s", "2026-02-01") == 1                 # aged from its decision
     assert store.put("s", fact(key="a", chat_date="2026-02-21"))
     assert [e.fact.chat_date for e in store.unassigned("s")] == ["2026-02-21"]

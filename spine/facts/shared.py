@@ -244,11 +244,16 @@ def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[
 @dataclass(frozen=True)
 class FactsSetup:
     """What a wiki sink needs to write its user's facts file: the user's name (`author`), the
-    chats enriched since a date (EnrichStore.recent), and how old a chat may be."""
+    chats enriched since a date (EnrichStore.recent), and how old a chat may be. On the
+    instance that decides the wiki's facts (decides_facts: the maintainer) also the LLM
+    `client` of the run over the basket (strict mode) and `db`, the SSOT file that holds the
+    basket: both set exactly there, else None."""
     user: str
     recent: Callable[[str], list[str]]
     max_chat_age_days: int
     today: Callable[[], date] = date.today
+    client: object | None = None
+    db: Path | None = None
 
     def oldest(self) -> str:
         """The oldest chat_date that still counts: max_chat_age_days before today, ISO."""

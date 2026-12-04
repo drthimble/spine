@@ -20,14 +20,17 @@ from spine.wiki.repo import refuse_linked
 def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore, client,
               oldest: str) -> dict:
     """The run over the basket of `sink` on the working copy `repo`, with `facts` from all
-    users' facts files (read_facts_files). A fact whose chat_date is before `oldest` counts as
+    users' facts files (read_facts_files). `facts` must be the whole set: a key missing from it
+    counts as gone, and its open entry and proposal are deleted, so a caller whose
+    read_facts_files named a problem must not call this (decision 8). A fact whose chat_date is
+    before `oldest` counts as
     absent (a stale file of a user who no longer syncs neither re-inserts it nor overwrites a
     tombstone every run). The newest of the others per key and scope sets the basket
     (FactStore.take: `new` counts the entries added or overwritten, `gone` the open ones whose
     key is in no file or only in stale facts, deleted with their proposals); then entries older
-    than `oldest` leave it with their proposals (`expired` counts the open ones; after take it
-    is 0, as every open entry then holds a fresh fact's chat_date: only tombstones age out here,
-    silently). The human pages of `repo` with their
+    than `oldest` leave it with their proposals (`expired` counts them; after take every open
+    entry holds a fresh fact's chat_date, so in effect it counts the tombstones that aged out
+    from their decision). The human pages of `repo` with their
     tags are noted (FactStore.note_pages): a new page or changed tags re-open the unrouted
     entries (`reopened`). Every open entry without a proposal is routed (route_by_tags: only
     pages whose tags match the fact's, no call without one); one that fits no page is settled

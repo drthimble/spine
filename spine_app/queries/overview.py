@@ -335,8 +335,9 @@ def run_outcome(rc: int | None, details: dict) -> str:
 def _has_errors(details: dict) -> bool:
     """Whether a run's `details` name an error: its "error"; a chat that failed to enrich; a file
     ingest rejected or could not archive; per sink a failed set-up or finish, a failed chat, a
-    failed publish or page (a facts sink's failed_pages too); a decision (approve, reject)
-    whose removal failed."""
+    failed publish or page (a facts sink's failed_pages too), a wiki's failed facts step
+    (facts_failed_pages, facts_files, facts_error); a decision (approve, reject) whose removal
+    failed."""
     enrich, ingest = details.get("enrich") or {}, details.get("ingest") or {}
     if (details.get("error") or enrich.get("n_failed") or ingest.get("n_rejected")
             or ingest.get("unarchived")):
@@ -345,7 +346,9 @@ def _has_errors(details: dict) -> bool:
         finish = sink.get("finish") or {}
         if (sink.get("error") or sink.get("finish_error") or sink.get("n_failed")
                 or finish.get("publish_error") or finish.get("pages_failed")
-                or finish.get("page_failures") or finish.get("failed_pages")):
+                or finish.get("page_failures") or finish.get("failed_pages")
+                or finish.get("facts_failed_pages") or finish.get("facts_files")
+                or finish.get("facts_error")):
             return True
     return any((details.get(command) or {}).get("failed") for command in ("approve", "reject"))
 
@@ -392,15 +395,22 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
     the run could not set up; `sink` is the sink of this name in spine.toml now (None when it is
     gone). Of its "finish" (a wiki's, spine.sink.wiki) the values of publishing and the failed
     pages; a facts sink's failed_pages ([page, reason], spine.sink.facts) are its failed pages,
-    "<page>: <reason>"; a sink without a finish has none."""
+    "<page>: <reason>", and so are a wiki's failures of its facts step: each failed page
+    (facts_failed_pages), each facts file that cannot be read ("<path>: <reason>", facts_files)
+    and a failed routing (facts_error), counted with the topic pages that failed; a sink
+    without a finish has none."""
     def count(key: str) -> int:
         return values.get(key) or 0
 
     held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
     finish = values.get("finish") or {}
-    failures = tuple(finish.get("page_failures") or ()) + tuple(
-        f"{page}: {reason}" for page, reason in finish.get("failed_pages") or ())
+    facts = tuple(
+        f"{page}: {reason}" for page, reason in [*(finish.get("failed_pages") or ()),
+                                                 *(finish.get("facts_failed_pages") or ()),
+                                                 *(finish.get("facts_files") or ())])
+    facts += (finish["facts_error"],) if finish.get("facts_error") else ()
+    failures = tuple(finish.get("page_failures") or ()) + facts
     pages_failed = finish.get("pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
                        held=count("n_deferred"), failed=count("n_failed"),
@@ -414,7 +424,8 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
                        pull_request=finish.get("pull_request") or None,
                        fallback=bool(finish.get("fallback")),
                        publish_error=finish.get("publish_error"),
-                       pages_failed=len(failures) if pages_failed is None else pages_failed,
+                       pages_failed=(len(failures) if pages_failed is None
+                                     else pages_failed + len(facts)),
                        page_failures=failures,
                        forge=sink.forge if sink is not None else None,
                        provider=sink.provider if sink is not None else None,
