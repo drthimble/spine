@@ -983,9 +983,9 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     # the home wiki, the author's name and e-mail, the language model's two token limits and
     # its sampling table of two rows of six fields (each also at its help in "Erweitert"), the
     # five page rules of each wiki form with pages (team, wiki, the one that adds; not the
-    # home wiki), and the box of the topic pages of each wiki form without working copy (team,
-    # wiki, the one that adds)
-    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5 + 3
+    # home wiki), and the box of the topic pages and the group of what it accepts of each wiki
+    # form without working copy (team, wiki, the one that adds)
+    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5 + 3 * 2
     assert sum("tokens_help" in target for target in targets) == 2
     assert sum("advanced_help" in target for target in targets) == 2 * 6
     for target in targets:

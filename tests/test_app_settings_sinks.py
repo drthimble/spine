@@ -585,10 +585,11 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert named[0].has("readonly")
     assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
-    # summaries), its box of the topic pages and its five page rules (the help of its
-    # "Erweitert"), the author's name and e-mail (their hint), and the language model's two
-    # token limits and its sampling table of two rows of six fields (their help in "Erweitert")
-    assert len(page.all("[aria-describedby]")) == 7 + 1 + 5 + 2 + 2 * 6
+    # summaries), its box of the topic pages and the group of what it accepts, and its five
+    # page rules (the help of its "Erweitert"), the author's name and e-mail (their hint), and
+    # the language model's two token limits and its sampling table of two rows of six fields
+    # (their help in "Erweitert")
+    assert len(page.all("[aria-describedby]")) == 7 + 1 + 1 + 5 + 2 + 2 * 6
 
 
 NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "
@@ -2011,6 +2012,50 @@ def test_creating_a_working_copy_asks_for_the_topic_pages(client, inst, runner):
     (inst.home / "wikis" / "team").mkdir(parents=True)
     assert _form_of(_card(_page(client), "wiki"), "team").first(
         "input[name=init_pages]") is None
+
+
+def test_creating_a_working_copy_asks_what_the_wiki_accepts(client, inst, runner):
+    # `spine wiki init --accepts`: a wiki meant for facts must not get chats pushed into it.
+    # The boxes stand beside the topic pages', chats ticked (the CLI's default); a page without
+    # them (no marker init_accepts_box) leaves the default to the CLI.
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    add = _form_of(_card(_page(client), "wiki"))
+    boxes = add.all("input[type=checkbox][name=init_accepts]")
+    assert [(box["value"], box.has("checked")) for box in boxes] == [
+        ("chats", True), ("facts", False)]
+    assert [box.closest("label").text for box in boxes] == ["Chats", "Fakten"]
+    assert "Ein Wiki nur für Fakten nimmt nur Fakten an" in add.text
+    sent = fields(add) | {"name": "facts", "web_url": TEAM_WEB, "init_accepts": "facts"}
+    assert client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN).status_code == 303
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    config = str(inst.config_path.resolve())
+    argv = ["wiki", "init", "--sink", "facts", "--pages", "yes", "--accepts", "facts",
+            "--config", config]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    # A refused form keeps the boxes as sent.
+    refused = client.post(f"{BASE}/settings/wiki", data=sent | {"name": "Bad"}, headers=OWN)
+    assert refused.status_code == 422
+    boxes = _form_of(_card(_parsed(refused), "wiki")).all("input[name=init_accepts]")
+    assert [(box["value"], box.has("checked")) for box in boxes] == [
+        ("chats", False), ("facts", True)]
+    # The row's button sends its boxes too: both, or none ("nothing").
+    init = form(_row(_card(_page(client), "wiki"), "facts"), "/settings/wiki/facts/init")
+    assert [(box["value"], box.has("checked"))
+            for box in init.all("input[type=checkbox][name=init_accepts]")] == [
+        ("chats", True), ("facts", False)]
+    for accepts, given in ((["chats", "facts"], "chats,facts"), ([], "")):
+        data = {"init_pages": "on", "init_accepts_box": "1", "init_accepts": accepts}
+        response = client.post(f"{BASE}/settings/wiki/facts/init", data=data, headers=OWN)
+        assert response.status_code == 303
+        job = runner.current()
+        assert job.wait(TIMEOUT)
+        argv = ["wiki", "init", "--sink", "facts", "--pages", "yes", "--accepts", given,
+                "--config", config]
+        assert "argv " + json.dumps(argv) in job.tail(100), given
+    # The home wiki's row has no boxes: it accepts chats, the CLI's default.
+    assert form(_row(_card(_page(client), "wiki"), "home"), "/settings/wiki/home/init").first(
+        "input[name=init_accepts]") is None
 
 
 # --- the page rules of a wiki: its fold "Erweitert" ------------------------------------------

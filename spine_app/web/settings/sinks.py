@@ -124,6 +124,9 @@ NO_PAGES_BUILT = text_key("settings.sinks.errors.no_pages_built")
 # What a wiki may accept (its _meta/wiki.toml `accepts`): (value, the key of its name).
 ACCEPT_NAMES = {"chats": text_key("settings.sinks.wiki.accepts_chats"),
                 "facts": text_key("settings.sinks.wiki.accepts_facts")}
+# What a new _meta/wiki.toml accepts unless its boxes say otherwise (`spine wiki init`'s
+# default).
+INIT_ACCEPTS = ("chats",)
 # The keys of the refusals (their text: t(…) where they are raised).
 NO_HOME_REMOVAL = text_key("settings.sinks.errors.no_home_removal")
 NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
@@ -211,17 +214,19 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     else the wiki's, else NEW_FORGE; the language the one sent, else the wiki's (a form without
     the field: a wiki without pages, or the home wiki, whose row chooses the language instead:
     not `own_language`). A form whose save makes the working copy (a new wiki, one without it but
-    the home wiki) has the box init_pages, ticked unless a refused form sent it unticked."""
+    the home wiki) has the box init_pages, ticked unless a refused form sent it unticked, and
+    the boxes init_accepts (INIT_ACCEPTS ticked, else as a refused form sent them)."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
                       branch=DEFAULT_BRANCH, language="", pages=True,
-                      init_pages=True, **dict.fromkeys(PAGE_RULE_KEYS, ""),
+                      init_pages=True, init_accepts=INIT_ACCEPTS,
+                      **dict.fromkeys(PAGE_RULE_KEYS, ""),
                       **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
-                      pages=wiki.pages, init_pages=True,
+                      pages=wiki.pages, init_pages=True, init_accepts=INIT_ACCEPTS,
                       **{key: "" if value is None else str(value)
                          for key in PAGE_RULE_KEYS
                          for value in ((wiki.page_rules or {}).get(key),)},
@@ -430,26 +435,37 @@ def save_wiki():
             write_secret(instance, secret["name"], token)
         except OSError as exc:
             return refused(t("settings.secret.token_not_saved", reason=os_reason(exc)))
-    return _clone_if_missing(wiki.name, wiki.init_pages)
+    return _clone_if_missing(wiki.name, wiki.init_pages, wiki.init_accepts)
 
 
-def _init_argv(wiki, pages: bool) -> tuple[str, ...]:
+def _sent_accepts(form) -> tuple[str, ...] | None:
+    """What the boxes init_accepts of a form say a new _meta/wiki.toml accepts, in the order of
+    ACCEPTS (another value sent is no box of the page); None from a page without them (its
+    marker init_accepts_box: an unticked box sends nothing, so none ticked is "nothing")."""
+    if form.get("init_accepts_box") != "1":
+        return None
+    return tuple(value for value in ACCEPTS if value in form.getlist("init_accepts"))
+
+
+def _init_argv(wiki, pages: bool, accepts: tuple[str, ...] | None) -> tuple[str, ...]:
     """`wiki init` of the wiki `wiki` (a WikiForm), with topic pages as `pages` says (the box
-    init_pages), never for the home wiki."""
-    return ("wiki", "init", "--sink", wiki.name,
+    init_pages), never for the home wiki, and what it accepts as `accepts` says (the boxes
+    init_accepts; None: the CLI's default, chats)."""
+    argv = ("wiki", "init", "--sink", wiki.name,
             "--pages", "yes" if pages and not wiki.home else "no")
+    return argv if accepts is None else (*argv, "--accepts", ",".join(accepts))
 
 
-def _clone_if_missing(name: str, pages: bool) -> flask.Response:
+def _clone_if_missing(name: str, pages: bool, accepts: tuple[str, ...] | None) -> flask.Response:
     """Back to the wiki `name` just saved; when it has a forge and no working copy yet, with its
-    `spine wiki init` started (_init_argv, with `pages`; DONE "cloning", the run in the run
-    panel), or said to be left for later while a job runs or a short action holds the runner
-    (DONE "not_cloned"), or why the job did not start (`error`)."""
+    `spine wiki init` started (_init_argv, with `pages` and `accepts`; DONE "cloning", the run
+    in the run panel), or said to be left for later while a job runs or a short action holds
+    the runner (DONE "not_cloned"), or why the job did not start (`error`)."""
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None or not wiki.forge or wiki.repo_exists:
         return saved("wiki", item=name)
-    code = start_job(t(WIKI_INIT_TITLE), one_step(_init_argv(wiki, pages)))
+    code = start_job(t(WIKI_INIT_TITLE), one_step(_init_argv(wiki, pages, accepts)))
     if code is None:
         return saved("wiki", "cloning", item=name)
     if code in ("busy", "held"):
@@ -465,8 +481,9 @@ def init_wiki(name: str):
         return render(422, "wiki", t(STALE_SINKS), view=view)
     # The button of a working copy without settings writes them (the CLI finds it present).
     title = SETTINGS_INIT_TITLE if wiki.repo_exists else WIKI_INIT_TITLE
-    return _start(t(title), one_step(_init_argv(wiki, "init_pages" in flask.request.form)),
-                  "sinks")
+    form = flask.request.form
+    return _start(t(title), one_step(_init_argv(wiki, "init_pages" in form,
+                                                _sent_accepts(form))), "sinks")
 
 
 @bp.post("/settings/wiki/<name>/settings")
@@ -799,6 +816,7 @@ class _WikiInput:
     page_rules: dict            # the fields of PAGE_RULE_KEYS sent, stripped
     routing: _Routing
     init_pages: bool            # the box of its topic pages, for a new working copy
+    init_accepts: tuple[str, ...] | None  # its boxes of what it accepts (_sent_accepts), too
     raw_name: str               # the name and the branch as typed, for a refused form
     raw_branch: str
     raw_language: str | None
@@ -814,6 +832,7 @@ class _WikiInput:
                    language=language.strip() if language is not None else None,
                    page_rules={key: form[key].strip() for key in PAGE_RULE_KEYS if key in form},
                    routing=_Routing.of(form), init_pages="init_pages" in form,
+                   init_accepts=_sent_accepts(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
                    raw_language=language)
 
@@ -824,7 +843,10 @@ class _WikiInput:
                     web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
                     language=self.raw_language, **self.page_rules,
-                    init_pages=self.init_pages, **self.routing.kept())
+                    init_pages=self.init_pages,
+                    init_accepts=(INIT_ACCEPTS if self.init_accepts is None
+                                  else self.init_accepts),
+                    **self.routing.kept())
 
     def bad_page_rule(self) -> str | None:
         """The first page rule sent that is neither empty nor a whole number (digits only);

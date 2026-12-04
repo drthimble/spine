@@ -933,6 +933,7 @@ language_change_html = "After a change of language, <code>README.md</code>, <cod
 # the form of a wiki's settings.
 init_pages = "Build topic pages"
 init_pages_hint = "For the _meta/wiki.toml that “Create working copy” writes into the repository: whether this instance builds the topic pages; you become the maintainer. If the repository has a _meta/wiki.toml already, its values hold."
+init_accepts_hint = "For the same _meta/wiki.toml: what the wiki accepts. A wiki for facts only accepts facts, so that no chats are pushed into it. If the repository has a _meta/wiki.toml already, its values hold."
 # A wiki's settings from its _meta/wiki.toml, a line in its row.
 settings_line = "Topic pages: {pages} · Maintainer: {maintainer} · accepts: {accepts} · Agents: {agents}"
 yes = "yes"

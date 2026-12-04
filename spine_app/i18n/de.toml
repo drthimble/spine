@@ -942,6 +942,7 @@ language_change_html = "Nach einem Wechsel der Sprache stehen <code>README.md</c
 # und im Formular der Einstellungen eines Wikis.
 init_pages = "Themenseiten bauen"
 init_pages_hint = "Für die _meta/wiki.toml, die „Arbeitskopie anlegen“ ins Repository schreibt: ob diese Instanz die Themenseiten baut; Maintainer wirst du. Hat das Repository schon eine _meta/wiki.toml, gelten deren Werte."
+init_accepts_hint = "Für dieselbe _meta/wiki.toml: was das Wiki annimmt. Ein Wiki nur für Fakten nimmt nur Fakten an, damit keine Chats hineingepusht werden. Hat das Repository schon eine _meta/wiki.toml, gelten deren Werte."
 # Die Einstellungen eines Wikis aus seiner _meta/wiki.toml, eine Zeile in seiner Reihe.
 settings_line = "Themenseiten: {pages} · Maintainer: {maintainer} · nimmt an: {accepts} · Agenten: {agents}"
 yes = "ja"

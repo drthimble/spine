@@ -70,7 +70,8 @@
    is the form's own (an id per form, none of the sink-<name> ids of the rows). So does the home
    wiki's form
    while its row chooses the summaries' language (form.own_language false). A form whose save
-   makes the working copy (form.init_pages_box) has the box of the topic pages, for the
+   makes the working copy (form.init_pages_box) has the box of the topic pages and the boxes of
+   what the wiki accepts (init_accepts, with their marker init_accepts_box), for the
    _meta/wiki.toml `spine wiki init` writes; the wiki has no "with author" (its chat files always
    carry the author). #}
 {% macro wiki_fields(form) -%}
@@ -106,6 +107,14 @@
     {% set init_help = "init-pages-help-" ~ form.at %}
     <label class="field check"><input type="checkbox" name="init_pages"{% if form.init_pages %} checked{% endif %} aria-describedby="{{ init_help }}"> {{ t("settings.sinks.wiki.init_pages") }}</label>
     <span class="hint wide" id="{{ init_help }}">{{ t("settings.sinks.wiki.init_pages_hint") }}</span>
+    {% set accepts_help = "init-accepts-help-" ~ form.at %}
+    <input type="hidden" name="init_accepts_box" value="1">
+    <div class="field wide boxes" role="group" aria-label="{{ t('settings.sinks.wiki.accepts') }}" aria-describedby="{{ accepts_help }}">{{ t("settings.sinks.wiki.accepts") }}
+      <span class="checks">
+        {%- for value, label in accept_choices %}<label><input type="checkbox" name="init_accepts" value="{{ value }}"{% if value in form.init_accepts %} checked{% endif %}> {{ label }}</label>{% endfor %}
+      </span>
+    </div>
+    <span class="hint wide" id="{{ accepts_help }}">{{ t("settings.sinks.wiki.init_accepts_hint") }}</span>
     {% endif %}
 {{ approval_field(form) }}
 {{ tag_fields(form) }}

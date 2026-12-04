@@ -236,8 +236,9 @@ shows the token's owner as the pusher. A field left empty removes its key; one o
 needed. **Remove** removes both, once no wiki and no bank with **with author** needs it.
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
-copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, which
-the home wiki lacks: it never builds them), **Remove** and **Edit**. Once a wiki has its working
+copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, and
+the boxes of what the wiki accepts, **chats** ticked, which the home wiki lacks: it never builds
+pages and accepts chats), **Remove** and **Edit**. Once a wiki has its working
 copy, its row has a second line with its settings, read from its `_meta/wiki.toml`: **Topic
 pages: yes · Maintainer: … · accepts: chats · Agents: no**, or that the file cannot be read,
 and why, or that it is missing: a working copy kept from a wiki removed and added again, or from
@@ -246,10 +247,11 @@ of **Create working copy**, the same `spine wiki init`, which writes them into i
 that for the home wiki itself at the start. Where your author is the
 maintainer, **Rebuild all topic pages** (only with **Build topic pages** on, after a confirmation)
 runs `spine wiki regen --sink <name> --all` as a job: one LLM call per generated page at least
-(lists of links none), so it costs. **Edit** holds a form of them, maintainer, what the wiki accepts (chats, facts),
-**Build topic pages** (not for the home wiki) and **Agents may write**: **Change settings** runs `spine wiki settings
---sink <name> …` as a job, which writes, commits and publishes the file. Entering another
-maintainer hands the wiki over. For everyone else the line shows them only. The home wiki says **Home of
+(lists of links none), so it costs. **Edit** holds a form of them, maintainer, what the wiki
+accepts (chats, facts), **Build topic pages** (not for the home wiki) and **Agents may write**:
+**Change settings** runs `spine wiki settings --sink <name> …` as a job, which writes, commits
+and publishes the file. Entering another maintainer hands the wiki over. For everyone else the
+line shows them only. The home wiki says **Home of
 your summaries; stays on this computer**; its **Edit** holds only the language of the summaries
 (below), and **Remove** shows only while there is no language model (with one, the app would set
 it up again). What the home wiki is, and how
@@ -278,18 +280,21 @@ file or cannot be read. Without a language model there are no summaries and no c
    browser (`web_url`: `https://host/owner/repo` on Forgejo, `https://host/group/project` on
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
-   **Language of the wiki**, the token, **Build topic pages**, approval and tags, and save.
-   Forge, address, branch and token go into the connection `[wikis.<name>]`, the rest into the
-   sink `[sinks.<name>]`, which names the connection with `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
+   **Language of the wiki**, the token, **Build topic pages**, what the wiki **Accepts**
+   (**chats** ticked; a wiki for facts ticks only **facts**, so no chats are pushed into it),
+   approval and tags, and save. Forge, address, branch and token go into the connection
+   `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
+   `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
    for the first push.
 3. Saving clones `web_url` + `.git` into `wikis/<name>` of the instance by itself
-   (`spine wiki init --pages yes|no`, shown in the run panel), so a wrong address or a missing
-   token shows at once. Unless the repository has a `_meta/wiki.toml` already (whose values
-   win), it writes one: your author the maintainer, topic pages as the box says. The working
-   copy's `origin` must be exactly that URL. Only then does **Update now** write into that wiki. While a run or another action is in progress the save only says so,
-   and while the working copy is missing (a failed clone, say) **Create working copy** tries
-   again, as does the next save of the wiki. A save of a wiki that has its working copy clones
-   nothing.
+   (`spine wiki init --pages yes|no --accepts …`, shown in the run panel), so a wrong address
+   or a missing token shows at once. Unless the repository has a `_meta/wiki.toml` already
+   (whose values win), it writes one: your author the maintainer, topic pages and what it
+   accepts as the boxes say. The working copy's `origin` must be exactly that URL. Only then
+   does **Update now** write into that wiki. While a run or another action is in progress the
+   save only says so, and while the working copy is missing (a failed clone, say) **Create
+   working copy** tries again, with its own boxes, as does the next save of the wiki. A save of
+   a wiki that has its working copy clones nothing.
 
 **Publish**: Spine pushes every change straight to the branch, so the token needs push rights
 there, also on a protected branch; there is no pull request. The review is the maintainer's:

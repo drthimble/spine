@@ -87,7 +87,8 @@
    it does), what it does (sink_chips), `desc` (one line under it), `extra` (a second line, a
    wiki's settings: none without), and its buttons: the state of its secret (`secret`: its
    word, none without one), `init` (the title of "Create working copy", or of `init_label`
-   instead, none without it; with `init_pages` beside it the box of the topic pages, ticked), "Check", and `remove` ((action,
+   instead, none without it; with `init_pages` beside it the box of the topic pages, ticked, and
+   the boxes of what the wiki accepts, chats ticked), "Check", and `remove` ((action,
    title), none without it). `locked` locks the form of "Remove" as the page's others,
    `checks_locked` the jobs. #}
 {% macro sink_row(sink, provider, desc, badges=(), secret=none, init=none, remove=none, locked=false, checks_locked=false, extra=none, init_pages=false, init_label=none) -%}
@@ -100,7 +101,7 @@
     <div class="acts">
       {% if secret %}<span class="chip" data-chip>{{ secret }} {{ secret_state(sink) }}</span>{% endif %}
       {% if init %}
-      <form method="post" action="{{ url_for('sinks.init_wiki', name=sink.name) }}">{% if init_pages %}<label class="check"><input type="checkbox" name="init_pages" checked{% if checks_locked %} disabled{% endif %}> {{ t("settings.sinks.wiki.init_pages") }}</label> {% endif %}<button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ init_label or t("forms.init_wiki") }}</button></form>
+      <form method="post" action="{{ url_for('sinks.init_wiki', name=sink.name) }}">{% if init_pages %}<label class="check"><input type="checkbox" name="init_pages" checked{% if checks_locked %} disabled{% endif %}> {{ t("settings.sinks.wiki.init_pages") }}</label> <input type="hidden" name="init_accepts_box" value="1"><span>{{ t("settings.sinks.wiki.accepts") }}:</span> {% for value, label in accept_choices %}<label class="check"><input type="checkbox" name="init_accepts" value="{{ value }}"{% if value == "chats" %} checked{% endif %}{% if checks_locked %} disabled{% endif %}> {{ label }}</label> {% endfor %}{% endif %}<button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ init_label or t("forms.init_wiki") }}</button></form>
       {% endif %}
       {{ check_button("sink-" ~ sink.name, checks_locked) }}
       {% if remove %}{{ remove_button(remove[0], remove[1], locked) }}{% endif %}
