@@ -376,8 +376,8 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     be exactly its clone URL (read from git's configuration, no fetch). Then the forge tells
     the token's rights on the branch: spine pushes straight to it, so a token that cannot push
     there fails, protected or not (with publish's push_rights_hint). When the forge cannot tell
-    (GitHub: an admin on a protected branch whose rule for admins cannot be read) it is a
-    warning, never a failure. Without a token the forge's answer is an anonymous user's (a 404,
+    (GitHub: a protected branch, unless the user is an admin whose rule for admins can be read)
+    it is a warning, never a failure: a rejected push says so. Without a token the forge's answer is an anonymous user's (a 404,
     or no right to push) and git pushes with the user's own credentials, whose rights cannot be
     checked: a protected branch is a warning, any other branch ok (_NO_TOKEN). A forge error is
     the detail as _forge_failure gives it, with the hint at the token's source (`source`).
@@ -397,8 +397,8 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
         return CheckResult("ok", subject, f"can push to {branch}")
     if can_push is None and token:
         return CheckResult("warn", subject, (
-            f"{branch} is protected and the token's user is an admin of the repository; whether "
-            f"the rule lets admins push could not be read (spine pushes straight to {branch})"))
+            f"{branch} is protected: spine cannot tell if this token may push; a rejected push "
+            f"will say so (spine pushes straight to {branch})"))
     if token:
         refused = (f"{branch} is protected and the token cannot push to it" if protected
                    else f"the token cannot push to {branch}")

@@ -351,8 +351,9 @@ class Forge(Protocol):
   show. `branch_rights` of a missing branch is not protected; with a token, ask `repository`
   then (a forge may answer "not found" also for a repository the token cannot see); without a
   token answer `(False, True)`, since git pushes with the user's own credentials.
-  `user_can_push` is `None` only when the forge cannot tell (GitHub: an admin on a protected
-  branch whose rule for admins cannot be read); `spine check` warns then. Spine only reads the
+  `user_can_push` is `None` only when the forge cannot tell (GitHub: a protected branch, as
+  GitHub does not say whether its rule takes the push, unless the user is an admin whose rule
+  for admins can be read); `spine check` warns then. Spine only reads the
   rights: the `Publisher` pushes straight to the branch, and `spine check` fails a branch the
   token cannot push to.
 - **Raise `ForgeError` on every failure** (a status outside 2xx, a network failure, an answer of

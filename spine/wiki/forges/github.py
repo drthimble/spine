@@ -3,11 +3,13 @@ https://api.github.com/repos/owner/repo on github.com and <scheme>://host/api/v3
 on a server of one's own, the token in `Authorization: Bearer …`, and GitHub's rule of heading
 anchors (github_slug).
 
-GitHub says of a branch only whether it is protected, not whether the token's user may push to it.
-So a protected branch counts as one the user cannot push to (`spine check` fails it), except for
-an admin of the repository: an admin pushes into it unless the rule applies to admins too, which
-only the protection's `enforce_admins` says (admin only). When that cannot be read, the right is
-unknown (None: `spine check` warns). No other rule of the protection is read."""
+GitHub says of a branch only whether it is protected, not whether the token's user may push to it:
+a rule without a required pull request still takes a push. So on a protected branch the right of
+a user who may push to the repository is unknown (None: `spine check` warns; a rejected push says
+so), except for an admin of the repository: an admin pushes into it unless the rule applies to
+admins too, which only the protection's `enforce_admins` says (admin only; when that cannot be
+read, unknown as well). A user without the right to push to the repository cannot push to any
+branch of it. No other rule of the protection is read."""
 from __future__ import annotations
 
 import re
@@ -93,8 +95,8 @@ class GitHubForge(RestForge):
         return False, push
 
     def branch_rights(self, branch: str) -> tuple[bool, bool | None]:
-        """`protected` of GET /branches/<branch>: protected is (True, _admin_push), with a token,
-        else (True, False); an unprotected branch takes the user's right to push to the
+        """`protected` of GET /branches/<branch>: protected is (True, _protected_push), with a
+        token, else (True, False); an unprotected branch takes the user's right to push to the
         repository (_push_right; without a token True, as for a missing branch: git pushes with
         the user's own credentials). A missing branch is not protected. An answer without the
         boolean is a ForgeError."""
@@ -107,17 +109,22 @@ class GitHubForge(RestForge):
                 raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean "
                                  f"'protected'")
             if protected:
-                return True, self._admin_push(branch) if self._token else False
+                return True, self._protected_push(branch) if self._token else False
         return False, self._push_right() if self._token else True
 
-    def _admin_push(self, branch: str) -> bool | None:
-        """Whether the token's user may push into the protected `branch` anyway: only an admin
-        of the repository (`permissions.admin`) whose rule leaves admins out (GET
-        /branches/<branch>/protection/enforce_admins: `enabled` false). False for anyone else;
-        None for an admin when that answer cannot be had (refused, not found, no boolean): the
-        right is unknown."""
-        if self._permissions().get("admin") is not True:
+    def _protected_push(self, branch: str) -> bool | None:
+        """Whether the token's user may push into the protected `branch`: False without the right
+        to push to the repository (`permissions.push`); an admin of the repository
+        (`permissions.admin`) as its rule says for admins (GET
+        /branches/<branch>/protection/enforce_admins: `enabled` false True, true False; None when
+        that answer cannot be had: refused, not found, no boolean); anyone else None, as GitHub
+        does not say whether the rule takes their push (one without a required pull request
+        does)."""
+        permissions = self._permissions()
+        if permissions.get("push") is not True:
             return False
+        if permissions.get("admin") is not True:
+            return None
         url = f"{self._branch_url(branch)}/protection/enforce_admins"
         status, data = self._transport("GET", url, None)
         enabled = data.get("enabled") if status == 200 and isinstance(data, dict) else None

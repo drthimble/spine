@@ -18,22 +18,26 @@ and `forge = "github"` (github.com or GitHub Enterprise Server).
    token needs push rights there.
    - Forgejo: an access token with the permission "repository: read and write".
    - GitLab: a project or personal access token with the role Developer and the scopes
-     `read_api` and `write_repository`. gitlab.com protects `main` against Developers by
-     default: give the token push rights there (Maintainer, or allow Developers to push). The
-     first push into an empty project needs a Maintainer on gitlab.com: use a Maintainer token
-     for the first run, or let a Maintainer push the repo's first commit after a run committed
-     it. `spine check` cannot see that before the repo is cloned, and it reports an instance
-     admin who is no member of the project as unable to push (the run itself pushes all the
-     same).
+     `read_api` and `write_repository`. What GitLab does, and Spine does not check: gitlab.com
+     protects `main` against Developers by default, so give the token push rights there
+     (Maintainer, or allow Developers to push); and the first push into an empty project needs
+     a Maintainer on gitlab.com, so use a Maintainer token for the first run, or let a
+     Maintainer push the repo's first commit after a run committed it. `spine check` reads the
+     branch's own `can_push`; before the branch exists it reads only whether the token's user is
+     a member with push rights (Developer or higher, through the members API). So it reports an
+     instance admin who is no member of the project as unable to push (the run itself pushes
+     all the same).
    - GitHub: a fine-grained personal access token limited to this repository ("Only select
      repositories"), with the repository permission Contents: Read and write (Metadata: Read
      comes by itself). A classic token with the scope `repo` works too, but for all your
-     repositories. A protected branch counts as one the token cannot push to, and `spine check`
-     fails it: `main is protected and the token cannot push to it (spine pushes straight to
-     main: give the token push rights there)`. An admin pushes into a protected branch anyway
-     unless the rule includes administrators: `spine check` is ok then, and warns when it cannot
-     read that rule. On your own account you are always admin. Branch protection on a private
-     repository needs GitHub Pro or Team.
+     repositories. GitHub says of a branch only whether it is protected, not whether a rule
+     takes the token's push (one without a required pull request does). So on a protected
+     branch `spine check` warns: `main is protected: spine cannot tell if this token may push; a
+     rejected push will say so (spine pushes straight to main)`. It fails only a token without
+     the right to push to the repository at all. For an admin it reads whether the rule
+     includes administrators: ok when it leaves them out, a failure when it includes them, a
+     warning when it cannot read the rule. On your own account you are always admin. Branch
+     protection on a private repository needs GitHub Pro or Team.
 2. Give the wiki a connection and name it in its sink:
 
    ```toml

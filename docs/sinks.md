@@ -349,13 +349,15 @@ ok    sink 'notes': no token: pushes go with your own git credentials, whose pus
   `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
   `branch` (`can push to main`). Spine pushes straight to it, so a token that cannot push there
   fails, protected or not (`main is protected and the token cannot push to it (spine pushes
-  straight to main: give the token push rights there)`). On GitHub an admin on a protected
-  branch can push when the rule leaves admins out; when that rule cannot be read it is a
-  `warn`. Without a token git pushes with your own credentials, which the forge's API cannot
-  see (`ok` with `no token: …`; a protected branch is a `warn`). A wiki without a forge is
-  `local repo`; the radar is `skip`. Then a wiki's `_meta/wiki.toml`: missing or invalid fails (the wiki does
-  not run); `pages built by <maintainer>` or `no topic pages (pages = false)` when this
-  instance does not build its pages.
+  straight to main: give the token push rights there)`). GitHub does not say whether a branch
+  protection takes the push (one without a required pull request does), so a protected branch
+  there is a `warn` (`main is protected: spine cannot tell if this token may push; a rejected
+  push will say so …`); only for an admin does spine read whether the rule leaves admins out
+  (`ok`) or not (`fail`). Without a token git pushes with your own credentials, which the
+  forge's API cannot see (`ok` with `no token: …`; a protected branch is a `warn`). A wiki
+  without a forge is `local repo`; the radar is `skip`. Then a wiki's `_meta/wiki.toml`:
+  missing or invalid fails (the wiki does not run); `pages built by <maintainer>` or `no topic
+  pages (pages = false)` when this instance does not build its pages.
 - **A wiki with a forge whose repo is not cloned yet** fails, since a run fails without it, but
   asks the forge already whether it shows the repository, whether the token may push to it, and
   whether the repository is empty or has `branch`. While all that is in place, cloning is the

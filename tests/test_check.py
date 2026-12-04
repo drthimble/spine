@@ -758,8 +758,16 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
 
 @needs_git
 @pytest.mark.parametrize("answers, expected", [
+    # A protected branch: GitHub does not say whether its rule takes the push (one without a
+    # required pull request does): a warning; a rejected push says so.
     ({"branches/main": (200, {"protected": True}),
       "": (200, {"permissions": {"push": True, "admin": False}})},
+     CheckResult("warn", "sink 'wiki'", "main is protected: spine cannot tell if this token may "
+                                        "push; a rejected push will say so (spine pushes "
+                                        "straight to main)")),
+    # Without the right to push to the repository, no branch of it.
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": False, "admin": False}})},
      CheckResult("fail", "sink 'wiki'", "main is protected and the token cannot push to it "
                                         "(spine pushes straight to main: give the token push "
                                         "rights there)")),
@@ -778,9 +786,9 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
     ({"branches/main": (200, {"protected": True}),
       "": (200, {"permissions": {"push": True, "admin": True}}),
       "branches/main/protection/enforce_admins": (403, {"message": "Upgrade to GitHub Pro"})},
-     CheckResult("warn", "sink 'wiki'", "main is protected and the token's user is an admin of "
-                                        "the repository; whether the rule lets admins push "
-                                        "could not be read (spine pushes straight to main)")),
+     CheckResult("warn", "sink 'wiki'", "main is protected: spine cannot tell if this token may "
+                                        "push; a rejected push will say so (spine pushes "
+                                        "straight to main)")),
     ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": True}})},
      CheckResult("ok", "sink 'wiki'", "can push to main")),
     ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": False}})},
@@ -788,9 +796,10 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
                                         "to main: give the token push rights there)")),
 ])
 def test_check_github_branch(tmp_path, monkeypatch, answers, expected):
-    """On GitHub a protected branch is one the token cannot push to: it fails, unless the user is
-    an admin and the rule leaves admins out (ok) or cannot be read (warn); an unprotected one
-    takes the user's right to push to the repository."""
+    """On GitHub a protected branch warns (GitHub does not say whether its rule takes the push),
+    unless the user may not push to the repository (fail) or is an admin whose rule for admins
+    can be read (ok or fail); an unprotected one takes the user's right to push to the
+    repository."""
     from spine.wiki.forges.github import GitHubForge
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     api = "https://forge.invalid/api/v3/repos/o/wiki"

@@ -94,11 +94,17 @@ def test_github_commits_error_is_a_forge_error():
 
 
 def test_github_branch_rights():
-    # Protected: only an admin may push, when the rule leaves admins out (enforce_admins).
+    # Protected: GitHub does not say whether the rule takes a push (one without a required pull
+    # request does): unknown for a user who may push to the repository, False for one who may
+    # not; an admin as the rule says for admins (enforce_admins).
     forge, transport = _forge((200, {"name": "main", "protected": True}),
                               (200, {"permissions": {"push": True, "admin": False}}))
-    assert forge.branch_rights("main") == (True, False)
+    assert forge.branch_rights("main") == (True, None)
     assert transport.calls == [("GET", API + "/branches/main", None), ("GET", API, None)]
+    forge, transport = _forge((200, {"name": "main", "protected": True}),
+                              (200, {"permissions": {"push": False, "admin": False}}))
+    assert forge.branch_rights("main") == (True, False)
+    assert len(transport.calls) == 2
     admin = (200, {"permissions": {"push": True, "admin": True}})
     for answer, can_push in (((200, {"enabled": False}), True), ((200, {"enabled": True}), False),
                              ((403, {"message": "Upgrade to GitHub Pro"}), None),

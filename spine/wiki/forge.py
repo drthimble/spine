@@ -87,7 +87,7 @@ class Forge(Protocol):
 
     def branch_rights(self, branch: str) -> tuple[bool, bool | None]:
         """(protected, user_can_push) of `branch` for the token's user; user_can_push None when
-        the forge cannot tell (GitHub: an admin on a protected branch, GitHubForge._admin_push).
+        the forge cannot tell (GitHub: a protected branch, GitHubForge._protected_push).
         A missing branch is not protected; with a token it is asked of the repository
         (repository: its RepositoryNotFound when the forge does not show it, else the user's
         right to push to it), without one it is (False, True): the answer is an anonymous
