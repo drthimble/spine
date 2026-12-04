@@ -123,8 +123,8 @@ tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide
   connection's values into the fields of each sink that names it, so the rest of the core sees
   sinks only; Thalamus reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and namespace: a Hindsight
-  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's
-  repo. **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
+  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo. **Retry
+  list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
 - **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
   facts. It is **current** when made from the chat as it is now with the current

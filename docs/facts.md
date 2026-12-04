@@ -116,9 +116,13 @@ file in this wiki, `null` when the wiki has none (a wiki that takes no chats). E
 sorted by key and scope, keys sorted, indented by two spaces. A file is refused when it is over
 5 MB, holds more than 10,000 entries, or breaks this format (an unknown or missing field, a
 wrong type, an empty key or `chat_id`, a `chat_date` that is no date). Each instance writes only
-its own user's file; two instances of the same user may both write it, and a merge conflict in
-it resolves itself. `_facts/` is Spine's: `SCHEMA.md` names it, and Thalamus' wiki check leaves
-it out.
+its own user's file, named by its `author`, and a merge conflict in it resolves itself: the
+pushing instance's side wins. `_facts/` is Spine's: `SCHEMA.md` names it, and Thalamus' wiki
+check leaves it out.
+
+Give each instance its own `author`. Two instances with the same `author` in one wiki write the
+same `_facts/<author>.json`, each from its own chats only, and overwrite each other's: after
+every run the file holds just the facts of the instance that pushed last.
 
 ## The maintainer's run
 

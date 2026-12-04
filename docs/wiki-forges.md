@@ -106,8 +106,9 @@ that fails skips the wiki before anything is written or pushed (`sink 'wiki': <r
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
 `README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`,
 `_meta/review.md`, `_meta/paths.toml`, every file below `_meta/pages/`, `SCHEMA.md`,
-`wiki-schema.toml` and the facts files `_facts/<name>.json` (only the same user on two instances
-writes one), and commits the merge. Spine's topic
+`wiki-schema.toml` and the facts files `_facts/<name>.json` (only two instances with the same
+`author` write one, and should not: see [Facts](facts.md#your-facts-file-_factsnamejson)), and
+commits the merge. Spine's topic
 pages count too: a conflicted file is one when its own side has `author: spine` and its path is
 in its `_meta/paths.toml`. Where the page was adopted on the forge (it has another `author`
 there), the person's side wins, also when the person moved the page; otherwise spine's side.
