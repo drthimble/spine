@@ -1011,11 +1011,11 @@ def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
     wiring.sink_for: a repo that was there already (`pull`) first brings the forge's branch in
     (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as
     it is and counts, whatever `new` says (one that cannot be read or used is
-    wiring.present_settings' SinkSetupError, rc 2); else `new` is written: spine.toml's author as the
-    maintainer, accepts as --accepts gives it (default chats), pages as --pages gives it (yes
-    unless no) and agents = false. Either way it is committed and published
-    (_commit_settings), so a file an earlier call wrote but could not commit gets its commit
-    now. `record` gets `settings`: "present" or "written"."""
+    wiring.present_settings' SinkSetupError, rc 2); else `new` is written: spine.toml's author as
+    the maintainer, accepts as --accepts gives it (default chats), pages as --pages gives it (yes
+    unless no) and agents = false. Either way it is committed and published (_commit_settings), so a
+    file an earlier call wrote but could not commit gets its commit now. `record` gets `settings`:
+    "present" or "written"."""
     name = sink_cfg.name
     resolved, sink = wiring.sink_for(args._config, sink_cfg)
     if pull:

@@ -772,7 +772,8 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The files are not read here, nor is the key
     (spine.wiring.llm_client reads it), nor the language pack (load_config checks it).
-    `strict`, the table [enrich.strict], holds sampling parameters only (EnrichConfig.strict_config)."""
+    `strict`, the table [enrich.strict], holds sampling parameters only
+    (EnrichConfig.strict_config)."""
     if not isinstance(e, dict):
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"

@@ -46,12 +46,13 @@ class Publisher:
     `branch` in before a run, and every commit of the wiki (WikiSink's `finish` and `delete`) is
     published (`publish`): pushed to `branch` (merged and pushed again while origin moved on
     before the push, up to `push_attempts` pushes in all). Spine only pushes: the maintainer's
-    proposals are the review, and a branch the token may not push to is an error. `token` goes to git and `token_source` ("token_env NAME" or "token_file PATH") names
-    it in messages; neither is ever part of one. `author` (git.Author; None: git's identity) is
-    the author of the commits it makes: what an aborted run left, a merge of `branch`.
-    `links` are (edit_url, history_url) of a path: the unreadable chat files in review.md link
-    the forge's editor, the pages written in review.md their history, always on `branch`.
-    `push_attempts` is taken as load_config checked it."""
+    proposals are the review, and a branch the token may not push to is an error. `token` goes to
+    git and `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is
+    ever part of one. `author` (git.Author; None: git's identity) is the author of the commits it
+    makes: what an aborted run left, a merge of `branch`. `links` are (edit_url, history_url) of a
+    path: the unreadable chat files in review.md link the forge's editor, the pages written in
+    review.md their history, always on `branch`. `push_attempts` is taken as load_config checked
+    it."""
 
     def __init__(self, repo: str | Path, forge: Forge, *, clone_url: str,
                  token: str | None = None, token_source: str = "", branch: str = DEFAULT_BRANCH,

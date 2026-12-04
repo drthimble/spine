@@ -57,8 +57,9 @@ class _Decide:
     maintainer `maintainer`, by default spine.toml's author), pushed from `web` (the forge's
     web editor); `repo` its clone. FORGES["forgejo"] builds a FakeForge, the token is in
     SPINE_TEST_TOKEN, every wiki connection clones origin. spine.toml's `author` is Ann with her
-    email (ANN_LINES). With `local`, the wiki has no forge: `repo` is a repository of its own, no origin.
-    `propose` puts facts into the basket (FactStore.take, all facts so far) with one proposal."""
+    email (ANN_LINES). With `local`, the wiki has no forge: `repo` is a repository of its own, no
+    origin. `propose` puts facts into the basket (FactStore.take, all facts so far) with one
+    proposal."""
 
     def __init__(self, tmp_path, monkeypatch, *, settings: bool = True,
                  maintainer: str | None = None, local: bool = False):

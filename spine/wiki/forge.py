@@ -159,9 +159,9 @@ class RestForge:
     branch_rights of its own (GitHub, whose branch answer has no such field); _EXTRA_HEADERS adds
     request headers of the forge's own (GitHub). has_branch and branches are the same on every
     forge, and so is branch_rights where the forge sets _PUSH_FIELD. `transport(url)` returns
-    (status, parsed JSON) of a GET for every HTTP status and is injectable for tests; the default goes over urllib
-    with a 15 s timeout, without following redirects, and sends the token in _auth_header when
-    there is one. Every failure is a ForgeError that names the path (no host) and
+    (status, parsed JSON) of a GET for every HTTP status and is injectable for tests; the default
+    goes over urllib with a 15 s timeout, without following redirects, and sends the token in
+    _auth_header when there is one. Every failure is a ForgeError that names the path (no host) and
     the HTTP status (or the network failure), plus the start of the answer with the token blanked
     out."""
 

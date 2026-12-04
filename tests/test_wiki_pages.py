@@ -184,7 +184,8 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
     for topic, refs in (("ai/x", x), ("homelab/y", y)):
         saved = data(tmp_path, topic)
         assert saved.sources == {
-            ref: fingerprint(body_of((tmp_path / "chats" / f"{ref}.md").read_text(encoding="utf-8")))
+            ref: fingerprint(body_of((tmp_path / "chats" / f"{ref}.md").read_text(
+                encoding="utf-8")))
             for ref in refs}
         assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
         assert saved.content.title == f"Page {topic}"

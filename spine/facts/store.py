@@ -83,8 +83,9 @@ class FactStore:
     most one proposal, an edit of one of the wiki's human pages, confirmed or rejected later. An
     entry that is done with (fact_inbox.settled: decided, `same`, `unrouted`, `failed`) stays as
     a tombstone until it ages out (expire): the same fact delivered again neither comes back nor
-    costs an LLM call; only another value re-opens it. No method but take sees a settled entry: they are not unassigned, not
-    counted, never on a proposal. Every method that writes is one transaction."""
+    costs an LLM call; only another value re-opens it. No method but take sees a settled entry: they
+    are not unassigned, not counted, never on a proposal. Every method that writes is one
+    transaction."""
 
     def __init__(self, db_path: str | Path, *, readonly: bool = False):
         """The inbox in the SSOT file `db_path`. `readonly` is for readers (see

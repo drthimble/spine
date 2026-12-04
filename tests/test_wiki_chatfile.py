@@ -362,7 +362,8 @@ def test_scan_chats_sets_body_fp(tmp_path):
                                  .replace("body", "other body").encode("utf-8"))
     records, _ = scan_chats(tmp_path)
     assert [record.body_fp for record in records] == [
-        fingerprint(body_of((chats / name).read_text(encoding="utf-8"))) for name in ("a.md", "b.md")]
+        fingerprint(body_of((chats / name).read_text(encoding="utf-8")))
+        for name in ("a.md", "b.md")]
     assert records[0].body_fp != records[1].body_fp
 
 

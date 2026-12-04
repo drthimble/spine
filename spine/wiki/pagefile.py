@@ -235,9 +235,9 @@ def dump_page_data(data: PageData) -> str:
 
 
 def parse_page_data(text: str, where: str) -> PageData:
-    """Read a page data file (as dump_page_data writes it). Raises PageDataError, the message starting
-    with `where` and naming the key, on invalid JSON, a missing or unknown key, a value of the
-    wrong type, a ref that is no `SOURCE_REF`, a topic that is neither a topic path nor one
+    """Read a page data file (as dump_page_data writes it). Raises PageDataError, the message
+    starting with `where` and naming the key, on invalid JSON, a missing or unknown key, a value of
+    the wrong type, a ref that is no `SOURCE_REF`, a topic that is neither a topic path nor one
     segment (a tag; a subtopic of `split_into` must be a topic path), or a date that is no
     `YYYY-MM-DD`."""
     try:

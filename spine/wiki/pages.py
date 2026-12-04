@@ -178,8 +178,8 @@ def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *
 class _View:
     """The pages of one state of the wiki: every topic with a page, by id; the page data that
     could be read, by topic; the topics whose data could not (together: the topics of all data
-    files); the chats that flow into each page (plan.wanted); the human and agent pages of each topic (ref
-    -> record; sources.tagged); the form of each page (plan.page_form)."""
+    files); the chats that flow into each page (plan.wanted); the human and agent pages of each
+    topic (ref -> record; sources.tagged); the form of each page (plan.page_form)."""
     state: WikiState
     pages: list[str]
     datas: dict[str, PageData]

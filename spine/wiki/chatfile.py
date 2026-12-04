@@ -9,8 +9,8 @@ split gave it (keep_split_labels). A chat file's first front matter line is its 
 `spine:<name>` (authors.chat_author), the user whose chat it is. Another wiki copies the chat file
 of the home wiki (home_chat_file), author line included, with the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
-the body of each source (fingerprint of body_of). `spine wiki edit` replaces the body of a home wiki's
-chat file (replace_body). A chat file holds no hard facts: they go to the instance's
+the body of each source (fingerprint of body_of). `spine wiki edit` replaces the body of a home
+wiki's chat file (replace_body). A chat file holds no hard facts: they go to the instance's
 `_facts/<instance>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
 from __future__ import annotations
 
@@ -151,9 +151,9 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
     one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file that is not spine's
     (authors.owned_by_spine: a person adopted it) is told before its head is read as a chat
-    file's (chat_head): it is the chat's when is_theirs says so. A file under one of the names that cannot be read (a symbolic
-    link too, refused unread: read_wiki_file) raises one of READ_ERRORS before a later name is
-    tried: it may be the chat's own (as in WikiSink.upsert)."""
+    file's (chat_head): it is the chat's when is_theirs says so. A file under one of the names that
+    cannot be read (a symbolic link too, refused unread: read_wiki_file) raises one of READ_ERRORS
+    before a later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
@@ -366,8 +366,8 @@ def read_front_matter(text: str) -> dict:
 def chat_head(text: str) -> tuple[dict, dict | None]:
     """The front matter of a file under a chat file's name, read once: (`head`,
     parse_front_matter's, and `front`, read_front_matter's when the file is spine's
-    (authors.owned_by_spine), else None). Ownership comes first: the head of a file a person adopted need not be a chat
-    file's (is_theirs). Raises FrontMatterError as read_front_matter does."""
+    (authors.owned_by_spine), else None). Ownership comes first: the head of a file a person adopted
+    need not be a chat file's (is_theirs). Raises FrontMatterError as read_front_matter does."""
     head = parse_front_matter(text)
     if kind_of(head.get("author")) not in ("chat", "topic"):
         return head, None

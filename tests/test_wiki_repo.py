@@ -359,7 +359,8 @@ def test_present_lists_the_wiki_paths_that_match_a_file(tmp_path):
     # No page data left: its glob matches nothing and is not present.
     shutil.rmtree(repo / "_meta" / "pages")
     _write(repo, "_meta/review.md")
-    assert repo_module._present(repo, ()) == [":(glob)chats/**/*.md", "README.md", "_meta/review.md"]
+    assert repo_module._present(repo, ()) == [":(glob)chats/**/*.md", "README.md",
+                                              "_meta/review.md"]
 
 
 @pytest.mark.parametrize("wrong, written, expected", [

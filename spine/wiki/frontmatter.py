@@ -25,8 +25,8 @@ def parse_page_front_matter(text: str) -> dict:
     """The front matter of a person's or an agent's page: parse_front_matter, and a key with no
     value followed directly by YAML list lines (`- item`, any indentation) is the list of those
     items, as strings (a quoted item read as JSON); blank and comment lines among them are
-    skipped and a comment after an item (` # …`) is dropped. How people type `tags`. Spine's own files
-    never use it: chat files and topic pages are read by parse_front_matter. A multi-line
+    skipped and a comment after an item (` # …`) is dropped. How people type `tags`. Spine's own
+    files never use it: chat files and topic pages are read by parse_front_matter. A multi-line
     scalar (`description: >`) is still refused, naming its first line."""
     return _parse_front(text, block_lists=True)
 
