@@ -15,14 +15,15 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths, parse_paths
 from spine.wiki.repo import commit_all
 
-# The files spine generates and rewrites (the WIKI_PATHS but the chat files): a merge whose
-# conflicts all lie in them or in spine's topic pages (_topic_pages: told by their head and
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files, and the users'
+# facts files `_facts/<name>.json`: only the same user on two instances writes one): a merge
+# whose conflicts all lie in them or in spine's topic pages (_topic_pages: told by their head and
 # _meta/paths.toml, not by their path) resolves itself (_resolve). Never a chat file or
 # _meta/topics.toml, which are the user's too. A topic page takes the merged side when that
 # side's page is not spine's (_adopted): a person adopted it, and their text is kept.
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|_meta/paths\.toml"
-                        r"|chats/[0-9]{4}/README\.md|_meta/pages/.+")
+                        r"|chats/[0-9]{4}/README\.md|_meta/pages/.+|_facts/[^/]+\.json")
 # git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
 # first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
 # never one a hook prints ("remote: …"), and never "[remote rejected]".

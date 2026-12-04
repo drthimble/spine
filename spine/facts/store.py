@@ -103,8 +103,8 @@ class FactStore:
 
     def put(self, sink: str, fact: Fact) -> bool:
         """Store `fact` under its normalized topic + key and scope. A new one is added (True). A
-        fact whose chat_date is older than the stored one's (ISO dates, compared as strings)
-        changes nothing (False). One not older with the same value, exactly (the same chat
+        fact whose chat_date is older than the stored one's (ISO dates, compared as strings, by
+        the day only) changes nothing (False). One not older with the same value, exactly (the same chat
         delivered again, or a later chat that repeats it), only takes its document_id and
         chat_date, so an open entry ages from the newest chat; its proposal stays, and a settled
         entry stays settled (False) and still ages from its decision (`settled_from`, expire). One not older with another value replaces the entry (on a
@@ -120,7 +120,7 @@ class FactStore:
                 self._insert(sink, fact)
                 return True
             entry_id, chat_date, proposal, value = row
-            if fact.chat_date < chat_date:
+            if fact.chat_date[:10] < chat_date[:10]:         # by the day, as newest compares
                 return False
             if fact.value == value:
                 self._con.execute(

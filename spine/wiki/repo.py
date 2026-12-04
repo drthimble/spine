@@ -173,18 +173,21 @@ def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
 
 
 def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
-               pages: Collection[str] = ()) -> bool:
-    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) and
-    the topic pages `pages` (paths relative to `repo`, taken literally: those of _meta/paths.toml,
-    and those deleted or moved away in this run) as one commit with `message`; False, without a
-    commit, when nothing changed. Only spine's files: a chat file below chats/ (but a year list)
-    or a page of `pages` goes in when it is gone or spine's (may_change), so a file a person
-    adopted (its `author` names them) is never committed, also not while the person's change is
-    uncommitted or staged. Every git command names these pathspecs, so whatever else the user
+               pages: Collection[str] = (), own: Collection[str] = ()) -> bool:
+    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files), the
+    topic pages `pages` (paths relative to `repo`, taken literally: those of _meta/paths.toml,
+    and those deleted or moved away in this run) and spine's own files `own` that are no
+    Markdown (paths relative to `repo`, taken literally: the user's facts file
+    `_facts/<name>.json`, which only this user's instances write) as one commit with `message`;
+    False, without a commit, when nothing changed. Only spine's files: a chat file below chats/
+    (but a year list) or a page of `pages` goes in when it is gone or spine's (may_change), so a
+    file a person adopted (its `author` names them) is never committed, also not while the
+    person's change is uncommitted or staged; a file of `own` has no `author` and always goes
+    in. Every git command names these pathspecs, so whatever else the user
     staged (topics.toml) stays staged and out of the commit. A pathspec is present when the
     index tracks a file it matches (so files deleted by hand are committed too) or the working
     tree has an untracked, not ignored one, as `git ls-files` finds (one call per wiki path, one
-    for all of `pages`); one without (an empty folder, chats/ with only ignored files or only
+    for all of `pages` and `own`); one without (an empty folder, chats/ with only ignored files or only
     chat files not spine's) is left out, since `git add -- <it>` would fail. Raises
     WikiRepoError when git fails or a wiki folder or file is in another letter case
     (check_case), before anything is staged. `author` (git.Author: spine.toml's `author`,
@@ -193,7 +196,8 @@ def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
     check_case(repo)
     theirs = _theirs(repo)
     paths = _present(repo, theirs, checked=True)
-    paths += _known(repo, [page for page in sorted(set(pages)) if _spines(repo, page)])
+    paths += _known(repo, [*(page for page in sorted(set(pages)) if _spines(repo, page)),
+                           *sorted(set(own) - set(pages))])
     if not paths:
         return False
     return commit_paths(repo, [*paths, *theirs], message, author=author)

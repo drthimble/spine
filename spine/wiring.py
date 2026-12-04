@@ -26,6 +26,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQ
 from spine.enrich.enricher import EnrichError
 from spine.enrich.runner import PreviousFn
 from spine.errtext import os_reason
+from spine.facts.shared import FactsSetup, facts_path
 from spine.facts.store import FactStore
 from spine.log import EventLog
 from spine.messages import CodedError, Message, coded
@@ -346,13 +347,24 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     check. Without [enrich] the wiki gets no page setup: it cannot deliver anyway
     (preconditions_for refuses a sink that needs the enrichment), and without the pages the
     page template, the prompts, the LLM and the wiki's pack are left alone (another instance
-    builds them, or none)."""
+    builds them, or none). A wiki whose `accepts` has "facts" needs an author that can be a
+    file name in `_facts/` (facts_path; else `sink '<name>': …`), and with [enrich] it gets
+    `facts`, the FactsSetup of its user's facts file: the author, the chats enriched since a
+    date (enrich_store.recent) and the sink's max_chat_age_days."""
     prepared = _prepare_wiki_forge(resolved)
     c, home = resolved.config, resolved.home
     name = c.name
     settings = wiki_settings(c)
     pages = builds_pages(settings, resolved.author)
     prepared["accepts_chats"] = "chats" in settings.accepts
+    if "facts" in settings.accepts:
+        try:
+            facts_path(resolved.author)
+        except ValueError as exc:
+            raise SinkSetupError(f"sink {name!r}: {exc}")
+        if enrich is not None:
+            prepared["facts"] = FactsSetup(user=resolved.author, recent=enrich_store.recent,
+                                           max_chat_age_days=c.max_chat_age_days)
 
     def pack_of(pack_id: str) -> LanguagePack:
         """The language pack `pack_id`. Raises SinkSetupError when it is none or broken (why,
@@ -620,7 +632,9 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
     it is now: its gate gets HomeWikiCurrent as a delivery precondition, checked past the tags
     filter. spine.approval_view gates with this alone: nothing is written. `db` is the SSOT
     file of a facts sink's inbox (prepared_sink_for); the caller closes the built sink
-    (close_sink), which is closed here when the gate cannot be made."""
+    (close_sink), which is closed here when the gate cannot be made. A built sink with
+    `use_gate` (a wiki: its user's facts file follows what the gate would deliver) gets the
+    gate's verdict."""
     resolved, built = prepared_sink_for(cfg, sink, enrich_store=enrich_store, db=db)
     enrich = cfg.enrich
     try:
@@ -637,6 +651,9 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
                 tags_filter=c.tags, include_untagged=c.include_untagged,
                 delivery_preconditions=[HomeWikiCurrent(log, home)] if home is not None else [],
                 approvals=approvals)
+    use_gate = getattr(built, "use_gate", None)
+    if use_gate is not None:
+        use_gate(gate.verdict)
     return resolved, built, gate
 
 

@@ -41,6 +41,15 @@ def test_put_new_then_newer_overwrites_older_does_not(store):
     assert store.inbox_count("s") == 1
 
 
+def test_put_compares_the_day_not_the_time(store):
+    """A stored day (from a facts file) and a full timestamp of the same day (an enrichment) are
+    the same date: neither is older, so the other value replaces the entry either way."""
+    assert store.put("s", fact(value="3000", chat_date="2026-01-10T23:00:00+00:00"))
+    assert store.put("s", fact(value="3001", chat_date="2026-01-10", document_id="doc2"))
+    assert store.unassigned("s")[0].fact.value == "3001"
+    assert not store.put("s", fact(value="3002", chat_date="2026-01-09T23:59:00+00:00"))
+
+
 def test_put_same_value_refreshes_chat_and_date_and_keeps_the_proposal(store):
     """The same chat delivered again (it grew, it was enriched again, a replay), or a later chat
     that repeats the fact: no change that needs routing, the proposal stays; a chat not older

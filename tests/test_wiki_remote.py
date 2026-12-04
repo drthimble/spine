@@ -726,6 +726,23 @@ def _remove(repo, message, *paths):
     return _head(repo)
 
 
+def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
+    """The same user on two instances: their facts file differs on both sides. The merge takes
+    this side's file (the next run writes it anew anyway), with the forge's other changes."""
+    facts = "_facts/tcgoellnitz.json"
+    origin, a, b = _base(tmp_path, {facts: '{"facts": []}\n', "README.md": "base\n"})
+    remote = _commit(a, "remote", {facts: '{"facts": ["remote"]}\n',
+                                   "chats/2026/c-2.md": "chat 2\n"})
+    assert push(a, "main", None).ok
+    local = _commit(b, "local", {facts: '{"facts": ["local"]}\n'})
+    fetch(b, None)
+    assert merge_remote(b, "main") == "merged"
+    assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
+    assert _status(b) == "" and not _merging(b)
+    assert (b / facts).read_text(encoding="utf-8") == '{"facts": ["local"]}\n'
+    assert (b / "chats/2026/c-2.md").exists()
+
+
 def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatch):
     """A conflict in spine's generated files and topic pages alone (the forge squash-merged an
     older state of spine's pull request) resolves itself: spine's side wins, also where one side

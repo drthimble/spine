@@ -178,6 +178,11 @@ def test_newest_across_users():
     assert newest([otto, same_day]) == [otto]                   # "otto" > "karl"
     assert newest([replace(otto, user="karl", document_id="perplexity:z"), same_day]) == [
         replace(otto, user="karl", document_id="perplexity:z")]
+    # A full timestamp (an enrichment) and the day (a facts file) of the same day tie on the
+    # date: the user decides, not the string form.
+    stamped = replace(karl, chat_date="2026-11-10T23:00:00+00:00")
+    assert newest([otto, stamped]) == [otto]
+    assert newest([stamped, otto]) == [otto]
 
 
 def test_own_facts_verdicts():

@@ -1166,6 +1166,21 @@ def test_a_wiki_takes_its_page_keys_whoever_builds_its_pages(tmp_path):
         load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"{key} = {value}\n")))
 
 
+def test_a_wiki_takes_max_chat_age_days(tmp_path):
+    # How old a chat may be for its facts to stay in the user's facts file of the wiki
+    # (_facts/<name>.json); 30 where the table names none, local wiki or on a forge.
+    def load(text: str):
+        return load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks["wiki"]
+
+    assert load(_wiki("")).max_chat_age_days == 30
+    assert load(_wiki("", conn=_FORGE)).max_chat_age_days == 30
+    assert load(_wiki("max_chat_age_days = 7\n")).max_chat_age_days == 7
+    assert load(_wiki("max_chat_age_days = 7\n", conn=_FORGE)).max_chat_age_days == 7
+    for value in ("0", "-1", "1.5", "true", '"30"'):
+        assert _config_error(tmp_path, AUTHOR_LINE + _wiki(f"max_chat_age_days = {value}\n")) == (
+            "[sinks.wiki]: max_chat_age_days must be a positive integer")
+
+
 def test_wiki_forge_keys_parse(tmp_path):
     sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
         'mode = "pr_only"\n',

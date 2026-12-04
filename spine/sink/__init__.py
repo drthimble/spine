@@ -72,8 +72,10 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     where they are missing), with the sink's name, `clone_url`, `branch`, `mode` and `push_attempts`
     (load_config gives a wiki with a forge all of them); without a forge the wiki has none. Every
     other key is a WikiSink keyword: the enrichment lookup, the checked chat template, the page
-    setup (`pages`; without it the wiki maintains no pages, as a wiki built to delete or check). A
-    keyword it lacks keeps the default (no enrichment: _no_enrichment)."""
+    setup (`pages`; without it the wiki maintains no pages, as a wiki built to delete or check),
+    the setup of the user's facts file (`facts`; without it the run writes none, as a wiki built
+    to delete or check). A keyword it lacks keeps the default (no enrichment:
+    _no_enrichment)."""
     c = resolved.config
     keywords = {"enrichment_of": _no_enrichment, "pages": None} | prepared
     publisher = None

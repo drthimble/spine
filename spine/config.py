@@ -37,8 +37,9 @@ assert len(CONTENTS) == len(MODES) == 2, "config.not_a_choice names two choices"
 # The sources of the chats' events (a normalizer's `source`), sorted: what a Hindsight sink's
 # async_sources may name. Not always the format name: claude-chat-export files give claude-chat.
 EVENT_SOURCES = tuple(sorted({normalizer.source for normalizer in NORMALIZERS.values()}))
-# How old a chat may be (days from its chat_date to today) for its facts to reach a facts sink's
-# inbox when its [sinks.<name>] names no max_chat_age_days (load_config fills it in).
+# How old a chat may be (days from its chat_date to today) for its facts to stay in the user's
+# facts file of a wiki (and to reach a facts sink's inbox) when its [sinks.<name>] names no
+# max_chat_age_days (load_config fills it in for every wiki and facts sink).
 DEFAULT_MAX_CHAT_AGE_DAYS = 30
 
 
@@ -103,9 +104,10 @@ class SinkConfig:
     token_file: str | None = None         # ... or file, anchored to the config's directory
     home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
     push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
-    # facts: the oldest chat (in days before today) whose facts go into the inbox, and the age at
-    # which an entry leaves it; load_config gives every facts sink DEFAULT_MAX_CHAT_AGE_DAYS
-    # where its table names none. A facts sink takes forge, web_url, clone_url, branch and its
+    # wiki: the oldest chat (in days before today) whose facts stay in the user's facts file
+    # `_facts/<name>.json`; facts: the oldest chat whose facts go into the inbox, and the age at
+    # which an entry leaves it. load_config gives every wiki and facts sink
+    # DEFAULT_MAX_CHAT_AGE_DAYS where its table names none. A facts sink takes forge, web_url, clone_url, branch and its
     # token's source from its connection as a wiki does; mode and push_attempts stay None.
     max_chat_age_days: int | None = None
 
@@ -378,7 +380,8 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # content to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and
 # Hindsight take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url,
 # and api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands
-# in spine.toml). A facts sink takes the connection of its facts wiki (`wiki`, which needs a token),
+# in spine.toml). A wiki takes the age limit of the chats whose facts stay in the user's facts
+# file. A facts sink takes the connection of its facts wiki (`wiki`, which needs a token),
 # its clone (`repo`) and the age limit of its chats; it always pushes directly (no mode, no
 # push_attempts).
 SINK_PROVIDER_KEYS = {
@@ -386,7 +389,7 @@ SINK_PROVIDER_KEYS = {
                             "content", "create_bank"}),
     "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
-                       "language"}),
+                       "language", "max_chat_age_days"}),
     "facts": frozenset({"wiki", "repo", "max_chat_age_days"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
@@ -733,7 +736,9 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given; its
     `create_bank`, where given, a boolean (default true). A wiki's
     `language`, where given, is a non-empty string, kept as given (like [enrich] language;
-    load_config checks the pack). A wiki's connection and switches are checked by _parse_forge;
+    load_config checks the pack). A wiki's max_chat_age_days, an integer of at least 1, is
+    DEFAULT_MAX_CHAT_AGE_DAYS where `s` names none. A wiki's connection and switches are
+    checked by _parse_forge;
     its page keys count only where its _meta/wiki.toml lets this instance write the pages. A
     facts sink's connection, approval and max_chat_age_days are checked by _parse_facts."""
     where = f"[sinks.{name}]:"
@@ -795,7 +800,11 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
              for key in WIKI_PATH_KEYS if key in s}
     wiki_rules = _parse_wiki_rules(where, s)
     page_rules = _parse_page_rules(where, s)
-    forge = _parse_forge(where, s, connection) if provider == "wiki" else {}
+    forge = {}
+    if provider == "wiki":
+        forge = {**_parse_forge(where, s, connection),
+                 "max_chat_age_days": (_int(s, "max_chat_age_days", where)
+                                       or DEFAULT_MAX_CHAT_AGE_DAYS)}
     if provider == "facts":
         forge = _parse_facts(where, s, connection, approval)
     return SinkConfig(name=name, provider=provider, base_url=base_url, bank=given["bank"],

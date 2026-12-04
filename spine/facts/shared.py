@@ -9,7 +9,7 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -202,15 +202,20 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
 def newest(facts: Iterable[Fact]) -> list[Fact]:
     """Per key and scope (fact_key, as the basket's take keys them) the fact with the greatest
     (chat_date, user, document_id): the newest chat wins, on the same date the greater user
-    name, then the greater chat id. Sorted by key and scope."""
+    name, then the greater chat id. The chat_date counts by its day only (a facts file holds
+    the day, an enrichment the full time), so a tie of one day goes by user and chat id.
+    Sorted by key and scope."""
     best: dict[tuple[str, str], Fact] = {}
     for fact in facts:
         key = fact_key(fact)
         held = best.get(key)
-        if held is None or ((fact.chat_date, fact.user, fact.document_id)
-                            > (held.chat_date, held.user, held.document_id)):
+        if held is None or _rank(fact) > _rank(held):
             best[key] = fact
     return [best[key] for key in sorted(best)]
+
+
+def _rank(fact: Fact) -> tuple[str, str, str]:
+    return fact.chat_date[:10], fact.user, fact.document_id
 
 
 def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[[str], str],
@@ -219,9 +224,9 @@ def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[
     enriched since `oldest`) and each chat of `previous` (the file as it was), the gate's
     `verdict` kind decides: "deliver" takes its facts (`facts_of`), "deferred" keeps its
     entries of `previous` (it waits, e.g. for the home wiki), any other (excluded, unapproved,
-    deleted) none. A fact whose chat_date is before `oldest` (ISO, compared as strings) leaves,
-    so does one a facts file cannot hold (render_facts_file). Then the newest per key and scope
-    (newest)."""
+    deleted) none. Each fact's chat_date is made its day, as the file holds it. A fact whose
+    chat_date is before `oldest` (ISO, compared as strings) leaves, so does one a facts file
+    cannot hold (render_facts_file). Then the newest per key and scope (newest)."""
     kept: dict[str, list[Fact]] = {}
     for fact in previous:
         kept.setdefault(fact.document_id, []).append(fact)
@@ -232,7 +237,8 @@ def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[
             out.extend(facts_of(chat))
         elif kind == "deferred":
             out.extend(kept.get(chat, []))
-    return newest(fact for fact in out if fact.chat_date >= oldest and _writable(fact))
+    days = (replace(fact, chat_date=fact.chat_date[:10]) for fact in out)
+    return newest(fact for fact in days if fact.chat_date >= oldest and _writable(fact))
 
 
 @dataclass(frozen=True)
