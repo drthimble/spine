@@ -79,6 +79,9 @@ CODES: dict[str, str] = {
                               '"...", the name of this instance\'s facts file '
                               "_facts/<instance>.json (one name per instance; the author may "
                               "be the same)"),
+    # A merge conflict in a facts file took this instance's side (spine.cli._facts_kept): only
+    # its instance writes it, so another one writes it too.
+    "wiki.facts_kept": "{path} was changed elsewhere: is the instance name used twice?",
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
                                 "{chats} chat file(s) not written; they are written later only "
                                 "by `spine sync --replay` once accepts has chats again"),

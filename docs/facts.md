@@ -342,8 +342,8 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
   were kept; no failure, the rc stays.
 - `FACTS ERROR <reason>`, a failed routing call or a basket that cannot be used; rc 2.
 - `WARNING: _facts/<instance>.json was changed elsewhere: is the instance name used twice?`, a
-  merge conflict in a facts file that took this instance's side (`facts_kept` in the details);
-  rc 2.
+  merge conflict in a facts file that took this instance's side (in a pull or a push, of any
+  command that pulls the wiki: sync, `spine wiki`, delete, reject); a warning of the run, rc 2.
 
 ## The language model
 

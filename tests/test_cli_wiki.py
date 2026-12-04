@@ -5,8 +5,8 @@ import shutil
 import pytest
 
 from spine.cli import main
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, delete_setup,
-                               enrich_block, fake_bank, log_state, runs, toml)
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, assert_said, chat_files,
+                               delete_setup, enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
 from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy, needs_git, text
 from tests.wiki_helpers import page_file, write_wiki_settings
@@ -1148,6 +1148,57 @@ def test_cli_delete_pulls_first_and_publishes(tmp_path, monkeypatch, capsys):
     assert w.remote() == w.head()
     assert path not in w.remote_files() and "notes/remote.md" in w.remote_files()
     assert log_state(w.db, w.doc) == (0, True)
+
+
+FACTS_KEPT = "WARNING: _facts/mini.json was changed elsewhere: is the instance name used twice?"
+
+
+def _facts_conflict(w) -> None:
+    """The forge and the clone each committed another _facts/mini.json: the next merge takes
+    the clone's."""
+    from tests.wiki_helpers import git
+    w.web_commit({"_facts/mini.json": '{"author": "Otto", "facts": []}\n'})
+    (w.repo / "_facts").mkdir()
+    (w.repo / "_facts" / "mini.json").write_text('{"author": "Ada", "facts": []}\n',
+                                                  encoding="utf-8")
+    git(w.repo, "add", "_facts/mini.json")
+    git(w.repo, "commit", "-q", "-m", "mine")
+
+
+@needs_git
+def test_a_facts_file_changed_elsewhere_is_a_warning_of_the_run(tmp_path, monkeypatch, capsys):
+    """Ruling: a merge conflict in a facts file takes this side, and the run names it once: a
+    WARNING line (coded), a warning of the run record, rc 2. The next run names nothing."""
+    from spine.messages import MESSAGES_ENV
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    _facts_conflict(w)
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out
+    assert_said(out, "wiki.facts_kept", FACTS_KEPT)
+    assert out.count("was changed elsewhere") == 1
+    run = runs(w.db)[0]
+    assert (run.rc, run.details["warnings"]) == (2, [FACTS_KEPT.removeprefix("WARNING: ")])
+    assert (w.repo / "_facts" / "mini.json").read_text(encoding="utf-8").startswith(
+        '{"author": "Ada"')
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert "changed elsewhere" not in capsys.readouterr().out
+
+
+@needs_git
+def test_a_facts_conflict_is_named_when_the_run_fails_after_the_pull(tmp_path, monkeypatch,
+                                                                     capsys):
+    """The pull merged the conflict, then the command fails (a value the settings refuse):
+    the warning is named all the same."""
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    _facts_conflict(w)
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--sink", "wiki", "--accepts", "mail",
+                 "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert any("'mail' is not one of" in line for line in out)
+    assert FACTS_KEPT in out
 
 
 @needs_git

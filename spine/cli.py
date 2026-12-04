@@ -723,7 +723,7 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
     """The rest of _sync_one, for the built sink of `runner`: pull it, ready it, sync (or
     replay) it and print its lines."""
     try:
-        wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch
+        _pull(args, sink_cfg.name, runner.sink)      # a wiki: the forge's branch
         wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:
         return _sink_error(args, sink_cfg.name, exc)
@@ -804,21 +804,18 @@ def _print_finish(details: dict) -> bool:
     `facts_failed_pages` (the pages whose edits could not be had), a `FACTS DROPPED <page>:
     <reason>` line per [page, reason] of its `facts_dropped_edits` (an invalid edit left out, the
     page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error`
-    (the routing call failed), a `WARNING: <path> was changed elsewhere: …` line per path of its
-    `facts_kept` (a merge conflict in a facts file took this side: a second writer) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
+    (the routing call failed) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
     (a wiki's file a human adopted or whose front matter cannot be read: no failure) and, for a wiki
     that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
     <wiki.chats_not_accepted>` line, then the other values as `finish: key=value …`. A
     `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
-    failed, a facts file, the facts' routing or publishing did, or a facts file had a second
-    writer."""
+    failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     facts_files = rest.pop("facts_files", None) or []
     facts_failures = rest.pop("facts_failed_pages", None) or []
     facts_dropped = rest.pop("facts_dropped_edits", None) or []
     facts_error = rest.pop("facts_error", None)
-    facts_kept = rest.pop("facts_kept", None) or []
     foreign = rest.pop("foreign", None) or []
     not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
@@ -832,8 +829,6 @@ def _print_finish(details: dict) -> bool:
         print(f"  FACTS DROPPED {page}: {reason}")
     if facts_error is not None:
         print(f"  FACTS ERROR {facts_error}")
-    for path in facts_kept:
-        print(f"  WARNING: {path} was changed elsewhere: is the instance name used twice?")
     for path in foreign:
         print(f"  NOT WRITTEN {path}: not spine's")
     if not_accepted:
@@ -843,7 +838,7 @@ def _print_finish(details: dict) -> bool:
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
     return (bool(failures) or bool(facts_files) or bool(facts_failures)
-            or facts_error is not None or bool(facts_kept) or error is not None)
+            or facts_error is not None or error is not None)
 
 
 def _cmd_wiki(args) -> int:
@@ -894,7 +889,7 @@ def _cmd_wiki(args) -> int:
             # A wiki named by --sink: WikiSink's own refusal, before anything is pulled or
             # written.
             return _error(args, f"wiki {action}: {NO_PAGES}")
-        wiring.pull(sink_cfg.name, sink)
+        _pull(args, sink_cfg.name, sink)
         record = {"action": action, "sink": sink_cfg.name}
         try:
             if action == "regen":
@@ -1024,7 +1019,7 @@ def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
     name = sink_cfg.name
     resolved, sink = wiring.sink_for(args._config, sink_cfg)
     if pull:
-        wiring.pull(name, sink)
+        _pull(args, name, sink)
     repo = Path(sink_cfg.repo)
     settings = wiring.present_settings(sink_cfg)
     if settings is not None:
@@ -1052,6 +1047,7 @@ def _commit_settings(args, resolved, sink) -> int:
     keeps its commit (`sink '<name>': _meta/wiki.toml committed, but publish failed: <why>`: the
     next run publishes it)."""
     name = resolved.config.name
+    args._wikis.append(sink)                 # its publish may merge: _facts_kept names that
     try:
         commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
     except WikiRepoError as exc:
@@ -1091,7 +1087,7 @@ def _cmd_wiki_settings(args) -> int:
     record = {"action": "settings", "sink": sink_cfg.name}
     args._run_details["wiki"] = record
     if changes:
-        wiring.pull(sink_cfg.name, sink)
+        _pull(args, sink_cfg.name, sink)
     settings = wiring.wiki_settings(sink_cfg)
     if not changes:
         record["result"] = "shown"
@@ -1257,7 +1253,7 @@ def _cmd_delete(args) -> int:
                                        untouched)
             for name, sink in sinks:
                 if getattr(sink, "delete", None) is not None:      # delete writes only there
-                    wiring.pull(name, sink)
+                    _pull(args, name, sink)
             deleted_at = datetime.now(UTC).isoformat()
             chats = []
             for document_id in document_ids:
@@ -1466,7 +1462,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
-    wiring.pull(name, runner.sink)
+    _pull(args, name, runner.sink)
     now = datetime.now(UTC).isoformat()
     delete = getattr(runner.sink, "delete", None)
     failed: list[str] = []
@@ -1826,11 +1822,38 @@ def _cmd_check(args) -> int:
 def _command(args) -> int:
     """Run the command's args.func. A SinkSetupError it raises (a sink, or the LLM client of
     [enrich], cannot be set up) ends the command as _error does: its text printed (say: with the
-    JSON line of a coded one) and kept as the run's `error`, rc 2."""
+    JSON line of a coded one) and kept as the run's `error`, rc 2. Then, also when it raised,
+    each facts file whose merge conflict took this side is named (_facts_kept): rc 2."""
     try:
-        return args.func(args)
+        rc = args.func(args)
     except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+        rc = _error(args, exc.text)
+    finally:
+        kept = _facts_kept(args)
+    return max(rc, 2) if kept else rc
+
+
+def _pull(args, name: str, sink) -> None:
+    """wiring.pull, with the sink kept for _facts_kept: a pull, and a later publish, may merge."""
+    args._wikis.append(sink)
+    wiring.pull(name, sink)
+
+
+def _facts_kept(args) -> bool:
+    """Name each facts file whose merge conflict took this side (Publisher.facts_kept: in a pull
+    or a push retry of the wikis the command pulled or published) once: a `WARNING:
+    <wiki.facts_kept>` line and a warning of the run. Whether there was one."""
+    kept: list[str] = []
+    for sink in args._wikis:
+        publisher = getattr(sink, "publisher", None)
+        if publisher is not None:
+            kept += publisher.facts_kept
+            publisher.facts_kept.clear()
+    for path in sorted(set(kept)):
+        warning = coded_text(Message("wiki.facts_kept", {"path": path}))
+        say(coded(f"WARNING: {warning}", warning))
+        args._run_details.setdefault("warnings", []).append(warning)
+    return bool(kept)
 
 
 def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
@@ -2159,6 +2182,7 @@ def main(argv=None) -> int:
         # restore says it itself, unless it restores the part config, which replaces it.
         args._config, args._config_error = None, exc
     args._run_details = {}
+    args._wikis = []                     # the wikis pulled or published (_pull, _facts_kept)
     # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it
     # with one line wherever it shows, also while the run log is opened.
     try:

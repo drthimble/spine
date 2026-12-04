@@ -13,7 +13,7 @@ from spine.cli import DEFAULT_DB, main
 from spine.enrich.runner import EnrichSummary
 from spine.enrich.tags import stale_tags_warning
 from spine.log import EventLog
-from spine.messages import messages_of, record_messages
+from spine.messages import Message, coded_text, messages_of, record_messages
 from spine.runlog import RunLog
 from spine.sink.runner import SyncSummary
 from spine.wiki.paths import PATHS_FILE, render_paths
@@ -223,6 +223,26 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (failure,) = run.sinks[0].failures
     assert failure.reason == str(reason)
     assert messages_of(failure.reason)[0].params == {"name": "wiki", "tags": "x"}
+
+
+def test_a_facts_conflict_alone_is_a_warning_with_its_reason(tmp_path):
+    """A run (rc 2) whose only issue is a facts file a merge conflict took this side of: a
+    warning, not an error, and the warning names the file, coded for the app's language."""
+    from spine_app.web.run_panel import job_outcome
+    warning = coded_text(Message("wiki.facts_kept", {"path": "_facts/mini.json"}))
+    details = record_messages({"warnings": [warning], "sinks": {"wiki": {
+        "n_failed": 0, "finish": {"chats_new": 1, "committed": True, "pushed": "main"}}}})
+    run = read_overview(_last_run_with(tmp_path, details), today=TODAY).last_run
+    assert run.outcome == "warnings"
+    assert run.warnings == (str(warning),) and "_facts/mini.json" in run.warnings[0]
+    assert messages_of(run.warnings[0])[0].code == "wiki.facts_kept"
+
+    class _Step:
+        rc, run = 2, type("Run", (), {"details": details})()
+
+    class _Job:
+        rc, steps = 2, [_Step()]
+    assert job_outcome(_Job()) == "warnings"
 
 
 @pytest.mark.parametrize("rc, details, outcome", [
