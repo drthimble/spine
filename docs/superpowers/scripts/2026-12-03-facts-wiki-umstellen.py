@@ -15,23 +15,28 @@ other `_*.md` that is no template of a type the old schema knows (both listed in
 only the old `**/_*.md` does not keep a template of a known type in place. The old globs the new
 schema lacks, but for those about `_` files, go into the new `ignore`.
 
-Per other tracked `*.md` file, except README.md, INDEX.md and SCHEMA.md at the top and paths
+Per other tracked `*.md` file, but README.md, INDEX.md and SCHEMA.md at the top (below) and paths
 with a segment that starts with `_` (as Spine's wiki reads pages, spine/wiki/sources.py: a
 README.md in a folder is a page like any other):
 - a page that has `author` stays as it is (listed);
 - else `author: "<name>"` becomes its first front matter line, `tags: ["<first folder>"]` its
-  second when the page lies in a folder and its front matter has no `tags` line (the folder name
-  normalised like a label, spine.wiki.topics.normalize_label; a name that gives no valid topic
-  segment adds no tags, listed), `type: X` becomes `template: X` (the rest of the line as
-  written), and `stale_after` is added when the page's `type` (its front matter's, read as YAML
-  reads a plain or quoted scalar) has an own `max_age_days` in the old wiki-schema.toml and the
-  page has no `stale_after` yet (>= 3650: "never", else the number); pages without or with an
-  unknown `type` are listed, so are pages that keep their own `tags`;
+  second when the page lies in a folder and its front matter has no top-level `tags` key (plain
+  or quoted; the folder name normalised like a label, spine.wiki.topics.normalize_label; a name
+  that gives no valid topic segment adds no tags, listed), `type: X` becomes `template: X` (the
+  rest of the line as written), and `stale_after` is added when the page's `type` (its front
+  matter's, read as YAML reads a plain or quoted scalar) has an own `max_age_days` in the old
+  wiki-schema.toml and the page has no `stale_after` yet (>= 3650: "never", else the number);
+  pages without or with an unknown `type` are listed, so are pages that keep their own `tags`
+  (apart: those whose own tags give no topic as Spine reads them: empty, no list, no valid tag);
+- a page that would get tags but has a `tags:` line below another key is left as it is
+  (listed; Spine would read that line as its tags);
 - a page without front matter gets one with these lines only.
-The hand-written README.md at the top (one without `author`) is the old start page: it moves to
-`startseite-vorher.md` and is changed as a page at the top (no tags); Spine's wiki sink writes
-README.md and INDEX.md from now on (`pages = true`). A README.md with `author` stays (listed);
-an existing `startseite-vorher.md` (any case) is refused.
+With `pages = true` Spine's wiki sink writes README.md, INDEX.md and SCHEMA.md at the top on its
+first run, over whatever is there. So the hand-written ones move: README.md (the old start
+page) to `startseite-vorher.md`, SCHEMA.md to `schema-vorher.md`, INDEX.md to `index-vorher.md`,
+each changed as a page at the top (no tags; one with `author` moves as it is); a target that is
+there already (any case) is refused. Page bodies stay: the links to these files at the top are
+listed (they will point to Spine's files).
 Templates: `_template.md` -> `_templates/<the type with paths = ["**"]>.md`,
 `**/_<type>_template.md` -> `_templates/<type>.md`, their `type` line dropped and `stale_after`
 added as for their pages. Required stays what the old type required (Thalamus' wiki check takes
@@ -64,29 +69,37 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from spine.enrich.schema import TOPIC_PATH
 from spine.facts.edits import front_matter_length
-from spine.wiki.chatfile import front_matter_end, front_matter_line
+from spine.wiki.chatfile import (FrontMatterError, front_matter_end, front_matter_line,
+                                 parse_page_front_matter)
 from spine.wiki.forges import FORGES
 from spine.wiki.git import WikiRepoError
-from spine.wiki.pagefile import render_wiki_schema
+from spine.wiki.pagefile import hrefs, link_target, render_wiki_schema
 from spine.wiki.repo import LinkedFileError, check_repo, refuse_linked
 from spine.wiki.settings import SETTINGS_FILE, WikiSettings, WikiSettingsError, dump_settings
 from spine.wiki.sources import SEGMENT
 from spine.wiki.topics import normalize_label
 
-COMMIT_MESSAGE = "facts wiki: page model (author, tags, templates, start page, _meta/wiki.toml)"
+COMMIT_MESSAGE = "facts wiki: page model (author, tags, templates, old README/SCHEMA kept, _meta/wiki.toml)"
 SCHEMA_FILE = "wiki-schema.toml"
 TEMPLATES = "_templates"
 _SKIP_NAMES = ("README.md", "INDEX.md", "SCHEMA.md")     # at the top only
-_START = "README.md"
-_OLD_START = "startseite-vorher.md"
+# Spine's files at the top (written by the wiki sink when pages = true) -> where the old,
+# hand-written ones go.
+_TOP_MOVES = {"README.md": "startseite-vorher.md", "SCHEMA.md": "schema-vorher.md",
+              "INDEX.md": "index-vorher.md"}
 _ROOT_TEMPLATE = "_template.md"
+_AFTER = ("then: after the push, run the facts wiki's wiki sink once, so README.md, INDEX.md and "
+          "SCHEMA.md exist")
 # A type name that may become a file name in _templates/.
 _TYPE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _TYPE_TEMPLATE = re.compile(rf"_(?P<type>{_TYPE_NAME.pattern})_template\.md")
 _NEVER_FROM = 3650           # max_age_days from here on: the page does not go stale
-# A front matter line of a top-level key (no indent): the key, then the colon.
-_KEY = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[ \t]*:")
+# A front matter line of a top-level key (no indent): the key, plain or in quotes, then the colon.
+_KEY = re.compile(r"(?P<q>[\"']?)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P=q)[ \t]*:")
+# A `tags` key below another key (indented, maybe a list item): Spine reads no tags from it.
+_NESTED_TAGS = re.compile(r"[ \t]+(?:-[ \t]+)?([\"']?)tags\1[ \t]*:")
 # Markdown as Thalamus' wiki check reads it (thalamus/sources/wiki/page.py): a heading, a line
 # that opens or closes a code block, a fact "- **Key**: Value" (or "* ", or a task item).
 _HEADING = re.compile(r"(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -252,6 +265,12 @@ def _key(line: str) -> str | None:
     return match["key"] if match else None
 
 
+def _renamed(line: str, key: str) -> str:
+    """The front matter line `line` with its key (as _key reads it, quotes kept) named `key`."""
+    match = _KEY.match(line)
+    return line[:match.start("key")] + key + line[match.end("key"):]
+
+
 def _head(text: str) -> list[str]:
     """The front matter lines of `text` between the `---` lines; [] without front matter."""
     lines, end, _ = _split(text)
@@ -305,7 +324,7 @@ def _convert(text: str, *, author: str | None, stale_after: int | str | None,
         if key == "type":
             if type_to is None:
                 continue
-            line = type_to + line[len("type"):]
+            line = _renamed(line, type_to)
         head.append(line)
     if tag is not None and "tags" not in keys:
         head.insert(0, front_matter_line("tags", [tag]) + r)
@@ -410,7 +429,7 @@ def _check_kept(old: str, new: str, type_to: str | None, *, template: bool = Fal
         if _key(line) == "type":
             if type_to is None:
                 continue
-            line = type_to + line[len("type"):]
+            line = _renamed(line, type_to)
         expected.append(line)
     addable = ({"author", "stale_after"} | (set() if template else {"tags"})) - {
         _key(line) for line in old_head}
@@ -472,6 +491,38 @@ def _folder_tag(rel: str) -> tuple[str | None, str | None]:
         return None, None
     tag = normalize_label(parts[0])
     return (tag if SEGMENT.fullmatch(tag) else None), parts[0]
+
+
+def _no_topic(text: str) -> str:
+    """Why the own `tags` of the page `text` give it no topic as Spine reads them
+    (spine/wiki/sources.py: parse_page_front_matter, the strings of a list, each normalised like
+    a label); "" when they give one."""
+    try:
+        front = parse_page_front_matter(text)
+    except FrontMatterError as error:
+        return f"Spine cannot read the front matter: {error}"
+    if "tags" not in front:
+        return "the key is quoted: Spine reads no tags"
+    value = front["tags"]
+    if value in (None, "", []):
+        return "empty"
+    if not isinstance(value, list):
+        return f"no list: {value}"
+    labels = [normalize_label(tag) for tag in value if isinstance(tag, str)]
+    if not any(SEGMENT.fullmatch(label) or TOPIC_PATH.fullmatch(label) for label in labels):
+        return "no valid tag"
+    return ""
+
+
+def _top_links(pages: dict[str, str]) -> list[str]:
+    """`<page> -> <link>` for each link in the body of a page (new path -> text) to a file of
+    _TOP_MOVES at the top."""
+    out = []
+    for rel, text in sorted(pages.items()):
+        for href in dict.fromkeys(hrefs(text[front_matter_length(text):])):
+            if link_target(href, rel) in _TOP_MOVES:
+                out.append(f"{rel} -> {href}")
+    return out
 
 
 def _template_target(rel: str, types: dict[str, dict]) -> tuple[str, str] | None:
@@ -598,18 +649,20 @@ def plan_move(repo: Path, name: str) -> Plan:
     files = _tracked(repo)
     present = set(files)
     with_author, untyped, unknown, ignored, underscore = [], [], [], [], []
-    own_tags, no_tag, top = [], [], []
+    own_tags, no_topic, no_tag, top, nested = [], [], [], [], []
     by_tag: dict[str, int] = {}
+    pages: dict[str, str] = {}               # every page once moved: new path -> its text
     for rel in files:
         globs = _matches(rel, old_ignore)
-        start = rel == _START
-        if _is_page(rel) or start:
-            if globs:
+        moved = _TOP_MOVES.get(rel)
+        if _is_page(rel) or moved:
+            if globs and not moved:
                 ignored.append(rel)           # left as before
                 continue
             old = _read(repo, rel)
-            target = _OLD_START if start else rel
+            target = moved or rel
             try:
+                _, end, _ = _split(old)
                 head = _head(old)
                 raw = _raw(old, "type")
                 type_name = _scalar(raw) if raw is not None else None
@@ -617,36 +670,46 @@ def plan_move(repo: Path, name: str) -> Plan:
                 tag, folder = _folder_tag(rel)
                 if any(_key(line) == "author" for line in head):
                     with_author.append(rel + (f" (still has type: {raw})" if raw is not None
-                                              else "") + (" (the start page)" if start else "")
-                                       + (" (no tags)" if folder and not has_tags else ""))
-                    continue                  # a page with an author stays as it is
-                if raw is None:
-                    untyped.append(target + ("" if head else " (no front matter)"))
-                elif type_name not in types:
-                    unknown.append(f"{target} (type: {raw})")
-                if has_tags:
-                    own_tags.append(target)
-                    tag = None
-                elif folder is None:
-                    top.append(target)
-                elif tag is None:
-                    no_tag.append(f"{target} (folder {folder!r})")
+                                              else "") + (" (no tags)" if folder and not has_tags
+                                                          else "")
+                                       + (f" (moves to {moved} as it is)" if moved else ""))
+                    new = old                 # a page with an author stays as it is
+                elif tag is not None and not has_tags and any(
+                        _NESTED_TAGS.match(line) for line in head):
+                    nested.append(rel)        # left as before
+                    pages[rel] = old
+                    continue
                 else:
-                    by_tag[tag] = by_tag.get(tag, 0) + 1
-                new = _convert(old, author=name, stale_after=_stale_after(types, type_name),
-                               type_to="template", tag=tag)
-                _check_kept(old, new, "template")
+                    if raw is None:
+                        untyped.append(target + ("" if end is not None else " (no front matter)"))
+                    elif type_name not in types:
+                        unknown.append(f"{target} (type: {raw})")
+                    if has_tags:
+                        why = _no_topic(old)
+                        (no_topic if why else own_tags).append(target + (f" ({why})" if why
+                                                                         else ""))
+                        tag = None
+                    elif folder is None:
+                        top.append(target)
+                    elif tag is None:
+                        no_tag.append(f"{target} (folder {folder!r})")
+                    else:
+                        by_tag[tag] = by_tag.get(tag, 0) + 1
+                    new = _convert(old, author=name, stale_after=_stale_after(types, type_name),
+                                   type_to="template", tag=tag)
+                    _check_kept(old, new, "template")
             except MoveError as error:
                 raise MoveError(f"{rel}: {error}") from None
-            if start:
+            pages[target] = new
+            if moved:
                 clash = [p for p in (*present, *plan.moves.values())
-                         if p.casefold() == _OLD_START.casefold()]
+                         if p.casefold() == moved.casefold()]
                 if clash:
-                    raise MoveError(f"{rel}: the old start page moves to {_OLD_START}, but "
-                                    f"{clash[0]} is there already; rename or remove it by hand "
-                                    f"first")
-                plan.moves[rel] = _OLD_START
-                plan.texts[_OLD_START], plan.old[rel] = new, old
+                    raise MoveError(f"{rel}: Spine's wiki sink writes {rel}, so the old one moves "
+                                    f"to {moved}, but {clash[0]} is there already; rename or "
+                                    f"remove it by hand first")
+                plan.moves[rel] = moved
+                plan.texts[moved], plan.old[rel] = new, old
             elif new != old:
                 plan.texts[rel], plan.old[rel] = new, old
             continue
@@ -687,13 +750,21 @@ def plan_move(repo: Path, name: str) -> Plan:
     if by_tag:
         plan.notes.append("note: tags from the first folder: " + ", ".join(
             f"{tag} ({count} page(s))" for tag, count in sorted(by_tag.items())))
-    if _START in plan.moves:
-        plan.notes.append(f"note: the hand-written {_START} moves to {_OLD_START}; Spine's wiki "
-                          f"sink writes {_START} and INDEX.md (pages = true in {SETTINGS_FILE})")
+    plan.notes.append(f"note: Spine's wiki sink writes {', '.join(_TOP_MOVES)} from its first run "
+                      f"on (pages = true in {SETTINGS_FILE})" + ("; the old ones move: " + ", ".join(
+                          f"{old} -> {new}" for old, new in plan.moves.items()
+                          if old in _TOP_MOVES) if set(plan.moves) & set(_TOP_MOVES) else ""))
+    plan.notes += _listed(f"links to {', '.join(_TOP_MOVES)} at the top (they will point to "
+                          f"Spine's files; page bodies stay as they are)", _top_links(pages))
     plan.notes += _listed("pages at the top (no tags: INDEX.md lists them without a topic)", top)
     plan.notes += _listed("pages whose first folder gives no valid tag (no tags: tag them by "
                           "hand)", no_tag)
+    plan.notes += _listed("pages left as before: a `tags:` below another key and none at the "
+                          "top (Spine would read it as the page's tags); fix the head by hand",
+                          nested)
     plan.notes += _listed("pages that keep their own tags", own_tags)
+    plan.notes += _listed("pages that keep their own tags but get no topic from them (INDEX.md "
+                          "lists them without a topic)", no_topic)
     plan.notes += _listed("pages without a type (no template, no stale_after)", untyped)
     plan.notes += _listed(f"types {SCHEMA_FILE} does not know (no stale_after)", unknown)
     if ignored:
@@ -800,12 +871,13 @@ def main(argv: list[str] | None = None) -> int:
     for note in plan.notes:
         print(note)
     pages = len([rel for rel in plan.texts if _is_page(rel)])
-    templates = len([rel for rel in plan.moves if rel != _START])
+    templates = len([rel for rel in plan.moves if rel not in _TOP_MOVES])
     verb = "written" if args.commit else "would be written"
     print(f"\n{pages} page(s), {templates} moved template(s), "
           f"{len(plan.texts)} file(s) {verb} in all")
     if not args.commit:
         print("dry run: nothing written; rerun with --commit")
+        print(_AFTER)
         return 0
     try:
         apply(repo, plan)
@@ -815,6 +887,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
     print(f"committed: {COMMIT_MESSAGE} (not pushed)")
+    print(_AFTER)
     return 0
 
 
