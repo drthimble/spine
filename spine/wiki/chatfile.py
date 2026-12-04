@@ -151,8 +151,7 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
     one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file that is not spine's
     (authors.owned_by_spine: a person adopted it) is told before its head is read as a chat
-    file's: it is the chat's when its `chat_id` is `document_id` or it has no string `chat_id`
-    (a head trimmed by hand). A file under one of the names that cannot be read (a symbolic
+    file's (chat_head): it is the chat's when is_theirs says so. A file under one of the names that cannot be read (a symbolic
     link too, refused unread: read_wiki_file) raises one of READ_ERRORS before a later name is
     tried: it may be the chat's own (as in WikiSink.upsert)."""
     for name in chat_paths(document_id, first_ts):
@@ -160,11 +159,11 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
         if not file.exists():
             continue
         text = read_wiki_file(Path(repo), file)
-        chat_id = parse_front_matter(text).get("chat_id")
-        if not owned_by_spine(text):
-            if chat_id == document_id or not isinstance(chat_id, str):
+        head, front = chat_head(text)
+        if front is None:
+            if is_theirs(head, {document_id}, mine=True):
                 return name, text
-        elif read_front_matter(text)["chat_id"] == document_id:
+        elif front["chat_id"] == document_id:
             return name, text
     return None
 
@@ -361,7 +360,31 @@ def read_front_matter(text: str) -> dict:
     or `author`) that is no string, a `chat_date` whose first 10 characters are no ISO date (the
     topic model counts days between chat dates), `topics` that is no list of strings, or a label
     that does not normalise to a topic path."""
-    front = parse_front_matter(text)
+    return _checked(parse_front_matter(text))
+
+
+def chat_head(text: str) -> tuple[dict, dict | None]:
+    """The front matter of a file under a chat file's name, read once: (`head`,
+    parse_front_matter's, and `front`, read_front_matter's when the file is spine's
+    (authors.owned_by_spine), else None). Ownership comes first: the head of a file a person adopted need not be a chat
+    file's (is_theirs). Raises FrontMatterError as read_front_matter does."""
+    head = parse_front_matter(text)
+    if kind_of(head.get("author")) not in ("chat", "topic"):
+        return head, None
+    return head, _checked(head)
+
+
+def is_theirs(head: dict, ids: Collection[str], *, mine: bool) -> bool:
+    """Whether a file that is not spine's, its front matter `head` (parse_front_matter: a
+    person's, so it need not be a chat file's), is the file of a chat of `ids`: its `chat_id`
+    is one of them, or it has no string `chat_id` (a person trimmed the head) and lies under
+    one of the chat's names (`mine`)."""
+    chat_id = head.get("chat_id")
+    return chat_id in ids if isinstance(chat_id, str) else mine
+
+
+def _checked(front: dict) -> dict:
+    """`front`, checked as read_front_matter's."""
     for key in _REQUIRED:
         if key not in front:
             raise FrontMatterError(f"{key}: missing")

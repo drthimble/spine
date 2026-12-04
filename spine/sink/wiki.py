@@ -44,10 +44,9 @@ from spine.log import content_fingerprint
 from spine.messages import Message, coded
 from spine.schema import Event
 from spine.sink.runner import Verdict
-from spine.wiki.authors import owned_by_spine
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, ChatNotRendered,
-                                 chat_labels, chat_paths, home_chat_file, keep_split_labels,
-                                 not_deliverable, read_front_matter, relabel_chats,
+                                 chat_head, chat_labels, chat_paths, home_chat_file, is_theirs,
+                                 keep_split_labels, not_deliverable, relabel_chats,
                                  render_chat_file, rewrite_topics, scan_chats)
 from spine.wiki.frontmatter import parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
@@ -240,7 +239,8 @@ class WikiSink:
         enriched anew). Its file that is not spine's (a human adopted it: owned_by_spine) is
         never written ("not spine's"): the run names it (`foreign`) and counts it nowhere. That
         is told before the head is read as a chat file's, so a person's head without `chat_id`
-        (trimmed to what they keep) under one of the names is the chat's file too (_theirs). Else,
+        (trimmed to what they keep) under one of the names is the chat's file too (chat_head,
+        is_theirs). Else,
         the chat grown or forced, the new text is built first: the labels a split gave the old
         file are kept (keep_split_labels; the first rewrite of a run whose labels changed reads
         the wiki's state for the topics of the labels, and a broken topics.toml fails the chat).
@@ -263,14 +263,12 @@ class WikiSink:
                 continue
             try:
                 old = read_wiki_file(self.repo, file)
-                head = parse_front_matter(old)
-                # Ownership first: a person's head need not be a chat file's (_theirs).
-                front = None if not owned_by_spine(old) else read_front_matter(old)
+                head, front = chat_head(old)
             except READ_ERRORS as exc:
                 raise RuntimeError(f"{name}: cannot read its front matter ({exc}); "
                                    f"fix or delete the file") from exc
             if front is None:
-                if not _theirs(head, {item.chat_id}, mine=True):
+                if not is_theirs(head, {item.chat_id}, mine=True):
                     continue
                 self._foreign.add(name)
                 return "not spine's"
@@ -434,7 +432,7 @@ class WikiSink:
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
         own. Both before anything is removed. A file of the chat that is not spine's (a human
         adopted it; told before its head is read as a chat file's, so a head trimmed by hand
-        without `chat_id` under one of the chat's names is the chat's: _theirs) is left,
+        without `chat_id` under one of the chat's names is the chat's: chat_head, is_theirs) is left,
         neither removed nor committed, and kept as `last_kept` (its path;
         the CLI names it, the next run's review.md too). The entries of the chat leave the
         instance's facts file (_drop_facts) in the same commit; when only that file shrinks, it is
@@ -454,9 +452,7 @@ class WikiSink:
             named = file.name in names and file.parent.parent == chats
             try:
                 text = read_wiki_file(root, file)
-                head = parse_front_matter(text)
-                # Ownership first: a person's head need not be a chat file's (_theirs).
-                front = None if not owned_by_spine(text) else read_front_matter(text)
+                head, front = chat_head(text)
             except READ_ERRORS:
                 if named:
                     path = file.relative_to(root).as_posix()
@@ -464,7 +460,7 @@ class WikiSink:
                                        f"it by hand, then re-run") from None
                 continue
             if front is None:
-                if _theirs(head, ids, mine=named):
+                if is_theirs(head, ids, mine=named):
                     kept.append(file.relative_to(root).as_posix())
             elif front["chat_id"] in ids:
                 doomed.append(file)
@@ -828,15 +824,6 @@ class WikiSink:
         self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
-
-
-def _theirs(head: dict, ids: Collection[str], *, mine: bool) -> bool:
-    """Whether a file that is not spine's, its front matter `head` (parse_front_matter: a
-    person's, so it need not be a chat file's), is the file of a chat of `ids`: its `chat_id`
-    is one of them, or it has no string `chat_id` (a person trimmed the head) and lies under
-    one of the chat's names (`mine`)."""
-    chat_id = head.get("chat_id")
-    return chat_id in ids if isinstance(chat_id, str) else mine
 
 
 def _topic_of(state: WikiState) -> Callable[[str], str]:
