@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,10 @@ class Fact:
     scope: str
     status: str
     origin: str
+    tags: tuple[str, ...] = ()       # the tags of its chat
+    user: str = ""                   # evidence: who said it (the name of their facts file)
+    title: str = ""                  # evidence: the title of its chat
+    chat_path: str | None = None     # evidence: its chat's file in the wiki, None when none
 
 
 @dataclass(frozen=True)
@@ -47,11 +52,27 @@ def norm(s: str) -> str:
 
 
 _ENTRY_COLS = ("id, document_id, chat_date, topic, kind, key, value, scope, status, origin, "
-               "proposal")
+               "tags, user, title, chat_path, proposal")
 
 
 def _entry(row) -> Entry:
-    return Entry(row[0], Fact(*row[1:10]), row[10])
+    return Entry(row[0], Fact(*row[1:10], tuple(json.loads(row[10])), *row[11:14]), row[14])
+
+
+def _keys(fact: Fact) -> tuple[str, str]:
+    """The basket's key of `fact`: its normalized topic + key, and scope."""
+    return norm(f"{fact.topic} {fact.key}"), norm(fact.scope)
+
+
+# The columns a fact fills (_values), in order.
+_FACT_COLS = ("topic, kind, key, value, scope, status, origin, document_id, chat_date, user, "
+              "title, chat_path, tags")
+
+
+def _values(fact: Fact) -> tuple:
+    return (fact.topic, fact.kind, fact.key, fact.value, fact.scope, fact.status, fact.origin,
+            fact.document_id, fact.chat_date, fact.user, fact.title, fact.chat_path,
+            json.dumps(list(fact.tags), ensure_ascii=False))
 
 
 # Why an entry is settled (fact_inbox.settled): its proposal was confirmed or rejected, the
@@ -61,13 +82,15 @@ SETTLED = ("confirmed", "rejected", "same", "unrouted", "failed")
 
 
 class FactStore:
-    """The facts inbox and the open proposals of a facts sink, in the SSOT file (mutable tables,
-    like ApprovalStore; the events table stays append-only). One inbox entry per
-    (sink, norm(topic + " " + key), norm(scope)); a newer chat overwrites it. An open entry
+    """The facts inbox (the basket) and the open proposals of a wiki sink, in the SSOT file
+    (mutable tables, like ApprovalStore; the events table stays append-only). One inbox entry
+    per (sink, norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user,
+    title, chat file) and its chat's tags; take sets it from the users' facts files. An open entry
     belongs to at most one proposal, an edit of a facts wiki page a human confirms or rejects
     later. An entry that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone,
     settled, until it ages out (expire): the same fact delivered again neither comes back nor
-    costs an LLM call; only another value re-opens it. No method but put sees a settled entry:
+    costs an LLM call; only another value re-opens it. No method but put and take sees a
+    settled entry:
     they are not unassigned, not counted, never on a proposal. Every method that writes is one
     transaction."""
 
@@ -88,20 +111,13 @@ class FactStore:
         tie of dates the later-processed chat wins): it keeps its id, is open again (no longer
         settled), its proposal is deleted and that proposal's other entries become unassigned
         (True). True means the entry needs routing again."""
-        norm_key, norm_scope = norm(f"{fact.topic} {fact.key}"), norm(fact.scope)
         with self._con:
             row = self._con.execute(
                 "SELECT id, chat_date, proposal, value FROM fact_inbox "
                 "WHERE sink = ? AND norm_key = ? AND norm_scope = ?",
-                (sink, norm_key, norm_scope)).fetchone()
-            values = (fact.topic, fact.kind, fact.key, fact.value, fact.scope, fact.status,
-                      fact.origin, fact.document_id, fact.chat_date)
+                (sink, *_keys(fact))).fetchone()
             if row is None:
-                self._con.execute(
-                    "INSERT INTO fact_inbox (sink, norm_key, norm_scope, topic, kind, key, "
-                    "value, scope, status, origin, document_id, chat_date) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (sink, norm_key, norm_scope, *values))
+                self._insert(sink, fact)
                 return True
             entry_id, chat_date, proposal, value = row
             if fact.chat_date < chat_date:
@@ -111,13 +127,57 @@ class FactStore:
                     "UPDATE fact_inbox SET document_id = ?, chat_date = ? WHERE id = ?",
                     (fact.document_id, fact.chat_date, entry_id))
                 return False
-            if proposal is not None:
-                self._delete_proposals([proposal])
-            self._con.execute(
-                "UPDATE fact_inbox SET topic = ?, kind = ?, key = ?, value = ?, scope = ?, "
-                "status = ?, origin = ?, document_id = ?, chat_date = ?, proposal = NULL, "
-                "settled = NULL, settled_from = NULL WHERE id = ?", (*values, entry_id))
+            self._overwrite(entry_id, proposal, fact)
             return True
+
+    def take(self, sink: str, facts: Sequence[Fact]) -> tuple[int, int]:
+        """Set the basket of `sink` from `facts`, the newest fact per key and scope of all the
+        users' facts files (at most one per norm(topic + " " + key) and norm(scope), else
+        ValueError): the files are the truth, whatever the dates. A fact without an entry is
+        added, open. One with the same value, exactly, only takes the evidence (chat, date,
+        user, title, chat file, tags, kind, status, origin): its proposal stays, and a settled
+        entry stays settled, aging from its decision. One with another value overwrites the
+        entry as put does: open again, its proposal deleted, that proposal's other entries
+        unassigned. Then every open entry of `sink` whose key is in none of `facts` is deleted,
+        with its proposal (whose other entries become unassigned); settled entries (tombstones)
+        stay until they age out (expire). Returns (new: added or overwritten, gone: open entries
+        deleted). One transaction."""
+        by_key: dict[tuple[str, str], Fact] = {}
+        for fact in facts:
+            if _keys(fact) in by_key:
+                raise ValueError(f"fact {fact.topic} {fact.key!r} ({fact.scope}) given twice")
+            by_key[_keys(fact)] = fact
+        new = 0
+        with self._con:
+            rows = {(norm_key, norm_scope): (entry_id, proposal, value, settled)
+                    for entry_id, norm_key, norm_scope, proposal, value, settled
+                    in self._con.execute(
+                        "SELECT id, norm_key, norm_scope, proposal, value, settled "
+                        "FROM fact_inbox WHERE sink = ?", (sink,))}
+            for key, fact in by_key.items():
+                if key not in rows:
+                    self._insert(sink, fact)
+                    new += 1
+                    continue
+                entry_id, proposal, value, _ = rows[key]
+                if fact.value == value:
+                    self._con.execute(
+                        "UPDATE fact_inbox SET document_id = ?, chat_date = ?, user = ?, "
+                        "title = ?, chat_path = ?, tags = ?, kind = ?, status = ?, origin = ? "
+                        "WHERE id = ?",
+                        (fact.document_id, fact.chat_date, fact.user, fact.title,
+                         fact.chat_path, _values(fact)[-1], fact.kind, fact.status,
+                         fact.origin, entry_id))
+                else:
+                    self._overwrite(entry_id, proposal, fact)
+                    new += 1
+            gone = [(entry_id, proposal)
+                    for key, (entry_id, proposal, _, settled) in rows.items()
+                    if key not in by_key and settled is None]
+            self._delete_proposals([p for _, p in gone if p is not None])
+            self._con.executemany("DELETE FROM fact_inbox WHERE id = ?",
+                                  [(entry_id,) for entry_id, _ in gone])
+            return new, len(gone)
 
     def unassigned(self, sink: str) -> list[Entry]:
         """The open entries without a proposal (not settled): what a run routes."""
@@ -168,24 +228,28 @@ class FactStore:
                 "WHERE document_id = ? AND proposal IS NOT NULL", (document_id,))])
             self._con.execute("DELETE FROM fact_inbox WHERE document_id = ?", (document_id,))
 
-    def note_pages(self, sink: str, pages: Iterable[str]) -> int:
-        """Keep `pages` as the pages of the facts wiki of `sink` at this run; when one of them
-        was not there at the last run, re-open every unrouted entry of `sink` (it may fit the new
-        page). Returns how many were re-opened: none on the first run of a sink, for a page
-        gone or the same pages."""
-        pages = set(pages)
+    def note_pages(self, sink: str, pages: Mapping[str, Sequence[str]]) -> int:
+        """Keep `pages` (path -> tags) as the pages of the wiki of `sink` at this run; when one
+        of them was not there at the last run, or its tags changed (as a set), re-open every
+        unrouted entry of `sink` (it may fit that page now). Returns how many were re-opened:
+        none for a page gone or the same pages with the same tags. On the first run of a sink
+        nothing is unrouted yet (entries are settled `unrouted` only after it), so a wiki whose
+        first page comes later re-opens them then."""
+        tags = {path: json.dumps(sorted(set(page_tags)), ensure_ascii=False)
+                for path, page_tags in pages.items()}
         reopened = 0
         with self._con:
-            known = {page for (page,) in self._con.execute(
-                "SELECT page FROM fact_pages WHERE sink = ?", (sink,))}
-            if known and pages - known:
+            known = dict(self._con.execute(
+                "SELECT page, tags FROM fact_pages WHERE sink = ?", (sink,)).fetchall())
+            if any(known.get(path) != page_tags for path, page_tags in tags.items()):
                 reopened = self._con.execute(
                     "UPDATE fact_inbox SET settled = NULL, settled_from = NULL "
                     "WHERE sink = ? AND settled = 'unrouted'", (sink,)).rowcount
-            if pages != known:
+            if tags != known:
                 self._con.execute("DELETE FROM fact_pages WHERE sink = ?", (sink,))
-                self._con.executemany("INSERT INTO fact_pages (sink, page) VALUES (?, ?)",
-                                      [(sink, page) for page in sorted(pages)])
+                self._con.executemany(
+                    "INSERT INTO fact_pages (sink, page, tags) VALUES (?, ?, ?)",
+                    [(sink, path, page_tags) for path, page_tags in sorted(tags.items())])
             return reopened
 
     def inbox_count(self, sink: str) -> int:
@@ -267,6 +331,24 @@ class FactStore:
         self._con.close()
 
     # --- internals -------------------------------------------------------------------------
+
+    def _insert(self, sink: str, fact: Fact) -> None:
+        """Inside a transaction: a new open entry for `fact`."""
+        self._con.execute(
+            f"INSERT INTO fact_inbox (sink, norm_key, norm_scope, {_FACT_COLS}) "
+            f"VALUES (?, ?, ?, {', '.join('?' * len(_values(fact)))})",
+            (sink, *_keys(fact), *_values(fact)))
+
+    def _overwrite(self, entry_id: int, proposal: int | None, fact: Fact) -> None:
+        """Inside a transaction: `fact` replaces the entry `entry_id` (another value): it keeps
+        its id, is open again, its proposal is deleted (that proposal's other entries become
+        unassigned)."""
+        if proposal is not None:
+            self._delete_proposals([proposal])
+        assignments = ", ".join(f"{col} = ?" for col in _FACT_COLS.split(", "))
+        self._con.execute(
+            f"UPDATE fact_inbox SET {assignments}, proposal = NULL, settled = NULL, "
+            "settled_from = NULL WHERE id = ?", (*_values(fact), entry_id))
 
     def _entries(self, where: str, params: tuple) -> list[Entry]:
         return [_entry(row) for row in self._con.execute(

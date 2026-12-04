@@ -126,7 +126,7 @@ class FactsSink:
         failed: list[list[str]] = []
         dropped_edits: list[list[str]] = []
         index = page_index(self.repo)
-        counts["reopened"] = store.note_pages(sink, [page.path for page in index])
+        counts["reopened"] = store.note_pages(sink, {page.path: () for page in index})
         entries = store.unassigned(sink)
         routes: list[str | None] = []
         if entries:

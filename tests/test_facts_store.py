@@ -10,7 +10,9 @@ def fact(key="Grafana Port", value="3000", scope="myhost", chat_date="2026-01-10
          document_id="doc1", topic="Monitoring", **kw):
     return Fact(document_id=document_id, chat_date=chat_date, topic=topic,
                 kind=kw.get("kind", "port"), key=key, value=value, scope=scope,
-                status=kw.get("status", "current"), origin=kw.get("origin", "chat"))
+                status=kw.get("status", "current"), origin=kw.get("origin", "chat"),
+                tags=kw.get("tags", ()), user=kw.get("user", ""), title=kw.get("title", ""),
+                chat_path=kw.get("chat_path"))
 
 
 @pytest.fixture
@@ -261,23 +263,126 @@ def test_a_proposal_of_another_sink_is_left_alone(store):
 
 
 def test_new_pages_reopen_the_unrouted_entries(store):
-    """A page the facts wiki did not have before re-opens every unrouted entry (it may fit the
-    new page); the first index of a sink, a page gone or the same pages re-open nothing; other
-    settled entries stay as they are."""
+    """A page the wiki did not have before re-opens every unrouted entry (it may fit the new
+    page); a page gone or the same pages re-open nothing; other settled entries stay as they
+    are. A wiki without pages at first re-opens them when its first page comes."""
+    assert not store.note_pages("s", {})                         # the first run: no pages yet
     for key in ("a", "b", "c"):
         store.put("s", fact(key=key))
     a, b, c = (e.id for e in store.unassigned("s"))
     store.settle("s", [a, b], "unrouted")
     store.settle("s", [c], "failed")
-    assert not store.note_pages("s", ["p.md", "q.md"])       # the first index: nothing new
+    assert not store.note_pages("s", {})                         # still none
+    assert store.note_pages("s", {"p.md": [], "q.md": []}) == 2  # the first pages
+    assert sorted(e.id for e in store.unassigned("s")) == [a, b]
+    store.settle("s", [a, b], "unrouted")
+    assert not store.note_pages("s", {"q.md": [], "p.md": []})   # the same pages
+    assert not store.note_pages("s", {"p.md": []})               # one gone
     assert store.unassigned("s") == []
-    assert not store.note_pages("s", ["q.md", "p.md"])        # the same pages
-    assert not store.note_pages("s", ["p.md"])                 # one gone
-    assert store.unassigned("s") == []
-    assert store.note_pages("s", ["p.md", "r.md"])             # r.md is new
+    assert store.note_pages("s", {"p.md": [], "r.md": []}) == 2  # r.md is new
     assert sorted(e.id for e in store.unassigned("s")) == [a, b]
     assert _settled(store) == {"a": None, "b": None, "c": "failed"}
-    assert not store.note_pages("t", ["x.md"])                 # another sink: its own index
+    assert not store.note_pages("t", {"x.md": []})               # another sink: its own index
+
+
+def test_note_pages_retag_reopens(store):
+    """A human tags a page anew: the unrouted entries open again (they may fit it now); the
+    same tags in another order are no change."""
+    assert store.note_pages("s", {"a.md": ["kitchen"]}) == 0
+    store.put("s", fact(key="a"))
+    store.settle("s", [store.unassigned("s")[0].id], "unrouted")
+    assert store.note_pages("s", {"a.md": ["kitchen", "homelab"]}) == 1
+    assert [e.fact.key for e in store.unassigned("s")] == ["a"]
+    store.settle("s", [store.unassigned("s")[0].id], "unrouted")
+    assert store.note_pages("s", {"a.md": ["kitchen", "homelab"]}) == 0
+    assert store.note_pages("s", {"a.md": ["homelab", "kitchen"]}) == 0
+    assert store.unassigned("s") == []
+
+
+# --- take: the basket follows the users' fact files --------------------------------------------
+
+def test_take_new_and_evidence(store):
+    new = fact(tags=("homelab",), user="otto", title="Ports", chat_path="chats/2026/a-1.md")
+    assert store.take("w", [new]) == (1, 0)
+    (entry,) = store.unassigned("w")
+    assert entry.fact == new
+    assert entry.proposal is None
+
+
+def test_take_same_value_keeps_proposal(store):
+    """The same value from another chat (Karl's): only the evidence changes; the proposal stays."""
+    store.take("w", [fact(key="a", user="otto"), fact(key="b", user="otto")])
+    ids = [e.id for e in store.unassigned("w")]
+    pid = store.add_proposal("w", "p.md", "change", "o", "n", "r", ids, when="w")
+    karl = fact(key="a", user="karl", document_id="doc2", chat_date="2026-01-20",
+                title="Karls chat", chat_path="chats/2026/k.md", tags=("homelab",),
+                kind="setting", status="planned", origin="observed")
+    assert store.take("w", [karl, fact(key="b", user="otto")]) == (0, 0)
+    proposal = store.get("w", pid)
+    assert [e.id for e in proposal.entries] == ids
+    assert proposal.entries[0].fact == karl
+    assert proposal.entries[0].fact.user == "karl"
+
+
+def test_take_older_other_value_is_new(store):
+    """Karl's newer value is gone from every file, Otto's older one comes forward: a new value,
+    open, without a proposal, whatever its date."""
+    store.take("w", [fact(key="a", value="3001", user="karl", chat_date="2026-11-20"),
+                     fact(key="b")])
+    ids = [e.id for e in store.unassigned("w")]
+    pid = store.add_proposal("w", "p.md", "change", "o", "n", "r", ids, when="w")
+    otto = fact(key="a", value="3000", user="otto", chat_date="2026-11-10", document_id="doc3")
+    assert store.take("w", [otto, fact(key="b")]) == (1, 0)
+    assert store.get("w", pid) is None
+    unassigned = {e.fact.key: e for e in store.unassigned("w")}
+    assert unassigned["a"].fact == otto and unassigned["a"].id == ids[0]
+    assert set(unassigned) == {"a", "b"}
+    assert _settled(store, "w") == {"a": None, "b": None}
+
+
+def test_take_same_value_keeps_tombstone(store):
+    """A rejected value comes again, from an older chat of another user: it stays rejected."""
+    store.take("w", [fact(key="a", value="8888", user="karl", chat_date="2026-11-20")])
+    (entry,) = store.unassigned("w")
+    store.reject_facts("w", store.add_proposal("w", "p.md", "change", "o", "n", "r",
+                                               [entry.id], when="w"), [entry.id])
+    older = fact(key="a", value="8888", user="otto", chat_date="2026-11-10", document_id="doc2")
+    assert store.take("w", [older]) == (0, 0)
+    assert store.unassigned("w") == [] and store.inbox_count("w") == 0
+    assert _settled(store, "w") == {"a": "rejected"}
+
+
+def test_take_gone_drops_entry_and_proposal(store):
+    """A value gone from every file: its open entry goes, and the proposal it was on; that
+    proposal's other entry is back in the basket."""
+    store.take("w", [fact(key="a"), fact(key="b")])
+    a, b = (e.id for e in store.unassigned("w"))
+    pid = store.add_proposal("w", "p.md", "change", "o", "n", "r", [a, b], when="w")
+    store.take("t", [fact(key="a")])                       # another sink is left alone
+    assert store.take("w", [fact(key="b")]) == (0, 1)
+    assert store.get("w", pid) is None and store.count("w") == 0
+    assert [e.id for e in store.unassigned("w")] == [b]
+    assert [e.fact.key for e in store.unassigned("t")] == ["a"]
+
+
+def test_take_gone_keeps_tombstones(store):
+    """A settled entry missing from every file stays settled; it ages out from its decision."""
+    store.take("w", [fact(key="a", chat_date="2026-01-10")])
+    (entry,) = store.unassigned("w")
+    store.resolve("w", store.add_proposal("w", "p.md", "change", "o", "n", "r", [entry.id],
+                                          when="w"), "confirmed")
+    assert store.take("w", []) == (0, 0)
+    assert _settled(store, "w") == {"a": "confirmed"}
+    assert store.expire("w", "2026-01-10") == 0
+    assert _settled(store, "w") == {"a": "confirmed"}
+    assert store.expire("w", "2026-01-11") == 0
+    assert _settled(store, "w") == {}
+
+
+def test_take_one_fact_per_key_and_scope(store):
+    with pytest.raises(ValueError, match="twice"):
+        store.take("w", [fact(key="Grafana Port"), fact(key="grafana  port", value="1")])
+    assert store.inbox_count("w") == 0
 
 
 def test_a_settled_entry_ages_from_its_decision(store):
