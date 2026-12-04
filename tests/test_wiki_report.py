@@ -717,7 +717,8 @@ def test_review_lists_unreadable_pages_copies_broken_links_and_pages_without_aut
     assert "## Unreadable front matter (2)\n" in text
     assert section(text, "Unreadable front matter") == [
         "Spine cannot read these files as pages (a front matter it cannot read, a symbolic "
-        "link, a file it cannot open) and leaves them as they are.",
+        "link, a file it cannot open, a topic page where none may lie) and leaves them as "
+        "they are.",
         "- notes/a%d.md: a symbolic link",
         "- notes/b.md: front matter: line 2 is no key",
     ]
@@ -752,7 +753,7 @@ def test_review_says_none_for_empty_sections():
     assert render_review(model, [], [], Rules(), {}, []) == (
         "# Review\n"
         "\n"
-        "Latest chat none. Corrections go into _meta/topics.toml; it always wins.\n"
+        "Corrections go into _meta/topics.toml; it always wins.\n"
         "\n"
         "## Promoted (0)\n"
         "\n"

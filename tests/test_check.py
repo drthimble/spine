@@ -1138,7 +1138,8 @@ class _ForgeFacts:
     """A facts sink on the connection [wikis.facts] (Forgejo's WEB_URL, the token in
     SPINE_TEST_TOKEN) with [enrich]: its repo, unless `clone` is false, has the bare repository
     o/wiki.git as its origin (what the connection clones, clone_from) and, with `settings`, its
-    _meta/wiki.toml (accepts = ["facts"]); FORGES["forgejo"] builds `forge` (a FakeForge)."""
+    _meta/wiki.toml (accepts = ["facts"]); FORGES["forgejo"] builds `forge` (a FakeForge). Its
+    `text` has a wiki sink `pages` of the same connection (it builds the pages), `alone` not."""
 
     def __init__(self, tmp_path, monkeypatch, *, clone=True, settings=True):
         from tests.wiki_helpers import FakeForge, clone_from, git, init_repo, write_wiki_settings
@@ -1160,10 +1161,13 @@ class _ForgeFacts:
 
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
-        self.text = (f'[wikis.facts]\nweb_url = "{WEB_URL}"\nforge = "forgejo"\n'
-                     f'token_env = "SPINE_TEST_TOKEN"\n'
-                     f'[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "{self.repo}"\n'
-                     + enrich_block(tmp_path))
+        # `alone` without, `text` with the wiki sink that builds the facts wiki's pages.
+        self.alone = (f'[wikis.facts]\nweb_url = "{WEB_URL}"\nforge = "forgejo"\n'
+                      f'token_env = "SPINE_TEST_TOKEN"\n'
+                      f'[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "{self.repo}"\n'
+                      + enrich_block(tmp_path))
+        self.text = (self.alone + f'[sinks.pages]\nprovider = "wiki"\nwiki = "facts"\n'
+                                  f'repo = "{tmp_path / "pages"}"\n')
 
 
 @needs_git
@@ -1212,7 +1216,12 @@ def test_check_facts_has_a_line_for_its_settings(tmp_path, monkeypatch):
     write_wiki_settings(facts.repo, accepts=["facts"], maintainer="Bea")
     assert _sinks(tmp_path, facts.text, "facts") == [
         ok, CheckResult("ok", "sink 'facts'", "pages built by Bea")]
+    # This instance maintains the facts wiki with pages on: a wiki sink of the same connection
+    # builds them; without one, a line says nobody here does.
     write_wiki_settings(facts.repo, accepts=["facts"])
+    assert _sinks(tmp_path, facts.alone, "facts") == [
+        ok, CheckResult("ok", "sink 'facts'", "pages = true, but no wiki sink of this instance "
+                                              "builds them; add one for this wiki to build them")]
     assert _sinks(tmp_path, facts.text, "facts") == [ok]
 
 

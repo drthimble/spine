@@ -2,7 +2,7 @@
 
 spine writes this wiki from AI chats: one file per chat with its summary, and one generated page
 per topic that summarises the summaries. spine rewrites this file and `wiki-schema.toml` on every
-run; edits to them are lost.
+run; edits to them are lost, all but the `ignore` line of `wiki-schema.toml` (below).
 
 The first front matter line of a page, `author`, says whose it is: `spine:<name>` a chat file of
 the person `<name>`, `spine` a topic page, `agent:<client>` a page an agent wrote, a name alone (or
@@ -65,8 +65,11 @@ above it, a topic without one in a folder named after the first segment of its p
 the last segment of the topic plus a suffix of six characters (`backup-7f3a9c.md`). Afterwards
 spine never moves it, also not when the topic is renamed or retagged. You may move it, in the
 file browser of the forge or by hand: spine finds it at the new place and goes on writing it
-there. A second file with the same `topic_id` is a copy: spine writes only the file at the
-remembered path, leaves the copy alone and names it in `_meta/review.md` under "Copies".
+there. Below `chats/` no topic page is used: spine names it under "Unreadable front matter" and
+writes the page anew at the remembered path. A second file with the same `topic_id` is a copy:
+spine writes only the file at the remembered path, leaves the copy alone and names it in
+`_meta/review.md` under "Copies". When two or more lie elsewhere and none at the remembered
+path, the topic rests: spine writes none of them until you remove or adopt all but one.
 
 A generated page's content lies in `_meta/pages/<topic>.json`; spine renders the Markdown page
 from it and from the topics on every run, so links, subpages, the contents line and the sources
@@ -77,7 +80,8 @@ The front matter of a page has `author: "spine"`, `topic_id`, `title`, `descript
 (a list with the page's topic), `parent` (the topic above, or `null`), `status` (`active` or
 `dormant`), `updated` (the date of the newest source), `synthesized` (`true`; `false` for a list
 of links), `sources` (the number of sources), `sources_since_regen`, `regenerated` and
-`regen_reason` (when and why the page was last built from scratch).
+`regen_reason` (when and why the page was last built from scratch). A list of links has
+neither `status` nor the last three, but `stale_after: "never"`: it states nothing itself.
 
 **Pages of people and agents are sources.** The `tags` of such a page name its topics: a tag is
 a topic, `/` makes a finer one (`homelab/backup`), and a tag of one segment (`homelab`) is a
@@ -88,9 +92,10 @@ page. spine never splits it into subtopics: a split moves chat files only.
 
 - **Only pages of people** (no chat, no page of an agent): the topic page is a list of links,
   with the title of each page and its `description`, written without a language model.
-- **Otherwise** it is a summary written by the language model. At its top, "Geprüft" lists the
-  pages of people it rests on. A statement carries a ✓ and a link only when it is a verbatim
-  quote of a page of a person; a reworded, cut-off or struck-through text never gets the ✓.
+- **Otherwise** it is a summary written by the language model. At its top, "Geprüft" links the
+  pages of people it rests on (plain links, no ✓). A statement carries a ✓ and a link only when
+  it is a verbatim quote of a page of a person; a reworded, cut-off or struck-through text never
+  gets the ✓.
 - **"Widersprüche"** shows where sources disagree, each side with its source and date. The rank
   decides the current state: a page of a person over a chat over a page of an agent. The
   contradiction stays shown all the same. The same person changing a value over time is history,

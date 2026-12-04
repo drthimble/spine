@@ -7,12 +7,14 @@ from spine.wiki.chatfile import body_fingerprint
 from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
 from spine.wiki.repo import LINKED_FILE
 from spine.wiki.sources import (
+    NOT_HERE,
     SEGMENT,
     broken_links,
     page_topics_of,
     read_ignore,
     scan_pages,
     tagged,
+    usable_page_path,
 )
 from spine.wiki.topics import TopicsFile, parse_topics
 
@@ -211,3 +213,32 @@ def test_a_chat_file_outside_chats_is_named(tmp_path):
     scan = scan_pages(tmp_path, ())
     assert scan.unreadable == (("homelab/old-chat.md", "chat file outside chats/"),)
     assert scan.pages == {}
+
+
+def test_a_topic_page_where_none_may_lie_is_no_page_of_its_topic(tmp_path):
+    """A topic page below chats/ (any letter case), with a control character in its name or as
+    a fixed file's name in another letter case is not its topic's page: it is named as
+    unreadable, its topic goes on as if it were not there."""
+    topic = '---\nauthor: "spine"\ntopic_id: "kitchen"\n---\n\n# Kitchen\n'
+    _put(tmp_path, "chats/2026/kitchen.md", topic)
+    _put(tmp_path, "Chats/old/kitchen.md", topic)
+    _put(tmp_path, "readme.md", topic)
+    _put(tmp_path, "kitchen/kit\tchen.md", topic)
+    _put(tmp_path, "kitchen/kitchen-aaaaaa.md", topic)
+    scan = scan_pages(tmp_path, ())
+    assert scan.spine == {"kitchen": ("kitchen/kitchen-aaaaaa.md",)}
+    # Chats/ is chats/ on a file system that ignores letter case.
+    assert {(path.casefold(), reason) for path, reason in scan.unreadable} == {
+        (path, NOT_HERE) for path in ("chats/2026/kitchen.md", "chats/old/kitchen.md",
+                                      "readme.md", "kitchen/kit\tchen.md")}
+    assert scan.pages == {}
+
+
+def test_usable_page_path():
+    assert usable_page_path("kitchen/kitchen-aaaaaa.md")
+    assert usable_page_path("kitchen/README.md")
+    assert usable_page_path("chats-aaaaaa.md")
+    for page in ("chats/2026/a.md", "CHATS/a.md", ".git/a.md", "a/.Git/b.md", "README.md",
+                 "Index.md", "schema.md", "_meta/a.md", "a/_x/b.md", "a\x00.md", "a\x85.md",
+                 "a/../b.md", "/a.md", "a.txt"):
+        assert not usable_page_path(page), page

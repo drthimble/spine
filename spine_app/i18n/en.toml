@@ -954,8 +954,8 @@ settings_hint = "The settings are in the wiki's _meta/wiki.toml, and only its ma
 settings_save = "Change settings"
 settings_title = "Change wiki settings"
 regen = "Rebuild all topic pages"
-regen_confirm = "Rebuilds every topic page through the LLM; costs one call per page. Continue?"
-regen_hint = "Rebuilds every topic page from all of its chats (spine wiki regen --all)."
+regen_confirm = "Rebuilds every topic page through the LLM; costs at least one call per topic page the LLM builds, lists of links cost nothing. Continue?"
+regen_hint = "Rebuilds every topic page from all of its chats and pages (spine wiki regen --all)."
 # Without an author (card Author) there is no wiki; with a language model and no home wiki yet, the addition.
 needs_author_html = 'A wiki needs an author: the name is in its chat files and commits and is the maintainer of a new wiki. Set it in the <a href="{href}">Author</a> section first.'
 needs_author_home = "Once it is set, the app sets up the home wiki."

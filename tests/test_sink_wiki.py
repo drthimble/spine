@@ -880,6 +880,33 @@ def test_no_commit_while_paths_toml_cannot_be_read(wiki):
     assert commits(wiki.repo) == []
 
 
+def test_a_topic_page_moved_into_chats_stops_no_commit(wiki):
+    """A person moves a topic page into chats/ (where no topic page may lie): over three runs it
+    is no page of its topic (review.md names it, Spine leaves it as it is), the page is written
+    again at its kept path, _meta/paths.toml never names chats/ and every run commits."""
+    base = wiki.ingest(BASE)
+    wiki.enrich(base, "ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(base))]), rules=PROMOTE)
+    wiki.runner.sync()
+    x = page_file(wiki.repo, "ai/x")
+    moved = "chats/2026/x-page.md"
+    (wiki.repo / x).rename(wiki.repo / moved)
+    text = wiki.text(moved)
+    for _ in range(3):
+        before = len(commits(wiki.repo))
+        wiki.use(FakeChatClient([]), rules=PROMOTE)
+        summary = wiki.runner.sync()
+        assert summary.finish_error is None
+        assert page_file(wiki.repo, "ai/x") == x
+        assert "chats/" not in wiki.text("_meta/paths.toml")
+        assert wiki.text(moved) == text
+        review = wiki.text("_meta/review.md")
+        assert f"- {moved}: a topic page cannot lie here (below chats/, say)" in review
+        tree = git(wiki.repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.split()
+        assert x in tree and "_meta/paths.toml" in tree
+        assert len(commits(wiki.repo)) == before + (1 if before == 1 else 0)
+
+
 def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")

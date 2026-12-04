@@ -631,3 +631,12 @@ def test_parse_page_front_matter_reads_block_lists():
         parse_front_matter(text)
     with pytest.raises(FrontMatterError, match="line 3"):
         parse_page_front_matter('---\ndescription: |\n  - fine\n  more\n---\n')
+
+
+def test_block_lists_skip_comments_and_blank_lines():
+    """A comment or blank line inside a block list does not end it; a comment after an item is
+    dropped (quoted or not); a `#` inside quotes or a word stays."""
+    text = ('---\ntags:\n  # what the page is about\n  - homelab   # the main one\n\n'
+            '  - "a # b"  # quoted\n  - c#sharp\n  - "x" # y\n# done\ntitle: "T"\n---\nbody\n')
+    assert parse_page_front_matter(text) == {
+        "tags": ["homelab", "a # b", "c#sharp", "x"], "title": "T"}

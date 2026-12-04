@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 
 # The hints of review.md's sections on the files of people and agents.
 _UNREADABLE = ("Spine cannot read these files as pages (a front matter it cannot read, a symbolic "
-               "link, a file it cannot open) and leaves them as they are.")
+               "link, a file it cannot open, a topic page where none may lie) and leaves them as "
+               "they are.")
 _COPIES = "A copy of a topic page? Put your name in `author` to keep it."
 _WITHOUT_AUTHOR = "These pages have no `author`: Spine reads them as a person's pages."
 
@@ -151,7 +152,8 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   broken_links: Iterable[tuple[str, str]] = (),
                   without_author: Iterable[str] = (),
                   links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
-    """_meta/review.md: the dated state of what wants a look, one section each, newest first:
+    """_meta/review.md: the date of the newest chat (no line in a wiki without chats), then the
+    dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the tag, topics with the same path in
     several tags, merge suggestions (by ratio), the candidates with at least
     `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
@@ -227,8 +229,8 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
     found = [f"- {one_line(problem)}" for problem in sorted(problems)]
     limit = rules.review_limit
     return "\n".join([
-        f"# Review\n\nLatest chat {_latest(chats)}. "
-        "Corrections go into _meta/topics.toml; it always wins.\n",
+        "# Review\n\n" + (f"Latest chat {_latest(chats)}. " if chats else "")
+        + "Corrections go into _meta/topics.toml; it always wins.\n",
         _section("Promoted", _newest_first(promoted), limit),
         _section("Mapped by path without tag", _newest_first(by_path), limit),
         _section("Same path in several tags", same_path, limit),
@@ -249,8 +251,8 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
 
 
 def _latest(chats: Iterable[ChatRecord]) -> str:
-    """The date (YYYY-MM-DD) of the newest chat; "none" without chats."""
-    return max((chat.chat_date[:10] for chat in chats), default="none")
+    """The date (YYYY-MM-DD) of the newest of `chats` (at least one)."""
+    return max(chat.chat_date[:10] for chat in chats)
 
 
 def _latest_in(chats: Iterable[ChatRecord], pages: Mapping[str, PageStatus],

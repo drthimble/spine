@@ -39,9 +39,18 @@ def test_render_and_load_round_trip(tmp_path):
 
 
 def test_render_escapes_what_toml_needs(tmp_path):
-    paths = {"a/b": 'odd "name"\\x\x7f.md'}
+    paths = {"a/b": 'odd "name"\\x.md'}
     _write(tmp_path, render_paths(paths))
     assert load_paths(tmp_path) == paths
+    # DEL is escaped; such a path is refused on reading (a control character).
+    assert "\\u007F" in render_paths({"a/b": "a\x7f.md"})
+
+
+@pytest.mark.parametrize("page", ["a/README.md", "kitchen/INDEX.md", "chatsx/a.md",
+                                  "a/chats/b.md", "a/.gitx/b.md", "Gärten/küche.md"])
+def test_valid_paths(tmp_path, page):
+    _write(tmp_path, render_paths({"a/b": page}))
+    assert load_paths(tmp_path) == {"a/b": page}
 
 
 def test_render_empty(tmp_path):
@@ -67,6 +76,18 @@ def test_missing_file_is_empty(tmp_path):
     '"a/b" = 3',
     '"A B" = "a/b.md"',
     '"a/" = "a/b.md"',
+    # A case-variant of chats/, a .git folder, Spine's files at the top, control characters.
+    '"a/b" = "Chats/2026/x.md"',
+    '"a/b" = "CHATS/x.md"',
+    '"a/b" = ".git/x.md"',
+    '"a/b" = "a/.GIT/x.md"',
+    '"a/b" = "README.md"',
+    '"a/b" = "index.md"',
+    '"a/b" = "SCHEMA.md"',
+    '"a/b" = "a/b\\tc.md"',
+    '"a/b" = "a/b\\u0001.md"',
+    '"a/b" = "a/b\\u0085.md"',
+    '"a/b" = "a/b\\u007F.md"',
 ])
 def test_invalid_entry(tmp_path, line):
     _write(tmp_path, f"[paths]\n{line}\n")
@@ -115,6 +136,12 @@ def test_creation_folder_next_to_parent():
 def test_creation_folder_without_parent():
     assert creation_folder("garden/backup", None) == "garden"
     assert creation_folder("kitchen", None) == "kitchen"
+
+
+def test_creation_folder_never_chats():
+    """No topic page lies below chats/: a topic `chats` (a tag) gets its page at the root."""
+    assert creation_folder("chats", None) == ""
+    assert creation_folder("chats/old", None) == ""
 
 
 def test_new_path_draws_a_new_suffix_while_taken():

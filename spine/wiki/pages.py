@@ -47,7 +47,7 @@ from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageD
                                  parse_page_data, ref_of, render_link_page, render_page,
                                  template_headings, validate_page)
 from spine.wiki.paths import (PATHS_FILE, PathsFileError, creation_folder, load_paths, locate,
-                              new_path, render_paths)
+                              new_path, path_problem, render_paths)
 from spine.wiki.paths import suffix as random_suffix
 from spine.wiki.plan import (Action, PageRules, all_topics, keep_promotable, labels_into,
                              oversize_tokens, page_form, page_parent, plan_page, related,
@@ -357,6 +357,11 @@ class _Step:
                 parent = page_parent(topic, with_page)
                 path = self._new_path(topic, creation_folder(
                     topic, self.paths.get(parent) if parent is not None else None))
+            if path_problem(topic, path):
+                # Never so (scan_pages finds no page there, new paths avoid chats/): a guard.
+                self._fail(topic, f"its page cannot lie at {path}")
+                self.unkept.add(topic)
+                continue
             self.paths[topic] = path
             self.given.add(path.casefold())
 
@@ -721,10 +726,17 @@ class _Step:
     def _write_paths(self, pages: Collection[str]) -> bool:
         """Write `_meta/paths.toml`: the path of every page of `pages` found or made in this
         run, the kept path of a topic that rests, and of a topic without a page whose files are
-        not deleted (yet). Not written while it would be empty and is missing. Whether it holds
+        not deleted (yet); a line load_paths would refuse (path_problem) is left out and is a
+        problem. Not written while it would be empty and is missing. Whether it holds
         these paths now; a file that cannot be written is a problem."""
         paths = {**self.registry,
                  **{topic: path for topic, path in self.paths.items() if topic in pages}}
+        for topic, path in sorted(paths.items()):
+            # Never a line load_paths refuses: from then on no run could commit.
+            problem = path_problem(topic, path)
+            if problem:
+                self.report.problems.append(f"{PATHS_FILE}: {problem}; not kept")
+                del paths[topic]
         file = self.root / PATHS_FILE
         if not paths and not os.path.lexists(file):
             return True

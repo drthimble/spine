@@ -9,7 +9,9 @@ from spine.wiki.authors import kind_of
 from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
 from spine.wiki.repo import LinkedFileError, refuse_linked
 
-_SKIP_NAMES = ("README.md", "INDEX.md")
+# Spine's files at the top of the wiki: never a page a fact goes to (nor are the year lists
+# chats/<year>/README.md). A README.md in a folder is a page.
+_TOP = ("README.md", "INDEX.md", "SCHEMA.md")
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,10 @@ class Edit:
 
 
 def _skipped(rel: Path) -> bool:
-    return rel.name in _SKIP_NAMES or any(part.startswith("_") for part in rel.parts)
+    parts = rel.parts
+    return (rel.as_posix() in _TOP
+            or (len(parts) == 3 and parts[0] == "chats" and parts[2] == "README.md")
+            or any(part.startswith("_") for part in parts))
 
 
 def _linked(repo: Path, file: Path) -> bool:
@@ -71,8 +76,9 @@ def _page(repo: Path, file: Path) -> PageInfo | None:
 
 
 def page_index(repo: Path) -> list[PageInfo]:
-    """Every `*.md` page of the facts wiki checkout `repo`, sorted by path, without README.md,
-    INDEX.md, paths with a segment that starts with `_`, linked files (_linked) and every page
+    """Every `*.md` page of the facts wiki checkout `repo`, sorted by path, without Spine's files
+    at the top (README.md, INDEX.md, SCHEMA.md), the year lists chats/<year>/README.md, paths
+    with a segment that starts with `_`, linked files (_linked) and every page
     that is not a human page (kind_of(author) != "human"). `title` is the first H1 (else the file
     name), `template` and `description` come from the front matter ("" if missing), `headings`
     are the other headings, as written."""

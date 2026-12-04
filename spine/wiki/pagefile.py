@@ -341,8 +341,8 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
     of a ref that is not a source of `data`, or of a page outside the repo or written otherwise
     than page_ref writes it, stays plain text. A human page cited by a list entry (state,
     decisions, rejected, history, a claim of a contradiction) whose text it quotes (`quoted`)
-    gets a ✓; a marker in running text never does. `$checked` lists every human page of
-    `ctx.pages` with ✓. Lists are one line per entry, `—` when empty; the history is newest
+    gets a ✓; a marker in running text never does. `$checked` links every human page of
+    `ctx.pages`, without ✓ (✓ means only a quote word for word). Lists are one line per entry, `—` when empty; the history is newest
     first; three or more line ends become two, and the page ends with one."""
     at = posixpath.dirname(path)
     content = data.content
@@ -386,7 +386,7 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
                 for ref in data.sources if ref not in ctx.chats and not _is_page(ref)]
     sources += [f"- {_page_source(ref, data, ctx, at)}"
                 for ref in sorted(ref for ref in data.sources if _is_page(ref))]
-    checked = [f"{CHECKED} [{escape(page.title)}]({_href(page.path, at)})"
+    checked = [f"[{escape(page.title)}]({_href(page.path, at)})"
                for page in sorted(ctx.pages.values(), key=lambda page: page.path)
                if page.kind == "human"]
     values = {
@@ -423,7 +423,8 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
     human pages, made without the LLM. The front matter (`author: "spine"`, the topic, its title
     as PageContent.empty makes it, no description, `tags` the topic, `parent` the context's
     `parent_topic`, `updated` the newest of the listed pages', `synthesized: false`, `sources`
-    the number of listed pages), a blank line, then `template` (a checked link list template
+    the number of listed pages, `stale_after: "never"`: it states nothing itself, so it never
+    goes out of date), a blank line, then `template` (a checked link list template
     text) filled in: `$title`, `$pages` (per human page of `ctx.pages` by path, a link by its
     title, with ` — ` and its description if it has one; an agent page is never listed),
     `$subtopics` and `$related` as on a page (render_page)."""
@@ -434,7 +435,7 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
     front = {"author": SPINE, "topic_id": topic, "title": title, "description": "",
              "tags": [topic], "parent": ctx.parent_topic,
              "updated": max((page.updated for page in pages if page.updated), default=None),
-             "synthesized": False, "sources": len(pages)}
+             "synthesized": False, "sources": len(pages), "stale_after": "never"}
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
         _link(link, at, " ") for link in ctx.see_also + ctx.related]
     lines = (f"- [{escape(page.title)}]({_href(page.path, at)})"

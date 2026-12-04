@@ -44,7 +44,8 @@ name, so a name never collides. Spine finds its pages **by their head**, `author
 
 The page's headings come from the page template of the wiki's language pack. A page shows, in
 this order (the headings of the shipped `en` pack): the title; **Checked** (a line, "Geprüft" in
-the `de` pack: the pages of people the page rests on, each as `✓ [Title](path)`); an overview;
+the `de` pack: the pages of people the page rests on, each as a plain link `[Title](path)`,
+without ✓); an overview;
 the number of chats and their dates; **Related**: the parent topic, the `see_also` entries, then
 up to `related_limit` topics with a page that share at least `related_min_shared` chats;
 **Contents**, the contents line; **Current state**; the sections the LLM chooses for the topic;
@@ -86,7 +87,8 @@ any path outside `chats/` and the folders starting with `_`, is a source of the 
 - **A list of links without an LLM.** When only pages of people flow into a topic (no chat, no
   page of an agent), its page is a list: the topic's title (the last segment, words in capitals),
   per page a link with its title and `description`, the subtopics and the related topics. No call
-  is made and the page has no page data (`synthesized: false`). When a chat or an agent page
+  is made and the page has no page data (`synthesized: false`); it never goes out of date
+  (`stale_after: "never"`: it states nothing itself). When a chat or an agent page
   joins, the page is built anew (`new`).
 - **Otherwise** the page is a summary, built from chats and pages together, with "Checked" and
   "Contradictions" parts. **Rank when sources disagree: a page of a person over a chat over a page of

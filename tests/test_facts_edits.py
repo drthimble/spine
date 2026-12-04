@@ -5,6 +5,7 @@ import pytest
 from spine.facts.edits import (Edit, PageInfo, apply, check_edits, context, fit_old, page_index,
                                valid_edits,
                                with_line_ends)
+from spine.wiki.pagefile import SCHEMA_MD
 
 
 def _write(root, rel: str, text: str) -> None:
@@ -13,12 +14,13 @@ def _write(root, rel: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def test_page_index_skips_readme_index_and_underscore(tmp_path):
+def test_page_index_skips_spines_files_at_the_top_and_underscore(tmp_path):
     _write(tmp_path, "README.md", "# Wiki\n")
     _write(tmp_path, "INDEX.md", "# Index\n")
+    _write(tmp_path, "SCHEMA.md", "# Schema\n")
+    _write(tmp_path, "chats/2026/README.md", "# 2026\n")
     _write(tmp_path, "_drafts/x.md", "# X\n")
     _write(tmp_path, "a/_b.md", "# B\n")
-    _write(tmp_path, "sub/README.md", "# Sub\n")
     _write(tmp_path, "ports.md", "---\ntemplate: fact\ndescription: Ports\nupdated: 2026-01-01\n"
                                  "---\n\n# Port list\n\n## Grafana\n\ntext\n")
     _write(tmp_path, "hosts/nas.md", "no title here\n")
@@ -29,6 +31,19 @@ def test_page_index_skips_readme_index_and_underscore(tmp_path):
     assert got[1].title == "Port list"
     assert (got[1].template, got[1].description) == ("fact", "Ports")
     assert got[1].headings == ("## Grafana",)
+
+
+def test_page_index_offers_a_readme_in_a_folder_never_spines_schema(tmp_path):
+    """Spine's SCHEMA.md at the top is never a target (a fact there would be overwritten by the
+    next run of the wiki sink); a README.md in a folder is a person's page like any other."""
+    _write(tmp_path, "SCHEMA.md", SCHEMA_MD.read_text(encoding="utf-8"))
+    _write(tmp_path, "README.md", "# x\n")
+    _write(tmp_path, "kitchen/kitchen-aaaaaa.md",
+           '---\nauthor: "spine"\ntopic_id: "kitchen"\n---\n# Kitchen\n')
+    _write(tmp_path, "kitchen/README.md",
+           '---\nauthor: "tc"\ntags: ["kitchen"]\n---\n# Kitchen area\n')
+    _write(tmp_path, "chats/README.md", "# Chats by hand\n")
+    assert [p.path for p in page_index(tmp_path)] == ["chats/README.md", "kitchen/README.md"]
 
 
 def test_page_index_holds_human_pages_only(tmp_path):

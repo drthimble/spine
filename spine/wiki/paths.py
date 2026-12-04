@@ -18,7 +18,7 @@ from typing import Literal
 from spine.enrich.schema import TOPIC_PATH
 from spine.errtext import os_reason
 from spine.wiki.repo import refuse_linked
-from spine.wiki.sources import SEGMENT
+from spine.wiki.sources import SEGMENT, usable_page_path
 
 PATHS_FILE = "_meta/paths.toml"
 _HEADER = ("# written by spine: where each topic page lies; move a page in the wiki, not here\n"
@@ -50,9 +50,8 @@ def load_paths(repo: Path) -> dict[str, str]:
 
 def parse_paths(data: bytes) -> dict[str, str]:
     """The topic pages' paths of the content `data` of a `_meta/paths.toml` (see load_paths).
-    Raises PathsFileError on data that is no UTF-8, invalid TOML, a key besides `[paths]`, a key
-    that is no topic id, or a value that is no path of a `.md` file inside the repo, outside
-    `chats/` and every `_` folder."""
+    Raises PathsFileError on data that is no UTF-8, invalid TOML, a key besides `[paths]`, or an
+    entry path_problem refuses."""
     try:
         parsed = tomllib.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
@@ -65,21 +64,23 @@ def parse_paths(data: bytes) -> dict[str, str]:
     if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
         raise PathsFileError(f"{PATHS_FILE}: [paths] must map topic ids to paths")
     for topic, page in table.items():
-        if not (TOPIC_PATH.fullmatch(topic) or SEGMENT.fullmatch(topic)):
-            raise PathsFileError(f"{PATHS_FILE}: {topic!r} is not a topic id")
-        if not _page_path(page):
-            raise PathsFileError(
-                f"{PATHS_FILE}: {topic!r} = {page!r} is not the path of a .md file in the wiki "
-                "(outside chats/ and _ folders)")
+        problem = path_problem(topic, page)
+        if problem:
+            raise PathsFileError(f"{PATHS_FILE}: {problem}")
     return dict(table)
 
 
-def _page_path(page: str) -> bool:
-    """Whether `page` is a relative path with `/` of a `.md` file that stays inside the repo and
-    lies neither below `chats/` nor below a folder (or is a file) starting with `_`."""
-    segments = page.split("/")
-    return (page.endswith(".md") and segments[0] != "chats"
-            and all(seg not in ("", ".", "..") and not seg.startswith("_") for seg in segments))
+def path_problem(topic: str, page: str) -> str | None:
+    """Why `topic` = `page` cannot stand in paths.toml (without the file's name), None when it
+    can: the topic is no topic id (a topic path, or one segment), or the page is no path a topic
+    page may lie at (sources.usable_page_path)."""
+    if not (TOPIC_PATH.fullmatch(topic) or SEGMENT.fullmatch(topic)):
+        return f"{topic!r} is not a topic id"
+    if not usable_page_path(page):
+        return (f"{topic!r} = {page!r} is not the path of a .md file in the wiki (outside "
+                "chats/, .git and _ folders, not README.md, INDEX.md or SCHEMA.md at the top, "
+                "no control character)")
+    return None
 
 
 def render_paths(paths: Mapping[str, str]) -> str:
@@ -101,11 +102,14 @@ def suffix() -> str:
 
 def creation_folder(topic: str, parent_path: str | None) -> str:
     """The folder a new page of `topic` goes into: that of its parent's page at `parent_path`
-    ("" at the root), else the topic's first segment."""
+    ("" at the root), else the topic's first segment (the root for `chats`)."""
     if parent_path is not None:
         folder = PurePosixPath(parent_path).parent.as_posix()
         return "" if folder == "." else folder
-    return topic.split("/")[0]
+    first = topic.split("/")[0]
+    # No topic page lies below chats/ (usable_page_path): the page of a tag `chats` goes to the
+    # root.
+    return "" if first == "chats" else first
 
 
 def new_path(topic: str, folder: str, taken: Callable[[str], bool],

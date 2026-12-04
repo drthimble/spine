@@ -31,7 +31,11 @@ from spine.wiki.topics import TopicsFile, canonical, normalize_label
 SEGMENT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # Spine's files at the top of the repo, never pages.
 _TOP = ("README.md", "INDEX.md", "SCHEMA.md")
+# A control character (C0, DEL, C1): never in the path of a topic page.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 WIKI_SCHEMA = "wiki-schema.toml"
+# Why a topic page at a path usable_page_path refuses (below chats/, say) is not used.
+NOT_HERE = "a topic page cannot lie here (below chats/, say); not used, move it out"
 # An ATX heading of level 1.
 _H1 = re.compile(r" {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\r?")
 
@@ -76,7 +80,9 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
     file without a front matter or without `author` (also listed in `without_author`).
     Unreadable: a symbolic link (a linked folder, named by the link, too; never opened), a file
     that is not UTF-8 or cannot be read, a front matter parse_page_front_matter refuses, a
-    topic page without a valid `topic_id` (a topic path, or one segment). A reason never names
+    topic page without a valid `topic_id` (a topic path, or one segment), a topic page at a
+    path where none may lie (usable_page_path refuses it: below `chats/`, say), which is then
+    no page of its topic. A reason never names
     a machine path. A `tags` that is no list (`tags: homelab`) gives a page no tags and is named
     (PageScan.tags_no_list); an empty one (`tags:`) is no tags. `.git` is not entered."""
     repo = Path(repo)
@@ -116,11 +122,14 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             continue
         if kind == "topic":
             topic_id = front.get("topic_id")
-            if isinstance(topic_id, str) and (TOPIC_PATH.fullmatch(topic_id)
-                                              or SEGMENT.fullmatch(topic_id)):
-                spine.setdefault(topic_id, []).append(path)
-            else:
+            if not (isinstance(topic_id, str) and (TOPIC_PATH.fullmatch(topic_id)
+                                                   or SEGMENT.fullmatch(topic_id))):
                 unreadable.append((path, f"topic_id: {topic_id!r} is no topic path"))
+            elif not usable_page_path(path):
+                # Not its topic's page: the topic goes on as if this file were not here.
+                unreadable.append((path, NOT_HERE))
+            else:
+                spine.setdefault(topic_id, []).append(path)
             continue
         name = author.strip() if isinstance(author, str) and author.strip() else None
         if name is None:
@@ -136,6 +145,20 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             tags=_tags(tags), body=body, body_fp=_body_fp(body))
     return PageScan(pages, {topic: tuple(sorted(paths)) for topic, paths in sorted(spine.items())},
                     tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)))
+
+
+def usable_page_path(page: str) -> bool:
+    """Whether a topic page may lie at `page`: a relative path with `/` of a `.md` file that
+    stays inside the repo, without a control character, neither one of Spine's files at the top
+    (`_TOP`) nor below `chats/` or in a `.git` folder (each in any letter case: a
+    case-insensitive file system mixes them up), nor below a folder (or a file) starting with
+    `_`."""
+    segments = page.split("/")
+    return (page.endswith(".md") and not _CONTROL.search(page)
+            and segments[0].casefold() != "chats"
+            and page.casefold() not in {name.casefold() for name in _TOP}
+            and all(seg not in ("", ".", "..") and not seg.startswith("_")
+                    and seg.casefold() != ".git" for seg in segments))
 
 
 def page_topics_of(page: PageRecord,

@@ -671,7 +671,7 @@ def test_checked_only_for_verbatim_quotes():
     # A rejection is checked only if its option is quoted too ("Port 8889" is not).
     assert f"- ~~Port 8889~~: {HINDSIGHT} ([Ports](ports.md))" in lines
     assert "Siehe ([Ports](ports.md))." in lines
-    assert "**Geprüft:** ✓ [Ports](ports.md)" in lines
+    assert "**Geprüft:** [Ports](ports.md)" in lines
     assert "- [Ports](ports.md) · tcgoellnitz · 2026-10-01" in lines
     # `updated` is the newest date of the chats and the pages among the sources.
     assert parse_front_matter(text)["updated"] == "2026-10-01"
@@ -770,7 +770,8 @@ def test_link_page():
     assert list(front.items()) == [
         ("author", "spine"), ("topic_id", "homelab/dns-server"), ("title", "Dns Server"),
         ("description", ""), ("tags", ["homelab/dns-server"]), ("parent", "homelab"),
-        ("updated", "2026-11-02"), ("synthesized", False), ("sources", 2)]
+        ("updated", "2026-11-02"), ("synthesized", False), ("sources", 2),
+        ("stale_after", "never")]
     body = _body(text)
     assert body.startswith("\n# Dns Server\n")
     assert "\n- [Hosts](hosts.md)\n- [Ports](ports.md) — Alle Ports\n" in body

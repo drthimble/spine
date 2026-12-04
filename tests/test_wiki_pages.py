@@ -15,7 +15,7 @@ from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.paths import load_paths
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
-from spine.wiki.sources import scan_pages
+from spine.wiki.sources import NOT_HERE, scan_pages
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
@@ -1081,6 +1081,48 @@ def test_moved_page_written_where_it_lies(tmp_path):
     assert "[Page homelab/backup-mac](infra/backup.md)" in index
 
 
+def test_a_topic_page_moved_into_chats_is_no_page_of_its_topic(tmp_path):
+    """A person moves a topic page into chats/, where no topic page may lie: three runs name it
+    (unreadable), leave it as it is and write the page again at its kept path; paths.toml stays
+    readable and never names chats/."""
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
+    run(tmp_path)
+    kept = load_paths(tmp_path)["kitchen"]
+    moved = tmp_path / "chats" / "2026" / "kitchen.md"
+    moved.parent.mkdir(parents=True)
+    (tmp_path / kept).rename(moved)
+    text = moved.read_bytes()
+    for _ in range(3):
+        report, _ = run(tmp_path, today=LATER)
+        assert (report.failures, report.problems, report.copies) == ([], [], ())
+        assert report.unreadable_pages == (("chats/2026/kitchen.md", NOT_HERE),)
+        assert load_paths(tmp_path) == {"kitchen": kept}
+        assert moved.read_bytes() == text
+        assert "[Seitan](seitan.md)" in page(tmp_path, "kitchen")
+
+
+def test_a_tag_chats_gets_its_page_at_the_root(tmp_path):
+    human(tmp_path, "notes/export.md", "chats", title="Export")
+    report, _ = run(tmp_path)
+    assert (report.failures, report.problems) == ([], [])
+    assert load_paths(tmp_path) == {"chats": "chats-aaaaaa.md"}
+    assert "[Export](notes/export.md)" in page(tmp_path, "chats")
+
+
+def test_paths_toml_never_gets_a_line_load_paths_refuses(tmp_path, monkeypatch):
+    """A kept path where no topic page may lie (never so: load_paths refuses it; here faked)
+    fails its topic and is left out of paths.toml, which stays readable."""
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
+    monkeypatch.setattr("spine.wiki.pages.load_paths",
+                        lambda root: {"kitchen": "chats/2026/kitchen.md"})
+    report, _ = run(tmp_path)
+    assert report.failures == [("kitchen", "its page cannot lie at chats/2026/kitchen.md")]
+    assert any(problem.startswith("_meta/paths.toml: 'kitchen' = 'chats/2026/kitchen.md'")
+               and problem.endswith("; not kept") for problem in report.problems)
+    assert not (tmp_path / "chats").exists()
+    assert load_paths(tmp_path) == {}
+
+
 def test_copy_left_and_reported(tmp_path):
     _homelab(tmp_path)
     run(tmp_path, PageBot())
@@ -1119,7 +1161,7 @@ def test_adopted_page_gets_new_page_beside_it(tmp_path):
     assert (saved.reason, saved.regenerated, saved.since_regen) == ("new", TODAY, 2)
     assert list(saved.sources) == [*b, f"@{BACKUP}", b4]
     text = page(tmp_path, "homelab/backup-mac")
-    assert "**Geprüft:** ✓ [Page homelab/backup-mac](backup-mac-bbbbbb.md)" in text
+    assert "**Geprüft:** [Page homelab/backup-mac](backup-mac-bbbbbb.md)" in text
     assert valid(tmp_path, "homelab/backup-mac") == []
     assert "- [Page homelab/backup-mac](backup-mac-cccccc.md): " in page(tmp_path, "homelab")
     # The next run: nothing to do, the adopted file still as it is.

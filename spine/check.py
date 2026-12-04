@@ -288,8 +288,10 @@ def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
     copy (wiring.wiki_settings): a fail when its _meta/wiki.toml is missing
     (`wiki.settings_missing`: the sink does not run), cannot be read or is invalid; an ok line
     `pages built by <maintainer>` when another instance builds its pages, `no topic pages
-    (pages = false)` when nobody does; None when this instance builds them (builds_pages with
-    spine.toml's author), and before the wiki has a working copy (check_repo refuses it: the
+    (pages = false)` when nobody does, an ok line that no wiki sink of this instance builds
+    them when it maintains a facts sink's wiki with pages on but has no wiki sink for that wiki
+    (_builds_pages_here); None when this instance builds them (builds_pages with spine.toml's
+    author), and before the wiki has a working copy (check_repo refuses it: the
     sink's own line says why)."""
     subject = f"sink {sink.name!r}"
     try:
@@ -301,10 +303,20 @@ def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
     except wiring.SinkSetupError as exc:
         return CheckResult("fail", subject, coded(exc.text.removeprefix(f"{subject}: "), exc.text))
     if builds_pages(settings, cfg.author):
-        return None
+        if sink.provider == "wiki" or _builds_pages_here(cfg, sink):
+            return None
+        return CheckResult("ok", subject, "pages = true, but no wiki sink of this instance "
+                                          "builds them; add one for this wiki to build them")
     if not settings.pages:
         return CheckResult("ok", subject, "no topic pages (pages = false)")
     return CheckResult("ok", subject, f"pages built by {settings.maintainer}")
+
+
+def _builds_pages_here(cfg: Config, sink: SinkConfig) -> bool:
+    """Whether a wiki sink of `cfg` writes the wiki of the facts sink `sink`: one of the same
+    connection (a facts sink always has one)."""
+    return any(other.provider == "wiki" and other.connection == sink.connection
+               for other in cfg.sinks.values())
 
 
 def _check_facts(subject: str, sink: SinkConfig) -> CheckResult:

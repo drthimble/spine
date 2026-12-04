@@ -148,7 +148,8 @@ def parse_front_matter(text: str) -> dict:
 def parse_page_front_matter(text: str) -> dict:
     """The front matter of a person's or an agent's page: parse_front_matter, and a key with no
     value followed directly by YAML list lines (`- item`, any indentation) is the list of those
-    items, as strings (a quoted item read as JSON). How people type `tags`. Spine's own files
+    items, as strings (a quoted item read as JSON); blank and comment lines among them are
+    skipped and a comment after an item (` # …`) is dropped. How people type `tags`. Spine's own files
     never use it: chat files and topic pages are read by parse_front_matter. A multi-line
     scalar (`description: >`) is still refused, naming its first line."""
     return _parse_front(text, block_lists=True)
@@ -156,6 +157,24 @@ def parse_page_front_matter(text: str) -> dict:
 
 # A line of a YAML block list: any indentation, `-`, a blank, the item.
 _BLOCK_ITEM = re.compile(r"[ \t]*- (.*?)\s*")
+
+
+# A comment at the end of a line: a blank, `#` and the rest, as YAML reads it.
+_INLINE_COMMENT = re.compile(r"\s+#.*")
+
+
+def _block_item(written: str) -> str:
+    """The item of a block list line, as a string: a quoted item read as JSON, else as written
+    (`5` too); a comment after it (` # …`) is dropped."""
+    if written.startswith('"'):
+        try:
+            item, at = json.JSONDecoder().raw_decode(written)
+        except ValueError:
+            item, at = None, 0
+        rest = written[at:].strip()
+        if isinstance(item, str) and (not rest or rest.startswith("#")):
+            return item
+    return _INLINE_COMMENT.sub("", written)
 
 
 def _parse_front(text: str, *, block_lists: bool) -> dict:
@@ -172,9 +191,13 @@ def _parse_front(text: str, *, block_lists: bool) -> dict:
             raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
         items = []
         if block_lists and not value.strip():
-            while number < end and (match := _BLOCK_ITEM.fullmatch(lines[number])):
-                item = _value(match.group(1))
-                items.append(item if isinstance(item, str) else match.group(1))
+            while number < end:
+                following = lines[number]
+                if following.strip() and not following.lstrip().startswith("#"):
+                    match = _BLOCK_ITEM.fullmatch(following)
+                    if match is None:
+                        break
+                    items.append(_block_item(match.group(1)))
                 number += 1
         front[key.strip()] = items if items else _value(value.strip())
     return front

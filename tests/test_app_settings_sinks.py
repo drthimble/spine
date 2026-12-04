@@ -2268,7 +2268,7 @@ def test_the_regen_button_is_the_maintainers_with_pages_only(client, complete):
     write_wiki_settings(repo, pages=True)
     form_ = _regen_form(_card(_page(client), "wiki"), HOME)
     assert form_.one("button[type=submit]").text == "Alle Themenseiten neu bauen"
-    assert "kostet einen Aufruf je Seite" in form_["onsubmit"]
+    assert "Linklisten kosten nichts" in form_["onsubmit"]
 
 
 def test_the_regen_button_rebuilds_all_pages_by_a_job(client, complete, runner):

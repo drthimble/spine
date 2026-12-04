@@ -963,8 +963,8 @@ settings_hint = "Die Einstellungen stehen in der _meta/wiki.toml des Wikis, und 
 settings_save = "Einstellungen ändern"
 settings_title = "Wiki-Einstellungen ändern"
 regen = "Alle Themenseiten neu bauen"
-regen_confirm = "Baut jede Themenseite über das LLM neu; kostet einen Aufruf je Seite. Fortfahren?"
-regen_hint = "Baut jede Themenseite aus allen ihren Chats neu (spine wiki regen --all)."
+regen_confirm = "Baut jede Themenseite über das LLM neu; kostet mindestens einen Aufruf je Themenseite, die das LLM baut, Linklisten kosten nichts. Fortfahren?"
+regen_hint = "Baut jede Themenseite aus allen ihren Chats und Seiten neu (spine wiki regen --all)."
 # Ohne Autor (Karte Autor) gibt es kein Wiki; mit Sprachmodell und noch ohne Home-Wiki der Zusatz.
 needs_author_html = 'Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt <a href="{href}">Autor</a> ein.'
 needs_author_home = "Sobald er gesetzt ist, legt die App das Home-Wiki an."

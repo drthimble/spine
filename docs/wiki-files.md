@@ -187,7 +187,8 @@ the next one.
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
-  `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
+  `spine/wiki/templates/`, so edits to them are lost, all but the `ignore` line of
+  `wiki-schema.toml`. `SCHEMA.md` tells a reader (a person or an
   agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
   - `[frontmatter]`: every page has an `author`; `stale_after` (days or `"never"`) and `template`

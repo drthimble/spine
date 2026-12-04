@@ -177,7 +177,8 @@ Two switches of every wiki, the home wiki as well as any other:
   `chats` writes no chat file, and a run that left chats out says so once (`NOTE: this wiki
   does not accept chats …`). Those chats count as delivered: once `chats` is back in `accepts`,
   only `spine sync --replay` writes their files. `spine check` names a missing or invalid settings file (for facts sinks too), and who builds the pages
-  when it is another instance (`pages built by <maintainer>`). `maintain_pages` in `spine.toml`
+  when it is another instance (`pages built by <maintainer>`), and a facts wiki you maintain with
+  `pages = true` for which no wiki sink here builds the pages. `maintain_pages` in `spine.toml`
   is an error that points here.
 
 ## Deleting a chat
