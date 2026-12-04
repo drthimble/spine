@@ -34,7 +34,7 @@ class PageRecord:
     `.md`; `updated` a date YYYY-MM-DD or None; `tags` the strings of the `tags` list as
     written; `body` the text after the front matter (the whole text without one); `body_fp` the
     fingerprint of the body (as chatfile.body_fingerprint makes it): what a topic page keeps of
-    the page."""
+    the page; `template` the front matter's `template` ("" without one)."""
     path: str
     kind: Literal["human", "agent"]
     author: str | None
@@ -44,6 +44,7 @@ class PageRecord:
     tags: tuple[str, ...]
     body: str
     body_fp: str
+    template: str = ""
 
     @property
     def ref(self) -> str:

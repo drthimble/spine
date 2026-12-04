@@ -6,7 +6,7 @@ import pytest
 
 from spine.enrich.llm import AnswerCutOff, Completion, LLMTally
 from spine.facts.edits import Edit, PageInfo
-from spine.facts.llm import ROUTE_BATCH, FactsLLMError, page_edits, route
+from spine.facts.llm import ROUTE_BATCH, FactsLLMError, page_edits, route, route_by_tags
 from spine.facts.store import Fact
 from tests.fakes import FakeChatClient
 
@@ -73,6 +73,57 @@ def test_route_batches_over_60_facts():
     assert result == ["hosts/nas.md"] * n
     assert len(client.calls) == 2
 
+
+
+def tagged(n: int, *tags: str) -> Fact:
+    return Fact(f"doc{n}", "2026-01-02", "nas", "setting", f"key{n}", f"value{n}", "home", "new",
+                "chat", tags=tags)
+
+
+def test_index_text_names_tags():
+    page = PageInfo("hosts/nas.md", "NAS", "", "", (), ("homelab", "Homelab/NAS"))
+    client = FakeChatClient([reply(routes=[{"index": 0, "path": "hosts/nas.md"}])])
+    route(client, [page], [fact()], LLMTally())
+    assert "  tags: homelab, Homelab/NAS" in client.calls[0][0][-1]["content"]
+
+
+def test_route_by_tags_no_call_without_page():
+    """Facts whose tags are on no human page cost no call and get None; the one call's index
+    names only the pages with matching tags."""
+    index = [PageInfo("homelab/ports.md", "Ports", "", "", (), ("homelab",)),
+             PageInfo("misc.md", "Misc", "", "", ())]
+    facts = [tagged(0, "kitchen"), tagged(1, "homelab"), tagged(2, "kitchen")]
+    client = FakeChatClient([reply(routes=[{"index": 0, "path": "homelab/ports.md"}])])
+    tally = LLMTally()
+    assert route_by_tags(client, index, facts, tally) == [None, "homelab/ports.md", None]
+    assert tally.calls == 1 and len(client.calls) == 1
+    user = client.calls[0][0][-1]["content"]
+    assert "homelab/ports.md" in user and "misc.md" not in user
+    assert "value1" in user and "value0" not in user and "value2" not in user
+
+
+def test_route_by_tags_groups():
+    """One call per set of matching pages, each with only those pages; the answers in the order
+    of the facts."""
+    index = [PageInfo("homelab/ports.md", "Ports", "", "", (), ("homelab",)),
+             PageInfo("kitchen/pasta.md", "Pasta", "", "", (), ("kitchen",)),
+             PageInfo("all.md", "All", "", "", (), ("homelab", "kitchen"))]
+    facts = [tagged(0, "kitchen"), tagged(1, "homelab"), tagged(2, "kitchen"),
+             tagged(3, "garden")]
+    client = FakeChatClient([
+        reply(routes=[{"index": 0, "path": "kitchen/pasta.md"}, {"index": 1, "path": None}]),
+        reply(routes=[{"index": 0, "path": "all.md"}])])
+    assert route_by_tags(client, index, facts, LLMTally()) == [
+        "kitchen/pasta.md", "all.md", None, None]
+    first, second = (call[0][-1]["content"] for call in client.calls)
+    assert "value0" in first and "value2" in first and "value1" not in first
+    assert "kitchen/pasta.md" in first and "all.md" in first and "homelab/ports.md" not in first
+    assert "value1" in second and "value0" not in second
+    assert "homelab/ports.md" in second and "all.md" in second and "kitchen/pasta.md" not in second
+
+
+def test_route_by_tags_without_facts_makes_no_call():
+    assert route_by_tags(FakeChatClient([]), INDEX, [], LLMTally()) == []
 
 TEXT = "# NAS\n\n| port | use |\n|---|---|\n| 22 | ssh |\n| 80 | web |\n"
 

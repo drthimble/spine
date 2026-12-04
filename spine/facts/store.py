@@ -136,7 +136,9 @@ class FactStore:
         ValueError): the files are the truth, whatever the dates. A fact without an entry is
         added, open. One with the same value, exactly, only takes the evidence (chat, date,
         user, title, chat file, tags, kind, status, origin): its proposal stays, and a settled
-        entry stays settled, aging from its decision. One with another value overwrites the
+        entry stays settled, aging from its decision; only an `unrouted` one whose tags changed
+        (as a set) is open again, as a page may match them now (not counted as new). One with
+        another value overwrites the
         entry as put does: open again, its proposal deleted, that proposal's other entries
         unassigned. Then every open entry of `sink` whose key is in none of `facts` is deleted,
         with its proposal (whose other entries become unassigned); settled entries (tombstones)
@@ -149,22 +151,24 @@ class FactStore:
             by_key[fact_key(fact)] = fact
         new = 0
         with self._con:
-            rows = {(norm_key, norm_scope): (entry_id, proposal, value, settled)
-                    for entry_id, norm_key, norm_scope, proposal, value, settled
+            rows = {(norm_key, norm_scope): (entry_id, proposal, value, settled, tags)
+                    for entry_id, norm_key, norm_scope, proposal, value, settled, tags
                     in self._con.execute(
-                        "SELECT id, norm_key, norm_scope, proposal, value, settled "
+                        "SELECT id, norm_key, norm_scope, proposal, value, settled, tags "
                         "FROM fact_inbox WHERE sink = ?", (sink,))}
             for key, fact in by_key.items():
                 if key not in rows:
                     self._insert(sink, fact)
                     new += 1
                     continue
-                entry_id, proposal, value, _ = rows[key]
+                entry_id, proposal, value, settled, tags = rows[key]
                 if fact.value == value:
+                    reopen = settled == "unrouted" and set(json.loads(tags)) != set(fact.tags)
                     self._con.execute(
                         "UPDATE fact_inbox SET document_id = ?, chat_date = ?, user = ?, "
                         "title = ?, chat_path = ?, tags = ?, kind = ?, status = ?, origin = ? "
-                        "WHERE id = ?",
+                        + (", settled = NULL, settled_from = NULL " if reopen else "")
+                        + "WHERE id = ?",
                         (fact.document_id, fact.chat_date, fact.user, fact.title,
                          fact.chat_path, _values(fact)[-1], fact.kind, fact.status,
                          fact.origin, entry_id))
@@ -172,7 +176,7 @@ class FactStore:
                     self._overwrite(entry_id, proposal, fact)
                     new += 1
             gone = [(entry_id, proposal)
-                    for key, (entry_id, proposal, _, settled) in rows.items()
+                    for key, (entry_id, proposal, _, settled, _) in rows.items()
                     if key not in by_key and settled is None]
             self._delete_proposals([p for _, p in gone if p is not None])
             self._con.executemany("DELETE FROM fact_inbox WHERE id = ?",

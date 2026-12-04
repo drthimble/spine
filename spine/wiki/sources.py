@@ -142,7 +142,8 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             path=path, kind="agent" if kind == "agent" else "human", author=name,
             title=_title(front, body, path), description=_string(front.get("description")),
             updated=front["updated"] if is_date(front.get("updated")) else None,
-            tags=_tags(tags), body=body, body_fp=_body_fp(body))
+            tags=_tags(tags), body=body, body_fp=_body_fp(body),
+            template=_string(front.get("template")))
     return PageScan(pages, {topic: tuple(sorted(paths)) for topic, paths in sorted(spine.items())},
                     tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)))
 

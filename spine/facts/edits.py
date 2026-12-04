@@ -2,16 +2,14 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from spine.wiki.authors import kind_of
-from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_front_matter
-from spine.wiki.repo import LinkedFileError, refuse_linked
-
-# Spine's files at the top of the wiki: never a page a fact goes to (nor are the year lists
-# chats/<year>/README.md). A README.md in a folder is a page.
-_TOP = ("README.md", "INDEX.md", "SCHEMA.md")
+from spine.wiki.chatfile import front_matter_end
+from spine.wiki.records import PageRecord
+from spine.wiki.sources import read_ignore, scan_pages
+from spine.wiki.topics import normalize_label
 
 
 @dataclass(frozen=True)
@@ -21,6 +19,7 @@ class PageInfo:
     template: str
     description: str
     headings: tuple[str, ...]
+    tags: tuple[str, ...] = ()      # the page's tags, as written
 
 
 @dataclass(frozen=True)
@@ -32,61 +31,49 @@ class Edit:
     reason: str
 
 
-def _skipped(rel: Path) -> bool:
-    parts = rel.parts
-    return (rel.as_posix() in _TOP
-            or (len(parts) == 3 and parts[0] == "chats" and parts[2] == "README.md")
-            or any(part.startswith("_") for part in parts))
-
-
-def _linked(repo: Path, file: Path) -> bool:
-    """Whether `file` must not be read (refuse_linked: a symbolic link, one in a linked folder,
-    or outside `repo`): the facts wiki is shared, and a link's target must never reach the
-    LLM."""
-    try:
-        refuse_linked(repo, file)
-    except LinkedFileError:
-        return True
-    return False
-
-
-def _page(repo: Path, file: Path) -> PageInfo | None:
-    rel = file.relative_to(repo).as_posix()
-    text = file.read_text(encoding="utf-8", errors="replace")
-    try:
-        front = parse_front_matter(text)
-    except FrontMatterError:
-        front = {}
-    if kind_of(front.get("author")) != "human":
-        return None
-    title, headings, fenced = "", [], False
-    for line in text[front_matter_length(text):].splitlines():       # the body
+def _headings(body: str) -> tuple[str, ...]:
+    """The headings of `body` outside code blocks, as written, but the first H1 (the title)."""
+    headings, fenced, title = [], False, False
+    for line in body.splitlines():
         if line.lstrip().startswith("```"):
             fenced = not fenced
         if fenced or not line.startswith("#"):
             continue
         heading = line.strip()
         if heading.startswith("# ") and not title:
-            title = heading[2:].strip()
+            title = True
         else:
             headings.append(heading)
-    str_of = lambda key: front[key] if isinstance(front.get(key), str) else ""
-    return PageInfo(rel, title or file.stem, str_of("template"), str_of("description"),
-                    tuple(headings))
+    return tuple(headings)
+
+
+def _info(page: PageRecord) -> PageInfo:
+    return PageInfo(page.path, page.title, page.template, page.description,
+                    _headings(page.body), page.tags)
 
 
 def page_index(repo: Path) -> list[PageInfo]:
-    """Every `*.md` page of the facts wiki checkout `repo`, sorted by path, without Spine's files
-    at the top (README.md, INDEX.md, SCHEMA.md), the year lists chats/<year>/README.md, paths
-    with a segment that starts with `_`, linked files (_linked) and every page
-    that is not a human page (kind_of(author) != "human"). `title` is the first H1 (else the file
-    name), `template` and `description` come from the front matter ("" if missing), `headings`
-    are the other headings, as written."""
-    files = (f for f in repo.rglob("*.md")
-             if f.is_file() and not _skipped(f.relative_to(repo))
-             and ".git" not in f.relative_to(repo).parts and not _linked(repo, f))
-    pages = (_page(repo, f) for f in sorted(files, key=lambda f: f.relative_to(repo).as_posix()))
-    return [page for page in pages if page is not None]
+    """The human pages of the wiki checkout `repo`, sorted by path: the pages scan_pages reads
+    (with the wiki's `ignore` globs; so never Spine's files at the top, the year lists, a path
+    with a segment that starts with `_`, a linked file, a chat file, a file it cannot read) whose
+    kind is "human". `title`, `description` and `template` as scan_pages reads them, `headings`
+    the other headings of the body (_headings), `tags` as written."""
+    scan = scan_pages(repo, read_ignore(repo))
+    return [_info(scan.pages[path]) for path in sorted(scan.pages)
+            if scan.pages[path].kind == "human"]
+
+
+def _firsts(tags: Sequence[str]) -> set[str]:
+    """The first segments of `tags`, normalised like a label (empty ones dropped)."""
+    return {label.split("/")[0] for label in map(normalize_label, tags) if label}
+
+
+def pages_for(tags: Sequence[str], index: Sequence[PageInfo]) -> tuple[str, ...]:
+    """The paths of the pages of `index` (in its order) a fact with `tags` may go to: those with
+    a tag whose first segment is among the first segments of `tags` (both normalised like a
+    label). A page without tags matches nothing."""
+    wanted = _firsts(tags)
+    return tuple(page.path for page in index if _firsts(page.tags) & wanted)
 
 
 def _span(text: str, old: str) -> tuple[int, int] | str:

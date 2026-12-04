@@ -3,8 +3,7 @@ from __future__ import annotations
 import pytest
 
 from spine.facts.edits import (Edit, PageInfo, apply, check_edits, context, fit_old, page_index,
-                               valid_edits,
-                               with_line_ends)
+                               pages_for, valid_edits, with_line_ends)
 from spine.wiki.pagefile import SCHEMA_MD
 
 
@@ -47,14 +46,48 @@ def test_page_index_offers_a_readme_in_a_folder_never_spines_schema(tmp_path):
 
 
 def test_page_index_holds_human_pages_only(tmp_path):
-    _write(tmp_path, "topic.md", "---\nauthor: spine\n---\n# Topic\n")
+    """The pages scan_pages reads, human ones only: a page whose front matter cannot be read is
+    no page (scan_pages names it unreadable), so a fact never goes there."""
+    _write(tmp_path, "topic.md", "---\nauthor: spine\ntopic_id: topic\n---\n# Topic\n")
     _write(tmp_path, "chat.md", "---\nauthor: spine:tom\n---\n# Chat\n")
     _write(tmp_path, "agent.md", "---\nauthor: agent:claude\n---\n# Agent\n")
     _write(tmp_path, "human.md", "---\nauthor: Tom\n---\n# Human\n")
     _write(tmp_path, "noauthor.md", "# No author\n")
     _write(tmp_path, "broken.md", "---\nnot a pair\n---\n# Broken\n")
     _write(tmp_path, "_templates/fact.md", "---\ntemplate: fact\n---\n# Fact\n")
-    assert [p.path for p in page_index(tmp_path)] == ["broken.md", "human.md", "noauthor.md"]
+    assert [p.path for p in page_index(tmp_path)] == ["human.md", "noauthor.md"]
+
+
+def test_page_index_human_pages_with_tags(tmp_path):
+    """Only human pages, with their tags as written; never a topic page, an agent page, Spine's
+    facts files or a file the wiki's `ignore` globs leave out."""
+    _write(tmp_path, "wiki-schema.toml", 'ignore = ["skill/**"]\n')
+    _write(tmp_path, "homelab/ports.md",
+           '---\nauthor: tcgoellnitz\ntags: [homelab]\n---\n# Ports\n\n## Grafana\n')
+    _write(tmp_path, "homelab/homelab-aaaaaa.md",
+           '---\nauthor: spine\ntopic_id: homelab\ntags: [homelab]\n---\n# Homelab\n')
+    _write(tmp_path, "notes/agent.md",
+           '---\nauthor: agent:claude\ntags: [homelab]\n---\n# Agent notes\n')
+    _write(tmp_path, "_facts/a.json", '{"facts": []}\n')
+    _write(tmp_path, "skill/x.md", '---\nauthor: tcgoellnitz\ntags: [homelab]\n---\n# Skill\n')
+    (page,) = page_index(tmp_path)
+    assert page == PageInfo("homelab/ports.md", "Ports", "", "", ("## Grafana",), ("homelab",))
+
+
+def test_pages_for():
+    """A page matches when the first segment of one of its tags is the first segment of one of
+    the fact's tags, both normalised like a label; a page without tags never matches."""
+    backup = PageInfo("homelab/backup.md", "Backup", "", "", (), ("Homelab/Backup",))
+    bare = PageInfo("misc.md", "Misc", "", "", ())
+    kitchen = PageInfo("kitchen/pasta.md", "Pasta", "", "", (), ("Kitchen", "recipes"))
+    index = [backup, bare, kitchen]
+    assert pages_for(("homelab",), index) == ("homelab/backup.md",)
+    assert pages_for(("homelab/backup-mac",), index) == ("homelab/backup.md",)
+    assert pages_for(("kitchen",), index) == ("kitchen/pasta.md",)
+    assert pages_for(("Home_Lab",), index) == ()
+    assert pages_for(("garden",), index) == ()
+    assert pages_for(("homelab", "recipes"), index) == ("homelab/backup.md", "kitchen/pasta.md")
+    assert pages_for((), index) == ()
 
 
 def test_page_index_ignores_old_type_key(tmp_path):
@@ -75,9 +108,12 @@ def test_page_index_leaves_out_linked_pages(tmp_path):
     assert [p.path for p in page_index(repo)] == ["ports.md"]
 
 
-def test_page_index_survives_bad_front_matter(tmp_path):
-    _write(tmp_path, "p.md", "---\nnot a pair\n---\n# T\n")
-    assert page_index(tmp_path)[0].title == "T"
+def test_page_index_title_and_headings(tmp_path):
+    """The title as scan_pages reads it (the front matter's, else the first H1); the headings of
+    the body outside code blocks, the first H1 left out."""
+    _write(tmp_path, "p.md", "---\ntitle: Front\n---\n# T\n\n```\n# not\n```\n## A\n# B\n")
+    (page,) = page_index(tmp_path)
+    assert (page.title, page.headings) == ("Front", ("## A", "# B"))
 
 
 def test_apply_change_and_not_unique():

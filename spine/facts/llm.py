@@ -8,7 +8,7 @@ from pathlib import Path
 
 from spine.enrich.llm import (AnswerCutOff, InvalidAnswer, LLMCallError, LLMTally, ask_json,
                               strict_object)
-from spine.facts.edits import Edit, PageInfo, check_edits, fit_old, valid_edits
+from spine.facts.edits import Edit, PageInfo, check_edits, fit_old, pages_for, valid_edits
 from spine.facts.store import Fact
 
 ROUTE_BATCH = 60                       # facts per routing call
@@ -49,6 +49,8 @@ def _index_text(index: list[PageInfo]) -> str:
             lines.append(f"  template: {page.template}")
         if page.description:
             lines.append(f"  description: {page.description}")
+        if page.tags:
+            lines.append("  tags: " + ", ".join(page.tags))
         if page.headings:
             lines.append("  headings: " + " | ".join(page.headings))
         blocks.append("\n".join(lines))
@@ -147,6 +149,26 @@ def route(client, index: list[PageInfo], facts: list[Fact], tally: LLMTally) -> 
         user = (f"Index of the wiki:\n{_index_text(index)}\n\nFacts:\n{_facts_text(batch)}")
         result.extend(_ask(client, system, user, response_format, validate, tally,
                            "fact routing"))
+    return result
+
+
+def route_by_tags(client, index: list[PageInfo], facts: list[Fact],
+                  tally: LLMTally) -> list[str | None]:
+    """For each fact the path of its page, or None: only pages of `index` whose tags match the
+    fact's (pages_for) are offered. The facts with the same matching pages go to route together,
+    with only those pages as the index (ROUTE_BATCH facts per call); a fact no page matches gets
+    None without a call. In the order of `facts`. Raises FactsLLMError."""
+    groups: dict[tuple[str, ...], list[int]] = {}
+    for number, fact in enumerate(facts):
+        groups.setdefault(pages_for(fact.tags, index), []).append(number)
+    result: list[str | None] = [None] * len(facts)
+    for paths, numbers in groups.items():
+        if not paths:
+            continue
+        pages = [page for page in index if page.path in paths]
+        routes = route(client, pages, [facts[n] for n in numbers], tally)
+        for number, path in zip(numbers, routes, strict=True):
+            result[number] = path
     return result
 
 

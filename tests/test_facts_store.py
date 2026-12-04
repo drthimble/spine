@@ -352,6 +352,37 @@ def test_take_same_value_keeps_tombstone(store):
     assert _settled(store, "w") == {"a": "rejected"}
 
 
+def test_take_other_value_overwrites_a_tombstone(store):
+    """Another value for a rejected or confirmed key: open again, counted as new."""
+    store.take("w", [fact(key="a", value="1"), fact(key="b", value="1")])
+    a, b = (e.id for e in store.unassigned("w"))
+    store.reject_facts("w", store.add_proposal("w", "p.md", "change", "o", "n", "r", [a],
+                                               when="w"), [a])
+    store.resolve("w", store.add_proposal("w", "p.md", "change", "o", "n", "r", [b], when="w"),
+                  "confirmed")
+    assert _settled(store, "w") == {"a": "rejected", "b": "confirmed"}
+    assert store.take("w", [fact(key="a", value="2"), fact(key="b", value="2")]) == (2, 0)
+    assert _settled(store, "w") == {"a": None, "b": None}
+    assert {e.fact.key: (e.id, e.fact.value) for e in store.unassigned("w")} == {
+        "a": (a, "2"), "b": (b, "2")}
+
+
+def test_take_same_value_with_new_tags_reopens_unrouted(store):
+    """An unrouted entry whose chat now carries other tags (a page may match them now) is open
+    again; with the same tags it stays unrouted, and other tombstones stay as they are."""
+    store.take("w", [fact(key="a", tags=("kitchen",)), fact(key="b", tags=("kitchen",))])
+    a, b = (e.id for e in store.unassigned("w"))
+    store.settle("w", [a], "unrouted")
+    store.settle("w", [b], "same")
+    assert store.take("w", [fact(key="a", tags=("kitchen",)),
+                            fact(key="b", tags=("homelab",))]) == (0, 0)
+    assert _settled(store, "w") == {"a": "unrouted", "b": "same"}
+    assert store.take("w", [fact(key="a", tags=("homelab", "kitchen")),
+                            fact(key="b", tags=("homelab",))]) == (0, 0)
+    assert _settled(store, "w") == {"a": None, "b": "same"}
+    assert [(e.id, e.fact.tags) for e in store.unassigned("w")] == [(a, ("homelab", "kitchen"))]
+
+
 def test_take_gone_drops_entry_and_proposal(store):
     """A value gone from every file: its open entry goes, and the proposal it was on; that
     proposal's other entry is back in the basket."""
