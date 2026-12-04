@@ -90,7 +90,8 @@ class SinkConfig:
     # The wiki's remote, from the connection [wikis.<name>] its `wiki` names (None for a local
     # wiki), and its switches (WIKI_FORGE_KEYS): None when absent, but load_config gives a wiki
     # with a connection its effective branch and push_attempts (DEFAULT_BRANCH and
-    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names them. Whether it writes topic pages is the wiki's own _meta/wiki.toml (spine.wiki.settings).
+    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where neither table names them. Whether it
+    # writes topic pages is the wiki's own _meta/wiki.toml (spine.wiki.settings).
     forge: str | None = None              # wiki: a key of spine.wiki.forges.FORGES
     web_url: str | None = None            # wiki: the repo's page on the forge (FORGES)
     clone_url: str | None = None          # wiki: clone_url(web_url); origin must be exactly it

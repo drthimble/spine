@@ -119,8 +119,8 @@ def askpass(tmp_path, monkeypatch):
 
 
 def _squash_into_main(a, branch):
-    """What the forge does with a squash-merged pull request: the changes of `branch` as one
-    commit on main, pushed."""
+    """Someone squash-merges origin's `branch` into main on the forge: the changes of `branch`
+    as one commit on main, pushed."""
     fetch(a, None)
     assert merge_remote(a, "main") in ("up to date", "merged")
     git(a, "merge", "-q", "--squash", f"origin/{branch}")
@@ -649,15 +649,16 @@ def test_merge_with_both_sides_changed_merges(tmp_path):
 
 
 def test_squashed_changes_merge_without_conflict(tmp_path):
-    """spine's commits went out as a pull request that the forge squash-merged
-    (after another edit on main); the same changes on both sides merge without a conflict."""
+    """spine's commits reached main as one squashed commit (a copy on another branch, merged by
+    hand after another edit on main); the same changes on both sides merge without a
+    conflict."""
     origin, a, b = _base(tmp_path, {"README.md": "base\n", "pages/topic.md": "old\n"})
     _commit(b, "chat", {"chats/2026/c-1.md": "chat\n"})
     _commit(b, "page", {"pages/topic.md": "new\n"})
-    assert push(b, "spine/wiki", None, force=True).ok
+    assert push(b, "copy", None).ok
     _commit(a, "edit in the forge", {"README.md": "edited\n"})
     assert push(a, "main", None).ok
-    _squash_into_main(a, "spine/wiki")
+    _squash_into_main(a, "copy")
     fetch(b, None)
     assert merge_remote(b, "main") == "merged"
     assert (b / "pages/topic.md").read_text(encoding="utf-8") == "new\n"
@@ -744,8 +745,8 @@ def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
 
 
 def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatch):
-    """A conflict in spine's generated files and topic pages alone (the forge squash-merged an
-    older state of spine's pull request) resolves itself: spine's side wins, also where one side
+    """A conflict in spine's generated files and topic pages alone (an older state of spine's
+    commits reached main squashed, by hand) resolves itself: spine's side wins, also where one side
     deleted the file, and the merge is committed, with the forge's other changes. The next run
     rewrites the files anyway. A topic page counts by its head and _meta/paths.toml, wherever it
     lies."""
@@ -967,13 +968,10 @@ def test_push_reports_a_rejected_push(tmp_path):
     assert "[rejected]" in pushed.stderr and "HEAD -> main" in pushed.stderr
     assert TOKEN not in pushed.stderr and BASIC not in pushed.stderr
     assert _head(origin, "main") == remote
-    # A branch only spine writes to takes a rewritten history with force.
-    assert push(b, "spine/wiki", None).ok
-    git(b, "commit", "-q", "--amend", "-m", "rewritten")
-    assert not push(b, "spine/wiki", None).ok
-    assert push(b, "spine/wiki", None, force=True).ok
-    assert _head(origin, "spine/wiki") == _head(b)
-    assert remote_commit(b, "spine/wiki") == _head(b)   # the push moved origin/spine/wiki too
+    # A push that goes through moves origin's branch and the clone's origin/<branch> alike.
+    assert push(b, "other", None).ok
+    assert _head(origin, "other") == _head(b)
+    assert remote_commit(b, "other") == _head(b)
 
 
 def test_behind_on_fetch_first_and_non_fast_forward(tmp_path):
@@ -1039,10 +1037,10 @@ def test_differs_compares_trees_not_commits(tmp_path):
     assert differs(b, "main") is False
     _commit(b, "chat", {"chats/2026/c-1.md": "chat\n"})
     assert differs(b, "main") is True
-    # The chat goes out as a pull request, squash-merged in the forge; after the merge, HEAD is
-    # a merge commit ahead of origin/main but has the same tree.
-    assert push(b, "spine/wiki", None, force=True).ok
-    _squash_into_main(a, "spine/wiki")
+    # The chat reaches main squashed (a copy on another branch, merged by hand); after the merge,
+    # HEAD is a merge commit ahead of origin/main but has the same tree.
+    assert push(b, "copy", None).ok
+    _squash_into_main(a, "copy")
     fetch(b, None)
     assert merge_remote(b, "main") == "merged"
     assert head_commit(b) != remote_commit(b, "main")

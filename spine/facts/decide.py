@@ -25,8 +25,8 @@ from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
 from spine.wiki.forge import read_token, token_hint
 from spine.wiki.git import Author, WikiRepoError
-from spine.wiki.publish import CommitsAhead, Publisher
-from spine.wiki.remote import auth_refused, behind, push
+from spine.wiki.publish import CommitsAhead, Publisher, push_rights_hint
+from spine.wiki.remote import auth_refused, behind, push, remote_rejected
 from spine.wiki.repo import commit_paths, read_wiki_file, write_file
 from spine.wiki.settings import decides_facts
 
@@ -144,7 +144,9 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     4. with a forge, push to the branch. Refused because origin moved on (remote.behind): the
        clone is reset to origin/<branch> (the pull left nothing else ahead), pulled once more
        and steps 2 to 4 run again. Refused otherwise, or again: the clone is reset to
-       origin/<branch>, the proposal stays, FactsError with git's report. A local wiki (no
+       origin/<branch>, the proposal stays, FactsError with git's report (a refused token with
+       the hint at it, a push the remote rejected with publish's push_rights_hint, as a run's
+       push). A local wiki (no
        forge) pulls and pushes nothing: "<page>, committed";
     5. the proposal is deleted, its entries settled as "confirmed" (FactStore.resolve).
     Raises wiring.SinkSetupError when the token cannot be read."""
@@ -198,6 +200,8 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         failure = f"git push to {branch} failed: {pushed.stderr}"
         if auth_refused(failure):
             failure += f" ({token_hint(wiring.token_source(sink))})"
+        elif remote_rejected(pushed):
+            failure += f" {push_rights_hint(branch, has_token=token is not None)}"
         reset_clone(repo, branch, failure)
         if not behind(pushed) or attempt == 2:
             raise FactsError(failure)

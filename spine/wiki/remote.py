@@ -101,15 +101,15 @@ def fetch(repo: Path, token: str | None) -> None:
 def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -> str:
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
-    in spine's generated files and topic pages alone (_GENERATED, _topic_pages; after the forge
-    squash-merged an older state of spine's pull request) resolves itself and commits the
-    merge: "merged". Spine's side wins, but for a topic page the merged side holds as no page of
-    spine's (a person adopted it, or its front matter cannot be read: _adopted): that side wins
-    there, the person's text kept and spine's rewrite dropped (the next run makes a new page
-    next to it). Any other conflict aborts the merge, leaving the tree as before, and raises
-    WikiRepoError naming the files; so does a merge left unfinished in `repo`, which stays as it
-    is. Any other failure raises WikiRepoError with git's message. A merge commit names
-    `author` (git.Author; None: git's identity) as its author."""
+    in spine's generated files and topic pages alone (_GENERATED, _topic_pages; another instance
+    wrote them too, or an older state of spine's commits reached the branch squashed) resolves
+    itself and commits the merge: "merged". Spine's side wins, but for a topic page the merged
+    side holds as no page of spine's (a person adopted it, or its front matter cannot be read:
+    _adopted): that side wins there, the person's text kept and spine's rewrite dropped (the
+    next run makes a new page next to it). Any other conflict aborts the merge, leaving the tree
+    as before, and raises WikiRepoError naming the files; so does a merge left unfinished in
+    `repo`, which stays as it is. Any other failure raises WikiRepoError with git's message. A
+    merge commit names `author` (git.Author; None: git's identity) as its author."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -317,9 +317,9 @@ def commits_ahead(repo: Path, branch: str) -> int:
 
 def differs(repo: Path, branch: str) -> bool:
     """Whether the tree of `HEAD` differs from that of origin/`branch`: the content, not the
-    commits (after a squash-merged pull request HEAD is commits ahead with the same tree). True
-    without the remote branch, False without a commit. The trees' ids decide, not `git diff`,
-    which the user's diff tools (diff.external, a textconv) could sway."""
+    commits (after spine's commits reached the branch squashed, HEAD is commits ahead with the
+    same tree). True without the remote branch, False without a commit. The trees' ids decide,
+    not `git diff`, which the user's diff tools (diff.external, a textconv) could sway."""
     if head_commit(repo) is None:
         return False
     if remote_commit(repo, branch) is None:
@@ -349,12 +349,10 @@ def commit_pending(repo: Path, message: str, *, author: git.Author | None = None
     return commit_all(repo, message, author=author, pages=pages)
 
 
-def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pushed:
-    """Push `HEAD` of `repo` to the branch `ref` of origin, with `force` over a history that
-    does not contain the remote's. A refused or failed push is Pushed(ok=False) with git's
-    report; the caller decides what follows."""
-    done = git.run(repo, "push", *(["--force"] if force else []), "origin",
-                   f"HEAD:refs/heads/{ref}", token=token)
+def push(repo: Path, ref: str, token: str | None) -> Pushed:
+    """Push `HEAD` of `repo` to the branch `ref` of origin. A refused or failed push is
+    Pushed(ok=False) with git's report; the caller decides what follows."""
+    done = git.run(repo, "push", "origin", f"HEAD:refs/heads/{ref}", token=token)
     return Pushed(ok=done.returncode == 0, stderr=done.stderr.strip())
 
 

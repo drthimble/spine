@@ -1063,7 +1063,8 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "erhält Zusammenfassungen" in own and "Tags: homelab" in own
     assert "nennt den Autor" in own and "ohne Tag" not in _chips(_card(page, "hindsight"), "own")
     assert "alle Chats" not in _chips(_card(page, "hindsight"), "own")
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in dev · 1 weiteres"
+    assert _states(page)["wiki"] == (f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt "
+                                     f"in dev · 1 weiteres")
 
 
 def test_the_settings_read_what_the_sinks_do_as_written(inst):
@@ -2237,6 +2238,7 @@ def test_wiki_help_names_both_forges(client, inst):
     assert "mit den Scopes read_api und write_repository" in help
     assert "Der erste Push in ein leeres Projekt braucht einen Maintainer" in help
     assert "Gib dem Token dort Push-Rechte" in help
+    assert "Zweigschutz gibt es bei einem privaten Repository nur mit GitHub Pro oder Team" in help
 
 
 def _regen_form(card: Node, name: str) -> Node | None:

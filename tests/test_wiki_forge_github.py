@@ -94,9 +94,23 @@ def test_github_commits_error_is_a_forge_error():
 
 
 def test_github_branch_rights():
-    forge, transport = _forge((200, {"name": "main", "protected": True}))
+    # Protected: only an admin may push, when the rule leaves admins out (enforce_admins).
+    forge, transport = _forge((200, {"name": "main", "protected": True}),
+                              (200, {"permissions": {"push": True, "admin": False}}))
     assert forge.branch_rights("main") == (True, False)
-    assert transport.calls == [("GET", API + "/branches/main", None)]    # no further call
+    assert transport.calls == [("GET", API + "/branches/main", None), ("GET", API, None)]
+    admin = (200, {"permissions": {"push": True, "admin": True}})
+    for answer, can_push in (((200, {"enabled": False}), True), ((200, {"enabled": True}), False),
+                             ((403, {"message": "Upgrade to GitHub Pro"}), None),
+                             ((404, {"message": "Branch not protected"}), None),
+                             ((200, {}), None)):
+        forge, transport = _forge((200, {"protected": True}), admin, answer)
+        assert forge.branch_rights("main") == (True, can_push), answer
+        assert transport.calls[2] == (
+            "GET", API + "/branches/main/protection/enforce_admins", None)
+    forge, transport = _forge((200, {"protected": True}), token=None)
+    assert forge.branch_rights("main") == (True, False)
+    assert len(transport.calls) == 1                     # anonymous: nothing more to ask
     forge, transport = _forge((200, {"protected": False}), (200, {"permissions": {"push": True}}))
     assert forge.branch_rights("main") == (False, True)
     assert transport.calls[1] == ("GET", API, None) and len(transport.calls) == 2
@@ -118,7 +132,7 @@ def test_github_branch_rights_of_a_missing_branch():
 
 
 def test_github_branch_with_slash():
-    forge, transport = _forge((200, {"protected": True}))
+    forge, transport = _forge((200, {"protected": True}), token=None)
     forge.branch_rights("spine/wiki")
     assert transport.calls[0][1] == API + "/branches/spine/wiki"
     forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/wiki"}]))

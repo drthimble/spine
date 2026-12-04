@@ -4,10 +4,10 @@ on a server of one's own, the token in `Authorization: Bearer …`, and GitHub's
 anchors (github_slug).
 
 GitHub says of a branch only whether it is protected, not whether the token's user may push to it.
-So a protected branch counts as one the user cannot push to: `spine check` fails it. An admin may
-still push into it unless the protection forbids bypassing; then the push simply succeeds. The
-protection's own rules (`/protection`, admin only, and on a private repository without GitHub Pro
-not at all) are never read."""
+So a protected branch counts as one the user cannot push to (`spine check` fails it), except for
+an admin of the repository: an admin pushes into it unless the rule applies to admins too, which
+only the protection's `enforce_admins` says (admin only). When that cannot be read, the right is
+unknown (None: `spine check` warns). No other rule of the protection is read."""
 from __future__ import annotations
 
 import re
@@ -54,7 +54,8 @@ class GitHubForge(RestForge):
                              "(no credentials, no '.git', no '/' at the end)")
         scheme, host, owner, repo = match.groups()
         if host.lower() == "www.github.com":
-            # GitHub redirects it to github.com, and git follows no redirect (the token would follow it).
+            # GitHub redirects it to github.com, and git follows no redirect (the token would
+            # follow it).
             raise ValueError("web_url must name github.com, not www.github.com")
         if host.lower() == "github.com":
             if scheme != "https":
@@ -91,11 +92,12 @@ class GitHubForge(RestForge):
         self._check("GET", url, status, data)
         return False, push
 
-    def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        """`protected` of GET /branches/<branch>: protected is (True, False); else the user's
-        right to push to the repository (_push_right; without a token True, as for a missing
-        branch: git pushes with the user's own credentials). A missing branch is not protected.
-        An answer without the boolean is a ForgeError."""
+    def branch_rights(self, branch: str) -> tuple[bool, bool | None]:
+        """`protected` of GET /branches/<branch>: protected is (True, _admin_push), with a token,
+        else (True, False); an unprotected branch takes the user's right to push to the
+        repository (_push_right; without a token True, as for a missing branch: git pushes with
+        the user's own credentials). A missing branch is not protected. An answer without the
+        boolean is a ForgeError."""
         url = self._branch_url(branch)
         status, data = self._transport("GET", url, None)
         if status != 404:
@@ -105,8 +107,21 @@ class GitHubForge(RestForge):
                 raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean "
                                  f"'protected'")
             if protected:
-                return True, False
+                return True, self._admin_push(branch) if self._token else False
         return False, self._push_right() if self._token else True
+
+    def _admin_push(self, branch: str) -> bool | None:
+        """Whether the token's user may push into the protected `branch` anyway: only an admin
+        of the repository (`permissions.admin`) whose rule leaves admins out (GET
+        /branches/<branch>/protection/enforce_admins: `enabled` false). False for anyone else;
+        None for an admin when that answer cannot be had (refused, not found, no boolean): the
+        right is unknown."""
+        if self._permissions().get("admin") is not True:
+            return False
+        url = f"{self._branch_url(branch)}/protection/enforce_admins"
+        status, data = self._transport("GET", url, None)
+        enabled = data.get("enabled") if status == 200 and isinstance(data, dict) else None
+        return None if not isinstance(enabled, bool) else not enabled
 
     # -- helpers -------------------------------------------------------------------------------
 
@@ -116,28 +131,33 @@ class GitHubForge(RestForge):
         bare 403 reads like a refused token."""
         if status in (403, 429) and "rate limit" in self._excerpt(data).lower():
             hint = " (without a token GitHub allows 60 requests an hour)" if not self._token else ""
-            raise ForgeError(f"{self._where(method, url)}: HTTP {status}: rate limit exceeded{hint}: "
-                             f"{self._excerpt(data)}")
+            raise ForgeError(f"{self._where(method, url)}: HTTP {status}: rate limit "
+                             f"exceeded{hint}: {self._excerpt(data)}")
         super()._check(method, url, status, data)
 
 
     def _push_right(self) -> bool:
-        """`permissions.push` of GET /repos/<owner>/<repo> for the token's user; without a token
-        False (an anonymous answer has no permissions). A 404 is a RepositoryNotFound; with a
-        token an answer without the boolean is a ForgeError."""
+        """`permissions.push` of the repository for the token's user (_permissions); without a
+        token False (an anonymous answer has no permissions)."""
+        return self._permissions().get("push", False)
+
+    def _permissions(self) -> dict:
+        """`permissions` of GET /repos/<owner>/<repo> for the token's user; without a token {}
+        (an anonymous answer has none). A 404 is a RepositoryNotFound; with a token an answer
+        without the boolean `permissions.push` is a ForgeError."""
         url = self._api
         status, data = self._transport("GET", url, None)
         if status == 404:
             raise self._not_found()
         self._check("GET", url, status, data)
         if not self._token:
-            return False
+            return {}
         permissions = data.get("permissions") if isinstance(data, dict) else None
         push = permissions.get("push") if isinstance(permissions, dict) else None
         if not isinstance(push, bool):
             raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean "
                              f"'permissions.push'")
-        return push
+        return permissions
 
     def _branch_url(self, branch: str) -> str:
         """The API URL of `branch`; "/" stays as is: GitHub takes a branch name with slashes in

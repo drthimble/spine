@@ -758,12 +758,11 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
 
 
 def _print_summary(summary: SyncSummary, name: str) -> int:
-    """What one sink's sync did (`name`): the counts
-    line (_summary_line), the finish's lines (_print_finish), the approvals waiting, the
-    warnings, a `FAILED <id>: <reason>` line per failed chat, a `NOT PASSED ON <id>: <reason>`
-    line per chat the sink never takes as it is (`skipped`: no failure) and `FINISH FAILED:
-    <error>`.
-    Returns 2 when a chat, a page, publishing or the finish failed, else 0."""
+    """What one sink's sync did (`name`): the counts line (_summary_line), the finish's lines
+    (_print_finish), the approvals waiting, the warnings, a `FAILED <id>: <reason>` line per
+    failed chat, a `NOT PASSED ON <id>: <reason>` line per chat the sink never takes as it is
+    (`skipped`: no failure) and `FINISH FAILED: <error>`. Returns 2 when a chat, a page,
+    publishing or the finish failed, else 0."""
     print(_summary_line(summary))
     rc = 0
     if summary.finish and _print_finish(summary.finish):
@@ -853,18 +852,17 @@ def _cmd_wiki(args) -> int:
     and need a wiki whose pages this instance builds (its _meta/wiki.toml); rewrite is always
     the home wiki (wiring.wiki_sink), pages or not.
     The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo, its
-    _meta/wiki.toml: without it the wiki does not run), and
-    needs [enrich] (its LLM writes the pages); every check comes before the first LLM call or
-    write, a --since without a time zone or unreadable (rc 2) first of all. With a
-    forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
-    and the run published as sync's is. rewrite prints `--- rewrite ---`, a line per chat file
-    (`[i/n] <chat_id> -> rewritten|unchanged|skipped|not spine's|FAILED: <reason>`; a file a
-    human adopted is never written and counts as skipped) and then
-    `rewrite: rewritten=… unchanged=… skipped=… failed=…`; a chat that failed is rc 2. A broken
-    wiki (its repo, an invalid topics.toml, a file that cannot be read) is `FINISH FAILED`,
-    rc 2; so is a page that failed and a publish that failed. Recorded as the run's "wiki": the
-    action, the sink (rewrite: and the --since given, or None) and finish's dict (or
-    `finish_error`)."""
+    _meta/wiki.toml: without it the wiki does not run), and needs [enrich] (its LLM writes the
+    pages); every check comes before the first LLM call or write, a --since without a time zone
+    or unreadable (rc 2) first of all. With a forge, the forge's branch is pulled first (a
+    failure is `sink '<name>': <reason>`, rc 2) and the run published as sync's is. rewrite
+    prints `--- rewrite ---`, a line per chat file (`[i/n] <chat_id> ->
+    rewritten|unchanged|skipped|not spine's|FAILED: <reason>`; a file a human adopted is never
+    written and counts as skipped) and then `rewrite: rewritten=… unchanged=… skipped=…
+    failed=…`; a chat that failed is rc 2. A broken wiki (its repo, an invalid topics.toml, a
+    file that cannot be read) is `FINISH FAILED`, rc 2; so is a page that failed and a publish
+    that failed. Recorded as the run's "wiki": the action, the sink (rewrite: and the --since
+    given, or None) and finish's dict (or `finish_error`)."""
     action = args.wiki_cmd
     if action == "regen" and bool(args.topics) == args.all:
         return _error(args, "wiki regen: name topics or pass --all")
@@ -1051,9 +1049,9 @@ def _commit_settings(args, resolved, sink) -> int:
     when it differs from HEAD (changed or untracked: also a file an earlier call wrote but could
     not commit; a sync never commits it), and publish as every change of the wiki is (the
     sink's `publisher`: pushed; nothing without a publisher or when there is nothing to
-    publish); rc 2 when the commit fails (`sink '<name>': <why>`)
-    or publishing does. The wiki keeps its commit (`sink '<name>': _meta/wiki.toml committed,
-    but publish failed: <why>`: the next run publishes it)."""
+    publish); rc 2 when the commit fails (`sink '<name>': <why>`) or publishing does. The wiki
+    keeps its commit (`sink '<name>': _meta/wiki.toml committed, but publish failed: <why>`: the
+    next run publishes it)."""
     name = resolved.config.name
     try:
         commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)

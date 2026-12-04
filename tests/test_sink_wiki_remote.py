@@ -1,7 +1,7 @@
 """The wiki sink with a forge (spec §5.5.4): pull before a run, publish after every commit,
 always straight to the branch: a push the forge refuses on a protected branch is an error with
-the hint at push rights, never a pull request. A local bare repo is the forge's git side
-(`origin`), a fake forge its API, and a second clone its web editor."""
+the hint at push rights. A local bare repo is the forge's git side (`origin`), a fake forge its
+API, and a second clone its web editor."""
 import json
 import subprocess
 from pathlib import Path
@@ -567,6 +567,15 @@ def test_a_protected_main_is_an_error_with_the_hint_at_push_rights(wiki):
         assert str(exc.value) == error
     assert wiki.forge.calls == []
     assert wiki.remote("spine/wiki") is None
+
+    # Without a token git pushes with the user's own credentials: the hint says spine cannot
+    # check their rights.
+    wiki.use(token=None, token_source="")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.publish()
+    assert str(exc.value).endswith(
+        " (spine pushes straight to main with your own git credentials, which need push rights "
+        "there; without a token spine cannot check them)")
 
     wiki.unprotect()
     wiki.use()

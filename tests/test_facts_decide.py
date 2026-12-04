@@ -233,14 +233,18 @@ def test_confirm_place_changed_by_hand_releases_entries(tmp_path, monkeypatch):
 
 @needs_git
 def test_push_refused_resets_clone_keeps_proposal_rc2(tmp_path, monkeypatch):
+    """A push the remote rejects (a protected branch's hook) is a FactsError with git's report
+    and the same hint at push rights as a run's push."""
     s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     hook = s.origin / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n", encoding="utf-8")
     hook.chmod(0o755)
     before = s.origin_log()
-    with pytest.raises(FactsError, match="git push to main failed: .*no pushes today"):
+    with pytest.raises(FactsError, match="git push to main failed: .*no pushes today") as exc:
         s.confirm(proposal)
+    assert str(exc.value).endswith(
+        " (spine pushes straight to main: give the token push rights there)")
     assert s.origin_log() == before
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
     assert s.clean_at_origin()                        # the local commit is gone

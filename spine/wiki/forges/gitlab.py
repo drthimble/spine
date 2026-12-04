@@ -28,7 +28,8 @@ def gitlab_slug(heading: str, seen: dict[str, int]) -> str:
 class GitLabForge(RestForge):
     """GitLab (gitlab.com and self-hosted). `web_url` is the project's address
     https://host/group[/subgroup…]/project (`full_name` the whole path); the API lives at
-    https://host/api/v4/projects/<the path, "/" as %2F>. The default transport sends `PRIVATE-TOKEN: …` when there is a token."""
+    https://host/api/v4/projects/<the path, "/" as %2F>. The default transport sends
+    `PRIVATE-TOKEN: …` when there is a token."""
 
     NAME = "GitLab"
     ANCHORS = "gitlab"

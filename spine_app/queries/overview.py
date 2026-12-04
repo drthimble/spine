@@ -202,7 +202,8 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
     if sink.provider == "wiki" and sink.forge is not None:    # effective: load_config's
         branch = sink.branch
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
-                    approval=sink.approval, content=sink.content, publish_branch=branch, forge=sink.forge, tags=sink.tags,
+                    approval=sink.approval, content=sink.content, publish_branch=branch,
+                    forge=sink.forge, tags=sink.tags,
                     include_untagged=sink.include_untagged, with_author=sink.with_author,
                     home=_is_home(sink))
 

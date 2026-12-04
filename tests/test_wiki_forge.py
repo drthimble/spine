@@ -313,7 +313,8 @@ def test_default_transport_sends_token_json_and_timeout(monkeypatch):
 
 def test_default_transport_refuses_redirects(monkeypatch):
     seen = stub_https(monkeypatch,
-                      (302, "", {"Location": "https://evil.example/api/v1/repos/Karl/wiki/branches"}),
+                      (302, "", {"Location":
+                                 "https://evil.example/api/v1/repos/Karl/wiki/branches"}),
                       (200, [{"name": "main"}], {}))
     forge = ForgejoForge(WEB, TOKEN)
     with pytest.raises(ForgeError) as exc_info:
