@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from string import Template
 from typing import TYPE_CHECKING
@@ -18,6 +18,8 @@ from urllib.parse import quote
 
 from spine.wiki.chatfile import one_line
 from spine.wiki.pagefile import escape
+from spine.wiki.plan import page_parent
+from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord, Rules, Topic, TopicModel
 
 if TYPE_CHECKING:
@@ -25,74 +27,90 @@ if TYPE_CHECKING:
     from spine.wiki.pages import PageStatus
 
 
-# The hint of review.md's section of the files not spine's.
-_NOT_SPINES = ("A human adopted these files (their `author` is not spine's), or spine cannot read "
-               "them (a front matter it cannot read, a symbolic link, a file it cannot open): "
-               "spine leaves them as they are.")
+# The hints of review.md's sections on the files of people and agents.
+_UNREADABLE = ("Spine cannot read these files as pages (a front matter it cannot read, a symbolic "
+               "link, a file it cannot open) and leaves them as they are.")
+_COPIES = "A copy of a topic page? Put your name in `author` to keep it."
+_WITHOUT_AUTHOR = "These pages have no `author`: Spine reads them as a person's pages."
 
 
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                   pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
     """README.md, the entry page of the wiki `name` (its sink's name), from the pack's
     readme.md: the date of the newest chat, the chats and the pages that exist, the link to the
-    chats' year lists (`$years`, after ` · `); recently added,
-    the topics with a page (any depth) by their newest chat, newest first, then by id, at most
-    `rules.recent_limit`, each with that chat's date; per tag (alphabetically) one line of its
-    topics with a page and no promoted ancestor, by their link text. A topic without a page shows
-    nowhere; a tag without such a topic has no line. `chats` are the chats `model` was built
-    from."""
-    linked = _linked(model, pages)
-    recent = sorted(linked, key=lambda topic: topic.id)
-    recent.sort(key=lambda topic: topic.last, reverse=True)
-    lines = [f"- {_link(pages[topic.id])} · {pack.date(topic.last)}"
-             for topic in recent[:rules.recent_limit]]
-    promoted = {topic.id for topic in model.topics.values() if topic.promoted}
+    chats' year lists (`$years`, after ` · `; "" in a wiki without chats); recently added, the
+    topics with a page (any depth, a topic only tags make too) by their day (_day: their newest
+    chat, else the newest `updated` of their pages; one without either is not listed), newest
+    first, then by id, at most `rules.recent_limit`, each with that day; per tag (the first
+    segment, alphabetically) one line of its topics with a page and no ancestor in the index
+    (_shown), by their link text. A topic without a page shows nowhere; a tag without such a
+    topic has no line. `chats` are the chats `model` was built from."""
+    linked = _linked(pages)
+    dated = sorted(((day, topic) for topic in linked
+                    if (day := _day(model.topics.get(topic), pages[topic])) is not None),
+                   key=lambda entry: entry[1])
+    dated.sort(key=lambda entry: entry[0], reverse=True)
+    lines = [f"- {_link(pages[topic])} · {pack.date(day)}"
+             for day, topic in dated[:rules.recent_limit]]
+    shown = _shown(model, pages)
     top = [topic for topic in linked
-           if not any(topic.id.startswith(f"{other}/") for other in promoted)]
+           if not any(topic.startswith(f"{other}/") for other in shown)]
     tags = []
-    for tag in sorted({topic.tag for topic in top}):
-        ordered = sorted((topic for topic in top if topic.tag == tag),
-                         key=lambda topic: (pages[topic.id].title.casefold(), topic.id))
+    for tag in sorted({_tag(topic) for topic in top}):
+        ordered = sorted((topic for topic in top if _tag(topic) == tag),
+                         key=lambda topic: (pages[topic].title.casefold(), topic))
         tags.append(f"## {tag}\n\n"
-                    + " · ".join(_link(pages[topic.id]) for topic in ordered))
+                    + " · ".join(_link(pages[topic]) for topic in ordered))
     return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
-                 years=f" · [{escape(pack.years)}](chats/)",
+                 years=f" · [{escape(pack.years)}](chats/)" if chats else "",
                  recent="\n".join(lines) or f"- {pack.none}", tags="\n\n".join(tags))
 
 
 def render_index(model: TopicModel, chats: Sequence[ChatRecord],
-                 pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
-    """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics and
-    the pages that exist; per tag (alphabetically, only tags with one) the tree of the topics
-    and dormant topics, each subtopic indented below its parent; the pages without a topic
-    (`$loose`; none yet); then the candidates with at
-    least `rules.vocabulary_chats` chats (from this many on a candidate goes into the
-    enrichment's vocabulary, so it grows towards a page; a topic of topics.toml is in it anyway)
-    and the others (the shipped templates show only their number and link
-    _meta/candidates.md, see render_candidates; `$fewer` stays for own templates). A topic
-    whose page exists after the run (`pages`, PageStatus.linkable) links
-    it relative to the repo root by its title and description; any other topic is plain text. `chats` are the chats `model` was built from."""
+                 pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack, *,
+                 loose: Sequence[PageRecord] = ()) -> str:
+    """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics
+    and the pages that exist; per tag (the first segment, alphabetically, only tags with one)
+    the tree of the topics (_shown: the promoted ones, dormant too, and every topic with a page,
+    one only tags make too), each indented below its nearest ancestor in the tree
+    (plan.page_parent), and below each topic, indented one more, its human and agent pages
+    (PageStatus.pages, _source_line); the pages without a valid tag (`loose`, by path;
+    `$loose`); then the candidates with at least `rules.vocabulary_chats` chats (from this many
+    on a candidate goes into the enrichment's vocabulary, so it grows towards a page; a topic
+    of topics.toml is in it anyway) and the others (the shipped templates show only their
+    number and link _meta/candidates.md, see render_candidates; `$fewer` stays for own
+    templates). A topic whose page exists after the run (`pages`, PageStatus.linkable) links
+    it relative to the repo root by its title and description; any other topic is plain text
+    (_page_line). `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
-    promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]
     several = [topic for topic in candidates if len(topic.chats) >= rules.vocabulary_chats]
     fewer = _fewer(model, rules)
-    shown = {topic.id for topic in promoted}
+    shown = _shown(model, pages)
     tree = []
-    for tag in sorted({topic.tag for topic in promoted}):
+    for tag in sorted({_tag(topic) for topic in shown}):
         # By segments, so a subtopic follows its parent (`ai/a/b` before `ai/a-c`).
-        ordered = sorted((topic for topic in promoted if topic.tag == tag),
-                         key=lambda topic: topic.id.split("/"))
-        lines = [_page_line(topic, pages.get(topic.id),
-                            sum(1 for other in shown if topic.id.startswith(f"{other}/")), pack)
-                 for topic in ordered]
+        ordered = sorted((topic for topic in shown if _tag(topic) == tag),
+                         key=lambda topic: topic.split("/"))
+        lines = []
+        for topic in ordered:
+            depth = _depth(topic, shown)
+            status = pages.get(topic)
+            lines.append(_page_line(topic, model.topics.get(topic), status, depth, pack))
+            if status is not None:
+                lines += [_source_line(page, depth + 1)
+                          for page in sorted(status.pages,
+                                             key=lambda page: (page.title.casefold(), page.path))]
         tree.append(f"## {tag}\n\n" + "\n".join(lines))
     return _fill(pack.index, latest=_latest_in(chats, pack),
                  chats=pack.count("chats", len(chats)),
-                 topics=pack.count("topics", len(promoted)),
-                 pages=pack.count("pages", len(_linked(model, pages))),
-                 tree="\n\n".join(tree), loose=f"- {pack.none}",
+                 topics=pack.count("topics", len(shown)),
+                 pages=pack.count("pages", len(_linked(pages))),
+                 tree="\n\n".join(tree),
+                 loose="\n".join(_source_line(page, 0)
+                                 for page in sorted(loose, key=lambda page: page.path))
+                 or f"- {pack.none}",
                  vocabulary_chats=str(rules.vocabulary_chats),
                  candidates=", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several)
                  or pack.none,
@@ -125,26 +143,32 @@ def render_year_index(year: str, chats: Sequence[ChatRecord], pack: LanguagePack
 def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   unreadable: Sequence[tuple[str, str]], rules: Rules,
                   pages: Mapping[str, PageStatus], problems: Sequence[str], *,
-                  foreign: Iterable[str] = (),
+                  unreadable_pages: Iterable[tuple[str, str]] = (),
+                  copies: Iterable[tuple[str, str]] = (),
+                  broken_links: Iterable[tuple[str, str]] = (),
+                  without_author: Iterable[str] = (),
                   links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the tag, topics with the same path in
     several tags, merge suggestions (by ratio), the candidates with at least
     `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
     they reached that many), dormant topics (dated by their first dormant day), the unreadable
-    chat files `(path, reason)` by path, the files spine did not write because they are not
-    spine's (`foreign`: a human adopted them, or they cannot be read; by path, one
-    that is among the unreadable chat files left out, with a hint); then from `pages`, the status
-    of the pages after the page step: the pages written (by their last rebuild, with its
-    reason), the splits, the pages too large (largest first), the pages behind (most chats
-    missing first); and every one of `problems`, sorted. The unreadable files, the files not
-    spine's and the problems are shown in full, every other section shows at most
-    `rules.review_limit` lines. All of it comes from the end state of `model` and the pages, not
-    from what this run did, so an entry stays as long as its cause does. `chats` are the chats
-    `model` was built from. `links` is (edit_url, history_url) of the forge, each taking a path
-    relative to the repo (None without a forge): then an unreadable file and a file not spine's
-    end with ` · [✎](…)`, the editor of the file, and a page written whose file exists
-    (linkable) with ` · [history](…)`, the commits of its page file."""
+    chat files `(path, reason)` by path; then the files of people and agents, each by path with
+    a hint (PagesReport): the files spine cannot read as pages (`unreadable_pages`, path and
+    reason), the copies of topic pages spine leaves (`copies`, path and topic), the links of
+    human and agent pages to no file (`broken_links`, page and destination), the pages without
+    an `author` (`without_author`); then from `pages`, the status of the pages after the page
+    step: the pages written (by their last rebuild, with its reason), the splits, the pages too
+    large (largest first), the pages behind (most chats missing first); and every one of
+    `problems`, sorted (an invalid tag among them). The unreadable files, the files of people
+    and agents and the problems are shown in full, every other section shows at most
+    `rules.review_limit` lines. A page a person adopted is no finding. All of it comes from the
+    end state of `model` and the pages, not from what this run did, so an entry stays as long
+    as its cause does. `chats` are the chats `model` was built from. `links` is (edit_url,
+    history_url) of the forge, each taking a path relative to the repo (None without a forge):
+    then every line of a file (an unreadable one, a copy, a page with a broken link or without
+    an author) ends with ` · [✎](…)`, the editor of the file, and a page written whose file
+    exists (linkable) with ` · [history](…)`, the commits of its page file."""
     edit_url, history_url = links or (None, None)
     by_id = {chat.chat_id: chat for chat in chats}
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
@@ -176,9 +200,14 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
             dormant.append((since, topic.id, f"- {since} **{topic.id}** (last chat {topic.last})"))
     files = [f"- {path}: {one_line(reason)}" + _web_link("✎", edit_url, path)
              for path, reason in sorted(unreadable)]
-    listed = {path for path, _ in unreadable}
-    theirs = [f"- {path}" + _web_link("✎", edit_url, path)
-              for path in sorted(set(foreign) - listed)]
+    unreadable_lines = [f"- {path}: {one_line(reason)}" + _web_link("✎", edit_url, path)
+                        for path, reason in sorted(unreadable_pages)]
+    copy_lines = [f"- {path}: copy of **{topic}**" + _web_link("✎", edit_url, path)
+                  for path, topic in sorted(copies)]
+    link_lines = [f"- {page} → {one_line(target)}" + _web_link("✎", edit_url, page)
+                  for page, target in sorted(broken_links)]
+    authorless = [f"- {path}" + _web_link("✎", edit_url, path)
+                  for path in sorted(without_author)]
     statuses = sorted(pages.values(), key=lambda status: status.topic)
     written = [(s.regenerated, s.topic, f"- {s.regenerated} **{s.topic}** ({s.reason})"
                 + _web_link("history", history_url if s.linkable else None, s.path))
@@ -204,7 +233,10 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
         _section(f"New candidates ({several}+ chats)", _newest_first(candidates), limit),
         _section("Dormant", _newest_first(dormant), limit),
         _section("Unreadable chat files", files, None),
-        _section("Not written: not spine's", theirs, None, note=_NOT_SPINES),
+        _section("Unreadable front matter", unreadable_lines, None, note=_UNREADABLE),
+        _section("Copies", copy_lines, None, note=_COPIES),
+        _section("Broken links", link_lines, None),
+        _section("Without author", authorless, None, note=_WITHOUT_AUTHOR),
         _section("Pages written", _newest_first(written), limit),
         _section("Split", _newest_first(splits), limit),
         _section("Large pages", large, limit),
@@ -232,10 +264,37 @@ def _fill(template: str, **parts: str) -> str:
     return text.rstrip("\n") + "\n"
 
 
-def _linked(model: TopicModel, pages: Mapping[str, PageStatus]) -> list[Topic]:
-    """The promoted topics whose page exists after the run (PageStatus.linkable), by id."""
-    return [topic for topic in sorted(model.topics.values(), key=lambda topic: topic.id)
-            if topic.promoted and topic.id in pages and pages[topic.id].linkable]
+def _shown(model: TopicModel, pages: Mapping[str, PageStatus]) -> list[str]:
+    """The topics of the index, by id: the promoted ones (with a page or not) and every topic
+    with a page (`pages`: a candidate a page is tagged with, a topic only tags make)."""
+    return sorted({*(topic.id for topic in model.topics.values() if topic.promoted), *pages})
+
+
+def _linked(pages: Mapping[str, PageStatus]) -> list[str]:
+    """The topics whose page exists after the run (PageStatus.linkable), by id."""
+    return sorted(topic for topic, status in pages.items() if status.linkable)
+
+
+def _tag(topic: str) -> str:
+    """The tag of a topic: its first segment."""
+    return topic.split("/", 1)[0]
+
+
+def _depth(topic: str, shown: Collection[str]) -> int:
+    """How deep `topic` lies in the index: the number of its ancestors among `shown`, nearest
+    first (plan.page_parent)."""
+    depth = 0
+    while (topic := page_parent(topic, shown)) is not None:
+        depth += 1
+    return depth
+
+
+def _day(topic: Topic | None, status: PageStatus) -> str | None:
+    """The day of a page for recently added: the newest chat of its topic, else the newest
+    `updated` of its human and agent pages; None without either."""
+    if topic is not None and topic.last:
+        return topic.last
+    return max((page.updated for page in status.pages if page.updated), default=None)
 
 
 def _link(status: PageStatus) -> str:
@@ -251,26 +310,46 @@ def _fewer(model: TopicModel, rules: Rules) -> list[Topic]:
                    and 0 < len(topic.chats) < rules.vocabulary_chats), key=lambda topic: topic.id)
 
 
-def _page_line(topic: Topic, status: PageStatus | None, depth: int, pack: LanguagePack) -> str:
-    """The index line of a promoted topic, indented by `depth` (its promoted ancestors): its
-    page linked relative to the repo root if it exists after the run, then the topic's chats;
-    for a page that exists, the date of its last rebuild and the chats not yet in it (if any)."""
+def _page_line(topic_id: str, topic: Topic | None, status: PageStatus | None, depth: int,
+               pack: LanguagePack) -> str:
+    """The index line of a topic, indented by `depth`: its page linked relative to the repo root
+    if it exists after the run, else its id; then the topic's chats and their dates (a dormant
+    one says so), or for a topic without chats (`topic` None: one only tags make) the number of
+    its human pages (`checked`) and of its agent pages, each if there are any; for a page that
+    exists, the date of its last rebuild and the chats not yet in it (if any)."""
     indent = "  " * depth
-    if status is not None and status.linkable:
+    linked = status is not None and status.linkable
+    if linked:
         head = _link(status)
         if status.description.strip():
             head += f" — {escape(status.description)}"
     else:
-        head = topic.id
-    dormant = f" · {pack.dormant}" if topic.status == "dormant" else ""
+        head = topic_id
+    if topic is not None and topic.chats:
+        dormant = f" · {pack.dormant}" if topic.status == "dormant" else ""
+        what = (f" · {pack.count('chats', len(topic.chats))} · "
+                f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}")
+    else:
+        sources = status.pages if status is not None else ()
+        humans = sum(1 for page in sources if page.kind == "human")
+        agents = len(sources) - humans
+        what = "".join(f" · {pack.count(kind, number)}"
+                       for kind, number in (("checked", humans), ("agent_pages", agents))
+                       if number)
     fresh = ""
-    if status is not None and status.linkable:
+    if linked:
         if status.regenerated:
             fresh += f" · {pack.page_date(status.regenerated)}"
         if status.behind > 0:
             fresh += f" · {pack.count('missing', status.behind)}"
-    return (f"{indent}- {head} · {pack.count('chats', len(topic.chats))} · "
-            f"{pack.date(topic.first)} – {pack.date(topic.last)}{dormant}{fresh}")
+    return f"{indent}- {head}{what}{fresh}"
+
+
+def _source_line(page: PageRecord, depth: int) -> str:
+    """The index line of a human or agent page, indented by `depth`: its title linked relative
+    to the repo root, an agent page with its `author` (` · agent:<client>`)."""
+    agent = f" · {escape(page.author)}" if page.kind == "agent" and page.author else ""
+    return f"{'  ' * depth}- [{escape(page.title)}]({quote(page.path)}){agent}"
 
 
 def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:

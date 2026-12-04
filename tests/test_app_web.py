@@ -29,6 +29,7 @@ from spine.messages import (MESSAGE_LINE, Message, coded, messages_of,  # noqa: 
                             record_messages)
 from spine.messages import parse_line as parse_message          # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
+from spine.wiki.paths import PATHS_FILE, render_paths          # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
 from spine_app import thalamus                                  # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
@@ -754,18 +755,16 @@ def test_open_approvals_read_as_freigaben_offen(client, inst, secret, monkeypatc
 def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
     team = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
     inst.config_path.write_text(CONFIGURED + team, encoding="utf-8")
-    pages = inst.home / "wikis" / "team" / "_meta" / "pages"
-    (pages / "ai").mkdir(parents=True)
+    paths = inst.home / "wikis" / "team" / PATHS_FILE
+    paths.parent.mkdir(parents=True)
     write_wiki_settings(inst.home / "wikis" / "team")      # this instance builds its pages
-    (pages / "ai" / "a.json").write_text("{}", encoding="utf-8")
-    (pages / "b.json").write_text("{}", encoding="utf-8")
+    paths.write_text(render_paths({"ai/a": "ai/a-aaaaaa.md", "b": "b/b-bbbbbb.md"}),
+                     encoding="utf-8")
     topics = _page(log_in(client, secret)).one("[data-card=topics]")
     assert (topics.one(".k").text, topics.one(".v").text) == ("Themenseiten im Wiki „team“", "2")
     assert topics.all(".s") == []
-    # The wiki has no page yet (no _meta/pages): "–" and why.
-    for path in sorted(pages.rglob("*"), reverse=True):
-        path.unlink() if path.is_file() else path.rmdir()
-    pages.rmdir()
+    # The wiki has no page yet (no _meta/paths.toml): "–" and why.
+    paths.unlink()
     topics = _page(client).one("[data-card=topics]")
     assert topics.text == "Themenseiten im Wiki „team“ – noch keine Themenseite angelegt"
     # No wiki whose pages this instance builds.

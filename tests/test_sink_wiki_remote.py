@@ -872,7 +872,7 @@ def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
     wiki.enrich(doc, "ai/x")
     assert wiki.run().finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
     branch = wiki.remote("spine/wiki")
-    wiki.web_commit({"notes/other.md": "other\n"})
+    wiki.web_commit({"notes/other.txt": "other\n"})          # no page: changes no index
     squashed = wiki.squash_merge("spine/wiki")
 
     wiki.use(mode="pr_only")
@@ -886,7 +886,7 @@ def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
     assert len(wiki.forge.opened) == 1
     assert wiki.remote("spine/wiki") == branch        # not pushed again
     assert wiki.remote() == squashed
-    assert (wiki.repo / "notes/other.md").exists()
+    assert (wiki.repo / "notes/other.txt").exists()
 
 
 def test_squash_merge_of_an_older_state_resolves_itself(wiki):
@@ -976,8 +976,9 @@ def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
     summary = wiki.run()
     assert summary.finish["committed"] is False
     assert not PUBLISH_KEYS & set(summary.finish)
-    # After a fast-forward to the forge's edit HEAD is origin/main: nothing to push either.
-    wiki.web_commit({"notes/remote.md": "remote\n"})
+    # After a fast-forward to the forge's edit HEAD is origin/main: nothing to push either. (A
+    # file that is no page: a new page would change INDEX.md and review.md.)
+    wiki.web_commit({"notes/remote.txt": "remote\n"})
     summary = wiki.run()
     assert not PUBLISH_KEYS & set(summary.finish)
     assert wiki.head() == wiki.remote()

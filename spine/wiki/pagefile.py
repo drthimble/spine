@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import date
@@ -40,14 +41,27 @@ _TEMPLATES = Path(__file__).parent / "templates"
 SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
 # Written into the wiki repo with its anchor rule filled in (render_wiki_schema).
 _WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+# The `ignore` line of the shipped wiki-schema.toml.
+_IGNORE = re.compile(r"^ignore = \[.*\]$", re.MULTILINE)
 
 
-def render_wiki_schema(forge: str | None) -> str:
+def render_wiki_schema(forge: str | None, keep: Sequence[str] = ()) -> str:
     """The wiki's `wiki-schema.toml` for Thalamus: the shipped one with `anchors`
     set to the anchor rule of the wiki's forge (`forge`, its connection's `forge`): the forge
-    class's ANCHORS, "forgejo" without a forge (a local wiki, as anchors.slug builds them)."""
+    class's ANCHORS, "forgejo" without a forge (a local wiki, as anchors.slug builds them). Its
+    `ignore` is the shipped globs, then those of `keep` it lacks, in their order, each once:
+    the sink keeps the wiki's own (sources.read_ignore), the one line of the file people
+    write."""
     anchors = FORGES[forge].ANCHORS if forge in FORGES else "forgejo"
-    return _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
+    text = _WIKI_SCHEMA.read_text(encoding="utf-8").replace('"{anchors}"', f'"{anchors}"')
+    line = _IGNORE.search(text)
+    shipped = tomllib.loads(line.group())["ignore"]
+    extra = [glob for glob in dict.fromkeys(keep) if glob not in shipped]
+    if not extra:
+        return text
+    globs = ", ".join(json.dumps(glob, ensure_ascii=False).replace("\x7f", "\\u007F")
+                      for glob in [*shipped, *extra])
+    return f"{text[:line.start()]}ignore = [{globs}]{text[line.end():]}"
 
 
 # A chat's ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such

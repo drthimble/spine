@@ -138,7 +138,8 @@ class PagesReport:
     counted once, by what it last got), the topics without a page whose page data or page was
     deleted, the pages split; the failures `(topic, reason)` (a reason holds the coded message
     of a cut-off answer: spine.messages.coded); the problems found on the way (sorted; an
-    invalid tag as `<path>: tag '<tag>' is no topic path`); the status of every page by topic;
+    invalid tag as `<path>: tag '<tag>' is no topic path`, a `tags` that is no list as
+    `<path>: tags '<value>' is no list`); the status of every page by topic;
     the cost of the LLM calls; the chat files a split left because they are not spine's
     (`foreign`, by path). Then, each sorted: the copies of topic pages Spine leaves (`copies`,
     path and topic), the links of human and agent pages to no file (`broken_links`, page and
@@ -297,15 +298,17 @@ class _Step:
 
     def _scan(self, topics: TopicsFile) -> None:
         """Read the pages of the repo (scan_pages, with the wiki's `ignore`), the topics of the
-        human and agent pages (an invalid tag is a problem, a page without a valid one is
-        loose), Spine's files and paths.toml, both by the topic id topics.toml gives (a topic
-        id of two segments or more: canonical). When two keys of paths.toml name one topic, the
+        human and agent pages (an invalid tag or a `tags` that is no list is a problem, a page
+        without a valid tag is loose), Spine's files and paths.toml, both by the topic id
+        topics.toml gives (a topic id of two segments or more: canonical). When two keys of paths.toml name one topic, the
         key equal to it wins, else the first by sort; the file of the other is a copy (locate).
         A paths.toml that cannot be read is a problem: Spine's files are found by their front
         matter, and the file is written anew."""
         self.scan = scan_pages(self.root, read_ignore(self.root))
         self.tagged, invalid = tagged(self.scan.pages, topics)
         self.report.problems += [f"{path}: tag {tag!r} is no topic path" for path, tag in invalid]
+        self.report.problems += [f"{path}: tags {value!r} is no list"
+                                 for path, value in self.scan.tags_no_list]
         on_topic = {ref for refs in self.tagged.values() for ref in refs}
         self.report.loose = tuple(page for _, page in sorted(self.scan.pages.items())
                                   if page.ref not in on_topic)

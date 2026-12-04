@@ -587,6 +587,20 @@ def test_schema_for_a_gitlab_wiki():
     assert "INDEX.md" not in data["ignore"]
 
 
+def test_schema_keeps_the_ignore_globs_it_is_given():
+    """The globs of `keep` (the wiki's own `ignore`) the shipped file lacks follow its own, in
+    their order, each once; without such globs the file is the shipped one."""
+    shipped = tomllib.loads(render_wiki_schema(None))["ignore"]
+    keep = ["skill/**", "_meta/**", "drafts/*.md", "skill/**", 'odd "\x7f\U0001F600".md']
+    text = render_wiki_schema("gitlab", keep)
+    data = tomllib.loads(text)
+    assert data["ignore"] == [*shipped, "skill/**", "drafts/*.md", 'odd "\x7f\U0001F600".md']
+    assert data["anchors"] == "gitlab"
+    assert text.replace(text.split("\n")[3], "") == render_wiki_schema("gitlab").replace(
+        render_wiki_schema("gitlab").split("\n")[3], "")
+    assert render_wiki_schema(None, shipped) == render_wiki_schema(None)
+
+
 @pytest.mark.parametrize("forge", [None, "forgejo"])
 def test_local_and_forgejo_wikis_get_forgejo_anchors(forge):
     data = tomllib.loads(render_wiki_schema(forge))

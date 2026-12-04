@@ -40,11 +40,14 @@ _H1 = re.compile(r" {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\r?")
 class PageScan:
     """What scan_pages found: the human and agent pages by path; Spine's topic pages as topic id
     -> their paths (sorted; more than one is a copy); the files that cannot be read as (path,
-    reason), sorted by path; the pages without an `author` (human pages), sorted."""
+    reason), sorted by path; the pages without an `author` (human pages), sorted; the pages
+    whose `tags` is no list (and not empty), as (path, the value), sorted: such a page has no
+    tags."""
     pages: dict[str, PageRecord]
     spine: dict[str, tuple[str, ...]]
     unreadable: tuple[tuple[str, str], ...]
     without_author: tuple[str, ...]
+    tags_no_list: tuple[tuple[str, str], ...] = ()
 
 
 def read_ignore(repo: Path) -> tuple[str, ...]:
@@ -74,12 +77,14 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
     Unreadable: a symbolic link (a linked folder, named by the link, too; never opened), a file
     that is not UTF-8 or cannot be read, a front matter parse_page_front_matter refuses, a
     topic page without a valid `topic_id` (a topic path, or one segment). A reason never names
-    a machine path. `.git` is not entered."""
+    a machine path. A `tags` that is no list (`tags: homelab`) gives a page no tags and is named
+    (PageScan.tags_no_list); an empty one (`tags:`) is no tags. `.git` is not entered."""
     repo = Path(repo)
     pages: dict[str, PageRecord] = {}
     spine: dict[str, list[str]] = {}
     unreadable: list[tuple[str, str]] = []
     without: list[str] = []
+    no_list: list[tuple[str, str]] = []
     for path, linked in _walk(repo):
         if _skipped(path, ignore, folder=linked):
             continue
@@ -120,14 +125,17 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
         name = author.strip() if isinstance(author, str) and author.strip() else None
         if name is None:
             without.append(path)
+        tags = front.get("tags")
+        if tags not in (None, "") and not isinstance(tags, list):
+            no_list.append((path, str(tags)))
         body = text if end is None else "\n".join(lines[end + 1:])
         pages[path] = PageRecord(
             path=path, kind="agent" if kind == "agent" else "human", author=name,
             title=_title(front, body, path), description=_string(front.get("description")),
             updated=front["updated"] if is_date(front.get("updated")) else None,
-            tags=_tags(front.get("tags")), body=body, body_fp=_body_fp(body))
+            tags=_tags(tags), body=body, body_fp=_body_fp(body))
     return PageScan(pages, {topic: tuple(sorted(paths)) for topic, paths in sorted(spine.items())},
-                    tuple(sorted(unreadable)), tuple(sorted(without)))
+                    tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)))
 
 
 def page_topics_of(page: PageRecord,

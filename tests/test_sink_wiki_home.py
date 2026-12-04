@@ -24,7 +24,7 @@ from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy, needs_git, text
 from tests.wiki_helpers import (AUTHOR, CHAT_TEMPLATE, LORA, PROMOTE, commits, committed_files,
-                                git, init_repo, page_file, page_reply, page_setup, section,
+                                git, init_repo, page_file, page_reply, page_setup,
                                 user_messages)
 
 pytestmark = needs_git
@@ -592,7 +592,7 @@ def test_a_copy_a_human_adopted_is_left_alone(wikis):
     assert (details["chats_synced"], details["foreign"]) == (0, [])
     assert text(wikis.team_repo / path) == adopted
     review = text(wikis.team_repo / "_meta" / "review.md")
-    assert section(review, "Not written: not spine's") == ["- none"]
+    assert path not in review
     wikis.use_team(pages=False)
     details = wikis.team.finish()
     assert (details["chats_synced"], details["foreign"]) == (0, [])

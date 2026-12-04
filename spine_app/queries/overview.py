@@ -13,6 +13,7 @@ from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
 from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
+from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths
 from spine.wiki.settings import builds_pages_in
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
@@ -140,8 +141,8 @@ class Overview:
     db_error: str | None = None
     chats_total: int = 0
     chats_this_week: int = 0
-    # Page data files of the first wiki of spine.toml whose pages this instance builds
-    # (builds_pages_in: its _meta/wiki.toml); None without one.
+    # Topic pages (_meta/paths.toml) of the first wiki of spine.toml whose pages this instance
+    # builds (builds_pages_in: its _meta/wiki.toml); None without one.
     topics: int | None = None
     topics_wiki: str | None = None      # the name of that wiki; None without one
     last_run: RunInfo | None = None
@@ -235,14 +236,18 @@ def _without_copy(wiki: SinkConfig) -> bool:
 
 
 def _count_topics(wiki: SinkConfig | None) -> int | None:
-    """The page data files of `wiki` (_meta/pages/**/*.json: a topic id is a path, as the core's
-    PageStore reads them); None without a wiki or without that folder."""
+    """The topic pages of `wiki`: the entries of its _meta/paths.toml (a topic page of every
+    form, a list of links too); None without a wiki, without that file or with one that cannot
+    be read."""
     if wiki is None:
         return None
-    pages = Path(wiki.repo) / "_meta" / "pages"
-    if not os.path.isdir(pages):
+    repo = Path(wiki.repo)
+    if not os.path.lexists(repo / PATHS_FILE):
         return None
-    return sum(1 for _ in pages.glob("**/*.json"))
+    try:
+        return len(load_paths(repo))
+    except PathsFileError:
+        return None
 
 
 def chat_titles(config_path: Path, document_ids: Collection[str]) -> dict[str, str]:

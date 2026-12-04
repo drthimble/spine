@@ -4,6 +4,7 @@ review and schema files and one commit per run; regenerate, relabel, rewrite and
 import json
 import os
 import re
+import tomllib
 from datetime import UTC, datetime
 
 import pytest
@@ -690,6 +691,58 @@ def test_regenerate_a_tag_topic_is_no_error(wiki):
         wiki.repo)
 
 
+def _page_of_a_person(wiki, path: str, head: str, title: str) -> None:
+    file = wiki.repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f'---\nauthor: "tcgoellnitz"\n{head}\n---\n# {title}\n',
+                    encoding="utf-8")
+
+
+def test_a_wiki_without_chats_indexes_its_pages_as_people_tag_them(wiki):
+    """Review Focus: tags as people type them (`Homelab`, `homelab/Backup Mac`, `kitchen/`, a
+    tag with `?`, a `tags` that is no list) are normalised like labels; the invalid ones are
+    in review.md, their pages under "pages without a topic" in INDEX.md, and nothing fails. A
+    wiki without chats (a facts wiki) gets a README.md without a link to chats/. The wiki's own
+    `ignore` globs stay in wiki-schema.toml, and their files are no pages."""
+    _page_of_a_person(wiki, "kitchen/seitan.md", 'tags: ["kitchen"]', "Seitan")
+    _page_of_a_person(wiki, "kitchen/tofu.md", 'tags: ["kitchen/"]', "Tofu")
+    _page_of_a_person(wiki, "homelab/hosts.md", 'tags: ["Homelab"]', "Hosts")
+    _page_of_a_person(wiki, "homelab/backup.md", 'tags: ["homelab/Backup Mac"]', "Backup")
+    _page_of_a_person(wiki, "loose.md", 'tags: ["a/b?"]', "loose")
+    _page_of_a_person(wiki, "odd.md", "tags: homelab", "Odd")
+    _page_of_a_person(wiki, "skill/hermes.md", 'tags: ["kitchen"]', "Skill")
+    (wiki.repo / "wiki-schema.toml").write_text(
+        'ignore = ["_meta/**", "skill/**"]\n', encoding="utf-8")
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.finish()
+    assert (details["page_failures"], details["pages"], llm.calls) == ([], 3, [])
+    kitchen = page_file(wiki.repo, "kitchen")
+    homelab, backup = page_file(wiki.repo, "homelab"), page_file(wiki.repo, "homelab/backup-mac")
+    index = wiki.text("INDEX.md")
+    assert (f"## kitchen\n\n- [Kitchen]({kitchen}) · 2 geprüfte Seiten\n"
+            "  - [Seitan](kitchen/seitan.md)\n  - [Tofu](kitchen/tofu.md)\n") in index
+    assert (f"## homelab\n\n- [Homelab]({homelab}) · 1 geprüfte Seite\n"
+            "  - [Hosts](homelab/hosts.md)\n"
+            f"  - [Backup Mac]({backup}) · 1 geprüfte Seite\n"
+            "    - [Backup](homelab/backup.md)\n") in index
+    assert "## Seiten ohne Thema\n\n- [loose](loose.md)\n- [Odd](odd.md)\n" in index
+    assert "skill/" not in index
+    readme = wiki.text("README.md")
+    assert "chats/" not in readme and f"## kitchen\n\n[Kitchen]({kitchen})\n" in readme
+    review = wiki.text("_meta/review.md")
+    assert section(review, "Page problems") == [
+        "- loose.md: tag 'a/b?' is no topic path", "- odd.md: tags 'homelab' is no list"]
+    assert "## Without author (0)" in review and "## Unreadable front matter (0)" in review
+    assert tomllib.loads(wiki.text("wiki-schema.toml"))["ignore"][-1] == "skill/**"
+    # The next run keeps it all as it is.
+    head = wiki.head()
+    wiki.use(llm, rules=PROMOTE)
+    assert wiki.sink.finish()["committed"] is False
+    assert (wiki.head(), tomllib.loads(wiki.text("wiki-schema.toml"))["ignore"][-1]) == (
+        head, "skill/**")
+
+
 def test_regenerate_rebuilds_a_page_of_spines_edited_by_hand(wiki):
     """A page whose author is spine is rebuilt like any other, edited by hand or without
     `synthesized: true`."""
@@ -1163,7 +1216,7 @@ def _adopt(wiki, path: str) -> str:
 
 def test_a_grown_chat_leaves_a_file_a_human_adopted(wiki):
     """A chat file whose author is a human is not spine's: the grown chat does not rewrite it.
-    The run's `foreign` and review.md name it."""
+    The run's `foreign` names it; review.md does not (an adopted file is no finding)."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x", title="Short")
     wiki.runner.sync()
@@ -1177,8 +1230,7 @@ def test_a_grown_chat_leaves_a_file_a_human_adopted(wiki):
     assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
             details["foreign"]) == (0, 0, 0, [path])
     assert wiki.text(path) == adopted
-    assert section(wiki.text("_meta/review.md"), "Not written: not spine's")[1:] == [
-        f"- {path}"]
+    assert path not in wiki.text("_meta/review.md")
 
 
 def _adopt_trimmed(wiki, path: str) -> str:
@@ -1212,7 +1264,7 @@ def test_a_grown_chat_leaves_a_trimmed_file_a_human_adopted(wiki):
 
 def test_rewrite_leaves_a_file_a_human_adopted(wiki):
     """`spine wiki rewrite` never sees a chat file a human adopted (a human page, not read as a
-    chat file); upsert leaves it ("not spine's") and names it."""
+    chat file); upsert leaves it ("not spine's") and the run names it."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x", title="Base")
     wiki.enrich(lora, "ai/x", title="Lora")
@@ -1232,7 +1284,7 @@ def test_rewrite_leaves_a_file_a_human_adopted(wiki):
             details["foreign"]) == (1, 0, [], [path])
     assert wiki.text(path) == adopted
     assert read_front_matter(wiki.text(wiki.path_of(lora)))["title"] == "Lora anew"
-    assert f"- {path}" in section(wiki.text("_meta/review.md"), "Not written: not spine's")
+    assert path not in wiki.text("_meta/review.md")
 
 
 def test_relabel_leaves_a_file_a_human_adopted(wiki):
@@ -1263,7 +1315,7 @@ def test_delete_leaves_a_file_a_human_adopted(wiki):
     assert wiki.sink.last_kept == (path,)
     wiki.use()                                        # the next command
     assert wiki.sink.finish()["foreign"] == []
-    assert section(wiki.text("_meta/review.md"), "Not written: not spine's") == ["- none"]
+    assert path not in wiki.text("_meta/review.md")
 
 
 def test_delete_leaves_a_trimmed_file_a_human_adopted(wiki):

@@ -1242,12 +1242,13 @@ def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
     w = _ForgeWiki(tmp_path, monkeypatch)
     _LLM(monkeypatch)
     assert main(["sync", "--config", str(w.cfg)]) == 0
-    # regen: a fast-forward to the forge's edit, nothing of its own to push.
-    remote = w.web_commit({"notes/0.md": "remote\n"})
+    # regen: a fast-forward to the forge's edit (no page, so no index changes), nothing of its
+    # own to push.
+    remote = w.web_commit({"notes/0.txt": "remote\n"})
     capsys.readouterr()
     assert main(["wiki", "regen", "--all", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [_FINISH_QUIET]
-    assert (w.repo / "notes" / "0.md").exists() and w.head() == remote == w.remote()
+    assert (w.repo / "notes" / "0.txt").exists() and w.head() == remote == w.remote()
     # relabel: the forge's edit first, then the relabelled chat file, pushed.
     w.web_commit({"notes/1.md": "remote\n"})
     log = EventLog(w.db)

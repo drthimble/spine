@@ -141,9 +141,15 @@ def test_tags_like_people_type_them():
 
 
 def test_tags_that_are_no_list_give_no_topics(tmp_path):
+    """A `tags` that is no list gives no topics and is named, so review.md can show it; an
+    empty `tags:` is no tags and not named."""
     _put(tmp_path, "a.md", '---\nauthor: "x"\ntags: "homelab"\n---\n')
-    page = scan_pages(tmp_path, ()).pages["a.md"]
-    assert page_topics_of(page, NO_TOPICS) == ((), ())
+    _put(tmp_path, "b.md", '---\nauthor: "x"\ntags:\n---\n')
+    _put(tmp_path, "c.md", '---\nauthor: "x"\ntags: []\n---\n')
+    scan = scan_pages(tmp_path, ())
+    assert page_topics_of(scan.pages["a.md"], NO_TOPICS) == ((), ())
+    assert scan.tags_no_list == (("a.md", "homelab"),)
+    assert scan.pages["b.md"].tags == scan.pages["c.md"].tags == ()
 
 
 def test_tagged():

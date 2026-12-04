@@ -16,6 +16,7 @@ from spine.log import EventLog
 from spine.messages import messages_of, record_messages
 from spine.runlog import RunLog
 from spine.sink.runner import SyncSummary
+from spine.wiki.paths import PATHS_FILE, render_paths
 from spine_app.instance import open_instance
 from spine_app.queries.overview import (Failure, Overview, SinkInfo, SinkRunInfo, chat_titles,
                                         failed_chats, read_overview, run_outcome)
@@ -373,7 +374,13 @@ def test_unreadable_config_shows_a_message(tmp_path):
     assert ov == Overview(config_error=f"cannot read {cfg}: Permission denied")
 
 
-def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
+def write_paths(repo: Path, paths: dict[str, str]) -> None:
+    """The wiki at `repo` keeps the topic pages `paths` (topic -> page) in _meta/paths.toml."""
+    (repo / PATHS_FILE).parent.mkdir(parents=True, exist_ok=True)
+    (repo / PATHS_FILE).write_text(render_paths(paths), encoding="utf-8")
+
+
+def test_topics_counts_the_topic_pages_of_the_wiki_that_maintains_pages(tmp_path):
     # The wiki whose pages this instance builds, as its _meta/wiki.toml says (builds_pages).
     cfg = _config(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki"\n')
     today = TODAY
@@ -384,16 +391,17 @@ def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
     assert (ov.topics, ov.topics_wiki) == (None, None)           # another one builds them
     write_wiki_settings(tmp_path / "wiki")
     ov = read_overview(cfg, today=today)
-    assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/pages/ yet
+    assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/paths.toml yet
+    # The topic pages are the entries of _meta/paths.toml (a topic of one segment too), not
+    # the page data: a list of links has none.
     pages = tmp_path / "wiki" / "_meta" / "pages"
     pages.mkdir(parents=True)
-    for name in ("a.json", "b.json"):
-        (pages / name).write_text("{}", encoding="utf-8")
+    (pages / "a.json").write_text("{}", encoding="utf-8")
+    write_paths(tmp_path / "wiki", {"kitchen": "kitchen/kitchen-aaaaaa.md",
+                                    "ai/x": "ai/x-bbbbbb.md"})
     assert read_overview(cfg, today=today).topics == 2
-    # A topic id is a path (tag/topic/...), and so is its page data file, as the core reads it.
-    (pages / "ai").mkdir()
-    (pages / "ai" / "x.json").write_text("{}", encoding="utf-8")
-    assert read_overview(cfg, today=today).topics == 3
+    (tmp_path / "wiki" / "_meta" / "paths.toml").write_text("[paths\n", encoding="utf-8")
+    assert read_overview(cfg, today=today).topics is None       # cannot be read
     assert read_overview(_config(tmp_path, AUTHOR_LINE + ""), today=today).topics is None
 
 
@@ -402,10 +410,7 @@ def test_topics_skip_the_home_wiki_without_pages(tmp_path):
     # builds counts.
     cfg = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI + _forge_wiki("team") + _forge_wiki("other"))
     for name, count in (("home", 5), ("team", 2), ("other", 1)):
-        pages = tmp_path / name / "_meta" / "pages"
-        pages.mkdir(parents=True)
-        for i in range(count):
-            (pages / f"{i}.json").write_text("{}", encoding="utf-8")
+        write_paths(tmp_path / name, {f"ai/t{i}": f"ai/t{i}-aaaaaa.md" for i in range(count)})
         write_wiki_settings(tmp_path / name, pages=name != "home")
     ov = read_overview(cfg, today=TODAY)
     assert (ov.topics, ov.topics_wiki) == (2, "team")
