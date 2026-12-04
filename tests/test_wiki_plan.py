@@ -1,4 +1,3 @@
-import pytest
 
 from spine.wiki.pagefile import PageContent, PageData, ref_of
 from spine.wiki.plan import (
@@ -11,7 +10,6 @@ from spine.wiki.plan import (
     owner,
     page_form,
     page_parent,
-    page_topics,
     plan_page,
     related,
     resolve_see_also,
@@ -66,7 +64,7 @@ def test_page_topics_are_the_promoted_and_dormant_topics():
              record("c:6", "2025-02-01", "ai/old")]
     model = model_of(chats)
     assert model.topics["ai/old"].status == "dormant"
-    assert page_topics(model) == ["ai/old", "ai/x"]
+    assert all_topics(model, ()) == ["ai/old", "ai/x"]
 
 
 def test_chats_flow_into_the_nearest_ancestor_with_a_page():
@@ -207,8 +205,6 @@ def test_forced_rebuilds_and_unchanged_keeps():
             "ai/x", "rebuild", forced, (c1, c2))
     # Forced wins over missing data.
     assert plan_page("ai/x", None, want, "invalid data").reason == "invalid data"
-    with pytest.raises(ValueError, match="'regen'"):
-        plan_page("ai/x", None, want, "regen")
 
 
 def test_labels_into_names_the_labels_that_bring_the_chat():
@@ -361,7 +357,7 @@ def test_own_pages_are_no_owners():
     model = model_of(chats)
     # ai/x/a would get a page, but it holds one of the user's: the caller passes the generated
     # pages only, and the chats flow past it into ai/x.
-    assert page_topics(model) == ["ai/x", "ai/x/a"]
+    assert all_topics(model, ()) == ["ai/x", "ai/x/a"]
     generated = {"ai/x"}
     assert wanted(model, chats, generated) == {"ai/x": refs(*chats)}
     assert labels_into(chats[0], "ai/x", model, generated) == ("ai/x/a",)
@@ -472,7 +468,7 @@ def test_all_topics_joins_promoted_and_tagged():
     chats = [record("c:1", "2026-05-01", "ai/x"), record("c:2", "2026-05-05", "ai/x"),
              record("c:3", "2026-05-15", "ai/x")]
     model = model_of(chats)
-    assert page_topics(model) == ["ai/x"]
+    assert all_topics(model, ()) == ["ai/x"]
     assert all_topics(model, {"homelab", "ai/x", "kitchen/bread"}) == [
         "ai/x", "homelab", "kitchen/bread"]
     assert all_topics(model, ()) == ["ai/x"]

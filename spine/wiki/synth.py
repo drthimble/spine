@@ -23,18 +23,14 @@ from spine.enrich.tags import TAG_SLUG
 from spine.template import load_template
 from spine.wiki.chatfile import one_line
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE
-from spine.wiki.pagefile import (CITE, FENCE, Conflict, Dated, PageContent, Rejection, Section,
-                                 Statement, is_date)
+from spine.wiki.pagefile import (CITE, CONTROL, FENCE, Conflict, Dated, PageContent, Rejection,
+                                 Section, Statement, is_date)
 from spine.wiki.plan import PageRules
 from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord
 
 DEFAULT_PAGE_PROMPT = Path(__file__).parent / "prompts" / "page.md"
 DEFAULT_SPLIT_PROMPT = Path(__file__).parent / "prompts" / "split.md"
-# The placeholders a page prompt must use.
-PAGE_PROMPT_REQUIRED = frozenset({"language"})
-# A split prompt must use none: the answer is structure, slugs and refs.
-SPLIT_PROMPT_REQUIRED: frozenset[str] = frozenset()
 # The string.Template placeholders a wiki prompt may use.
 _PLACEHOLDERS = ("language",)
 
@@ -49,8 +45,7 @@ _CLOSED = re.compile(r"(.+?)(?:\s+#+)?\s*")
 _LINK = re.compile(r"\]\(\s*<?([^)\s>]*)")
 # The link targets a page may have: the web and mail. Files and anchors are left to the code.
 _WEB = ("http://", "https://", "mailto:")
-# Control characters (Unicode category Cc); prose may keep its line ends and tabs.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Control characters but line ends and tabs, which prose may keep (CONTROL: all of them).
 _CONTROL_IN_PROSE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # Half of a UTF-16 pair (from a `\ud83d` escape in the JSON): no UTF-8 file can hold it.
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
@@ -88,14 +83,15 @@ class SourceChat:
     labels: tuple[str, ...]
 
 
-def load_wiki_prompt(path, *, required: frozenset[str]) -> str:
+def load_wiki_prompt(path, *, needs_language: bool) -> str:
     """Read a wiki prompt file (UTF-8) and check its string.Template placeholders: only
-    `$language` (or `${language}`) is allowed, and it must be used if it is in `required`; `$$` is
-    a literal `$`. Returns the text as written. Raises TemplateFileError (spine.template) on a `$`
+    `$language` (or `${language}`) is allowed, and it must be used with `needs_language` (a page
+    prompt; a split prompt need not: its answer is structure, slugs and refs); `$$` is a literal
+    `$`. Returns the text as written. Raises TemplateFileError (spine.template) on a `$`
     that starts no placeholder, an unknown placeholder or a missing required one; OSError and
     UnicodeDecodeError from reading the file propagate as-is."""
     return load_template(path, allowed=_PLACEHOLDERS, hint="$language",
-                         required=("language",) if "language" in required else (),
+                         required=("language",) if needs_language else (),
                          why={"language": "the model must know the language of the page"})
 
 
@@ -244,7 +240,7 @@ class PageWriter:
             folded += [page.ref for page in batch_pages] + [chat.ref for chat in batch_chats]
             checkpoint(content, tuple(folded))
 
-    def _batches(self, chats: Sequence[SourceChat], pages: Sequence[PageRecord] = ()
+    def _batches(self, chats: Sequence[SourceChat], pages: Sequence[PageRecord]
                  ) -> list[tuple[tuple[PageRecord, ...], list[SourceChat]]]:
         """The batches of a fold, (pages, chats) each: `chats` in order, packed into batches
         whose bodies have at most the budget of characters together (a chat above the budget is
@@ -497,7 +493,7 @@ class _Check:
     def _single_line(text: str, where: str) -> None:
         if "\n" in text or "\r" in text:
             raise PageResultError(f"{where}: must be one line")
-        if _CONTROL.search(text):
+        if CONTROL.search(text):
             raise PageResultError(f"{where}: control characters are not allowed")
 
     @staticmethod

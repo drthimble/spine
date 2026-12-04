@@ -4,7 +4,7 @@ kept, its form, its parent, its related topics and `see_also` entries, and when 
 is split. Pure functions: nothing here reads or writes a file or calls the LLM; the repo is seen
 only through the `exists` callable of resolve_see_also.
 
-A topic gets a page if it is promoted (page_topics) or a human or agent page is tagged with it
+A topic gets a page if it is promoted (all_topics) or a human or agent page is tagged with it
 (all_topics); Spine knows its pages by their front matter, not by where they lie."""
 from __future__ import annotations
 
@@ -26,10 +26,6 @@ from spine.wiki.topics import (
     canonical,
     normalize_label,
 )
-
-# The values of plan_page's `forced` besides None: `spine wiki regen`, a split of the page, page
-# data that could not be read.
-FORCED = ("command", "split", "invalid data")
 
 # plan_page's default `pages`: none, read only.
 _NO_PAGES: Mapping[str, PageRecord] = MappingProxyType({})
@@ -62,15 +58,11 @@ class Action:
     pages: tuple[PageRecord, ...] = ()
 
 
-def page_topics(model: TopicModel) -> list[str]:
-    """The topics that get a page: the promoted ones (Topic.promoted), by id."""
-    return sorted(topic.id for topic in model.topics.values() if topic.promoted)
-
-
 def all_topics(model: TopicModel, tagged: Collection[str]) -> list[str]:
-    """The topics that get a page: the promoted ones (page_topics) and the topics of `tagged`,
-    those a human or agent page is tagged with (one segment or more), each once, by id."""
-    return sorted({*page_topics(model), *tagged})
+    """The topics that get a page: the promoted ones (Topic.promoted) and the topics of
+    `tagged`, those a human or agent page is tagged with (one segment or more), each once, by
+    id."""
+    return sorted({*(topic.id for topic in model.topics.values() if topic.promoted), *tagged})
 
 
 def page_form(chats: int, agent_pages: int) -> Literal["links", "llm"]:
@@ -129,7 +121,9 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
     pages tagged with the topic) flow; `unreadable` are the refs of the chat files that cannot be
     read. The sources of `data` hold both kinds of ref: a page's (`@` and its path) is compared
     with `pages`, a chat's with `want`. The first case that fits wins:
-    - `forced` (one of FORCED): rebuild from all chats and pages, the reason `forced`;
+    - `forced` ("command": `spine wiki regen`, "split": a split of the page, "invalid data":
+      page data that could not be read): rebuild from all chats and pages, the reason
+      `forced`;
     - no page data: rebuild from all, "new";
     - a source's chat file cannot be read: keep, until it can (the file is no removed source;
       a fold could not show the LLM that source, and a rebuild would drop it, to rebuild again
@@ -145,11 +139,7 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
     - new chats, or new pages or pages whose body changed (their `body_fp` differs from the
       source's fingerprint): fold them, all in one action;
     - else keep.
-    Every rebuild carries all chats of `want` and all pages of `pages`.
-    Raises ValueError on another `forced`."""
-    if forced is not None and forced not in FORCED:
-        raise ValueError(f"forced must be None or one of {', '.join(map(repr, FORCED))}, "
-                         f"not {forced!r}")
+    Every rebuild carries all chats of `want` and all pages of `pages`."""
     every = tuple(sorted(want.values(), key=_key))
     all_pages = tuple(sorted(pages.values(), key=lambda page: page.path))
     if forced is not None:

@@ -131,20 +131,14 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
     return write_bytes_file(path, text.encode("utf-8"), repo=repo)
 
 
-def owned(path: Path, *, repo: Path) -> bool:
-    """Whether Spine may write `path` in the working copy `repo`: the file is missing or Spine's
-    own (see authors.owned_by_spine)."""
+def may_change(path: Path, *, repo: Path) -> bool:
+    """Whether Spine may write or delete `path` in the working copy `repo`: the file is missing
+    or Spine's own (authors.owned_by_spine). A file that cannot be read (a link, no UTF-8, an
+    OSError) is not Spine's either, so the caller leaves it and names it instead of failing."""
     if not os.path.lexists(path):
         return True
-    return owned_by_spine(read_wiki_file(repo, path))
-
-
-def may_change(path: Path, *, repo: Path) -> bool:
-    """Whether Spine may write or delete `path` in the working copy `repo`: `owned`, where a
-    file that cannot be read (a link, no UTF-8, an OSError) is not Spine's either, so the caller
-    leaves it and names it instead of failing."""
     try:
-        return owned(path, repo=repo)
+        return owned_by_spine(read_wiki_file(repo, path))
     except (OSError, UnicodeDecodeError):
         return False
 

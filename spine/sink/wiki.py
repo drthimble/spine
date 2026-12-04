@@ -202,9 +202,9 @@ class WikiSink:
 
     def _copy(self, document_id: str, events: list[Event]) -> ChatFile:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
-        (home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
-        (_as_copy) with the labels of the stored enrichment (chat_labels: labels belong to each
-        wiki). Its names are the chat's (chat_paths), not the home file's. Raises ChatNotRendered (a
+        (home_chat_file) as it is, hand edits and line ends included, its `author` line too, with
+        the `topics` line made the labels of the stored enrichment (rewrite_topics, chat_labels:
+        labels belong to each wiki). Its names are the chat's (chat_paths), not the home file's. Raises ChatNotRendered (a
         RuntimeError "<document_id>: <reason>", the reason's code kept) when the home wiki has
         no file of the chat, cannot read one under its names, or has one of an older state of
         the chat (another content fingerprint than `events`), and without an enrichment.
@@ -214,15 +214,10 @@ class WikiSink:
         if home_text is None:
             raise (ChatNotDeliverable if not_deliverable(reason) else ChatNotRendered)(
                 document_id, reason)
-        text = self._as_copy(home_text, chat_labels(self._enrichment(document_id)))
+        text = rewrite_topics(home_text, chat_labels(self._enrichment(document_id)))
         path, *fallbacks = chat_paths(document_id, min(event.ts for event in events))
         return ChatFile(path, document_id, content_fingerprint([event.id for event in events]),
                         text, tuple(fallbacks))
-
-    def _as_copy(self, text: str, labels: Sequence[str]) -> str:
-        """`text`, a chat file of the home wiki, as this wiki's copy of it: its `topics` line
-        made `labels` (rewrite_topics); its `author` line stays the home file's."""
-        return rewrite_topics(text, labels)
 
     def _enrichment(self, document_id: str) -> Enrichment:
         """The chat's stored enrichment; ChatNotRendered (chat.no_enrichment) without one."""
@@ -702,7 +697,7 @@ class WikiSink:
         - another content fingerprint than the home file's: nothing (the chat changed, and
           delivering it takes the change over; with approval = "manual" after a new approval);
         - the target is the home file's text with this file's `topics` line (labels belong to
-          each wiki), its `author` line the home file's (_as_copy);
+          each wiki: rewrite_topics), its `author` line the home file's;
         - an `author` of this file other than the target's: nothing (another person's chat
           file, `spine:<their name>`, or a file that is no copy);
         - else the file is written (write_file) when it differs from the target.
@@ -716,8 +711,8 @@ class WikiSink:
             source = home.get(chat.chat_id)
             if source is None or source.content_fp != chat.content_fp:
                 continue
-            target = self._as_copy(read_wiki_file(self.home, self.home / source.path),
-                                   chat.labels)
+            target = rewrite_topics(read_wiki_file(self.home, self.home / source.path),
+                                    chat.labels)
             file = root / chat.path
             text = read_wiki_file(root, file)
             if parse_front_matter(text).get("author") != parse_front_matter(target).get("author"):

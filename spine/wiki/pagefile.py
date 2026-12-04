@@ -42,6 +42,13 @@ SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
 _WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
 # The `ignore` line of the shipped wiki-schema.toml.
 _IGNORE = re.compile(r"^ignore = \[.*\]$", re.MULTILINE)
+# A control character (C0, DEL, C1, Unicode category Cc).
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def toml_string(text: str) -> str:
+    """`text` as a TOML basic string (JSON escapes are TOML's; DEL is one TOML wants escaped)."""
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007F")
 
 
 def render_wiki_schema(forge: str | None, keep: Sequence[str] = ()) -> str:
@@ -58,8 +65,7 @@ def render_wiki_schema(forge: str | None, keep: Sequence[str] = ()) -> str:
     extra = [glob for glob in dict.fromkeys(keep) if glob not in shipped]
     if not extra:
         return text
-    globs = ", ".join(json.dumps(glob, ensure_ascii=False).replace("\x7f", "\\u007F")
-                      for glob in [*shipped, *extra])
+    globs = ", ".join(toml_string(glob) for glob in [*shipped, *extra])
     return f"{text[:line.start()]}ignore = [{globs}]{text[line.end():]}"
 
 

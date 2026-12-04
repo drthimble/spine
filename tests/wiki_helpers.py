@@ -30,8 +30,7 @@ from spine.wiki.pagefile import data_path, parse_page_data, ref_of, template_hea
 from spine.wiki.pages import PageSetup
 from spine.wiki.paths import load_paths, suffix
 from spine.wiki.plan import PageRules
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
-                              SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
+from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, load_wiki_prompt
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
@@ -52,8 +51,8 @@ GERMAN = find_pack("de", None)
 CHAT_TEMPLATE = GERMAN.chat
 PAGE_TEMPLATE = GERMAN.page
 LINKS_TEMPLATE = GERMAN.links
-PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
-SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
+PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, needs_language=True)
+SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, needs_language=False)
 HEADINGS = template_headings(PAGE_TEMPLATE)
 # Why a page fails whose LLM is UnreachableLLM.
 UNREACHABLE = "the LLM is out of reach"

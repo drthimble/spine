@@ -7,7 +7,6 @@ characters, and never moves it afterwards. A person may move it; Spine finds it 
 matter (`author: spine`, `topic_id`) and keeps writing it there. Nothing here writes a file."""
 from __future__ import annotations
 
-import json
 import secrets
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -17,6 +16,7 @@ from typing import Literal
 
 from spine.enrich.schema import is_topic_id
 from spine.errtext import os_reason
+from spine.wiki.pagefile import toml_string
 from spine.wiki.repo import refuse_linked
 from spine.wiki.sources import usable_page_path
 
@@ -86,13 +86,8 @@ def path_problem(topic: str, page: str) -> str | None:
 def render_paths(paths: Mapping[str, str]) -> str:
     """paths.toml for `paths` (topic id -> page path): a comment, `[paths]`, then
     `"<topic>" = "<path>"` per topic, sorted by topic."""
-    return _HEADER + "".join(f"{_quote(topic)} = {_quote(page)}\n"
+    return _HEADER + "".join(f"{toml_string(topic)} = {toml_string(page)}\n"
                              for topic, page in sorted(paths.items()))
-
-
-def _quote(text: str) -> str:
-    """`text` as a TOML basic string (JSON escapes are TOML's; DEL is one TOML wants escaped)."""
-    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007F")
 
 
 def suffix() -> str:

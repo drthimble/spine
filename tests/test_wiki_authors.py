@@ -1,7 +1,7 @@
 import pytest
 
 from spine.wiki.authors import chat_author, kind_of, name_problem, owned_by_spine
-from spine.wiki.repo import owned
+from spine.wiki.repo import may_change
 
 
 @pytest.mark.parametrize("author, kind", [
@@ -59,11 +59,11 @@ def test_name_problem_allows_inner_space_and_non_ascii():
     assert name_problem("Tom Mäx") is None
 
 
-def test_owned(tmp_path):
-    assert owned(tmp_path / "missing.md", repo=tmp_path) is True
+def test_may_change(tmp_path):
+    assert may_change(tmp_path / "missing.md", repo=tmp_path) is True
     spine_file = tmp_path / "a.md"
     spine_file.write_text('---\nauthor: "spine"\n---\nx\n', encoding="utf-8")
     human_file = tmp_path / "b.md"
     human_file.write_text('---\nauthor: "tc"\n---\nx\n', encoding="utf-8")
-    assert owned(spine_file, repo=tmp_path) is True
-    assert owned(human_file, repo=tmp_path) is False
+    assert may_change(spine_file, repo=tmp_path) is True
+    assert may_change(human_file, repo=tmp_path) is False

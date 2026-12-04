@@ -23,15 +23,13 @@ from spine.errtext import os_reason
 from spine.wiki.authors import kind_of
 from spine.wiki.chatfile import body_of, fingerprint
 from spine.wiki.frontmatter import FrontMatterError, front_matter_end, parse_page_front_matter
-from spine.wiki.pagefile import FENCE, hrefs, is_date, leaves_repo, link_target
+from spine.wiki.pagefile import CONTROL, FENCE, hrefs, is_date, leaves_repo, link_target
 from spine.wiki.records import PageRecord
 from spine.wiki.repo import LINKED_FILE, LinkedFileError, read_wiki_file
 from spine.wiki.topics import TopicsFile, canonical, normalize_label
 
 # Spine's files at the top of the repo, never pages.
 _TOP = ("README.md", "INDEX.md", "SCHEMA.md")
-# A control character (C0, DEL, C1): never in the path of a topic page.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 WIKI_SCHEMA = "wiki-schema.toml"
 # Why a topic page at a path usable_page_path refuses (below chats/, say) is not used.
 NOT_HERE = "a topic page cannot lie here (below chats/, say); not used, move it out"
@@ -153,7 +151,7 @@ def usable_page_path(page: str) -> bool:
     case-insensitive file system mixes them up), nor below a folder (or a file) starting with
     `_`."""
     segments = page.split("/")
-    return (page.endswith(".md") and not _CONTROL.search(page)
+    return (page.endswith(".md") and not CONTROL.search(page)
             and segments[0].casefold() != "chats"
             and page.casefold() not in {name.casefold() for name in _TOP}
             and all(seg not in ("", ".", "..") and not seg.startswith("_")

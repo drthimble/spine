@@ -13,8 +13,8 @@ from spine.wiki.chatfile import keep_split_labels, rewrite_topics, split_labels
 from spine.wiki.frontmatter import FrontMatterError, parse_front_matter
 from spine.wiki.pagefile import PageContent, path_of
 from spine.wiki.repo import write_file
-from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageError, SourceChat,
-                              Splitter, load_wiki_prompt)
+from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, PageError, SourceChat, Splitter,
+                              load_wiki_prompt)
 from spine.wiki.topics import ChatRecord, normalize_label
 from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, REPAIR
@@ -97,12 +97,11 @@ def test_split_message_has_overview_existing_subtopics_and_excerpts():
 
 
 def test_shipped_and_custom_split_prompts(tmp_path):
-    shipped = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
+    shipped = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, needs_language=False)
     assert shipped == DEFAULT_SPLIT_PROMPT.read_text(encoding="utf-8")
-    assert SPLIT_PROMPT_REQUIRED == frozenset()
     prompt = tmp_path / "split.md"
     prompt.write_text("Group the ${language} chats; costs in $$.\n", encoding="utf-8")
-    custom = load_wiki_prompt(prompt, required=SPLIT_PROMPT_REQUIRED)
+    custom = load_wiki_prompt(prompt, needs_language=False)
     client = FakeChatClient([_reply(), _reply()])
     Splitter(client, custom, language="English").propose(
         TOPIC, _content(), CHATS, [], LLMTally())

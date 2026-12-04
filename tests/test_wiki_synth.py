@@ -13,7 +13,7 @@ from spine.wiki.pagefile import (Conflict, Dated, PageContent, PageContext, Page
                                  validate_page)
 from spine.wiki.plan import PageRules
 from spine.wiki.records import PageRecord
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
+from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PageError,
                               PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
@@ -171,7 +171,7 @@ def test_language_and_custom_prompt_fill_the_system_message(tmp_path):
     assert client.calls[0][0][0]["content"] == _system("French")
     prompt = tmp_path / "page.md"
     prompt.write_text("Write in ${language}; costs in $$.\n", encoding="utf-8")
-    custom = load_wiki_prompt(prompt, required=PAGE_PROMPT_REQUIRED)
+    custom = load_wiki_prompt(prompt, needs_language=True)
     _fold(PageWriter(client, custom, language="English"), None, {},
           [_chat("2026/a", "2026-01-01")])
     assert client.calls[1][0][0]["content"] == "Write in English; costs in $.\n"
@@ -323,7 +323,7 @@ def test_a_batch_may_not_cite_a_page_that_is_not_folded():
 
 
 def test_shipped_page_prompt_describes_pages_and_conflicts():
-    text = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
+    text = load_wiki_prompt(DEFAULT_PAGE_PROMPT, needs_language=True)
     for word in ("conflicts", "human", "agent", "word for word",
                  "new or changed pages", "[@homelab/ports.md]"):
         assert word in text
@@ -700,17 +700,16 @@ def test_page_format_is_a_strict_schema_of_every_key():
 
 # --- the prompt ---
 
-def _prompt_error(tmp_path, text: str, required=PAGE_PROMPT_REQUIRED) -> str:
+def _prompt_error(tmp_path, text: str, needs_language: bool = True) -> str:
     p = tmp_path / "p.md"
     p.write_text(text, encoding="utf-8")
     with pytest.raises(TemplateFileError) as info:
-        load_wiki_prompt(p, required=required)
+        load_wiki_prompt(p, needs_language=needs_language)
     return str(info.value)
 
 
 def test_page_prompt_placeholders(tmp_path):
     p = tmp_path / "p.md"
-    assert PAGE_PROMPT_REQUIRED == frozenset({"language"})
     for text in ("Costs $5 in $language.", "In $language, then a lone $", "${language"):
         assert _prompt_error(tmp_path, text) == (
             f"{p}: invalid placeholder (use $language; $$ for a literal $)")
@@ -721,15 +720,15 @@ def test_page_prompt_placeholders(tmp_path):
             f"{p}: $language is missing (the model must know the language of the page)")
     # Not required: a prompt without $language loads.
     p.write_text("Group the chats; $$ is a dollar.", encoding="utf-8")
-    assert load_wiki_prompt(p, required=frozenset()) == "Group the chats; $$ is a dollar."
-    assert _prompt_error(tmp_path, "$topic", required=frozenset()) == (
+    assert load_wiki_prompt(p, needs_language=False) == "Group the chats; $$ is a dollar."
+    assert _prompt_error(tmp_path, "$topic", needs_language=False) == (
         f"{p}: unknown placeholder(s): $topic; allowed: $language")
 
 
 def test_shipped_page_prompt_uses_only_language():
     text = DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8")
     assert set(Template(text).get_identifiers()) == {"language"}
-    assert load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED) == text
+    assert load_wiki_prompt(DEFAULT_PAGE_PROMPT, needs_language=True) == text
 
 
 # --- valid content renders a valid page ---

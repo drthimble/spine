@@ -48,8 +48,7 @@ from spine.wiki.publish import Publisher
 from spine.wiki.repo import MissingWorkingCopy, check_repo
 from spine.wiki.settings import (SETTINGS_FILE, WikiSettings, WikiSettingsError, builds_pages,
                                  builds_pages_in, decides_facts, read_settings)
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
-                              SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
+from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, load_wiki_prompt
 
 
 class SinkSetupError(Exception):
@@ -354,9 +353,9 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
         texts["page_template"] = pack.page
         files += [
             ("page prompt", c.page_prompt or str(DEFAULT_PAGE_PROMPT),
-             partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), "page_prompt"),
+             partial(load_wiki_prompt, needs_language=True), "page_prompt"),
             ("split prompt", c.split_prompt or str(DEFAULT_SPLIT_PROMPT),
-             partial(load_wiki_prompt, required=SPLIT_PROMPT_REQUIRED), "split_prompt")]
+             partial(load_wiki_prompt, needs_language=False), "split_prompt")]
     for what, path, load, keyword in files:
         try:
             texts[keyword] = load(path)
