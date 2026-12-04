@@ -21,8 +21,8 @@ from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.enrich.tags import TAG_SLUG
 from spine.errtext import os_reason
 from spine.wiki.authors import kind_of
-from spine.wiki.chatfile import (FrontMatterError, body_of, fingerprint, front_matter_end,
-                                 parse_page_front_matter)
+from spine.wiki.chatfile import body_of, fingerprint
+from spine.wiki.frontmatter import FrontMatterError, front_matter_end, parse_page_front_matter
 from spine.wiki.pagefile import FENCE, hrefs, is_date, leaves_repo, link_target
 from spine.wiki.records import PageRecord
 from spine.wiki.repo import LINKED_FILE, LinkedFileError, read_wiki_file

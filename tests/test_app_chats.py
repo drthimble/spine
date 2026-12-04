@@ -20,7 +20,8 @@ from spine.cli import main                                      # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.messages import Message                              # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiki.chatfile import FrontMatterError, replace_body  # noqa: E402
+from spine.wiki.chatfile import replace_body                    # noqa: E402
+from spine.wiki.frontmatter import FrontMatterError             # noqa: E402
 from spine.wiki.git import WikiRepoError                        # noqa: E402
 from spine.wiki.versions import ChatVersion, ChatVersions       # noqa: E402
 from spine_app import actions                                   # noqa: E402

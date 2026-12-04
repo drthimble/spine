@@ -15,6 +15,7 @@ from pathlib import Path
 from spine.fsio import replace_atomically
 from spine.messages import CodedError
 from spine.wiki import git
+from spine.wiki.authors import owned_by_spine
 from spine.wiki.git import WikiRepoError
 
 # What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
@@ -133,8 +134,6 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
 def owned(path: Path, *, repo: Path) -> bool:
     """Whether Spine may write `path` in the working copy `repo`: the file is missing or Spine's
     own (see authors.owned_by_spine)."""
-    # Imported here: chatfile imports this module.
-    from spine.wiki.authors import owned_by_spine
     if not os.path.lexists(path):
         return True
     return owned_by_spine(read_wiki_file(repo, path))

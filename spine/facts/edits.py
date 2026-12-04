@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from spine.wiki.chatfile import front_matter_end
+from spine.wiki.frontmatter import front_matter_end
 from spine.wiki.records import PageRecord
 from spine.wiki.sources import read_ignore, scan_pages
 from spine.wiki.topics import normalize_label
@@ -92,7 +92,7 @@ def _span(text: str, old: str) -> tuple[int, int] | str:
 
 def front_matter_length(text: str) -> int:
     """How many characters of `text` its front matter takes, its closing `---` line with its
-    line end included (chatfile.front_matter_end); 0 without one."""
+    line end included (frontmatter.front_matter_end); 0 without one."""
     lines = text.split("\n")
     end = front_matter_end(lines)
     return 0 if end is None else min(len(text), sum(len(line) + 1 for line in lines[:end + 1]))

@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.wiki import git
-from spine.wiki.authors import kind_of, owned_by_spine
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.authors import file_kind, owned_by_spine
 from spine.wiki.git import WikiRepoError
 from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths, parse_paths
 from spine.wiki.repo import commit_all
@@ -171,9 +170,9 @@ def _topic_pages(repo: Path, files: list[str]) -> set[str]:
                     kept = _head_objects(repo, registered)
                 if held["2"] not in kept:
                     continue
-            if _is_topic_page(_show(repo, f":2:{name}")):
+            if file_kind(_show(repo, f":2:{name}") or "") == "topic":
                 pages.add(name)
-        elif "1" in held and _is_topic_page(_show(repo, f":1:{name}")):
+        elif "1" in held and file_kind(_show(repo, f":1:{name}") or "") == "topic":
             pages.add(name)
     return pages
 
@@ -208,16 +207,6 @@ def _show(repo: Path, rev: str) -> str | None:
     cannot show it (no such file on that side)."""
     done = git.run(repo, "show", rev)
     return done.stdout if done.returncode == 0 else None
-
-
-def _is_topic_page(text: str | None) -> bool:
-    """Whether the file `text` is a topic page of spine's: its `author` is `spine`."""
-    if text is None:
-        return False
-    try:
-        return kind_of(parse_front_matter(text).get("author")) == "topic"
-    except FrontMatterError:
-        return False
 
 
 def _adopted(repo: Path, pages: set[str]) -> set[str]:

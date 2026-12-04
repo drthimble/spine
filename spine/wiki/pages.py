@@ -39,8 +39,9 @@ from spine.messages import coded
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
 from spine.wiki.authors import owned_by_spine
-from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
-                                 read_front_matter, rewrite_topics, split_labels)
+from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, read_front_matter, rewrite_topics,
+                                 split_labels)
+from spine.wiki.frontmatter import parse_front_matter
 from spine.wiki.language import LanguagePack
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data,

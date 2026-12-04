@@ -9,7 +9,6 @@ from spine.template import TemplateFileError
 from spine.wiki.chatfile import (
     NONE,
     ChatFile,
-    FrontMatterError,
     body_of,
     chat_file_body,
     chat_labels,
@@ -17,14 +16,13 @@ from spine.wiki.chatfile import (
     find_chat_file,
     fingerprint,
     load_chat_template,
-    parse_front_matter,
-    parse_page_front_matter,
     read_front_matter,
     render_chat_file,
     replace_body,
     scan_chats,
     struck,
 )
+from spine.wiki.frontmatter import FrontMatterError, parse_front_matter, parse_page_front_matter
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
 from tests.helpers import ingest_copy

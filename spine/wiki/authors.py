@@ -7,7 +7,7 @@ from __future__ import annotations
 import unicodedata
 from typing import Literal
 
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.frontmatter import FrontMatterError, parse_front_matter
 
 SPINE = "spine"
 CHAT_PREFIX = "spine:"
@@ -36,14 +36,20 @@ def kind_of(author: object) -> Kind:
     return "human"
 
 
-def owned_by_spine(text: str) -> bool:
-    """Whether the file `text` is Spine's own: a chat file or a topic page. A front matter the
-    wiki cannot read is not."""
+def file_kind(text: str) -> Kind:
+    """The kind of writer of the file `text`, by its front matter's `author` (kind_of); a front
+    matter the wiki cannot read is a human's."""
     try:
         front = parse_front_matter(text)
     except FrontMatterError:
-        return False
-    return kind_of(front.get("author")) in ("chat", "topic")
+        return "human"
+    return kind_of(front.get("author"))
+
+
+def owned_by_spine(text: str) -> bool:
+    """Whether the file `text` is Spine's own: a chat file or a topic page. A front matter the
+    wiki cannot read is not."""
+    return file_kind(text) in ("chat", "topic")
 
 
 def name_problem(name: str) -> str | None:

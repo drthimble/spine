@@ -47,8 +47,9 @@ from spine.sink.runner import Verdict
 from spine.wiki.authors import owned_by_spine
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, ChatNotRendered,
                                  chat_labels, chat_paths, home_chat_file, keep_split_labels,
-                                 not_deliverable, parse_front_matter, read_front_matter,
-                                 relabel_chats, render_chat_file, rewrite_topics, scan_chats)
+                                 not_deliverable, read_front_matter, relabel_chats,
+                                 render_chat_file, rewrite_topics, scan_chats)
+from spine.wiki.frontmatter import parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages

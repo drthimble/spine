@@ -16,7 +16,7 @@ from spine.backup_zip import BackupError, BackupZip, first_unsafe_name
 from spine.config import Config, home_wiki
 from spine.messages import Message
 from spine.wiki import git
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.frontmatter import FrontMatterError, parse_front_matter
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_local_wiki
 from spine.wiki.repo import (LinkedFileError, MissingWorkingCopy, check_repo, commit_everything,

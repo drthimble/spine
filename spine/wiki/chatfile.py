@@ -31,6 +31,9 @@ from spine.log import content_fingerprint
 from spine.messages import CodedError, CodedText, Message, coded_text
 from spine.schema import Event
 from spine.template import load_template
+from spine.wiki.authors import chat_author, kind_of, owned_by_spine
+from spine.wiki.frontmatter import (FrontMatterError, front_matter_end, front_matter_lines,
+                                    parse_front_matter, parse_page_front_matter)
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
@@ -45,11 +48,6 @@ _STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
 # What a chat file or page shows for nothing: an empty list or struck-through field, an empty
 # related line, an unknown date.
 NONE = "—"
-
-
-class FrontMatterError(ValueError):
-    """Raised on a file without a front matter or a chat file with one the wiki cannot use; the
-    message names the line, key or label."""
 
 
 # What reading a chat, page or data file can raise.
@@ -117,8 +115,6 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str, *,
     every list becomes one line per entry (whitespace runs in its fields made one space; no topic
     prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
     is empty. The enrichment's hard facts are not in the file."""
-    # Imported here: authors imports this module.
-    from spine.wiki.authors import chat_author
     result = e.result
     source = events[0].source
     front = {"author": chat_author(author), "chat_id": e.document_id, "source": source,
@@ -135,73 +131,6 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str, *,
     path, *fallbacks = chat_paths(e.document_id, min(event.ts for event in events))
     return ChatFile(path, e.document_id, e.content_fp, f"---\n{head}---\n\n{body}",
                     tuple(fallbacks))
-
-
-def parse_front_matter(text: str) -> dict:
-    """The front matter of a file: the `key: value` lines between a first line `---` and the next
-    line `---` (blank lines and `#` comments skipped). A value is read as JSON; failing that,
-    `[a, b]` is a list of the unquoted items and anything else the text as a string, so
-    YAML-style hand edits stay readable. No key is required. Raises FrontMatterError on no front
-    matter or a line that is no `key: value` (naming the line)."""
-    return _parse_front(text, block_lists=False)
-
-
-def parse_page_front_matter(text: str) -> dict:
-    """The front matter of a person's or an agent's page: parse_front_matter, and a key with no
-    value followed directly by YAML list lines (`- item`, any indentation) is the list of those
-    items, as strings (a quoted item read as JSON); blank and comment lines among them are
-    skipped and a comment after an item (` # …`) is dropped. How people type `tags`. Spine's own files
-    never use it: chat files and topic pages are read by parse_front_matter. A multi-line
-    scalar (`description: >`) is still refused, naming its first line."""
-    return _parse_front(text, block_lists=True)
-
-
-# A line of a YAML block list: any indentation, `-`, a blank, the item.
-_BLOCK_ITEM = re.compile(r"[ \t]*- (.*?)\s*")
-
-
-# A comment at the end of a line: a blank, `#` and the rest, as YAML reads it.
-_INLINE_COMMENT = re.compile(r"\s+#.*")
-
-
-def _block_item(written: str) -> str:
-    """The item of a block list line, as a string: a quoted item read as JSON, else as written
-    (`5` too); a comment after it (` # …`) is dropped."""
-    if written.startswith('"'):
-        try:
-            item, at = json.JSONDecoder().raw_decode(written)
-        except ValueError:
-            item, at = None, 0
-        rest = written[at:].strip()
-        if isinstance(item, str) and (not rest or rest.startswith("#")):
-            return item
-    return _INLINE_COMMENT.sub("", written)
-
-
-def _parse_front(text: str, *, block_lists: bool) -> dict:
-    lines, end = _front_matter(text)
-    front: dict = {}
-    number = 1
-    while number < end:
-        line = lines[number]
-        number += 1
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        key, sep, value = line.partition(":")
-        if not sep or not key.strip():
-            raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
-        items = []
-        if block_lists and not value.strip():
-            while number < end:
-                following = lines[number]
-                if following.strip() and not following.lstrip().startswith("#"):
-                    match = _BLOCK_ITEM.fullmatch(following)
-                    if match is None:
-                        break
-                    items.append(_block_item(match.group(1)))
-                number += 1
-        front[key.strip()] = items if items else _value(value.strip())
-    return front
 
 
 def rewrite_topics(text: str, labels: Sequence[str]) -> str:
@@ -226,8 +155,6 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     (a head trimmed by hand). A file under one of the names that cannot be read (a symbolic
     link too, refused unread: read_wiki_file) raises one of READ_ERRORS before a later name is
     tried: it may be the chat's own (as in WikiSink.upsert)."""
-    # Imported here: authors imports this module.
-    from spine.wiki.authors import owned_by_spine
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
@@ -253,7 +180,6 @@ def home_chat_file(home: Path, document_id: str,
     (HindsightSummarySink.render_chat), which raise ChatNotRendered with it, ChatNotDeliverable
     for a file not spine's (not_deliverable). The reason is a CodedText of chat_file.unreadable,
     .missing, .not_spines or .stale."""
-    from spine.wiki.authors import owned_by_spine
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
         if found is None:
@@ -301,7 +227,7 @@ def chat_file_body(text: str) -> str:
     matter, CRLF made LF, trimmed at both ends, ending in exactly one `\\n`. What a summary sink
     sends (HindsightSummarySink): the front matter (chat id, fingerprint, labels) would be noise
     to the bank's extraction. Raises FrontMatterError without a front matter."""
-    _front_matter(text)
+    front_matter_lines(text)
     return _normal(body_of(text))
 
 
@@ -339,7 +265,7 @@ def replace_body(text: str, body: str) -> str:
     in exactly one line end. The front matter stays byte for byte. What `spine wiki edit` writes
     into the home wiki: a summary corrected by hand. Raises FrontMatterError without a front
     matter, EmptyBody (a ValueError, "empty body") on a body of whitespace only."""
-    lines, end = _front_matter(text)
+    lines, end = front_matter_lines(text)
     body = body.replace("\r\n", "\n").strip()
     if not body:
         raise EmptyBody()
@@ -472,8 +398,6 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     read as a person's page's (parse_page_front_matter) and whose `author` is no chat file's
     (authors.kind_of: a person adopted it, or it has none) is a human page, whatever is left of
     its head: neither a record nor unreadable. A record's `author` is the file's, trimmed."""
-    # Imported here: authors imports this module.
-    from spine.wiki.authors import kind_of
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
@@ -537,47 +461,17 @@ def struck(text: str) -> str:
     return f"~~{text}~~" if text else NONE
 
 
-def front_matter_end(lines: list[str]) -> int | None:
-    """The index of the line `---` that closes the front matter of a file split into `lines` (at
-    `\\n`, so `\\r` stays on them): the first line `---` after the first one, if the first one is
-    `---` (blanks at their end ignored); else None."""
-    if lines[0].rstrip() != "---":
-        return None
-    return next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-
-
 def _set_key(text: str, key: str, value) -> str:
     """`text` with each front matter line of `key` made `key: <value as JSON>` (its line end
     kept). Every other byte stays. Raises FrontMatterError without a front matter."""
     line = front_matter_line(key, value)
-    lines, end = _front_matter(text)
+    lines, end = front_matter_lines(text)
     for i in range(1, end):
         # A comment's key starts with `#`, so it is never `key`.
         name, sep, _ = lines[i].partition(":")
         if sep and name.strip() == key:
             lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
     return "\n".join(lines)
-
-
-def _front_matter(text: str) -> tuple[list[str], int]:
-    """The lines of `text` (split at `\\n`, so `\\r` stays on them) and the index of the line `---`
-    that closes its front matter. Raises FrontMatterError without a front matter."""
-    lines = text.split("\n")
-    end = front_matter_end(lines)
-    if end is None:
-        raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
-    return lines, end
-
-
-def _value(written: str):
-    try:
-        return json.loads(written)
-    except ValueError:
-        pass
-    if written.startswith("[") and written.endswith("]"):
-        inner = written[1:-1].strip()
-        return [item.strip() for item in inner.split(",")] if inner else []
-    return written
 
 
 def _lines(items: list, line: Callable[[Any], str]) -> str:

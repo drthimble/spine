@@ -9,8 +9,8 @@ import pytest
 
 from spine.enrich.llm import Completion, LLMTally
 
-from spine.wiki.chatfile import (FrontMatterError, keep_split_labels, parse_front_matter,
-                                 rewrite_topics, split_labels)
+from spine.wiki.chatfile import keep_split_labels, rewrite_topics, split_labels
+from spine.wiki.frontmatter import FrontMatterError, parse_front_matter
 from spine.wiki.pagefile import PageContent, path_of
 from spine.wiki.repo import write_file
 from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageError, SourceChat,

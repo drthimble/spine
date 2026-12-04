@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 import pytest
 
 from spine.enrich.llm import Completion, LLMTally
-from spine.wiki.chatfile import body_of, fingerprint, parse_front_matter, replace_body
+from spine.wiki.chatfile import body_of, fingerprint, replace_body
+from spine.wiki.frontmatter import parse_front_matter
 from spine.wiki.pagefile import (data_path, parse_page_data, template_headings,
                                  validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages

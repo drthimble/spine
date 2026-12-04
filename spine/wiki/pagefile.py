@@ -29,8 +29,8 @@ from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.authors import SPINE
-from spine.wiki.chatfile import (NONE, FrontMatterError, body_of, front_matter_line, one_line,
-                                 parse_front_matter, struck)
+from spine.wiki.chatfile import NONE, body_of, front_matter_line, one_line, struck
+from spine.wiki.frontmatter import FrontMatterError, parse_front_matter
 from spine.wiki.forges import FORGES
 from spine.wiki.records import PAGE_REF, PageRecord, is_page_ref, page_path_of, page_ref
 from spine.wiki.topics import ChatRecord
