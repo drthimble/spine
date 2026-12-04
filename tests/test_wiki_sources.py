@@ -8,7 +8,6 @@ from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
 from spine.wiki.repo import LINKED_FILE
 from spine.wiki.sources import (
     NOT_HERE,
-    SEGMENT,
     broken_links,
     page_topics_of,
     read_ignore,
@@ -139,7 +138,6 @@ def test_tags_like_people_type_them():
     topics = parse_topics('[topics."homelab/backup"]\naliases = ["homelab/backup-old"]\n')
     assert page_topics_of(_page(tags=["homelab/backup-old"]), topics) == (
         ("homelab/backup",), ())
-    assert SEGMENT.fullmatch("homelab") and not SEGMENT.fullmatch("homelab/x")
 
 
 def test_tags_that_are_no_list_give_no_topics(tmp_path):

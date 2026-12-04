@@ -8,7 +8,7 @@ import unicodedata
 from urllib.parse import unquote
 
 from spine.enrich.llm import strict_object
-from spine.enrich.tags import TagList
+from spine.enrich.tags import TAG_SLUG, TagList
 from spine.enrich.vocabulary import Vocabulary
 
 # Covers what the code decides: the schema (response_format), the message layout (user message,
@@ -59,6 +59,12 @@ _ENUMS = {
 
 class ResultError(ValueError):
     """Raised on an LLM answer that does not fit the schema; the message names the field."""
+
+
+def is_topic_id(s: object) -> bool:
+    """Whether `s` is a topic id: a topic path (TOPIC_PATH) or one segment, a tag (TAG_SLUG;
+    only tags make topics of one segment)."""
+    return isinstance(s, str) and bool(TOPIC_PATH.fullmatch(s) or TAG_SLUG.fullmatch(s))
 
 
 def validate_result(data: object, tags: TagList, vocabulary: Vocabulary | None = None, *,

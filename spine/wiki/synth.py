@@ -19,6 +19,7 @@ from string import Template
 
 from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
+from spine.enrich.tags import TAG_SLUG
 from spine.template import load_template
 from spine.wiki.chatfile import one_line
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE
@@ -48,8 +49,6 @@ _CLOSED = re.compile(r"(.+?)(?:\s+#+)?\s*")
 _LINK = re.compile(r"\]\(\s*<?([^)\s>]*)")
 # The link targets a page may have: the web and mail. Files and anchors are left to the code.
 _WEB = ("http://", "https://", "mailto:")
-# A subtopic's slug: one segment of a topic path.
-_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # Control characters (Unicode category Cc); prose may keep its line ends and tabs.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROL_IN_PROSE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -358,7 +357,7 @@ def _validate_split(data: object, allowed: frozenset[str]) -> dict[str, tuple[st
         if not isinstance(entry, dict):
             raise PageResultError(f"{at}: must be an object")
         slug = _get(entry, "slug", f"{at}.slug")
-        if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
+        if not isinstance(slug, str) or not TAG_SLUG.fullmatch(slug):
             raise PageResultError(
                 f"{at}.slug: {slug!r} is not one kebab-case segment (a-z, 0-9, single -)")
         if slug in slug_at:

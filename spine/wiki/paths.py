@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.schema import is_topic_id
 from spine.errtext import os_reason
 from spine.wiki.repo import refuse_linked
-from spine.wiki.sources import SEGMENT, usable_page_path
+from spine.wiki.sources import usable_page_path
 
 PATHS_FILE = "_meta/paths.toml"
 _HEADER = ("# written by spine: where each topic page lies; move a page in the wiki, not here\n"
@@ -74,7 +74,7 @@ def path_problem(topic: str, page: str) -> str | None:
     """Why `topic` = `page` cannot stand in paths.toml (without the file's name), None when it
     can: the topic is no topic id (a topic path, or one segment), or the page is no path a topic
     page may lie at (sources.usable_page_path)."""
-    if not (TOPIC_PATH.fullmatch(topic) or SEGMENT.fullmatch(topic)):
+    if not is_topic_id(topic):
         return f"{topic!r} is not a topic id"
     if not usable_page_path(page):
         return (f"{topic!r} = {page!r} is not the path of a .md file in the wiki (outside "

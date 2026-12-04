@@ -18,7 +18,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.schema import TOPIC_PATH, is_topic_id
+from spine.enrich.tags import TAG_SLUG
 from spine.errtext import os_reason
 from spine.wiki.authors import kind_of
 from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_page_front_matter
@@ -27,8 +28,6 @@ from spine.wiki.records import PageRecord
 from spine.wiki.repo import LINKED_FILE, LinkedFileError, read_wiki_file
 from spine.wiki.topics import TopicsFile, canonical, normalize_label
 
-# A topic of one segment: a tag without `/` (`homelab`). Only tags make such topics.
-SEGMENT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # Spine's files at the top of the repo, never pages.
 _TOP = ("README.md", "INDEX.md", "SCHEMA.md")
 # A control character (C0, DEL, C1): never in the path of a topic page.
@@ -122,8 +121,7 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             continue
         if kind == "topic":
             topic_id = front.get("topic_id")
-            if not (isinstance(topic_id, str) and (TOPIC_PATH.fullmatch(topic_id)
-                                                   or SEGMENT.fullmatch(topic_id))):
+            if not is_topic_id(topic_id):
                 unreadable.append((path, f"topic_id: {topic_id!r} is no topic path"))
             elif not usable_page_path(path):
                 # Not its topic's page: the topic goes on as if this file were not here.
@@ -165,14 +163,14 @@ def usable_page_path(page: str) -> bool:
 def page_topics_of(page: PageRecord,
                    topics: TopicsFile) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The topics `page` stands on and its invalid tags (as written), each once, in the order of
-    its tags. A tag is normalised like a label (normalize_label): one segment (SEGMENT) is that
+    its tags. A tag is normalised like a label (normalize_label): one segment (TAG_SLUG) is that
     topic; a topic path goes where topics.toml says it lives now (canonical); anything else is
     invalid."""
     valid: list[str] = []
     invalid: list[str] = []
     for tag in page.tags:
         label = normalize_label(tag)
-        if SEGMENT.fullmatch(label):
+        if TAG_SLUG.fullmatch(label):
             valid.append(label)
         elif TOPIC_PATH.fullmatch(label):
             valid.append(canonical(label, topics))

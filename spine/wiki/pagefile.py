@@ -25,8 +25,7 @@ from string import Template
 from types import MappingProxyType
 from urllib.parse import quote, unquote
 
-from spine.enrich.schema import TOPIC_PATH
-from spine.enrich.tags import TAG_SLUG
+from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.authors import SPINE
@@ -640,7 +639,7 @@ def _topic(raw, at: str) -> str:
 
 def _page_topic(raw, at: str) -> str:
     """The topic of a page: a topic path, or one segment (a tag with human or agent pages)."""
-    if not isinstance(raw, str) or not (TOPIC_PATH.fullmatch(raw) or TAG_SLUG.fullmatch(raw)):
+    if not is_topic_id(raw):
         raise _Invalid(f"{at}: {raw!r} is not a topic tag[/topic…]")
     return raw
 
