@@ -529,3 +529,75 @@ def test_problem_paths_are_stored_safely(own, monkeypatch):
     summary = own.sync()
     assert summary.finish["facts_files"] == [["_facts/?.json", "name ? refused"]]
     assert own.client.calls == []
+
+
+# --- two instances on one forge: the central path --------------------------------------------
+
+def test_two_authors_push_at_once_and_the_maintainer_reads_both_files(tmp_path):
+    """Two instances share a wiki on a forge (a bare origin): each writes its user's facts file.
+    The maintainer pushes first; the other instance, which pulled before that, is behind: git
+    refuses its push, it merges origin and pushes again. Both files are on origin, and the
+    maintainer's next run (pull, then the run) reads both and reconciles them: no fact lost."""
+    from spine.wiki.publish import Publisher
+    from tests.wiki_helpers import FakeForge
+    origin = tmp_path / "o" / "wiki.git"
+    git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
+    seed = write_wiki_settings(init_repo(tmp_path / "seed"), maintainer=USER,
+                               accepts=["chats", "facts"], pages=False)
+    git(seed, "push", "-q", str(origin), "HEAD:refs/heads/main")
+    wikis: dict[str, Wiki] = {}
+    clients: dict[str, FakeChatClient] = {}
+    try:
+        for user in (USER, "otto"):
+            (tmp_path / user).mkdir()
+            wiki = wikis[user] = Wiki(tmp_path / user)
+            git(wiki.repo, "remote", "add", "origin", str(origin))
+            git(wiki.repo, "fetch", "-q", "origin")
+            git(wiki.repo, "checkout", "-q", "-B", "main", "origin/main")
+
+        def build(user: str) -> Wiki:
+            """The sink of `user`'s instance as the next command builds it: the maintainer
+            (USER) decides the facts (a client without replies: no page, no call)."""
+            wiki = wikis[user]
+            client = clients[user] = FakeChatClient([])
+            maintainer = user == USER
+            facts = FactsSetup(user, wiki.store.recent, 30, today=lambda: TODAY,
+                               client=client if maintainer else None,
+                               db=wiki.db if maintainer else None)
+            publisher = Publisher(wiki.repo, FakeForge(), name="wiki", clone_url=str(origin),
+                                  token="t", token_source="token_env T")
+            wiki.use(pages=False, author=user, accepts_chats=True, facts=facts,
+                     publisher=publisher)
+            wiki.sink.use_gate(lambda doc: Verdict("deliver"))
+            return wiki
+
+        mine, otto = build(USER), build("otto")
+        for wiki, fixture, fact in ((mine, BASE, hard_fact()),
+                                    (otto, LORA, hard_fact("3001", key="grafana port"))):
+            doc = wiki.ingest(fixture)
+            wiki.enrich(doc, chat_date=on("11-20"), tags=("homelab",), title="Setup",
+                        hard_facts=[fact])
+            assert wiki.sink.pull() == "up to date"
+        first = mine.runner.sync()
+        assert (first.n_failed, first.finish_error) == (0, None)
+        assert first.finish["pushed"] == "main" and not first.finish.get("push_retries")
+        assert first.finish["facts_new"] == 1
+        behind = otto.runner.sync()                  # pulled before the maintainer's push
+        assert (behind.n_failed, behind.finish_error) == (0, None)
+        assert (behind.finish["pushed"], behind.finish["push_retries"]) == ("main", 1)
+        on_origin = git(origin, "ls-tree", "-r", "--name-only", "main").stdout.split()
+        assert {FACTS, OTTO} <= set(on_origin)
+        mine = build(USER)
+        mine.sink.pull()
+        again = mine.runner.sync()
+        assert (again.n_failed, again.finish_error) == (0, None)
+        assert "facts_files" not in again.finish and "facts_error" not in again.finish
+        assert again.finish["facts_new"] == 1                         # otto's
+        with closing(FactStore(mine.db)) as store:
+            rows = store._con.execute("SELECT user, key, value FROM fact_inbox "
+                                      "ORDER BY user").fetchall()
+        assert rows == [("otto", "grafana port", "3001"), (USER, "hindsight port", "8888")]
+        assert clients[USER].calls == []
+    finally:
+        for wiki in wikis.values():
+            wiki.close()
