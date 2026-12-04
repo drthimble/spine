@@ -6,30 +6,104 @@ packs. The repo and the topics are in [The wiki's files](wiki-files.md).
 
 ## Topic pages
 
-Every promoted topic (active or dormant) of a wiki that maintains pages has a page,
-`pages/<topic>.md`, at any depth. A page is a summary of the summaries: the chats of a topic
-overlap so much that nobody wants to read each one. Its content is written by the LLM in the
-wiki's [language](#languages) and lies as JSON in
-`_meta/pages/<topic>.json`, together with its sources (each chat with a fingerprint of its chat
-file's body), when and why the page was last built from scratch, and the state of splitting it.
-Spine renders the Markdown page from that JSON on every run, so the mechanical parts are always
-current: the related topics, the subpages, the contents line and the sources.
+Every promoted topic (active or dormant) of a wiki that maintains pages has a page, and so does
+every tag of a page of a person or an agent (see [Pages of people and agents](#pages-of-people-and-agents)).
+A page is a summary of the summaries: the chats of a topic overlap so much that nobody wants to
+read each one. Its content is written by the LLM in the wiki's [language](#languages) and lies as
+JSON in `_meta/pages/<topic>.json`, together with its sources (each chat with a fingerprint of
+its chat file's body, each page of a person or an agent with a fingerprint of its text), when and
+why the page was last built from scratch, and the state of splitting it. Spine renders the
+Markdown page from that JSON on every run, without an LLM call and writing only where the text
+changed, so the mechanical parts are always current: the related topics, the subpages, the
+contents line and the sources. Chat files link no topic pages.
+
+**Where a page lies.** Folders are free; only `chats/<year>/` and the folders starting with `_`
+are fixed. A new page lies beside the page of the topic above it (the nearest ancestor with a
+page, the first segment included); a topic without one gets a folder named after the first
+segment of its path. The file is the last segment of the topic plus `-` and six random
+characters (`homelab/backup` → `homelab/backup-7f3a9c.md`); the suffix always comes with the
+name, so a name never collides. Spine finds its pages **by their head**, `author: "spine"` and a
+`topic_id`, not by their path, and remembers the path of each topic in `_meta/paths.toml`
+(written by spine; a topic's entry is dropped with its page).
+
+- **Spine never moves a page**, also not for `spine wiki rewrite`, a topic that is renamed or a
+  new tag. A **human may move it**, in the forge's editor or by hand: the next run finds the
+  file by its head and writes it at the new place; no page is made at the old one, and `INDEX.md`,
+  `README.md`, the page above and the subpages link the new path.
+- **Copies:** a second file with the same `topic_id` is a copy. Spine writes and deletes only the
+  file at the remembered path, leaves the copy alone and names it in `_meta/review.md` under
+  "Copies". With no file at the remembered path and exactly one elsewhere, that one is the page
+  (moved); with two or more elsewhere the topic rests, with all of them under "Copies", until a
+  person removes one or adopts it.
+- **Adopting:** put your name in the `author` line of a topic page and it is yours (a human page
+  with no special rules). Spine writes a new page for the topic beside it, with a new suffix, and
+  the adopted page becomes one of the new page's sources. Moving and adopting a page at the same
+  time is the same: Spine recreates its page at the registered path. A file at the remembered
+  path whose front matter cannot be read counts as not Spine's too: it is listed under
+  "Unreadable front matter" and gets a new page beside it until you repair it.
 
 The page's headings come from the page template of the wiki's language pack. A page shows, in
-this order (the headings of the shipped `en` pack): the title; an overview; the number of chats
-and their dates; **Related**: the parent topic, the `see_also` entries, then up to
-`related_limit` topics with a page that share at least `related_min_shared` chats; **Contents**,
-the contents line; **Current state**; the sections the LLM chooses for the topic; **Subtopics**,
-one sentence and a link per subpage; **Decisions**, **Rejected**, **History** (newest first);
-**Sources**, every chat of the page, newest first. A fixed section
-without content shows `—`. Every statement cites its chats: the LLM writes a marker such as
-`[2026/hermes-c80d2500]` (the chat file's path without `chats/` and `.md`), and spine turns the
-markers into links named by the chat's date. A link is made only to what exists after the run.
+this order (the headings of the shipped `en` pack): the title; **Checked** (a line, "Geprüft" in
+the `de` pack: the pages of people the page rests on, each as `✓ [Title](path)`); an overview;
+the number of chats and their dates; **Related**: the parent topic, the `see_also` entries, then
+up to `related_limit` topics with a page that share at least `related_min_shared` chats;
+**Contents**, the contents line; **Current state**; the sections the LLM chooses for the topic;
+**Subtopics**, one sentence and a link per subpage; **Contradictions** ("Widersprüche" in the
+`de` pack); **Decisions**, **Rejected**, **History** (newest first); **Sources**, every chat of the page, newest
+first, then its pages. A fixed section without content shows `—`. Every statement cites its
+sources: the LLM writes a marker such as `[2026/hermes-c80d2500]` (the chat file's path without
+`chats/` and `.md`) or `[@homelab/ports.md]` (`@` and the path of a page of a person or an agent),
+and spine turns the markers into links named by the chat's date or the page's title. A link is
+made only to what exists after the run.
+
+**✓ is only for what a person wrote.** A statement in a list (current state, decisions,
+rejected, history, a conflict's claim) gets a ✓ after its link to a page of a person only when
+its text stands word for word in that page (runs of white space count as one). A reworded, cut-off
+or struck-through statement keeps the link without the ✓, and so does a marker in running text
+or one that cites a page of an agent. A page of a person is never changed by Spine, and its text
+never appears reworded as checked.
 
 The front matter of a page holds `author: "spine"` (its first line), `topic_id`, `title`, `description`, `tags`
-(a list with the page's tag, as in a chat file), `parent`, `status` (`active` or `dormant`),
-`updated` (the date of the newest source), `synthesized: true`, `sources` (the number of chats),
+(a list with the page's topic), `parent`, `status` (`active` or `dormant`),
+`updated` (the date of the newest source), `synthesized` (`true`, or `false` for a list of
+links), `sources` (the number of sources),
 `sources_since_regen`, `regenerated` and `regen_reason`.
+
+### Pages of people and agents
+
+A page of a person (any `author` that is a name, or none) or of an agent (`agent:<client>`), at
+any path outside `chats/` and the folders starting with `_`, is a source of the topics of its
+`tags`. Spine reads them all and never writes one.
+
+- **Tags are topics.** A tag is read like a label (`Homelab` → `homelab`); `/` makes a finer
+  topic (`homelab/backup-mac`), and a tag of one segment (`homelab`) is a topic too. Tags may be
+  an inline list or a block list in the head. Chats flow into the topics of the topic model as
+  before, never into a one-segment tag topic. Every tag with at least one such page has a topic
+  page; Spine never distributes it onto subtopics, a split moves chat files only. A tag that is no
+  topic path, or `tags` that is no list, goes into "Page problems" of `_meta/review.md`, and the
+  page stands in `INDEX.md` under "pages without a topic". Renaming a topic (an alias in
+  `topics.toml`) takes its pages with it.
+- **A list of links without an LLM.** When only pages of people flow into a topic (no chat, no
+  page of an agent), its page is a list: the topic's title (the last segment, words in capitals),
+  per page a link with its title and `description`, the subtopics and the related topics. No call
+  is made and the page has no page data (`synthesized: false`). When a chat or an agent page
+  joins, the page is built anew (`new`).
+- **Otherwise** the page is a summary, built from chats and pages together, with "Checked" and
+  "Contradictions" parts. **Rank when sources disagree: a page of a person over a chat over a page of
+  an agent.** The rank decides the current state; the contradiction stays shown under
+  "Contradictions" ("Widersprüche") with each side's source and date. The same person changing a value over time (their
+  chats, or a page's versions) is history, not a conflict. A person's page against a chat or an
+  agent page is always one.
+- **`INDEX.md` and `README.md`** list these pages under their topic (`INDEX.md`) and, for a wiki
+  without chats such as the facts wiki, count them where the chats would be; `README.md` links
+  `chats/` only when the wiki has chats.
+- **Links** in a page of a person or an agent are checked by the maintainer's instance: a
+  relative link to a file that is not there or one that leads out of the repo is listed under
+  "Broken links" in `_meta/review.md`. Anchors are not checked here (Thalamus' wiki check does
+  that). Spine never repairs a link.
+- **`ignore`** in `wiki-schema.toml` is a list of globs; Spine does not read the files they match as
+  pages. It keeps globs you add to the shipped ones when it rewrites the file (this is how the
+  facts wiki keeps `skill/**`).
 
 The heading anchors of the contents line follow the wiki's forge: GitLab keeps every `-` ("Fragen
 & Antworten" → `#fragen--antworten`), as gitlab.com does; Forgejo, and a wiki without a forge,
@@ -39,28 +113,35 @@ into one, so a link to a heading with `&` or " - " may then jump nowhere.
 ### When a page is written
 
 The chats that flow into a page are those whose labels lead to its topic, or to a subtopic
-without a page of its own. They are folded onto the page in date order, in batches of at most
+without a page of its own; the pages of people and agents are those tagged with the topic. The
+pages go into the first batch of a call, whatever their size, ahead of its chats. The chats are
+folded onto the page in date order, in batches of at most
 `page_batch_tokens` (estimated as characters divided by `[enrich] chars_per_token`): one LLM call
-per batch gets the page as it is (empty for a new page) and the next chat files (their body,
-your edits included) and returns the whole new page. Each run, per page, the first case that
+per batch gets the page as it is (empty for a new page), each source with its kind, author and
+date, and the next chat files (their body, your edits included), and returns the whole new page.
+A topic that has only pages of people has a list of links instead (see above) and costs no call. Each run, per page, the first case that
 fits:
 
 - `spine wiki regen` names it (`command`), a split rebuilt it (`split`), or its page JSON cannot
   be read (`invalid data`, listed under "Page problems"): rebuilt from all its chats;
-- the page is new: built from all its chats (`new`);
+- the page is new, or changes between a list of links and a summary: built from all its sources
+  (`new`);
 - a source's chat file cannot be read: no call; the page keeps its content and sources, and its
   new chats wait until you fix the file;
-- a source is gone (the chat was deleted, relabelled or moved by a split): rebuilt from all
-  (`source removed`);
+- a source is gone (the chat was deleted, relabelled or moved by a split; a page of a person or
+  an agent was deleted, or lost the tag): rebuilt from all (`source removed`), so what only
+  that source said leaves the page;
 - a source's body changed (an edit, or the chat grew): rebuilt from all (`changed chat`); its
   front matter (labels, `author`) does not count;
 - a new chat lies before the newest source: rebuilt from all (`late chat`);
-- new chats after the newest source: folded onto the page;
+- new chats after the newest source, or a new or changed page of a person or an agent: folded
+  onto the page, **one call per topic page and run**, however many of its pages changed (a
+  change of a page's head alone, such as `updated` or `tags`, waits for its next change of text);
 - else the page is left as it is, without a call.
 
 After every batch the page's JSON is written with the chats folded so far, so a run that stops
 halfway goes on from there next time; no source is folded twice. An answer that is no valid page
-(invalid JSON, a missing field, a marker that cites no chat of the page) gets one repair round.
+(invalid JSON, a missing field, a marker that cites no source of the page) gets one repair round.
 If that fails too, or the call fails, or the output is cut off at `[enrich] max_output_tokens`,
 the page fails: `PAGE FAILED <topic>: <reason>`, its page file stays as it was, the other pages go
 on, the run ends with rc 2, and the next run tries it again. Before it is written, every page is
@@ -80,15 +161,17 @@ from the home wiki takes the correction in before its page step, so the pages ar
 same run. A change to `_meta/topics.toml` reaches a page with `spine wiki regen <topic>`.
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
-Your own pages belong anywhere outside `chats/`, `pages/` and the folders that start with `_`,
-with your name as their `author` (a page without one is yours too); spine never touches them, and
-a topic page links them with `see_also`. Spine writes and deletes only its own files: a page whose `author` is `spine`, a chat
-file whose `author` is `spine:<name>`. A page you adopt (put your name in its `author` line), or
-one whose front matter cannot be read any more, spine neither writes nor deletes: its topic is
-not folded, split or rendered (it pauses), and `_meta/review.md` names the file under
-"Not written: not spine's", as it names a chat file you adopted. In a merge conflict on a page
-the forge's side wins when that page is not spine's there (you adopted it in the forge), else
-spine's side.
+Your own pages belong anywhere outside `chats/` and the folders that start with `_`, with your
+name as their `author` (a page without one is yours too, listed under "Without author"); spine
+never touches them, and they feed the topic pages through their `tags`. Spine writes and deletes
+only its own files: a page whose `author` is `spine`, a chat file whose `author` is
+`spine:<name>`. A page you adopt (put your name in its `author` line), or one whose front matter
+cannot be read any more, spine neither writes nor deletes: it writes a new topic page beside it
+(see "Where a page lies"), and the adopted page, if readable, is a source of it. An adopted page
+is no finding in `_meta/review.md`; an unreadable head is ("Unreadable front matter"). In a
+merge conflict on a page the forge's side wins when that page is not spine's there (you adopted
+it in the forge), also when you moved it; else spine's side. A conflict counts as spine's page
+when its own side has `author: spine` and its path is in its `_meta/paths.toml`.
 
 `see_also` entries in `topics.toml` join the related topics (**Related**) after the parent: an
 entry ending in `.md` is a file relative to the repo (`how-to/hindsight-setup.md`), any other a
@@ -148,7 +231,9 @@ wiki (an invalid `topics.toml`, a file that cannot be read) ends with `FINISH FA
 rc 2.
 
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias
-  works) from all their chats; `--all` rebuilds every generated page. Name topics or pass
+  works) from all their sources; `--all` rebuilds every generated page. A topic whose page is a
+  list of links has nothing to rebuild: `regen` says so (`page <topic>: a list of links,
+  nothing to rebuild`) and lists it under "Page problems", and `--all` skips it. Name topics or pass
   `--all`, not both. A topic without a page is an error before any call:
   `wiki regen: 'ai/x' has no page (only promoted or tagged topics have one)`.
 - **`relabel`** gives every chat file the labels of its stored enrichment, where that enrichment
@@ -157,7 +242,8 @@ rc 2.
   kept. It prints `relabel: relabeled=… unchanged=… skipped=…` first. Use it after
   `spine enrich --all` with a new vocabulary or prompt.
 
-**What it costs:** a rebuild sends every chat of the page again, in batches of
+**What it costs:** a rebuild sends every chat and every page of a person or an agent of the page
+again, in batches of
 `page_batch_tokens`, plus the page as it grows. `regen --all` does that for every page, about as
 many input tokens as all chat files together (more where a chat is on several pages), and a
 relabel that moves many chats rebuilds every page that lost or gained one. The `finish:` line
@@ -218,15 +304,24 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   and a template error). A new template applies to the chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
-  `$rejected`, `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are
-  required. Its `## ` headings are the fixed sections every page has once; keep placeholders out
+  `$rejected`, `$history`, `$sources`, `$checked` (the line of checked pages) and `$conflicts`;
+  `$overview`, `$state`, `$sections`, `$sources` and `$conflicts` are required (a contradiction
+  must never vanish; an own pack needs `$conflicts` added). Its `## ` headings are the fixed sections every page has once; keep placeholders out
   of those lines. Before any LLM call spine renders an empty page with it and checks it as it
   checks every page (`sink 'wiki': the page template is invalid: <file>: expected exactly one
   H1, found 0`). A wiki takes the `page.md` of its own language's pack. A new template applies
   to every page on the next run.
+- **The links template** (`links.md`, required in every pack) is the page of a topic with only
+  pages of people: `$title`, `$related`, `$pages` (required: a link per page, with its
+  `description`) and `$subtopics`. An own pack without a `links.md` is broken until it has one.
 - **A prompt** may use `$language`, the `llm_language` of the wiki's pack (the page prompt must).
   A new prompt applies to the pages written from then on (`spine wiki regen --all` rewrites all
   of them).
+- **If you use your own `page_prompt` file**, it dates from before the page model of slice 2: it
+  knows nothing about the kinds of sources (chat, human, agent), the rank, contradictions
+  (`conflicts`) or verbatim quotes of human pages, and the schema it is paired with now has a
+  required `conflicts` key. Compare it with the shipped `spine/wiki/prompts/page.md` and carry
+  over what is new, or drop `page_prompt` to use the shipped one.
 - In every one of these files, `$$` is a literal `$`, and the front matter is written by spine,
   not the template.
 
@@ -261,8 +356,8 @@ read stays English in every language: `_meta/` (`review.md` too), `SCHEMA.md`,
 Both keys take a pack's id (`language = "en"`). An id no pack has is a config error that names
 the ones there are: `[sinks.wiki]: language 'fr' is no language pack; available: de, en`.
 
-**A pack** is a folder `<id>/` (its id: `a-z` first, then `a-z`, `0-9` and `-`) with six files:
-`pack.toml`, `chat.md`, `page.md`, `readme.md`, `index.md` and `year.md`. `pack.toml`, here that
+**A pack** is a folder `<id>/` (its id: `a-z` first, then `a-z`, `0-9` and `-`) with seven files:
+`pack.toml`, `chat.md`, `page.md`, `links.md`, `readme.md`, `index.md` and `year.md`. `pack.toml`, here that
 of `de`:
 
 ```toml
@@ -272,6 +367,7 @@ date = "{day}.{month}.{year}"   # each of {day}, {month}, {year} once
 none = "keine"                  # stands in for an empty list or a date without chats
 dormant = "ruht"                # after a dormant topic in INDEX.md
 page_from = "neu aufgebaut {date}"  # optional: a topic page's last full rebuild, in INDEX.md
+years = "Chats nach Jahr"       # optional: the link to chats/ in README.md
 
 [count]                         # one: at exactly 1, other: else; each with {count}
 chats = { one = "{count} Chat", other = "{count} Chats" }
@@ -279,26 +375,32 @@ topics = { one = "{count} Thema", other = "{count} Themen" }
 pages = { one = "{count} Themenseite", other = "{count} Themenseiten" }
 missing = { one = "{count} Chat fehlt", other = "{count} Chats fehlen" }  # optional
                                 # (missing: the chats not yet in a page)
+checked = { one = "{count} geprüfte Seite", other = "{count} geprüfte Seiten" }  # optional
+agent_pages = { one = "{count} Agenten-Seite", other = "{count} Agenten-Seiten" }  # optional
+                                # (checked, agent_pages: the pages of people and agents of a
+                                # topic without chats, in INDEX.md)
 ```
 
-Every key is required except `page_from` and `count.missing`, every text non-empty, and no other key
-is allowed. An own pack without the two optional ones takes them from the shipped pack of its id,
-else from `en`. In INDEX.md they follow a topic whose page exists: `· neu aufgebaut 28.11.2026` (its
+Every key is required except `page_from`, `years`, `count.missing`, `count.checked` and
+`count.agent_pages`, every text non-empty, and no other key is allowed. An own pack without the
+optional ones takes them from the shipped pack of its id, else from `en`. In INDEX.md they follow a topic whose page exists: `· neu aufgebaut 28.11.2026` (its
 last full rebuild; folding new chats in keeps that date) and, only when chats that belong in the
 page are not yet in it, `· 3 Chats fehlen`.
-`chat.md` and `page.md`
-are the chat and page templates (see
+`chat.md`, `page.md` and `links.md`
+are the chat, page and links templates (see
 [Your own templates and prompts](#your-own-templates-and-prompts)). The other three are filled in
 on every run; spine renders the lists and puts each in as a whole:
 
 - `readme.md`, for `README.md`: `$wiki` (the name of the wiki's sink), `$latest` (the date
   of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
   recently added topics) and `$tags` (required: per tag a `## <tag>` heading and its line of
-  topics). The links to `INDEX.md` and `chats/` are part of the template.
+  topics). `$years` is the link to `chats/`, empty in a wiki without chats (the facts wiki). The
+  link to `INDEX.md` is part of the template. A topic without chats is dated by its newest page.
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
   `$tree` (required: per tag a `## <tag>` heading and its tree of topics),
   `$vocabulary_chats` (the number), `$candidates` (the candidates with that many chats or more,
-  each with its count), `$fewer_count` and `$fewer` (the number and the list of the others; the
+  each with its count), `$loose` (the pages of people and agents without a valid tag, under
+  "Seiten ohne Thema"), `$fewer_count` and `$fewer` (the number and the list of the others; the
   shipped templates show only the number and link `_meta/candidates.md`, which lists them).
 - `year.md`, for `chats/<year>/README.md`: `$year` and `$list` (required: the chats of the year,
   newest first).

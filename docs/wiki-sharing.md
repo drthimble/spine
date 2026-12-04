@@ -154,8 +154,9 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   sync of your copies leaves their files alone. Changing the name leaves the files there already
   as they are until their chat grows; another wiki's old copies then count as someone else's and
   follow no correction until then. A file whose `author` is a plain name (or has none) is a
-  human page: spine never writes, moves or deletes it, and `_meta/review.md` lists it under "Not
-  written: not spine's".
+  human page: spine never writes, moves or deletes it. An adopted chat file counts through its
+  `tags` as a page of that person (`_meta/review.md` lists only a page without `author`, under
+  "Without author").
 - **Their own `accepts` and `agents` choice is not theirs**: both are settings of the wiki, in
   `_meta/wiki.toml`, which only the maintainer changes (`spine wiki settings --sink team_ada
   --accepts chats,facts --agents yes`). A wiki whose `accepts` lacks `chats` takes no chat files

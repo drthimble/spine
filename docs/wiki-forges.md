@@ -110,8 +110,11 @@ changes on both sides. A pull that fails skips the wiki before anything is writt
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
 `README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`,
-`_meta/review.md`, every file
-below `pages/` and `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge.
+`_meta/review.md`, `_meta/paths.toml`, every file
+below `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge. Spine's topic
+pages count too: a conflicted file is one when its own side has `author: spine` and its path is
+in its `_meta/paths.toml`. Where the page was adopted on the forge (it has another `author`
+there), the person's side wins, also when the person moved the page; otherwise spine's side.
 This happens when the forge squash-merged an older state of spine's pull request, so merge
 spine's pull requests with "Create merge commit" rather than squash.
 

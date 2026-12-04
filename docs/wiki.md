@@ -112,7 +112,10 @@ sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made
 (spine.toml's `author`) its maintainer, `accepts = ["chats"]`, `pages` as `--pages yes|no` says
 (default `yes`), `agents = false`: `wiki init: wrote _meta/wiki.toml (maintainer 'You', pages
 yes)`. A settings file that is there (on a clone set up before, after pulling the forge's
-branch) stays as it is and counts.
+branch) stays as it is and counts. This holds for a facts sink too (`spine wiki init --sink
+facts` writes `accepts = ["facts"]`; if the push of settings fails, the clone is put back at the
+forge's branch). Every wiki has a maintainer, the facts wiki and a wiki without a Spine sink
+(such as the agents' wiki, whose file is written by hand) included.
 
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
@@ -168,10 +171,12 @@ Two switches of every wiki, the home wiki as well as any other:
   `review.md` or schema files, and no LLM call, and `spine wiki regen` and `relabel` refuse it
   (`this instance does not build the pages of this wiki …`). A rewritten chat file still keeps
   the labels a split gave it, from the state the maintaining instance committed. It still needs
-  `[enrich]`: the chat files are the enrichment's summaries. A wiki whose `accepts` lacks
+  `[enrich]`: the chat files are the enrichment's summaries. The maintainer must be valid
+  (not empty, no surrounding spaces, no `:`, not `spine`, no control characters); a wiki or facts
+  sink without a valid file does not run and no agent writes into it. A wiki whose `accepts` lacks
   `chats` writes no chat file, and a run that left chats out says so once (`NOTE: this wiki
   does not accept chats …`). Those chats count as delivered: once `chats` is back in `accepts`,
-  only `spine sync --replay` writes their files. `spine check` names a missing or invalid settings file, and who builds the pages
+  only `spine sync --replay` writes their files. `spine check` names a missing or invalid settings file (for facts sinks too), and who builds the pages
   when it is another instance (`pages built by <maintainer>`). `maintain_pages` in `spine.toml`
   is an error that points here.
 

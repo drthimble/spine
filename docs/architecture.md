@@ -71,7 +71,8 @@ protocol), `hindsight.py`, `radar.py`, `wiki.py`, `facts.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
-(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), `README.md`, `INDEX.md`, the year lists and
+(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the pages of people and agents and the link
+checks (`sources.py`, `records.py`), the path of each topic page (`paths.py`), `README.md`, `INDEX.md`, the year lists and
 `review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
 the authors of a page and who owns a file (`authors.py`), the wiki's settings, `_meta/wiki.toml`
 (`settings.py`), the repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
@@ -134,8 +135,11 @@ confirming and rejecting a proposal (`decide.py`, for `spine facts`), `prompts/`
   [The home wiki](wiki-sharing.md#the-home-wiki).
 - **Page model**: every page of a wiki says in its `author` line whose it is: a name, a human
   page; `spine:<name>`, a chat file; `spine`, a topic page; `agent:<client>`, an agent's page.
-  Spine writes only its own (see [Pages and their authors](wiki-files.md#pages-and-their-authors));
-  who builds the topic pages is a setting in the wiki, `_meta/wiki.toml`.
+  Spine writes only its own and never moves a page (see
+  [Pages and their authors](wiki-files.md#pages-and-their-authors)): it finds its topic pages by
+  their head, `_meta/paths.toml` remembers where they lie, and human and agent pages feed the
+  topic pages of their tags. Every wiki has a maintainer in `_meta/wiki.toml`, who builds the
+  topic pages.
 - **Chat file**: a wiki's Markdown file of one chat, its summary (`author: "spine:<name>"`).
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.
@@ -279,7 +283,8 @@ copies the home wiki's file of the chat and, at the end of each run, brings its 
 home wiki's corrections. A chat file is written when it is missing or the chat changed, so hand
 edits stay. Where this instance builds the wiki's pages (the wiki's `_meta/wiki.toml`: `pages`
 and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes the
-topic pages through the LLM, then the index and `_meta/review.md`, and commits once. With a
+topic pages (a list of links without an LLM where only people's pages flow in, else through
+the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)
 and publishes after: a push to the branch, retried when the branch moved on, or a pull request
 (`mode = "pr_only"`, or a branch the forge protects). A publish that fails is reported and

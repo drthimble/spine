@@ -19,7 +19,8 @@ See [the app](docs/app.md).
 - **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
   extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
   pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
-  line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files.
+  line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files and
+  never moves a page. Pages of people and agents join the topic pages through their tags.
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 

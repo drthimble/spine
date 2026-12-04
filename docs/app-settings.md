@@ -244,7 +244,9 @@ and why, or that it is missing: a working copy kept from a wiki removed and adde
 before the settings, has **Set up settings** (with the box, but not for the home wiki) in place
 of **Create working copy**, the same `spine wiki init`, which writes them into it. The app does
 that for the home wiki itself at the start. Where your author is the
-maintainer, **Edit** holds a form of them, maintainer, what the wiki accepts (chats, facts),
+maintainer, **Rebuild all topic pages** (only with **Build topic pages** on, after a confirmation)
+runs `spine wiki regen --sink <name> --all` as a job: one LLM call per generated page at least, so
+it costs. **Edit** holds a form of them, maintainer, what the wiki accepts (chats, facts),
 **Build topic pages** (not for the home wiki) and **Agents may write**: **Change settings** runs `spine wiki settings
 --sink <name> …` as a job, which writes, commits and publishes the file. Entering another
 maintainer hands the wiki over. For everyone else the line shows them only. The home wiki says **Home of

@@ -286,7 +286,7 @@ maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forg
 its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
 `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` works as for a Hindsight
 sink. A wiki sink needs the top-level `author`; `with_author` is an error there, and so is `maintain_pages`
-(who builds the topic pages is a setting in the wiki's `_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
+(who builds the topic pages is a setting in the wiki's `_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that file with a valid maintainer; a wiki or facts sink without it does not run. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
 ## The facts sink
