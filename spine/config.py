@@ -348,6 +348,12 @@ WIKI_FORGE_KEYS = ("wiki", "home", "push_attempts")
 # The key a wiki took before its _meta/wiki.toml said whether this instance writes its pages:
 # refused with a pointer at `spine wiki settings` (config.maintain_pages).
 _MOVED_KEY = "maintain_pages"
+# The wiki's write mode before Spine pushed straight to the branch (no pull request): refused
+# with that hint (config.wiki_mode).
+_REMOVED_KEY = "mode"
+# The facts sink before a wiki took facts by its _meta/wiki.toml `accepts`: refused with that
+# hint (config.facts_provider).
+_REMOVED_PROVIDER = "facts"
 # What git refuses in a branch name (git check-ref-format --branch): control characters, space,
 # ~ ^ : ? * [ and \.
 _BAD_REF_CHARS = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
@@ -682,8 +688,11 @@ def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
 
 def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
     """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
-    _named_tables). In this order: no `maintain_pages` on a wiki (config.maintain_pages: its
-    _meta/wiki.toml says whether this instance writes the pages); no key outside _SINK_KEYS; a
+    _named_tables). In this order: no `provider = "facts"` (config.facts_provider: a wiki takes
+    facts by its _meta/wiki.toml `accepts`); no `maintain_pages` on a wiki
+    (config.maintain_pages: its _meta/wiki.toml says whether this instance writes the pages); no
+    `mode` on a wiki (config.wiki_mode: Spine pushes straight to the branch); no key outside
+    _SINK_KEYS; a
     `provider` of SINK_PROVIDER_KEYS; no `with_author` on a wiki (config.with_author_wiki); no
     key that provider does not take (beside the common ones); `repo` on a wiki; `base_url`,
     `bank` and the connection's name (`wiki`, `hindsight`), where given, non-empty strings, those of
@@ -705,8 +714,12 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     checked by _parse_forge;
     its page keys count only where its _meta/wiki.toml lets this instance write the pages."""
     where = f"[sinks.{name}]:"
+    if s.get("provider") == _REMOVED_PROVIDER:
+        raise ConfigError("config.facts_provider", where=where, name=name)
     if s.get("provider") == "wiki" and _MOVED_KEY in s:
         raise ConfigError("config.maintain_pages", where=where, name=name)
+    if s.get("provider") == "wiki" and _REMOVED_KEY in s:
+        raise ConfigError("config.wiki_mode", where=where)
     _reject_unknown_keys(s, _SINK_KEYS, "config.unknown_keys", where=where)
     providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
     if "provider" not in s:

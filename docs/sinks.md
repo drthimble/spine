@@ -296,7 +296,7 @@ chats it gets: every instance writes its user's facts into `_facts/<name>.json`,
 maintainer's instance routes them to the wiki's human pages and asks the `[enrich]` LLM per page
 for exact edits, kept as proposals the maintainer confirms or rejects. The wiki sink takes
 `max_chat_age_days` (default 30) for it. See [Facts](facts.md), also for upgrading a sink with
-the former `provider = "facts"`, which is now an unknown provider.
+the former `provider = "facts"`, which `spine.toml` now refuses with a hint to this way.
 
 ## Checking the setup: `spine check`
 

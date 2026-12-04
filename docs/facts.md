@@ -62,7 +62,10 @@ spine check --sink facts             # the clone, origin, the token, the right t
 ### From `provider = "facts"`
 
 The facts sink is gone. A `spine.toml` with `provider = "facts"` does not load: `[sinks.facts]:
-unknown provider 'facts'; valid: hindsight, radar, wiki`. Change it to `provider = "wiki"`
+provider "facts" was removed: use provider = "wiki" and accepts = ["facts"] in the wiki's
+_meta/wiki.toml (spine wiki settings --sink facts --accepts facts); see docs/facts.md`. A wiki
+sink with a `mode` line does not load either (`mode was removed: Spine pushes straight to the
+wiki's branch, …`): remove the line. Change the sink to `provider = "wiki"`
 (its keys `wiki`, `repo`, `max_chat_age_days`, `tags` and `include_untagged` stay) and make
 sure the wiki's `_meta/wiki.toml` has `accepts = ["facts"]` (`spine wiki settings --sink facts
 --accepts facts`). A wiki of the old format (pages with a `type` line and no `author`) is not

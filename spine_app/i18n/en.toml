@@ -1258,6 +1258,8 @@ author_missing = "[sinks.{name}]: provider '{provider}' needs a top-level author
 author_invalid = "`author` '{author}' cannot name the chat files (author: \"spine:{author}\"): {why}"
 with_author_wiki = "{where} with_author is not taken by a wiki: its chat files always carry spine.toml's author"
 maintain_pages = "{where} maintain_pages is not taken any more: remove the line from spine.toml (a `maintain_pages = false` the app wrote for the home wiki needs nothing else); the wiki's _meta/wiki.toml says whether topic pages are built and by whom (spine wiki settings --sink {name} --pages yes|no)"
+facts_provider = "{where} provider \"facts\" was removed: use provider = \"wiki\" and accepts = [\"facts\"] in the wiki's _meta/wiki.toml (spine wiki settings --sink {name} --accepts facts); see docs/facts.md"
+wiki_mode = "{where} mode was removed: Spine pushes straight to the wiki's branch, there is no pull request; remove the line from spine.toml"
 app_not_table = "[app] must be a table"
 unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
 invalid_language = "{where} language pack '{language}' cannot be used: {why}"

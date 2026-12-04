@@ -1269,6 +1269,8 @@ author_missing = "[sinks.{name}]: der Anbieter '{provider}' braucht ein author =
 author_invalid = "`author` '{author}' kann die Chat-Dateien nicht benennen (author: \"spine:{author}\"): {why}"
 with_author_wiki = "{where} with_author gibt es an einem Wiki nicht: seine Chat-Dateien tragen immer den author der spine.toml"
 maintain_pages = "{where} maintain_pages gibt es nicht mehr: die Zeile aus der spine.toml entfernen (ein `maintain_pages = false`, das die App für das Home-Wiki schrieb, braucht nichts weiter); ob und von wem Themenseiten gebaut werden, steht in der _meta/wiki.toml des Wikis (spine wiki settings --sink {name} --pages yes|no)"
+facts_provider = "{where} provider \"facts\" gibt es nicht mehr: provider = \"wiki\" nehmen und accepts = [\"facts\"] in die _meta/wiki.toml des Wikis schreiben (spine wiki settings --sink {name} --accepts facts); siehe docs/facts.md"
+wiki_mode = "{where} mode gibt es nicht mehr: Spine pusht direkt auf den Branch des Wikis, es gibt keinen Pull Request; die Zeile aus der spine.toml entfernen"
 app_not_table = "[app] muss eine Tabelle sein"
 unknown_language = "{where} Sprache '{language}' ist kein Sprachpaket; vorhanden: {valid}"
 invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {why}"

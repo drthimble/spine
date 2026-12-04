@@ -171,11 +171,16 @@ CASES = {
     "unknown_provider": (_sink("h", 'provider = "hind\'sight"\n'), "config.unknown_provider",
                          "[sinks.h]: unknown provider \"hind'sight\"; valid: hindsight, radar, "
                          "wiki"),
-    # The facts sink is gone: a facts wiki is a wiki sink with facts in its accepts.
-    "unknown_provider facts": (_sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
-                               "config.unknown_provider",
-                               "[sinks.f]: unknown provider 'facts'; valid: hindsight, radar, "
-                               "wiki"),
+    # The facts sink is gone: a wiki takes facts by the accepts of its _meta/wiki.toml.
+    "facts_provider": (_sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
+                       "config.facts_provider",
+                       '[sinks.f]: provider "facts" was removed: use provider = "wiki" and '
+                       'accepts = ["facts"] in the wiki\'s _meta/wiki.toml (spine wiki settings '
+                       "--sink f --accepts facts); see docs/facts.md"),
+    # The pull-request path is gone.
+    "wiki_mode": (_wiki("w", "w", 'mode = "pr_only"\n'), "config.wiki_mode",
+                  "[sinks.w]: mode was removed: Spine pushes straight to the wiki's branch, "
+                  "there is no pull request; remove the line from spine.toml"),
     "unknown_provider number": (_sink("h", "provider = 1\n"), "config.unknown_provider",
                                 "[sinks.h]: unknown provider 1; valid: hindsight, radar, "
                                 "wiki"),

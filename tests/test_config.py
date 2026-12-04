@@ -759,16 +759,20 @@ def test_provider_keys_match_the_registered_sinks():
 
 # --- the facts sink is gone: a facts wiki is a wiki sink with facts in its accepts ---
 
-def test_a_facts_sink_is_an_unknown_provider(tmp_path):
-    """provider = "facts" is refused as any provider that is none (config.unknown_provider)."""
+def test_a_facts_sink_is_refused_with_the_way_to_a_wiki(tmp_path):
+    """provider = "facts" is refused with the hint to a wiki that accepts facts
+    (config.facts_provider), before its keys are checked."""
     text = (AUTHOR_LINE + '[wikis.facts]\nweb_url = "https://git.example/you/facts"\n'
             'forge = "forgejo"\ntoken_file = ".facts-token"\n'
-            '[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "wikis/facts"\n')
+            '[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "wikis/facts"\n'
+            'mode = "pr_only"\n')
     with pytest.raises(ConfigError) as exc:
         load_config(_write(tmp_path, text))
-    assert exc.value.message.code == "config.unknown_provider"
-    assert str(exc.value) == ("[sinks.facts]: unknown provider 'facts'; valid: hindsight, radar, "
-                              "wiki")
+    assert exc.value.message.code == "config.facts_provider"
+    assert str(exc.value) == (
+        '[sinks.facts]: provider "facts" was removed: use provider = "wiki" and accepts = '
+        '["facts"] in the wiki\'s _meta/wiki.toml (spine wiki settings --sink facts --accepts '
+        "facts); see docs/facts.md")
 
 
 def test_unknown_top_level_key_is_an_error(tmp_path):
@@ -1258,14 +1262,16 @@ def test_wiki_forge_key_errors(tmp_path):
 
 
 @pytest.mark.parametrize("value", ['"pr_only"', '"direct_write"'])
-def test_mode_is_an_unknown_key(tmp_path, value):
+def test_mode_is_refused_with_the_push_hint(tmp_path, value):
     """Spine only pushes straight to the branch (the maintainer's proposals are the review): a
-    wiki's `mode` is a key like any other the sink does not know, on a forge or not."""
+    wiki's `mode` is refused with that hint (config.wiki_mode), on a forge or not."""
     for conn in (_FORGE + 'token_env = "T"\n', None):
         with pytest.raises(ConfigError) as exc:
             load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"mode = {value}\n", conn=conn)))
-        assert exc.value.message.code == "config.unknown_keys"
-        assert str(exc.value).startswith("[sinks.wiki]: unknown key(s): mode; valid: ")
+        assert exc.value.message.code == "config.wiki_mode"
+        assert str(exc.value) == ("[sinks.wiki]: mode was removed: Spine pushes straight to the "
+                                  "wiki's branch, there is no pull request; remove the line from "
+                                  "spine.toml")
 
 
 def test_repo_url_is_an_unknown_key(tmp_path):

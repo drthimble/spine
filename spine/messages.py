@@ -345,6 +345,13 @@ CODES: dict[str, str] = {
                                 "always carry spine.toml's author"),
     # Whether this instance writes a wiki's topic pages is the wiki's _meta/wiki.toml now
     # (spine.config._parse_sink).
+    # The facts sink is gone: a wiki takes facts by its _meta/wiki.toml (spine.config._parse_sink).
+    "config.facts_provider": ('{where} provider "facts" was removed: use provider = "wiki" and '
+                              'accepts = ["facts"] in the wiki\'s _meta/wiki.toml (spine wiki '
+                              'settings --sink {name} --accepts facts); see docs/facts.md'),
+    # The pull-request path is gone: Spine pushes straight to the branch (spine.config._parse_sink).
+    "config.wiki_mode": ("{where} mode was removed: Spine pushes straight to the wiki's branch, "
+                         "there is no pull request; remove the line from spine.toml"),
     "config.maintain_pages": ("{where} maintain_pages is not taken any more: remove the line "
                               "from spine.toml (a `maintain_pages = false` the app wrote for "
                               "the home wiki needs nothing else); the wiki's _meta/wiki.toml "
