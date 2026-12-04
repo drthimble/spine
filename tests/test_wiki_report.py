@@ -373,7 +373,7 @@ def facts():
         "homelab/backup-mac": tag_status("homelab/backup-mac", "homelab/backup-mac-cccccc.md",
                                          backup, title="Backup Mac"),
     }
-    loose = (human_page("loose.md", "loose", "a/b?"),)
+    loose = (human_page("loose.md", "loose", "a/b?", updated="2026-05-20"),)
     return build_model([], TopicsFile({}), {}, Rules(), TODAY), pages, loose
 
 
@@ -385,7 +385,7 @@ def test_index_lists_tag_topics_their_pages_and_the_pages_without_a_topic(facts)
     assert render_index(model, [], pages, Rules(), DE, loose=loose) == (
         "# Alle Seiten\n"
         "\n"
-        "Stand keine · 0 Chats · 3 Themen · 3 Themenseiten\n"
+        "Stand 20.05.2026 · 0 Chats · 3 Themen · 3 Themenseiten\n"
         "\n"
         "## homelab\n"
         "\n"
@@ -426,11 +426,12 @@ def test_index_lists_the_human_pages_of_a_promoted_topic(tree):
 
 def test_readme_of_a_wiki_without_chats(facts):
     """Review Focus: no link to chats/ without chats; tag topics in the lines per tag and
-    recently added, dated by the newest `updated` of their pages (none: not listed)."""
-    model, pages, _ = facts
+    recently added, dated by the newest `updated` of their pages (none: not listed). The head
+    line has the date of the newest page (a loose one too), not "none"."""
+    model, pages, loose = facts
     text = render_readme("facts", model, [], pages, Rules(), DE)
     assert text == (
-        "# Wiki „facts“\n\nStand keine · 0 Chats · 3 Themenseiten\n\n"
+        "# Wiki „facts“\n\nStand 02.05.2026 · 0 Chats · 3 Themenseiten\n\n"
         "→ [Alle Seiten](INDEX.md)\n\n"
         "## Zuletzt dazugekommen\n\n"
         "- [Kitchen](kitchen/kitchen-aaaaaa.md) · 02.05.2026\n"
@@ -438,6 +439,16 @@ def test_readme_of_a_wiki_without_chats(facts):
         "## homelab\n\n[Homelab](homelab/homelab-bbbbbb.md)\n\n"
         "## kitchen\n\n[Kitchen](kitchen/kitchen-aaaaaa.md)\n")
     assert "chats/" not in text
+    assert "\nStand 20.05.2026 · 0 Chats · 3 Themenseiten\n" in render_readme(
+        "facts", model, [], pages, Rules(), DE, loose=loose)
+    # No page with a date: none.
+    undated = {topic: replace(status, pages=tuple(replace(page, updated=None)
+                                                  for page in status.pages))
+               for topic, status in pages.items()}
+    assert "\nStand keine · 0 Chats · 3 Themenseiten\n" in render_readme(
+        "facts", model, [], undated, Rules(), DE)
+    assert "\nStand keine · 0 Chats · 3 Themen · 3 Themenseiten\n" in render_index(
+        model, [], undated, Rules(), DE)
 
 
 def test_an_empty_wiki_has_a_short_readme():
@@ -521,7 +532,7 @@ def test_no_word_of_the_lists_of_tag_topics_is_in_the_code(tmp_path, facts):
     for text in texts:
         assert set(re.findall(r"[A-Za-z]{2,}", text)) <= given
     assert "(homelab/homelab-bbbbbb.md) · 1# · 1# · ⏱03/05/2026\n" in texts[0]
-    assert texts[1].startswith("w ∅ 0# 3#\n")
+    assert texts[1].startswith("w 02/05/2026 0# 3#\n")
 
 
 def test_review_sections_in_order_with_counts():

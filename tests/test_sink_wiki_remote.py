@@ -969,6 +969,28 @@ def test_pull_commits_unfinished_changes_first(wiki):
     assert git(wiki.repo, "status", "--porcelain").stdout == "?? notes/mine.md\n"
 
 
+def test_a_page_added_on_the_forge_is_indexed_in_one_commit(wiki):
+    """A person adds a page on the forge: the next run brings it in and makes one commit of the
+    derived files (INDEX.md lists it, review.md names it as a page without an author), pushed;
+    the run after that commits and pushes nothing."""
+    _base(wiki)
+    wiki.use()
+    remote = wiki.web_commit({"notes/remote.md": "remote\n"})
+    summary = wiki.run()
+    assert (summary.finish_error, summary.finish["committed"]) == (None, True)
+    assert git(wiki.repo, "rev-parse", "HEAD^1").stdout.strip() == remote
+    assert committed_files(wiki.repo) == ["INDEX.md", "_meta/review.md"]
+    assert "- [remote](notes/remote.md)" in wiki.text("INDEX.md")
+    assert section(wiki.text("_meta/review.md"), "Without author")[1].startswith(
+        "- notes/remote.md · [✎](")
+    assert wiki.head() == wiki.remote()
+    head = wiki.head()
+    summary = wiki.run()
+    assert summary.finish["committed"] is False
+    assert not PUBLISH_KEYS & set(summary.finish)
+    assert wiki.head() == head == wiki.remote()
+
+
 def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
     _base(wiki)
     wiki.use()

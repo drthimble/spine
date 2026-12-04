@@ -611,7 +611,8 @@ class WikiSink:
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
         pack = self.pages.pack
         write_file(root / "README.md",
-                   render_readme(self.name, model, state.chats, report.statuses, self.rules, pack),
+                   render_readme(self.name, model, state.chats, report.statuses, self.rules, pack,
+                                 loose=report.loose),
                    repo=root)
         write_file(root / "INDEX.md",
                    render_index(model, state.chats, report.statuses, self.rules, pack,

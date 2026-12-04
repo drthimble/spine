@@ -35,9 +35,11 @@ _WITHOUT_AUTHOR = "These pages have no `author`: Spine reads them as a person's 
 
 
 def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
-                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack) -> str:
+                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack, *,
+                  loose: Sequence[PageRecord] = ()) -> str:
     """README.md, the entry page of the wiki `name` (its sink's name), from the pack's
-    readme.md: the date of the newest chat, the chats and the pages that exist, the link to the
+    readme.md: the date of the newest chat (without chats: of the newest page, _latest_in), the
+    chats and the pages that exist, the link to the
     chats' year lists (`$years`, after ` · `; "" in a wiki without chats); recently added, the
     topics with a page (any depth, a topic only tags make too) by their day (_day: their newest
     chat, else the newest `updated` of their pages; one without either is not listed), newest
@@ -61,7 +63,7 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
                          key=lambda topic: (pages[topic].title.casefold(), topic))
         tags.append(f"## {tag}\n\n"
                     + " · ".join(_link(pages[topic]) for topic in ordered))
-    return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pack),
+    return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pages, loose, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
                  years=f" · [{escape(pack.years)}](chats/)" if chats else "",
                  recent="\n".join(lines) or f"- {pack.none}", tags="\n\n".join(tags))
@@ -70,7 +72,8 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
 def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  pages: Mapping[str, PageStatus], rules: Rules, pack: LanguagePack, *,
                  loose: Sequence[PageRecord] = ()) -> str:
-    """INDEX.md, from the pack's index.md: the date of the newest chat, the chats, the topics
+    """INDEX.md, from the pack's index.md: the date of the newest chat (without chats: of the
+    newest page, _latest_in), the chats, the topics
     and the pages that exist; per tag (the first segment, alphabetically, only tags with one)
     the tree of the topics (_shown: the promoted ones, dormant too, and every topic with a page,
     one only tags make too), each indented below its nearest ancestor in the tree
@@ -103,7 +106,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                           for page in sorted(status.pages,
                                              key=lambda page: (page.title.casefold(), page.path))]
         tree.append(f"## {tag}\n\n" + "\n".join(lines))
-    return _fill(pack.index, latest=_latest_in(chats, pack),
+    return _fill(pack.index, latest=_latest_in(chats, pages, loose, pack),
                  chats=pack.count("chats", len(chats)),
                  topics=pack.count("topics", len(shown)),
                  pages=pack.count("pages", len(_linked(pages))),
@@ -250,10 +253,15 @@ def _latest(chats: Iterable[ChatRecord]) -> str:
     return max((chat.chat_date[:10] for chat in chats), default="none")
 
 
-def _latest_in(chats: Iterable[ChatRecord], pack: LanguagePack) -> str:
-    """The date of the newest chat in the pack's format; the pack's word for nothing without
-    chats."""
+def _latest_in(chats: Iterable[ChatRecord], pages: Mapping[str, PageStatus],
+               loose: Iterable[PageRecord], pack: LanguagePack) -> str:
+    """The date of the newest chat in the pack's format; without chats (a facts wiki) the newest
+    `updated` of the human and agent pages (those of the topics in `pages` and the `loose`
+    ones); the pack's word for nothing when neither has a date."""
     newest = max((chat.chat_date[:10] for chat in chats), default=None)
+    if newest is None:
+        records = [*(page for status in pages.values() for page in status.pages), *loose]
+        newest = max((page.updated for page in records if page.updated), default=None)
     return pack.none if newest is None else pack.date(newest)
 
 

@@ -704,7 +704,8 @@ def test_a_wiki_without_chats_indexes_its_pages_as_people_tag_them(wiki):
     in review.md, their pages under "pages without a topic" in INDEX.md, and nothing fails. A
     wiki without chats (a facts wiki) gets a README.md without a link to chats/. The wiki's own
     `ignore` globs stay in wiki-schema.toml, and their files are no pages."""
-    _page_of_a_person(wiki, "kitchen/seitan.md", 'tags: ["kitchen"]', "Seitan")
+    _page_of_a_person(wiki, "kitchen/seitan.md", 'tags: ["kitchen"]\nupdated: "2026-11-30"',
+                      "Seitan")
     _page_of_a_person(wiki, "kitchen/tofu.md", 'tags: ["kitchen/"]', "Tofu")
     _page_of_a_person(wiki, "homelab/hosts.md", 'tags: ["Homelab"]', "Hosts")
     _page_of_a_person(wiki, "homelab/backup.md", 'tags: ["homelab/Backup Mac"]', "Backup")
@@ -728,7 +729,10 @@ def test_a_wiki_without_chats_indexes_its_pages_as_people_tag_them(wiki):
             "    - [Backup](homelab/backup.md)\n") in index
     assert "## Seiten ohne Thema\n\n- [loose](loose.md)\n- [Odd](odd.md)\n" in index
     assert "skill/" not in index
+    # Dated by its newest page, not "none".
+    assert index.split("\n")[2].startswith("Stand 30.11.2026 · 0 Chats · ")
     readme = wiki.text("README.md")
+    assert readme.split("\n")[2].startswith("Stand 30.11.2026 · 0 Chats · ")
     assert "chats/" not in readme and f"## kitchen\n\n[Kitchen]({kitchen})\n" in readme
     review = wiki.text("_meta/review.md")
     assert section(review, "Page problems") == [
