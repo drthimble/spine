@@ -190,6 +190,31 @@ def test_refuses_unknown_ids_empty_and_other_commands(client, inst, runner):
     assert runner.current() is None
 
 
+def test_a_decision_on_an_unusable_config_or_ssot_starts_no_job(client, inst, runner,
+                                                                monkeypatch):
+    """A spine.toml the core rejects sends the decision to the settings; an SSOT that cannot be
+    read, or a job that cannot start, comes back with its error; no job runs."""
+    from spine_app.queries.facts import open_ids
+    from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
+    pid = str(_ids(inst)["| 3001 | Grafana |"])
+
+    def post():
+        return client.post(f"{BASE}/facts/confirm", headers=OWN, data={"sink": "facts", "id": pid})
+    monkeypatch.setattr("spine_app.web.facts.start_job", lambda title, steps: "busy")
+    assert post().headers["Location"] == "/facts?error=busy"
+    good = inst.config_path.read_text(encoding="utf-8")
+    inst.config_path.write_text(good + "aproval = 1\n", encoding="utf-8")     # rejected
+    with pytest.raises(ConfigUnusable):
+        open_ids(inst.config_path, "facts")
+    assert "error=config" in post().headers["Location"]
+    inst.config_path.write_text(good, encoding="utf-8")
+    (inst.home / "spine.db").write_bytes(b"not a database, just bytes" * 10)
+    with pytest.raises(DB_ERRORS):
+        open_ids(inst.config_path, "facts")
+    assert post().headers["Location"] == "/facts?error=unavailable"
+    assert runner.current() is None
+
+
 def test_nav_shows_count(client, inst):
     item = _page(client, "/").one("nav").one('a[href="/facts"]')
     assert "Unbestätigte Fakten" in item.text and item.chips == ["3"]

@@ -276,6 +276,21 @@ def test_a_linked_page_never_reaches_the_llm(tmp_path):
     assert "secret-token-123" not in sent and "homelab/notes.md" not in sent
 
 
+def test_a_page_that_cannot_be_read_fails_its_routed_facts(tmp_path, monkeypatch):
+    """A routed page that cannot be read when its edits are asked for (it became a link, or no
+    longer UTF-8): no call for it, the page is in failed_pages with the reason, its new facts
+    are settled as "failed"."""
+    w = _Wiki(tmp_path)
+
+    def refuse(repo, path):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr("spine.facts.run.refuse_linked", refuse)
+    result = w.run([fact()], routes(PAGE))
+    assert result == counts(new=1, routed=1, pages=1, failed=1, calls=1, input_tokens=100,
+                            output_tokens=10, failed_pages=[[PAGE, "Permission denied"]])
+    assert w.proposals() == [] and w.inbox() == 0
+
+
 def test_a_failed_routing_raises_and_keeps_the_basket(tmp_path):
     w = _Wiki(tmp_path)
     with pytest.raises(FactsLLMError, match="fact routing"):

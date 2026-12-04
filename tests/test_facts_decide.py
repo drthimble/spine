@@ -16,7 +16,7 @@ from spine.config import load_config
 from spine.facts import decide
 from spine.facts.decide import Decided, FactsError
 from spine.facts.store import Fact, FactStore
-from spine.wiki.git import author_of
+from spine.wiki.git import WikiRepoError, author_of
 from tests.cli_helpers import toml
 from tests.helpers import needs_git
 from tests.wiki_helpers import git
@@ -248,6 +248,95 @@ def test_push_refused_resets_clone_keeps_proposal_rc2(tmp_path, monkeypatch):
 
 
 @needs_git
+def test_confirm_on_a_deleted_page_releases_entries(tmp_path, monkeypatch):
+    """The page is gone on the forge: its place is gone too, the outcome "changed", the facts
+    back in the basket, nothing written."""
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    git(s.web, "rm", "-q", PAGE)
+    git(s.web, "commit", "-q", "-m", "gone")
+    git(s.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+    before = s.origin_log()
+    assert s.confirm(proposal).outcome == "changed"
+    assert s.proposals() == [] and s.inbox()[1] == 1
+    assert s.origin_log() == before and s.clean_at_origin()
+
+
+@needs_git
+def test_confirm_of_what_the_page_says_already_commits_nothing(tmp_path, monkeypatch):
+    """An edit whose text the page holds already (`new` equal to `old`): nothing to commit or
+    push, the proposal is confirmed and its facts settled."""
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose(old=OLD, new=OLD)
+    before = s.origin_log()
+    assert s.confirm(proposal) == Decided(proposal, "confirmed", f"{PAGE} says so already")
+    assert s.origin_log() == before and s.clean_at_origin()
+    assert s.proposals() == [] and s.settled_again()
+
+
+@needs_git
+def test_a_failed_commit_with_a_forge_resets_the_clone(tmp_path, monkeypatch):
+    """The commit of the edit fails (a refusing hook): the clone is reset to origin/main, the
+    page as origin has it, the proposal stays. When the reset fails too, both are named and the
+    clone is left for a hand."""
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    _refusing_hook(s.repo)
+    with pytest.raises(FactsError, match=f"writing {PAGE} failed: .*no commits today"):
+        s.confirm(proposal)
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+    assert s.clean_at_origin()
+    assert [p.id for p in s.proposals()] == [proposal]
+    real = decide.git.output
+
+    def output(repo, *args, **kwargs):
+        if args[:1] == ("reset",) and "--hard" in args:
+            raise WikiRepoError("reset refused")
+        return real(repo, *args, **kwargs)
+    monkeypatch.setattr(decide.git, "output", output)
+    with pytest.raises(FactsError) as exc:
+        s.confirm(proposal)
+    assert str(exc.value).startswith(f"writing {PAGE} failed: ")
+    assert str(exc.value).endswith(
+        f"; then reset refused; put {s.repo} back to origin/main by hand")
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_a_push_refused_for_the_token_names_its_source(tmp_path, monkeypatch):
+    """The forge refuses the token on push: the clone is reset, the proposal stays, and the
+    error ends with the hint at the token's source."""
+    from spine.wiki.remote import Pushed
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    monkeypatch.setattr("spine.wiki.publish.push", lambda repo, branch, token: Pushed(
+        False, "fatal: Authentication failed for 'https://forge.invalid/o/facts'"))
+    with pytest.raises(FactsError) as exc:
+        s.confirm(proposal)
+    assert str(exc.value).endswith("(check the token in token_env SPINE_TEST_TOKEN)")
+    assert s.clean_at_origin()
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_a_git_error_while_checking_a_local_page_is_refused(tmp_path, monkeypatch):
+    """A local wiki whose page git cannot check for changes: confirm refuses, writes nothing."""
+    s = _Decide(tmp_path, monkeypatch, local=True)
+    proposal = s.propose()
+    real = decide.git.output
+
+    def output(repo, *args, **kwargs):
+        if args[:1] == ("status",):
+            raise WikiRepoError("git status failed: broken index")
+        return real(repo, *args, **kwargs)
+    monkeypatch.setattr(decide.git, "output", output)
+    with pytest.raises(FactsError, match="broken index"):
+        s.confirm(proposal)
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
 def test_confirm_needs_the_wiki_settings(tmp_path, monkeypatch):
     """A wiki without _meta/wiki.toml (the CLI refuses it before: no wiki whose facts this
     instance decides): confirm fails after the pull with the coded wiki.settings_missing,
@@ -370,28 +459,11 @@ def test_local_commit_that_would_conflict_keeps_proposal_writes_nothing(tmp_path
 
 
 @needs_git
-def test_clone_ahead_of_origin_is_refused_nothing_pushed(tmp_path, monkeypatch):
-    """A commit in the clone that origin lacks would go along with the push: confirm refuses,
-    writes nothing and leaves that commit alone."""
-    s = _Decide(tmp_path, monkeypatch)
-    proposal = s.propose()
-    (s.repo / "mine.md").write_text("mine\n", encoding="utf-8")
-    git(s.repo, "add", "mine.md")
-    git(s.repo, "commit", "-q", "-m", "local")
-    local, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
-    with pytest.raises(FactsError, match="has 1 commit\\(s\\) that origin/main lacks"):
-        s.confirm(proposal)
-    assert git(s.repo, "rev-parse", "HEAD").stdout == local
-    assert git(s.repo, "status", "--porcelain").stdout == ""
-    assert s.origin_log() == before
-    assert [p.id for p in s.proposals()] == [proposal]
-
-
-@needs_git
 def test_confirm_refuses_unpushed_commit(tmp_path, monkeypatch):
     """Review Focus: the clone holds a commit of Spine's that the last run could not publish
-    (a chat file). Yes is refused with the hint to run spine sync; nothing is reset, Spine's
-    commit stays, the proposal stays open."""
+    (a chat file), which would go along with the push. Yes is refused with the count and the
+    hint to run spine sync; nothing is reset or pushed, Spine's commit stays, the proposal
+    stays open."""
     s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     (s.repo / "chats").mkdir()
@@ -399,8 +471,8 @@ def test_confirm_refuses_unpushed_commit(tmp_path, monkeypatch):
     git(s.repo, "add", "chats/c.md")
     git(s.repo, "commit", "-q", "-m", "spine: 1 chat")
     head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
-    with pytest.raises(FactsError, match="; run spine sync first \\(it publishes what a run "
-                                         "left\\)$"):
+    with pytest.raises(FactsError, match="has 1 commit\\(s\\) that origin/main lacks; .*; run "
+                                         "spine sync first \\(it publishes what a run left\\)$"):
         s.confirm(proposal)
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
     assert (s.repo / "chats" / "c.md").read_text(encoding="utf-8") == "a chat\n"
