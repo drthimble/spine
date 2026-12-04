@@ -10,11 +10,12 @@ from spine.wiki.chatfile import (
     NONE,
     ChatFile,
     FrontMatterError,
-    body_fingerprint,
+    body_of,
     chat_file_body,
     chat_labels,
     chat_paths,
     find_chat_file,
+    fingerprint,
     load_chat_template,
     parse_front_matter,
     parse_page_front_matter,
@@ -269,7 +270,7 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
     assert records == [ChatRecord(chat_id=doc, path="chats/2026/perplexity-bfaa5514.md",
                                   title="T", chat_date=ING, labels=("ai/x",),
                                   content_fp=enrichment.content_fp,
-                                  body_fp=body_fingerprint(cf.text),
+                                  body_fp=fingerprint(body_of(cf.text)),
                                   author=f"spine:{AUTHOR}")]
     assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
     assert "utf-8" in unreadable[0][1]
@@ -302,7 +303,7 @@ def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
     assert records == [ChatRecord(chat_id="perplexity:abc", path="chats/2026/b.md", title="",
                                   chat_date="2026-07-14T09:12:00Z",
                                   labels=("Homelab/Reverse_Proxy",), content_fp="fp",
-                                  body_fp=body_fingerprint(b), author="spine:Ada Example")]
+                                  body_fp=fingerprint(body_of(b)), author="spine:Ada Example")]
     assert [path for path, _ in unreadable] == ["chats/2026/a.md", "chats/2026/c.md"]
     assert "'ai'" in unreadable[0][1]
     assert unreadable[1][1] == "Is a directory"
@@ -363,7 +364,7 @@ def test_scan_chats_sets_body_fp(tmp_path):
                                  .replace("body", "other body").encode("utf-8"))
     records, _ = scan_chats(tmp_path)
     assert [record.body_fp for record in records] == [
-        body_fingerprint((chats / name).read_text(encoding="utf-8")) for name in ("a.md", "b.md")]
+        fingerprint(body_of((chats / name).read_text(encoding="utf-8"))) for name in ("a.md", "b.md")]
     assert records[0].body_fp != records[1].body_fp
 
 
@@ -551,16 +552,16 @@ def test_chat_file_body_refuses_a_file_without_front_matter():
         chat_file_body("# no front matter\n")
 
 
-def test_body_fingerprint_ignores_front_matter_and_line_ends():
-    """The fingerprint a page keeps of a source: of its body (chat_file_body), so other labels,
+def test_fingerprint_ignores_front_matter_and_line_ends():
+    """The fingerprint a page keeps of a source: of its body (body_of), so other labels,
     an author line or CRLF line ends change nothing; one changed word does."""
     lf = (_front_matter(**GOOD).replace("body\n", "") + "# Titel\n\nDer Text der Chat-Datei.\n")
     other = _front_matter(**{**GOOD, "topics": '["ai/y", "web/z"]', "author": '"Ada"'})
     crlf = (other.replace("body\n", "") + "# Titel\n\nDer Text der Chat-Datei.  \n\n").replace(
         "\n", "\r\n")
-    assert body_fingerprint(lf) == body_fingerprint(crlf)
-    assert re.fullmatch(r"[0-9a-f]{64}", body_fingerprint(lf))
-    assert body_fingerprint(lf.replace("Text", "Wort")) != body_fingerprint(lf)
+    assert fingerprint(body_of(lf)) == fingerprint(body_of(crlf))
+    assert re.fullmatch(r"[0-9a-f]{64}", fingerprint(body_of(lf)))
+    assert fingerprint(body_of(lf.replace("Text", "Wort"))) != fingerprint(body_of(lf))
 
 
 def test_replace_body_keeps_front_matter_and_lf():

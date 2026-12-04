@@ -13,8 +13,7 @@ from spine.enrich.llm import Completion
 
 from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import NO_PAGES, WikiSink
-from spine.wiki.chatfile import (body_fingerprint, read_front_matter,
-                                 rewrite_topics)
+from spine.wiki.chatfile import body_of, fingerprint, read_front_matter, rewrite_topics
 from spine.wiki.pagefile import SCHEMA_MD, data_path, render_wiki_schema, validate_page
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import find_pack
@@ -513,7 +512,7 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     text = wiki.text(page)
     assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
     assert f"Fact {ref}" in text
-    assert wiki.data(topic).sources == {ref: body_fingerprint(wiki.text(path))}
+    assert wiki.data(topic).sources == {ref: fingerprint(body_of(wiki.text(path)))}
     assert f"- [Page {topic}]({page}) — About {topic}. · 1 Chat" in wiki.text("INDEX.md")
     assert f"## ai\n\n[Page {topic}]({page})\n" in wiki.text("README.md")
     name = path.removeprefix("chats/2026/")
@@ -1506,7 +1505,7 @@ def test_without_pages_leaves_the_maintained_files_alone(wiki):
     wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
     details = wiki.runner.sync().finish
     assert (details["pages_folded"] + details["pages_rebuilt"], details["committed"]) == (1, True)
-    assert wiki.data("ai/x").sources == {ref: body_fingerprint(wiki.text(path))}
+    assert wiki.data("ai/x").sources == {ref: fingerprint(body_of(wiki.text(path)))}
 
 
 def test_regenerate_without_pages_is_an_error(wiki):

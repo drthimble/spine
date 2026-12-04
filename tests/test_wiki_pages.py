@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from spine.enrich.llm import Completion, LLMTally
-from spine.wiki.chatfile import body_fingerprint, parse_front_matter, replace_body
+from spine.wiki.chatfile import body_of, fingerprint, parse_front_matter, replace_body
 from spine.wiki.pagefile import (data_path, parse_page_data, template_headings,
                                  validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
@@ -183,7 +183,7 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
     for topic, refs in (("ai/x", x), ("homelab/y", y)):
         saved = data(tmp_path, topic)
         assert saved.sources == {
-            ref: body_fingerprint((tmp_path / "chats" / f"{ref}.md").read_text(encoding="utf-8"))
+            ref: fingerprint(body_of((tmp_path / "chats" / f"{ref}.md").read_text(encoding="utf-8")))
             for ref in refs}
         assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
         assert saved.content.title == f"Page {topic}"
@@ -276,7 +276,7 @@ def test_edited_summary_rebuilds_its_page(tmp_path):
     assert "# Chat x2\n\nEdited by hand." in bot.calls[0].user
     saved = data(tmp_path, "ai/x")
     assert (saved.regenerated, saved.reason) == (LATER, "changed chat")
-    assert saved.sources[x[1]] == body_fingerprint(file.read_text(encoding="utf-8"))
+    assert saved.sources[x[1]] == fingerprint(body_of(file.read_text(encoding="utf-8")))
     assert {path: content for path, content in files(tmp_path).items()
             if "homelab" in path} == {path: content for path, content in other.items()
                                       if "homelab" in path}

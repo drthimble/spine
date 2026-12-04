@@ -39,8 +39,8 @@ class PageRecord:
     page then); `title` the front matter's, else the first H1, else the file name without
     `.md`; `updated` a date YYYY-MM-DD or None; `tags` the strings of the `tags` list as
     written; `body` the text after the front matter (the whole text without one); `body_fp` the
-    fingerprint of the body (as chatfile.body_fingerprint makes it): what a topic page keeps of
-    the page; `template` the front matter's `template` ("" without one)."""
+    fingerprint of the body (chatfile.fingerprint): what a topic page keeps of the page;
+    `template` the front matter's `template` ("" without one)."""
     path: str
     kind: Literal["human", "agent"]
     author: str | None

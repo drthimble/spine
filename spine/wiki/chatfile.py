@@ -9,7 +9,7 @@ split gave it (keep_split_labels). A chat file's first front matter line is its 
 `spine:<name>` (authors.chat_author), the user whose chat it is. Another wiki copies the chat file
 of the home wiki (home_chat_file), author line included, with the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
-the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
+the body of each source (fingerprint of body_of). `spine wiki edit` replaces the body of a home wiki's
 chat file (replace_body). A chat file holds no hard facts: they go to the instance's
 `_facts/<instance>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
 from __future__ import annotations
@@ -301,16 +301,28 @@ def chat_file_body(text: str) -> str:
     matter, CRLF made LF, trimmed at both ends, ending in exactly one `\\n`. What a summary sink
     sends (HindsightSummarySink): the front matter (chat id, fingerprint, labels) would be noise
     to the bank's extraction. Raises FrontMatterError without a front matter."""
-    lines, end = _front_matter(text)
-    return "\n".join(lines[end + 1:]).replace("\r\n", "\n").strip() + "\n"
+    _front_matter(text)
+    return _normal(body_of(text))
 
 
-def body_fingerprint(text: str) -> str:
-    """The SHA-256 (hex) of the body of a chat file `text` (chat_file_body: LF line ends,
-    trimmed; the front matter does not count). A page keeps it per source (PageData.sources), so
-    a changed summary (corrected by hand, or written anew for a grown chat) rebuilds the page,
-    and other labels or an author line do not. Raises FrontMatterError without a front matter."""
-    return hashlib.sha256(chat_file_body(text).encode("utf-8")).hexdigest()
+def body_of(text: str) -> str:
+    """`text` without its front matter (closed as front_matter_end reads it), as written; the
+    whole text without one."""
+    lines = text.split("\n")
+    end = front_matter_end(lines)
+    return text if end is None else "\n".join(lines[end + 1:])
+
+
+def fingerprint(body: str) -> str:
+    """The SHA-256 (hex) of a file's `body` (body_of) with LF line ends, trimmed, ending in one
+    `\\n`, so the front matter and CRLF do not count. A page keeps it per source
+    (PageData.sources), so a changed summary or page (corrected by hand, or written anew for a
+    grown chat) rebuilds the page, and other labels or an author line do not."""
+    return hashlib.sha256(_normal(body).encode("utf-8")).hexdigest()
+
+
+def _normal(body: str) -> str:
+    return body.replace("\r\n", "\n").strip() + "\n"
 
 
 class EmptyBody(CodedError, ValueError):
@@ -451,7 +463,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     the first readable file in path order; every later file with it is unreadable as a
     duplicate. Paths are relative to `repo`, with `/`; a reason never names a machine path.
     Every label of a record normalises to a topic path (read_front_matter checks it); labels are
-    kept as written, a missing title is "". `body_fp` is the file's body_fingerprint. A file
+    kept as written, a missing title is "". `body_fp` is the fingerprint of its body. A file
     that is a symbolic link, lies in a linked folder or outside `repo` is never opened
     (read_wiki_file); it is unreadable under the path of the first link (first_link), once per
     link, so a linked `chats` never shows the names in its target. A linked folder below
@@ -500,7 +512,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
                                   title=front.get("title", ""), chat_date=front["chat_date"],
                                   labels=tuple(front["topics"]),
                                   content_fp=front["content_fingerprint"],
-                                  body_fp=body_fingerprint(text),
+                                  body_fp=fingerprint(body_of(text)),
                                   author=front["author"].strip()))
     return records, unreadable
 

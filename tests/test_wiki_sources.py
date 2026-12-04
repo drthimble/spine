@@ -3,7 +3,7 @@ repo, Spine's topic pages found by their front matter, tags as people type them,
 of a page (spine/wiki/sources.py, spine/wiki/records.py)."""
 import re
 
-from spine.wiki.chatfile import body_fingerprint
+from spine.wiki.chatfile import body_of, fingerprint
 from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
 from spine.wiki.repo import LINKED_FILE
 from spine.wiki.sources import (
@@ -67,7 +67,7 @@ def test_scan_pages_sorts_by_author(tmp_path):
             ports.tags) == ("human", "tcgoellnitz", "Ports", "Who listens where", "2026-11-30",
                             ("homelab",))
     assert ports.body == "\n# Heading\n\nPort 80.\n"
-    assert ports.body_fp == body_fingerprint((repo / "homelab/ports.md").read_text())
+    assert ports.body_fp == fingerprint(body_of((repo / "homelab/ports.md").read_text()))
     assert ports.ref == "@homelab/ports.md"
 
 

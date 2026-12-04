@@ -29,8 +29,8 @@ from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.template import load_template
 from spine.wiki.anchors import Slug, slug
 from spine.wiki.authors import SPINE
-from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
-                                 one_line, parse_front_matter, struck)
+from spine.wiki.chatfile import (NONE, FrontMatterError, body_of, front_matter_line, one_line,
+                                 parse_front_matter, struck)
 from spine.wiki.forges import FORGES
 from spine.wiki.records import PAGE_REF, PageRecord, is_page_ref, page_path_of, page_ref
 from spine.wiki.topics import ChatRecord
@@ -162,7 +162,7 @@ class PageContent:
 @dataclass(frozen=True)
 class PageData:
     """The page data file: the content, the sources folded into it (ref -> the fingerprint of
-    the body of the chat's or the page's file, chatfile.body_fingerprint), when and why the page
+    the body of the chat's or the page's file, chatfile.fingerprint), when and why the page
     was last built from scratch, the chats folded since, and the state of splitting it (the
     source count at the last check, the day and the subtopics of the last split)."""
     topic: str
@@ -466,7 +466,7 @@ def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bo
         if front.get("synthesized") is not synthesized:
             findings.append(f"synthesized is {front.get('synthesized')!r}, "
                             f"want {str(synthesized).lower()}")
-    body = _body(text)
+    body = body_of(text)
     outline = _outline(body)
     levels = [level for level, _, _ in outline]
     if levels.count(1) != 1:
@@ -791,8 +791,3 @@ def hrefs(body: str) -> Iterable[str]:
             yield from (match.group(1) for match in _LINK.finditer(_CODE_SPAN.sub("", line)))
 
 
-def _body(text: str) -> str:
-    """`text` without its front matter (closed as parse_front_matter reads it), if it has one."""
-    lines = text.split("\n")
-    end = front_matter_end(lines)
-    return text if end is None else "\n".join(lines[end + 1:])

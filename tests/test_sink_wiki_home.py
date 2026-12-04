@@ -18,7 +18,8 @@ from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.authors import chat_author
-from spine.wiki.chatfile import body_fingerprint, chat_paths, read_front_matter, rewrite_topics
+from spine.wiki.chatfile import (body_of, chat_paths, fingerprint, read_front_matter,
+                                 rewrite_topics)
 from spine.wiki.pagefile import data_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
@@ -410,7 +411,7 @@ def test_a_correction_in_the_home_is_synced_and_rebuilds_the_page(wikis):
     assert (details["chats_new"], details["chats_synced"], details["pages_new"],
             details["page_failures"]) == (1, 0, 1, [])
     data = parse_page_data(text(wikis.team_repo / data_path("ai/x")), "ai/x")
-    assert data.sources == {ref: body_fingerprint(text(wikis.team_repo / path))}
+    assert data.sources == {ref: fingerprint(body_of(text(wikis.team_repo / path)))}
 
     corrected = _correct(wikis.home_repo / path)
     llm = FakeChatClient([page_reply("ai/x", ref)])
@@ -429,7 +430,7 @@ def test_a_correction_in_the_home_is_synced_and_rebuilds_the_page(wikis):
     assert text(wikis.team_repo / path) == corrected
     data = parse_page_data(text(wikis.team_repo / data_path("ai/x")), "ai/x")
     assert (data.reason, data.sources) == (
-        "changed chat", {ref: body_fingerprint(text(wikis.team_repo / path))})
+        "changed chat", {ref: fingerprint(body_of(text(wikis.team_repo / path)))})
     assert commits(wikis.team_repo)[0] == (
         "spine: 0 new, 0 rewritten, 1 synced chats; 1 pages written; 1 topics, 0 candidates")
     assert {path, page_file(wikis.team_repo, "ai/x"), data_path("ai/x")} <= set(committed_files(wikis.team_repo))

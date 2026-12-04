@@ -10,7 +10,6 @@ the wiki's `wiki-schema.toml` (as Thalamus skips them) and Spine's chat files (s
 those, and reports the ones it cannot read)."""
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import tomllib
@@ -22,7 +21,8 @@ from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.enrich.tags import TAG_SLUG
 from spine.errtext import os_reason
 from spine.wiki.authors import kind_of
-from spine.wiki.chatfile import FrontMatterError, front_matter_end, parse_page_front_matter
+from spine.wiki.chatfile import (FrontMatterError, body_of, fingerprint, front_matter_end,
+                                 parse_page_front_matter)
 from spine.wiki.pagefile import FENCE, hrefs, is_date, leaves_repo, link_target
 from spine.wiki.records import PageRecord
 from spine.wiki.repo import LINKED_FILE, LinkedFileError, read_wiki_file
@@ -135,12 +135,12 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
         tags = front.get("tags")
         if tags not in (None, "") and not isinstance(tags, list):
             no_list.append((path, str(tags)))
-        body = text if end is None else "\n".join(lines[end + 1:])
+        body = body_of(text)
         pages[path] = PageRecord(
             path=path, kind="agent" if kind == "agent" else "human", author=name,
             title=_title(front, body, path), description=_string(front.get("description")),
             updated=front["updated"] if is_date(front.get("updated")) else None,
-            tags=_tags(tags), body=body, body_fp=_body_fp(body),
+            tags=_tags(tags), body=body, body_fp=fingerprint(body),
             template=_string(front.get("template")))
     return PageScan(pages, {topic: tuple(sorted(paths)) for topic, paths in sorted(spine.items())},
                     tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)))
@@ -273,9 +273,3 @@ def _tags(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
     return tuple(tag for tag in value if isinstance(tag, str))
-
-
-def _body_fp(body: str) -> str:
-    """The fingerprint of a page's body, made as chatfile.body_fingerprint makes it (LF line
-    ends, trimmed, one `\\n` at the end), so a page with a front matter gets the same."""
-    return hashlib.sha256((body.replace("\r\n", "\n").strip() + "\n").encode("utf-8")).hexdigest()
