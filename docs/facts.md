@@ -341,6 +341,9 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
 - `FACTS DROPPED <page>: <reason>`, one line per edit left out of an answer whose other edits
   were kept; no failure, the rc stays.
 - `FACTS ERROR <reason>`, a failed routing call or a basket that cannot be used; rc 2.
+- `WARNING: _facts/<instance>.json was changed elsewhere: is the instance name used twice?`, a
+  merge conflict in a facts file that took this instance's side (`facts_kept` in the details);
+  rc 2.
 
 ## The language model
 

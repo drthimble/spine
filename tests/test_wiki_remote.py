@@ -730,7 +730,7 @@ def _remove(repo, message, *paths):
 def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
     """A second writer of this instance's facts file (two instances of one `instance` name, or a
     hand edit): the file differs on both sides. The merge takes this side's file (the next run
-    writes it anew anyway), with the forge's other changes."""
+    writes it anew anyway), with the forge's other changes, and names it in `facts_kept`."""
     facts = "_facts/laptop.json"
     origin, a, b = _base(tmp_path, {facts: '{"facts": []}\n', "README.md": "base\n"})
     remote = _commit(a, "remote", {facts: '{"facts": ["remote"]}\n',
@@ -738,7 +738,9 @@ def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
     assert push(a, "main", None).ok
     local = _commit(b, "local", {facts: '{"facts": ["local"]}\n'})
     fetch(b, None)
-    assert merge_remote(b, "main") == "merged"
+    kept: list[str] = []
+    assert merge_remote(b, "main", facts_kept=kept) == "merged"
+    assert kept == [facts]
     assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
     assert _status(b) == "" and not _merging(b)
     assert (b / facts).read_text(encoding="utf-8") == '{"facts": ["local"]}\n'

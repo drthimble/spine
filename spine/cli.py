@@ -804,18 +804,21 @@ def _print_finish(details: dict) -> bool:
     `facts_failed_pages` (the pages whose edits could not be had), a `FACTS DROPPED <page>:
     <reason>` line per [page, reason] of its `facts_dropped_edits` (an invalid edit left out, the
     page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error`
-    (the routing call failed) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
+    (the routing call failed), a `WARNING: <path> was changed elsewhere: …` line per path of its
+    `facts_kept` (a merge conflict in a facts file took this side: a second writer) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
     (a wiki's file a human adopted or whose front matter cannot be read: no failure) and, for a wiki
     that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
     <wiki.chats_not_accepted>` line, then the other values as `finish: key=value …`. A
     `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
-    failed, a facts file, the facts' routing or publishing did."""
+    failed, a facts file, the facts' routing or publishing did, or a facts file had a second
+    writer."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     facts_files = rest.pop("facts_files", None) or []
     facts_failures = rest.pop("facts_failed_pages", None) or []
     facts_dropped = rest.pop("facts_dropped_edits", None) or []
     facts_error = rest.pop("facts_error", None)
+    facts_kept = rest.pop("facts_kept", None) or []
     foreign = rest.pop("foreign", None) or []
     not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
@@ -829,6 +832,8 @@ def _print_finish(details: dict) -> bool:
         print(f"  FACTS DROPPED {page}: {reason}")
     if facts_error is not None:
         print(f"  FACTS ERROR {facts_error}")
+    for path in facts_kept:
+        print(f"  WARNING: {path} was changed elsewhere: is the instance name used twice?")
     for path in foreign:
         print(f"  NOT WRITTEN {path}: not spine's")
     if not_accepted:
@@ -838,7 +843,7 @@ def _print_finish(details: dict) -> bool:
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
     return (bool(failures) or bool(facts_files) or bool(facts_failures)
-            or facts_error is not None or error is not None)
+            or facts_error is not None or bool(facts_kept) or error is not None)
 
 
 def _cmd_wiki(args) -> int:

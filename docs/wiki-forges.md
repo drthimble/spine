@@ -108,7 +108,9 @@ that fails skips the wiki before anything is written or pushed (`sink 'wiki': <r
 `_meta/review.md`, `_meta/paths.toml`, every file below `_meta/pages/`, `SCHEMA.md`,
 `wiki-schema.toml` and the facts files `_facts/<instance>.json` (each instance writes only its
 own; only two instances with the same `instance` write one, and should not: see
-[Facts](facts.md#your-facts-file-_factsinstancejson)), and commits the merge. Spine's topic
+[Facts](facts.md#your-facts-file-_factsinstancejson)), and commits the merge. A facts file
+resolved so is named, as it means a second writer: `WARNING: _facts/<instance>.json was changed
+elsewhere: is the instance name used twice?`, and the run ends with rc 2. Spine's topic
 pages count too: a conflicted file is one when its own side has `author: spine` and its path is
 in its `_meta/paths.toml`. Where the page was adopted on the forge (it has another `author`
 there), the person's side wins, also when the person moved the page; otherwise spine's side.

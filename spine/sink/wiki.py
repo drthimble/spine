@@ -683,11 +683,15 @@ class WikiSink:
     def _published(self, details: dict) -> dict:
         """`details` with the values of publish, or `publish_error`. Always, also without a new
         commit: a run publishes what an earlier one could not. A failure is reported, not raised,
-        so the counts of the run stay."""
+        so the counts of the run stay. `facts_kept` names the facts files whose merge conflict
+        (pull, or a push retry) took this side: another instance writes them too."""
         try:
             details.update(self.publish())
         except WikiRepoError as exc:
             details["publish_error"] = str(exc)
+        if self.publisher is not None and self.publisher.facts_kept:
+            details["facts_kept"] = sorted(set(self.publisher.facts_kept))
+            self.publisher.facts_kept.clear()
         return details
 
     def _require_pages(self) -> None:

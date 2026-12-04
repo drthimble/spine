@@ -24,6 +24,8 @@ from spine.wiki.repo import commit_all
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|_meta/paths\.toml"
                         r"|chats/[0-9]{4}/README\.md|_meta/pages/.+|_facts/[^/]+\.json")
+# An instance's facts file: only that instance writes it, so a conflict there is a second writer.
+_FACTS_FILE = re.compile(r"_facts/[^/]+\.json")
 # git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
 # first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
 # never one a hook prints ("remote: …"), and never "[remote rejected]".
@@ -98,7 +100,8 @@ def fetch(repo: Path, token: str | None) -> None:
     git.output(repo, "fetch", "--quiet", "--prune", "origin", token=token)
 
 
-def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -> str:
+def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None,
+                 facts_kept: list[str] | None = None) -> str:
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
     in spine's generated files and topic pages alone (_GENERATED, _topic_pages; another instance
@@ -109,7 +112,9 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
     next run makes a new page next to it). Any other conflict aborts the merge, leaving the tree
     as before, and raises WikiRepoError naming the files; so does a merge left unfinished in
     `repo`, which stays as it is. Any other failure raises WikiRepoError with git's message. A
-    merge commit names `author` (git.Author; None: git's identity) as its author."""
+    merge commit names `author` (git.Author; None: git's identity) as its author. The facts
+    files (`_facts/<instance>.json`) whose conflict took spine's side are added to `facts_kept`:
+    a second writer (an instance name used twice, a hand edit) the caller must name."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -128,6 +133,8 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None) -
         if files and all(_GENERATED.fullmatch(name) or name in pages for name in files):
             try:
                 _resolve(repo, files, _adopted(repo, pages), author)
+                if facts_kept is not None:
+                    facts_kept.extend(name for name in files if _FACTS_FILE.fullmatch(name))
                 return "merged"
             except WikiRepoError as exc:
                 failure = str(exc)

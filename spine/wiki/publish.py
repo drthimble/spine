@@ -69,6 +69,8 @@ class Publisher:
             partial(forge.edit_url, branch), partial(forge.history_url, branch))
         # Whether origin was fetched in this process (by pull, or once by publish itself).
         self._fetched = False
+        # The facts files whose merge conflict took this side (merge_remote), until taken.
+        self.facts_kept: list[str] = []
 
     @property
     def forge(self) -> Forge:
@@ -103,7 +105,7 @@ class Publisher:
         check_branch(root, self._branch)
         commit_pending(root, _UNFINISHED, author=self._author)
         self._fetch(root)
-        return merge_remote(root, self._branch, author=self._author)
+        return merge_remote(root, self._branch, author=self._author, facts_kept=self.facts_kept)
 
     def fast_forward(self) -> str:
         """Bring the forge's branch into a clone before a commit that must go out alone (a
@@ -190,7 +192,8 @@ class Publisher:
                                         f"{self._push_attempts} attempts)") from None
                 # Another push came first: bring it in and push again.
                 self._fetch(root)
-                merge_remote(root, self._branch, author=self._author)
+                merge_remote(root, self._branch, author=self._author,
+                             facts_kept=self.facts_kept)
                 head = head_commit(root)
                 retries += 1
                 continue

@@ -185,6 +185,30 @@ def _base(wiki) -> str:
     return doc
 
 
+def test_a_facts_file_changed_elsewhere_is_named(wiki, capsys):
+    """Ruling: a merge conflict in a facts file takes this side (only this instance writes it),
+    but the run names it (`facts_kept`, a WARNING line, rc 2): two instances may share one
+    `instance` name. A run without that conflict names nothing."""
+    from spine.cli import _print_finish
+    facts = "_facts/mini.json"
+    _base(wiki)
+    wiki.web_commit({facts: '{"author": "Otto", "facts": []}\n'})
+    (wiki.repo / "_facts").mkdir()
+    (wiki.repo / facts).write_text('{"author": "Ada", "facts": []}\n', encoding="utf-8")
+    git(wiki.repo, "add", facts)
+    git(wiki.repo, "commit", "-q", "-m", "mine")
+    assert wiki.sink.pull() == "merged"
+    assert wiki.text(facts) == '{"author": "Ada", "facts": []}\n'
+    details = wiki.runner.sync().finish
+    assert details["facts_kept"] == [facts] and details["pushed"] == "main"
+    assert _print_finish(details) is True
+    assert (f"  WARNING: {facts} was changed elsewhere: is the instance name used twice?"
+            in capsys.readouterr().out.splitlines())
+    wiki.use()
+    assert wiki.sink.pull() == "up to date"
+    assert "facts_kept" not in wiki.runner.sync().finish
+
+
 def test_pull_without_forge_is_local(wiki):
     remote = wiki.web_commit({"notes/remote.md": "remote\n"})
     wiki.use(forge=None)
