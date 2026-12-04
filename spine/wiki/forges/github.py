@@ -88,10 +88,10 @@ class GitHubForge(RestForge):
         and its `size` lags)."""
         push = self._push_right()
         url = f"{self._api}/commits?per_page=1"
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 409:
             return True, push
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         return False, push
 
     def branch_rights(self, branch: str) -> tuple[bool, bool | None]:
@@ -101,12 +101,12 @@ class GitHubForge(RestForge):
         the user's own credentials). A missing branch is not protected. An answer without the
         boolean is a ForgeError."""
         url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status != 404:
-            self._check("GET", url, status, data)
+            self._check(url, status, data)
             protected = data.get("protected") if isinstance(data, dict) else None
             if not isinstance(protected, bool):
-                raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean "
+                raise ForgeError(f"{self._where(url)}: the answer has no boolean "
                                  f"'protected'")
             if protected:
                 return True, self._protected_push(branch) if self._token else False
@@ -126,21 +126,21 @@ class GitHubForge(RestForge):
         if permissions.get("admin") is not True:
             return None
         url = f"{self._branch_url(branch)}/protection/enforce_admins"
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         enabled = data.get("enabled") if status == 200 and isinstance(data, dict) else None
         return None if not isinstance(enabled, bool) else not enabled
 
     # -- helpers -------------------------------------------------------------------------------
 
-    def _check(self, method: str, url: str, status: int, data: object) -> None:
+    def _check(self, url: str, status: int, data: object) -> None:
         """As RestForge's, but a refusal for GitHub's rate limit (403 or 429 whose message says
         "rate limit") says so first, and without a token how few requests GitHub allows then: a
         bare 403 reads like a refused token."""
         if status in (403, 429) and "rate limit" in self._excerpt(data).lower():
             hint = " (without a token GitHub allows 60 requests an hour)" if not self._token else ""
-            raise ForgeError(f"{self._where(method, url)}: HTTP {status}: rate limit "
+            raise ForgeError(f"{self._where(url)}: HTTP {status}: rate limit "
                              f"exceeded{hint}: {self._excerpt(data)}")
-        super()._check(method, url, status, data)
+        super()._check(url, status, data)
 
 
     def _push_right(self) -> bool:
@@ -153,16 +153,16 @@ class GitHubForge(RestForge):
         (an anonymous answer has none). A 404 is a RepositoryNotFound; with a token an answer
         without the boolean `permissions.push` is a ForgeError."""
         url = self._api
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             raise self._not_found()
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         if not self._token:
             return {}
         permissions = data.get("permissions") if isinstance(data, dict) else None
         push = permissions.get("push") if isinstance(permissions, dict) else None
         if not isinstance(push, bool):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean "
+            raise ForgeError(f"{self._where(url)}: the answer has no boolean "
                              f"'permissions.push'")
         return permissions
 

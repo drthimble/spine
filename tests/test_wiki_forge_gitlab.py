@@ -85,8 +85,8 @@ def test_gitlab_repository_push_from_inherited_role():
         forge, transport = _forge((200, _project()), (200, {"id": 7, "username": "spine"}),
                                   (200, {"id": 7, "access_level": level}))
         assert forge.repository() == (False, push)
-        assert transport.calls == [("GET", API, None), ("GET", USER, None),
-                                   ("GET", API + "/members/all/7", None)]
+        assert transport.calls == [API, USER,
+                                   API + "/members/all/7"]
     forge, _ = _forge((200, _project(empty=True)), (200, {"id": 7}),
                       (200, {"access_level": 30}))
     assert forge.repository() == (True, True)
@@ -96,7 +96,7 @@ def test_gitlab_repository_not_a_member():
     forge, transport = _forge((200, _project()), (200, {"id": 7}),
                               (404, {"message": "404 Not found"}))
     assert forge.repository() == (False, False)
-    assert transport.calls[-1] == ("GET", API + "/members/all/7", None)
+    assert transport.calls[-1] == API + "/members/all/7"
     # Any other status on the way is an error, not a missing right.
     for answers, path in (
             (((200, _project()), (401, {"message": "401 Unauthorized"})), "/api/v4/user"),
@@ -124,7 +124,7 @@ def test_gitlab_repository_without_token():
     for empty in (False, True):
         forge, transport = _forge((200, _project(empty)), token=None)
         assert forge.repository() == (empty, False)
-        assert transport.calls == [("GET", API, None)]
+        assert transport.calls == [API]
 
 
 def test_gitlab_repository_not_found():
@@ -134,7 +134,7 @@ def test_gitlab_repository_not_found():
     assert str(exc_info.value) == (
         "the forge shows no repository g/s/p to this token (HTTP 404: it does not exist, or the "
         "token has no access)")
-    assert transport.calls == [("GET", API, None)]
+    assert transport.calls == [API]
     forge, _ = _forge((404, None), token=None)
     with pytest.raises(RepositoryNotFound) as exc_info:
         forge.repository()
@@ -160,7 +160,7 @@ def test_gitlab_has_branch():
     with pytest.raises(ForgeError, match=r"^GitLab API GET /api/v4/projects/g%2Fs%2Fp/repository/"
                                          r"branches/x: HTTP 500"):
         forge.has_branch("x")
-    assert [call[1] for call in transport.calls] == [
+    assert [call for call in transport.calls] == [
         API + "/repository/branches/main", API + "/repository/branches/dev",
         API + "/repository/branches/x"]
 
@@ -169,14 +169,14 @@ def test_gitlab_branch_with_slash_is_encoded():
     forge, transport = _forge((200, {"name": "spine/w"}), (200, {"name": "a b"}))
     assert forge.has_branch("spine/w")
     assert forge.has_branch("a b")
-    assert transport.calls == [("GET", API + "/repository/branches/spine%2Fw", None),
-                               ("GET", API + "/repository/branches/a%20b", None)]
+    assert transport.calls == [API + "/repository/branches/spine%2Fw",
+                               API + "/repository/branches/a%20b"]
 
 
 def test_gitlab_branches():
     forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/w"}]))
     assert forge.branches() == ["main", "spine/w"]
-    assert transport.calls == [("GET", API + "/repository/branches?per_page=100", None)]
+    assert transport.calls == [API + "/repository/branches?per_page=100"]
     for answer in ({"name": "main"}, [{"name": 1}], ["main"], None):
         forge, _ = _forge((200, answer))
         with pytest.raises(ForgeError, match="not a list of branches"):
@@ -188,7 +188,7 @@ def test_gitlab_branch_rights():
                               (200, {"name": "spine/w", "protected": False, "can_push": True}))
     assert forge.branch_rights("main") == (True, False)
     assert forge.branch_rights("spine/w") == (False, True)
-    assert [call[1] for call in transport.calls] == [
+    assert [call for call in transport.calls] == [
         API + "/repository/branches/main", API + "/repository/branches/spine%2Fw"]
     for answer in ({"protected": True}, {"protected": "yes", "can_push": True},
                    {"protected": True, "user_can_push": True}, [], None):
@@ -200,7 +200,7 @@ def test_gitlab_branch_rights():
         forge, transport = _forge((404, {"message": "404 Branch Not Found"}), (200, _project()),
                                   (200, {"id": 7}), (200, {"access_level": level}))
         assert forge.branch_rights("dev") == (False, push)
-        assert [call[1] for call in transport.calls] == [
+        assert [call for call in transport.calls] == [
             API + "/repository/branches/dev", API, USER, API + "/members/all/7"]
     forge, _ = _forge((404, None), (404, None))
     with pytest.raises(RepositoryNotFound):

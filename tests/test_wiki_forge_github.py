@@ -65,7 +65,7 @@ def test_github_repository_not_empty():
     forge, transport = _forge((200, {"permissions": {"push": True, "admin": True}}),
                               (200, [{"sha": "096e5ff"}]))
     assert forge.repository() == (False, True)
-    assert transport.calls == [("GET", API, None), ("GET", API + "/commits?per_page=1", None)]
+    assert transport.calls == [API, API + "/commits?per_page=1"]
 
 
 def test_github_repository_empty():
@@ -100,7 +100,7 @@ def test_github_branch_rights():
     forge, transport = _forge((200, {"name": "main", "protected": True}),
                               (200, {"permissions": {"push": True, "admin": False}}))
     assert forge.branch_rights("main") == (True, None)
-    assert transport.calls == [("GET", API + "/branches/main", None), ("GET", API, None)]
+    assert transport.calls == [API + "/branches/main", API]
     forge, transport = _forge((200, {"name": "main", "protected": True}),
                               (200, {"permissions": {"push": False, "admin": False}}))
     assert forge.branch_rights("main") == (True, False)
@@ -112,14 +112,13 @@ def test_github_branch_rights():
                              ((200, {}), None)):
         forge, transport = _forge((200, {"protected": True}), admin, answer)
         assert forge.branch_rights("main") == (True, can_push), answer
-        assert transport.calls[2] == (
-            "GET", API + "/branches/main/protection/enforce_admins", None)
+        assert transport.calls[2] == API + "/branches/main/protection/enforce_admins"
     forge, transport = _forge((200, {"protected": True}), token=None)
     assert forge.branch_rights("main") == (True, False)
     assert len(transport.calls) == 1                     # anonymous: nothing more to ask
     forge, transport = _forge((200, {"protected": False}), (200, {"permissions": {"push": True}}))
     assert forge.branch_rights("main") == (False, True)
-    assert transport.calls[1] == ("GET", API, None) and len(transport.calls) == 2
+    assert transport.calls[1] == API and len(transport.calls) == 2
     forge, _ = _forge((200, {"protected": False}), (200, {"permissions": {"push": False}}))
     assert forge.branch_rights("main") == (False, False)
     forge, _ = _forge((200, {"name": "main"}))
@@ -140,10 +139,10 @@ def test_github_branch_rights_of_a_missing_branch():
 def test_github_branch_with_slash():
     forge, transport = _forge((200, {"protected": True}), token=None)
     forge.branch_rights("spine/wiki")
-    assert transport.calls[0][1] == API + "/branches/spine/wiki"
+    assert transport.calls[0] == API + "/branches/spine/wiki"
     forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/wiki"}]))
     assert forge.branches() == ["main", "spine/wiki"]
-    assert transport.calls[0][1] == API + "/branches?per_page=100"
+    assert transport.calls[0] == API + "/branches?per_page=100"
 
 
 def test_github_without_token():

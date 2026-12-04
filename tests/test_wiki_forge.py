@@ -1,5 +1,4 @@
 import http.client
-import json
 import re
 import urllib.error
 import urllib.request
@@ -73,8 +72,8 @@ def test_branch_rights_reads_protected_and_user_can_push():
         (200, {"name": "spine/wiki", "protected": False, "user_can_push": True}))
     assert forge.branch_rights("main") == (True, False)
     assert forge.branch_rights("spine/wiki") == (False, True)
-    assert transport.calls == [("GET", f"{API}/branches/main", None),
-                               ("GET", f"{API}/branches/spine/wiki", None)]
+    assert transport.calls == [f"{API}/branches/main",
+                               f"{API}/branches/spine/wiki"]
     # An answer without the two booleans fails loud instead of guessing.
     for answer in ({"protected": "yes", "user_can_push": True}, {"protected": True}, [], None):
         forge, _ = _forge((200, answer))
@@ -98,7 +97,7 @@ def test_branch_rights_of_a_missing_branch():
     assert forge.branch_rights("dev") == (False, True)
     assert forge.branch_rights("dev") == (False, True)
     assert forge.branch_rights("dev") == (False, False)
-    assert transport.calls == [("GET", f"{API}/branches/dev", None), ("GET", API, None)] * 3
+    assert transport.calls == [f"{API}/branches/dev", API] * 3
     # Any other error status is an error, not a missing branch.
     forge, transport = _forge((403, {"message": "forbidden"}))
     with pytest.raises(ForgeError, match="HTTP 403"):
@@ -111,7 +110,7 @@ def test_branch_rights_in_a_repository_the_token_cannot_see():
     with pytest.raises(RepositoryNotFound, match=re.escape(
             "the forge shows no repository Karl/wiki to this token (HTTP 404: ")):
         forge.branch_rights("main")
-    assert transport.calls == [("GET", f"{API}/branches/main", None), ("GET", API, None)]
+    assert transport.calls == [f"{API}/branches/main", API]
 
 
 def test_branch_rights_of_a_missing_branch_without_a_token():
@@ -120,7 +119,7 @@ def test_branch_rights_of_a_missing_branch_without_a_token():
     branch, without asking further."""
     forge, transport = _forge((404, {"message": "Not Found"}), token=None)
     assert forge.branch_rights("main") == (False, True)
-    assert transport.calls == [("GET", f"{API}/branches/main", None)]
+    assert transport.calls == [f"{API}/branches/main"]
 
 
 def test_has_branch_asks_for_the_branch_by_name():
@@ -128,8 +127,8 @@ def test_has_branch_asks_for_the_branch_by_name():
                               (404, {"message": "branch does not exist"}))
     assert forge.has_branch("spine/wiki") is True
     assert forge.has_branch("dev") is False
-    assert transport.calls == [("GET", f"{API}/branches/spine/wiki", None),
-                               ("GET", f"{API}/branches/dev", None)]
+    assert transport.calls == [f"{API}/branches/spine/wiki",
+                               f"{API}/branches/dev"]
     forge, _ = _forge((500, None))
     with pytest.raises(ForgeError, match=r"branches/main: HTTP 500$"):
         forge.has_branch("main")
@@ -141,7 +140,7 @@ def test_repository_reads_empty_and_the_push_permission():
                              "permissions": {"admin": False, "push": False, "pull": True}}))
     assert forge.repository() == (False, True)
     assert forge.repository() == (True, False)
-    assert transport.calls == [("GET", API, None)] * 2
+    assert transport.calls == [API] * 2
     # An answer without the two booleans fails loud instead of guessing.
     for answer in ({"empty": "no", "permissions": {"push": True}}, {"empty": False},
                    {"empty": False, "permissions": {"push": 1}},
@@ -180,7 +179,7 @@ def test_branches_lists_the_names():
     forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/wiki"}]), (200, []))
     assert forge.branches() == ["main", "spine/wiki"]
     assert forge.branches() == []
-    assert transport.calls == [("GET", f"{API}/branches?limit=50", None)] * 2
+    assert transport.calls == [f"{API}/branches?limit=50"] * 2
     for answer in ({"message": "?"}, [{"name": "main"}, {"commit": {}}], [{"name": 7}], None):
         forge, _ = _forge((200, answer))
         with pytest.raises(ForgeError, match=r"^Forgejo API GET /api/v1/repos/Karl/wiki/"
@@ -291,21 +290,18 @@ def test_forge_class_parts():
 # The default transport: urllib's real opener runs (redirect handling, error processing); only
 # the socket level is stubbed, so no test makes a network call.
 
-def test_default_transport_sends_token_json_and_timeout(monkeypatch):
-    # No API call of spine sends a body any more; the transport still can (its contract).
+def test_default_transport_sends_token_and_timeout(monkeypatch):
     seen = stub_https(monkeypatch,
-                      (201, {"ok": True}, {}),
+                      (200, {"ok": True}, {}),
                       (200, {"protected": False, "user_can_push": True}, {}))
     forge = ForgejoForge(WEB, TOKEN)
-    assert forge._http("POST", f"{API}/x", {"a": "b"}) == (201, {"ok": True})
+    assert forge._http(f"{API}/x") == (200, {"ok": True})
     req = seen[0]
-    assert req.get_method() == "POST" and req.full_url == f"{API}/x"
+    assert req.get_method() == "GET" and req.full_url == f"{API}/x" and req.data is None
     assert req.get_header("Authorization") == f"token {TOKEN}"
     assert req.get_header("Accept") == "application/json"
-    assert req.get_header("Content-type") == "application/json"
-    assert json.loads(req.data) == {"a": "b"}
     assert req.timeout == 15
-    # Without a token there is no Authorization header; a GET has no body.
+    # Without a token there is no Authorization header.
     assert ForgejoForge(WEB, None).branch_rights("main") == (False, True)
     assert not seen[1].has_header("Authorization") and seen[1].get_header("Authorization") is None
     assert seen[1].get_method() == "GET" and seen[1].data is None

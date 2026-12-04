@@ -16,7 +16,7 @@ _URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
 class ForgejoForge(RestForge):
     """Forgejo (and Gitea). `web_url` is the repository's address https://host/owner/repo
     (`full_name` owner/repo); the API lives at https://host/api/v1/repos/owner/repo.
-    `transport(method, url, body)` returns (status, parsed JSON) for every HTTP status and is
+    `transport(url)` returns (status, parsed JSON) of a GET for every HTTP status and is
     injectable for tests; the default goes over urllib with a 15 s timeout, without following
     redirects, and sends `Authorization: token …` when there is a token."""
 
@@ -64,16 +64,16 @@ class ForgejoForge(RestForge):
         exist and for one the token may not see alike: a RepositoryNotFound that says both (and,
         without a token, how to give one)."""
         url = self._api
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             raise self._not_found()
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         fields = data if isinstance(data, dict) else {}
         permissions = fields.get("permissions")
         push = permissions.get("push") if isinstance(permissions, dict) else None
         found = (fields.get("empty"), push)
         if not all(isinstance(value, bool) for value in found):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'empty' and "
+            raise ForgeError(f"{self._where(url)}: the answer has no booleans 'empty' and "
                              f"'permissions.push'")
         return found
 

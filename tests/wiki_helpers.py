@@ -258,8 +258,8 @@ class RecordingTransport:
         self.answers = list(answers)
         self.calls = []
 
-    def __call__(self, method, url, body):
-        self.calls.append((method, url, body))
+    def __call__(self, url):
+        self.calls.append(url)
         if not self.answers:
             raise AssertionError("RecordingTransport: no answer left")
         return self.answers.pop(0)

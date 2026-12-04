@@ -709,7 +709,7 @@ API = "https://forge.invalid/api/v1/repos/o/wiki"
 
 def _not_found(calls):
     """A forge transport that notes each URL and answers 404 to all."""
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return 404, {"message": "Not Found"}
     return transport
@@ -746,7 +746,7 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
                API: (200, {"empty": True, "permissions": {"push": push, "pull": True}})}
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url]
 
@@ -805,7 +805,7 @@ def test_check_github_branch(tmp_path, monkeypatch, answers, expected):
     api = "https://forge.invalid/api/v3/repos/o/wiki"
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url.removeprefix(api).lstrip("/")]
 
@@ -910,7 +910,7 @@ def test_a_forge_wiki_without_repo_asks_for_its_branch_by_name(tmp_path, monkeyp
                f"{API}/branches?limit=50": (200, [{"name": name} for name in names])}
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url]
 
@@ -982,7 +982,7 @@ def test_a_forge_wiki_without_repo_whose_forge_fails_says_why(tmp_path, monkeypa
                                                              expected):
     """A refused token gets the hint at its source, as a publish gives it; any other failure is
     the forge's error as it is. Either alone: the clone would fail as well."""
-    def transport(method, url, body):
+    def transport(url):
         return status, {"message": "token is required"}
 
     wiki = _ForgeAhead(tmp_path, monkeypatch, transport=transport)
@@ -1104,7 +1104,7 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     monkeypatch.setenv("SPINE_TEST_KEY", SECRET)
     monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
 
-    def transport(method, url, body):
+    def transport(url):
         return 401, {"message": "token is required"}
 
     monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(

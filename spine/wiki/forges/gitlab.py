@@ -76,13 +76,13 @@ class GitLabForge(RestForge):
         user's role in the project is Developer or higher (_member_can_push); without one False,
         which no caller reads."""
         url = self._api
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             raise self._not_found()
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         empty = data.get("empty_repo") if isinstance(data, dict) else None
         if not isinstance(empty, bool):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean 'empty_repo'")
+            raise ForgeError(f"{self._where(url)}: the answer has no boolean 'empty_repo'")
         return empty, bool(self._token) and self._member_can_push()
 
     # -- helpers -------------------------------------------------------------------------------
@@ -101,18 +101,18 @@ class GitLabForge(RestForge):
         show reliably. A 404 there: no member, False. An answer without the integer is a
         ForgeError."""
         user_url = f"{self._api.rsplit('/', 2)[0]}/user"    # .../api/v4/projects/<path>
-        status, data = self._transport("GET", user_url, None)
-        self._check("GET", user_url, status, data)
+        status, data = self._transport(user_url)
+        self._check(user_url, status, data)
         user_id = integer(data, "id")
         if user_id is None:
-            raise ForgeError(f"{self._where('GET', user_url)}: the answer has no integer 'id'")
+            raise ForgeError(f"{self._where(user_url)}: the answer has no integer 'id'")
         url = f"{self._api}/members/all/{user_id}"
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             return False
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         level = integer(data, "access_level")
         if level is None:
             raise ForgeError(
-                f"{self._where('GET', url)}: the answer has no integer 'access_level'")
+                f"{self._where(url)}: the answer has no integer 'access_level'")
         return level >= _DEVELOPER
