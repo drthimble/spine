@@ -389,7 +389,7 @@ def test_two_facts_sinks_each_have_their_card(client, inst, runner):
     assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "home")]
 
 
-OTTO_CHAT = "chats/2026/11/2026-11-28-ports-ab12.md"
+OTTO_CHAT = "chats/2026/2026-11-28-ports-ab12.md"
 
 
 def _otto(inst, *facts) -> int:
@@ -444,3 +444,14 @@ def test_a_wiki_another_maintainer_decides_is_not_shown(client, inst):
     response = client.post(f"{BASE}/facts/reject", headers=OWN,
                            data={"sink": "facts", "id": str(pid)})
     assert response.headers["Location"] == "/facts?error=stale"
+
+
+@pytest.mark.parametrize("chat_path", ["../secrets.md", "https://evil.invalid/x.md",
+                                       "chats/2026/x.txt", "_facts/otto.json"])
+def test_evidence_with_a_chat_path_of_another_shape_is_text(client, inst, chat_path):
+    """A `chat_path` from another user's file that is no chat file's path (chats/<year>/<name>.md)
+    makes no forge link: Otto's chat is text."""
+    pid = _otto(inst, fact("mini dns", "10.0.0.53", doc="claude:x", user="otto",
+                           title="Ports of the mini", chat_path=chat_path))
+    chat = _page(client).one(f'[data-proposal="{pid}"]').one("[data-chat]")
+    assert chat.all("a") == [] and "Ports of the mini" in chat.text

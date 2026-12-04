@@ -440,6 +440,74 @@ def test_confirm_local_wiki(tmp_path, monkeypatch):
     assert s.proposals() == [] and s.settled_again()
 
 
+def _refusing_hook(repo) -> object:
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'no commits today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    return hook
+
+
+@needs_git
+def test_a_failed_commit_on_a_local_wiki_leaves_the_page_as_it_was(tmp_path, monkeypatch):
+    """A local wiki whose commit fails (a refusing hook): the page gets its text back, nothing
+    staged, the proposal stays; once the commit works, a retry writes the edit exactly once
+    (its `new` holds its `old`: applied twice it would show)."""
+    s = _Decide(tmp_path, monkeypatch, local=True)
+    added = f"{OLD}\n| 3100 | Loki |"
+    proposal = s.propose(old=OLD, new=added)
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    hook = _refusing_hook(s.repo)
+    with pytest.raises(FactsError, match=f"writing {PAGE} failed: .*no commits today"):
+        s.confirm(proposal)
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    assert [p.id for p in s.proposals()] == [proposal]
+    hook.unlink()
+    assert s.confirm(proposal).outcome == "confirmed"
+    text = (s.repo / PAGE).read_text(encoding="utf-8")
+    assert text == PAGE_UPDATED.replace(OLD, added) and text.count("| 3100 | Loki |") == 1
+    assert git(s.repo, "rev-list", "--count", f"{head.strip()}..HEAD").stdout.strip() == "1"
+
+
+@needs_git
+def test_a_human_draft_of_the_page_on_a_local_wiki_is_refused(tmp_path, monkeypatch):
+    """A local wiki pulls nothing, but a page with a human's uncommitted draft is refused as
+    the forge's pull refuses it: the draft is neither committed nor thrown away."""
+    s = _Decide(tmp_path, monkeypatch, local=True)
+    proposal = s.propose()
+    draft = PAGE_UPDATED + "| 9100 | node exporter (draft) |\n"
+    (s.repo / PAGE).write_text(draft, encoding="utf-8")
+    head = git(s.repo, "rev-parse", "HEAD").stdout
+    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\); commit or drop"):
+        s.confirm(proposal)
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == draft
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    assert git(s.repo, "status", "--porcelain").stdout == f" M {PAGE}\n"
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_a_maintainer_handed_over_on_the_forge_stops_confirm(tmp_path, monkeypatch):
+    """The settings as pulled count: another maintainer named on the forge since the last run
+    → FactsError after the pull, nothing written or pushed, the proposal stays."""
+    from tests.wiki_helpers import write_wiki_settings
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    git(s.web, "pull", "-q", "origin", "main")
+    write_wiki_settings(s.web, commit=False, accepts=["facts"], maintainer="otto")
+    s.web_commit({}, "otto maintains")
+    before = s.origin_log()
+    with pytest.raises(FactsError, match="w is no wiki whose facts this instance decides "
+                                         "\\(facts in accepts, maintainer = Ann\\)"):
+        s.confirm(proposal)
+    assert s.origin_log() == before
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
+    assert s.clean_at_origin()
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
 def test_fact_line_names_the_user():
     from spine.facts.store import Entry
     assert decide.fact_line(Entry(1, fact(user="otto"), None)) == (
@@ -509,9 +577,9 @@ def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
     (s.repo / PAGE).write_text(hand, encoding="utf-8")
     s.web_commit({"other.md": "x\n"}, "not pulled")
     head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
-    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\).*; run spine sync "
-                                         "first"):
+    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\)") as refused:
         s.confirm(proposal)
+    assert "spine sync" not in str(refused.value)            # a hand edit is no run's to publish
     assert (s.repo / PAGE).read_text(encoding="utf-8") == hand
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
     assert s.origin_log() == before

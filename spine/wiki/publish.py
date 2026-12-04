@@ -20,9 +20,9 @@ from spine.wiki.repo import check_repo
 _UNFINISHED = "spine: changes from an unfinished run"
 
 
-class CloneNotClean(WikiRepoError):
-    """Publisher.fast_forward's refusal of a clone that holds work origin lacks: a tracked file
-    with uncommitted changes or commits origin/<branch> lacks."""
+class CommitsAhead(WikiRepoError):
+    """Publisher.fast_forward's refusal of a clone with commits origin/<branch> lacks (what a
+    run could not publish)."""
 
 
 class Publisher:
@@ -107,21 +107,21 @@ class Publisher:
         untracked files do not count), fetch, refuse commits that origin/`branch` lacks, and
         fast-forward to origin/`branch`. It never commits, merges or takes a side: what a human
         or a run left in the clone stays as it is. Returns "no remote branch", "up to date" or
-        "fast-forwarded"; every refusal and failure is a WikiRepoError, those two refusals a
-        CloneNotClean (`the clone <repo> has uncommitted changes (<files>); …`, `the clone
+        "fast-forwarded"; every refusal and failure is a WikiRepoError (`the clone <repo> has
+        uncommitted changes (<files>); …`), the refusal of commits a CommitsAhead (`the clone
         <repo> has <n> commit(s) that origin/<branch> lacks; …`)."""
         root = check_repo(self.repo)
         require_origin(root)
         check_branch(root, self._branch)
         files = uncommitted(root)
         if files:
-            raise CloneNotClean(f"the clone {root} has uncommitted changes ({', '.join(files)}); "
+            raise WikiRepoError(f"the clone {root} has uncommitted changes ({', '.join(files)}); "
                                 f"commit or drop them by hand first")
         self._fetch(root)
         ahead = commits_ahead(root, self._branch)
         if ahead:
-            raise CloneNotClean(f"the clone {root} has {ahead} commit(s) that "
-                                f"origin/{self._branch} lacks; push or drop them by hand first")
+            raise CommitsAhead(f"the clone {root} has {ahead} commit(s) that "
+                               f"origin/{self._branch} lacks; push or drop them by hand first")
         remote = remote_commit(root, self._branch)
         if remote is None:
             return "no remote branch"

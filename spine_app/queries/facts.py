@@ -12,6 +12,7 @@ proposals it may send there."""
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,10 +22,15 @@ from spine.facts.decide import FactsError
 from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki.forge import Forge
 from spine.wiki.forges import FORGES
+from spine.wiki.pagefile import REF
 from spine.wiki.settings import decides_facts_in
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable, checked_ssot, db_message, read_only
 
 log = logging.getLogger(__name__)
+
+# A chat file's path in a wiki (pagefile.REF): only such a `chat_path` of a user's facts file,
+# which anyone with push rights may have written, becomes a forge link.
+_CHAT_PATH = re.compile(rf"chats/{REF}\.md")
 
 
 @dataclass(frozen=True)
@@ -132,12 +138,13 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool,
 def _chat(entry: Entry, forge: Forge | None, branch: str | None,
           author: str | None) -> ChatLink:
     """The evidence of `entry`: its chat file on the forge when the wiki has a forge and the
-    chat a file there (chat_path); else the app's own chat page for a fact of `author` (or of
+    chat a file there (chat_path, of the shape `chats/<year>/<name>.md`: anything else is
+    taken for none); else the app's own chat page for a fact of `author` (or of
     no user: an entry from before the users' files was the instance's own); else text."""
     fact = entry.fact
     own = fact.user in ("", author)
     url = ""
-    if forge is not None and fact.chat_path:
+    if forge is not None and fact.chat_path and _CHAT_PATH.fullmatch(fact.chat_path):
         url = forge.view_url(branch, fact.chat_path)
     return ChatLink(fact.document_id, fact.title, fact.chat_date[:10], fact.user, url,
                     own=not url and own, other=not own)

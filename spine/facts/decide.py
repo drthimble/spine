@@ -25,9 +25,10 @@ from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
 from spine.wiki.forge import read_token, token_hint
 from spine.wiki.git import Author, WikiRepoError
-from spine.wiki.publish import CloneNotClean, Publisher
+from spine.wiki.publish import CommitsAhead, Publisher
 from spine.wiki.remote import auth_refused, behind, push
 from spine.wiki.repo import commit_paths, read_wiki_file, write_file
+from spine.wiki.settings import decides_facts
 
 
 @dataclass(frozen=True)
@@ -126,14 +127,20 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     1. the proposal (unknown: FactsError) and spine.toml's `author` (missing: FactsError),
        before anything is pulled or written; then, with a forge (wiring.wiki_publisher), the
        pull (_pull: fast-forward only; uncommitted changes, commits origin lacks and any other
-       failure are a FactsError, nothing written, nothing reset) and the wiki's settings
+       failure are a FactsError, nothing written, nothing reset); a local wiki (no forge)
+       pulls nothing but refuses a page with uncommitted changes (a human's draft must not go
+       into the commit), the same FactsError. Then the wiki's settings as pulled
        (wiring.wiki_settings: without a valid _meta/wiki.toml its SinkSetupError, coded
-       wiki.settings_missing for a missing one, nothing written);
+       wiki.settings_missing for a missing one): when this instance no longer decides its facts
+       (decides_facts: the maintainer handed over on the forge), a FactsError; nothing
+       written;
     2. apply the edit to the page's text (edits.apply); its `old` not exactly once there (or
        the page gone): the proposal is released, its entries stay in the basket: "changed";
        an edit that would touch the front matter is a FactsError;
     3. write the page and commit it alone, with `author` (git.Author) as the commit's author
-       (_message);
+       (_message). A failure: with a forge the clone is reset to origin/<branch>; a local wiki
+       gets the page's text back and the page unstaged (_restore), so a retry applies the
+       edit once;
     4. with a forge, push to the branch. Refused because origin moved on (remote.behind): the
        clone is reset to origin/<branch> (the pull left nothing else ahead), pulled once more
        and steps 2 to 4 run again. Refused otherwise, or again: the clone is reset to
@@ -152,7 +159,11 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         except ValueError as exc:
             raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
         _pull(publisher)
-    wiring.wiki_settings(sink)              # every wiki has a maintainer
+    else:
+        _refuse_dirty(repo, proposal.page)
+    if not decides_facts(wiring.wiki_settings(sink), cfg.author):
+        raise FactsError(f"{sink.name} is no wiki whose facts this instance decides (facts in "
+                         f"accepts, maintainer = {cfg.author})")
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
         after = None if text is None else apply(
@@ -171,6 +182,8 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
             failure = f"writing {proposal.page} failed: {_reason(exc)}"
             if publisher is not None:
                 reset_clone(repo, branch, failure)
+            else:
+                _restore(repo, proposal.page, text, failure)
             raise FactsError(failure) from None
         if not committed:
             done = f"{proposal.page} says so already"
@@ -193,8 +206,33 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     return Decided(id, "confirmed", done)
 
 
-# What a refused pull adds: the clone holds work origin lacks, which only a run may publish.
+# What a pull refused for commits origin lacks adds: only a run may publish them.
 SYNC_FIRST = "; run spine sync first (it publishes what a run left)"
+
+
+def _refuse_dirty(repo: Path, page: str) -> None:
+    """A local wiki's page with uncommitted changes (staged or not, or not tracked at all) is a
+    FactsError, worded as Publisher.fast_forward's refusal: the commit would take a human's
+    draft along, a restore after a failure would throw it away."""
+    try:
+        dirty = git.output(repo, "status", "--porcelain", "--", f":(literal){page}")
+    except WikiRepoError as exc:
+        raise FactsError(str(exc)) from None
+    if dirty.strip():
+        raise FactsError(f"the clone {repo} has uncommitted changes ({page}); commit or drop "
+                         f"them by hand first")
+
+
+def _restore(repo: Path, page: str, text: str, failure: str) -> None:
+    """Put a local wiki's `page` back as it was before a failed write or commit (`failure`): its
+    text `text` written back and the page unstaged (it was clean: _refuse_dirty). When that
+    fails too, a FactsError names both."""
+    try:
+        write_file(repo / page, text, repo=repo)
+        git.output(repo, "reset", "-q", "--", f":(literal){page}")
+    except (OSError, WikiRepoError) as exc:
+        raise FactsError(f"{failure}; then restoring it failed: {_reason(exc)}; put {page} "
+                         f"back by hand") from None
 
 
 def _pull(publisher: Publisher) -> None:
@@ -202,12 +240,13 @@ def _pull(publisher: Publisher) -> None:
     changes is refused (commit_paths would take a hand edit of the page along, a reset after a
     failure would throw it away), so is a commit origin lacks (the push must carry the confirmed
     edit alone; a reset would throw away what a run could not publish, chat files among it):
-    both a FactsError ending in SYNC_FIRST. Nothing is ever committed, merged or reset. Any
+    both a FactsError, the commits' ending in SYNC_FIRST (a hand edit is no run's to publish).
+    Nothing is ever committed, merged or reset. Any
     other failure is a FactsError too, nothing written; so is a branch the forge lacks yet (a
     failed push could not be undone: there is no origin/<branch> to reset to)."""
     try:
         result = publisher.fast_forward()
-    except CloneNotClean as exc:
+    except CommitsAhead as exc:
         raise FactsError(f"{exc}{SYNC_FIRST}") from None
     except WikiRepoError as exc:
         raise FactsError(str(exc)) from None
