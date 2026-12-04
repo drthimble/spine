@@ -67,7 +67,7 @@ class Shutdown:
         self.calls += 1
 
 
-# A source, and the author a wiki or facts sink needs.
+# A source, and the author a wiki sink needs.
 CONFIGURED = ('db = "spine.db"\n' + AUTHOR_LINE
               + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 

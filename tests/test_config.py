@@ -492,12 +492,11 @@ def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
     assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
 
 
-def test_a_wiki_or_facts_sink_needs_an_author_that_names_its_chat_files(tmp_path):
-    """The chat files of a wiki carry `author: "spine:<author>"` and a facts sink's commits name
-    the author: either needs spine.toml's `author`, a name without a colon. Other sinks do
-    not."""
+def test_a_wiki_sink_needs_an_author_that_names_its_chat_files(tmp_path):
+    """The chat files of a wiki carry `author: "spine:<author>"` and its commits name the author:
+    it needs spine.toml's `author`, a name without a colon. Other sinks do not."""
     wiki = '[sinks.wiki]\nprovider = "wiki"\nrepo = "w"\n'
-    for sinks in (wiki, _facts(), _HINDSIGHT + wiki):
+    for sinks in (wiki, _HINDSIGHT + wiki):
         with pytest.raises(ConfigError) as exc:
             load_config(_write(tmp_path, sinks))
         assert exc.value.message.code == "config.author_missing"
@@ -507,7 +506,7 @@ def test_a_wiki_or_facts_sink_needs_an_author_that_names_its_chat_files(tmp_path
         with pytest.raises(ConfigError) as exc:
             load_config(_write(tmp_path, f'author = "{name}"\n' + wiki))
         assert exc.value.message.code == "config.author_invalid"
-    # Without a wiki or facts sink the colon is no problem: no chat file carries the name.
+    # Without a wiki sink the colon is no problem: no chat file carries the name.
     assert load_config(_write(tmp_path, 'author = "a:b"\n' + _HINDSIGHT)).author == "a:b"
 
 
@@ -586,12 +585,12 @@ def test_unknown_sink_keys_are_listed_sorted(tmp_path):
 # --- every [sinks.<name>] names its provider, and takes only the keys of that provider ---
 
 @pytest.mark.parametrize("line, message", [
-    ("", "[sinks.main] needs a provider; valid: facts, hindsight, radar, wiki"),
+    ("", "[sinks.main] needs a provider; valid: hindsight, radar, wiki"),
     ('provider = "bogus"\n',
-     "[sinks.main]: unknown provider 'bogus'; valid: facts, hindsight, radar, wiki"),
-    ("provider = 5\n", "[sinks.main]: unknown provider 5; valid: facts, hindsight, radar, wiki"),
+     "[sinks.main]: unknown provider 'bogus'; valid: hindsight, radar, wiki"),
+    ("provider = 5\n", "[sinks.main]: unknown provider 5; valid: hindsight, radar, wiki"),
     ('provider = ["wiki"]\n',
-     "[sinks.main]: unknown provider ['wiki']; valid: facts, hindsight, radar, wiki"),
+     "[sinks.main]: unknown provider ['wiki']; valid: hindsight, radar, wiki"),
 ])
 def test_every_sink_names_a_known_provider(tmp_path, line, message):
     text = '[sinks.main]\n' + line + 'base_url = "http://x"\nbank = "k"\n'
@@ -758,60 +757,18 @@ def test_provider_keys_match_the_registered_sinks():
         "hindsight"}
 
 
-# --- the facts sink: its facts wiki's connection with a token, its clone, [enrich] ---
+# --- the facts sink is gone: a facts wiki is a wiki sink with facts in its accepts ---
 
-_FACTS_CONN = ('[wikis.facts]\nweb_url = "https://git.example/you/facts"\nforge = "forgejo"\n')
-_FACTS_TOKEN = 'token_file = ".facts-token"\n'
-_FACTS_SINK = '[sinks.facts]\nprovider = "facts"\n'
-
-
-def _facts(sink_keys: str = 'wiki = "facts"\nrepo = "wikis/facts"\n', *,
-           token: str = _FACTS_TOKEN, enrich: bool = True) -> str:
-    """A facts sink with `sink_keys` on the connection [wikis.facts] (with `token`), with an
-    [enrich] unless `enrich` is false."""
-    enrich_table = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "t.txt"\n'
-    return _FACTS_CONN + token + _FACTS_SINK + sink_keys + (enrich_table if enrich else "")
-
-
-def test_facts_sink_keys_and_errors(tmp_path):
-    sink = load_config(_write(tmp_path, AUTHOR_LINE + _facts())).sinks["facts"]
-    assert (sink.provider, sink.connection, sink.repo, sink.max_chat_age_days) == (
-        "facts", "facts", str(tmp_path / "wikis" / "facts"), 30)
-    assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.token_file,
-            sink.token_env) == (
-        "forgejo", "https://git.example/you/facts", "https://git.example/you/facts.git", "main",
-        str(tmp_path / ".facts-token"), None)
-    assert (sink.mode, sink.push_attempts, sink.approval) == (None, None, "auto")
-    from spine.config import cursor_namespace
-    assert cursor_namespace(sink) == str((tmp_path / "wikis" / "facts").resolve())
-    keys = 'wiki = "facts"\nrepo = "f"\nmax_chat_age_days = 7\ntags = ["homelab"]\n'
-    sink = load_config(_write(tmp_path, AUTHOR_LINE + _facts(keys))).sinks["facts"]
-    assert (sink.max_chat_age_days, sink.tags) == (7, ("homelab",))
-
-    def error(text: str) -> str:
-        return _config_error(tmp_path, AUTHOR_LINE + text)
-
-    assert error(_facts('repo = "f"\n')) == "[sinks.facts]: provider 'facts' needs wiki"
-    assert error(_facts('wiki = "facts"\n')) == "[sinks.facts]: provider 'facts' needs repo"
-    assert error(_facts("")) == "[sinks.facts]: provider 'facts' needs wiki, repo"
-    assert error(_facts('wiki = "facts"\nrepo = "f"\n', token="")) == (
-        "[sinks.facts]: provider 'facts' needs a wiki connection with a token (token_env or "
-        "token_file in its [wikis.<name>]): Spine pushes the facts you confirm directly")
-    for key in ('mode = "direct_write"\n', "push_attempts = 2\n",
-                "with_author = true\n", 'bank = "b"\n'):
-        assert error(_facts('wiki = "facts"\nrepo = "f"\n' + key)).startswith(
-            f"[sinks.facts]: not taken by provider 'facts': {key.split(' =')[0]}; valid: ")
-    assert error(_facts('wiki = "facts"\nrepo = "f"\napproval = "manual"\n')) == (
-        "[sinks.facts]: provider 'facts' takes no approval = \"manual\" (you confirm or reject "
-        "each of its proposals)")
-    for value in ("0", "-1", "1.5", "true", '"30"'):
-        assert error(_facts(f'wiki = "facts"\nrepo = "f"\nmax_chat_age_days = {value}\n')) == (
-            "[sinks.facts]: max_chat_age_days must be a positive integer")
-    assert error(_facts(enrich=False)) == (
-        "[sinks.facts]: provider 'facts' needs [enrich] (its facts come from the chats' "
-        "enrichment)")
-    assert error(_facts('wiki = "nope"\nrepo = "f"\n')) == (
-        "[sinks.facts]: wiki 'nope' is no connection in spine.toml")
+def test_a_facts_sink_is_an_unknown_provider(tmp_path):
+    """provider = "facts" is refused as any provider that is none (config.unknown_provider)."""
+    text = (AUTHOR_LINE + '[wikis.facts]\nweb_url = "https://git.example/you/facts"\n'
+            'forge = "forgejo"\ntoken_file = ".facts-token"\n'
+            '[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "wikis/facts"\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text))
+    assert exc.value.message.code == "config.unknown_provider"
+    assert str(exc.value) == ("[sinks.facts]: unknown provider 'facts'; valid: hindsight, radar, "
+                              "wiki")
 
 
 def test_unknown_top_level_key_is_an_error(tmp_path):
@@ -858,12 +815,13 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team_wiki",
                                "facts"]
     assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki", "facts"])
-    # The facts sink on its facts wiki, with its clone and the default age limit.
+    # The facts wiki is a wiki sink on its connection, with its clone and the age limit.
     facts = cfg.sinks["facts"]
     assert (facts.provider, facts.connection, facts.repo, facts.web_url, facts.token_file,
             facts.max_chat_age_days) == (
-        "facts", "facts", str(tmp_path / "wikis" / "facts"), "https://git.example/you/facts",
+        "wiki", "facts", str(tmp_path / "wikis" / "facts"), "https://git.example/you/facts",
         str(tmp_path / ".facts-token"), 30)
+    assert cfg.sinks["wiki"].max_chat_age_days == 30
     # Three sinks on one server, each with its own bank.
     assert {cfg.sinks[name].base_url for name in ("main", "med", "team")} == {
         "http://hindsight.example:8989"}
@@ -1857,7 +1815,7 @@ def test_enrich_sampling_parameters_take_their_ranges(tmp_path):
 
 
 def test_enrich_strict_sampling_is_a_row_of_its_own(tmp_path):
-    """[enrich.strict]: the sampling of the strict mode (the facts sink), a row of its own that
+    """[enrich.strict]: the sampling of the strict mode (the facts calls), a row of its own that
     inherits nothing of [enrich]'s; an empty one or none: STRICT_SAMPLING."""
     standard = _enrich_block(temperature="0.7", presence_penalty="1.5")
     e = load_config(_write(tmp_path, standard)).enrich

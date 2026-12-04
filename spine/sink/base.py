@@ -51,15 +51,12 @@ class Sink(Protocol):
       here; the sink catches up on its next run.
     - `pull() -> str`: called by the CLI (wiring.pull) before every command step that writes into
       the sink (sync, delete, reject, spine wiki), never by the runner. WikiSink brings its
-      forge's branch in (without a forge it does nothing); FactsSink fast-forwards its clone of
-      the facts wiki (Publisher.fast_forward). A WikiRepoError it raises is the
+      forge's branch in (without a forge it does nothing). A WikiRepoError it raises is the
       sink's error: sync skips the sink, the other commands stop before they change anything.
     - `ready() -> None`: called by the CLI (wiring.ready) before a sync writes into the sink, after
       `pull`, never by the runner nor by delete or reject. HindsightSink with create_bank = False
       checks that its bank exists (BankMissing otherwise). A RuntimeError or OSError it raises is
       the sink's error: the sync skips the sink and its cursor stays.
-    - `close() -> None`: called by the CLI (wiring.close_sink) once it is done with a sink it
-      built to deliver, never by the runner. FactsSink closes its inbox's store.
     Optional attribute `home` (read with getattr, default None): the home wiki's working copy of
     a sink that takes the home wiki's chat files (WikiSink of another wiki, HindsightSummarySink);
     wiring.gate_for then gives its gate HomeWikiCurrent as a delivery precondition.

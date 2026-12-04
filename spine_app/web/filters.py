@@ -17,7 +17,7 @@ from spine_app.queries.settings import FORMAT_NAMES
 from spine_app.web.language import current_language, t
 
 # A sink's provider on the pages, by its key in [sinks.<name>] provider.
-PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar", "facts": "Facts"}
+PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
 
 def _texts(lang: str | None) -> Catalog:

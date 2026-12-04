@@ -76,7 +76,7 @@ def _values(fact: Fact) -> tuple:
 
 
 # Why an entry is settled (fact_inbox.settled): its proposal was confirmed or rejected, the
-# facts wiki says so already, no page fits it (a new page re-opens it: note_pages), or the LLM's
+# page says so already, no page fits it (a new page re-opens it: note_pages), or the LLM's
 # edit for it stayed invalid ("failed": only another value re-opens it).
 SETTLED = ("confirmed", "rejected", "same", "unrouted", "failed")
 
@@ -86,11 +86,10 @@ class FactStore:
     (mutable tables, like ApprovalStore; the events table stays append-only). One inbox entry
     per (sink, norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user,
     title, chat file) and its chat's tags; take sets it from the users' facts files. An open entry
-    belongs to at most one proposal, an edit of a facts wiki page a human confirms or rejects
-    later. An entry that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone,
+    belongs to at most one proposal, an edit of one of the wiki's human pages, confirmed or
+    rejected later. An entry that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone,
     settled, until it ages out (expire): the same fact delivered again neither comes back nor
-    costs an LLM call; only another value re-opens it. No method but put and take sees a
-    settled entry:
+    costs an LLM call; only another value re-opens it. No method but take sees a settled entry:
     they are not unassigned, not counted, never on a proposal. Every method that writes is one
     transaction."""
 
@@ -101,35 +100,6 @@ class FactStore:
 
     # --- inbox -----------------------------------------------------------------------------
 
-    def put(self, sink: str, fact: Fact) -> bool:
-        """Store `fact` under its normalized topic + key and scope. A new one is added (True). A
-        fact whose chat_date is older than the stored one's (ISO dates, compared as strings, by
-        the day only) changes nothing (False). One not older with the same value, exactly (the same chat
-        delivered again, or a later chat that repeats it), only takes its document_id and
-        chat_date, so an open entry ages from the newest chat; its proposal stays, and a settled
-        entry stays settled (False) and still ages from its decision (`settled_from`, expire). One not older with another value replaces the entry (on a
-        tie of dates the later-processed chat wins): it keeps its id, is open again (no longer
-        settled), its proposal is deleted and that proposal's other entries become unassigned
-        (True). True means the entry needs routing again."""
-        with self._con:
-            row = self._con.execute(
-                "SELECT id, chat_date, proposal, value FROM fact_inbox "
-                "WHERE sink = ? AND norm_key = ? AND norm_scope = ?",
-                (sink, *fact_key(fact))).fetchone()
-            if row is None:
-                self._insert(sink, fact)
-                return True
-            entry_id, chat_date, proposal, value = row
-            if fact.chat_date[:10] < chat_date[:10]:         # by the day, as newest compares
-                return False
-            if fact.value == value:
-                self._con.execute(
-                    "UPDATE fact_inbox SET document_id = ?, chat_date = ? WHERE id = ?",
-                    (fact.document_id, fact.chat_date, entry_id))
-                return False
-            self._overwrite(entry_id, proposal, fact)
-            return True
-
     def take(self, sink: str, facts: Sequence[Fact]) -> tuple[int, int]:
         """Set the basket of `sink` from `facts`, the newest fact per key and scope of all the
         users' facts files (at most one per norm(topic + " " + key) and norm(scope), else
@@ -138,9 +108,8 @@ class FactStore:
         user, title, chat file, tags, kind, status, origin): its proposal stays, and a settled
         entry stays settled, aging from its decision; only an `unrouted` one whose tags changed
         (as a set) is open again, as a page may match them now (not counted as new). One with
-        another value overwrites the
-        entry as put does: open again, its proposal deleted, that proposal's other entries
-        unassigned. Then every open entry of `sink` whose key is in none of `facts` is deleted,
+        another value overwrites the entry (it keeps its id): open again, its proposal deleted,
+        that proposal's other entries unassigned. Then every open entry of `sink` whose key is in none of `facts` is deleted,
         with its proposal (whose other entries become unassigned); settled entries (tombstones)
         stay until they age out (expire). Returns (new: added or overwritten, gone: open entries
         deleted). One transaction."""
@@ -193,7 +162,7 @@ class FactStore:
             "WHERE sink = ? AND page = ?)", (sink, sink, page))
 
     def settle(self, sink: str, ids: Iterable[int], why: str) -> None:
-        """Mark the entries `ids` settled, `why` one of SETTLED ("same": the facts wiki says so
+        """Mark the entries `ids` settled, `why` one of SETTLED ("same": the page says so
         already; "unrouted": no page fits; "failed": the LLM's edit for it stayed invalid):
         kept, never routed again, until they age out (an unrouted one until a new page comes,
         note_pages)."""

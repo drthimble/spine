@@ -45,7 +45,7 @@ REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wir
 RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
                      "ändert sich der Chat, wird er wieder gefragt")
 
-# A source, and the author a wiki or facts sink needs.
+# A source, and the author a wiki sink needs.
 SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
           + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'

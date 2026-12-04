@@ -366,9 +366,8 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
     with closing(EventLog(db)) as log:
         put_enrichment(db, log, second)
     with closing(FactStore(db)) as facts:
-        for doc, key in ((first, "a"), (second, "b")):
-            facts.put("facts", Fact(doc, "2026-11-30", "t", "port", key, "1", "s", "confirmed",
-                                    "observed"))
+        facts.take("facts", [Fact(doc, "2026-11-30", "t", "port", key, "1", "s", "confirmed",
+                                  "observed") for doc, key in ((first, "a"), (second, "b"))])
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as enrich, \
             closing(ApprovalStore(db)) as approvals, closing(FactStore(db)) as facts:

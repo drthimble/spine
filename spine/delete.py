@@ -84,7 +84,7 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
                     every_sink: bool = True) -> DeleteReport:
     """Delete one whole chat: list it, delete its branch documents in every sink of `sinks`
     that can, then purge its events and drop its enrichment, its approvals and its facts in the
-    facts inbox (FactStore.forget: with the proposals they are part of). The purge comes
+    maintainer's basket (FactStore.forget: with the proposals they are part of). The purge comes
     only when `every_sink` (`sinks` holds every configured sink that can delete, not a --sink
     selection) and no sink failed; otherwise the chat stays on the delete list with its events,
     which ingest, sync, the enrichment and the approvals skip, until a later run has deleted it

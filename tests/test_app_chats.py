@@ -44,7 +44,7 @@ LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA
 BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
 
-# A source, and the author a wiki or facts sink needs.
+# A source, and the author a wiki sink needs.
 SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
           + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'

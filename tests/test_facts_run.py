@@ -281,3 +281,55 @@ def test_a_failed_routing_raises_and_keeps_the_basket(tmp_path):
     with pytest.raises(FactsLLMError, match="fact routing"):
         w.run([fact()], "nope", "nope")
     assert w.inbox() == 1 and w.proposals() == []
+
+
+def test_other_pages_keep_their_proposals(tmp_path):
+    """New entries routed to page B recompute B only: A's proposal keeps its id, A gets no
+    call."""
+    w = _Wiki(tmp_path)
+    other = "homelab/hosts.md"
+    w.write(other, "---\nauthor: otto\ntags: [homelab]\n---\n# Hosts\n\n| Host | IP |\n"
+                   "|---|---|\n| nas | 10.0.0.2 |\n")
+    grafana, nas = fact(), fact("10.0.0.3", chat="c2", key="nas IP")
+    w.run([grafana, nas], routes(PAGE, other),          # the pages are asked in path order
+          edits(change("| nas | 10.0.0.2 |", "| nas | 10.0.0.3 |")), edits(GRAFANA))
+    ids = {p.page: p.id for p in w.proposals()}
+    assert set(ids) == {PAGE, other}
+    mini = fact("10.0.0.9", chat="c3", key="mini IP")
+    result = w.run([grafana, nas, mini], routes(other), edits(
+        change("| nas | 10.0.0.2 |", "| nas | 10.0.0.3 |\n| mini | 10.0.0.9 |", 0, 1)))
+    assert result == counts(inbox=3, new=1, routed=1, pages=1, proposals=1, calls=2,
+                            input_tokens=200, output_tokens=20)
+    assert other in w.client.calls[1][0][-1]["content"] and len(w.client.calls) == 2
+    after = {p.page: p.id for p in w.proposals()}
+    assert after[PAGE] == ids[PAGE] and after[other] != ids[other]
+
+
+def test_a_confirmed_fact_stays_settled(tmp_path):
+    """A fact whose proposal was confirmed stays settled in the basket until it ages out: the
+    same facts again bring no new proposal and make no call."""
+    w = _Wiki(tmp_path)
+    w.run([fact()], routes(PAGE), edits(GRAFANA))
+    (proposal,) = w.proposals()
+    with closing(FactStore(w.db)) as store:
+        store.resolve(SINK, proposal.id, "confirmed")
+    assert w.proposals() == [] and w.inbox() == 0
+    assert w.run([fact()]) == counts()                   # no reply queued: a call would fail
+    assert w.client.calls == [] and w.proposals() == [] and w.inbox() == 0
+
+
+def test_a_fact_the_llm_routes_nowhere_rests_unrouted(tmp_path):
+    """The routing call names no page for the fact (`null`): it rests as unrouted, no page call,
+    and the next run asks nothing."""
+    w = _Wiki(tmp_path)
+    result = w.run([fact("Fern", key="favourite plant")], routes(None))
+    assert result == counts(new=1, unrouted=1, calls=1, input_tokens=100, output_tokens=10)
+    assert w.proposals() == [] and w.inbox() == 0
+    assert w.run([fact("Fern", key="favourite plant")]) == counts() and w.client.calls == []
+
+
+def test_an_empty_wiki_routes_nothing_without_a_call(tmp_path):
+    w = _Wiki(tmp_path)
+    (w.repo / PAGE).unlink()
+    result = w.run([fact()])                             # no reply queued: a call would fail
+    assert result == counts(new=1, unrouted=1) and w.client.calls == []

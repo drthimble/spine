@@ -27,7 +27,6 @@ from spine.enrich.enricher import EnrichError
 from spine.enrich.runner import PreviousFn
 from spine.errtext import os_reason
 from spine.facts.shared import FactsSetup, facts_path
-from spine.facts.store import FactStore
 from spine.log import EventLog
 from spine.messages import CodedError, Message, coded
 from spine.schema import Event
@@ -95,16 +94,6 @@ def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
     return cfg_sinks
 
 
-def init_sink(cfg: Config | None, name: str | None) -> SinkConfig:
-    """The sink `spine wiki init` sets up and `spine wiki settings` changes the settings of: the
-    facts sink named by --sink (`name`; its clone of the facts wiki), else wiki_sink's. Raises
-    wiki_sink's SinkSetupError."""
-    chosen = cfg.sinks.get(name) if cfg is not None and name is not None else None
-    if chosen is not None and chosen.provider == "facts":
-        return chosen
-    return wiki_sink(cfg, name)
-
-
 def wiki_sink(cfg: Config | None, name: str | None) -> SinkConfig:
     """The wiki sink of `spine wiki`: the one named by --sink (`name`: any wiki, the home
     wiki or another), else the home wiki (home_wiki: with several wikis the one with
@@ -157,7 +146,7 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     read from its api_key_env or api_key_file (read_secret; None without either, so the sink's
     constructor holds its default). The author is the top-level `author` for a wiki (its chat
     files name it) and a `with_author` sink, else None; the commit author is `author` and
-    `author_email` (git.author_of) for a wiki and a facts sink, else None; the home is the home
+    `author_email` (git.author_of) for a wiki, else None; the home is the home
     wiki's sink (home_wiki; as configured, unchecked: prepared_sink_for checks it) for a sink
     that takes the home wiki's chat files — another wiki than the home wiki
     (v2-wiki-team-app-design §5.5.5) and a summary sink (provider "hindsight", content =
@@ -176,7 +165,7 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     config = replace(sink, api_key=api_key)
     author = cfg.author if config.provider == "wiki" or config.with_author else None
     commit_author = (author_of(cfg.author, cfg.author_email)
-                     if config.provider in ("wiki", "facts") else None)
+                     if config.provider == "wiki" else None)
     takes_home = config.provider == "wiki" or is_summary_sink(config)
     home = home_wiki(cfg) if takes_home else None
     if home is not None and home.name == name:
@@ -275,23 +264,6 @@ def token_source(sink: SinkConfig) -> str:
     return ""
 
 
-def facts_publisher(sink: SinkConfig, *, author: Author | None = None) -> Publisher:
-    """The Publisher of the facts sink `sink`: its repo (the clone of the facts wiki) on its
-    connection's forge, clone_url and branch, with the token of its connection (wiki_forge) and
-    `author` as the author of the commits it makes, always pushing directly (mode
-    "direct_write": Spine writes the facts you confirm without a pull request). Nothing on the
-    network. Raises SinkSetupError, `sink '<name>': <reason>`, when the token's source is
-    missing, empty or unreadable or the forge refuses it (the message names the source, never
-    the token)."""
-    try:
-        forge, token = wiki_forge(sink)
-    except ValueError as exc:
-        raise SinkSetupError(f"sink {sink.name!r}: {exc}")
-    return Publisher(sink.repo, forge, name=sink.name, clone_url=sink.clone_url, token=token,
-                     token_source=token_source(sink), branch=sink.branch, mode="direct_write",
-                     author=author)
-
-
 def wiki_publisher(sink: SinkConfig, *, author: Author | None) -> Publisher | None:
     """The Publisher of the wiki sink `sink` as the sink is built with it (sink._build_wiki): its
     repo on its connection's forge, clone_url, branch, mode and push_attempts, with the token of
@@ -308,34 +280,6 @@ def wiki_publisher(sink: SinkConfig, *, author: Author | None) -> Publisher | No
     return Publisher(sink.repo, forge, name=sink.name, clone_url=sink.clone_url, token=token,
                      token_source=token_source(sink), branch=sink.branch, mode=sink.mode,
                      push_attempts=sink.push_attempts, author=author)
-
-
-def _prepare_facts(resolved: ResolvedSink, enrich: EnrichConfig | None,
-                   enrich_store: EnrichStore, db: str | Path) -> dict:
-    """Check a resolved facts sink before it is built and return the keywords its builder takes
-    besides the resolved sink: its repo must be the top of a git work tree (check_repo: a
-    missing one is `wiki repo <repo> does not exist (run spine wiki init)`, coded) with its
-    settings (wiki_settings: a facts wiki without a valid _meta/wiki.toml does not run, and no
-    LLM client is built), its `publisher` (facts_publisher, with the resolved commit author),
-    the LLM `client` of [enrich] (llm_client; None without [enrich], when preconditions_for
-    refuses the sink anyway), the enrichment lookup `enrichment_of` (enrich_store.get) and the
-    inbox `store`, a FactStore on the SSOT file `db`, opened last: the sink's close() closes it.
-    Raises SinkSetupError, `sink '<name>': …`, when a check fails."""
-    c = resolved.config
-    try:
-        check_repo(c.repo)
-    except WikiRepoError as exc:
-        raise SinkSetupError(coded(f"sink {c.name!r}: {exc}", exc))
-    wiki_settings(c)                     # every wiki has a maintainer, the facts wiki too
-    prepared = {"publisher": facts_publisher(c, author=resolved.commit_author),
-                "enrichment_of": enrich_store.get, "client": None}
-    if enrich is not None:
-        try:
-            prepared["client"] = llm_client(enrich, "strict")
-        except SinkSetupError as exc:
-            raise SinkSetupError(f"sink {c.name!r}: {exc.text}")
-    prepared["store"] = FactStore(db)
-    return prepared
 
 
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_store: EnrichStore,
@@ -478,7 +422,7 @@ def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
 
 def llm_client(enrich: EnrichConfig, mode: str = "standard") -> ChatClient:
     """The LLM client of [enrich] in the LLM mode `mode` (EnrichConfig.in_mode: "standard" for the
-    enrichment and the topic pages, "strict" for the facts sink), built by build_llm_client from
+    enrichment and the topic pages, "strict" for the facts calls), built by build_llm_client from
     keyed_enrich's `enrich`. Raises
     keyed_enrich's SinkSetupError: _prepare_wiki puts `sink '<name>': ` before its text,
     cli._enrich_setup `<cmd>: `."""
@@ -489,34 +433,15 @@ def sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:
     """Resolve ONE sink (_resolve) and build it with only what deleting and checking need:
     (resolved, the built sink). Raises SinkSetupError when it cannot be resolved or prepared.
     A wiki gets only its repo and forge checked (_prepare_wiki_forge): `spine delete` writes
-    no chat file and reads no home wiki, `spine check` checks the home wiki's repo itself. A
-    facts sink gets nothing checked (it deletes nothing; `spine check` checks it itself): built
-    without a publisher, it pulls nothing. Such a sink can delete, never deliver: a sink that
-    delivers comes from prepared_sink_for."""
+    no chat file and reads no home wiki, `spine check` checks the home wiki's repo itself;
+    `spine wiki init` and `spine wiki settings` build the wiki whose _meta/wiki.toml they write,
+    commit and publish (its `publisher`) this way. Such a sink can delete, never deliver: a sink
+    that delivers comes from prepared_sink_for."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
         prepared = _prepare_wiki_forge(resolved)
     return resolved, build_sink(resolved, prepared)
-
-
-def settings_sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:
-    """The sink whose _meta/wiki.toml `spine wiki init` and `spine wiki settings` write, commit
-    and publish: (resolved, the built sink), whose `publisher` publishes them. A wiki as
-    sink_for builds it; a facts sink with its repo checked (check_repo, coded as in
-    _prepare_facts) and its Publisher (facts_publisher, the resolved commit author), so it
-    pulls its facts wiki fast-forward and pushes directly; no settings, LLM or inbox. Raises
-    SinkSetupError when it cannot be resolved or prepared."""
-    if sink.provider != "facts":
-        return sink_for(cfg, sink)
-    resolved = _resolve(cfg, sink)
-    c = resolved.config
-    try:
-        check_repo(c.repo)
-    except WikiRepoError as exc:
-        raise SinkSetupError(coded(f"sink {c.name!r}: {exc}", exc))
-    publisher = facts_publisher(c, author=resolved.commit_author)
-    return resolved, build_sink(resolved, {"publisher": publisher})
 
 
 def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStore,
@@ -525,17 +450,13 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
     chats into it needs it (sync, the approval commands, `spine wiki`): (resolved, the built
     sink). Raises SinkSetupError when it cannot be resolved or prepared. A wiki is prepared by
     _prepare_wiki (its chat files come from `enrich_store`; the basket of the maintainer's
-    facts in the SSOT file `db`, else cfg.db), a facts sink by _prepare_facts (its inbox in
-    `db`, else cfg.db; the caller closes the built sink), a summary sink
-    gets the home wiki's repo checked (check_home: it sends the chat files from there)."""
+    facts in the SSOT file `db`, else cfg.db), a summary sink gets the home wiki's repo checked
+    (check_home: it sends the chat files from there)."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
         prepared = _prepare_wiki(resolved, cfg.enrich, enrich_store, cfg.languages,
                                  cfg.db if db is None else db)
-    elif resolved.config.provider == "facts":
-        prepared = _prepare_facts(resolved, cfg.enrich, enrich_store,
-                                  cfg.db if db is None else db)
     elif resolved.home is not None:
         check_home(resolved)                          # a summary sink
     return resolved, build_sink(resolved, prepared)
@@ -543,10 +464,9 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
 
 def pull(name: str, sink) -> None:
     """Before anything writes into the sink `name`: its optional `pull` hook (WikiSink: bring
-    its forge's branch in, without a forge it does nothing; FactsSink: fast-forward the facts
-    wiki, so its pages are read as the forge has them); a sink without one has nothing to
+    its forge's branch in, without a forge it does nothing); a sink without one has nothing to
     pull. Raises SinkSetupError when the pull fails — a merge conflict, a forge out of reach, a
-    refused token, a facts wiki clone with uncommitted changes or commits origin lacks."""
+    refused token."""
     hook = getattr(sink, "pull", None)
     if hook is None:
         return
@@ -641,13 +561,6 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     return []
 
 
-def close_sink(sink) -> None:
-    """The built sink's optional `close` hook (FactsSink: its inbox's store)."""
-    close = getattr(sink, "close", None)
-    if close is not None:
-        close()
-
-
 def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: EnrichStore,
              approval_store: ApprovalStore, tag_error: Message | None,
              db: str | Path | None = None) -> tuple[ResolvedSink, object, Gate]:
@@ -661,18 +574,13 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its gate gets HomeWikiCurrent as a delivery precondition, checked past the tags
     filter. spine.approval_view gates with this alone: nothing is written. `db` is the SSOT
-    file of a facts sink's inbox (prepared_sink_for); the caller closes the built sink
-    (close_sink), which is closed here when the gate cannot be made. A built sink with
+    file of a wiki maintainer's basket (prepared_sink_for). A built sink with
     `use_gate` (a wiki: its user's facts file follows what the gate would deliver) gets the
     gate's verdict."""
     resolved, built = prepared_sink_for(cfg, sink, enrich_store=enrich_store, db=db)
     enrich = cfg.enrich
-    try:
-        preconditions = preconditions_for(resolved, built, log, enrich_store, enrich,
-                                          tag_error=tag_error)
-    except SinkSetupError:
-        close_sink(built)
-        raise
+    preconditions = preconditions_for(resolved, built, log, enrich_store, enrich,
+                                      tag_error=tag_error)
     c = resolved.config
     home = getattr(built, "home", None)
     approvals = ApprovalGate(log, approval_store, c.name) if c.approval == "manual" else None
@@ -691,8 +599,8 @@ def runner_for(cfg: Config, sink: SinkConfig, *, log: EventLog, cursor: CursorSt
                enrich_store: EnrichStore, approval_store: ApprovalStore,
                tag_error: Message | None, progress=None,
                db: str | Path | None = None) -> tuple[ResolvedSink, SinkRunner]:
-    """The SinkRunner of ONE sink, its sink and Gate from gate_for (`db`: a facts sink's SSOT
-    file; the caller closes runner.sink, close_sink): (resolved, runner). Raises gate_for's
+    """The SinkRunner of ONE sink, its sink and Gate from gate_for (`db`: the SSOT file of a
+    wiki maintainer's basket): (resolved, runner). Raises gate_for's
     SinkSetupError. Its cursor and retry list are keyed by the provider (and the sink's
     namespace); the chats of the sink's async_sources go last, submitted asynchronously."""
     resolved, built, gate = gate_for(cfg, sink, log=log, enrich_store=enrich_store,

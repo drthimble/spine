@@ -30,7 +30,7 @@ RADAR = 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
 FORGE = 'web_url = "https://git.example/o/r"\nforge = "forgejo"\n'
 ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
 RULE = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
-# The top-level author a wiki or facts sink needs (config.author_missing).
+# The top-level author a wiki sink needs (config.author_missing).
 AUTHOR = 'author = "Ada"\n'
 
 
@@ -143,23 +143,6 @@ CASES = {
     "pr_only": (_wiki("w", "w", 'mode = "pr_only"\n', FORGE), "config.pr_only",
                 "[sinks.w]: mode = \"pr_only\" needs a wiki connection with a token (token_env "
                 "or token_file in its [wikis.<name>])"),
-    "facts_needs_token": ('[wikis.f]\n' + FORGE + _sink("f", 'provider = "facts"\nwiki = "f"\n'
-                                                            'repo = "f"\n'),
-                          "config.facts_needs_token",
-                          "[sinks.f]: provider 'facts' needs a wiki connection with a token "
-                          "(token_env or token_file in its [wikis.<name>]): Spine pushes the "
-                          "facts you confirm directly"),
-    "facts_manual": ('[wikis.f]\n' + FORGE + 'token_env = "T"\n'
-                     + _sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'
-                                  'approval = "manual"\n'),
-                     "config.facts_manual",
-                     "[sinks.f]: provider 'facts' takes no approval = \"manual\" (you confirm or "
-                     "reject each of its proposals)"),
-    "facts_needs_enrich": (AUTHOR + '[wikis.f]\n' + FORGE + 'token_env = "T"\n'
-                           + _sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
-                           "config.facts_needs_enrich",
-                           "[sinks.f]: provider 'facts' needs [enrich] (its facts come from the "
-                           "chats' enrichment)"),
     "forge_keys_unused": (_wiki("w", "w", 'mode = "direct_write"\npush_attempts = 2\n'),
                           "config.forge_keys_unused",
                           "[sinks.w]: mode, push_attempts not used without a wiki connection "
@@ -188,14 +171,18 @@ CASES = {
     "unknown_connection wiki": (_wiki("w", "w", 'wiki = "team"\n'), "config.unknown_connection",
                                 "[sinks.w]: wiki 'team' is no connection in spine.toml"),
     "sink_without_provider": (_sink("s", 'bank = "k"\n'), "config.sink_without_provider",
-                              "[sinks.s] needs a provider; valid: facts, hindsight, radar, "
-                              "wiki"),
+                              "[sinks.s] needs a provider; valid: hindsight, radar, wiki"),
     "unknown_provider": (_sink("h", 'provider = "hind\'sight"\n'), "config.unknown_provider",
-                         "[sinks.h]: unknown provider \"hind'sight\"; valid: facts, hindsight, "
-                         "radar, wiki"),
+                         "[sinks.h]: unknown provider \"hind'sight\"; valid: hindsight, radar, "
+                         "wiki"),
+    # The facts sink is gone: a facts wiki is a wiki sink with facts in its accepts.
+    "unknown_provider facts": (_sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
+                               "config.unknown_provider",
+                               "[sinks.f]: unknown provider 'facts'; valid: hindsight, radar, "
+                               "wiki"),
     "unknown_provider number": (_sink("h", "provider = 1\n"), "config.unknown_provider",
-                                "[sinks.h]: unknown provider 1; valid: facts, hindsight, "
-                                "radar, wiki"),
+                                "[sinks.h]: unknown provider 1; valid: hindsight, radar, "
+                                "wiki"),
     "wiki_without_repo": (_sink("w", 'provider = "wiki"\n'), "config.wiki_without_repo",
                           "[sinks.w]: provider 'wiki' needs repo"),
     "sink_without_keys": (_sink("k", 'provider = "hindsight"\nhindsight = "h"\n'),

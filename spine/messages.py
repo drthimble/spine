@@ -250,14 +250,6 @@ CODES: dict[str, str] = {
     "config.not_a_branch": "{where} branch {branch} is not a branch name",
     "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
                        'or token_file in its [wikis.<name>])'),
-    # A facts sink (spine.config._parse_facts, config_from_text).
-    "config.facts_needs_token": ("{where} provider 'facts' needs a wiki connection with a token "
-                                 "(token_env or token_file in its [wikis.<name>]): Spine pushes "
-                                 "the facts you confirm directly"),
-    "config.facts_manual": ('{where} provider \'facts\' takes no approval = "manual" (you confirm '
-                            "or reject each of its proposals)"),
-    "config.facts_needs_enrich": ("[sinks.{name}]: provider 'facts' needs [enrich] (its facts "
-                                  "come from the chats' enrichment)"),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
@@ -345,7 +337,7 @@ CODES: dict[str, str] = {
                                   'approval = "manual" needs a bank of its own'),
     "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
-    # A wiki's chat files carry `author: "spine:<author>"`, a facts sink commits as the author
+    # A wiki's chat files carry `author: "spine:<author>"`, its commits the author's name
     # (spine.config.config_from_text); `why` is spine.wiki.authors.name_problem's.
     "config.author_missing": ('[sinks.{name}]: provider {provider!r} needs a top-level author = '
                               '"..." in spine.toml: chat files and commits carry the name'),

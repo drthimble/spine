@@ -1,4 +1,4 @@
-"""The two LLM calls of the facts sink: which page a fact belongs on, and which exact text edits
+"""The two LLM calls of a wiki's facts step: which page a fact belongs on, and which exact text edits
 put the facts of one page on it. The prompts are package files; the message layout and the
 response schemas are mechanics."""
 from __future__ import annotations
@@ -19,7 +19,7 @@ _PROMPTS = Path(__file__).parent / "prompts"
 
 
 class FactsLLMError(Exception):
-    """An LLM call of the facts sink failed; the message is the reason. `invalid`: the model's
+    """An LLM call of the facts step failed; the message is the reason. `invalid`: the model's
     answer stayed invalid after the repair round (else the request failed or was cut off, which
     may work next time)."""
 

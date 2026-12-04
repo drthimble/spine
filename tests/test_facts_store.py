@@ -26,69 +26,31 @@ def test_norm():
     assert norm("  Grafana \t Port\n") == "grafana port"
 
 
-def test_put_new_then_newer_overwrites_older_does_not(store):
-    assert store.put("s", fact(value="3000", chat_date="2026-01-10"))
-    entry_id = store.unassigned("s")[0].id
-    assert store.put("s", fact(value="3001", chat_date="2026-01-12", document_id="doc2"))
-    (entry,) = store.unassigned("s")
-    assert entry.id == entry_id
-    assert (entry.fact.value, entry.fact.document_id) == ("3001", "doc2")
-    assert not store.put("s", fact(value="2999", chat_date="2026-01-11", document_id="doc3"))
-    assert store.unassigned("s")[0].fact.value == "3001"
-    # same date, another value: the later-processed chat wins
-    assert store.put("s", fact(value="3002", chat_date="2026-01-12", document_id="doc4"))
-    assert store.unassigned("s")[0].fact.value == "3002"
-    assert store.inbox_count("s") == 1
-
-
-def test_put_compares_the_day_not_the_time(store):
-    """A stored day (from a facts file) and a full timestamp of the same day (an enrichment) are
-    the same date: neither is older, so the other value replaces the entry either way."""
-    assert store.put("s", fact(value="3000", chat_date="2026-01-10T23:00:00+00:00"))
-    assert store.put("s", fact(value="3001", chat_date="2026-01-10", document_id="doc2"))
-    assert store.unassigned("s")[0].fact.value == "3001"
-    assert not store.put("s", fact(value="3002", chat_date="2026-01-09T23:59:00+00:00"))
-
-
-def test_put_same_value_refreshes_chat_and_date_and_keeps_the_proposal(store):
-    """The same chat delivered again (it grew, it was enriched again, a replay), or a later chat
-    that repeats the fact: no change that needs routing, the proposal stays; a chat not older
-    gives the entry its document and date, so it ages from the newest chat."""
-    pid, ids = _two_entries_one_proposal(store)
-    assert not store.put("s", fact(key="a"))                    # the very same fact again
-    assert not store.put("s", fact(key="a", chat_date="2026-01-20", document_id="doc9"))
-    (proposal,) = store.open("s")
-    assert proposal.id == pid and [e.id for e in proposal.entries] == ids
-    entry = next(e for e in proposal.entries if e.id == ids[0])
-    assert (entry.fact.document_id, entry.fact.chat_date) == ("doc9", "2026-01-20")
-    # An older chat with the same value changes nothing, not even the date.
-    assert not store.put("s", fact(key="a", chat_date="2026-01-15", document_id="doc8"))
-    entry = next(e for e in store.get("s", pid).entries if e.id == ids[0])
-    assert (entry.fact.document_id, entry.fact.chat_date) == ("doc9", "2026-01-20")
-    assert store.unassigned("s") == [] and store.count("s") == 1
-
-
-def test_put_normalizes_key_and_scope_keeps_value(store):
-    store.put("s", fact(key="Grafana  Port", scope=" myhost", value="`*3000*`"))
-    store.put("s", fact(key="grafana port", scope="myhost", value="*4000*",
-                        chat_date="2026-01-11"))
+def test_take_normalizes_key_and_scope_keeps_value(store):
+    assert store.take("s", [fact(key="Grafana  Port", scope=" myhost", value="`*3000*`")]) == (
+        1, 0)
+    assert store.take("s", [fact(key="grafana port", scope="myhost", value="*4000*",
+                                 chat_date="2026-01-11")]) == (1, 0)
     (entry,) = store.unassigned("s")
     assert entry.fact.value == "*4000*"
     assert entry.fact.key == "grafana port"
     assert store.inbox_count("s") == 1
 
 
-def test_put_keys_by_topic_and_key_and_sink(store):
-    store.put("s", fact(topic="A"))
-    store.put("s", fact(topic="B"))
-    store.put("t", fact(topic="A"))
+def test_take_keys_by_topic_and_key_and_sink(store):
+    store.take("s", [fact(topic="A"), fact(topic="B")])
+    store.take("t", [fact(topic="A")])
     assert store.inbox_count("s") == 2
     assert store.inbox_count("t") == 1
 
 
+def _ab() -> list:
+    """The facts of _two_entries_one_proposal: a (2026-01-10) and b (2026-01-11)."""
+    return [fact(key="a"), fact(key="b", chat_date="2026-01-11")]
+
+
 def _two_entries_one_proposal(store):
-    store.put("s", fact(key="a"))
-    store.put("s", fact(key="b", chat_date="2026-01-11"))
+    store.take("s", _ab())
     ids = [e.id for e in store.unassigned("s")]
     pid = store.add_proposal("s", "monitoring.md", "change", "old", "new", "why", ids,
                              when="2026-02-01T00:00:00Z")
@@ -98,7 +60,8 @@ def _two_entries_one_proposal(store):
 def test_overwrite_drops_its_proposal_and_releases_siblings(store):
     pid, ids = _two_entries_one_proposal(store)
     assert store.unassigned("s") == []
-    assert store.put("s", fact(key="a", value="9", chat_date="2026-01-20"))
+    assert store.take("s", [fact(key="a", value="9", chat_date="2026-01-20"),
+                            fact(key="b", chat_date="2026-01-11")]) == (1, 0)
     assert store.get("s", pid) is None
     assert store.count("s") == 0
     assert sorted(e.id for e in store.unassigned("s")) == sorted(ids)
@@ -106,7 +69,7 @@ def test_overwrite_drops_its_proposal_and_releases_siblings(store):
 
 def test_expire_removes_old_entries_and_their_proposals(store):
     pid, ids = _two_entries_one_proposal(store)
-    store.put("s", fact(key="c", chat_date="2026-01-30"))
+    store.take("s", [*_ab(), fact(key="c", chat_date="2026-01-30")])
     assert store.expire("s", "2026-01-11") == 1
     assert store.get("s", pid) is None
     remaining = {e.fact.key for e in store.unassigned("s")}
@@ -143,7 +106,7 @@ def _settled(store, sink="s") -> dict[str, str | None]:
 
 def test_settle(store):
     _two_entries_one_proposal(store)
-    store.put("s", fact(key="c"))
+    store.take("s", [*_ab(), fact(key="c")])
     (c,) = store.unassigned("s")
     store.settle("s", [c.id], "unrouted")
     assert store.unassigned("s") == [] and store.inbox_count("s") == 2
@@ -153,28 +116,23 @@ def test_settle(store):
 @pytest.mark.parametrize("why", ["confirmed", "rejected", "same", "unrouted", "failed"])
 def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
     """A decided, `same`, unrouted or failed entry is kept, settled, until it ages out: the same
-    chat delivered again (it grew, it was enriched again, a replay) or a later chat with the same
-    value neither routes nor proposes it again. It ages from its decision: a later chat with the
-    same value does not refresh its chat and date (else a fact the chats keep naming would never
-    age out, nor be routed again)."""
-    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    value again, from the same chat or a later one, neither routes nor proposes it again; it
+    only takes the evidence. Another value, whatever its date, re-opens the entry."""
+    store.take("s", [fact(key="a", chat_date="2026-01-10")])
     (entry,) = store.unassigned("s")
     if why in ("confirmed", "rejected"):
         store.resolve("s", store.add_proposal("s", "p.md", "change", "o", "n", "r", [entry.id],
                                               when="w"), why)
     else:
         store.settle("s", [entry.id], why)
-    assert not store.put("s", fact(key="a", chat_date="2026-01-10"))
-    assert not store.put("s", fact(key="a", chat_date="2026-01-20", document_id="doc9"))
-    assert not store.put("s", fact(key="a", chat_date="2026-01-15", document_id="doc8"))
+    assert store.take("s", [fact(key="a", chat_date="2026-01-10")]) == (0, 0)
+    assert store.take("s", [fact(key="a", chat_date="2026-01-20", document_id="doc9")]) == (0, 0)
     assert store.unassigned("s") == [] and store.count("s") == 0
     row = store._con.execute("SELECT id, document_id, chat_date, settled FROM fact_inbox"
                              ).fetchone()
     assert row == (entry.id, "doc9", "2026-01-20", why)
-    # An older chat with another value changes nothing; one not older re-opens the entry.
-    assert not store.put("s", fact(key="a", value="1", chat_date="2026-01-19"))
-    assert store.unassigned("s") == []
-    assert store.put("s", fact(key="a", value="1", chat_date="2026-01-20", document_id="doc7"))
+    assert store.take("s", [fact(key="a", value="1", chat_date="2026-01-19",
+                                 document_id="doc7")]) == (1, 0)
     (reopened,) = store.unassigned("s")
     assert (reopened.id, reopened.fact.value, reopened.fact.document_id) == (entry.id, "1",
                                                                               "doc7")
@@ -182,22 +140,20 @@ def test_a_settled_entry_stays_settled_for_the_same_value(store, why):
 
 
 def test_expire_ages_out_settled_entries(store):
-    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    store.take("s", [fact(key="a", chat_date="2026-01-10")])
     store.settle("s", [store.unassigned("s")[0].id], "same")
     assert store.expire("s", "2026-01-11") == 1          # a settled one counts too
     assert _settled(store) == {}
     # Gone: the same fact from a chat still young enough is new again.
-    assert store.put("s", fact(key="a", chat_date="2026-01-12"))
+    assert store.take("s", [fact(key="a", chat_date="2026-01-12")]) == (1, 0)
 
 
 def test_forget_removes_a_chats_entries_and_their_proposals(store):
     """A deleted chat: its entries go, settled or not, and so do their proposals; the other
     entries of those proposals become unassigned; other chats' entries stay as they are."""
-    store.put("s", fact(key="a", document_id="gone"))
-    store.put("s", fact(key="b", document_id="kept"))
-    store.put("s", fact(key="c", document_id="gone"))
-    store.put("t", fact(key="d", document_id="gone"))
-    store.put("s", fact(key="e", document_id="kept"))
+    store.take("s", [fact(key="a", document_id="gone"), fact(key="b", document_id="kept"),
+                     fact(key="c", document_id="gone"), fact(key="e", document_id="kept")])
+    store.take("t", [fact(key="d", document_id="gone")])
     by_key = {e.fact.key: e.id for e in store.unassigned("s")}
     pid = store.add_proposal("s", "p.md", "change", "o", "n", "r", [by_key["a"], by_key["b"]],
                              when="w")
@@ -211,8 +167,8 @@ def test_forget_removes_a_chats_entries_and_their_proposals(store):
 
 
 def test_open_sorted_by_page_then_newest(store):
-    for key, day in (("a", "01"), ("b", "05"), ("c", "03")):
-        store.put("s", fact(key=key, chat_date=f"2026-01-{day}"))
+    store.take("s", [fact(key=key, chat_date=f"2026-01-{day}")
+                     for key, day in (("a", "01"), ("b", "05"), ("c", "03"))])
     by_key = {e.fact.key: e.id for e in store.unassigned("s")}
     store.add_proposal("s", "z.md", "change", "", "n", "r", [by_key["a"]], when="w")
     store.add_proposal("s", "a.md", "change", "", "n", "r", [by_key["c"]], when="w")
@@ -238,7 +194,7 @@ def test_readonly_store_on_db_without_tables_is_empty(tmp_path):
 
 def test_a_proposal_is_a_change(store):
     """`change` is the only kind of a stored proposal (`same` is settled, never stored)."""
-    store.put("s", fact(key="a"))
+    store.take("s", [fact(key="a")])
     [entry] = store.unassigned("s")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         store.add_proposal("s", "p.md", "add", "o", "n", "r", [entry.id], when="w")
@@ -253,7 +209,7 @@ def test_reject_fact_settles_it_and_releases_the_others(store):
     assert store.get("s", pid) is None
     assert [e.id for e in store.unassigned("s")] == [b]
     assert _settled(store) == {"a": "rejected", "b": None}
-    store.put("s", fact(key="c"))
+    store.take("s", [*_ab(), fact(key="c")])
     (c,) = [e.id for e in store.unassigned("s") if e.fact.key == "c"]
     pid = store.add_proposal("s", "p.md", "change", "", "new", "r", [b, c], when="2026-02-01")
     store.reject_facts("s", pid, [b, c])                    # all of them: as a plain reject
@@ -276,8 +232,7 @@ def test_new_pages_reopen_the_unrouted_entries(store):
     page); a page gone or the same pages re-open nothing; other settled entries stay as they
     are. A wiki without pages at first re-opens them when its first page comes."""
     assert not store.note_pages("s", {})                         # the first run: no pages yet
-    for key in ("a", "b", "c"):
-        store.put("s", fact(key=key))
+    store.take("s", [fact(key=key) for key in ("a", "b", "c")])
     a, b, c = (e.id for e in store.unassigned("s"))
     store.settle("s", [a, b], "unrouted")
     store.settle("s", [c], "failed")
@@ -298,7 +253,7 @@ def test_note_pages_retag_reopens(store):
     """A human tags a page anew: the unrouted entries open again (they may fit it now); the
     same tags in another order are no change."""
     assert store.note_pages("s", {"a.md": ["kitchen"]}) == 0
-    store.put("s", fact(key="a"))
+    store.take("s", [fact(key="a")])
     store.settle("s", [store.unassigned("s")[0].id], "unrouted")
     assert store.note_pages("s", {"a.md": ["kitchen", "homelab"]}) == 1
     assert [e.fact.key for e in store.unassigned("s")] == ["a"]
@@ -427,11 +382,11 @@ def test_take_one_fact_per_key_and_scope(store):
 
 def test_a_settled_entry_ages_from_its_decision(store):
     """A fact the chats keep naming: once settled, it ages out from its decision, and the next
-    chat that names it puts it in anew, to be routed again."""
-    store.put("s", fact(key="a", chat_date="2026-01-10"))
+    take that has it puts it in anew, to be routed again."""
+    store.take("s", [fact(key="a", chat_date="2026-01-10")])
     (entry,) = store.unassigned("s")
     store.settle("s", [entry.id], "unrouted")
-    assert not store.put("s", fact(key="a", chat_date="2026-02-20"))
+    assert store.take("s", [fact(key="a", chat_date="2026-02-20")]) == (0, 0)
     assert store.expire("s", "2026-02-01") == 1                 # aged from its decision
-    assert store.put("s", fact(key="a", chat_date="2026-02-21"))
+    assert store.take("s", [fact(key="a", chat_date="2026-02-21")]) == (1, 0)
     assert [e.fact.chat_date for e in store.unassigned("s")] == ["2026-02-21"]

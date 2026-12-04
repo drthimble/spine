@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from spine.config import SinkConfig, cursor_namespace, is_summary_sink
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
-from spine.sink.facts import FactsSink
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
 from spine.sink.radar import RadarSink
 from spine.sink.runner import Gate, SinkRunner
@@ -91,28 +90,15 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
                     forge=c.forge, **keywords)
 
 
-def _build_facts(resolved: ResolvedSink, prepared: dict) -> FactsSink:
-    """The FactsSink of a resolved facts sink: its name, repo (the clone of the facts wiki) and
-    max_chat_age_days from its config; from `prepared`, what wiring._prepare_facts returns, the
-    Publisher that pulls its facts wiki (`publisher`), the LLM `client`, the enrichment lookup
-    (`enrichment_of`) and the inbox (`store`). Built with {} (to delete or check), it has
-    none of them: it can neither pull nor deliver."""
-    c = resolved.config
-    return FactsSink(c.repo, name=c.name, **_given(max_chat_age_days=c.max_chat_age_days),
-                     **{key: prepared[key] for key in ("publisher", "client", "enrichment_of",
-                                                       "store") if key in prepared})
-
-
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a sink's
 # `provider`) to a builder that constructs a Sink from the resolved sink and what the CLI
-# prepared for it (`prepared`: what wiring._prepare_wiki returns for a wiki, what
-# wiring._prepare_facts returns for a facts sink, {} for every other provider). Add new
+# prepared for it (`prepared`: what wiring._prepare_wiki returns for a wiki, {} for every other
+# provider). Add new
 # providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
     "hindsight": _build_hindsight,
     "radar": _build_radar,
     "wiki": _build_wiki,
-    "facts": _build_facts,
 }
 
 # The providers whose sink can delete a chat (`delete`); `spine delete --sink` names those it did

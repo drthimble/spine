@@ -44,8 +44,9 @@
         <button class="icon" type="submit" name="folded" value="{{ '0' if folded else '1' }}" aria-label="{{ fold_label }}" title="{{ fold_label }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
       </form>
     </div>
-    {# "Unconfirmed facts" only while a sink of a spine.toml the core accepts is a facts sink; its
-       number is the open proposals over all of them (facts.facts_nav). #}
+    {# "Unconfirmed facts" only while a wiki sink of a spine.toml the core accepts is one whose
+       facts this instance decides; its number is the open proposals over all of them
+       (facts.facts_nav). #}
     {# "Approvals" only while a sink of a spine.toml the core accepts has approval = "manual"; its
        number is the open chats (approvals.approvals_nav, read once per page load). "Thalamus"
        only while [app] thalamus is on (overview.thalamus_nav, the switch alone); it opens

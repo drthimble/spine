@@ -36,7 +36,7 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
-# A source, and the author a wiki or facts sink needs.
+# A source, and the author a wiki sink needs.
 SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
           + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "

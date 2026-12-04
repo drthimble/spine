@@ -2171,11 +2171,6 @@ def test_print_finish_shows_what_publish_returned(capsys):
          ["  PAGE FAILED a/b: x", "  finish: committed=True", "  PUBLISH FAILED: boom"]),
         ({"committed": True, "publish_error": "boom"}, True,
          ["  finish: committed=True", "  PUBLISH FAILED: boom"]),
-        # A facts sink: a dropped edit is said, but is no failure; a failed page is one.
-        ({"proposals": 1, "failed_pages": [], "dropped_edits": [["p.md", "edit 1: x"]]}, False,
-         ["  FACTS DROPPED p.md: edit 1: x", "  finish: proposals=1"]),
-        ({"proposals": 0, "failed_pages": [["p.md", "y"]], "dropped_edits": []}, True,
-         ["  FACTS FAILED p.md: y", "  finish: proposals=0"]),
         # A wiki's facts step (facts_*): a file that cannot be read, a failed page and a failed
         # routing are failures; a dropped edit is said, no failure.
         ({"facts_shared": 1, "facts_files": [["_facts/otto.json", "not JSON: x"]]}, True,

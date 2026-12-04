@@ -33,7 +33,7 @@ WEB_URL = "https://forge.invalid/o/wiki"
 
 
 def _config(tmp_path, text):
-    """The config `text`, with the author a wiki or facts sink needs (config.author_missing)."""
+    """The config `text`, with the author a wiki sink needs (config.author_missing)."""
     return load_config(toml(tmp_path, AUTHOR_LINE + text))
 
 
@@ -1132,122 +1132,18 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
         == [("GET", True, 10.0), ("POST", True, 60.0), ("POST", True, 60.0)]
 
 
-# --- the facts sink: its clone, origin, token and the right to push to the branch directly ---
-
-class _ForgeFacts:
-    """A facts sink on the connection [wikis.facts] (Forgejo's WEB_URL, the token in
-    SPINE_TEST_TOKEN) with [enrich]: its repo, unless `clone` is false, has the bare repository
-    o/wiki.git as its origin (what the connection clones, clone_from) and, with `settings`, its
-    _meta/wiki.toml (accepts = ["facts"]); FORGES["forgejo"] builds `forge` (a FakeForge). Its
-    `text` has a wiki sink `pages` of the same connection (it builds the pages), `alone` not."""
-
-    def __init__(self, tmp_path, monkeypatch, *, clone=True, settings=True):
-        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo, write_wiki_settings
-        self.repo = tmp_path / "facts"
-        origin = tmp_path / "o" / "wiki.git"
-        clone_from(monkeypatch, origin)
-        if clone:
-            init_repo(self.repo)
-            if settings:
-                write_wiki_settings(self.repo, accepts=["facts"])
-            git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
-            git(self.repo, "remote", "add", "origin", origin.as_uri())
-        self.forge = FakeForge()
-        self.built = []
-
-        def build(web_url, token):
-            self.built.append((web_url, token))
-            return self.forge
-
-        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
-        monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
-        # `alone` without, `text` with the wiki sink that builds the facts wiki's pages.
-        self.alone = (f'[wikis.facts]\nweb_url = "{WEB_URL}"\nforge = "forgejo"\n'
-                      f'token_env = "SPINE_TEST_TOKEN"\n'
-                      f'[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "{self.repo}"\n'
-                      + enrich_block(tmp_path))
-        self.text = (self.alone + f'[sinks.pages]\nprovider = "wiki"\nwiki = "facts"\n'
-                                  f'repo = "{tmp_path / "pages"}"\n')
-
+# --- a facts wiki is a wiki sink: `spine check` says nothing of its own about facts ---
 
 @needs_git
-@pytest.mark.parametrize("protected", [False, True])
-def test_check_facts_that_can_push_is_ok(tmp_path, monkeypatch, protected):
-    facts = _ForgeFacts(tmp_path, monkeypatch)
-    facts.forge.rights = (protected, True)
-    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
-        "ok", "sink 'facts'", "can push to main")
-    assert facts.forge.calls == [("branch_rights", "main")]
-    assert facts.built == [(WEB_URL, TOKEN)]
-
-
-@needs_git
-@pytest.mark.parametrize("protected, why", [(True, "main is protected"),
-                                            (False, "the token cannot push to main")])
-def test_check_facts_requires_direct_push(tmp_path, monkeypatch, protected, why):
-    facts = _ForgeFacts(tmp_path, monkeypatch)
-    facts.forge.rights = (protected, False)
-    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
-        "fail", "sink 'facts'",
-        f"{why}: Spine writes confirmed facts directly, without a pull request; give the "
-        f"token's user the right to push to main (check the token in token_env "
-        f"SPINE_TEST_TOKEN)")
-
-
-@needs_git
-def test_check_facts_has_a_line_for_its_settings(tmp_path, monkeypatch):
-    """A facts wiki's clone has its _meta/wiki.toml checked as a wiki's: a fail line for a
-    missing file (coded wiki.settings_missing: the sink does not run) or one it cannot use, an
-    ok line for pages another instance builds, none while this instance builds them."""
-    from spine.messages import messages_of
+def test_check_a_wiki_with_facts_in_accepts_says_nothing_of_facts(tmp_path, monkeypatch):
+    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki: its forge's
+    rights and its settings' line, nothing about facts (no line of the gone facts sink)."""
     from tests.wiki_helpers import write_wiki_settings
-    facts = _ForgeFacts(tmp_path, monkeypatch, settings=False)
-    facts.forge.rights = (False, True)
-    ok = CheckResult("ok", "sink 'facts'", "can push to main")
-    sink, missing = _sinks(tmp_path, facts.text, "facts")
-    assert sink == ok
-    assert (missing.status, missing.detail) == (
-        "fail", f"{facts.repo}: no _meta/wiki.toml; run `spine wiki init`")
-    assert [m.code for m in messages_of(missing.detail)] == ["wiki.settings_missing"]
-    (facts.repo / "_meta").mkdir()
-    (facts.repo / "_meta" / "wiki.toml").write_text('maintainer = "a:b"\n', encoding="utf-8")
-    invalid = _sinks(tmp_path, facts.text, "facts")[1]
-    assert invalid.status == "fail" and invalid.detail.startswith("_meta/wiki.toml: maintainer")
-    write_wiki_settings(facts.repo, accepts=["facts"], maintainer="Bea")
-    assert _sinks(tmp_path, facts.text, "facts") == [
-        ok, CheckResult("ok", "sink 'facts'", "pages built by Bea")]
-    # This instance maintains the facts wiki with pages on: a wiki sink of the same connection
-    # builds them; without one, a line says nobody here does.
-    write_wiki_settings(facts.repo, accepts=["facts"])
-    assert _sinks(tmp_path, facts.alone, "facts") == [
-        ok, CheckResult("ok", "sink 'facts'", "pages = true, but no wiki sink of this instance "
-                                              "builds them; add one for this wiki to build them")]
-    assert _sinks(tmp_path, facts.text, "facts") == [ok]
-
-
-@needs_git
-def test_check_facts_whose_origin_is_not_its_clone_url_fails(tmp_path, monkeypatch):
-    from tests.wiki_helpers import git
-    facts = _ForgeFacts(tmp_path, monkeypatch)
-    git(facts.repo, "remote", "set-url", "origin", (tmp_path / "o" / "other.git").as_uri())
-    result = _one(_sinks(tmp_path, facts.text, "facts"))
-    assert result.status == "fail" and "origin is not" in result.detail
-    assert facts.forge.calls == []
-
-
-@needs_git
-def test_check_facts_without_its_clone_asks_the_forge(tmp_path, monkeypatch):
-    facts = _ForgeFacts(tmp_path, monkeypatch, clone=False)
-    assert _one(_sinks(tmp_path, facts.text, "facts")) == CheckResult(
-        "fail", "sink 'facts'",
-        f"wiki repo {facts.repo} does not exist (run spine wiki init); the forge is ready: "
-        f"o/wiki has branch 'main', the token can push")
-
-
-def test_check_facts_whose_token_is_missing_fails(tmp_path, monkeypatch):
-    facts = _ForgeFacts(tmp_path, monkeypatch, clone=False)
-    facts.repo.mkdir()
-    monkeypatch.delenv("SPINE_TEST_TOKEN")
-    result = _one(_sinks(tmp_path, facts.text, "facts"))
-    assert result.status == "fail" and "SPINE_TEST_TOKEN" in result.detail
-    assert not result.detail.startswith("sink 'facts'")
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (False, True)
+    ok = CheckResult("ok", "sink 'wiki'", "can push to main")
+    write_wiki_settings(wiki.repo, accepts=["facts"])
+    assert _sinks(tmp_path, wiki.text, "wiki") == [ok]
+    write_wiki_settings(wiki.repo, accepts=["chats", "facts"], pages=False)
+    assert _sinks(tmp_path, wiki.text, "wiki") == [
+        ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]

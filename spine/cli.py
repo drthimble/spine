@@ -694,9 +694,9 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
               effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]],
               progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
-    enrichment and approval stores; a facts sink's inbox on the SSOT file), pull it, sync (or
-    replay) it and print its lines, then close it (wiring.close_sink); record its summary, or
-    its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its cursor
+    enrichment and approval stores; a wiki maintainer's basket on the SSOT file), pull it, sync
+    (or replay) it and print its lines; record its summary, or its error, under the run's
+    "sinks". `seen_targets` maps a bank (bank_of) to its cursor
     namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink
     failed in any way or warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
@@ -707,10 +707,7 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
             db=_resolve_db(args))
     except wiring.SinkSetupError as exc:
         return _sink_error(args, sink_cfg.name, exc)
-    try:
-        return _run_sink(args, sink_cfg, resolved, runner, effective, seen_targets)
-    finally:
-        wiring.close_sink(runner.sink)   # a facts sink: its inbox's store
+    return _run_sink(args, sink_cfg, resolved, runner, effective, seen_targets)
 
 
 def _sink_error(args, name: str, exc: wiring.SinkSetupError) -> int:
@@ -726,7 +723,7 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
     """The rest of _sync_one, for the built sink of `runner`: pull it, ready it, sync (or
     replay) it and print its lines."""
     try:
-        wiring.pull(sink_cfg.name, runner.sink)      # a wiki, the facts wiki: the forge's branch
+        wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch
         wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:
         return _sink_error(args, sink_cfg.name, exc)
@@ -805,10 +802,9 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per
     [path, reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the
     maintainer's basket stops for the run), a `FACTS FAILED <page>: <reason>` line per [page,
-    reason] of its `failed_pages` or a wiki's `facts_failed_pages` (the pages whose edits could
-    not be had), a `FACTS DROPPED <page>: <reason>` line per [page, reason] of its
-    `dropped_edits` or `facts_dropped_edits` (an invalid edit left out, the page's other edits
-    kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error` (the routing
+    reason] of a wiki's `facts_failed_pages` (the pages whose edits could not be had), a
+    `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `facts_dropped_edits` (an
+    invalid edit left out, the page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error` (the routing
     call failed) and a `NOT WRITTEN
     <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
     front matter cannot be read: no failure) and, for a wiki that accepts no chats and left
@@ -817,15 +813,13 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     as `finish: key=value …`. Of what the wiki's publish added,
     `updated` is left out; after a fallback (the push to the protected `branch`, the sink's
     effective one, refused) a NOTE line names the pull request, opened or updated, and a
-    `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page (of a wiki or
-    a facts wiki) failed, a facts file, the facts' routing or publishing did."""
+    `publish_error` is a `PUBLISH FAILED: <error>` line instead. True if a page failed, a facts
+    file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     facts_files = rest.pop("facts_files", None) or []
-    facts_failures = [*(rest.pop("failed_pages", None) or []),
-                      *(rest.pop("facts_failed_pages", None) or [])]
-    facts_dropped = [*(rest.pop("dropped_edits", None) or []),
-                     *(rest.pop("facts_dropped_edits", None) or [])]
+    facts_failures = rest.pop("facts_failed_pages", None) or []
+    facts_dropped = rest.pop("facts_dropped_edits", None) or []
     facts_error = rest.pop("facts_error", None)
     foreign = rest.pop("foreign", None) or []
     not_accepted = rest.pop("chats_not_accepted", None)
@@ -969,19 +963,18 @@ def _rewrite_progress(i: int, n: int, chat_id: str, status: str) -> None:
 
 
 def _cmd_wiki_init(args) -> int:
-    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) or of
-    a facts sink's facts wiki (--sink, wiring.init_sink) into its repo, on its branch
-    (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
+    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki;
+    wiring.wiki_sink) into its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
     without a forge gets a fresh git repository in its repo (init_local_wiki); a git
     repository there already is left as it is. Needs no [enrich], and does not check the repo
-    as sync does (that refuses a missing one). Then the wiki, a facts sink's facts wiki too,
-    gets its settings (_init_settings). rc 2:
+    as sync does (that refuses a missing one). Then the wiki gets its settings
+    (_init_settings). rc 2:
     a token that cannot be read, a clone that fails (one the forge refuses names the token's
     source, wiring.token_source), a repo that is no clone of it (without a forge: no git
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
     the result ("cloned", "created" or "present") and `settings` ("written" or "present")."""
-    sink_cfg = wiring.init_sink(args._config, args.sink)
+    sink_cfg = wiring.wiki_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
         if sink_cfg.forge is None:
@@ -1010,21 +1003,18 @@ def _cmd_wiki_init(args) -> int:
 
 
 def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> int:
-    """The settings of the wiki `sink_cfg` (a wiki, or a facts sink's facts wiki) that `spine
-    wiki init` has set up, built by wiring.settings_sink_for: a repo that was there already
-    (`pull`) first brings the forge's branch in (wiring.pull; a facts wiki fast-forward), so a
-    settings file there is found. A _meta/wiki.toml that is there stays as it is and counts (one
+    """The settings of the wiki `sink_cfg` that `spine wiki init` has set up, built by
+    wiring.sink_for: a repo that was there already (`pull`) first brings the forge's branch in
+    (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as it is and counts (one
     that cannot be read or used is wiring.present_settings' SinkSetupError, rc 2); a wiki's
     working copy with a file of the old format (old_format_file: a wiki from before the page
-    model) is refused, rc 2, coded `wiki.old_format`, nothing written (a facts wiki holds
-    people's pages, never Spine's old format); else it is written with spine.toml's author as
-    the maintainer, accepts = ["chats"] (a facts wiki: ["facts"]), pages as --pages gives it
+    model) is refused, rc 2, coded `wiki.old_format`, nothing written; else it is written with
+    spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it
     (yes unless no) and agents = false. Either way it is committed and published
     (_commit_settings), so a file an earlier call wrote but could not commit gets its commit
     now. `record` gets `settings`: "present" or "written"."""
     name = sink_cfg.name
-    facts = sink_cfg.provider == "facts"
-    resolved, sink = wiring.settings_sink_for(args._config, sink_cfg)
+    resolved, sink = wiring.sink_for(args._config, sink_cfg)
     if pull:
         wiring.pull(name, sink)
     repo = Path(sink_cfg.repo)
@@ -1034,12 +1024,11 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
         print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
               f"pages {'yes' if settings.pages else 'no'})")
         return _commit_settings(args, resolved, sink)
-    old = None if facts else old_format_file(repo)
+    old = old_format_file(repo)
     if old is not None:
         refused = Message("wiki.old_format", {"path": repo, "file": old})
         return _error(args, coded(f"sink {name!r}: {refused.text}", refused))
-    settings = WikiSettings(args._config.author, ("facts",) if facts else ("chats",),
-                            pages=args.pages == "yes")
+    settings = WikiSettings(args._config.author, ("chats",), pages=args.pages == "yes")
     try:
         write_settings(repo, settings)
     except OSError as exc:
@@ -1056,33 +1045,20 @@ def _commit_settings(args, resolved, sink) -> int:
     not commit; a sync never commits it), and publish as every change of the wiki is (the
     sink's `publisher`: pushed, or a pull request, which is named; nothing without a publisher
     or when there is nothing to publish); rc 2 when the commit fails (`sink '<name>': <why>`)
-    or publishing does. A wiki keeps its commit (`sink '<name>': _meta/wiki.toml committed, but
-    publish failed: <why>`: the next run publishes it). A facts sink's clone must never be
-    ahead of origin (its sync only fast-forwards), so it is put back to origin/<branch>
-    (decide.reset_clone: the commit and the file as written are gone) and nothing is published
-    (`sink '<name>': _meta/wiki.toml not published: <why>; the clone is back at
-    origin/<branch>; run the command again once pushing works`)."""
+    or publishing does. The wiki keeps its commit (`sink '<name>': _meta/wiki.toml committed,
+    but publish failed: <why>`: the next run publishes it)."""
     name = resolved.config.name
     try:
         commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
-    publisher = sink.publisher             # a WikiSink's or a FactsSink's (settings_sink_for)
+    publisher = sink.publisher
     try:
         published = ({} if publisher is None
                      else publisher.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT))
     except WikiRepoError as exc:
-        if resolved.config.provider != "facts":
-            return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish "
-                                f"failed: {exc}")
-        branch = resolved.config.branch
-        failure = f"sink {name!r}: {SETTINGS_FILE} not published: {exc}"
-        try:
-            decide.reset_clone(Path(sink.repo), branch, failure)
-        except decide.FactsError as reset_failed:
-            return _error(args, str(reset_failed))
-        return _error(args, f"{failure}; the clone is back at origin/{branch}; run the command "
-                            f"again once pushing works")
+        return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish "
+                            f"failed: {exc}")
     if published.get("pull_request"):
         print(f"  pull request {published['pull_request']}")
     elif published.get("pushed"):
@@ -1092,9 +1068,8 @@ def _commit_settings(args, resolved, sink) -> int:
 
 def _cmd_wiki_settings(args) -> int:
     """`spine wiki settings` shows or changes the settings of a wiki (--sink, else the home
-    wiki; a facts sink's facts wiki by its --sink: wiring.init_sink), its _meta/wiki.toml. The
-    wiki is built by wiring.settings_sink_for (a wiki as `spine delete` builds it, its repo and
-    forge checked; a facts sink with its repo checked and its publisher). Without an option it
+    wiki; wiring.wiki_sink), its _meta/wiki.toml. The wiki is built by wiring.sink_for (as
+    `spine delete` builds it, its repo and forge checked). Without an option it
     prints the settings as the working copy holds them, one `key = value` line each. With
     options (--maintainer, --accepts, --pages, --agents) the forge's branch is pulled first, and
     only the maintainer (spine.toml's author) may change them (`wiki.not_maintainer`); the new
@@ -1105,14 +1080,14 @@ def _cmd_wiki_settings(args) -> int:
     a value it refuses, or when the commit or publishing fails. Recorded as the run's "wiki":
     the action, the sink and the result ("shown", "written" or "unchanged")."""
     cfg = args._config
-    sink_cfg = wiring.init_sink(cfg, args.sink)
+    sink_cfg = wiring.wiki_sink(cfg, args.sink)
     changes = {key: value for key, value in (
         ("maintainer", args.maintainer),
         ("accepts", None if args.accepts is None
          else tuple(part.strip() for part in args.accepts.split(",") if part.strip())),
         ("pages", None if args.pages is None else args.pages == "yes"),
         ("agents", None if args.agents is None else args.agents == "yes")) if value is not None}
-    resolved, sink = wiring.settings_sink_for(cfg, sink_cfg)
+    resolved, sink = wiring.sink_for(cfg, sink_cfg)
     record = {"action": "settings", "sink": sink_cfg.name}
     args._run_details["wiki"] = record
     if changes:
@@ -1230,8 +1205,7 @@ def _cmd_delete(args) -> int:
     only a preview is printed (rc 2). Every chat id is checked before anything is touched (an
     unknown one: rc 2). A wiki is checked as far as deleting needs (wiring._prepare_wiki_forge: the
     repo, the token, the forge); with --yes, every sink that can delete (a `delete` hook) and has a
-    `pull` hook (a wiki) is pulled once before anything is deleted (a facts sink is not: delete
-    writes nothing into the facts wiki, its inbox goes with the chat); either failing stops the
+    `pull` hook (a wiki) is pulled once before anything is deleted; either failing stops the
     command before it touches the SSOT or any sink. Then each chat is deleted (delete_document); one
     whose sink fails does not stop the others. A chat leaves the SSOT only once every configured
     sink that can delete has deleted it in this run: after a failed sink or a --sink run it stays on
@@ -2063,7 +2037,7 @@ def _build_parser() -> argparse.ArgumentParser:
         return sp
 
     pi = wiki_command("init", func=_cmd_wiki_init,
-                      sink="the home wiki; a facts sink: its facts wiki",
+                      sink="the home wiki",
                       help="clone the wiki's forge repository (web_url) into its repo, on its "
                            "branch, with the token in git's environment only; without a forge, "
                            "git init its repo; a repo already set up is left as it is; a wiki "
@@ -2073,7 +2047,7 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="a new _meta/wiki.toml: whether you build the wiki's topic pages "
                          "(default yes)")
     ps = wiki_command("settings", func=_cmd_wiki_settings,
-                      sink="the home wiki; a facts sink: its facts wiki",
+                      sink="the home wiki",
                       help="show the wiki's settings (_meta/wiki.toml); with options, change "
                            "them (only their maintainer), commit and push")
     ps.add_argument("--maintainer", default=None, metavar="NAME",

@@ -85,9 +85,7 @@ def test_deleting_providers_are_the_sinks_that_can_delete():
     """DELETING_PROVIDERS, which `spine delete --sink` reads instead of building a sink, names
     exactly the providers whose sink class has the delete hook."""
     from spine.sink import DELETING_PROVIDERS, SINK_BUILDERS, HindsightSink, RadarSink, WikiSink
-    from spine.sink.facts import FactsSink
-    classes = {"hindsight": HindsightSink, "radar": RadarSink, "wiki": WikiSink,
-               "facts": FactsSink}
+    classes = {"hindsight": HindsightSink, "radar": RadarSink, "wiki": WikiSink}
     assert set(classes) == set(SINK_BUILDERS)
     assert DELETING_PROVIDERS == {p for p, cls in classes.items() if hasattr(cls, "delete")}
 
@@ -263,7 +261,7 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
 
 
 def test_delete_forgets_the_chats_facts(tmp_path):
-    """The facts of a deleted chat leave the facts inbox, settled or not, with the proposals
+    """The facts of a deleted chat leave the basket, settled or not, with the proposals
     they are part of; another chat's fact on such a proposal goes back to be routed again. Not
     while the chat stays on the delete list."""
     from spine.facts.store import Fact, FactStore
@@ -274,8 +272,7 @@ def test_delete_forgets_the_chats_facts(tmp_path):
     log, sink = _synced(tmp_path, BASE, LORA)
     doc, other = log.document_ids()
     facts = FactStore(tmp_path / "t.db")
-    for f in (fact(doc, "a"), fact(other, "b"), fact(doc, "c")):
-        facts.put("facts", f)
+    facts.take("facts", [fact(doc, "a"), fact(other, "b"), fact(doc, "c")])
     by_key = {e.fact.key: e.id for e in facts.unassigned("facts")}
     pid = facts.add_proposal("facts", "p.md", "change", "o", "n", "r",
                              [by_key["a"], by_key["b"]], when=ING)
@@ -287,7 +284,8 @@ def test_delete_forgets_the_chats_facts(tmp_path):
     assert facts.get("facts", pid) is None and facts.count("facts") == 0
     assert [e.fact.key for e in facts.unassigned("facts")] == ["b"]
     assert facts.inbox_count("facts") == 1
-    assert facts.put("facts", fact(doc, "c"))         # its tombstone went with it
+    # Its tombstone went with it: the same fact again is new.
+    assert facts.take("facts", [fact(other, "b"), fact(doc, "c")]) == (1, 0)
     facts.close()
     log.close()
 

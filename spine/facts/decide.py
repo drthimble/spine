@@ -273,7 +273,7 @@ def _reason(exc: Exception) -> str:
 def reset_clone(repo: Path, branch: str, failure: str) -> None:
     """Put the clone back to origin/<branch> as last fetched, after `failure`: the local commit
     and the written page are gone (files git does not track stay). When that fails too, a
-    FactsError names both. Also for the facts wiki's settings whose push failed (spine.cli)."""
+    FactsError names both."""
     try:
         git.output(repo, "reset", "-q", "--hard", f"origin/{branch}")
     except WikiRepoError as exc:
