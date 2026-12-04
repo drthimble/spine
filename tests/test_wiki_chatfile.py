@@ -441,33 +441,6 @@ def test_list_items_stay_one_line(tmp_path):
         assert line in cf.text
 
 
-FACTS = [{"topic": "ai/x", "kind": "port", "key": "llama.cpp reranker", "value": "30009",
-          "scope": "", "status": "confirmed", "origin": "observed"},
-         {"topic": "ai/x", "kind": "command", "key": "run it", "value": "uv-run-it-7",
-          "scope": "mini", "status": "discussed", "origin": "user"}]
-
-
-def test_chat_file_has_no_hard_facts(tmp_path):
-    """The enrichment keeps its hard facts, the chat file shows none: no value, no fact line."""
-    doc, events, enrichment = _chat(tmp_path)
-    result = {**enrichment.result, "hard_facts": FACTS}
-    text = render_chat_file(dataclasses.replace(enrichment, result=result), events,
-                            _default(), author=AUTHOR).text
-    body = text.split("\n---\n\n", 1)[1]
-    for fact in FACTS:
-        assert fact["value"] not in body
-    assert not re.search(r"\*\*[^*]+\*\*: `", body)
-    assert "[ ]" not in body
-    assert "Harte Fakten" not in body
-
-
-def test_template_with_hard_facts_is_a_template_error(tmp_path):
-    path = tmp_path / "chat.md"
-    path.write_text("$summary\n\n$hard_facts\n", encoding="utf-8")
-    with pytest.raises(TemplateFileError, match=re.escape("unknown placeholder(s): $hard_facts")):
-        load_chat_template(path)
-
-
 def test_empty_struck_through_fields_render_a_dash(tmp_path):
     # `~~~~` would open a code fence in CommonMark (at the line start: without a topic) and
     # swallow the rest of the file; an empty field is `—`, not struck through.

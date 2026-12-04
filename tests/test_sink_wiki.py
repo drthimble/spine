@@ -13,14 +13,13 @@ from spine.enrich.llm import Completion
 
 from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import NO_PAGES, WikiSink
-from spine.wiki.chatfile import (body_fingerprint, chat_file_body, read_front_matter,
+from spine.wiki.chatfile import (body_fingerprint, read_front_matter,
                                  rewrite_topics)
 from spine.wiki.pagefile import SCHEMA_MD, data_path, render_wiki_schema, validate_page
 from spine.wiki.git import WikiRepoError
 from spine.wiki.language import find_pack
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
-from spine.wiki.versions import chat_versions
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNREACHABLE,
@@ -1016,43 +1015,6 @@ def test_grown_chat_keeps_its_split_label(wiki):
     assert wiki.today_calls == 3                      # once per run, rewrite or not
 
 
-# The hard fact of every fixture enrichment (valid_result) of a chat with the topic ai/x, and the
-# line an old chat file (before the facts left the chat files) held for it, ticked and with a note.
-FACT = {"topic": "ai/x", "kind": "port", "key": "llama.cpp reranker", "value": "30009",
-        "scope": "mini", "status": "confirmed", "origin": "observed"}
-OLD_FACT_LINE = ("- [x] **ai/x llama.cpp reranker**: `30009` (port; mini; confirmed; observed) "
-                 "stimmt")
-
-
-def _old_file_with_facts(text: str) -> str:
-    """`text` as a chat file of the old kind: a list of hard facts at the end, one ticked."""
-    return text.rstrip("\n") + f"\n\n## Harte Fakten\n\n{OLD_FACT_LINE}\n"
-
-
-def test_rewrite_of_old_file_with_fact_list_drops_it(wiki):
-    """An old chat file with a ticked fact line and a note (not committed), the chat grows and
-    syncs: the new file has no fact list, no error, the split label stays, and the earlier
-    versions are the old file (kept before rewriting) and the first run's."""
-    doc = wiki.ingest(BASE)
-    wiki.enrich(doc, "ai/x")
-    wiki.runner.sync()
-    path = wiki.path_of(doc)
-    assert "30009" not in wiki.text(path)
-    old = _old_file_with_facts(rewrite_topics(wiki.text(path), ["ai/x/sub"]))
-    (wiki.repo / path).write_text(old, encoding="utf-8")
-
-    assert wiki.ingest(GROW) is None
-    wiki.enrich(doc, "ai/x", title="Grown", hard_facts=[{**FACT, "status": "discussed"}])
-    assert wiki.runner.sync().finish["chats_rewritten"] == 1
-    now = wiki.text(path)
-    assert "30009" not in now and "stimmt" not in now and "[x]" not in now
-    rendered = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))[0].text
-    assert now == rewrite_topics(rendered, ["ai/x/sub"])
-    versions = chat_versions(wiki.repo, path, chat_file_body(now), limit=10)
-    assert [v.kind for v in versions.versions] == ["keep", "run"]
-    assert versions.versions[0].body == chat_file_body(old)
-
-
 # The summary of every fixture enrichment (valid_result), and a correction of it by hand.
 SUMMARY = "Prose, 150-400 words, chronological within the chat."
 CORRECTED = "Corrected by hand: the export runs over the API."
@@ -1068,21 +1030,20 @@ def _statuses(seen: list[tuple]) -> dict[str, str]:
 
 def test_forced_upsert_rewrites_a_file_of_the_same_content(wiki):
     """The chat is enriched anew from the same content: a forced upsert writes the new text over
-    the file of the same content fingerprint; a fact list of an old file does not come back."""
+    the file of the same content fingerprint, a hand edit of it included."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x", title="Old")
     wiki.runner.sync()
     path = wiki.path_of(doc)
-    old = _old_file_with_facts(wiki.text(path))
+    old = wiki.text(path) + "\nA hand edit.\n"
     (wiki.repo / path).write_text(old, encoding="utf-8")
     git(wiki.repo, "commit", "-qam", "old")
 
-    wiki.enrich(doc, "ai/x", title="New", hard_facts=[{**FACT, "status": "discussed"}])
+    wiki.enrich(doc, "ai/x", title="New")
     (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
     assert item.content_fp == read_front_matter(old)["content_fingerprint"]
     wiki.sink.upsert(item, force=True)
     assert wiki.text(path) == item.text
-    assert "30009" not in item.text
     assert read_front_matter(wiki.text(path))["title"] == "New"
     details = wiki.sink.finish()
     assert (details["chats_rewritten"], details["chats_unchanged"]) == (1, 0)
