@@ -47,14 +47,14 @@ repo     = "wikis/facts"             # Spine's own clone of the facts wiki
 Then clone the facts wiki and check the setup:
 
 ```bash
-spine wiki init --sink facts         # clones web_url into repo, on branch; writes _meta/wiki.toml
+spine wiki init --sink facts --accepts facts   # clones web_url into repo; writes _meta/wiki.toml
 spine check --sink facts             # the clone, origin, the token, the right to push, the settings
 ```
 
 Every wiki has a maintainer, the facts wiki too: its `_meta/wiki.toml` (see
-[wiki.md](wiki.md)). `spine wiki init --sink facts [--pages yes|no]` writes one where the facts
-wiki has none (you as `maintainer`, `accepts = ["facts"]`, `pages` as given, default `yes`,
-`agents = false`), commits it alone (`spine: wiki settings`) and pushes it; one that is there
+[wiki.md](wiki.md)). `spine wiki init --sink facts --accepts facts [--pages yes|no]` writes one
+where the facts wiki has none (you as `maintainer`, `accepts = ["facts"]`, `pages` as given,
+default `yes`, `agents = false`), commits it alone (`spine: wiki settings`) and pushes it; one that is there
 stays. `spine wiki settings --sink facts` shows and changes it as for a wiki. A facts sink
 without a valid file does not run: `sink 'facts': <repo>: no _meta/wiki.toml; run `spine wiki
 init`` (rc 2, no LLM call), and `spine check` names it.

@@ -1,5 +1,5 @@
-"""The two LLM calls of a wiki's facts step: which page a fact belongs on, and which exact text edits
-put the facts of one page on it. The prompts are package files; the message layout and the
+"""The two LLM calls of a wiki's facts step: which page a fact belongs on, and which exact text
+edits put the facts of one page on it. The prompts are package files; the message layout and the
 response schemas are mechanics."""
 from __future__ import annotations
 
@@ -79,10 +79,10 @@ def _check_values(edits: list[Edit], facts: list[Fact]) -> None:
 
 
 def _value_error(number: int, edit: Edit, facts: list[Fact]) -> str | None:
-    """What _check_values says of the edit `number`, or None. A number counts only in a line
-    of `new` the edit changes or adds (one that is not a line of `old`, spaces at line ends not
-    counted): a row the edit keeps as it is does not carry the fact (30010 of another service, kept, beside a new row with
-    30012)."""
+    """What _check_values says of the edit `number`, or None. A number counts only in a line of
+    `new` the edit changes or adds (one that is not a line of `old`, spaces at line ends not
+    counted): a row the edit keeps as it is does not carry the fact (30010 of another service, kept,
+    beside a new row with 30012)."""
     if edit.kind != "change":
         return None
     kept = {line.rstrip() for line in edit.old.split("\n")}    # spaces at the end: no change

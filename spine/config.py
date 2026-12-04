@@ -1066,8 +1066,9 @@ def config_from_text(text: str, path) -> Config:
     for sink in sinks.values():
         if sink.with_author and author is None:
             raise ConfigError("config.author_needed", name=sink.name)
-    # A wiki's chat files carry `author: "spine:<author>"`: it needs one that names chat files. Imported here: spine.wiki.authors loads the chat files'
-    # module, which loads spine.enrich, which imports this module.
+    # A wiki's chat files carry `author: "spine:<author>"`: it needs one that names chat files.
+    # Imported here: spine.wiki.authors loads the chat files' module, which loads spine.enrich,
+    # which imports this module.
     from spine.wiki.authors import name_problem
     named = next((sink for sink in sinks.values() if sink.provider == "wiki"), None)
     if named is not None:

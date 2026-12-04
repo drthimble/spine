@@ -190,8 +190,9 @@ timeout = 120                            # seconds per request (default 120)
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
 # timeout, content; it needs [enrich]. Without `wiki` it is a local repo, which
 # `spine wiki init --sink home --pages no` creates (chat files only: no topic pages, no LLM).
-# Whether a wiki gets topic pages, and who writes them, is its own _meta/wiki.toml, which
-# `spine wiki init` writes and `spine wiki settings` changes, not spine.toml.
+# What a wiki takes in (chats, facts), whether it gets topic pages and who writes them is its
+# own _meta/wiki.toml, which `spine wiki init` writes (--accepts, --pages) and `spine wiki
+# settings` changes, not spine.toml.
 # [sinks.home]
 # provider       = "wiki"
 # repo           = "wikis/home"           # a git repo of its own (required)
@@ -238,10 +239,12 @@ timeout = 120                            # seconds per request (default 120)
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
 
-# The facts wiki (docs/facts.md), a wiki sink whose _meta/wiki.toml has accepts = ["facts"]: a
-# sync writes the confirmed hard facts of your shared chats into _facts/<author>.json; the
-# maintainer's instance compares them with the human pages, and each difference becomes a
-# proposal they confirm or reject. Needs [enrich]; `spine wiki init --sink facts` clones it.
+# The facts wiki (docs/facts.md): a wiki like any other, whose _meta/wiki.toml takes facts
+# (accepts = ["facts"]) and no chats. A sync writes the confirmed hard facts of your shared chats
+# into _facts/<author>.json; the maintainer's instance compares them with the human pages, and
+# each difference becomes a proposal they confirm or reject. Needs [enrich].
+# `spine wiki init --sink facts --accepts facts` clones it and, where it has no _meta/wiki.toml
+# yet, writes one that takes facts only (add `--pages no` for no topic pages).
 # [sinks.facts]
 # provider          = "wiki"
 # wiki              = "facts"             # a connection with a token

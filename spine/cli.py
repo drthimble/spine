@@ -799,20 +799,18 @@ def _summary_line(summary: SyncSummary) -> str:
 
 def _print_finish(details: dict) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
-    `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per
-    [path, reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the
-    maintainer's basket stops for the run), a `FACTS FAILED <page>: <reason>` line per [page,
-    reason] of a wiki's `facts_failed_pages` (the pages whose edits could not be had), a
-    `FACTS DROPPED <page>: <reason>` line per [page, reason] of its `facts_dropped_edits` (an
-    invalid edit left out, the page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error` (the routing
-    call failed) and a `NOT WRITTEN
-    <path>: not spine's` line per path of its `foreign` (a wiki's file a human adopted or whose
-    front matter cannot be read: no failure) and, for a wiki that accepts no chats and left
-    some out (`chats_not_accepted` above 0), one `NOTE: <wiki.chats_not_accepted>` line, then the
-    other values
-    as `finish: key=value …`. A `publish_error` of the wiki's publish is a `PUBLISH FAILED:
-    <error>` line. True if a page failed, a facts
-    file, the facts' routing or publishing did."""
+    `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per [path,
+    reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the maintainer's
+    basket stops for the run), a `FACTS FAILED <page>: <reason>` line per [page, reason] of a wiki's
+    `facts_failed_pages` (the pages whose edits could not be had), a `FACTS DROPPED <page>:
+    <reason>` line per [page, reason] of its `facts_dropped_edits` (an invalid edit left out, the
+    page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error`
+    (the routing call failed) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
+    (a wiki's file a human adopted or whose front matter cannot be read: no failure) and, for a wiki
+    that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
+    <wiki.chats_not_accepted>` line, then the other values as `finish: key=value …`. A
+    `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
+    failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     facts_files = rest.pop("facts_files", None) or []
@@ -957,18 +955,24 @@ def _rewrite_progress(i: int, n: int, chat_id: str, status: str) -> None:
 
 def _cmd_wiki_init(args) -> int:
     """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki;
-    wiring.wiki_sink) into its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
-    without a forge gets a fresh git repository in its repo (init_local_wiki); a git
-    repository there already is left as it is. Needs no [enrich], and does not check the repo
-    as sync does (that refuses a missing one). Then the wiki gets its settings
-    (_init_settings). rc 2:
-    a token that cannot be read, a clone that fails (one the forge refuses names the token's
-    source, wiring.token_source), a repo that is no clone of it (without a forge: no git
-    repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
-    repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
+    wiring.wiki_sink) into its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a
+    clone of it already is left as it is. A wiki without a forge gets a fresh git repository in its
+    repo (init_local_wiki); a git repository there already is left as it is. Needs no [enrich], and
+    does not check the repo as sync does (that refuses a missing one). Then the wiki gets its
+    settings (_init_settings): those a new _meta/wiki.toml would get (--accepts, _accepts_of, and
+    --pages) are checked first, before anything is cloned. rc 2: settings WikiSettings refuses
+    (`wiki init: <why>`), a token that cannot be read, a clone that fails (one the forge refuses
+    names the token's source, wiring.token_source), a repo that is no clone of it (without a forge:
+    no git repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>':
+    wiki repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
     the result ("cloned", "created" or "present") and `settings` ("written" or "present")."""
     sink_cfg = wiring.wiki_sink(args._config, args.sink)
     name = sink_cfg.name
+    try:
+        new = WikiSettings(args._config.author, _accepts_of(args.accepts),
+                           pages=args.pages == "yes")
+    except WikiSettingsError as exc:
+        return _error(args, f"wiki init: {exc}")
     try:
         if sink_cfg.forge is None:
             result = init_local_wiki(Path(sink_cfg.repo))
@@ -992,18 +996,28 @@ def _cmd_wiki_init(args) -> int:
         print(f"wiki init: created a git repository in {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
-    return _init_settings(args, sink_cfg, pull=result == "present", record=record)
+    return _init_settings(args, sink_cfg, new, pull=result == "present", record=record)
 
 
-def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> int:
+def _accepts_of(text: str | None) -> tuple[str, ...] | None:
+    """What a wiki takes, from a comma-separated --accepts (`chats,facts`; blanks and empty
+    parts dropped, so "" is nothing); None when not given."""
+    if text is None:
+        return None
+    return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
+                   record: dict) -> int:
     """The settings of the wiki `sink_cfg` that `spine wiki init` has set up, built by
     wiring.sink_for: a repo that was there already (`pull`) first brings the forge's branch in
-    (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as it is and counts (one
-    that cannot be read or used is wiring.present_settings' SinkSetupError, rc 2); a wiki's
-    working copy with a file of the old format (old_format_file: a wiki from before the page
-    model) is refused, rc 2, coded `wiki.old_format`, nothing written; else it is written with
-    spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it
-    (yes unless no) and agents = false. Either way it is committed and published
+    (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as
+    it is and counts, whatever `new` says (one that cannot be read or used is
+    wiring.present_settings' SinkSetupError, rc 2); a wiki's working copy with a file of the old
+    format (old_format_file: a wiki from before the page model) is refused, rc 2, coded
+    `wiki.old_format`, nothing written; else `new` is written: spine.toml's author as the
+    maintainer, accepts as --accepts gives it (default chats), pages as --pages gives it (yes
+    unless no) and agents = false. Either way it is committed and published
     (_commit_settings), so a file an earlier call wrote but could not commit gets its commit
     now. `record` gets `settings`: "present" or "written"."""
     name = sink_cfg.name
@@ -1021,7 +1035,7 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
     if old is not None:
         refused = Message("wiki.old_format", {"path": repo, "file": old})
         return _error(args, coded(f"sink {name!r}: {refused.text}", refused))
-    settings = WikiSettings(args._config.author, ("chats",), pages=args.pages == "yes")
+    settings = new
     try:
         write_settings(repo, settings)
     except OSError as exc:
@@ -1073,8 +1087,7 @@ def _cmd_wiki_settings(args) -> int:
     sink_cfg = wiring.wiki_sink(cfg, args.sink)
     changes = {key: value for key, value in (
         ("maintainer", args.maintainer),
-        ("accepts", None if args.accepts is None
-         else tuple(part.strip() for part in args.accepts.split(",") if part.strip())),
+        ("accepts", _accepts_of(args.accepts)),
         ("pages", None if args.pages is None else args.pages == "yes"),
         ("agents", None if args.agents is None else args.agents == "yes")) if value is not None}
     resolved, sink = wiring.sink_for(cfg, sink_cfg)
@@ -1512,9 +1525,9 @@ def _cmd_facts_list(args) -> int:
 
 def _cmd_facts_show(args) -> int:
     """`spine facts show ID`: the proposal's page and kind, its facts (`fact <id>: ` and
-    decide.fact_line, the id for `reject --fact`), the LLM's reason and the edit as a diff with 5 lines of context against the page in the clone
-    as it is (nothing pulled), or `the place changed`. rc 2 for an unknown id or a page that
-    cannot be read."""
+    decide.fact_line, the id for `reject --fact`), the LLM's reason and the edit as a diff with 5
+    lines of context against the page in the clone as it is (nothing pulled), or `the place
+    changed`. rc 2 for an unknown id or a page that cannot be read."""
     sink_cfg = _facts_sink(args)
     with closing(FactStore(_resolve_db(args), readonly=True)) as store:
         try:
@@ -2028,6 +2041,9 @@ def _build_parser() -> argparse.ArgumentParser:
                            "git init its repo; a repo already set up is left as it is; a wiki "
                            "without _meta/wiki.toml gets one (you as its maintainer), committed "
                            "and pushed")
+    pi.add_argument("--accepts", default="chats", metavar="LIST",
+                    help="a new _meta/wiki.toml: what the wiki takes, comma-separated: chats, "
+                         "facts (default chats; empty: nothing)")
     pi.add_argument("--pages", choices=yes_no, default="yes",
                     help="a new _meta/wiki.toml: whether you build the wiki's topic pages "
                          "(default yes)")

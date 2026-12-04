@@ -82,16 +82,15 @@ SETTLED = ("confirmed", "rejected", "same", "unrouted", "failed")
 
 
 class FactStore:
-    """The facts inbox (the basket) and the open proposals of a wiki sink, in the SSOT file
-    (mutable tables, like ApprovalStore; the events table stays append-only). One inbox entry
-    per (sink, norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user,
-    title, chat file) and its chat's tags; take sets it from the users' facts files. An open entry
-    belongs to at most one proposal, an edit of one of the wiki's human pages, confirmed or
-    rejected later. An entry that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone,
-    settled, until it ages out (expire): the same fact delivered again neither comes back nor
-    costs an LLM call; only another value re-opens it. No method but take sees a settled entry:
-    they are not unassigned, not counted, never on a proposal. Every method that writes is one
-    transaction."""
+    """The facts inbox (the basket) and the open proposals of a wiki sink, in the SSOT file (mutable
+    tables, like ApprovalStore; the events table stays append-only). One inbox entry per (sink,
+    norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user, title, chat file)
+    and its chat's tags; take sets it from the users' facts files. An open entry belongs to at most
+    one proposal, an edit of one of the wiki's human pages, confirmed or rejected later. An entry
+    that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone, settled, until it
+    ages out (expire): the same fact delivered again neither comes back nor costs an LLM call; only
+    another value re-opens it. No method but take sees a settled entry: they are not unassigned, not
+    counted, never on a proposal. Every method that writes is one transaction."""
 
     def __init__(self, db_path: str | Path, *, readonly: bool = False):
         """The inbox in the SSOT file `db_path`. `readonly` is for readers (see
@@ -103,16 +102,16 @@ class FactStore:
     def take(self, sink: str, facts: Sequence[Fact]) -> tuple[int, int]:
         """Set the basket of `sink` from `facts`, the newest fact per key and scope of all the
         users' facts files (at most one per norm(topic + " " + key) and norm(scope), else
-        ValueError): the files are the truth, whatever the dates. A fact without an entry is
-        added, open. One with the same value, exactly, only takes the evidence (chat, date,
-        user, title, chat file, tags, kind, status, origin): its proposal stays, and a settled
-        entry stays settled, aging from its decision; only an `unrouted` one whose tags changed
-        (as a set) is open again, as a page may match them now (not counted as new). One with
-        another value overwrites the entry (it keeps its id): open again, its proposal deleted,
-        that proposal's other entries unassigned. Then every open entry of `sink` whose key is in none of `facts` is deleted,
-        with its proposal (whose other entries become unassigned); settled entries (tombstones)
-        stay until they age out (expire). Returns (new: added or overwritten, gone: open entries
-        deleted). One transaction."""
+        ValueError): the files are the truth, whatever the dates. A fact without an entry is added,
+        open. One with the same value, exactly, only takes the evidence (chat, date, user, title,
+        chat file, tags, kind, status, origin): its proposal stays, and a settled entry stays
+        settled, aging from its decision; only an `unrouted` one whose tags changed (as a set) is
+        open again, as a page may match them now (not counted as new). One with another value
+        overwrites the entry (it keeps its id): open again, its proposal deleted, that proposal's
+        other entries unassigned. Then every open entry of `sink` whose key is in none of `facts` is
+        deleted, with its proposal (whose other entries become unassigned); settled entries
+        (tombstones) stay until they age out (expire). Returns (new: added or overwritten, gone:
+        open entries deleted). One transaction."""
         by_key: dict[tuple[str, str], Fact] = {}
         for fact in facts:
             if fact_key(fact) in by_key:

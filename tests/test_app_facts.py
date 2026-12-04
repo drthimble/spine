@@ -202,7 +202,7 @@ def test_nav_shows_count(client, inst):
     assert _page(client, "/").one("nav").one('a[href="/facts"]').chips == []
 
 
-def test_no_facts_sink_no_nav_entry(client, inst):
+def test_no_wiki_whose_facts_are_decided_here_no_nav_entry(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _page(client, "/").one("nav").all('a[href="/facts"]') == []
     inst.config_path.write_text(SOURCE + "aproval = 1\n", encoding="utf-8")      # rejected
@@ -354,7 +354,7 @@ def test_no_per_fact_refuses_a_bad_fact(client, inst, runner):
     assert "kein Ja" in _page(client, "/facts?error=marked").text
 
 
-def test_two_facts_sinks_each_have_their_card(client, inst, runner):
+def test_two_wikis_whose_facts_are_decided_here_each_have_their_card(client, inst, runner):
     """Two wikis whose facts this instance decides, side by side: a card each, with its own
     proposals; the same page in both has an anchor per sink; deciding names the sink of the
     card."""

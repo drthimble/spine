@@ -10,7 +10,8 @@ split gave it (keep_split_labels). A chat file's first front matter line is its 
 of the home wiki (home_chat_file), author line included, with the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
 the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
-chat file (replace_body). A chat file holds no hard facts: they go to the facts wiki only."""
+chat file (replace_body). A chat file holds no hard facts: they go to the user's
+`_facts/<author>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
 from __future__ import annotations
 
 import hashlib

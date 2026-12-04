@@ -1,12 +1,12 @@
 """`spine check`: the configuration and what it reaches, checked without changing anything. The
-database is opened read-only (a missing one is not created), the sources are only listed (a
-single file opened for reading), the [enrich] files read and its model asked a few test
-questions (spine.enrich.thinking.probe_thinking), the sinks built as `spine delete` builds
-them (no enrichment store: nothing opens the database for writing) and asked once through their
-optional `probe()` (spine/probe.py: one bounded GET); a wiki with a forge has its
-origin read from git's configuration and its branch's rights read from the forge's API (no
-fetch, no commit, no push), and before spine wiki init has cloned its repo, the forge asked
-about the repository, the token's right to push and the branch. A wiki's working copy has its settings read (_meta/wiki.toml). No detail holds a key or
+database is opened read-only (a missing one is not created), the sources are only listed (a single
+file opened for reading), the [enrich] files read and its model asked a few test questions
+(spine.enrich.thinking.probe_thinking), the sinks built as `spine delete` builds them (no enrichment
+store: nothing opens the database for writing) and asked once through their optional `probe()`
+(spine/probe.py: one bounded GET); a wiki with a forge has its origin read from git's configuration
+and its branch's rights read from the forge's API (no fetch, no commit, no push), and before spine
+wiki init has cloned its repo, the forge asked about the repository, the token's right to push and
+the branch. A wiki's working copy has its settings read (_meta/wiki.toml). No detail holds a key or
 a token: every message it passes on names a secret's source, never its value."""
 from __future__ import annotations
 
@@ -304,21 +304,20 @@ def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
 
 
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
-    """A wiki sink with a forge whose repo is not there yet: its token read and its forge
-    built as for a run (wiring.wiki_forge), then the forge asked what the clone and the first
-    push need: that it shows the repository (Forge.repository), that the token may push to it
-    (spine pushes its branch there), and that the repository
-    is empty or has the branch (Forge.has_branch; else missing_branch_message with
-    Forge.branches). Always a fail, since a run fails without the repo. A problem that would
-    make spine wiki init fail as well is the detail alone: a token that cannot be read, the
-    forge's error (_forge_failure), `the token cannot push to <full_name>: …` (full_name the
-    project path: owner/repo, or group/…/project on GitLab), the missing branch. Else cloning is
-    the next step: `wiki repo <repo> does not exist (run spine wiki init); the forge is ready:
-    <full_name> <empty|has branch '<branch>'>, <the token can push|no token: …>`. Without a token git clones and pushes with your own
-    credentials, which the API does not see: the right to push is not asked, and a repository
-    the forge does not show to an anonymous user is `…; the forge was not checked: …`. GETs
-    only while all is well (at most two on Forgejo, three on GitHub, four on GitLab with a token), nothing
-    written."""
+    """A wiki sink with a forge whose repo is not there yet: its token read and its forge built as
+    for a run (wiring.wiki_forge), then the forge asked what the clone and the first push need: that
+    it shows the repository (Forge.repository), that the token may push to it (spine pushes its
+    branch there), and that the repository is empty or has the branch (Forge.has_branch; else
+    missing_branch_message with Forge.branches). Always a fail, since a run fails without the repo.
+    A problem that would make spine wiki init fail as well is the detail alone: a token that cannot
+    be read, the forge's error (_forge_failure), `the token cannot push to <full_name>: …`
+    (full_name the project path: owner/repo, or group/…/project on GitLab), the missing branch. Else
+    cloning is the next step: `wiki repo <repo> does not exist (run spine wiki init); the forge is
+    ready: <full_name> <empty|has branch '<branch>'>, <the token can push|no token: …>`. Without a
+    token git clones and pushes with your own credentials, which the API does not see: the right to
+    push is not asked, and a repository the forge does not show to an anonymous user is `…; the
+    forge was not checked: …`. GETs only while all is well (at most two on Forgejo, three on GitHub,
+    four on GitLab with a token), nothing written."""
     try:
         forge, token = wiring.wiki_forge(sink)
     except ValueError as exc:

@@ -62,9 +62,10 @@ class _FactsSetup:
     accepts = ["facts"], no topic pages), pushed from `web` (the forge's web editor); `repo` its
     clone. FORGES["forgejo"] builds a FakeForge, the token is in SPINE_TEST_TOKEN, every wiki
     connection clones origin, and wiring.build_llm_client gives FakeChatClients of `replies`
-    (the EnrichConfig of each kept in `built`)."""
+    (the EnrichConfig of each kept in `built`). Without `settings` origin has no
+    _meta/wiki.toml, without `clone` the repo is not cloned yet."""
 
-    def __init__(self, tmp_path, monkeypatch):
+    def __init__(self, tmp_path, monkeypatch, *, settings: bool = True, clone: bool = True):
         from spine import wiring
         from spine.wiki.forges import FORGES
         from tests.fakes import FakeChatClient
@@ -82,14 +83,16 @@ class _FactsSetup:
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         self.web = init_repo(tmp_path / "web")
         git(self.web, "remote", "add", "origin", str(self.origin))
-        write_wiki_settings(self.web, commit=False, accepts=["facts"], pages=False)
+        if settings:
+            write_wiki_settings(self.web, commit=False, accepts=["facts"], pages=False)
         (self.web / PAGE).parent.mkdir(parents=True)
         (self.web / PAGE).write_text(PAGE_TEXT, encoding="utf-8")
         git(self.web, "add", "-A")
         git(self.web, "commit", "-q", "-m", "the facts wiki")
         git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
         self.repo = tmp_path / "facts"
-        git(tmp_path, "clone", "-q", self.origin.as_uri(), str(self.repo))
+        if clone:
+            git(tmp_path, "clone", "-q", self.origin.as_uri(), str(self.repo))
         self.forge = FakeForge()
         monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(lambda url, token: self.forge))
         clone_from(monkeypatch, self.origin)
@@ -177,6 +180,49 @@ def test_the_facts_step_asks_the_llm_in_the_strict_mode(tmp_path, monkeypatch, c
     s.built.clear()
     main(["sync", "--config", str(s.cfg)])
     assert [c.sampling for c in s.built] == [{"temperature": 0.0, "top_p": 0.9}]
+
+
+@needs_git
+@pytest.mark.parametrize("pages", ["yes", "no"])
+def test_wiki_init_makes_a_new_facts_only_wiki(tmp_path, monkeypatch, capsys, pages):
+    """A new wiki without _meta/wiki.toml: `spine wiki init --sink facts --accepts facts` writes
+    it with accepts = ["facts"] (you its maintainer, pages as --pages says), commits it alone and
+    pushes it; the next sync writes no chat file, only the user's facts file, and proposes."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, committed_files, git
+    s = _FactsSetup(tmp_path, monkeypatch, settings=False, clone=False)
+    capsys.readouterr()
+    assert main(["wiki", "init", "--sink", "facts", "--accepts", "facts", "--pages", pages,
+                 "--config", str(s.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: cloned {WEB_URL} into {s.repo}",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages {pages})",
+        "  pushed to main"]
+    assert read_settings(s.repo) == WikiSettings(AUTHOR, ("facts",), pages == "yes", False)
+    assert commits(s.repo) == ["spine: wiki settings", "the facts wiki"]
+    assert committed_files(s.repo) == ["_meta/wiki.toml"]
+    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+    files = git(s.origin, "ls-tree", "-r", "--name-only", "main").stdout.splitlines()
+    assert OWN_FILE in files and not any(f.startswith("chats/") for f in files)
+    assert len(s.proposals()) == 1
+
+
+@needs_git
+def test_wiki_init_accepts_only_what_a_wiki_takes(tmp_path, monkeypatch, capsys):
+    """--accepts with a value a wiki does not take: rc 2 before anything is cloned; a settings
+    file that is there wins over --accepts."""
+    from spine.wiki.settings import read_settings
+    s = _FactsSetup(tmp_path, monkeypatch, clone=False)
+    capsys.readouterr()
+    assert main(["wiki", "init", "--sink", "facts", "--accepts", "facts,pages",
+                 "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "wiki init: _meta/wiki.toml: accepts: 'pages' is not one of chats, facts"]
+    assert not s.repo.exists()
+    assert main(["wiki", "init", "--sink", "facts", "--accepts", "chats",
+                 "--config", str(s.cfg)]) == 0
+    assert read_settings(s.repo).accepts == ("facts",)
 
 
 @needs_git
