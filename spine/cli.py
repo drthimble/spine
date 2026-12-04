@@ -960,14 +960,13 @@ def _cmd_wiki_init(args) -> int:
     (spine.wiki.init.init_wiki); a repo that is a clone of it already is left as it is. A wiki
     without a forge gets a fresh git repository in its repo (init_local_wiki); a git
     repository there already is left as it is. Needs no [enrich], and does not check the repo
-    as sync does (that refuses a missing one). A wiki (not a facts sink) then gets its settings
-    (_init_settings). rc 2:
+    as sync does (that refuses a missing one). Then the wiki, a facts sink's facts wiki too,
+    gets its settings (_init_settings). rc 2:
     a token that cannot be read, a clone that fails (one the forge refuses names the token's
     source, wiring.token_source), a repo that is no clone of it (without a forge: no git
     repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
     repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
-    the result ("cloned", "created" or "present"), for a wiki also `settings` ("written" or
-    "present")."""
+    the result ("cloned", "created" or "present") and `settings` ("written" or "present")."""
     sink_cfg = wiring.init_sink(args._config, args.sink)
     name = sink_cfg.name
     try:
@@ -993,24 +992,25 @@ def _cmd_wiki_init(args) -> int:
         print(f"wiki init: created a git repository in {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
-    if sink_cfg.provider != "wiki":                 # a facts sink's facts wiki
-        return 0
     return _init_settings(args, sink_cfg, pull=result == "present", record=record)
 
 
 def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> int:
-    """The settings of the wiki `sink_cfg` that `spine wiki init` has set up: a repo that was
-    there already (`pull`) first brings the forge's branch in (wiring.pull), so a settings file
-    there is found. A _meta/wiki.toml that is there stays as it is and counts (one that cannot
-    be read or used is wiring.present_settings' SinkSetupError, rc 2); a working copy with a
-    file of the old format (old_format_file: a wiki from before the page model) is refused,
-    rc 2, coded `wiki.old_format`, nothing written; else it is written with
-    spine.toml's author as the maintainer, accepts = ["chats"], pages as --pages gives it (yes
-    unless no) and agents = false. Either way it is committed and published (_commit_settings),
-    so a file an earlier call wrote but could not commit gets its commit now. `record` gets
-    `settings`: "present" or "written"."""
+    """The settings of the wiki `sink_cfg` (a wiki, or a facts sink's facts wiki) that `spine
+    wiki init` has set up, built by wiring.settings_sink_for: a repo that was there already
+    (`pull`) first brings the forge's branch in (wiring.pull; a facts wiki fast-forward), so a
+    settings file there is found. A _meta/wiki.toml that is there stays as it is and counts (one
+    that cannot be read or used is wiring.present_settings' SinkSetupError, rc 2); a wiki's
+    working copy with a file of the old format (old_format_file: a wiki from before the page
+    model) is refused, rc 2, coded `wiki.old_format`, nothing written (a facts wiki holds
+    people's pages, never Spine's old format); else it is written with spine.toml's author as
+    the maintainer, accepts = ["chats"] (a facts wiki: ["facts"]), pages as --pages gives it
+    (yes unless no) and agents = false. Either way it is committed and published
+    (_commit_settings), so a file an earlier call wrote but could not commit gets its commit
+    now. `record` gets `settings`: "present" or "written"."""
     name = sink_cfg.name
-    resolved, sink = wiring.sink_for(args._config, sink_cfg)
+    facts = sink_cfg.provider == "facts"
+    resolved, sink = wiring.settings_sink_for(args._config, sink_cfg)
     if pull:
         wiring.pull(name, sink)
     repo = Path(sink_cfg.repo)
@@ -1020,11 +1020,12 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
         print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
               f"pages {'yes' if settings.pages else 'no'})")
         return _commit_settings(args, resolved, sink)
-    old = old_format_file(repo)
+    old = None if facts else old_format_file(repo)
     if old is not None:
         refused = Message("wiki.old_format", {"path": repo, "file": old})
         return _error(args, coded(f"sink {name!r}: {refused.text}", refused))
-    settings = WikiSettings(resolved.author, pages=args.pages == "yes")
+    settings = WikiSettings(args._config.author, ("facts",) if facts else ("chats",),
+                            pages=args.pages == "yes")
     try:
         write_settings(repo, settings)
     except OSError as exc:
@@ -1038,17 +1039,20 @@ def _init_settings(args, sink_cfg: SinkConfig, *, pull: bool, record: dict) -> i
 def _commit_settings(args, resolved, sink) -> int:
     """Commit the wiki's _meta/wiki.toml alone (`spine: wiki settings`, the author spine.toml's)
     when it differs from HEAD (changed or untracked: also a file an earlier call wrote but could
-    not commit; a sync never commits it), and publish as every change of the wiki is (pushed, or
-    a pull request, which is named; nothing when there is nothing to publish); rc 2 when the
-    commit fails (`sink '<name>': <why>`) or publishing does (`sink '<name>':
-    _meta/wiki.toml committed, but publish failed: <why>`: the next run publishes it)."""
+    not commit; a sync never commits it), and publish as every change of the wiki is (the
+    sink's `publisher`: pushed, or a pull request, which is named; nothing without a publisher
+    or when there is nothing to publish); rc 2 when the commit fails (`sink '<name>': <why>`)
+    or publishing does (`sink '<name>': _meta/wiki.toml committed, but publish failed: <why>`:
+    the next run publishes it)."""
     name = resolved.config.name
     try:
         commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
+    publisher = sink.publisher             # a WikiSink's or a FactsSink's (settings_sink_for)
     try:
-        published = sink.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT)
+        published = ({} if publisher is None
+                     else publisher.publish(SETTINGS_SUBJECT, SETTINGS_SUBJECT))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish failed: "
                             f"{exc}")
@@ -1061,26 +1065,27 @@ def _commit_settings(args, resolved, sink) -> int:
 
 def _cmd_wiki_settings(args) -> int:
     """`spine wiki settings` shows or changes the settings of a wiki (--sink, else the home
-    wiki; wiring.wiki_sink), its _meta/wiki.toml. The wiki is built as `spine delete` builds it
-    (wiring.sink_for: its repo and forge checked). Without an option it prints the settings as
-    the working copy holds them, one `key = value` line each. With options (--maintainer,
-    --accepts, --pages, --agents) the forge's branch is pulled first, and only the maintainer
-    (spine.toml's author) may change them (`wiki.not_maintainer`); the new settings are checked
-    as a settings file is (WikiSettings), written, committed and published (_commit_settings),
-    and printed after `wiki settings: _meta/wiki.toml written|unchanged`; an unchanged file is
-    committed and published all the same where git does not hold it yet. rc 2 without a
-    settings file (`wiki.settings_missing`), with one that cannot be read or used, for a value
-    it refuses, or when the commit or publishing fails. Recorded as the run's "wiki": the
-    action, the sink and the result ("shown", "written" or "unchanged")."""
+    wiki; a facts sink's facts wiki by its --sink: wiring.init_sink), its _meta/wiki.toml. The
+    wiki is built by wiring.settings_sink_for (a wiki as `spine delete` builds it, its repo and
+    forge checked; a facts sink with its repo checked and its publisher). Without an option it
+    prints the settings as the working copy holds them, one `key = value` line each. With
+    options (--maintainer, --accepts, --pages, --agents) the forge's branch is pulled first, and
+    only the maintainer (spine.toml's author) may change them (`wiki.not_maintainer`); the new
+    settings are checked as a settings file is (WikiSettings), written, committed and published
+    (_commit_settings), and printed after `wiki settings: _meta/wiki.toml written|unchanged`; an
+    unchanged file is committed and published all the same where git does not hold it yet. rc 2
+    without a settings file (`wiki.settings_missing`), with one that cannot be read or used, for
+    a value it refuses, or when the commit or publishing fails. Recorded as the run's "wiki":
+    the action, the sink and the result ("shown", "written" or "unchanged")."""
     cfg = args._config
-    sink_cfg = wiring.wiki_sink(cfg, args.sink)
+    sink_cfg = wiring.init_sink(cfg, args.sink)
     changes = {key: value for key, value in (
         ("maintainer", args.maintainer),
         ("accepts", None if args.accepts is None
          else tuple(part.strip() for part in args.accepts.split(",") if part.strip())),
         ("pages", None if args.pages is None else args.pages == "yes"),
         ("agents", None if args.agents is None else args.agents == "yes")) if value is not None}
-    resolved, sink = wiring.sink_for(cfg, sink_cfg)
+    resolved, sink = wiring.settings_sink_for(cfg, sink_cfg)
     record = {"action": "settings", "sink": sink_cfg.name}
     args._run_details["wiki"] = record
     if changes:
@@ -1090,9 +1095,9 @@ def _cmd_wiki_settings(args) -> int:
         record["result"] = "shown"
         _print_settings(settings)
         return 0
-    if resolved.author != settings.maintainer:
+    if cfg.author != settings.maintainer:
         refused = Message("wiki.not_maintainer", {"maintainer": settings.maintainer,
-                                                  "author": resolved.author})
+                                                  "author": cfg.author})
         return _error(args, coded(f"wiki settings: {refused.text}", refused))
     try:
         new = replace(settings, **changes)
@@ -2036,7 +2041,8 @@ def _build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--pages", choices=yes_no, default="yes",
                     help="a new _meta/wiki.toml: whether you build the wiki's topic pages "
                          "(default yes)")
-    ps = wiki_command("settings", func=_cmd_wiki_settings, sink="the home wiki",
+    ps = wiki_command("settings", func=_cmd_wiki_settings,
+                      sink="the home wiki; a facts sink: its facts wiki",
                       help="show the wiki's settings (_meta/wiki.toml); with options, change "
                            "them (only their maintainer), commit and push")
     ps.add_argument("--maintainer", default=None, metavar="NAME",

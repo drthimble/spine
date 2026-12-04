@@ -8,12 +8,14 @@ import json
 from contextlib import closing
 from datetime import date, timedelta
 
+import pytest
+
 from spine.cli import main
 from spine.facts.store import FactStore
 from spine.log import EventLog
 from tests.cli_helpers import BASE, enrich_block, runs, toml
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import AUTHOR_LINE, ingest_copy, needs_git
+from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy, needs_git
 from tests.test_sink_facts import PAGE, PAGE_TEXT, change, edits, hard_fact, routes
 
 TOKEN = "s3cret-T0ken"
@@ -33,16 +35,18 @@ repo = "facts"
 
 class _FactsSetup:
     """An SSOT with BASE, enriched yesterday with hard_fact(); the facts wiki's forge repository
-    `origin` (a bare repo) holding PAGE, pushed from `web` (the forge's web editor); FORGES
-    ["forgejo"] builds a FakeForge, the token is in SPINE_TEST_TOKEN, every wiki connection
-    clones origin, and wiring.build_llm_client gives FakeChatClients of `replies`. With
-    `clone`, the sink's repo is a clone of origin."""
+    `origin` (a bare repo) holding PAGE and, with `settings`, the wiki's _meta/wiki.toml (the
+    author its maintainer, accepts = ["facts"]), pushed from `web` (the forge's web editor);
+    FORGES["forgejo"] builds a FakeForge, the token is in SPINE_TEST_TOKEN, every wiki
+    connection clones origin, and wiring.build_llm_client gives FakeChatClients of `replies`.
+    With `clone`, the sink's repo is a clone of origin."""
 
-    def __init__(self, tmp_path, monkeypatch, *, clone: bool = True):
+    def __init__(self, tmp_path, monkeypatch, *, clone: bool = True, settings: bool = True):
         from spine import wiring
         from spine.wiki.forges import FORGES
         from tests.fakes import FakeChatClient
-        from tests.wiki_helpers import FakeForge, clone_from, forgejo_stand_in, git, init_repo
+        from tests.wiki_helpers import (FakeForge, clone_from, forgejo_stand_in, git, init_repo,
+                                        write_wiki_settings)
         self.tmp = tmp_path
         self.db = tmp_path / "s.db"
         with closing(EventLog(self.db)) as log:
@@ -55,6 +59,8 @@ class _FactsSetup:
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         self.web = init_repo(tmp_path / "web")
         git(self.web, "remote", "add", "origin", str(self.origin))
+        if settings:
+            write_wiki_settings(self.web, commit=False, accepts=["facts"])
         self.web_commit({PAGE: PAGE_TEXT}, "the facts wiki")
         self.repo = tmp_path / "facts"
         if clone:
@@ -220,18 +226,113 @@ def test_sync_skips_a_facts_sink_whose_clone_is_ahead(tmp_path, monkeypatch, cap
 
 @needs_git
 def test_wiki_init_clones_the_facts_wiki(tmp_path, monkeypatch, capsys):
-    from tests.wiki_helpers import git
+    """`spine wiki init --sink facts` clones the facts wiki; its _meta/wiki.toml from the forge
+    stays as it is (nothing committed), the second call finds both set up."""
+    from tests.wiki_helpers import commits, git
     s = _FactsSetup(tmp_path, monkeypatch, clone=False)
     capsys.readouterr()
     assert main(["wiki", "init", "--sink", "facts", "--config", str(s.cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"wiki init: cloned {WEB_URL} into {s.repo}"]
+        f"wiki init: cloned {WEB_URL} into {s.repo}",
+        f"wiki init: _meta/wiki.toml is there (maintainer {AUTHOR!r}, pages yes)"]
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_TEXT
     assert git(s.repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     assert runs(s.db)[0].details == {"wiki": {"action": "init", "sink": "facts",
-                                              "result": "cloned"}}
+                                              "result": "cloned", "settings": "present"}}
     assert main(["wiki", "init", "--sink", "facts", "--config", str(s.cfg)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"wiki init: {s.repo} is already set up"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: {s.repo} is already set up",
+        f"wiki init: _meta/wiki.toml is there (maintainer {AUTHOR!r}, pages yes)"]
+    assert commits(s.repo) == ["the facts wiki"]
+
+
+@needs_git
+@pytest.mark.parametrize("pages", ["yes", "no"])
+def test_wiki_init_gives_the_facts_wiki_its_settings(tmp_path, monkeypatch, capsys, pages):
+    """A facts wiki without _meta/wiki.toml: `spine wiki init --sink facts` writes it (spine.toml's
+    author its maintainer, accepts = ["facts"], pages as --pages says, agents = false), commits
+    it alone and pushes it to the facts wiki's branch; the sink then runs."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, committed_files, git
+    s = _FactsSetup(tmp_path, monkeypatch, clone=False, settings=False)
+    capsys.readouterr()
+    assert main(["wiki", "init", "--sink", "facts", "--pages", pages,
+                 "--config", str(s.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: cloned {WEB_URL} into {s.repo}",
+        f"wiki init: wrote _meta/wiki.toml (maintainer {AUTHOR!r}, pages {pages})",
+        "  pushed to main"]
+    assert read_settings(s.repo) == WikiSettings(AUTHOR, ("facts",), pages == "yes", False)
+    assert commits(s.repo) == ["spine: wiki settings", "the facts wiki"]
+    assert committed_files(s.repo) == ["_meta/wiki.toml"]
+    assert git(s.origin, "show", "main:_meta/wiki.toml").stdout == (
+        s.repo / "_meta" / "wiki.toml").read_text(encoding="utf-8")
+    assert runs(s.db)[0].details["wiki"]["settings"] == "written"
+    s.replies = [routes(PAGE), edits(change("| 3000 | Grafana |", "| 3001 | Grafana |"))]
+    assert main(["sync", "--config", str(s.cfg)]) == 0
+
+
+@needs_git
+def test_wiki_settings_of_the_facts_wiki(tmp_path, monkeypatch, capsys):
+    """`spine wiki settings --sink facts` shows the facts wiki's settings; --pages no writes them
+    on the forge's branch as it is (fast-forwarded first), commits the file alone and pushes."""
+    from spine.wiki.settings import WikiSettings, read_settings
+    from tests.wiki_helpers import commits, committed_files, git
+    s = _FactsSetup(tmp_path, monkeypatch)
+    s.web_commit({"notes.md": "remote\n"}, "edit in the forge")
+    capsys.readouterr()
+    assert main(["wiki", "settings", "--sink", "facts", "--config", str(s.cfg)]) == 0
+    assert "accepts = [\"facts\"]" in capsys.readouterr().out.splitlines()
+    assert main(["wiki", "settings", "--sink", "facts", "--pages", "no",
+                 "--config", str(s.cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "wiki settings: _meta/wiki.toml written"
+    assert out[-1] == "  pushed to main"
+    assert read_settings(s.repo) == WikiSettings(AUTHOR, ("facts",), False, False)
+    assert (s.repo / "notes.md").exists()
+    assert commits(s.repo)[0] == "spine: wiki settings"
+    assert committed_files(s.repo) == ["_meta/wiki.toml"]
+    assert git(s.origin, "show", "main:_meta/wiki.toml").stdout.count("pages = false") == 1
+    assert runs(s.db)[0].details == {"wiki": {"action": "settings", "sink": "facts",
+                                              "result": "written"}}
+
+
+@needs_git
+def test_a_facts_sink_without_settings_does_not_run(tmp_path, monkeypatch, capsys):
+    """A facts wiki without _meta/wiki.toml: the sink is skipped (rc 2) with the coded
+    wiki.settings_missing, before any LLM client is built; nothing goes into its inbox."""
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    s = _FactsSetup(tmp_path, monkeypatch, settings=False)
+    error = f"sink 'facts': {s.repo}: no _meta/wiki.toml; run `spine wiki init`"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(s.cfg)]) == 2
+    assert_said(capsys.readouterr().out, "wiki.settings_missing", error)
+    monkeypatch.delenv(MESSAGES_ENV)
+    assert main(["sync", "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert s.built == [] and s.clients == []
+    with closing(FactStore(s.db)) as store:
+        assert store.inbox_count("facts") == 0
+
+
+@needs_git
+def test_a_facts_sink_with_an_invalid_maintainer_does_not_run(tmp_path, monkeypatch, capsys):
+    """A maintainer the settings refuse (`a:b`): the sink is skipped (rc 2), the message names
+    the file and the key, no LLM client is built."""
+    from tests.wiki_helpers import git
+    s = _FactsSetup(tmp_path, monkeypatch, settings=False)
+    (s.repo / "_meta").mkdir()
+    (s.repo / "_meta" / "wiki.toml").write_text('maintainer = "a:b"\n', encoding="utf-8")
+    git(s.repo, "add", "_meta/wiki.toml")
+    git(s.repo, "commit", "-q", "-m", "settings")
+    git(s.repo, "push", "-q", "origin", "main")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(s.cfg)]) == 2
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("sink 'facts': _meta/wiki.toml: maintainer")
+    assert s.built == []
 
 
 @needs_git

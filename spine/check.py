@@ -63,8 +63,8 @@ def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
     [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
-    [enrich]), every sink (in spine.toml's order; a wiki may have a second line for its
-    settings, _check_settings); each result is yielded as its check
+    [enrich]), every sink (in spine.toml's order; a wiki or a facts sink may have a second line
+    for its settings, _check_settings); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of "db", "sources", "enrich" and to the sinks named
     `sink:<name>` (a name spine.toml does not define is a fail line); None checks everything."""
@@ -92,7 +92,7 @@ def iter_checks(cfg: Config, *, db: str,
     for name in names:
         yield _check_sink(cfg, name)
         sink = cfg.sinks.get(name)
-        if sink is not None and sink.provider == "wiki":
+        if sink is not None and sink.provider in ("wiki", "facts"):
             settings = _check_settings(cfg, sink)
             if settings is not None:
                 yield settings
@@ -284,12 +284,13 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
 
 
 def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
-    """The settings of the wiki `sink` in its working copy (wiring.wiki_settings): a fail when
-    its _meta/wiki.toml is missing (`wiki.settings_missing`: the wiki does not run), cannot be
-    read or is invalid; an ok line `pages built by <maintainer>` when another instance builds
-    its pages, `no topic pages (pages = false)` when nobody does; None when this instance builds
-    them (builds_pages with spine.toml's author), and before the wiki has a working copy
-    (check_repo refuses it: the sink's own line says why)."""
+    """The settings of the wiki `sink` (a wiki or a facts sink: its facts wiki) in its working
+    copy (wiring.wiki_settings): a fail when its _meta/wiki.toml is missing
+    (`wiki.settings_missing`: the sink does not run), cannot be read or is invalid; an ok line
+    `pages built by <maintainer>` when another instance builds its pages, `no topic pages
+    (pages = false)` when nobody does; None when this instance builds them (builds_pages with
+    spine.toml's author), and before the wiki has a working copy (check_repo refuses it: the
+    sink's own line says why)."""
     subject = f"sink {sink.name!r}"
     try:
         check_repo(sink.repo)

@@ -1137,16 +1137,18 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
 class _ForgeFacts:
     """A facts sink on the connection [wikis.facts] (Forgejo's WEB_URL, the token in
     SPINE_TEST_TOKEN) with [enrich]: its repo, unless `clone` is false, has the bare repository
-    o/wiki.git as its origin (what the connection clones, clone_from); FORGES["forgejo"] builds
-    `forge` (a FakeForge)."""
+    o/wiki.git as its origin (what the connection clones, clone_from) and, with `settings`, its
+    _meta/wiki.toml (accepts = ["facts"]); FORGES["forgejo"] builds `forge` (a FakeForge)."""
 
-    def __init__(self, tmp_path, monkeypatch, *, clone=True):
-        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo
+    def __init__(self, tmp_path, monkeypatch, *, clone=True, settings=True):
+        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo, write_wiki_settings
         self.repo = tmp_path / "facts"
         origin = tmp_path / "o" / "wiki.git"
         clone_from(monkeypatch, origin)
         if clone:
             init_repo(self.repo)
+            if settings:
+                write_wiki_settings(self.repo, accepts=["facts"])
             git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
             git(self.repo, "remote", "add", "origin", origin.as_uri())
         self.forge = FakeForge()
@@ -1186,6 +1188,32 @@ def test_check_facts_requires_direct_push(tmp_path, monkeypatch, protected, why)
         f"{why}: Spine writes confirmed facts directly, without a pull request; give the "
         f"token's user the right to push to main (check the token in token_env "
         f"SPINE_TEST_TOKEN)")
+
+
+@needs_git
+def test_check_facts_has_a_line_for_its_settings(tmp_path, monkeypatch):
+    """A facts wiki's clone has its _meta/wiki.toml checked as a wiki's: a fail line for a
+    missing file (coded wiki.settings_missing: the sink does not run) or one it cannot use, an
+    ok line for pages another instance builds, none while this instance builds them."""
+    from spine.messages import messages_of
+    from tests.wiki_helpers import write_wiki_settings
+    facts = _ForgeFacts(tmp_path, monkeypatch, settings=False)
+    facts.forge.rights = (False, True)
+    ok = CheckResult("ok", "sink 'facts'", "can push to main")
+    sink, missing = _sinks(tmp_path, facts.text, "facts")
+    assert sink == ok
+    assert (missing.status, missing.detail) == (
+        "fail", f"{facts.repo}: no _meta/wiki.toml; run `spine wiki init`")
+    assert [m.code for m in messages_of(missing.detail)] == ["wiki.settings_missing"]
+    (facts.repo / "_meta").mkdir()
+    (facts.repo / "_meta" / "wiki.toml").write_text('maintainer = "a:b"\n', encoding="utf-8")
+    invalid = _sinks(tmp_path, facts.text, "facts")[1]
+    assert invalid.status == "fail" and invalid.detail.startswith("_meta/wiki.toml: maintainer")
+    write_wiki_settings(facts.repo, accepts=["facts"], maintainer="Bea")
+    assert _sinks(tmp_path, facts.text, "facts") == [
+        ok, CheckResult("ok", "sink 'facts'", "pages built by Bea")]
+    write_wiki_settings(facts.repo, accepts=["facts"])
+    assert _sinks(tmp_path, facts.text, "facts") == [ok]
 
 
 @needs_git

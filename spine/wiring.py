@@ -95,8 +95,9 @@ def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
 
 
 def init_sink(cfg: Config | None, name: str | None) -> SinkConfig:
-    """The sink `spine wiki init` sets up: the facts sink named by --sink (`name`; its clone of
-    the facts wiki), else wiki_sink's. Raises wiki_sink's SinkSetupError."""
+    """The sink `spine wiki init` sets up and `spine wiki settings` changes the settings of: the
+    facts sink named by --sink (`name`; its clone of the facts wiki), else wiki_sink's. Raises
+    wiki_sink's SinkSetupError."""
     chosen = cfg.sinks.get(name) if cfg is not None and name is not None else None
     if chosen is not None and chosen.provider == "facts":
         return chosen
@@ -294,17 +295,19 @@ def _prepare_facts(resolved: ResolvedSink, enrich: EnrichConfig | None,
                    enrich_store: EnrichStore, db: str | Path) -> dict:
     """Check a resolved facts sink before it is built and return the keywords its builder takes
     besides the resolved sink: its repo must be the top of a git work tree (check_repo: a
-    missing one is `wiki repo <repo> does not exist (run spine wiki init)`, coded), its
-    `publisher` (facts_publisher, with the resolved commit author), the LLM `client` of [enrich]
-    (llm_client; None without [enrich], when preconditions_for refuses the sink anyway), the
-    enrichment lookup `enrichment_of` (enrich_store.get) and the inbox `store`, a FactStore on
-    the SSOT file `db`, opened last: the sink's close() closes it. Raises SinkSetupError,
-    `sink '<name>': …`, when a check fails."""
+    missing one is `wiki repo <repo> does not exist (run spine wiki init)`, coded) with its
+    settings (wiki_settings: a facts wiki without a valid _meta/wiki.toml does not run, and no
+    LLM client is built), its `publisher` (facts_publisher, with the resolved commit author),
+    the LLM `client` of [enrich] (llm_client; None without [enrich], when preconditions_for
+    refuses the sink anyway), the enrichment lookup `enrichment_of` (enrich_store.get) and the
+    inbox `store`, a FactStore on the SSOT file `db`, opened last: the sink's close() closes it.
+    Raises SinkSetupError, `sink '<name>': …`, when a check fails."""
     c = resolved.config
     try:
         check_repo(c.repo)
     except WikiRepoError as exc:
         raise SinkSetupError(coded(f"sink {c.name!r}: {exc}", exc))
+    wiki_settings(c)                     # every wiki has a maintainer, the facts wiki too
     prepared = {"publisher": facts_publisher(c, author=resolved.commit_author),
                 "enrichment_of": enrich_store.get, "client": None}
     if enrich is not None:
@@ -455,6 +458,25 @@ def sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:
     if resolved.config.provider == "wiki":
         prepared = _prepare_wiki_forge(resolved)
     return resolved, build_sink(resolved, prepared)
+
+
+def settings_sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:
+    """The sink whose _meta/wiki.toml `spine wiki init` and `spine wiki settings` write, commit
+    and publish: (resolved, the built sink), whose `publisher` publishes them. A wiki as
+    sink_for builds it; a facts sink with its repo checked (check_repo, coded as in
+    _prepare_facts) and its Publisher (facts_publisher, the resolved commit author), so it
+    pulls its facts wiki fast-forward and pushes directly; no settings, LLM or inbox. Raises
+    SinkSetupError when it cannot be resolved or prepared."""
+    if sink.provider != "facts":
+        return sink_for(cfg, sink)
+    resolved = _resolve(cfg, sink)
+    c = resolved.config
+    try:
+        check_repo(c.repo)
+    except WikiRepoError as exc:
+        raise SinkSetupError(coded(f"sink {c.name!r}: {exc}", exc))
+    publisher = facts_publisher(c, author=resolved.commit_author)
+    return resolved, build_sink(resolved, {"publisher": publisher})
 
 
 def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStore,
