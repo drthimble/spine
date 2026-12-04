@@ -32,7 +32,7 @@ from spine.wiki.authors import SPINE
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, front_matter_line,
                                  one_line, parse_front_matter, struck)
 from spine.wiki.forges import FORGES
-from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
+from spine.wiki.records import PAGE_REF, PageRecord, is_page_ref, page_path_of, page_ref
 from spine.wiki.topics import ChatRecord
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -381,9 +381,9 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
     sources = [f"- {record.chat_date[:10]} [{escape(record.title) or ref}]"
                f"({_href(path_of(ref), at)})" for ref, record in reversed(records)]
     sources += [f"- {_cite(ref, data, ctx, at)}"
-                for ref in data.sources if ref not in ctx.chats and not _is_page(ref)]
+                for ref in data.sources if ref not in ctx.chats and not is_page_ref(ref)]
     sources += [f"- {_page_source(ref, data, ctx, at)}"
-                for ref in sorted(ref for ref in data.sources if _is_page(ref))]
+                for ref in sorted(ref for ref in data.sources if is_page_ref(ref))]
     checked = [f"[{escape(page.title)}]({_href(page.path, at)})"
                for page in sorted(ctx.pages.values(), key=lambda page: page.path)
                if page.kind == "human"]
@@ -662,11 +662,6 @@ def _page(head: str, body: str) -> str:
     return text.rstrip("\n") + "\n"
 
 
-def _is_page(ref: str) -> bool:
-    """Whether a source ref names a human or agent page (a chat ref never starts with `@`)."""
-    return ref.startswith("@")
-
-
 def _page_target(ref: str) -> str | None:
     """The path of the page the page ref `ref` names, if it may be linked: written as page_ref
     writes it, relative, normalised and inside the repo; else None."""
@@ -685,7 +680,7 @@ def _cite(ref: str, data: PageData, ctx: PageContext, at: str,
     that may not be linked (_page_target)."""
     if ref not in data.sources:
         return escape(ref)
-    if not _is_page(ref):
+    if not is_page_ref(ref):
         chat = ctx.chats.get(ref)
         return f"[{escape(chat.chat_date[:10] if chat else ref)}]({_href(path_of(ref), at)})"
     target = _page_target(ref)

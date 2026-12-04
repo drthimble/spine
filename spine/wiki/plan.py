@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from spine.wiki.pagefile import PageData, ref_of
-from spine.wiki.records import PageRecord
+from spine.wiki.records import PageRecord, is_page_ref
 from spine.wiki.topics import (
     ChatRecord,
     Rules,
@@ -156,8 +156,8 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
         return Action(topic, "rebuild", forced, every, all_pages)
     if data is None:
         return Action(topic, "rebuild", "new", every, all_pages)
-    chat_sources = {ref: fp for ref, fp in data.sources.items() if not _is_page_ref(ref)}
-    page_sources = {ref: fp for ref, fp in data.sources.items() if _is_page_ref(ref)}
+    chat_sources = {ref: fp for ref, fp in data.sources.items() if not is_page_ref(ref)}
+    page_sources = {ref: fp for ref, fp in data.sources.items() if is_page_ref(ref)}
     if any(ref in unreadable for ref in chat_sources):
         return Action(topic, "keep", "", ())
     if any(ref not in pages for ref in page_sources):
@@ -277,12 +277,6 @@ def _would_promote(chats: Sequence[ChatRecord], rules: Rules) -> bool:
 def _topic_of(label: str, model: TopicModel) -> str:
     """The topic the raw label `label` was assigned to."""
     return model.assignments[normalize_label(label)].topic
-
-
-def _is_page_ref(ref: str) -> bool:
-    """Whether a source ref of page data names a human or agent page (records.PAGE_REF, `@`
-    first) rather than a chat (pagefile.REF, which never starts with `@`)."""
-    return ref.startswith("@")
 
 
 def _key(chat: ChatRecord) -> tuple[str, str]:

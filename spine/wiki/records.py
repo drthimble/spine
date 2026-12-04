@@ -19,6 +19,12 @@ def page_ref(path: str) -> str:
     return "@" + quote(path, safe="/")
 
 
+def is_page_ref(ref: str) -> bool:
+    """Whether a source ref names a human or agent page (PAGE_REF, `@` first) rather than a
+    chat (pagefile.REF, which never starts with `@`)."""
+    return ref.startswith("@")
+
+
 def page_path_of(ref: str) -> str:
     """The path of the page a ref (page_ref) names. Raises ValueError on no PAGE_REF."""
     if not re.fullmatch(PAGE_REF, ref):

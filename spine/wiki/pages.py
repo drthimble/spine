@@ -52,7 +52,7 @@ from spine.wiki.paths import suffix as random_suffix
 from spine.wiki.plan import (Action, PageRules, all_topics, keep_promotable, labels_into,
                              oversize_tokens, page_form, page_parent, plan_page, related,
                              resolve_see_also, split_due, wanted)
-from spine.wiki.records import PageRecord
+from spine.wiki.records import PageRecord, is_page_ref
 from spine.wiki.repo import read_wiki_file, refuse_linked, write_file
 from spine.wiki.sources import PageScan, broken_links, read_ignore, scan_pages, tagged
 from spine.wiki.state import WikiState, read_state
@@ -454,7 +454,7 @@ class _Step:
 
         def record(ref: str) -> ChatRecord | PageRecord:
             # plan_page folds only onto sources it still has: every ref is a key here.
-            return mine[ref] if _is_page(ref) else want[ref]
+            return mine[ref] if is_page_ref(ref) else want[ref]
 
         def checkpoint(content: PageContent, folded: tuple[str, ...]) -> None:
             # A rebuild is dated by its first batch; a fold keeps the date and counts its
@@ -805,11 +805,6 @@ def _ref(path: str) -> str | None:
         return ref_of(path)
     except ValueError:
         return None
-
-
-def _is_page(ref: str) -> bool:
-    """Whether a source ref names a human or agent page (`@` first; a chat's never has one)."""
-    return ref.startswith("@")
 
 
 def _canonical(topic: str, topics: TopicsFile) -> str:
