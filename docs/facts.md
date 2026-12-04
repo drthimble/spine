@@ -59,20 +59,6 @@ spine check --sink facts             # the clone, origin, the token, the right t
   alike; there is no pull request. The token's user must be allowed to push to that branch,
   protected or not; `spine check` says whether it may. A local wiki without a forge works too.
 
-### From `provider = "facts"`
-
-The facts sink is gone. A `spine.toml` with `provider = "facts"` does not load: `[sinks.facts]:
-provider "facts" was removed: use provider = "wiki" and accepts = ["facts"] in the wiki's
-_meta/wiki.toml (spine wiki settings --sink facts --accepts facts); see docs/facts.md`. A wiki
-sink with a `mode` line does not load either (`mode was removed: Spine pushes straight to the
-wiki's branch, …`): remove the line. Change the sink to `provider = "wiki"`
-(its keys `wiki`, `repo`, `max_chat_age_days`, `tags` and `include_untagged` stay) and make
-sure the wiki's `_meta/wiki.toml` has `accepts = ["facts"]` (`spine wiki settings --sink facts
---accepts facts`). A wiki of the old format (pages with a `type` line and no `author`) is not
-converted: delete it and make it again with `spine wiki init`. The SSOT's fact tables of the
-facts sink have an older layout, which the facts step cannot use (`FACTS ERROR the facts basket
-in <db>: …`, rc 2): after a backup, drop `fact_inbox`, `fact_proposals` and `fact_pages` once.
-
 ## Your facts file: `_facts/<name>.json`
 
 Every run of `spine sync` (and `spine run`) writes your facts file in each wiki that accepts

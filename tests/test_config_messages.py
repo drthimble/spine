@@ -143,11 +143,6 @@ CASES = {
     "forge_keys_unused": (_wiki("w", "w", "push_attempts = 2\n"),
                           "config.forge_keys_unused",
                           "[sinks.w]: push_attempts not used without a wiki connection (wiki)"),
-    "maintain_pages": (_wiki("w", "w", "maintain_pages = false\n"), "config.maintain_pages",
-                       "[sinks.w]: maintain_pages is not taken any more: remove the line from "
-                       "spine.toml (a `maintain_pages = false` the app wrote for the home wiki "
-                       "needs nothing else); the wiki's _meta/wiki.toml says whether topic pages "
-                       "are built and by whom (spine wiki settings --sink w --pages yes|no)"),
     "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
                  f"sink name \"o'n\\\\x\": {RULE}"),
     "bad_name wiki": ('[wikis.Team]\n' + FORGE, "config.bad_name", f"wiki name 'Team': {RULE}"),
@@ -171,16 +166,6 @@ CASES = {
     "unknown_provider": (_sink("h", 'provider = "hind\'sight"\n'), "config.unknown_provider",
                          "[sinks.h]: unknown provider \"hind'sight\"; valid: hindsight, radar, "
                          "wiki"),
-    # The facts sink is gone: a wiki takes facts by the accepts of its _meta/wiki.toml.
-    "facts_provider": (_sink("f", 'provider = "facts"\nwiki = "f"\nrepo = "f"\n'),
-                       "config.facts_provider",
-                       '[sinks.f]: provider "facts" was removed: use provider = "wiki" and '
-                       'accepts = ["facts"] in the wiki\'s _meta/wiki.toml (spine wiki settings '
-                       "--sink f --accepts facts); see docs/facts.md"),
-    # The pull-request path is gone.
-    "wiki_mode": (_wiki("w", "w", 'mode = "pr_only"\n'), "config.wiki_mode",
-                  "[sinks.w]: mode was removed: Spine pushes straight to the wiki's branch, "
-                  "there is no pull request; remove the line from spine.toml"),
     "unknown_provider number": (_sink("h", "provider = 1\n"), "config.unknown_provider",
                                 "[sinks.h]: unknown provider 1; valid: hindsight, radar, "
                                 "wiki"),

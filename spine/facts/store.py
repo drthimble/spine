@@ -37,7 +37,7 @@ class Proposal:
     id: int
     sink: str
     page: str
-    kind: str          # "change"; an older database may hold an "add": its place counts as changed
+    kind: str          # "change"
     old: str
     new: str
     reason: str

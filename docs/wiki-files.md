@@ -44,8 +44,8 @@ holds the facts files of a wiki that accepts facts, Spine's internals (see [Fact
 
 ### Pages and their authors
 
-Every page of a wiki says in the first line of its front matter, `author`, whose it is. There is
-no `type`: the author says what a page is.
+Every page of a wiki says in the first line of its front matter, `author`, whose it is. The author
+says what a page is.
 
 | `author` | The page | Who writes it |
 |---|---|---|
@@ -119,9 +119,7 @@ history, and splits stay too.
 **A chat file holds no hard facts.** The enrichment still extracts them (see
 [Topics, known topics and hard facts](enrichment.md#topics-known-topics-and-hard-facts)), but they
 go only to the facts files of the wikis that accept facts (see [Facts](facts.md)), never into a
-chat file. A chat file of an older version of spine with
-a list of hard facts loses the list when it is written anew; the old file stays in the history
-(above).
+chat file.
 
 A file under one of a chat's names whose front matter cannot be read, or a chat whose three names
 are all taken by other chats, fails that chat loudly (`FAILED <document_id>: …`, rc 2); nothing is

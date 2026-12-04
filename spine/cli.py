@@ -49,7 +49,7 @@ from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import NO_PAGES, PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError, author_of
-from spine.wiki.init import init_local_wiki, init_wiki, old_format_file
+from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.settings import (SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings,
@@ -1011,9 +1011,7 @@ def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
     wiring.sink_for: a repo that was there already (`pull`) first brings the forge's branch in
     (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as
     it is and counts, whatever `new` says (one that cannot be read or used is
-    wiring.present_settings' SinkSetupError, rc 2); a wiki's working copy with a file of the old
-    format (old_format_file: a wiki from before the page model) is refused, rc 2, coded
-    `wiki.old_format`, nothing written; else `new` is written: spine.toml's author as the
+    wiring.present_settings' SinkSetupError, rc 2); else `new` is written: spine.toml's author as the
     maintainer, accepts as --accepts gives it (default chats), pages as --pages gives it (yes
     unless no) and agents = false. Either way it is committed and published
     (_commit_settings), so a file an earlier call wrote but could not commit gets its commit
@@ -1029,10 +1027,6 @@ def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
         print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
               f"pages {'yes' if settings.pages else 'no'})")
         return _commit_settings(args, resolved, sink)
-    old = old_format_file(repo)
-    if old is not None:
-        refused = Message("wiki.old_format", {"path": repo, "file": old})
-        return _error(args, coded(f"sink {name!r}: {refused.text}", refused))
     settings = new
     try:
         write_settings(repo, settings)

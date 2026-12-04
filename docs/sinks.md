@@ -285,10 +285,10 @@ A sink with `provider = "wiki"` writes one Markdown file per chat into a git rep
 maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo, GitLab or
 GitHub, its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It
 needs `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` works as
-for a Hindsight sink. A wiki sink needs the top-level `author`; `with_author` is an error there,
-and so is `maintain_pages` (who builds the topic pages is a setting in the wiki's
-`_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that
-file with a valid maintainer; a wiki without it does not run. With several wikis one is the
+for a Hindsight sink. A wiki sink needs the top-level `author`; `with_author` is an error there.
+Who builds the topic pages is a setting in the wiki's `_meta/wiki.toml` (see
+[The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that file with a valid
+maintainer; a wiki without it does not run. With several wikis one is the
 [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki and every summary bank copies
 from. See [The wiki](wiki.md).
 
@@ -298,8 +298,7 @@ A wiki whose `_meta/wiki.toml` has `facts` in `accepts` takes the confirmed hard
 chats it gets: every instance writes its user's facts into `_facts/<name>.json`, and the
 maintainer's instance routes them to the wiki's human pages and asks the `[enrich]` LLM per page
 for exact edits, kept as proposals the maintainer confirms or rejects. The wiki sink takes
-`max_chat_age_days` (default 30) for it. See [Facts](facts.md), also for upgrading a sink with
-the former `provider = "facts"`, which `spine.toml` now refuses with a hint to this way.
+`max_chat_age_days` (default 30) for it. See [Facts](facts.md).
 
 ## Checking the setup: `spine check`
 

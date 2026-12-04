@@ -585,7 +585,7 @@ class WikiSink:
         problem of the user's own file that _share_facts names: written anew from the young
         chats only, or not written, it may hold a part of the user's facts. A failed
         routing call (FactsLLMError) is `facts_error`, its reason, and so is a basket that
-        cannot be used (sqlite3.Error: the SSOT locked, a fact table of an old layout): the
+        cannot be used (sqlite3.Error: the SSOT locked or broken): the
         basket stays as it is and the wiki's run goes on (pages, chat files, commit). A
         ValueError (FactStore.take: a key twice, a programming error) is not caught. Returns
         the details ({} without `facts`)."""
@@ -606,7 +606,7 @@ class WikiSink:
                                    oldest=facts.oldest())
         except FactsLLMError as exc:
             return {**details, "facts_error": str(exc)}
-        except sqlite3.Error as exc:            # the basket (locked, a table of an old layout)
+        except sqlite3.Error as exc:            # the basket (locked, broken)
             return {**details, "facts_error": f"the facts basket in {facts.db}: {exc}"}
         return {**details, **{f"facts_{key}": value for key, value in counts.items()}}
 

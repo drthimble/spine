@@ -757,24 +757,6 @@ def test_provider_keys_match_the_registered_sinks():
         "hindsight"}
 
 
-# --- the facts sink is gone: a facts wiki is a wiki sink with facts in its accepts ---
-
-def test_a_facts_sink_is_refused_with_the_way_to_a_wiki(tmp_path):
-    """provider = "facts" is refused with the hint to a wiki that accepts facts
-    (config.facts_provider), before its keys are checked."""
-    text = (AUTHOR_LINE + '[wikis.facts]\nweb_url = "https://git.example/you/facts"\n'
-            'forge = "forgejo"\ntoken_file = ".facts-token"\n'
-            '[sinks.facts]\nprovider = "facts"\nwiki = "facts"\nrepo = "wikis/facts"\n'
-            'mode = "pr_only"\n')
-    with pytest.raises(ConfigError) as exc:
-        load_config(_write(tmp_path, text))
-    assert exc.value.message.code == "config.facts_provider"
-    assert str(exc.value) == (
-        '[sinks.facts]: provider "facts" was removed: use provider = "wiki" and accepts = '
-        '["facts"] in the wiki\'s _meta/wiki.toml (spine wiki settings --sink facts --accepts '
-        "facts); see docs/facts.md")
-
-
 def test_unknown_top_level_key_is_an_error(tmp_path):
     p = _write(tmp_path, 'approval = "manual"\n[sinks.team]\n')
     with pytest.raises(ConfigError) as exc:
@@ -1100,24 +1082,6 @@ def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
             f'wiki = "{name}"\n' + keys)
 
 
-def test_maintain_pages_is_refused_with_a_pointer_at_the_wiki_settings(tmp_path):
-    # Whether this instance writes a wiki's pages is the wiki's own _meta/wiki.toml: the old
-    # key is an error (config.maintain_pages), true or false, before any other check of the
-    # table; another provider does not know it at all.
-    for value in ("false", "true", '"no"'):
-        with pytest.raises(ConfigError) as exc:
-            load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"maintain_pages = {value}\n"
-                                                             "bogus = 1\n")))
-        assert exc.value.message.code == "config.maintain_pages", value
-        assert str(exc.value) == (
-            "[sinks.wiki]: maintain_pages is not taken any more: remove the line from "
-            "spine.toml (a `maintain_pages = false` the app wrote for the home wiki needs "
-            "nothing else); the wiki's _meta/wiki.toml says whether topic pages are built and "
-            "by whom (spine wiki settings --sink wiki --pages yes|no)")
-    assert _config_error(tmp_path, _HINDSIGHT + "maintain_pages = false\n").startswith(
-        "[sinks.main]: unknown key(s): maintain_pages; valid: ")
-
-
 def test_a_wiki_takes_its_page_keys_whoever_builds_its_pages(tmp_path):
     # Whether this instance builds the pages is known only from the wiki's repo: spine.toml
     # takes the page keys of any wiki.
@@ -1259,19 +1223,6 @@ def test_wiki_forge_key_errors(tmp_path):
         assert load_config(_write(tmp_path, AUTHOR_LINE
                                   + _wiki("", conn=_FORGE + f'branch = "{good}"\n'))
                            ).sinks["wiki"].branch == good
-
-
-@pytest.mark.parametrize("value", ['"pr_only"', '"direct_write"'])
-def test_mode_is_refused_with_the_push_hint(tmp_path, value):
-    """Spine only pushes straight to the branch (the maintainer's proposals are the review): a
-    wiki's `mode` is refused with that hint (config.wiki_mode), on a forge or not."""
-    for conn in (_FORGE + 'token_env = "T"\n', None):
-        with pytest.raises(ConfigError) as exc:
-            load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"mode = {value}\n", conn=conn)))
-        assert exc.value.message.code == "config.wiki_mode"
-        assert str(exc.value) == ("[sinks.wiki]: mode was removed: Spine pushes straight to the "
-                                  "wiki's branch, there is no pull request; remove the line from "
-                                  "spine.toml")
 
 
 def test_repo_url_is_an_unknown_key(tmp_path):

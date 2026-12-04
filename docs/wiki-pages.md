@@ -319,11 +319,6 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
 - **A prompt** may use `$language`, the `llm_language` of the wiki's pack (the page prompt must).
   A new prompt applies to the pages written from then on (`spine wiki regen --all` rewrites all
   of them).
-- **If you use your own `page_prompt` file**, it dates from before the page model of slice 2: it
-  knows nothing about the kinds of sources (chat, human, agent), the rank, contradictions
-  (`conflicts`) or verbatim quotes of human pages, and the schema it is paired with now has a
-  required `conflicts` key. Compare it with the shipped `spine/wiki/prompts/page.md` and carry
-  over what is new, or drop `page_prompt` to use the shipped one.
 - In every one of these files, `$$` is a literal `$`, and the front matter is written by spine,
   not the template.
 

@@ -1544,40 +1544,6 @@ def test_wiki_init_local(tmp_path, monkeypatch, capsys):
                                             "result": "present", "settings": "present"}}
 
 
-@needs_git
-def test_wiki_init_refuses_a_working_copy_of_the_old_format(tmp_path, monkeypatch, capsys):
-    """A working copy from before the page model (a chat file with `type` and no `author`):
-    `spine wiki init` writes no settings into it (Spine would never touch those files again)
-    and says to delete it and set it up anew, coded for the app; rc 2, nothing written or
-    committed. Deleted, the next init sets it up."""
-    from spine.messages import MESSAGES_ENV
-    from tests.cli_helpers import assert_said
-    from tests.wiki_helpers import commits, git, init_repo
-    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
-    repo = init_repo(tmp_path / "wiki")
-    old = repo / "chats" / "2025" / "perplexity-abc.md"
-    old.parent.mkdir(parents=True)
-    old.write_text('---\ntype: chat\nchat_id: "perplexity:abc"\n---\n\nOld.\n',
-                   encoding="utf-8")
-    (repo / "pages").mkdir()
-    (repo / "pages" / "mine.md").write_text('---\nauthor: "Ada"\ntype: note\n---\n',
-                                            encoding="utf-8")   # a person's: no old format
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "old")
-    monkeypatch.setenv(MESSAGES_ENV, "json")
-    capsys.readouterr()
-    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "wiki.old_format",
-                f"sink 'wiki': {repo} holds files of the old format "
-                f"(chats/2025/perplexity-abc.md: a `type` line and no `author`); delete the "
-                f"working copy (and the content of the forge's repository too, if the wiki "
-                f"should start fresh) and run `spine wiki init` again")
-    assert not (repo / "_meta" / "wiki.toml").exists() and commits(repo) == ["old"]
-    shutil.rmtree(repo)
-    assert main(["wiki", "init", "--pages", "no", "--config", str(cfg)]) == 0
-    assert (repo / "_meta" / "wiki.toml").exists()
-
-
 # --- spine wiki settings: the wiki's _meta/wiki.toml -------------------------------------------
 
 _SETTINGS_SHOWN = [f"maintainer = \"{AUTHOR}\"", 'accepts = ["chats"]', "pages = true",

@@ -244,20 +244,20 @@ def test_an_unreadable_home_file_is_not_ready(wikis):
 
 def _not_spines(text: str, how: str) -> str:
     """The home wiki's chat file `text` as a person left it (`how`): "adopted" (their name in
-    the author line), "trimmed" (adopted, the head cut to author and tags) or "old" (the old
-    format: no author, a `type` line)."""
+    the author line), "trimmed" (adopted, the head cut to author and tags) or "no_author" (no
+    author line)."""
     head, body = text.split("\n---\n", 1)
     if how == "adopted":
         return text.replace(OURS, 'author: "Ada Example"', 1)
     if how == "trimmed":
         return f'---\nauthor: "Ada Example"\ntags: ["ai"]\n---\n{body}'
-    return head.replace(OURS, "type: chat", 1) + "\n---\n" + body
+    return head.replace(OURS + "\n", "", 1) + "\n---\n" + body
 
 
-@pytest.mark.parametrize("how", ["adopted", "trimmed", "old"])
+@pytest.mark.parametrize("how", ["adopted", "trimmed", "no_author"])
 def test_a_home_file_that_is_not_spines_is_never_copied(wikis, how):
-    """The home wiki's chat file is a person's (adopted, trimmed by hand, or of the old format
-    without `author`): no other wiki takes it, as no person's text goes out under Spine's name.
+    """The home wiki's chat file is a person's (adopted, trimmed by hand, or without
+    `author`): no other wiki takes it, as no person's text goes out under Spine's name.
     The chat does not wait for it either (it never becomes current): the run names it once,
     with the reason, and does not retry it."""
     doc = wikis.chat("ai/x")

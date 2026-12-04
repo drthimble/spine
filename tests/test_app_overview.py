@@ -677,10 +677,10 @@ def test_a_wiki_shows_the_failures_of_its_facts_step(tmp_path):
 
 
 def test_provider_names():
-    """A known provider by its name; one that is none (the facts sink is gone) as it is."""
+    """A known provider by its name; an unknown one as it is."""
     pytest.importorskip("flask")
     from spine_app.web.filters import provider_name
-    assert provider_name("wiki") == "Wiki" and provider_name("facts") == "facts"
+    assert provider_name("wiki") == "Wiki" and provider_name("bogus") == "bogus"
 
 
 def test_a_run_without_a_finish_shows_nothing_of_it(tmp_path):

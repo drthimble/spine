@@ -159,7 +159,7 @@
   {% set at = "sink-" ~ each.name %}
   {% set badges = ([t("settings.sinks.wiki.home")] if each is sameas wiki and wikis|length > 1 else []) + ([] if each.forge else [t("settings.sinks.wiki.local")]) + ([t("settings.sinks.wiki.working_copy")] if each.repo_exists else ([t("settings.sinks.wiki.no_working_copy")] if each.repo else [])) %}
   {% set desc %}{% if each.home %}{{ t("settings.sinks.wiki.home_line") }}{% else %}{{ each.web_url or "–" }}{% endif %}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}{% endset %}
-  {% set needs_settings = each.repo_exists and each.settings is none and not each.settings_error and not each.old_format %}
+  {% set needs_settings = each.repo_exists and each.settings is none and not each.settings_error %}
   {% set init %}{% if not each.repo_exists %}{% if each.forge %}{{ t("settings.sinks.wiki.init_clone", forge=each.forge|forge_name) }}{% else %}{{ t("settings.sinks.wiki.init_local") }}{% endif %}{% elif needs_settings %}{{ t("settings.sinks.wiki.init_settings") }}{% endif %}{% endset %}
   {% set remove = (url_for('sinks.remove_wiki', name=each.name, _anchor=at), t("settings.sinks.wiki.remove_title") if each.forge else t("settings.sinks.wiki.remove_local_title")) if not each.home or not view.enrich else none %}
   {% set line = settings_lines[each.name] %}

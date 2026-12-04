@@ -226,21 +226,6 @@ def test_wiki_init_accepts_only_what_a_wiki_takes(tmp_path, monkeypatch, capsys)
 
 
 @needs_git
-def test_a_facts_sink_is_a_config_error(tmp_path, monkeypatch, capsys):
-    """provider = "facts" is gone: refused with the way to a wiki that accepts facts, before
-    anything runs."""
-    s = _FactsSetup(tmp_path, monkeypatch)
-    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(
-        'provider = "wiki"', 'provider = "facts"'), encoding="utf-8")
-    capsys.readouterr()
-    assert main(["sync", "--config", str(s.cfg)]) == 2
-    out = capsys.readouterr().out
-    assert out.startswith('config error: [sinks.facts]: provider "facts" was removed: use '
-                          'provider = "wiki" and accepts = ["facts"]')
-    assert s.proposals() == []
-
-
-@needs_git
 def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, capsys):
     from tests.test_facts_decide import PAGE, _Decide, fact
     from tests.wiki_helpers import git

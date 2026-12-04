@@ -76,12 +76,6 @@ CODES: dict[str, str] = {
     # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
     # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
     "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
-    # `spine wiki init` writes no settings into a working copy with a file of the format before
-    # the page model (spine.wiki.init.old_format_file), after `sink '<name>': `.
-    "wiki.old_format": ("{path} holds files of the old format ({file}: a `type` line and no "
-                        "`author`); delete the working copy (and the content of the forge's "
-                        "repository too, if the wiki should start fresh) and run `spine wiki "
-                        "init` again"),
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
                                 "{chats} chat file(s) not written; they are written later only "
                                 "by `spine sync --replay` once accepts has chats again"),
@@ -343,20 +337,6 @@ CODES: dict[str, str] = {
                               '(author: "spine:{author}"): {why}'),
     "config.with_author_wiki": ('{where} with_author is not taken by a wiki: its chat files '
                                 "always carry spine.toml's author"),
-    # Whether this instance writes a wiki's topic pages is the wiki's _meta/wiki.toml now
-    # (spine.config._parse_sink).
-    # The facts sink is gone: a wiki takes facts by its _meta/wiki.toml (spine.config._parse_sink).
-    "config.facts_provider": ('{where} provider "facts" was removed: use provider = "wiki" and '
-                              'accepts = ["facts"] in the wiki\'s _meta/wiki.toml (spine wiki '
-                              'settings --sink {name} --accepts facts); see docs/facts.md'),
-    # The pull-request path is gone: Spine pushes straight to the branch (spine.config._parse_sink).
-    "config.wiki_mode": ("{where} mode was removed: Spine pushes straight to the wiki's branch, "
-                         "there is no pull request; remove the line from spine.toml"),
-    "config.maintain_pages": ("{where} maintain_pages is not taken any more: remove the line "
-                              "from spine.toml (a `maintain_pages = false` the app wrote for "
-                              "the home wiki needs nothing else); the wiki's _meta/wiki.toml "
-                              "says whether topic pages are built and by whom (spine wiki "
-                              "settings --sink {name} --pages yes|no)"),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

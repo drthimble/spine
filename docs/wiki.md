@@ -183,8 +183,7 @@ Two switches of every wiki, the home wiki as well as any other:
   does not accept chats …`). Those chats count as delivered: once `chats` is back in `accepts`,
   only `spine sync --replay` writes their files. `spine check` names a missing or invalid
   settings file, and who builds the pages when it is another instance (`pages built by
-  <maintainer>`) or nobody (`no topic pages (pages = false)`). `maintain_pages` in `spine.toml`
-  is an error that points here.
+  <maintainer>`) or nobody (`no topic pages (pages = false)`).
 
 ## Deleting a chat
 

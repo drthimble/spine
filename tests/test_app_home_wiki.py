@@ -147,24 +147,6 @@ def test_a_home_working_copy_without_settings_gets_them(tmp_path):
     assert _fake_calls(tmp_path) == calls
 
 
-def test_a_home_working_copy_of_the_old_format_gets_no_settings(tmp_path):
-    # An old-format home wiki (chat files with `type`, no `author`): the core's `spine wiki
-    # init` refuses to turn it into a page-model wiki Spine would never touch again; its
-    # message (delete the working copy, init again) is ensure_home_wiki's, nothing is written.
-    config = _config(tmp_path, ENRICH + HOME)
-    assert ensure_home_wiki(config) is None
-    repo = tmp_path / "wikis" / "home"
-    (repo / "_meta" / "wiki.toml").unlink()
-    old = repo / "chats" / "2025" / "perplexity-abc.md"
-    old.parent.mkdir(parents=True)
-    old.write_text('---\ntype: chat\nchat_id: "perplexity:abc"\n---\n', encoding="utf-8")
-    message = ensure_home_wiki(config)
-    assert message.startswith("cannot create the home wiki's settings: ")
-    assert ("holds files of the old format (chats/2025/perplexity-abc.md: a `type` line and "
-            "no `author`); delete the working copy") in message
-    assert not (repo / "_meta" / "wiki.toml").exists()
-
-
 def test_the_init_runs_with_the_home_wikis_name(tmp_path):
     config = _config(tmp_path, ENRICH + HOME)
     assert ensure_home_wiki(config, command=FAKE) is None

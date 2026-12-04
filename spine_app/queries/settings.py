@@ -20,7 +20,6 @@ from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
 from spine.wiki import settings as wiki_settings
-from spine.wiki.init import old_format_file
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
 
@@ -174,10 +173,6 @@ class WikiForm:
     # used, whose reason is `settings_error` (the core's, in English: it names the file).
     settings: wiki_settings.WikiSettings | None = None
     settings_error: str = ""
-    # Without settings: the first file of the format before the page model in its working copy
-    # (old_format_file), which `spine wiki init` refuses (the working copy is deleted and set up
-    # anew); None without one.
-    old_format: str | None = None
     # The top-level author is the maintainer `settings` names: the app offers to change them.
     maintains: bool = False
     # The thresholds of its topic pages (PAGE_RULE_KEYS) it sets, as written; an unset one is
@@ -632,8 +627,7 @@ def _home_wiki(wikis: list[tuple[str, dict]]) -> tuple[str, dict] | None:
 def _wiki_settings(repo: Path | None, author: str, *, local_home: bool) -> dict:
     """The WikiForm keys of the _meta/wiki.toml of the wiki whose working copy is `repo` (None:
     no path), for the top-level `author` ("" without one): `settings` and `settings_error` as
-    read, `maintains`, and `pages`, without settings `old_format` (old_format_file);
-    `local_home`: it is the home wiki without a forge, which the app sets up without pages
+    read, `maintains`, and `pages`; `local_home`: it is the home wiki without a forge, which the app sets up without pages
     (spine_app.home_wiki)."""
     try:
         settings = None if repo is None else wiki_settings.read_settings(repo)
@@ -641,8 +635,7 @@ def _wiki_settings(repo: Path | None, author: str, *, local_home: bool) -> dict:
         # The sink refuses it, and builds no pages; spine check says why as well.
         return dict(pages=False, settings_error=str(exc))
     if settings is None:
-        old = None if repo is None or not repo.is_dir() else old_format_file(repo)
-        return dict(pages=not local_home, old_format=old)
+        return dict(pages=not local_home)
     return dict(settings=settings, maintains=bool(author) and settings.maintainer == author,
                 pages=wiki_settings.builds_pages(settings, author or None))
 

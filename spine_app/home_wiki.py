@@ -1,7 +1,7 @@
 """The home wiki, set up by the app: once spine.toml has [enrich] (summaries are made), the app
 makes sure it has a home wiki, a local one without forge (HOME_SINK), and its working copy, a git
 repository the CLI creates without pages (`spine wiki init --pages no`), which also writes the
-settings (_meta/wiki.toml) into a working copy from before them. Further wikis, those with a
+settings (_meta/wiki.toml). Further wikis, those with a
 forge, and the summary banks copy from it. The app writes spine.toml through
 config_edit.edit_config and leaves the repository to the CLI (actions.run_spine). No Flask here:
 the launcher calls this at the start, the settings after saving the language model."""
@@ -47,11 +47,9 @@ def ensure_home_wiki(config_path: Path, *,
     true, HOME_SINK is added as [sinks.home] (a sink named "home" already, or a change the core
     refuses, is the message instead). Then a home wiki without a connection whose working copy is missing gets
     one from `spine wiki init --sink <name> --pages no` (run with `command`; its _meta/wiki.toml:
-    no topic pages); so does one whose working copy is there without a _meta/wiki.toml (an
-    instance from before it; one that cannot be read is left to `spine check`). The output of
-    the init is the message when it fails: so for a working copy of the format before the page
-    model, which the init refuses (wiki.old_format: delete it and set it up anew), as the
-    settings' row of the wiki says too."""
+    no topic pages); so does one whose working copy is there without a _meta/wiki.toml (one
+    that cannot be read is left to `spine check`). The output of the init is the message when
+    it fails."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
     if cfg is None or cfg.enrich is None:
