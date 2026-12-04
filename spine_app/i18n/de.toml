@@ -452,8 +452,8 @@ unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Gr
 # die Titel der Aufträge, die sie starten, vor dem Namen des Ziels.
 [facts]
 title = "Unbestätigte Fakten"
-crumb = "Vorschläge für das Fakten-Wiki"
-help = "Aus deinen Chats schlägt Spine genaue Änderungen an Seiten des Fakten-Wikis vor. Geschrieben wird erst, wenn du „Ja“ sagst: Dann committet Spine genau diese eine Änderung und schiebt sie auf den Zweig des Wikis. „Nein“ verwirft den Vorschlag; das Wiki bleibt, wie es ist."
+crumb = "Vorschläge für die Wikis, deren Fakten du entscheidest"
+help = "Aus den geteilten Fakten aller Nutzer schlägt Spine genaue Änderungen an Seiten der Wikis vor, deren Maintainer du bist. Geschrieben wird erst, wenn du „Ja“ sagst: Dann committet Spine genau diese eine Änderung und schiebt sie auf den Zweig des Wikis (ein lokales Wiki ohne Forge bekommt nur den Commit). „Nein“ verwirft den Vorschlag; das Wiki bleibt, wie es ist. Unter jedem Fakt steht sein Chat: auf der Forge, wenn das Wiki die Chat-Datei hat, sonst bei deinen eigenen Fakten die Chat-Seite hier."
 confirm = "Bestätigen"
 reject = "Ablehnen"
 yes = "Ja"
@@ -463,7 +463,7 @@ reason = "Begründung"
 more_context = "Mehr Kontext"
 changed = "Stelle geändert: Die Seite hat diese Stelle nicht mehr genau einmal (oder lässt sich nicht lesen). „Neu abgleichen“ legt diese Fakten zurück, ohne etwas zu schreiben, und der nächste Lauf vergleicht sie mit der Seite, wie sie dann ist; „Nein“ verwirft sie."
 rematch = "Neu abgleichen"
-rematch_hint = "Schreibt nichts ins Fakten-Wiki: legt diese Fakten zurück, und der nächste Lauf gleicht sie neu mit der Seite ab"
+rematch_hint = "Schreibt nichts ins Wiki: legt diese Fakten zurück, und der nächste Lauf gleicht sie neu mit der Seite ab"
 reject_fact = "Diesen Fakt zum Ablehnen markieren"
 reject_marked = "Markierte ablehnen"
 marked_hint = "Ja geht erst nach dem nächsten Lauf wieder: er gleicht die übrigen Fakten neu mit der Seite ab."
@@ -474,10 +474,11 @@ no_open = "Keine offenen Vorschläge."
 one = "{count} Vorschlag offen"
 other = "{count} Vorschläge offen"
 
-# Woher ein Fakt kommt.
+# Woher ein Fakt kommt; „other“ für den Fakt eines anderen Nutzers.
 [facts.origin]
 observed = "gesehen"
 user = "von dir gesagt"
+other = "gesagt von {user}"
 
 # Warum nichts entschieden wurde (facts.ERRORS).
 [facts.errors]

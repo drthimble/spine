@@ -405,14 +405,14 @@ def test_sync_closes_the_inbox_of_a_facts_sink_it_cannot_gate(tmp_path, monkeypa
 
 @needs_git
 def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, capsys):
-    from tests.test_facts_decide import _Decide, fact
+    from tests.test_facts_decide import PAGE, _Decide, fact
     from tests.wiki_helpers import git
     s = _Decide(tmp_path, monkeypatch)
     first = s.propose(fact(), fact("Grafana bind", "0.0.0.0", doc="doc-2",
                                    chat_date="2026-11-29T08:00:00+00:00"))
     second = s.propose(fact("Prometheus port", "9091", doc="doc-3"),
                        old="| 9090 | Prometheus |", new="| 9091 | Prometheus |")
-    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
     capsys.readouterr()
     assert main(["facts", "list", *cfg]) == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -430,14 +430,14 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
     assert main(["facts", "confirm", str(first), "999", *cfg]) == 2
     assert capsys.readouterr().out.splitlines() == [
         f"{first}: confirmed ({PAGE}, pushed to main)",
-        "999: no open proposal 999 for sink 'facts'"]
+        "999: no open proposal 999 for sink 'w'"]
     assert git(s.origin, "log", "-1", "--format=%s", "main").stdout.startswith(
         f"spine: facts: {PAGE}: homelab Grafana port = 3001 +1")
     run = runs(s.db)[0]
     assert run.rc == 2 and run.details["facts"] == {
-        "action": "confirm", "sink": "facts", "ids": [first, 999], "confirmed": [first],
+        "action": "confirm", "sink": "w", "ids": [first, 999], "confirmed": [first],
         "rejected": [], "changed": [], "released": [], "failed": [999]}
-    assert run.details["error"] == "999: no open proposal 999 for sink 'facts'"
+    assert run.details["error"] == "999: no open proposal 999 for sink 'w'"
     # The second proposal's place is gone after a hand edit: show says so.
     git(s.web, "pull", "-q", "origin", "main")
     s.web_commit({PAGE: (s.repo / PAGE).read_text(encoding="utf-8").replace("9090", "9092")})
@@ -450,24 +450,24 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
     assert capsys.readouterr().out == ""
     assert main(["facts", "show", str(second), *cfg]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        f"no open proposal {second} for sink 'facts'"]
+        f"no open proposal {second} for sink 'w'"]
 
 
 @needs_git
 def test_facts_without_author_is_a_config_error(tmp_path, monkeypatch, capsys):
-    """A facts sink commits as spine.toml's author: without one the config is refused
+    """A wiki commits as spine.toml's author: without one the config is refused
     (config.author_missing) before any decision; the proposals stay."""
     from tests.test_facts_decide import _Decide, fact
     s = _Decide(tmp_path, monkeypatch, author=False)
     first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
     s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(AUTHOR_LINE, ""),
                      encoding="utf-8")
-    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
     capsys.readouterr()
     for command in ("confirm", "reject"):
         assert main(["facts", command, str(first), str(second), *cfg]) == 2
         assert capsys.readouterr().out.splitlines() == [
-            "config error: [sinks.facts]: provider 'facts' needs a top-level author = \"...\" in "
+            "config error: [sinks.w]: provider 'wiki' needs a top-level author = \"...\" in "
             "spine.toml: chat files and commits carry the name"]
     assert len(s.proposals()) == 2
 
@@ -479,16 +479,16 @@ def test_facts_release_without_author_touches_no_wiki(tmp_path, monkeypatch, cap
     s = _Decide(tmp_path, monkeypatch, author=False)
     first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
     head = git(s.repo, "rev-parse", "HEAD").stdout
-    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
     capsys.readouterr()
     assert main(["facts", "release", str(first), "999", str(second), *cfg]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        f"{first}: released", "999: no open proposal 999 for sink 'facts'", f"{second}: released"]
+        f"{first}: released", "999: no open proposal 999 for sink 'w'", f"{second}: released"]
     assert s.proposals() == [] and s.inbox()[1] == 2
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
     run = runs(s.db)[0]
     assert run.rc == 2 and run.details["facts"] == {
-        "action": "release", "sink": "facts", "ids": [first, 999, second], "confirmed": [],
+        "action": "release", "sink": "w", "ids": [first, 999, second], "confirmed": [],
         "rejected": [], "changed": [], "released": [first, second], "failed": [999]}
 
 
@@ -525,11 +525,55 @@ def test_delete_is_not_stopped_by_a_dirty_facts_clone(tmp_path, monkeypatch, cap
 
 
 @needs_git
-def test_facts_needs_a_facts_sink(tmp_path, monkeypatch, capsys):
-    s = _FactsSetup(tmp_path, monkeypatch)
+def test_facts_needs_a_known_sink(tmp_path, monkeypatch, capsys):
+    from tests.test_facts_decide import _Decide
+    s = _Decide(tmp_path, monkeypatch)
     capsys.readouterr()
     assert main(["facts", "list", "--sink", "nope", "--config", str(s.cfg)]) == 2
     assert capsys.readouterr().out.startswith("facts: unknown --sink 'nope'")
+
+
+@needs_git
+def test_cli_facts_on_wiki_sink(tmp_path, monkeypatch, capsys):
+    """The maintainer's wiki with a proposal of Otto's fact: list shows it, confirm writes the
+    page, names Otto's chat in the commit message and pushes to origin."""
+    from tests.test_facts_decide import PAGE, NEW, OLD, PAGE_UPDATED, _Decide, fact
+    from tests.wiki_helpers import git
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose(fact(doc="chat-7", user="otto"))
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
+    capsys.readouterr()
+    assert main(["facts", "list", *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{proposal}  {PAGE}  homelab Grafana port = 3001  2026-11-30"]
+    assert main(["facts", "show", str(proposal), *cfg]) == 0
+    assert (f"fact {s.entry_ids(proposal)[0]}: homelab Grafana port = 3001, chat chat-7 of otto "
+            "(2026-11-30)") in capsys.readouterr().out.splitlines()
+    assert main(["facts", "confirm", str(proposal), *cfg]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{proposal}: confirmed ({PAGE}, pushed to main)"]
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED.replace(OLD, NEW)
+    assert git(s.origin, "show", f"main:{PAGE}").stdout == PAGE_UPDATED.replace(OLD, NEW)
+    assert "chat chat-7 of otto" in git(s.origin, "log", "-1", "--format=%B", "main").stdout
+    assert s.proposals() == []
+
+
+@needs_git
+@pytest.mark.parametrize("command", [["list"], ["show", "1"], ["confirm", "1"], ["reject", "1"],
+                                     ["release", "1"]])
+def test_cli_facts_refuses_other_wiki(tmp_path, monkeypatch, capsys, command):
+    """A wiki whose facts another maintainer decides (or one that takes no facts, or a sink
+    that is no wiki): rc 2 before anything is read or written; its proposals stay (a former
+    maintainer's are only hidden)."""
+    from tests.test_facts_decide import _Decide
+    s = _Decide(tmp_path, monkeypatch, maintainer="otto")
+    proposal = s.propose()
+    capsys.readouterr()
+    assert main(["facts", *command, "--sink", "w", "--config", str(s.cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "facts: w is no wiki whose facts this instance decides (facts in accepts, "
+        "maintainer = Ann)"]
+    assert [p.id for p in s.proposals()] == [proposal]
 
 
 @needs_git
@@ -541,7 +585,7 @@ def test_facts_reject_one_fact(tmp_path, monkeypatch, capsys):
     first = s.propose(fact(), fact("Grafana bind", "0.0.0.0"), fact("Grafana user", "admin"))
     second = s.propose(fact("Prometheus port", "9091"))
     port, bind, user = s.entry_ids(first)
-    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
     capsys.readouterr()
     assert main(["facts", "reject", str(first), str(second), "--fact", str(port), *cfg]) == 2
     assert "--fact takes one proposal" in capsys.readouterr().out
@@ -586,8 +630,8 @@ def _two_facts_sinks(tags_a: str = "", tags_b: str = "") -> str:
 @needs_git
 def test_two_facts_sinks_keep_their_inboxes_apart(tmp_path, monkeypatch, capsys):
     """Several facts wikis side by side (by tags, say work and home): each facts sink has its
-    own clone, inbox, proposals and decisions. A No in one leaves the fact open in the other;
-    a tags filter keeps a chat of other tags out of a sink (no LLM call for it)."""
+    own clone, inbox and proposals; a tags filter keeps a chat of other tags out of a sink (no
+    LLM call for it). (`spine facts` decides only a wiki sink's facts: tests/test_facts_decide.py.)"""
     from spine import wiring
     from tests.fakes import FakeChatClient
     from tests.wiki_helpers import git
@@ -603,14 +647,6 @@ def test_two_facts_sinks_keep_their_inboxes_apart(tmp_path, monkeypatch, capsys)
     with closing(FactStore(s.db, readonly=True)) as store:
         work, home = store.open("work"), store.open("home")
     assert len(work) == len(home) == 1 and work[0].id != home[0].id
-    cfg = ["--config", str(s.cfg)]
-    assert main(["facts", "reject", str(work[0].id), "--sink", "work", *cfg]) == 0
-    assert main(["facts", "list", "--sink", "work", *cfg]) == 0
-    assert main(["facts", "list", "--sink", "home", *cfg]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[-1].startswith(f"{home[0].id}  {PAGE}  homelab Grafana port = 3001")
-    assert main(["facts", "reject", str(home[0].id), "--sink", "work", *cfg]) == 2
-    assert f"no open proposal {home[0].id} for sink 'work'" in capsys.readouterr().out
 
 
 @needs_git
@@ -638,9 +674,9 @@ def test_facts_confirm_without_a_readable_token_is_one_line_not_a_traceback(tmp_
     first = s.propose()
     monkeypatch.delenv("SPINE_TEST_TOKEN")
     capsys.readouterr()
-    assert main(["facts", "confirm", str(first), "--sink", "facts", "--config", str(s.cfg)]) == 2
+    assert main(["facts", "confirm", str(first), "--sink", "w", "--config", str(s.cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    assert len(out) == 1 and out[0].startswith(f"{first}: sink 'facts': ")
+    assert len(out) == 1 and out[0].startswith(f"{first}: sink 'w': ")
     assert "SPINE_TEST_TOKEN" in out[0]
     assert len(s.proposals()) == 1
     assert runs(s.db)[0].details["facts"]["failed"] == [first]
@@ -652,7 +688,7 @@ def test_facts_list_and_show_write_no_run(tmp_path, monkeypatch, capsys):
     from tests.test_facts_decide import _Decide
     s = _Decide(tmp_path, monkeypatch, author=False)
     first = s.propose()
-    cfg = ["--sink", "facts", "--config", str(s.cfg)]
+    cfg = ["--sink", "w", "--config", str(s.cfg)]
     assert main(["facts", "list", *cfg]) == 0
     assert main(["facts", "show", str(first), *cfg]) == 0
     assert runs(s.db) == []

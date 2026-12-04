@@ -20,6 +20,11 @@ from spine.wiki.repo import check_repo
 _UNFINISHED = "spine: changes from an unfinished run"
 
 
+class CloneNotClean(WikiRepoError):
+    """Publisher.fast_forward's refusal of a clone that holds work origin lacks: a tracked file
+    with uncommitted changes or commits origin/<branch> lacks."""
+
+
 class Publisher:
     """The `forge` of the wiki repo `repo` (v2-wiki-team-app-design §5.5.4): the repo is a clone of
     `clone_url`, the forge's repo (`origin`, exactly that URL). `pull()` brings the forge's
@@ -96,26 +101,26 @@ class Publisher:
         return merge_remote(root, self._branch, author=self._author)
 
     def fast_forward(self) -> str:
-        """Bring the forge's branch into a clone Spine never commits to on its own (the facts
-        wiki, which a human edits on the forge): check the repo, origin and branch as pull does,
+        """Bring the forge's branch into a clone before a commit that must go out alone (a
+        confirmed fact, spine/facts/decide.py): check the repo, origin and branch as pull does,
         then refuse, before fetching, a tracked file with uncommitted changes (staged or not;
         untracked files do not count), fetch, refuse commits that origin/`branch` lacks, and
         fast-forward to origin/`branch`. It never commits, merges or takes a side: what a human
-        left in the clone stays as it is. Returns "no remote branch", "up to date" or
-        "fast-forwarded"; every refusal and failure is a WikiRepoError (`the clone <repo> has
-        uncommitted changes (<files>); …`, `the clone <repo> has <n> commit(s) that
-        origin/<branch> lacks; …`)."""
+        or a run left in the clone stays as it is. Returns "no remote branch", "up to date" or
+        "fast-forwarded"; every refusal and failure is a WikiRepoError, those two refusals a
+        CloneNotClean (`the clone <repo> has uncommitted changes (<files>); …`, `the clone
+        <repo> has <n> commit(s) that origin/<branch> lacks; …`)."""
         root = check_repo(self.repo)
         require_origin(root)
         check_branch(root, self._branch)
         files = uncommitted(root)
         if files:
-            raise WikiRepoError(f"the clone {root} has uncommitted changes ({', '.join(files)}); "
+            raise CloneNotClean(f"the clone {root} has uncommitted changes ({', '.join(files)}); "
                                 f"commit or drop them by hand first")
         self._fetch(root)
         ahead = commits_ahead(root, self._branch)
         if ahead:
-            raise WikiRepoError(f"the clone {root} has {ahead} commit(s) that "
+            raise CloneNotClean(f"the clone {root} has {ahead} commit(s) that "
                                 f"origin/{self._branch} lacks; push or drop them by hand first")
         remote = remote_commit(root, self._branch)
         if remote is None:

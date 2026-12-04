@@ -1,9 +1,10 @@
 # tests/test_facts_decide.py
-"""Deciding a proposal of the facts sink (spine/facts/decide.py): confirm writes exactly its edit
-into the facts wiki (pull, apply, commit of that page alone, a direct push) and removes the
-proposal and its entries; reject removes them and leaves the facts wiki alone. A failure leaves
-the clone as origin has it and keeps the proposal. origin is a bare repo, the forge a FakeForge
-(_FactsSetup of the CLI tests)."""
+"""Deciding a proposal of a wiki sink whose facts this instance decides (spine/facts/decide.py):
+confirm writes exactly its edit into the wiki (fast-forward pull, apply, commit of that page
+alone, a direct push; a local wiki only commits) and removes the proposal and its entries;
+reject removes them and leaves the wiki alone. A failure leaves the clone as origin has it and
+keeps the proposal; a clone with work origin lacks is never reset. origin is a bare repo, the
+forge a FakeForge."""
 from __future__ import annotations
 
 import subprocess
@@ -17,11 +18,26 @@ from spine.facts import decide
 from spine.facts.decide import Decided, FactsError
 from spine.facts.store import Fact, FactStore
 from spine.wiki.git import author_of
-from tests.helpers import AUTHOR_LINE, needs_git
-from tests.test_cli_facts import _FactsSetup
-from tests.test_sink_facts import PAGE
+from tests.cli_helpers import toml
+from tests.helpers import AUTHOR, AUTHOR_LINE, needs_git
 from tests.wiki_helpers import git
 
+SINK = "w"
+TOKEN = "s3cret-T0ken"
+WEB_URL = "https://forge.invalid/o/facts"
+WIKI = f"""
+[wikis.w]
+web_url = "{WEB_URL}"
+forge = "forgejo"
+token_env = "SPINE_TEST_TOKEN"
+
+[sinks.w]
+provider = "wiki"
+wiki = "w"
+repo = "facts"
+"""
+LOCAL_WIKI = '\n[sinks.w]\nprovider = "wiki"\nrepo = "facts"\n'
+PAGE = "homelab/ports.md"
 PAGE_UPDATED = ("---\ntype: reference\nupdated: 2026-01-01\n---\n"
                 "# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n"
                 "| 9090 | Prometheus |\n")
@@ -30,39 +46,81 @@ OLD, NEW = "| 3000 | Grafana |", "| 3001 | Grafana |"
 
 
 def fact(key: str = "Grafana port", value: str = "3001", doc: str = "doc-1",
-         chat_date: str = "2026-11-30T10:00:00+00:00") -> Fact:
-    return Fact(doc, chat_date, "homelab", "port", key, value, "mini", "confirmed", "observed")
+         chat_date: str = "2026-11-30T10:00:00+00:00", user: str = "") -> Fact:
+    return Fact(doc, chat_date, "homelab", "port", key, value, "mini", "confirmed", "observed",
+                user=user)
 
 
-class _Decide(_FactsSetup):
-    """_FactsSetup with PAGE_UPDATED on origin and in the clone, spine.toml's `author` Ann and her
+class _Decide:
+    """A wiki sink `w` whose facts this instance decides: the forge's repository `origin` (a bare
+    repo) holding PAGE_UPDATED and the wiki's _meta/wiki.toml (accepts = ["facts"], the
+    maintainer `maintainer`, by default spine.toml's author), pushed from `web` (the forge's
+    web editor); `repo` its clone. FORGES["forgejo"] builds a FakeForge, the token is in
+    SPINE_TEST_TOKEN, every wiki connection clones origin. spine.toml's `author` is Ann with her
     email (unless `author` is False: then the loaded config has no author, which load_config
-    refuses for a facts sink, so decide's own check is what is tested), and `propose` putting
-    facts into the inbox with one proposal."""
+    refuses for a wiki sink, so decide's own check is what is tested; spine.toml keeps AUTHOR).
+    With `local`, the wiki has no forge: `repo` is a repository of its own, no origin.
+    `propose` puts facts into the basket (FactStore.take, all facts so far) with one proposal."""
 
-    def __init__(self, tmp_path, monkeypatch, *, author: bool = True, settings: bool = True):
-        super().__init__(tmp_path, monkeypatch, settings=settings)
-        if author:
-            self.cfg.write_text(self.cfg.read_text(encoding="utf-8").replace(
-                AUTHOR_LINE, 'author = "Ann"\nauthor_email = "ann@example.org"\n'),
-                encoding="utf-8")
-        self.web_commit({PAGE: PAGE_UPDATED}, "updated")
-        git(self.repo, "pull", "-q", "origin", "main")
+    def __init__(self, tmp_path, monkeypatch, *, author: bool = True, settings: bool = True,
+                 maintainer: str | None = None, local: bool = False):
+        from spine.wiki.forges import FORGES
+        from tests.wiki_helpers import (FakeForge, clone_from, forgejo_stand_in, init_repo,
+                                        write_wiki_settings)
+        self.tmp = tmp_path
+        self.db = tmp_path / "s.db"
+        name = "Ann" if author else AUTHOR
+        self.repo = tmp_path / "facts"
+        self.web = self.repo if local else init_repo(tmp_path / "web")
+        if local:
+            init_repo(self.repo)
+        else:
+            self.origin = tmp_path / "o" / "facts.git"
+            git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
+            git(self.web, "remote", "add", "origin", str(self.origin))
+        if settings:
+            write_wiki_settings(self.web, commit=False, accepts=["facts"],
+                                maintainer=maintainer or name)
+        self.web_commit({PAGE: PAGE_UPDATED}, "the wiki", push=not local)
+        if not local:
+            git(tmp_path, "clone", "-q", self.origin.as_uri(), str(self.repo))
+            self.forge = FakeForge()
+            monkeypatch.setitem(FORGES, "forgejo",
+                                forgejo_stand_in(lambda url, token: self.forge))
+            clone_from(monkeypatch, self.origin)
+            monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+        line = 'author = "Ann"\nauthor_email = "ann@example.org"\n' if author else AUTHOR_LINE
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + line + (LOCAL_WIKI if local else WIKI))
         self.config = load_config(self.cfg)
         if not author:
             self.config = replace(self.config, author=None, author_email=None)
-        self.sink = self.config.sinks["facts"]
+        self.sink = self.config.sinks[SINK]
         self.author = (author_of(self.config.author, self.config.author_email) if author
                        else None)
+        self.taken: list[Fact] = []
+
+    def web_commit(self, files: dict, message: str = "edit in the forge", *,
+                   push: bool = True) -> None:
+        for path, text in files.items():
+            (self.web / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.web / path).write_text(text, encoding="utf-8")
+        git(self.web, "add", "-A")
+        git(self.web, "commit", "-q", "-m", message)
+        if push:
+            git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+
+    def proposals(self):
+        with closing(FactStore(self.db)) as store:
+            return store.open(SINK)
 
     def propose(self, *facts: Fact, old: str = OLD, new: str = NEW) -> int:
+        facts = facts or (fact(),)
+        self.taken += facts
         with closing(FactStore(self.db)) as store:
-            ids = []
-            for f in facts or (fact(),):
-                store.put("facts", f)
-                ids.append(next(e.id for e in store.unassigned("facts")
-                                if e.fact.key == f.key))
-            return store.add_proposal("facts", PAGE, "change", old, new, "The chat names another "
+            store.take(SINK, self.taken)
+            keys = {f.key for f in facts}
+            ids = [e.id for e in store.unassigned(SINK) if e.fact.key in keys]
+            return store.add_proposal(SINK, PAGE, "change", old, new, "The chat names another "
                                       "port.", ids, when="2026-12-01T00:00:00+00:00")
 
     def confirm(self, proposal: int) -> Decided:
@@ -83,18 +141,17 @@ class _Decide(_FactsSetup):
 
     def entry_ids(self, proposal: int) -> list[int]:
         with closing(FactStore(self.db)) as store:
-            return [e.id for e in store.get("facts", proposal).entries]
+            return [e.id for e in store.get(SINK, proposal).entries]
 
     def inbox(self):
         with closing(FactStore(self.db)) as store:
-            return store.unassigned("facts"), store.inbox_count("facts")
+            return store.unassigned(SINK), store.inbox_count(SINK)
 
-    def settled_again(self, *facts: Fact) -> bool:
-        """The decided `facts` (fact()) put again, as the same chat delivered once more: each
-        stays settled, nothing to route."""
+    def settled_again(self) -> bool:
+        """The facts taken so far taken again, as the users' files still hold them: each
+        decided one stays settled, nothing new, nothing to route."""
         with closing(FactStore(self.db)) as store:
-            return (not any(store.put("facts", f) for f in facts or (fact(),))
-                    and store.unassigned("facts") == [])
+            return store.take(SINK, self.taken) == (0, 0) and store.unassigned(SINK) == []
 
     def origin_log(self) -> list[str]:
         return git(self.origin, "log", "--format=%s", "main").stdout.splitlines()
@@ -192,21 +249,16 @@ def test_push_refused_resets_clone_keeps_proposal_rc2(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_confirm_needs_the_facts_wiki_settings(tmp_path, monkeypatch, capsys):
-    """A facts wiki without _meta/wiki.toml: confirm fails after the pull with the coded
-    wiki.settings_missing (rc 2), nothing written or pushed, the proposal kept."""
-    from spine.cli import main
-    from spine.messages import MESSAGES_ENV
-    from tests.cli_helpers import assert_said
+def test_confirm_needs_the_wiki_settings(tmp_path, monkeypatch):
+    """A wiki without _meta/wiki.toml (the CLI refuses it before: no wiki whose facts this
+    instance decides): confirm fails after the pull with the coded wiki.settings_missing,
+    nothing written or pushed, the proposal kept."""
+    from spine.wiring import SinkSetupError
     s = _Decide(tmp_path, monkeypatch, settings=False)
     proposal = s.propose()
     before = s.origin_log()
-    monkeypatch.setenv(MESSAGES_ENV, "json")
-    capsys.readouterr()
-    assert main(["facts", "confirm", str(proposal), "--sink", "facts",
-                 "--config", str(s.cfg)]) == 2
-    assert_said(capsys.readouterr().out, "wiki.settings_missing",
-                f"{proposal}: sink 'facts': {s.repo}: no _meta/wiki.toml; run `spine wiki init`")
+    with pytest.raises(SinkSetupError, match="no _meta/wiki.toml; run `spine wiki init`"):
+        s.confirm(proposal)
     assert s.origin_log() == before
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
     assert s.clean_at_origin()
@@ -349,6 +401,53 @@ def test_clone_ahead_of_origin_is_refused_nothing_pushed(tmp_path, monkeypatch):
     assert [p.id for p in s.proposals()] == [proposal]
 
 
+@needs_git
+def test_confirm_refuses_unpushed_commit(tmp_path, monkeypatch):
+    """Review Focus: the clone holds a commit of Spine's that the last run could not publish
+    (a chat file). Yes is refused with the hint to run spine sync; nothing is reset, Spine's
+    commit stays, the proposal stays open."""
+    s = _Decide(tmp_path, monkeypatch)
+    proposal = s.propose()
+    (s.repo / "chats").mkdir()
+    (s.repo / "chats" / "c.md").write_text("a chat\n", encoding="utf-8")
+    git(s.repo, "add", "chats/c.md")
+    git(s.repo, "commit", "-q", "-m", "spine: 1 chat")
+    head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
+    with pytest.raises(FactsError, match="; run spine sync first \\(it publishes what a run "
+                                         "left\\)$"):
+        s.confirm(proposal)
+    assert git(s.repo, "rev-parse", "HEAD").stdout == head
+    assert (s.repo / "chats" / "c.md").read_text(encoding="utf-8") == "a chat\n"
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert s.origin_log() == before
+    assert [p.id for p in s.proposals()] == [proposal]
+
+
+@needs_git
+def test_confirm_local_wiki(tmp_path, monkeypatch):
+    """A wiki without a forge: the page is written and committed, nothing pulled or pushed (it
+    has no origin); the proposal is done."""
+    s = _Decide(tmp_path, monkeypatch, local=True)
+    proposal = s.propose(fact(user="otto"))
+    assert s.confirm(proposal) == Decided(proposal, "confirmed", f"{PAGE}, committed")
+    assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED.replace(OLD, NEW)
+    assert git(s.repo, "log", "-1", "--format=%B").stdout.rstrip("\n") == (
+        f"spine: facts: {PAGE}: homelab Grafana port = 3001\n\n"
+        "Confirmed by Ann\n\n"
+        "homelab Grafana port = 3001, chat doc-1 of otto (2026-11-30)")
+    assert git(s.repo, "status", "--porcelain").stdout == ""
+    assert git(s.repo, "remote").stdout == ""
+    assert s.proposals() == [] and s.settled_again()
+
+
+def test_fact_line_names_the_user():
+    from spine.facts.store import Entry
+    assert decide.fact_line(Entry(1, fact(user="otto"), None)) == (
+        "homelab Grafana port = 3001, chat doc-1 of otto (2026-11-30)")
+    assert decide.fact_line(Entry(1, fact(), None)) == (
+        "homelab Grafana port = 3001, chat doc-1 (2026-11-30)")
+
+
 CRLF_PAGE = PAGE_UPDATED.replace("\n", "\r\n").encode("utf-8")
 
 
@@ -373,7 +472,7 @@ def test_crlf_page_multiline_change_keeps_crlf(tmp_path, monkeypatch):
     proposal = s.propose(old=old, new=new)
     with closing(FactStore(s.db)) as store:
         git(s.repo, "pull", "-q", "origin", "main")
-        assert decide.diff(s.sink, store.get("facts", proposal)) is not None
+        assert decide.diff(s.sink, store.get(SINK, proposal)) is not None
     assert s.confirm(proposal).outcome == "confirmed"
     data = (s.repo / PAGE).read_bytes()
     assert data == CRLF_PAGE.replace(b"| 3000 | Grafana |\r\n| 9090 | Prometheus |",
@@ -410,7 +509,8 @@ def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
     (s.repo / PAGE).write_text(hand, encoding="utf-8")
     s.web_commit({"other.md": "x\n"}, "not pulled")
     head, before = git(s.repo, "rev-parse", "HEAD").stdout, s.origin_log()
-    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\)"):
+    with pytest.raises(FactsError, match=f"uncommitted changes \\({PAGE}\\).*; run spine sync "
+                                         "first"):
         s.confirm(proposal)
     assert (s.repo / PAGE).read_text(encoding="utf-8") == hand
     assert git(s.repo, "rev-parse", "HEAD").stdout == head
@@ -421,7 +521,7 @@ def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
 @needs_git
 def test_release_puts_facts_back_and_touches_nothing(tmp_path, monkeypatch):
     """Match again: the proposal is gone, its facts unassigned for the next run to match; the
-    facts wiki is not pulled, written, committed or pushed, even when origin has the old text
+    wiki is not pulled, written, committed or pushed, even when origin has the old text
     back (no author needed: nothing is committed)."""
     s = _Decide(tmp_path, monkeypatch, author=False)
     proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"))
@@ -462,7 +562,7 @@ def test_release_unknown_id(tmp_path, monkeypatch):
 @needs_git
 def test_reject_one_fact_releases_the_others(tmp_path, monkeypatch):
     """No for one fact of a proposal: that fact is settled as rejected, the others go back to be
-    matched again; the facts wiki is not touched."""
+    matched again; the wiki is not touched."""
     s = _Decide(tmp_path, monkeypatch, author=False)
     proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"), fact("Grafana user", "admin"))
     port, bind, user = s.entry_ids(proposal)
@@ -474,9 +574,8 @@ def test_reject_one_fact_releases_the_others(tmp_path, monkeypatch):
     unassigned, count = s.inbox()
     assert count == 1 and [e.id for e in unassigned] == [bind]
     with closing(FactStore(s.db)) as store:                 # the rejected ones stay settled
-        assert not store.put("facts", fact())
-        assert not store.put("facts", fact("Grafana user", "admin"))
-        assert [e.id for e in store.unassigned("facts")] == [bind]
+        assert store.take(SINK, s.taken) == (0, 0)
+        assert [e.id for e in store.unassigned(SINK)] == [bind]
     assert s.origin_log() == before
     assert (s.repo / PAGE).read_text(encoding="utf-8") == PAGE_UPDATED
 
@@ -493,7 +592,7 @@ def test_reject_a_fact_of_another_proposal(tmp_path, monkeypatch):
 
 
 def test_confirm_needs_the_branch_on_the_forge():
-    """A facts wiki whose branch the forge lacks yet (a new, empty repository): confirm writes
+    """A wiki whose branch the forge lacks yet (a new, empty repository): confirm writes
     nothing, as a failed push could not be undone (no origin/<branch> to reset to)."""
     class NoBranch:
         def fast_forward(self):

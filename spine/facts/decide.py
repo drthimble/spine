@@ -1,13 +1,15 @@
 # spine/facts/decide.py
-"""A human decides a proposal of the facts sink (spec 2026-12-01-fakten-abgleich §8, §9).
-confirm writes exactly its edit into the facts wiki: pull, apply, commit that page alone, push
-straight to the branch (never a pull request); then the proposal is gone and its entries stay
-in the inbox settled (FactStore.resolve: the same fact delivered again is not proposed again)
-until they age out. reject does the same and leaves the facts wiki alone. release (Match again)
-deletes the proposal and puts its entries back unassigned, for the next run to match against the
-page anew; it pulls nothing and writes nothing into the facts wiki. The facts wiki is
-curated data: a failure after the pull leaves Spine's clone as origin has it, nothing ahead,
-nothing changed, and the proposal open."""
+"""A human decides a proposal of a wiki sink whose facts this instance decides (spec
+2026-12-01-fakten-abgleich §8, §9; spine.wiki.settings.decides_facts_in): confirm writes exactly
+its edit into the wiki: pull fast-forward, apply, commit that page alone, push straight to the
+branch (never a pull request; a local wiki without a forge only commits); then the proposal is
+gone and its entries stay in the basket settled (FactStore.resolve: the same fact delivered
+again is not proposed again) until they age out. reject does the same and leaves the wiki
+alone. release (Match again) deletes the proposal and puts its entries back unassigned, for the
+next run to match against the page anew; it pulls nothing and writes nothing into the wiki.
+A human page is curated data: a failure after the pull leaves Spine's clone as origin has it,
+nothing ahead, nothing changed, and the proposal open. A clone that holds work origin lacks
+(what a run could not publish, chat files among it) is refused, never reset."""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -23,15 +25,16 @@ from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
 from spine.wiki.forge import read_token, token_hint
 from spine.wiki.git import Author, WikiRepoError
-from spine.wiki.publish import Publisher
+from spine.wiki.publish import CloneNotClean, Publisher
 from spine.wiki.remote import auth_refused, behind, push
 from spine.wiki.repo import commit_paths, read_wiki_file, write_file
 
 
 @dataclass(frozen=True)
 class Decided:
-    """What became of a proposal: "confirmed" (written and pushed), "rejected", "changed" (its
-    place in the page is gone: nothing written, its entries back in the inbox without a
+    """What became of a proposal: "confirmed" (written, committed and pushed; a local wiki
+    only committed), "rejected", "changed" (its
+    place in the page is gone: nothing written, its entries back in the basket without a
     proposal) or "released" (release: the same, asked for). `message` says more, "" when there
     is nothing to say."""
     id: int
@@ -45,8 +48,11 @@ class FactsError(Exception):
 
 
 def fact_line(entry: Entry) -> str:
-    """`<topic key> = <value>, chat <document_id> (<day of chat_date>)`."""
-    return f"{key_value(entry)}, chat {entry.fact.document_id} ({entry.fact.chat_date[:10]})"
+    """`<topic key> = <value>, chat <document_id> of <user> (<day of chat_date>)`; without a
+    user `<topic key> = <value>, chat <document_id> (<day of chat_date>)`."""
+    fact = entry.fact
+    user = f" of {fact.user}" if fact.user else ""
+    return f"{key_value(entry)}, chat {fact.document_id}{user} ({fact.chat_date[:10]})"
 
 
 def key_value(entry: Entry) -> str:
@@ -84,8 +90,8 @@ def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
 
 def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
            facts: Sequence[int] = ()) -> Decided:
-    """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the facts
-    wiki is not touched. With `facts` (entries of the proposal) only those facts are rejected
+    """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the wiki
+    is not touched. With `facts` (entries of the proposal) only those facts are rejected
     and the others go back to be matched again (FactStore.reject_facts): the edit was written
     for all of them, so no part of it is kept. FactsError for an unknown id or a fact not in
     it."""
@@ -105,9 +111,9 @@ def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
 
 
 def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
-    """Delete the proposal `id`, its entries back in the inbox unassigned (FactStore.release):
+    """Delete the proposal `id`, its entries back in the basket unassigned (FactStore.release):
     the next run matches them against the page as it is then. Nothing is pulled, no `author`
-    needed, the facts wiki is not touched (Spine writes there only an edit a human saw).
+    needed, the wiki is not touched (Spine writes there only an edit a human saw).
     FactsError for an unknown id."""
     get(store, sink, id)
     store.release(sink.name, id)
@@ -116,41 +122,44 @@ def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided
 
 def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
             author: Author | None) -> Decided:
-    """Write the edit of the proposal `id` into the facts wiki of `sink` (its clone, `repo`):
+    """Write the edit of the proposal `id` into the wiki of `sink` (its clone, `repo`):
     1. the proposal (unknown: FactsError) and spine.toml's `author` (missing: FactsError),
-       before anything is pulled or written; then the pull (_pull: uncommitted changes, commits
-       origin lacks and any other failure are a FactsError, nothing written) and the facts
-       wiki's settings (wiring.wiki_settings: without a valid _meta/wiki.toml its
-       SinkSetupError, coded wiki.settings_missing for a missing one, nothing written);
+       before anything is pulled or written; then, with a forge (wiring.wiki_publisher), the
+       pull (_pull: fast-forward only; uncommitted changes, commits origin lacks and any other
+       failure are a FactsError, nothing written, nothing reset) and the wiki's settings
+       (wiring.wiki_settings: without a valid _meta/wiki.toml its SinkSetupError, coded
+       wiki.settings_missing for a missing one, nothing written);
     2. apply the edit to the page's text (edits.apply); its `old` not exactly once there (or
-       the page gone): the proposal is released, its entries stay in the inbox: "changed";
+       the page gone): the proposal is released, its entries stay in the basket: "changed";
        an edit that would touch the front matter is a FactsError;
     3. write the page and commit it alone, with `author` (git.Author) as the commit's author
        (_message);
-    4. push to the branch. Refused because origin moved on (remote.behind): the clone is reset
-       to origin/<branch>, pulled once more and steps 2 to 4 run again. Refused otherwise, or
-       again: the clone is reset to origin/<branch>, the proposal stays, FactsError with git's
-       report;
+    4. with a forge, push to the branch. Refused because origin moved on (remote.behind): the
+       clone is reset to origin/<branch> (the pull left nothing else ahead), pulled once more
+       and steps 2 to 4 run again. Refused otherwise, or again: the clone is reset to
+       origin/<branch>, the proposal stays, FactsError with git's report. A local wiki (no
+       forge) pulls and pushes nothing: "<page>, committed";
     5. the proposal is deleted, its entries settled as "confirmed" (FactStore.resolve).
     Raises wiring.SinkSetupError when the token cannot be read."""
     proposal = get(store, sink, id)
     if cfg.author is None:
         raise FactsError("confirm needs `author` in spine.toml (the author of the commit)")
-    publisher = wiring.facts_publisher(sink, author=author)
-    try:
-        token = read_token(sink.token_env, sink.token_file)
-    except ValueError as exc:
-        raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
+    publisher = wiring.wiki_publisher(sink, author=author)
     repo, branch = Path(sink.repo), sink.branch
-    _pull(publisher)
-    wiring.wiki_settings(sink)              # every wiki has a maintainer, the facts wiki too
+    if publisher is not None:
+        try:
+            token = read_token(sink.token_env, sink.token_file)
+        except ValueError as exc:
+            raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
+        _pull(publisher)
+    wiring.wiki_settings(sink)              # every wiki has a maintainer
     for attempt in (1, 2):
         text = _page_text(repo, proposal.page)
         after = None if text is None else apply(
             text, proposal.kind, *with_line_ends(text, proposal.old, proposal.new))
         if after is None:
             store.release(sink.name, id)
-            return Decided(id, "changed", "the place changed; its facts go back to the inbox")
+            return Decided(id, "changed", "the place changed; its facts go back to the basket")
         if after[:front_matter_length(after)] != text[:front_matter_length(text)]:
             raise FactsError(f"proposal {id} would change the front matter of "
                              f"{proposal.page}; reject it")
@@ -160,10 +169,14 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
                                      _message(cfg.author, proposal), author=author)
         except (OSError, WikiRepoError) as exc:
             failure = f"writing {proposal.page} failed: {_reason(exc)}"
-            reset_clone(repo, branch, failure)
+            if publisher is not None:
+                reset_clone(repo, branch, failure)
             raise FactsError(failure) from None
         if not committed:
             done = f"{proposal.page} says so already"
+            break
+        if publisher is None:
+            done = f"{proposal.page}, committed"
             break
         pushed = push(repo, branch, token)
         if pushed.ok:
@@ -180,20 +193,27 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     return Decided(id, "confirmed", done)
 
 
+# What a refused pull adds: the clone holds work origin lacks, which only a run may publish.
+SYNC_FIRST = "; run spine sync first (it publishes what a run left)"
+
+
 def _pull(publisher: Publisher) -> None:
-    """Publisher.fast_forward, as the facts sink pulls: fetch and fast-forward only. A tracked
-    file with uncommitted changes is refused (commit_paths would take a hand edit of the page
-    along, a reset after a failure would throw it away), so is a commit origin lacks (the push
-    must carry the confirmed edit alone); nothing is ever committed or merged. Any failure is a
-    FactsError, nothing written; so is a branch the forge lacks yet (a failed push could not be
-    undone: there is no origin/<branch> to reset to)."""
+    """Publisher.fast_forward: fetch and fast-forward only. A tracked file with uncommitted
+    changes is refused (commit_paths would take a hand edit of the page along, a reset after a
+    failure would throw it away), so is a commit origin lacks (the push must carry the confirmed
+    edit alone; a reset would throw away what a run could not publish, chat files among it):
+    both a FactsError ending in SYNC_FIRST. Nothing is ever committed, merged or reset. Any
+    other failure is a FactsError too, nothing written; so is a branch the forge lacks yet (a
+    failed push could not be undone: there is no origin/<branch> to reset to)."""
     try:
         result = publisher.fast_forward()
+    except CloneNotClean as exc:
+        raise FactsError(f"{exc}{SYNC_FIRST}") from None
     except WikiRepoError as exc:
         raise FactsError(str(exc)) from None
     if result == "no remote branch":
-        raise FactsError("the forge has no branch of the facts wiki yet; push its first commit "
-                         "by hand")
+        raise FactsError("the forge has no branch of the wiki yet; push its first commit by "
+                         "hand")
 
 
 def _page_text(repo: Path, page: str) -> str | None:

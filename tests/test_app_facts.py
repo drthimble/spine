@@ -1,5 +1,6 @@
-"""spine_app: the page "Unbestätigte Fakten". It lists, per facts sink, the open proposals (exact
-edits of a page of the facts wiki) with a diff (changed lines, 5 lines of context behind "More
+"""spine_app: the page "Unbestätigte Fakten". It lists, per wiki sink whose facts this instance
+decides (`facts` in its accepts, its maintainer this instance's author), the open proposals (exact
+edits of a page of the wiki) with a diff (changed lines, 5 lines of context behind "More
 context"), read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
 confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
@@ -20,14 +21,15 @@ from spine_app.queries.facts import read_facts                  # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
                                runner, secret)
 from tests.app_html import Node, english_page, parse           # noqa: E402
-from tests.helpers import AUTHOR_LINE, ingest_copy              # noqa: E402
+from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy      # noqa: E402
+from tests.wiki_helpers import write_wiki_settings             # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
-# A source, and the author a wiki or facts sink needs.
+# A source, and the author a wiki needs.
 SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
           + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 FACTS = ('\n[wikis.facts]\nweb_url = "https://forge.invalid/o/facts"\nforge = "forgejo"\n'
-         'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "facts"\nwiki = "facts"\n'
+         'token_env = "SPINE_TEST_TOKEN"\n[sinks.facts]\nprovider = "wiki"\nwiki = "facts"\n'
          'repo = "facts"\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')
 PORTS = "homelab/ports.md"
 HOSTS = "homelab/hosts.md"
@@ -38,14 +40,23 @@ CHAT = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"
 ING = "2026-06-06T00:00:00+00:00"
 
 
-def fact(key, value, *, date="2026-11-30T10:00:00+00:00", origin="observed", doc=CHAT):
-    return Fact(doc, date, "homelab", "port", key, value, "mini", "confirmed", origin)
+def fact(key, value, *, date="2026-11-30T10:00:00+00:00", origin="observed", doc=CHAT,
+         user=AUTHOR, title="", chat_path=None):
+    return Fact(doc, date, "homelab", "port", key, value, "mini", "confirmed", origin,
+                user=user, title=title, chat_path=chat_path)
+
+
+# The facts of the three proposals of `inst`, as the users' files give them to the basket.
+TAKEN = (fact("Grafana port", "3001", date="2026-11-20T10:00:00+00:00"),
+         fact("Prometheus port", "9091", origin="user"),
+         fact("mini ip", "10.0.0.3"))
 
 
 @pytest.fixture
 def inst(tmp_path):
-    """An instance with a facts sink "facts" whose clone holds PORTS and HOSTS, and a SSOT with
-    one chat (CHAT) and three open proposals: two for PORTS (newest chat first:
+    """An instance with a wiki sink "facts" whose facts it decides (its settings: accepts facts,
+    the maintainer AUTHOR) whose clone holds PORTS and HOSTS, and a SSOT with one chat (CHAT)
+    and three open proposals of the own user's facts: two for PORTS (newest chat first:
     Prometheus), one for HOSTS; pages by name."""
     inst = open_instance(None, home=tmp_path / "inst")
     inst.config_path.write_text(SOURCE + FACTS, encoding="utf-8")
@@ -54,15 +65,13 @@ def inst(tmp_path):
     clone.mkdir(parents=True)
     (inst.home / "facts" / PORTS).write_text(PORTS_TEXT, encoding="utf-8")
     (inst.home / "facts" / HOSTS).write_text(HOSTS_TEXT, encoding="utf-8")
+    write_wiki_settings(inst.home / "facts", accepts=["facts"])
     db = inst.home / "spine.db"
     with closing(EventLog(db)) as log:
         ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md",
                     source="perplexity", log=log, now=ING)
     with closing(FactStore(db)) as store:
-        for f in (fact("Grafana port", "3001", date="2026-11-20T10:00:00+00:00"),
-                  fact("Prometheus port", "9091", origin="user"),
-                  fact("mini ip", "10.0.0.3")):
-            store.put("facts", f)
+        store.take("facts", TAKEN)
         by_key = {e.fact.key: e.id for e in store.unassigned("facts")}
         store.add_proposal("facts", PORTS, "change", "| 3000 | Grafana |", "| 3001 | Grafana |",
                            "Another port.", [by_key["Grafana port"]], when="2026-12-01T00:00:00")
@@ -303,8 +312,7 @@ def test_no_per_fact_with_more_than_one_fact(client, inst, runner):
     with closing(FactStore(inst.home / "spine.db")) as store:
         open_ = store.open("facts")
         two = next(p for p in open_ if p.page == HOSTS)
-        store.put("facts", fact("mini ssh", "22"))
-        store.put("facts", fact("mini user", "ann"))
+        store.take("facts", (*TAKEN, fact("mini ssh", "22"), fact("mini user", "ann")))
         extra = [e.id for e in store.unassigned("facts") if e.fact.key in ("mini ssh", "mini user")]
         store.release("facts", two.id)
         ids = [e.id for e in two.entries] + extra
@@ -347,16 +355,18 @@ def test_no_per_fact_refuses_a_bad_fact(client, inst, runner):
 
 
 def test_two_facts_sinks_each_have_their_card(client, inst, runner):
-    """Two facts wikis side by side: a card each, with its own proposals; the same page in both
-    has an anchor per sink; deciding names the sink of the card."""
+    """Two wikis whose facts this instance decides, side by side: a card each, with its own
+    proposals; the same page in both has an anchor per sink; deciding names the sink of the
+    card."""
     with inst.config_path.open("a", encoding="utf-8") as f:
         f.write('\n[wikis.home]\nweb_url = "https://forge.invalid/o/home"\nforge = "forgejo"\n'
-                'token_env = "SPINE_TEST_TOKEN"\n[sinks.home]\nprovider = "facts"\n'
-                'wiki = "home"\nrepo = "home"\n')
+                'token_env = "SPINE_TEST_TOKEN"\n[sinks.home]\nprovider = "wiki"\n'
+                'wiki = "home"\nrepo = "home"\nhome = true\n')
     (inst.home / "home" / "homelab").mkdir(parents=True)
     (inst.home / "home" / HOSTS).write_text(HOSTS_TEXT, encoding="utf-8")
+    write_wiki_settings(inst.home / "home", accepts=["chats", "facts"])
     with closing(FactStore(inst.home / "spine.db")) as store:
-        store.put("home", fact("mini ip", "10.0.0.4"))
+        store.take("home", [fact("mini ip", "10.0.0.4")])
         (entry,) = store.unassigned("home")
         pid = store.add_proposal("home", HOSTS, "change", "| mini | 10.0.0.2 |",
                                  "| mini | 10.0.0.4 |", "Home.", [entry.id],
@@ -377,3 +387,60 @@ def test_two_facts_sinks_each_have_their_card(client, inst, runner):
     job = runner.current()
     assert job.wait(TIMEOUT)
     assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "home")]
+
+
+OTTO_CHAT = "chats/2026/11/2026-11-28-ports-ab12.md"
+
+
+def _otto(inst, *facts) -> int:
+    """One more proposal for HOSTS (of the facts `facts`, besides those of `inst`); its id."""
+    with closing(FactStore(inst.home / "spine.db")) as store:
+        store.take("facts", (*TAKEN, *facts))
+        keys = {f.key for f in facts}
+        ids = [e.id for e in store.unassigned("facts") if e.fact.key in keys]
+        return store.add_proposal("facts", HOSTS, "change", "| mini | 10.0.0.2 |",
+                                  "| mini | 10.0.0.9 |", "Otto's.", ids,
+                                  when="2026-12-01T00:00:00")
+
+
+def test_evidence_links_the_chat_file_on_the_forge(client, inst):
+    """Otto's fact whose chat has a file in the wiki: its title links the file on the forge, and
+    it says who said it; in English too."""
+    pid = _otto(inst, fact("mini dns", "10.0.0.53", doc="claude:x", user="otto",
+                           title="Ports of the mini", chat_path=OTTO_CHAT))
+    item = _page(client).one(f'[data-proposal="{pid}"]')
+    link = item.one("[data-chat] a")
+    assert link["href"] == f"https://forge.invalid/o/facts/src/branch/main/{OTTO_CHAT}"
+    assert link.text == "Ports of the mini"
+    assert "gesagt von otto" in item.one("[data-origin]").text
+    assert "2026-11-30" in item.one("[data-chat]").text
+    page = english_page(in_english(client).get(f"{BASE}/facts"))
+    assert "said by otto" in page.one(f'[data-proposal="{pid}"]').one("[data-origin]").text
+
+
+def test_evidence_of_the_own_fact_without_a_file_links_the_own_chat_page(client, inst):
+    item = _page(client).one(f'[data-page="{PORTS}"]').all("[data-proposal]")[0]
+    link = item.one("[data-chat] a")
+    assert link["href"] == f"/chats/chat?id={CHAT}"       # url_for('chats.chat', id=…)
+
+
+def test_evidence_of_another_user_without_a_file_is_text(client, inst):
+    pid = _otto(inst, fact("mini dns", "10.0.0.53", doc="claude:x", user="otto",
+                           title="Ports of the mini"))
+    chat = _page(client).one(f'[data-proposal="{pid}"]').one("[data-chat]")
+    assert chat.all("a") == [] and "Ports of the mini" in chat.text
+
+
+def test_a_wiki_another_maintainer_decides_is_not_shown(client, inst):
+    """The facts of a wiki whose maintainer is another (a former maintainer's proposals stay in
+    its SSOT): no card, nothing counted, no ids to decide."""
+    write_wiki_settings(inst.home / "facts", accepts=["facts"], maintainer="otto")
+    view = read_facts(inst.config_path)
+    assert view.sinks == () and view.total == 0
+    page = _page(client)
+    assert page.all("[data-proposal]") == [] and page.all("#sink-facts") == []
+    assert _page(client, "/").one("nav").all('a[href="/facts"]') == []
+    pid = _ids(inst)["| mini | 10.0.0.3 |"]
+    response = client.post(f"{BASE}/facts/reject", headers=OWN,
+                           data={"sink": "facts", "id": str(pid)})
+    assert response.headers["Location"] == "/facts?error=stale"

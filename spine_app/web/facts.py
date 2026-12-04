@@ -1,12 +1,12 @@
-"""The page of the unconfirmed facts: per facts sink the open proposals of its facts wiki, each
-with its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
+"""The page of the unconfirmed facts: per wiki sink whose facts this instance decides (facts in
+its accepts, its maintainer spine.toml's author) the open proposals for its pages, each with
+the evidence of its facts' chats and its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
 of Yes when its place changed: release, which writes nothing and puts its facts back for the
 next run), and with several facts a box (x) beside each that marks it: "Reject marked" runs
 `reject <id> --fact <n>…`, only those facts, the others go back to be matched again. After a
-decision the page comes back at the page of the facts wiki decided on (page_anchor). Deciding runs `spine facts confirm|reject|release <ids…>
---sink <name>` as a job of
-the runner, shown in the run panel of the page; the app never writes the SSOT or the facts wiki
-itself. Only ids of open proposals of that sink are sent (at most MAX_IDS per job); the CLI
+decision the page comes back at the page of the wiki decided on (page_anchor). Deciding runs
+`spine facts confirm|reject|release <ids…> --sink <name>` as a job of the runner, shown in the
+run panel of the page; the app never writes the SSOT or the wiki itself. Only ids of open proposals of that sink are sent (at most MAX_IDS per job); the CLI
 checks them again. The navigation's item with the number of open proposals comes from here as
 well (facts_nav, read once per page load)."""
 from __future__ import annotations
@@ -44,8 +44,8 @@ COMMANDS = {"confirm": text_key("facts.confirm"), "reject": text_key("facts.reje
 
 
 def facts_nav() -> int | None:
-    """The open proposals of all facts sinks for the navigation; None hides the item (a
-    spine.toml the core rejects, or no facts sink). Read once per page load; an error nothing
+    """The open proposals of all wikis whose facts this instance decides, for the navigation;
+    None hides the item (a spine.toml the core rejects, or no such wiki). Read once per page load; an error nothing
     expects is logged and hides the item."""
     view = flask.g.get("facts_view")
     if view is None:
@@ -108,7 +108,7 @@ def decide(command: str):
 
 
 def page_anchor(sink: str, page: str) -> str:
-    """The id of the proposals of `page` of the facts sink `sink` on the page (facts.html)."""
+    """The id of the proposals of `page` of the wiki sink `sink` on the page (facts.html)."""
     return f"facts-{sink}-{page}"
 
 

@@ -446,8 +446,8 @@ unavailable = "This sink's approvals cannot be read right now (the reason is bel
 # titles of the jobs they start, before the sink's name.
 [facts]
 title = "Unconfirmed facts"
-crumb = "Proposals for the facts wiki"
-help = "From your chats Spine proposes exact edits to pages of the facts wiki. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch. “No” drops the proposal; the wiki stays as it is."
+crumb = "Proposals for the wikis whose facts you decide"
+help = "From the facts all users share Spine proposes exact edits to pages of the wikis you maintain. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch (a local wiki without a forge only gets the commit). “No” drops the proposal; the wiki stays as it is. Below each fact is its chat: on the forge when the wiki has the chat file, else, for your own facts, the chat page here."
 confirm = "Confirm"
 reject = "Reject"
 yes = "Yes"
@@ -457,7 +457,7 @@ reason = "Reason"
 more_context = "More context"
 changed = "Place changed: the page no longer has this place exactly once (or cannot be read). “Match again” puts these facts back without writing anything, and the next run compares them with the page as it is then; “No” drops them."
 rematch = "Match again"
-rematch_hint = "Writes nothing into the facts wiki: puts these facts back, and the next run matches them against the page anew"
+rematch_hint = "Writes nothing into the wiki: puts these facts back, and the next run matches them against the page anew"
 reject_fact = "Mark this fact to reject it"
 reject_marked = "Reject marked"
 marked_hint = "Yes works again only after the next run: it matches the other facts against the page anew."
@@ -468,10 +468,11 @@ no_open = "No open proposals."
 one = "{count} proposal open"
 other = "{count} proposals open"
 
-# Where a fact comes from.
+# Where a fact comes from; "other" for a fact of another user.
 [facts.origin]
 observed = "seen"
 user = "said by you"
+other = "said by {user}"
 
 # Why nothing was decided (facts.ERRORS).
 [facts.errors]

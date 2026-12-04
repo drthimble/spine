@@ -53,7 +53,8 @@ from spine.wiki.init import init_local_wiki, init_wiki, old_format_file
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
 from spine.wiki.settings import (SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings,
-                                 WikiSettingsError, dump_settings, write_settings)
+                                 WikiSettingsError, decides_facts_in, dump_settings,
+                                 write_settings)
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 from spine.wiki.versions import EDIT_SUBJECT
@@ -1526,16 +1527,20 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _facts_sink(args) -> SinkConfig:
-    """The facts sink named by --sink; SinkSetupError (`facts: …`) when it is unknown or no
-    facts sink."""
-    [sink_cfg] = wiring.select_sinks(args._config, args.sink, "facts")
-    if sink_cfg.provider != "facts":
-        raise wiring.SinkSetupError(f"facts: sink {args.sink!r} is no facts sink")
+    """The wiki sink named by --sink whose facts this instance decides (decides_facts_in: facts
+    in its accepts, its maintainer spine.toml's author); SinkSetupError (`facts: …`) when it is
+    unknown or no such wiki (a former maintainer's proposals stay in its SSOT, unseen)."""
+    cfg = args._config
+    [sink_cfg] = wiring.select_sinks(cfg, args.sink, "facts")
+    if sink_cfg.provider != "wiki" or not decides_facts_in(Path(sink_cfg.repo), cfg.author):
+        raise wiring.SinkSetupError(
+            f"facts: {sink_cfg.name} is no wiki whose facts this instance decides (facts in "
+            f"accepts, maintainer = {cfg.author})")
     return sink_cfg
 
 
 def _cmd_facts_list(args) -> int:
-    """`spine facts list`: one line per open proposal of the facts sink, as FactStore.open
+    """`spine facts list`: one line per open proposal of the wiki, as FactStore.open
     orders them: `<id>  <page>  <topic key> = <value>[ +N]  <day of the newest chat>`."""
     sink_cfg = _facts_sink(args)
     with closing(FactStore(_resolve_db(args), readonly=True)) as store:
@@ -2103,15 +2108,17 @@ def _build_parser() -> argparse.ArgumentParser:
     pe.add_argument("--fingerprint", default=None, metavar="FP",
                     help="write only if the file's content_fingerprint is FP")
 
-    pf = command("facts", help="decide the proposals of a facts sink: list and show them, "
-                               "confirm (write the edit into the facts wiki and push it), "
+    pf = command("facts", help="decide the facts proposed for a wiki whose facts this instance "
+                               "decides (facts in its accepts, you its maintainer): list and "
+                               "show them, confirm (write the edit into the wiki and push it), "
                                "reject them or release them to be matched again")
     facts_sub = pf.add_subparsers(dest="facts_cmd", required=True,
                                   metavar="{list,show,confirm,reject,release}")
 
     def facts_command(name, func, **kwargs):
         sp = facts_sub.add_parser(name, allow_abbrev=False, **kwargs)
-        sp.add_argument("--sink", required=True, metavar="NAME", help="the facts sink")
+        sp.add_argument("--sink", required=True, metavar="NAME",
+                        help="the wiki sink whose facts this instance decides")
         add_common(sp)
         sp.set_defaults(func=func)
         return sp
@@ -2123,12 +2130,14 @@ def _build_parser() -> argparse.ArgumentParser:
                                  "edit against the page as the clone has it")
     pf_show.add_argument("id", type=int, metavar="ID")
     for name, help_text in (
-            ("confirm", "write each proposal's edit into the facts wiki: pull, commit the page "
-                        "(needs author in spine.toml), push to the branch"),
+            ("confirm", "write each proposal's edit into the wiki: pull, commit the page "
+                        "(needs author in spine.toml), push to the branch (a local wiki: "
+                        "commit only); a clone with work origin lacks is refused: run spine "
+                        "sync first"),
             ("reject", "drop each proposal; its facts are not proposed again unless a chat "
-                       "changes them; the facts wiki is not touched"),
+                       "changes them; the wiki is not touched"),
             ("release", "match again: drop each proposal and put its facts back for the next "
-                        "run to match against the page anew; the facts wiki is not touched")):
+                        "run to match against the page anew; the wiki is not touched")):
         sp = facts_command(name, _cmd_facts_decide, help=help_text)
         sp.add_argument("ids", nargs="+", type=int, metavar="ID")
         if name == "reject":

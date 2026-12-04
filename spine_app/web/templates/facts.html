@@ -2,10 +2,12 @@
 {% from "_ui.html" import page_head, note, db_state_note, fold %}
 {% set nav = "facts" %}
 {% block title %}{{ t("facts.title") }}{% endblock %}
-{# One card per facts sink (queries.facts), id="sink-<name>": its open proposals grouped by page
-   of the facts wiki, the newest chat first. A proposal shows its facts (each with the day of its
-   chat, a link to the chat's page, where it comes from: seen in the chat or said by the user,
-   its scope; with several facts a box (x) beside each that marks it, nothing sent: while one
+{# One card per wiki sink whose facts this instance decides (queries.facts), id="sink-<name>":
+   its open proposals grouped by page of the wiki, the newest chat first. A proposal shows its
+   facts (each with its scope, where it comes from: seen in the chat or said by you, or said by
+   another user (named); the evidence of its chat, data-chat: the day and the chat's title,
+   linked to the chat file on the forge, else for your own fact to the app's chat page, else
+   plain text; with several facts a box (x) beside each that marks it, nothing sent: while one
    is marked (CSS :has) the fact is struck out, Yes (or Match again) is greyed out beside a red
    hint and "Reject marked" stands for "No": `reject <id> --fact <n>…`, only the marked facts
    are rejected and the others go back to be matched again, as the edit was written for all of
@@ -46,12 +48,13 @@
       <div class="fact-line">
         <b data-fact>{{ fact.topic }} {{ fact.key }} = {{ fact.value }}</b>
         {% if fact.scope %}<span class="chip" data-scope>{{ fact.scope }}</span>{% endif %}
-        <span class="chip" data-origin>{{ t("facts.origin.user") if fact.origin == "user" else t("facts.origin.observed") }}</span>
-        <span class="minor">{{ fact.chat_date[:10] }} · <a href="{{ url_for('chats.chat', id=fact.document_id) }}">{{ t("facts.chat") }}</a></span>
+        {% set chat = item.chats[loop.index0] %}
+        <span class="chip" data-origin>{% if chat.other %}{{ t("facts.origin.other", user=chat.user) }}{% elif fact.origin == "user" %}{{ t("facts.origin.user") }}{% else %}{{ t("facts.origin.observed") }}{% endif %}</span>
+        <span class="minor" data-chat>{{ chat.day }} · {% if chat.url %}<a href="{{ chat.url }}" target="_blank" rel="noopener">{{ chat.title or t("facts.chat") }}</a>{% elif chat.own %}<a href="{{ url_for('chats.chat', id=chat.document_id) }}">{{ chat.title or t("facts.chat") }}</a>{% else %}{{ chat.title or t("facts.chat") }}{% endif %}</span>
         {% if several %}<label class="fact-no" title="{{ t("facts.reject_fact") }}"><input type="checkbox" name="fact" value="{{ entry.id }}" aria-label="{{ t("facts.reject_fact") }}" data-fact-no{% if locked %} disabled{% endif %}><span aria-hidden="true">✗</span></label>{% endif %}
       </div>
       {% endfor %}
-      <div class="diff-file" data-file><a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>
+      <div class="diff-file" data-file>{% if page.url %}<a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>{% else %}{{ page.page }}{% endif %}
         {%- if item.far %}<details class="more"><summary aria-controls="diff-{{ sink.name }}-{{ proposal.id }}">{{ t("facts.more_context") }}</summary></details>{% endif %}</div>
       {% if item.diff is none %}
       {{ note("warn", text=t("facts.changed"), inset=true) }}
