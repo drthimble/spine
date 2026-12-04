@@ -164,35 +164,19 @@ def test_suffix():
     assert all(char in "0123456789abcdef" for char in suffix())
 
 
-def test_locate_here():
-    assert locate("a.md", ["a.md"], False) == Located("here", "a.md", ())
-
-
-def test_locate_here_with_copies():
-    assert locate("a.md", ["a.md", "b.md"], False).copies == ("b.md",)
-    assert locate("b.md", ["a.md", "b.md", "c.md"], False) == Located(
-        "here", "b.md", ("a.md", "c.md"))
-
-
-def test_locate_adopted():
-    assert locate("a.md", ["b.md"], True) == Located("adopted", None, ("b.md",))
-    assert locate("a.md", [], True) == Located("adopted", None, ())
+@pytest.mark.parametrize("registered, found, taken, located", [
+    ("a.md", ["a.md"], False, Located("here", "a.md", ())),
+    ("a.md", ["a.md", "b.md"], False, Located("here", "a.md", ("b.md",))),
+    ("b.md", ["a.md", "b.md", "c.md"], False, Located("here", "b.md", ("a.md", "c.md"))),
+    ("a.md", ["b.md"], True, Located("adopted", None, ("b.md",))),
+    ("a.md", [], True, Located("adopted", None, ())),
     # An adopted page never hands its topic to a copy.
-    assert locate("a.md", ["b.md", "c.md"], True) == Located("adopted", None, ("b.md", "c.md"))
-
-
-def test_locate_moved():
-    assert locate("a.md", ["x/a.md"], False) == Located("moved", "x/a.md", ())
-    assert locate(None, ["x/a.md"], False) == Located("moved", "x/a.md", ())
-
-
-def test_locate_paused():
-    assert locate("a.md", ["b.md", "c.md"], False) == Located("paused", None, ("b.md", "c.md"))
-
-
-def test_locate_recreate():
-    assert locate("a.md", [], False) == Located("recreate", "a.md", ())
-
-
-def test_locate_new():
-    assert locate(None, [], False) == Located("new", None, ())
+    ("a.md", ["b.md", "c.md"], True, Located("adopted", None, ("b.md", "c.md"))),
+    ("a.md", ["x/a.md"], False, Located("moved", "x/a.md", ())),
+    (None, ["x/a.md"], False, Located("moved", "x/a.md", ())),
+    ("a.md", ["b.md", "c.md"], False, Located("paused", None, ("b.md", "c.md"))),
+    ("a.md", [], False, Located("recreate", "a.md", ())),
+    (None, [], False, Located("new", None, ())),
+])
+def test_locate(registered, found, taken, located):
+    assert locate(registered, found, taken) == located

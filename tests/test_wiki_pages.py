@@ -480,25 +480,6 @@ def test_broken_page_data_rebuilds_the_page(tmp_path):
     assert report.problems == []
 
 
-def test_renamed_topic_keeps_its_page_in_its_folder(tmp_path):
-    """A topic renamed into another tag keeps its page where it lies; only its page data is
-    made anew."""
-    chats(tmp_path, "w", "web/old")
-    run(tmp_path, PageBot())
-    (tmp_path / "_meta" / "topics.toml").write_text(
-        '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
-    bot = PageBot()
-    report, _ = run(tmp_path, bot, today=LATER)
-    assert counts(report) == (1, 0, 0, 1, 0)
-    assert [call.topic for call in bot.calls] == ["ai/new"]
-    assert load_paths(tmp_path) == {"ai/new": "web/old-aaaaaa.md"}
-    assert parse_front_matter(page(tmp_path, "ai/new"))["topic_id"] == "ai/new"
-    assert valid(tmp_path, "ai/new") == []
-    # The old page data is gone, and the folders it was alone in.
-    assert not (tmp_path / "_meta" / "pages" / "web").exists()
-    assert set(report.statuses) == {"ai/new"}
-
-
 # --- splitting ---
 
 def _split_wiki(root):
@@ -1200,22 +1181,29 @@ def test_facts_wiki_without_chats(tmp_path):
     assert files(tmp_path) == before
 
 
-def test_renamed_topic_keeps_its_page(tmp_path):
-    b = _homelab(tmp_path)
+@pytest.mark.parametrize("old, new, homelab, path", [
+    ("web/old", "ai/new", False, "web/old-aaaaaa.md"),           # into another tag
+    ("homelab/backup-mac", "homelab/backup", True, BACKUP),      # within its tag
+])
+def test_renamed_topic_keeps_its_page(tmp_path, old, new, homelab, path):
+    """A topic renamed by an alias keeps its page where it lies; only its page data is made
+    anew. The old page data is gone, and the folders it was alone in; nothing is deleted from
+    the pages or left as a copy."""
+    refs = _homelab(tmp_path) if homelab else chats(tmp_path, "w", old)
     run(tmp_path, PageBot())
     (tmp_path / "_meta" / "topics.toml").write_text(
-        '[topics."homelab/backup"]\naliases = ["homelab/backup-mac"]\n', encoding="utf-8")
+        f'[topics."{new}"]\naliases = ["{old}"]\n', encoding="utf-8")
     bot = PageBot()
     report, _ = run(tmp_path, bot, today=LATER)
-    assert report.failures == []
-    assert bot.did() == [("page", "homelab/backup", tuple(b))]
-    assert load_paths(tmp_path) == {"homelab": "homelab/homelab-aaaaaa.md",
-                                    "homelab/backup": BACKUP}
-    assert parse_front_matter(page(tmp_path, "homelab/backup"))["topic_id"] == "homelab/backup"
-    assert sorted(path for path in files(tmp_path) if not path.startswith(("_", "chats"))) == [
-        "homelab/backup-mac-bbbbbb.md", "homelab/homelab-aaaaaa.md", "homelab/ports.md"]
+    assert (report.failures, counts(report)) == ([], (1, 0, 0, 1, 0))
+    assert bot.did() == [("page", new, tuple(refs))]
+    assert load_paths(tmp_path)[new] == path and old not in load_paths(tmp_path)
+    assert parse_front_matter(page(tmp_path, new))["topic_id"] == new
+    assert valid(tmp_path, new) == []
     assert (report.deleted_paths, report.copies) == ((), ())
-    assert not (tmp_path / data_path("homelab/backup-mac")).exists()
+    assert not (tmp_path / data_path(old)).exists()
+    assert not (tmp_path / "_meta" / "pages" / "web").exists()
+    assert new in report.statuses and old not in report.statuses
 
 
 def test_two_registry_keys_of_one_topic_keep_the_one_equal_to_it(tmp_path):
