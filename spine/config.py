@@ -330,15 +330,12 @@ NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _NAMED_TABLES = {"wikis": "wiki", "hindsight": "hindsight", "sinks": "sink"}
 # The connections: where a wiki or a Hindsight server is, in the form Thalamus reads
 # too. A wiki sink names its [wikis.<name>] with `wiki`, a Hindsight sink its [hindsight.<name>]
-# with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key;
-# CONNECTION_KEY).
+# with `hindsight` (the provider's name is the key: CONNECTIONS maps it to its top-level key).
 # description is Thalamus'; Spine checks it is text and leaves it alone.
 WIKI_CONNECTION_KEYS = frozenset({"web_url", "forge", "branch", "token_env", "token_file",
                                   "description"})
 HINDSIGHT_CONNECTION_KEYS = frozenset({"url", "token_env", "token_file"})
 CONNECTIONS = {"wiki": "wikis", "hindsight": "hindsight"}
-# The key that names a sink's connection, by provider.
-CONNECTION_KEY = {"wiki": "wiki", "hindsight": "hindsight"}
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "page_prompt", "split_prompt")
 # The wiki's connection and switches: `wiki` names its [wikis.<name>]; the rest are SinkConfig
@@ -679,10 +676,10 @@ def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
 def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
     """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
     _named_tables). In this order: no key outside _SINK_KEYS; a `provider` of
-    SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on a wiki; `base_url`,
-    `bank` and the connection's name (`wiki`, `hindsight`), where given, non-empty strings, those of
-    _SINK_NEEDS given (nothing gives them at run time). The connection's name (CONNECTION_KEY)
-    is looked up in
+    SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on
+    a wiki; `base_url`, `bank` and the connection's name (`wiki`, `hindsight`), where given,
+    non-empty strings, those of _SINK_NEEDS given (nothing gives them at run time). The
+    connection's name (the key named like the provider, CONNECTIONS) is looked up in
     `connections` (the checked connections by top-level key of CONNECTIONS, then by name): one
     that is none is config.unknown_connection; the sink keeps the name as `connection`. A
     Hindsight sink takes its connection's url as base_url and its token_env/token_file as
@@ -716,7 +713,7 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     if missing:
         raise ConfigError("config.sink_without_keys", where=where, provider=provider,
                           keys=", ".join(missing))
-    connection, conn_key = None, CONNECTION_KEY.get(provider)
+    connection, conn_key = None, provider if provider in CONNECTIONS else None
     if conn_key is not None and given[conn_key] is not None:
         connection = connections[CONNECTIONS[conn_key]].get(given[conn_key])
         if connection is None:
@@ -996,7 +993,7 @@ def config_from_text(text: str, path) -> Config:
         author_email = author_email.strip()
     instance = data.get("instance")
     if instance is not None:
-        if not isinstance(instance, str) or not instance.strip():
+        if not isinstance(instance, str):
             raise ConfigError("config.instance_not_string")
         instance = instance.strip()
         # Imported here: spine.facts.shared loads spine.wiki.authors (see name_problem below).

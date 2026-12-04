@@ -388,7 +388,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     except Exception:
         log.exception("cannot set up the home wiki")
     else:
-        if message is home_wiki.AUTHOR_MISSING:
+        if message == home_wiki.AUTHOR_MISSING:
             log.info("%s", message)             # it waits; the settings ask for the author
         elif message is not None:
             log.warning("%s", message)

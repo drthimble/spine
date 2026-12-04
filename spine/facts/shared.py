@@ -171,9 +171,9 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
     subfolders; other entries of `_facts/` are ignored), each with its user, the file's
     `author` (one author may have several files: one per instance), and the files that cannot
     be read as (path, reason): a symbolic link, larger than MAX_FILE_BYTES (not read), not
-    UTF-8, not a facts file (FactsFileError), a name facts_path refuses; files whose names differ only in letter case are one problem, both
-    unread (on a case-insensitive file system they would be one file). Without `_facts/`,
-    ([], [])."""
+    UTF-8, not a facts file (FactsFileError), a name instance_problem refuses; files whose
+    names differ only in letter case are one problem, both unread (on a case-insensitive file
+    system they would be one file). Without `_facts/`, ([], [])."""
     repo = Path(repo)
     folder = repo / FACTS_DIR
     if not os.path.lexists(folder):
@@ -199,8 +199,10 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
                 others = ", ".join(f"{FACTS_DIR}/{other.name}" for other in same[1:])
                 problems.append((relative, f"differs only in letter case from {others}"))
             continue
+        if (why := instance_problem(instance)) is not None:
+            problems.append((relative, why))
+            continue
         try:
-            facts_path(instance)
             refuse_linked(repo, path)
             if path.stat().st_size > MAX_FILE_BYTES:
                 problems.append((relative, f"larger than {MAX_FILE_BYTES} bytes"))
@@ -210,7 +212,7 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
             problems.append((relative, "not UTF-8"))
         except OSError as exc:
             problems.append((relative, exc.strerror or str(exc)))
-        except ValueError as exc:           # facts_path, FactsFileError
+        except ValueError as exc:           # FactsFileError
             problems.append((relative, str(exc)))
     return facts, problems
 

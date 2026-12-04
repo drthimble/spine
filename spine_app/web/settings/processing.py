@@ -394,7 +394,7 @@ def set_up_home_wiki(config_path: Path) -> str:
     except Exception:
         log.exception("cannot set up the home wiki")
         return "home"
-    if home is AUTHOR_MISSING:
+    if home == AUTHOR_MISSING:
         return "homeauthor"
     if home is not None:
         log.warning("%s", home)

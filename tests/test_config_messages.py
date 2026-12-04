@@ -253,8 +253,8 @@ CASES = {
     "author_email_invalid": ('author_email = "a\\nb"\n', "config.author_email_invalid",
                              "`author_email` must be a non-empty string without control "
                              "characters (line breaks) or angle brackets"),
-    "instance_not_string": ('instance = " "\n', "config.instance_not_string",
-                            "`instance` must be a non-empty string"),
+    "instance_not_string": ("instance = 3\n", "config.instance_not_string",
+                            "`instance` must be a string"),
     "instance_invalid": ('instance = "a/b"\n', "config.instance_invalid",
                          "`instance` 'a/b' cannot name the facts file _facts/a/b.json: the name "
                          "has a slash or a backslash"),

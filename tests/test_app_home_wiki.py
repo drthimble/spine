@@ -76,7 +76,7 @@ def test_the_home_wiki_waits_for_an_author(tmp_path):
     init)."""
     text = ENRICH.replace('author = "Ada Example"\n', "")
     config = _config(tmp_path, text)
-    assert ensure_home_wiki(config, command=FAKE) is AUTHOR_MISSING
+    assert ensure_home_wiki(config, command=FAKE) == AUTHOR_MISSING
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
     assert not (tmp_path / "wikis").exists()

@@ -24,21 +24,14 @@ HOME_SINK = {"provider": "wiki", "repo": "wikis/home", "home": True}
 NAME_TAKEN = "cannot set up the home wiki: a sink is already named 'home'"
 
 
-class _AuthorMissing:
-    """What ensure_home_wiki returns while spine.toml has no `author` (AUTHOR_MISSING, compared
-    by identity): a wiki's chat files and commits carry it, and it is a new wiki's maintainer,
-    so the home wiki waits for it (the settings ask for it). No failure: the launcher logs it as
-    information. Its text is the log's."""
-
-    def __str__(self) -> str:
-        return "the home wiki waits for an author: set `author` in spine.toml"
-
-
-AUTHOR_MISSING = _AuthorMissing()
+# What ensure_home_wiki returns while spine.toml has no `author`: a wiki's chat files and
+# commits carry it, and it is a new wiki's maintainer, so the home wiki waits for it (the
+# settings ask for it). No failure: the launcher logs it as information.
+AUTHOR_MISSING = "the home wiki waits for an author: set `author` in spine.toml"
 
 
 def ensure_home_wiki(config_path: Path, *,
-                     command: Sequence[str] = SPINE) -> str | _AuthorMissing | None:
+                     command: Sequence[str] = SPINE) -> str | None:
     """Set up the home wiki of the spine.toml at `config_path`, as far as it is missing: None
     when there is nothing to do or it is set up now, else why not, in English for the log (the
     settings page names only a code). Nothing to do for a spine.toml the core rejects (the

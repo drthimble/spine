@@ -68,9 +68,6 @@ CODES: dict[str, str] = {
     # chat_file.*), the app shows it in its language.
     "preview.not_summarized": "(not summarized yet: {document_id}: {reason})",
     "preview.not_in_home": "(not in the home wiki yet: {document_id}: {reason})",
-    # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
-    # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
-    # was saved, its commit failed (`why` is git's error as it is).
     # A wiki's settings (spine.wiki.settings): a wiki without _meta/wiki.toml does not run
     # (spine.wiring._prepare_wiki, `spine wiki settings`, `spine check`), after `sink '<name>': `;
     # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
@@ -87,6 +84,9 @@ CODES: dict[str, str] = {
                                 "by `spine sync --replay` once accepts has chats again"),
     "wiki.not_maintainer": ("only the maintainer {maintainer!r} changes the settings of this "
                             "wiki (you are {author!r})"),
+    # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
+    # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
+    # was saved, its commit failed (`why` is git's error as it is).
     "wiki.edit.no_home": "no home wiki in spine.toml",
     "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
     "wiki.edit.empty_body": "empty body",
@@ -315,7 +315,7 @@ CODES: dict[str, str] = {
                                     "characters (line breaks) or angle brackets"),
     # The instance names its facts file _facts/<instance>.json (spine.config.config_from_text);
     # `why` is spine.facts.shared.instance_problem's.
-    "config.instance_not_string": "`instance` must be a non-empty string",
+    "config.instance_not_string": "`instance` must be a string",
     "config.instance_invalid": ("`instance` {instance!r} cannot name the facts file "
                                 "_facts/{instance}.json: {why}"),
     "config.sources_not_array": "sources must be an array of tables ([[sources]])",

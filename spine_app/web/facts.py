@@ -107,14 +107,10 @@ def decide(command: str):
     return _to_page(_anchor=page_anchor(name, page) if page else None)
 
 
+@bp.app_template_global("facts_page_anchor")
 def page_anchor(sink: str, page: str) -> str:
     """The id of the proposals of `page` of the wiki sink `sink` on the page (facts.html)."""
     return f"facts-{sink}-{page}"
-
-
-@bp.app_template_global()
-def facts_page_anchor(sink: str, page: str) -> str:
-    return page_anchor(sink, page)
 
 
 def _to_page(**args):

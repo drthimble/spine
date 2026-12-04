@@ -74,21 +74,16 @@ def _values(fact: Fact) -> tuple:
             json.dumps(list(fact.tags), ensure_ascii=False))
 
 
-# Why an entry is settled (fact_inbox.settled): its proposal was confirmed or rejected, the
-# page says so already, no page fits it (a new page re-opens it: note_pages), or the LLM's
-# edit for it stayed invalid ("failed": only another value re-opens it).
-SETTLED = ("confirmed", "rejected", "same", "unrouted", "failed")
-
 
 class FactStore:
     """The facts inbox (the basket) and the open proposals of a wiki sink, in the SSOT file (mutable
     tables, like ApprovalStore; the events table stays append-only). One inbox entry per (sink,
     norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user, title, chat file)
-    and its chat's tags; take sets it from the instances' facts files. An open entry belongs to at most
-    one proposal, an edit of one of the wiki's human pages, confirmed or rejected later. An entry
-    that is done with (decided, `same`, unrouted: SETTLED) stays as a tombstone, settled, until it
-    ages out (expire): the same fact delivered again neither comes back nor costs an LLM call; only
-    another value re-opens it. No method but take sees a settled entry: they are not unassigned, not
+    and its chat's tags; take sets it from the instances' facts files. An open entry belongs to at
+    most one proposal, an edit of one of the wiki's human pages, confirmed or rejected later. An
+    entry that is done with (fact_inbox.settled: decided, `same`, `unrouted`, `failed`) stays as
+    a tombstone until it ages out (expire): the same fact delivered again neither comes back nor
+    costs an LLM call; only another value re-opens it. No method but take sees a settled entry: they are not unassigned, not
     counted, never on a proposal. Every method that writes is one transaction."""
 
     def __init__(self, db_path: str | Path, *, readonly: bool = False):
@@ -160,12 +155,10 @@ class FactStore:
             "WHERE sink = ? AND page = ?)", (sink, sink, page))
 
     def settle(self, sink: str, ids: Iterable[int], why: str) -> None:
-        """Mark the entries `ids` settled, `why` one of SETTLED ("same": the page says so
-        already; "unrouted": no page fits; "failed": the LLM's edit for it stayed invalid):
+        """Mark the entries `ids` settled, `why` "same" (the page says so
+        already), "unrouted" (no page fits) or "failed" (the LLM's edit for it stayed invalid):
         kept, never routed again, until they age out (an unrouted one until a new page comes,
         note_pages)."""
-        if why not in SETTLED:
-            raise ValueError(f"settled must be one of {', '.join(SETTLED)}, not {why!r}")
         with self._con:
             self._con.executemany(
                 "UPDATE fact_inbox SET settled = ?, settled_from = chat_date, proposal = NULL "
@@ -268,14 +261,10 @@ class FactStore:
     def resolve(self, sink: str, proposal_id: int, outcome: str) -> None:
         """Delete the proposal, decided: `outcome` "confirmed" (applied) or "rejected". Its
         entries stay settled with that outcome (settle) until they age out."""
-        if outcome not in ("confirmed", "rejected"):
-            raise ValueError(f"outcome must be confirmed or rejected, not {outcome!r}")
         with self._con:
             self._con.execute(
                 "UPDATE fact_inbox SET settled = ?, settled_from = chat_date, proposal = NULL "
-                "WHERE sink = ? AND proposal = ? "
-                "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
-                (outcome, sink, proposal_id, sink))
+                "WHERE sink = ? AND proposal = ?", (outcome, sink, proposal_id))
             self._delete_proposals([proposal_id], sink)
 
     def reject_facts(self, sink: str, proposal_id: int, entry_ids: Iterable[int]) -> None:
@@ -285,9 +274,8 @@ class FactStore:
         with self._con:
             self._con.executemany(
                 "UPDATE fact_inbox SET settled = 'rejected', settled_from = chat_date, "
-                "proposal = NULL WHERE sink = ? AND proposal = ? AND id = ? "
-                "AND proposal IN (SELECT id FROM fact_proposals WHERE sink = ?)",
-                [(sink, proposal_id, entry_id, sink) for entry_id in entry_ids])
+                "proposal = NULL WHERE sink = ? AND proposal = ? AND id = ?",
+                [(sink, proposal_id, entry_id) for entry_id in entry_ids])
             self._delete_proposals([proposal_id], sink)
 
     def count(self, sink: str) -> int:

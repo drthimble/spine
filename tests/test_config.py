@@ -568,7 +568,7 @@ def test_instance_parses_stripped_beside_the_same_author(tmp_path):
 
 
 @pytest.mark.parametrize("value, why", [
-    ('" "', None), ("3", None), ('"a/b"', "slash"), ('"a\\\\b"', "slash"),
+    ('" "', "empty"), ("3", None), ('"a/b"', "slash"), ('"a\\\\b"', "slash"),
     ('".laptop"', "dot"), ('"a:b"', "colon"), ('"spine"', "reserved"),
     (f'"{"a" * 196}"', "longer than 200 bytes")])
 def test_instance_must_name_a_facts_file(tmp_path, value, why):
