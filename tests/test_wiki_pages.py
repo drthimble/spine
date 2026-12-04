@@ -1109,20 +1109,6 @@ def test_a_tag_chats_gets_its_page_at_the_root(tmp_path):
     assert "[Export](notes/export.md)" in page(tmp_path, "chats")
 
 
-def test_paths_toml_never_gets_a_line_load_paths_refuses(tmp_path, monkeypatch):
-    """A kept path where no topic page may lie (never so: load_paths refuses it; here faked)
-    fails its topic and is left out of paths.toml, which stays readable."""
-    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
-    monkeypatch.setattr("spine.wiki.pages.load_paths",
-                        lambda root: {"kitchen": "chats/2026/kitchen.md"})
-    report, _ = run(tmp_path)
-    assert report.failures == [("kitchen", "its page cannot lie at chats/2026/kitchen.md")]
-    assert any(problem.startswith("_meta/paths.toml: 'kitchen' = 'chats/2026/kitchen.md'")
-               and problem.endswith("; not kept") for problem in report.problems)
-    assert not (tmp_path / "chats").exists()
-    assert load_paths(tmp_path) == {}
-
-
 def test_copy_left_and_reported(tmp_path):
     _homelab(tmp_path)
     run(tmp_path, PageBot())

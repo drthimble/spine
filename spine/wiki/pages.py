@@ -47,8 +47,8 @@ from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageD
                                  content_chars, data_path, dump_page_data,
                                  parse_page_data, ref_of, render_link_page, render_page,
                                  template_headings, validate_page)
-from spine.wiki.paths import (PATHS_FILE, PathsFileError, creation_folder, load_paths, locate,
-                              new_path, path_problem, render_paths)
+from spine.wiki.paths import (PATHS_FILE, Located, PathsFileError, creation_folder, load_paths,
+                              locate, new_path, path_problem, render_paths)
 from spine.wiki.paths import suffix as random_suffix
 from spine.wiki.plan import (Action, PageRules, all_topics, keep_promotable, labels_into,
                              oversize_tokens, page_form, page_parent, plan_page, related,
@@ -182,14 +182,13 @@ def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *
 @dataclass
 class _View:
     """The pages of one state of the wiki: every topic with a page, by id; the page data that
-    could be read, by topic; the topics whose data could not; the topics of all data files; the
-    chats that flow into each page (plan.wanted); the human and agent pages of each topic (ref
+    could be read, by topic; the topics whose data could not (together: the topics of all data
+    files); the chats that flow into each page (plan.wanted); the human and agent pages of each topic (ref
     -> record; sources.tagged); the form of each page (plan.page_form)."""
     state: WikiState
     pages: list[str]
     datas: dict[str, PageData]
     invalid: set[str]
-    data_topics: set[str]
     want: dict[str, dict[str, ChatRecord]]
     tagged: Mapping[str, Mapping[str, PageRecord]]
     forms: dict[str, str]
@@ -323,11 +322,7 @@ class _Step:
         with_page = frozenset(topics)
         for topic in sorted(set(topics) - set(self.paths) - self.paused,
                             key=lambda topic: (topic.count("/"), topic)):
-            registered = self.registry.get(topic)
-            found = self.found.get(topic, ())
-            taken = (registered is not None and registered not in found
-                     and os.path.lexists(self.root / registered))
-            where = locate(registered, found, taken)
+            registered, _, where = self._where(topic)
             self.copies.update((path, topic) for path in where.copies)
             if where.how == "paused":
                 self.paused.add(topic)
@@ -344,13 +339,17 @@ class _Step:
                 parent = page_parent(topic, with_page)
                 path = self._new_path(topic, creation_folder(
                     topic, self.paths.get(parent) if parent is not None else None))
-            if path_problem(topic, path):
-                # Never so (scan_pages finds no page there, new paths avoid chats/): a guard.
-                self._fail(topic, f"its page cannot lie at {path}")
-                self.unkept.add(topic)
-                continue
             self.paths[topic] = path
             self.given.add(path.casefold())
+
+    def _where(self, topic: str) -> tuple[str | None, tuple[str, ...], Located]:
+        """The kept path of the page of `topic` (paths.toml; None without one), the files of
+        Spine's of the topic found, and where its page is (paths.locate)."""
+        registered = self.registry.get(topic)
+        found = self.found.get(topic, ())
+        taken = (registered is not None and registered not in found
+                 and os.path.lexists(self.root / registered))
+        return registered, found, locate(registered, found, taken)
 
     def _new_path(self, topic: str, folder: str) -> str:
         """A new path for the page of `topic` in `folder`: none a file on disk or a page of this
@@ -383,12 +382,10 @@ class _Step:
                  for topic in pages}
         datas: dict[str, PageData] = {}
         invalid: set[str] = set()
-        data_topics: set[str] = set()
         base = self.root / "_meta" / "pages"
         for file in sorted(base.glob("**/*.json")):
             topic = file.relative_to(base).as_posix().removesuffix(".json")
             path = data_path(topic)
-            data_topics.add(topic)
             try:
                 data = parse_page_data(read_wiki_file(self.root, file), path)
                 if data.topic != topic:
@@ -407,7 +404,7 @@ class _Step:
                 self.report.problems.append(
                     f"{chat.path}: the file name does not fit chats/<year>/<name>.md; it is "
                     f"left out of the pages")
-        view = _View(state, pages, datas, invalid, data_topics, want, self.tagged, forms)
+        view = _View(state, pages, datas, invalid, want, self.tagged, forms)
         self._drop_link_data(view)
         return view
 
@@ -415,8 +412,8 @@ class _Step:
         """Delete the page data of every link list (it had chats or agent pages before): a
         chat that comes back rebuilds the page ("new"). A topic that rests keeps it."""
         for topic in view.pages:
-            if view.forms[topic] != "links" or topic in self.paused or (
-                    topic not in view.data_topics):
+            if (view.forms[topic] != "links" or topic in self.paused
+                    or (topic not in view.datas and topic not in view.invalid)):
                 continue
             file = self.root / data_path(topic)
             try:
@@ -428,7 +425,6 @@ class _Step:
             _prune(file.parent, self.root / "_meta" / "pages")
             view.datas.pop(topic, None)
             view.invalid.discard(topic)
-            view.data_topics.discard(topic)
 
     # --- step 3: fold or rebuild ---
 
@@ -580,13 +576,9 @@ class _Step:
         Spine's file of this topic (an adopted one stays), then its page data, and forget its
         path. The page goes before its data, so a page that cannot be deleted keeps the data and
         the path that mark it for the next run. Spine's other files of the topic are copies."""
-        topics = {*view.data_topics, *self.registry, *self.found} - set(view.pages)
+        topics = {*view.datas, *view.invalid, *self.registry, *self.found} - set(view.pages)
         for topic in sorted(topics):
-            registered = self.registry.get(topic)
-            found = self.found.get(topic, ())
-            taken = (registered is not None and registered not in found
-                     and os.path.lexists(self.root / registered))
-            where = locate(registered, found, taken)
+            registered, found, where = self._where(topic)
             page = (where.path if registered is not None and where.how in ("here", "moved")
                     else None)
             self.copies.update((path, topic) for path in (
@@ -607,10 +599,10 @@ class _Step:
             if md is not None:
                 _prune(md.parent, self.root)
                 self.deleted_paths.append(page)
-            if topic in view.data_topics or md is not None:
+            if topic in view.datas or topic in view.invalid or md is not None:
                 self.report.deleted += 1
             view.datas.pop(topic, None)
-            view.data_topics.discard(topic)
+            view.invalid.discard(topic)
             self.registry.pop(topic, None)
 
     # --- step 6: render ---
@@ -786,7 +778,6 @@ class _Step:
         write_file(self.root / data_path(data.topic), dump_page_data(data), repo=self.root)
         view.datas[data.topic] = data
         view.invalid.discard(data.topic)
-        view.data_topics.add(data.topic)
 
     def _fail(self, topic: str, reason: str) -> None:
         if (topic, reason) not in self.report.failures:
