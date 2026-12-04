@@ -82,7 +82,7 @@ diy: home improvement, crafts, materials, tools, household repairs{% endset %}
     {% if view.tags_elsewhere %}<label class="field check"><input type="checkbox" name="own_tags"{% if form.own_tags %} checked{% endif %}> {{ t("settings.processing.own_tags", file=tags_file) }}</label>{% endif %}
     {# The token limits ([enrich] max_output_tokens, max_input_tokens: an empty field is the
        core's default, its placeholder) and the sampling parameters as a table of the LLM's
-       modes (spine.config LLM_MODES): the row "Standard", [enrich] temperature, top_p, ... (an
+       modes (spine.config STRICT_SAMPLING): the row "Standard", [enrich] temperature, top_p, ... (an
        empty field is the server's default), and the row "Strict", [enrich.strict] (fields
        strict_<key>; an empty one is the core's STRICT_SAMPLING where it has a value, else the
        server's). Open while one is set or refused. #}

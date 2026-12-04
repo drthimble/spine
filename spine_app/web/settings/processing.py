@@ -76,7 +76,8 @@ log = logging.getLogger(__name__)
 # The key of why the language model cannot be saved yet (its text names TAGS_FILE: _tags_missing).
 NO_TAGS = text_key("settings.processing.errors.no_tags")
 _DIGITS = re.compile(r"[0-9]+")
-# The fields of the row "Strict" of the sampling table: [enrich.strict] (spine.config LLM_MODES).
+# The fields of the row "Strict" of the sampling table: [enrich.strict] (spine.config
+# STRICT_SAMPLING).
 STRICT_PREFIX = "strict_"
 STRICT_FIELDS = tuple(STRICT_PREFIX + key for key in SAMPLING_KEYS)
 # The fields of the fold "Advanced", in its order: the token limits, then the sampling table

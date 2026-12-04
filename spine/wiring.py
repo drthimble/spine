@@ -328,7 +328,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
         client = None
         if decides_facts(settings, resolved.author):
             try:
-                client = llm_client(enrich, "strict")
+                client = llm_client(enrich, strict=True)
             except SinkSetupError as exc:
                 raise SinkSetupError(f"sink {name!r}: {exc.text}")
         prepared["facts"] = FactsSetup(user=resolved.author, recent=enrich_store.recent,
@@ -417,13 +417,14 @@ def keyed_enrich(enrich: EnrichConfig) -> EnrichConfig:
     return replace(enrich, api_key=key)
 
 
-def llm_client(enrich: EnrichConfig, mode: str = "standard") -> ChatClient:
-    """The LLM client of [enrich] in the LLM mode `mode` (EnrichConfig.in_mode: "standard" for the
-    enrichment and the topic pages, "strict" for the facts calls), built by build_llm_client from
-    keyed_enrich's `enrich`. Raises
+def llm_client(enrich: EnrichConfig, *, strict: bool = False) -> ChatClient:
+    """The LLM client of [enrich], built by build_llm_client from keyed_enrich's `enrich`: in the
+    standard mode for the enrichment and the topic pages, with `strict` in the strict mode
+    (EnrichConfig.strict_config) for the facts calls. Raises
     keyed_enrich's SinkSetupError: _prepare_wiki puts `sink '<name>': ` before its text,
     cli._enrich_setup `<cmd>: `."""
-    return build_llm_client(keyed_enrich(enrich).in_mode(mode))
+    keyed = keyed_enrich(enrich)
+    return build_llm_client(keyed.strict_config() if strict else keyed)
 
 
 def sink_for(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink, object]:

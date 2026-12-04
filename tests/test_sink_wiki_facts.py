@@ -404,8 +404,8 @@ def test_prepare_wiki_gives_the_maintainer_its_basket(tmp_path, close_after, mon
     setup = wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich, store, None,
                                  db)["facts"]
     if decides:
-        assert (setup.client, setup.db) == (enrich.in_mode("strict"), db)
-        assert built == [enrich.in_mode("strict")]
+        assert (setup.client, setup.db) == (enrich.strict_config(), db)
+        assert built == [enrich.strict_config()]
     else:
         assert (setup.client, setup.db, built) == (None, None, [])
 

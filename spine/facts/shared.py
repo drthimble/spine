@@ -137,9 +137,8 @@ def parse_facts_file(text: str) -> list[Fact]:
     author = data["author"]
     if not isinstance(author, str):
         raise FactsFileError("the author is no string")
-    if (why := name_problem(author)) is not None or _SURROGATE.search(author):
-        raise FactsFileError(f"the author {author!r} is no author's name: "
-                             f"{why or 'a lone surrogate'}")
+    if (why := name_problem(author)) is not None:
+        raise FactsFileError(f"the author {author!r} is no author's name: {why}")
     if len(data["facts"]) > MAX_FACTS:
         raise FactsFileError(f"more than {MAX_FACTS} facts")
     return [_fact(record, i, author) for i, record in enumerate(data["facts"])]

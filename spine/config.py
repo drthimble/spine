@@ -121,10 +121,9 @@ SAMPLING_RANGES = {
 SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty",
                  "repetition_penalty")
 # The LLM's modes: "standard", the sampling of [enrich] (the enrichment, the topic pages), and
-# "strict", that of [enrich.strict] (the facts calls: exact text, no penalty on repeating it).
-# STRICT_SAMPLING holds where [enrich.strict] sets nothing: a low temperature, not 0 (some models,
-# Qwen among them, loop with greedy decoding), no penalties.
-LLM_MODES = ("standard", "strict")
+# "strict", that of [enrich.strict] (the facts calls: exact text, no penalty on repeating it;
+# EnrichConfig.strict_config). STRICT_SAMPLING holds where [enrich.strict] sets nothing: a low
+# temperature, not 0 (some models, Qwen among them, loop with greedy decoding), no penalties.
 STRICT_SAMPLING = {"temperature": 0.2}
 
 
@@ -163,14 +162,10 @@ class EnrichConfig:
         return {key: getattr(self, key) for key in SAMPLING_KEYS
                 if getattr(self, key) is not None}
 
-    def in_mode(self, mode: str) -> EnrichConfig:
-        """This config for the LLM mode `mode` (LLM_MODES): "standard" itself, "strict" with the
-        sampling of [enrich.strict] over STRICT_SAMPLING in place of [enrich]'s (nothing of it
-        inherited); everything else (address, model, key, extra_body) the same."""
-        if mode == "standard":
-            return self
-        if mode != "strict":
-            raise ValueError(f"unknown LLM mode {mode!r}")
+    def strict_config(self) -> EnrichConfig:
+        """This config in the strict mode: the sampling of [enrich.strict] over STRICT_SAMPLING
+        in place of [enrich]'s (nothing of it inherited); everything else (address, model, key,
+        extra_body) the same."""
         sampling = STRICT_SAMPLING | self.strict
         return replace(self, **{key: sampling.get(key) for key in SAMPLING_KEYS})
 
@@ -780,7 +775,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _secret_source) names where the key is. The files are not read here, nor is the key
     (spine.wiring.llm_client reads it), nor the language pack (load_config checks it).
-    `strict`, the table [enrich.strict], holds sampling parameters only (EnrichConfig.in_mode)."""
+    `strict`, the table [enrich.strict], holds sampling parameters only (EnrichConfig.strict_config)."""
     if not isinstance(e, dict):
         raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
