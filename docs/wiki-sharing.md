@@ -99,6 +99,7 @@ forge:
 ```toml
 author = "Ada Example"                   # top level: your name, the `author` of your pages and commits
 author_email = "ada@example.org"         # optional: the email of your commits
+instance = "laptop"                      # this instance's name: its facts file _facts/laptop.json
 
 [wikis.wiki]
 web_url    = "https://git.example/ada/wiki"
@@ -162,9 +163,11 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   `_meta/wiki.toml`, which only the maintainer changes (`spine wiki settings --sink team_ada
   --accepts chats,facts --agents yes`). A wiki whose `accepts` lacks `chats` takes no chat files
   (a NOTE says so); turning them back on needs `spine sync --replay`.
-- **An `author` of their own**: in a wiki that accepts facts each instance writes its user's
-  facts into `_facts/<author>.json`, and two people under one name would write over each other's
-  file. Spine cannot check this, since one instance does not see the other's configuration.
+- **An `instance` of their own**: in a wiki that accepts facts each instance writes its facts
+  into `_facts/<instance>.json`, with its `author` inside. One name per instance, the author may
+  be the same: your laptop and your Mac mini share `author` but not `instance`. Two instances
+  under one name would write over each other's file; Spine cannot check this, since one
+  instance does not see the other's configuration.
 
 If the shared wiki is a colleague's only wiki, it is their home wiki: their chat files are
 rendered there, not copied. Two instances that publish to one branch at once are what the retry

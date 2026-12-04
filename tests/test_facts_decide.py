@@ -148,7 +148,7 @@ class _Decide:
             return store.unassigned(SINK), store.inbox_count(SINK)
 
     def settled_again(self) -> bool:
-        """The facts taken so far taken again, as the users' files still hold them: each
+        """The facts taken so far taken again, as the instances' files still hold them: each
         decided one stays settled, nothing new, nothing to route."""
         with closing(FactStore(self.db)) as store:
             return store.take(SINK, self.taken) == (0, 0) and store.unassigned(SINK) == []

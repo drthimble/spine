@@ -58,7 +58,8 @@ def _wiki(name: str, repo: str, more: str = "", conn: str | None = None) -> str:
 CASES = {
     "unknown_top_keys": ("bogus = 1\n", "config.unknown_top_keys",
                          "unknown top-level key(s): bogus; valid: app, archive, author, "
-                         "author_email, db, enrich, hindsight, sinks, sources, wikis"),
+                         "author_email, db, enrich, hindsight, instance, sinks, sources, "
+                         "wikis"),
     "unknown_keys sink": (_hs("h", "aproval = 1\n"), "config.unknown_keys",
                           f"[sinks.h]: unknown key(s): aproval; valid: {SINK_KEYS}"),
     "unknown_keys enrich": (ENRICH + "modell = 1\n", "config.unknown_keys",
@@ -252,6 +253,11 @@ CASES = {
     "author_email_invalid": ('author_email = "a\\nb"\n', "config.author_email_invalid",
                              "`author_email` must be a non-empty string without control "
                              "characters (line breaks) or angle brackets"),
+    "instance_not_string": ('instance = " "\n', "config.instance_not_string",
+                            "`instance` must be a non-empty string"),
+    "instance_invalid": ('instance = "a/b"\n', "config.instance_invalid",
+                         "`instance` 'a/b' cannot name the facts file _facts/a/b.json: the name "
+                         "has a slash or a backslash"),
     "sources_not_array": ("sources = 1\n", "config.sources_not_array",
                           "sources must be an array of tables ([[sources]])"),
     "sources_incomplete": ('[[sources]]\npath = "x"\n', "config.sources_incomplete",

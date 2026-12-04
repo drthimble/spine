@@ -1,4 +1,4 @@
-"""The maintainer's run over the basket: the facts of all users' files set the basket of a wiki
+"""The maintainer's run over the basket: the facts of all instances' files set the basket of a wiki
 sink (FactStore.take), its open entries are routed to the human pages whose tags match their
 chats' tags, and each page with newly routed entries gets one LLM call for exact edits, kept as
 open proposals that a human confirms or rejects later. Nothing is written to the wiki."""
@@ -20,7 +20,7 @@ from spine.wiki.repo import refuse_linked
 def reconcile(repo: Path, sink: str, facts: Sequence[Fact], *, store: FactStore, client,
               oldest: str) -> dict:
     """The run over the basket of `sink` on the working copy `repo`, with `facts` from all
-    users' facts files (read_facts_files). `facts` must be the whole set: a key missing from it
+    instances' facts files (read_facts_files). `facts` must be the whole set: a key missing from it
     counts as gone, and its open entry and proposal are deleted, so a caller whose
     read_facts_files named a problem must not call this (decision 8). A fact whose chat_date is
     before `oldest` counts as

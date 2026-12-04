@@ -76,6 +76,12 @@ CODES: dict[str, str] = {
     # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
     # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
     "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
+    # A wiki whose _meta/wiki.toml accepts facts, on an instance without `instance` (the facts
+    # step's facts_error, spine.sink.wiki; `spine check`), after `sink '<name>': ` in the check.
+    "wiki.instance_missing": ('this wiki accepts facts: spine.toml needs a top-level instance = '
+                              '"...", the name of this instance\'s facts file '
+                              "_facts/<instance>.json (one name per instance; the author may "
+                              "be the same)"),
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
                                 "{chats} chat file(s) not written; they are written later only "
                                 "by `spine sync --replay` once accepts has chats again"),
@@ -307,6 +313,11 @@ CODES: dict[str, str] = {
                             "goes into author_email"),
     "config.author_email_invalid": ("`author_email` must be a non-empty string without control "
                                     "characters (line breaks) or angle brackets"),
+    # The instance names its facts file _facts/<instance>.json (spine.config.config_from_text);
+    # `why` is spine.facts.shared.instance_problem's.
+    "config.instance_not_string": "`instance` must be a non-empty string",
+    "config.instance_invalid": ("`instance` {instance!r} cannot name the facts file "
+                                "_facts/{instance}.json: {why}"),
     "config.sources_not_array": "sources must be an array of tables ([[sources]])",
     "config.sources_incomplete": "[[sources]] #{number} needs both `path` and `format`",
     "config.sources_path": "[[sources]] #{number}: `path` must be a non-empty string",

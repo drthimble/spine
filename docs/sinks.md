@@ -295,7 +295,8 @@ from. See [The wiki](wiki.md).
 ### Facts
 
 A wiki whose `_meta/wiki.toml` has `facts` in `accepts` takes the confirmed hard facts of the
-chats it gets: every instance writes its user's facts into `_facts/<name>.json`, and the
+chats it gets: every instance writes its facts into `_facts/<instance>.json` (the top-level
+`instance`, needed then; one name per instance, the author may be the same), and the
 maintainer's instance routes them to the wiki's human pages and asks the `[enrich]` LLM per page
 for exact edits, kept as proposals the maintainer confirms or rejects. The wiki sink takes
 `max_chat_age_days` (default 30) for it. See [Facts](facts.md).

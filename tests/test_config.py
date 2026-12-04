@@ -555,6 +555,33 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
         load_config(_write(tmp_path, f"author = {value}\n"))
 
 
+def test_instance_parses_stripped_beside_the_same_author(tmp_path):
+    """`instance` names the instance's facts file; two instances may have the same author, each
+    with its own name. Optional: a wiki that accepts facts asks for it where its accepts are
+    known (the facts step, spine check), not here."""
+    laptop = load_config(_write(tmp_path, AUTHOR_LINE + 'instance = " laptop "\n'))
+    mini = load_config(_write(tmp_path, AUTHOR_LINE + 'instance = "mac-mini"\n'))
+    assert (laptop.author, laptop.instance) == (mini.author, "laptop")
+    assert mini.instance == "mac-mini"
+    assert load_config(_write(tmp_path, AUTHOR_LINE + _wiki(""))).instance is None
+
+
+@pytest.mark.parametrize("value, why", [
+    ('" "', None), ("3", None), ('"a/b"', "slash"), ('"a\\\\b"', "slash"),
+    ('".laptop"', "dot"), ('"a:b"', "colon"), ('"spine"', "reserved"),
+    (f'"{"a" * 196}"', "longer than 200 bytes")])
+def test_instance_must_name_a_facts_file(tmp_path, value, why):
+    """The same rules as an author's name (name_problem) and those of a file name in _facts/
+    (facts_path)."""
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, f"instance = {value}\n"))
+    if why is None:
+        assert exc.value.message.code == "config.instance_not_string"
+    else:
+        assert exc.value.message.code == "config.instance_invalid"
+        assert why in str(exc.value)
+
+
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
@@ -763,7 +790,7 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
                               "valid: app, archive, author, author_email, db, enrich, hindsight, "
-                              "sinks, sources, wikis")
+                              "instance, sinks, sources, wikis")
 
 
 def test_unknown_source_key_is_an_error(tmp_path):
@@ -2166,7 +2193,7 @@ def test_old_sink_array_is_an_unknown_top_level_key(tmp_path):
     # An array of tables `sink`, written inline.
     message = _config_error(tmp_path, 'sink = [{name = "main", provider = "wiki", repo = "w"}]\n')
     assert message == ("unknown top-level key(s): sink; valid: app, archive, author, "
-                       "author_email, db, enrich, hindsight, sinks, sources, wikis")
+                       "author_email, db, enrich, hindsight, instance, sinks, sources, wikis")
 
 
 def test_radar_keeps_its_inline_connection(tmp_path):

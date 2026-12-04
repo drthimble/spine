@@ -15,8 +15,9 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths, parse_paths
 from spine.wiki.repo import commit_all
 
-# The files spine generates and rewrites (the WIKI_PATHS but the chat files, and the users'
-# facts files `_facts/<name>.json`: only the same user on two instances writes one): a merge
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files, and the instances'
+# facts files `_facts/<instance>.json`: each instance writes only its own, so a conflict there
+# means a second writer, two instances of one name or a hand edit): a merge
 # whose conflicts all lie in them or in spine's topic pages (_topic_pages: told by their head and
 # _meta/paths.toml, not by their path) resolves itself (_resolve). Never a chat file or
 # _meta/topics.toml, which are the user's too. A topic page takes the merged side when that

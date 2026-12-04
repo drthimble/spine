@@ -100,8 +100,8 @@ class SinkConfig:
     token_file: str | None = None         # ... or file, anchored to the config's directory
     home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
     push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
-    # wiki: the oldest chat (in days before today) whose facts stay in the user's facts file
-    # `_facts/<name>.json`, and the age at which an entry of the maintainer's basket leaves it.
+    # wiki: the oldest chat (in days before today) whose facts stay in the instance's facts file
+    # `_facts/<instance>.json`, and the age at which an entry of the maintainer's basket leaves it.
     # load_config gives every wiki sink DEFAULT_MAX_CHAT_AGE_DAYS where its table names none.
     max_chat_age_days: int | None = None
 
@@ -196,6 +196,10 @@ class Config:
     # sent by with_author sinks. author_email: the email of those commits (else git's own).
     author: str | None = None
     author_email: str | None = None
+    # This instance's name: it names the instance's facts file `_facts/<instance>.json` in each
+    # wiki that accepts facts (needed there: the facts step and `spine check` say so). One name
+    # per instance; several instances may have the same author.
+    instance: str | None = None
     sources: list[SourceEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     # The connections [wikis.<name>] and [hindsight.<name>] by name, as checked (a relative
@@ -312,7 +316,7 @@ def _server_address(url: str) -> str:
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({
-    "db", "author", "author_email", "sources", "sinks", "wikis", "hindsight", "enrich",
+    "db", "author", "author_email", "instance", "sources", "sinks", "wikis", "hindsight", "enrich",
     "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
@@ -370,8 +374,8 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # content to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and
 # Hindsight take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url,
 # and api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands
-# in spine.toml). A wiki takes the age limit of the chats whose facts stay in the user's facts
-# file.
+# in spine.toml). A wiki takes the age limit of the chats whose facts stay in the instance's
+# facts file.
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"hindsight", "bank", "async_sources", "timeout", "with_author",
                             "content", "create_bank"}),
@@ -998,6 +1002,15 @@ def config_from_text(text: str, path) -> Config:
         if not isinstance(author_email, str) or not _git_ident(author_email.strip()):
             raise ConfigError("config.author_email_invalid")
         author_email = author_email.strip()
+    instance = data.get("instance")
+    if instance is not None:
+        if not isinstance(instance, str) or not instance.strip():
+            raise ConfigError("config.instance_not_string")
+        instance = instance.strip()
+        # Imported here: spine.facts.shared loads spine.wiki.authors (see name_problem below).
+        from spine.facts.shared import instance_problem
+        if (why := instance_problem(instance)) is not None:
+            raise ConfigError("config.instance_invalid", instance=instance, why=why)
 
     sources: list[SourceEntry] = []
     numbers: dict[str, int] = {}                 # source name -> the number of its entry
@@ -1079,7 +1092,8 @@ def config_from_text(text: str, path) -> Config:
     if not isinstance(data.get("app", {}), dict):
         raise ConfigError("config.app_not_table")
 
-    return Config(db=db, author=author, author_email=author_email, sources=sources,
+    return Config(db=db, author=author, author_email=author_email, instance=instance,
+                  sources=sources,
                   sinks=sinks, wikis=connections["wikis"], hindsight=connections["hindsight"],
                   enrich=enrich, archive=archive,
                   languages=anchor_path(LANGUAGES_DIR, config_dir))

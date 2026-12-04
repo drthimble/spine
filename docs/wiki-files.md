@@ -24,7 +24,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── <folder>/<topic>-<suffix>.md   # a generated topic page, in a free folder, found by its head
 ├── _templates/<name>.md    # by hand, optional: templates for human pages
-├── _facts/<name>.json      # the facts each user shares, one file per user (accepts facts)
+├── _facts/<instance>.json  # the facts each instance shares, one file per instance (accepts facts)
 ├── <your pages>.md         # any path outside chats/ and the _ folders: by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
@@ -181,7 +181,7 @@ the next one.
   its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
   an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
   `_meta/mapping.toml`,
-  `_meta/candidates.md`, `_meta/review.md` and your own facts file `_facts/<author>.json`;
+  `_meta/candidates.md`, `_meta/review.md` and this instance's facts file `_facts/<instance>.json`;
   `_meta/wiki.toml` is committed alone by `spine wiki init` and
   `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder

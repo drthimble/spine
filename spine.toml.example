@@ -19,6 +19,15 @@ db = "knowledge/spine.db"
 # author = "Your Name"
 # author_email = "you@example.org"
 
+# This instance's name: it names this instance's facts file `_facts/<instance>.json` in every
+# wiki whose _meta/wiki.toml has facts in `accepts`, and such a wiki needs it (without it the
+# run's facts step is a FACTS ERROR, rc 2, and `spine check` fails). One name per instance;
+# several instances may have the same author (your laptop and your Mac mini: author = "Your
+# Name" on both, instance = "laptop" and instance = "mac-mini"). The rules of `author`
+# (no colon, not "spine", no surrounding spaces) and of a file name: no `/` or `\`, no leading
+# `.`, at most 200 bytes with `.json`.
+# instance = "laptop"
+
 # --- Sources: [[sources]] ----------------------------------------------------------------------
 # The folders to import, each with its format. A folder is searched by the format's pattern:
 # perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
@@ -229,7 +238,7 @@ timeout = 120                            # seconds per request (default 120)
 # related_min_shared  = 2                 # ... each sharing this many chats
 # split_excerpt_chars = 600               # characters of each chat the split call sees
 # The facts (docs/facts.md), where the wiki's _meta/wiki.toml has facts in `accepts`:
-# max_chat_age_days   = 30                # facts of older chats leave your _facts/<author>.json
+# max_chat_age_days   = 30                # facts of older chats leave your _facts/<instance>.json
 
 # The wiki shared with colleagues, on [wikis.team_wiki].
 # [sinks.team_wiki]
@@ -241,7 +250,7 @@ timeout = 120                            # seconds per request (default 120)
 
 # A wiki that takes facts only (docs/facts.md): a wiki like any other, whose _meta/wiki.toml has
 # accepts = ["facts"]. A sync writes the confirmed hard facts of your shared chats
-# into _facts/<author>.json; the maintainer's instance compares them with the human pages, and
+# into _facts/<instance>.json (needs the top-level `instance`); the maintainer's instance compares them with the human pages, and
 # each difference becomes a proposal they confirm or reject. Needs [enrich].
 # `spine wiki init --sink facts --accepts facts` clones it and, where it has no _meta/wiki.toml
 # yet, writes one that takes facts only (add `--pages no` for no topic pages).

@@ -24,12 +24,12 @@
 </div>
 
 {# Name and e-mail side by side (short fields; the fieldset wraps them on a narrow window), the
-   hint both point at once under the row. #}
-{% call settings_card("author", t("settings.sinks.author"), view.author or view.author_email or t("settings.sinks.no_author")) %}
+   hint both point at once under the row; then the instance's name with its own hint. #}
+{% call settings_card("author", t("settings.sinks.author"), view.author or view.author_email or view.instance or t("settings.sinks.no_author")) %}
   {{ section_note("author") }}
-  {% if view.author or view.author_email %}
+  {% if view.author or view.author_email or view.instance %}
   <div class="row">
-    <div class="grow"><div class="t">{{ view.author }}{% if view.author and view.author_email %} · {% endif %}{{ view.author_email }}</div></div>
+    <div class="grow"><div class="t">{{ view.author }}{% if view.author and view.author_email %} · {% endif %}{{ view.author_email }}</div>{% if view.instance %}<div class="d" data-instance>{{ t("settings.sinks.instance_line", name=view.instance) }}</div>{% endif %}</div>
     {{ remove_button(url_for('sinks.remove_author', _anchor='author'), t("settings.sinks.author_remove_title"), off) }}
   </div>
   {% endif %}
@@ -38,6 +38,8 @@
     {{ text_field(author_form, t("settings.sinks.author_email"), "author_email", t("settings.sinks.author_email_placeholder"), also="author-commits") }}
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
     <span class="hint wide" id="author-commits">{{ t("settings.sinks.author_commits") }}</span>
+    {{ text_field(author_form, t("settings.sinks.instance"), "instance", t("settings.sinks.instance_placeholder"), also="author-instance") }}
+    <span class="hint wide" id="author-instance">{{ t("settings.sinks.instance_hint_html") }}</span>
   </fieldset></form>
   <div class="help" data-help>
     <p>{{ t("settings.sinks.author_help_html") }}</p>
@@ -169,6 +171,9 @@
   {{ form_note(refusal, at) }}
   {% if not each.repo_exists %}
   {{ note("info", text=t("settings.sinks.wiki.next_clone") if each.forge else t("settings.sinks.wiki.next_local"), inset=true) }}
+  {% endif %}
+  {% if each.settings and "facts" in each.settings.accepts and not view.instance %}
+  {% call note("warn", inset=true) %}<p data-needs-instance>{{ t("settings.sinks.wiki.needs_instance_html", href=url_for('sinks.page', open='author', _anchor='author')) }}</p>{% endcall %}
   {% endif %}
 {{ tag_notes(each, off) }}
   {# The home wiki's row chooses the language of the summaries ([enrich] language; with

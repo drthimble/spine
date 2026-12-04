@@ -79,7 +79,7 @@ the authors of a page and who owns a file (`authors.py`), the wiki's settings, `
 `anchors.py`), `templates/`, `prompts/`.
 
 **Facts** (`facts/`, behind `sink/wiki.py` in a wiki that accepts facts; see [Facts](facts.md)):
-a user's facts file `_facts/<name>.json` (`shared.py`), the basket and the proposals in the SSOT
+an instance's facts file `_facts/<instance>.json` (`shared.py`), the basket and the proposals in the SSOT
 (`store.py`), the candidates of an enrichment (`candidates.py`), the maintainer's run over the
 basket (`run.py`), the page index of the human pages and exact edits (`edits.py`), the routing by
 tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide.py`, for
@@ -289,7 +289,7 @@ topic pages (a list of links without an LLM where only people's pages flow in, e
 the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)
 and publishes after: a push to the branch, retried when the branch moved on; there is no pull
-request. In a wiki that accepts facts, `finish` first writes the user's facts file and, on the
+request. In a wiki that accepts facts, `finish` first writes the instance's facts file and, on the
 maintainer's instance, runs the basket (see [Facts](facts.md)). A publish that fails is reported and
 caught up on the next run. Every git command gets the token only through its environment, as a
 header, never in a URL or git's configuration files, and never prompts.

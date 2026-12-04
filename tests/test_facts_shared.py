@@ -31,10 +31,11 @@ def fact(key="port", value="8888", *, chat="perplexity:a", chat_date="2026-11-10
 def test_render_parse_roundtrip():
     facts = [fact(chat_path="chats/2026/a.md"),
              fact("api", "8889", chat="perplexity:b", chat_date="2026-11-12", tags=())]
-    text = render_facts_file(facts)
+    text = render_facts_file("otto", facts)
     assert text.endswith("\n")
     assert '"chat_path": null' in text and '"user"' not in text
-    got = parse_facts_file(text, "otto")
+    assert json.loads(text)["author"] == "otto"
+    got = parse_facts_file(text)
     assert sorted(got, key=lambda f: f.key) == sorted(
         (replace(f, user="otto") for f in facts), key=lambda f: f.key)
     assert json.loads(text)["facts"][0]["chat_id"] == "perplexity:b"   # sorted by key
@@ -42,72 +43,106 @@ def test_render_parse_roundtrip():
 
 def test_render_is_stable():
     a, b, c = fact("b"), fact("a"), fact("a", scope="lan")
-    assert render_facts_file([a, b, c]) == render_facts_file([c, a, b])
-    assert render_facts_file([]) == '{\n  "facts": []\n}\n'
+    assert render_facts_file("otto", [a, b, c]) == render_facts_file("otto", [c, a, b])
+    assert render_facts_file("otto", []) == '{\n  "author": "otto",\n  "facts": []\n}\n'
 
 
 def _entry(**over) -> dict:
-    entry = json.loads(render_facts_file([fact()]))["facts"][0]
+    entry = json.loads(render_facts_file("otto", [fact()]))["facts"][0]
     entry.update(over)
     return entry
+
+
+def _file(facts: list, author: object = "otto") -> str:
+    return json.dumps({"author": author, "facts": facts})
 
 
 @pytest.mark.parametrize("text", [
     "not json",
     "[]",
-    '{"facts": {}}',
-    json.dumps({"facts": [], "more": 1}),
-    json.dumps({"facts": ["x"]}),
-    json.dumps({"facts": [_entry(tags="homelab")]}),
-    json.dumps({"facts": [_entry(tags=["homelab", 3])]}),
-    json.dumps({"facts": [_entry(chat_path=3)]}),
-    json.dumps({"facts": [_entry(key=None)]}),
-    json.dumps({"facts": [{k: v for k, v in _entry().items() if k != "value"}]}),
-    json.dumps({"facts": [_entry(extra="x")]}),
-    json.dumps({"facts": [_entry(key=" ")]}),
-    json.dumps({"facts": [_entry(chat_id="")]}),
-    json.dumps({"facts": [_entry(chat_date="2026-11-10T08:00:00+00:00")]}),
-    json.dumps({"facts": [_entry(chat_date="2026-02-30")]}),
-    json.dumps({"facts": [_entry(chat_date="１２３４-11-10")]}),
-    json.dumps({"facts": [_entry(value="a\ud800b")]}),        # json escapes it: "\\ud800"
-    json.dumps({"facts": [_entry(tags=["\udfff"])]}),
-    json.dumps({"facts": [_entry(chat_path="chats/\ud800.md")]}),
+    '{"author": "otto", "facts": {}}',
+    '{"facts": []}',                                            # no author
+    _file([], author=3),
+    _file([], author=""),
+    _file([], author=" otto"),
+    _file([], author="a:b"),
+    _file([], author="spine"),
+    _file([], author="a\ud800"),
+    json.dumps({"author": "otto", "facts": [], "more": 1}),
+    _file(["x"]),
+    _file([_entry(tags="homelab")]),
+    _file([_entry(tags=["homelab", 3])]),
+    _file([_entry(chat_path=3)]),
+    _file([_entry(key=None)]),
+    _file([{k: v for k, v in _entry().items() if k != "value"}]),
+    _file([_entry(extra="x")]),
+    _file([_entry(key=" ")]),
+    _file([_entry(chat_id="")]),
+    _file([_entry(chat_date="2026-11-10T08:00:00+00:00")]),
+    _file([_entry(chat_date="2026-02-30")]),
+    _file([_entry(chat_date="１２３４-11-10")]),
+    _file([_entry(value="a\ud800b")]),        # json escapes it: "\\ud800"
+    _file([_entry(tags=["\udfff"])]),
+    _file([_entry(chat_path="chats/\ud800.md")]),
 ])
 def test_parse_refuses(text):
     with pytest.raises(FactsFileError):
-        parse_facts_file(text, "otto")
+        parse_facts_file(text)
 
 
 def test_read_facts_files(tmp_path):
+    """The user of a fact is its file's `author`, not the file's name (the instance's); a file
+    without an author, or with a bad one, is a problem like any file that cannot be read."""
     assert read_facts_files(tmp_path) == ([], [])
     folder = tmp_path / "_facts"
     folder.mkdir()
-    (folder / "otto.json").write_text(render_facts_file([fact()]), encoding="utf-8")
+    (folder / "laptop.json").write_text(render_facts_file("otto", [fact()]), encoding="utf-8")
     (folder / "karl.json").write_text('{"facts": [', encoding="utf-8")
-    (folder / "x:y.json").write_text(render_facts_file([fact("other")]), encoding="utf-8")
-    (tmp_path / "elsewhere.json").write_text(render_facts_file([fact("t")]), encoding="utf-8")
+    (folder / "x:y.json").write_text(render_facts_file("otto", [fact("other")]),
+                                     encoding="utf-8")
+    (tmp_path / "elsewhere.json").write_text(render_facts_file("otto", [fact("t")]),
+                                             encoding="utf-8")
     (folder / "link.json").symlink_to(tmp_path / "elsewhere.json")
-    (folder / "latin.json").write_bytes(b'{"facts": []}\xff')
+    (folder / "latin.json").write_bytes(b'{"author": "otto", "facts": []}\xff')
+    (folder / "nameless.json").write_text('{"facts": []}', encoding="utf-8")
+    (folder / "reserved.json").write_text(_file([], author="spine"), encoding="utf-8")
     (folder / "notes.txt").write_text("not a facts file", encoding="utf-8")
     (folder / "sub").mkdir()
-    (folder / "sub" / "eve.json").write_text(render_facts_file([fact("e")]), encoding="utf-8")
+    (folder / "sub" / "eve.json").write_text(render_facts_file("eve", [fact("e")]),
+                                             encoding="utf-8")
 
     facts, problems = read_facts_files(tmp_path)
     assert facts == [fact(user="otto")]
     assert [path for path, _ in problems] == [
-        "_facts/karl.json", "_facts/latin.json", "_facts/link.json", "_facts/x:y.json"]
+        "_facts/karl.json", "_facts/latin.json", "_facts/link.json", "_facts/nameless.json",
+        "_facts/reserved.json", "_facts/x:y.json"]
     reasons = dict(problems)
     assert reasons["_facts/link.json"] == LINKED_FILE
     assert "UTF-8" in reasons["_facts/latin.json"]
     assert "colon" in reasons["_facts/x:y.json"]
+    assert "author" in reasons["_facts/nameless.json"]
+    assert "the author 'spine' is no author's name" in reasons["_facts/reserved.json"]
+
+
+def test_read_facts_files_of_two_instances_of_one_author(tmp_path):
+    """A laptop and a Mac mini of one author each write their own file: both files' facts are
+    read, each with the author as its user."""
+    folder = tmp_path / "_facts"
+    folder.mkdir()
+    (folder / "laptop.json").write_text(render_facts_file("otto", [fact("a")]), encoding="utf-8")
+    (folder / "mini.json").write_text(render_facts_file("otto", [fact("b", chat="perplexity:m")]),
+                                      encoding="utf-8")
+    facts, problems = read_facts_files(tmp_path)
+    assert problems == []
+    assert facts == [fact("a", user="otto"), fact("b", chat="perplexity:m", user="otto")]
 
 
 def test_parse_refuses_too_many_facts(monkeypatch):
     monkeypatch.setattr(shared, "MAX_FACTS", 1)
-    text = render_facts_file([fact("a"), fact("b")])
+    text = render_facts_file("otto", [fact("a"), fact("b")])
     with pytest.raises(FactsFileError, match="more than 1 facts"):
-        parse_facts_file(text, "otto")
-    assert len(parse_facts_file(render_facts_file([fact("a")]), "otto")) == 1
+        parse_facts_file(text)
+    assert len(parse_facts_file(render_facts_file("otto", [fact("a")]))) == 1
 
 
 def test_render_leaves_out_what_cannot_be_read_back():
@@ -116,23 +151,23 @@ def test_render_leaves_out_what_cannot_be_read_back():
     good = fact("good")
     bad = [fact("bad", "a\ud800b"), fact("bad2", tags=("\udfff",)), fact(" "),
            fact("x", chat=""), fact("y", chat_date=""), fact("z", chat_path="\ud800")]
-    text = render_facts_file([*bad, good])
+    text = render_facts_file("otto", [*bad, good])
     text.encode("utf-8")
-    assert parse_facts_file(text, "otto") == [replace(good, user="otto")]
+    assert parse_facts_file(text) == [replace(good, user="otto")]
 
 
 def test_render_writes_the_day_only():
-    text = render_facts_file([fact(chat_date="2026-11-10T08:30:00+00:00")])
+    text = render_facts_file("otto", [fact(chat_date="2026-11-10T08:30:00+00:00")])
     assert '"chat_date": "2026-11-10"' in text and "08:30" not in text
-    assert parse_facts_file(text, "otto") == [fact(chat_date="2026-11-10", user="otto")]
+    assert parse_facts_file(text) == [fact(chat_date="2026-11-10", user="otto")]
 
 
 def test_read_facts_files_refuses_large_files(tmp_path, monkeypatch):
     folder = tmp_path / "_facts"
     folder.mkdir()
-    small = render_facts_file([])
+    small = render_facts_file("otto", [])
     (folder / "otto.json").write_text(small, encoding="utf-8")
-    (folder / "karl.json").write_text(render_facts_file([fact()]), encoding="utf-8")
+    (folder / "karl.json").write_text(render_facts_file("otto", [fact()]), encoding="utf-8")
     monkeypatch.setattr(shared, "MAX_FILE_BYTES", len(small))
     assert read_facts_files(tmp_path) == (
         [], [("_facts/karl.json", f"larger than {len(small)} bytes")])
@@ -144,7 +179,8 @@ def test_read_facts_files_refuses_names_that_differ_only_in_case(tmp_path, monke
     folder = tmp_path / "_facts"
     folder.mkdir()
     for name in ("otto.json", "karl.json"):
-        (folder / name).write_text(render_facts_file([fact(user="")]), encoding="utf-8")
+        (folder / name).write_text(render_facts_file(name.removesuffix(".json"), [fact()]),
+                                   encoding="utf-8")
     listed = [folder / "otto.json", folder / "Otto.json", folder / "karl.json"]
     monkeypatch.setattr(Path, "iterdir", lambda self: iter(listed))
     facts, problems = read_facts_files(tmp_path)
@@ -154,10 +190,17 @@ def test_read_facts_files_refuses_names_that_differ_only_in_case(tmp_path, monke
 
 def test_read_facts_files_refuses_a_linked_folder(tmp_path):
     (tmp_path / "elsewhere").mkdir()
-    (tmp_path / "elsewhere" / "otto.json").write_text(render_facts_file([fact()]),
+    (tmp_path / "elsewhere" / "otto.json").write_text(render_facts_file("otto", [fact()]),
                                                       encoding="utf-8")
     (tmp_path / "_facts").symlink_to(tmp_path / "elsewhere")
     assert read_facts_files(tmp_path) == ([], [("_facts", LINKED_FILE)])
+
+
+def test_facts_path_names_the_instances_file():
+    assert facts_path("laptop") == "_facts/laptop.json"
+    with pytest.raises(ValueError, match="'a/b' cannot name a facts file "
+                                         "_facts/<instance>.json: the name has a slash"):
+        facts_path("a/b")
 
 
 def test_facts_path_refuses():
@@ -184,6 +227,22 @@ def test_newest_across_users():
     assert newest([otto, stamped]) == [otto]
     assert newest([stamped, otto]) == [otto]
 
+
+def test_newest_of_one_chat_in_two_instances_files():
+    """Two instances of one author share the same chat (the same document_id in both files):
+    one fact per key, never two (take would refuse a key twice) and never none, whatever the
+    order of the files. The same entry is kept once; different values of that chat (one
+    instance enriched it anew) go by the greater entry, so the basket does not flap."""
+    laptop = fact("Port", "8888", chat="perplexity:s", chat_date="2026-11-10", user="otto")
+    mini = replace(laptop)
+    assert newest([laptop, mini]) == [laptop]
+    anew = replace(laptop, value="9999")
+    assert newest([laptop, anew]) == newest([anew, laptop]) == [anew]
+    titled = replace(laptop, title="Ports, again")
+    assert newest([laptop, titled]) == newest([titled, laptop])
+    # A later state of the chat on one instance (a newer chat_date) wins as any newer chat.
+    grown = replace(laptop, value="7777", chat_date="2026-11-12")
+    assert newest([anew, grown]) == newest([grown, anew]) == [grown]
 
 def test_own_facts_verdicts():
     """Review focus: a chat that waits keeps its entries from the previous file; one that is

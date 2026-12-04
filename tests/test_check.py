@@ -1156,15 +1156,27 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
 # --- a facts wiki is a wiki sink: `spine check` says nothing of its own about facts ---
 
 @needs_git
-def test_check_a_wiki_with_facts_in_accepts_says_nothing_of_facts(tmp_path, monkeypatch):
-    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki: its forge's
-    rights and its settings' line, nothing about facts (no line of the gone facts sink)."""
+def test_check_a_wiki_with_facts_in_accepts_needs_an_instance(tmp_path, monkeypatch):
+    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki (its forge's
+    rights and its settings' line) once spine.toml names the instance; without `instance` it
+    fails with the coded wiki.instance_missing (its facts step would fail). A wiki without facts
+    in its accepts needs none."""
     from tests.wiki_helpers import write_wiki_settings
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     wiki.forge.rights = (False, True)
     ok = CheckResult("ok", "sink 'wiki'", "can push to main")
+    named = 'instance = "laptop"\n' + wiki.text
     write_wiki_settings(wiki.repo, accepts=["facts"])
-    assert _sinks(tmp_path, wiki.text, "wiki") == [ok]
+    assert _sinks(tmp_path, named, "wiki") == [ok]
     write_wiki_settings(wiki.repo, accepts=["chats", "facts"], pages=False)
+    assert _sinks(tmp_path, named, "wiki") == [
+        ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]
+    missing = _sinks(tmp_path, wiki.text, "wiki")
+    assert missing == [ok, CheckResult(
+        "fail", "sink 'wiki'", "this wiki accepts facts: spine.toml needs a top-level instance "
+        '= "...", the name of this instance\'s facts file _facts/<instance>.json (one name per '
+        "instance; the author may be the same)")]
+    assert [m.code for m in missing[1].detail.messages] == ["wiki.instance_missing"]
+    write_wiki_settings(wiki.repo, accepts=["chats"], pages=False)
     assert _sinks(tmp_path, wiki.text, "wiki") == [
         ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]

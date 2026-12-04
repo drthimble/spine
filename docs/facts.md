@@ -2,8 +2,8 @@
 
 Your chats mention hard facts: a port, a path, a host's address, how often a plant gets water.
 The enrichment pulls them out of every chat (`hard_facts`). A wiki whose `_meta/wiki.toml` has
-`facts` in `accepts` takes them: every instance shares its user's facts with the wiki in a file
-`_facts/<name>.json`, and the maintainer's instance compares the facts of all those files with
+`facts` in `accepts` takes them: every instance shares its facts with the wiki in a file
+`_facts/<instance>.json`, and the maintainer's instance compares the facts of all those files with
 the wiki's human pages and proposes exact edits. The maintainer confirms or rejects each
 proposal; Spine never changes a human page on its own.
 
@@ -48,9 +48,16 @@ spine check --sink facts             # the clone, origin, the token, the right t
   decides the wiki's facts, whether it builds topic pages or not.
 - The wiki needs `[enrich]`: the facts come from the enrichment, and the maintainer's proposals
   from its language model.
-- spine.toml's `author` names your facts file `_facts/<author>.json`, so it must be a file name:
-  no `/` or `\`, no leading `.`, at most 200 bytes with `.json`. Otherwise the wiki does not run
-  (`sink 'facts': '<author>' cannot share facts in _facts/<name>.json: …`, rc 2).
+- spine.toml's top-level `instance` names this instance's facts file `_facts/<instance>.json`.
+  **One name per instance; the author may be the same**: your laptop and your Mac mini both
+  have `author = "Your Name"`, but one has `instance = "laptop"`, the other
+  `instance = "mac-mini"`. The name follows the rules of `author` (no colon, not `spine`, no
+  surrounding spaces) and is a file name: no `/` or `\`, no leading `.`, at most 200 bytes with
+  `.json` (else `spine.toml` does not load). A wiki that accepts facts needs it: without it the
+  run's facts step writes no file and runs no basket (`FACTS ERROR this wiki accepts facts:
+  spine.toml needs a top-level instance = "..." …`, rc 2; the chat files and pages run all the
+  same), and `spine check` fails for that wiki. It is checked there, not when `spine.toml`
+  loads, because only the wiki's `_meta/wiki.toml` says whether it accepts facts.
 - `max_chat_age_days` (on the wiki sink, default 30, at least 1): see
   [below](#max_chat_age_days).
 - Facts follow their chat: the wiki gets the facts of the chats it would get, by its `tags`,
@@ -59,7 +66,7 @@ spine check --sink facts             # the clone, origin, the token, the right t
   alike; there is no pull request. The token's user must be allowed to push to that branch,
   protected or not; `spine check` says whether it may. A local wiki without a forge works too.
 
-## Your facts file: `_facts/<name>.json`
+## Your facts file: `_facts/<instance>.json`
 
 Every run of `spine sync` (and `spine run`) writes your facts file in each wiki that accepts
 facts, before the pages, and commits and pushes it with the run. It holds the facts you share
@@ -78,6 +85,7 @@ regen|relabel|rewrite`) leave it as it is.
 
 ```json
 {
+  "author": "Ada Example",
   "facts": [
     {
       "chat_date": "2026-11-30",
@@ -97,18 +105,24 @@ regen|relabel|rewrite`) leave it as it is.
 }
 ```
 
-The user is the file's name, not a field. `chat_date` is the day only; `chat_path` is the chat's
+`author` is spine.toml's `author` of the instance that writes the file: the user of each of its
+facts, who said it (the file's name is the instance's, not the user's). `chat_date` is the day
+only; `chat_path` is the chat's
 file in this wiki, `null` when the wiki has none (a wiki that takes no chats). Entries are
 sorted by key and scope, keys sorted, indented by two spaces. A file is refused when it is over
-5 MB, holds more than 10,000 entries, or breaks this format (an unknown or missing field, a
-wrong type, an empty key or `chat_id`, a `chat_date` that is no date). Each instance writes only
-its own user's file, named by its `author`, and a merge conflict in it resolves itself: the
-pushing instance's side wins. `_facts/` is Spine's: `SCHEMA.md` names it, and Thalamus' wiki
+5 MB, holds more than 10,000 entries, or breaks this format (no `author`, or one that is no
+author's name; an unknown or missing field, a wrong type, an empty key or `chat_id`, a
+`chat_date` that is no date). Each instance writes only its own file, named by its `instance`,
+and a merge conflict in it (a second writer: two instances of one name, or a hand edit)
+resolves itself: the pushing instance's side wins. `_facts/` is Spine's: `SCHEMA.md` names it, and Thalamus' wiki
 check leaves it out.
 
-Give each instance its own `author`. Two instances with the same `author` in one wiki write the
-same `_facts/<author>.json`, each from its own chats only, and overwrite each other's: after
-every run the file holds just the facts of the instance that pushed last.
+Two instances of one author that both have the same chat (say, both import one synced folder)
+both share its facts, each in its own file. The maintainer's basket still gets one entry per
+key and scope: the newest chat wins as ever, and for the same chat in two files with different
+values (one instance enriched it anew) the greater entry, the same whichever file is read
+first. Deleting the chat on one instance takes its facts out of that instance's file only; they
+stay in the basket as long as the other instance still shares them.
 
 ## The maintainer's run
 
@@ -116,13 +130,13 @@ On the maintainer's instance every run then reads all `_facts/*.json` of the wik
 reconciles them with the **basket** in the SSOT:
 
 1. A file that cannot be read (not UTF-8, not the format, over the limits, a symbolic link, a
-   name that cannot be a user's, two names that differ only in letter case) stops this step for
-   the run: `FACTS FILE <path>: <reason>`, rc 2, the basket stays as it is. Fix the file; the
+   name that cannot be an instance's, two names that differ only in letter case) stops this step
+   for the run: `FACTS FILE <path>: <reason>`, rc 2, the basket stays as it is. Fix the file; the
    pages and chat files of the wiki run all the same. So does a problem with the maintainer's
    own file: it is written anew from the young chats only (or not at all), so it may hold a
    part of the facts until the next run.
 2. Facts older than `max_chat_age_days` count as absent. Of the others the newest per key and
-   scope, from whichever user, sets the basket (see [The basket](#the-basket)); an open entry
+   scope, from whichever file, sets the basket (see [The basket](#the-basket)); an open entry
    whose key is in no file any more is deleted, with its proposal. Entries older than
    `max_chat_age_days` leave the basket, with their proposal.
 3. Then the run notes the wiki's human pages with their tags: a page it did not have at the
@@ -172,7 +186,7 @@ The basket and the proposals live in the maintainer's SSOT (tables `fact_inbox` 
 `fact_proposals`, and `fact_pages`, the human pages of each wiki with their tags at its last
 run), so the backup holds them. There is one entry per wiki sink, normalized topic and key, and
 normalized scope (case and spacing do not count), whichever user said it. Each entry keeps its
-evidence: the user (the name of their facts file), the chat's id, day, title and its file in
+evidence: the user (the author of its facts file), the chat's id, day, title and its file in
 the wiki, and the chat's tags.
 
 - An entry is **settled** once you confirm or reject its proposal, when the page says so

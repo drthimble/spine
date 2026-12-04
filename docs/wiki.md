@@ -95,7 +95,7 @@ then the wiki's counts:
   the page prompt asks for something the model gets wrong.
 - With a forge, `pushed` and `push_retries` say how the run was published (see
   [Publishing](wiki-forges.md#publishing)).
-- A wiki that accepts facts adds `facts_shared` (the entries of your `_facts/<name>.json`) and,
+- A wiki that accepts facts adds `facts_shared` (the entries of this instance's `_facts/<instance>.json`) and,
   on the maintainer's instance, the counts of the facts run as `facts_<key>` (see
   [Facts](facts.md#the-run-log)).
 
@@ -198,7 +198,7 @@ Before it deletes, `spine delete` checks each wiki's repo and, with a forge, rea
 with `--yes` it then pulls the forge's branch. A wiki that fails there stops the command before
 it touches the SSOT or any sink; the preview names it as `wiki (cannot be reached: <reason>)`.
 The removal is then published like a run, pushed to the branch. It also takes the chat's
-facts out of your `_facts/<name>.json`. A publish that fails reports the wiki as failed, with
+facts out of this instance's `_facts/<instance>.json`. A publish that fails reports the wiki as failed, with
 the file removed and committed; a re-run publishes it, also with nothing left to remove.
 
 `spine reject` on a manual wiki removes the chat file the same way, from that wiki only, after a

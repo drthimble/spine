@@ -134,8 +134,9 @@ NO_AUTHOR = text_key("settings.sinks.errors.no_author")
 NEEDS_AUTHOR = text_key("settings.sinks.errors.needs_author")
 BAD_MAINTAINER = text_key("settings.sinks.errors.bad_maintainer")
 NOT_MAINTAINER = text_key("core.wiki.not_maintainer")
-# The card Author's keys, at the top of spine.toml: the name and the e-mail.
-AUTHOR_KEYS = ("author", "author_email")
+# The card Author's keys, at the top of spine.toml: the name, the e-mail and the instance's name
+# (its facts file in a wiki that accepts facts).
+AUTHOR_KEYS = ("author", "author_email", "instance")
 NO_TAG_LIST = text_key("settings.sinks.errors.no_tag_list")
 NAME_KEPT = text_key("settings.sinks.name_kept")
 NO_ENRICH = text_key("settings.sinks.errors.no_enrich")
@@ -176,7 +177,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
         forges=FORGE_CHOICES,
         default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(
-            author=view.author, author_email=view.author_email)),
+            author=view.author, author_email=view.author_email, instance=view.instance)),
         # The home wiki's form has no language while its row chooses the summaries' language.
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"),
                                           languages,
@@ -323,8 +324,8 @@ def _with_boxes(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNames
 
 @bp.post("/settings/author")
 def save_author():
-    # The form holds both: a field left empty removes its key (the e-mail alone is an author of
-    # the commits too); neither is refused.
+    # The form holds all three: a field left empty removes its key (the e-mail alone is an
+    # author of the commits too); only all three empty are refused.
     given = {key: flask.request.form.get(key, "") for key in AUTHOR_KEYS}
     values = {key: value.strip() for key, value in given.items()}
     if not any(values.values()):

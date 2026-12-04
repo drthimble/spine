@@ -146,7 +146,7 @@ in `spine/sink/base.py` is their contract.
 | `delete(document_ids)` | `spine delete` and `spine reject` remove the chat; sync never calls it | `HindsightSink`, `WikiSink` |
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
-| `use_gate(verdict)` | gets the gate's verdict on a chat (`wiring.gate_for`, so only where a command gates: `sync`, `run`) | `WikiSink` (its user's facts file follows what the gate would deliver) |
+| `use_gate(verdict)` | gets the gate's verdict on a chat (`wiring.gate_for`, so only where a command gates: `sync`, `run`) | `WikiSink` (its instance's facts file follows what the gate would deliver) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
 | `enrichment` (class attribute) | `"required"` or `"used"`: how the sink depends on the enrichment | `HindsightSink.enrichment = "used"` |
 
@@ -201,6 +201,7 @@ SINK_BUILDERS = {
   `_given` leaves those out, so the constructor keeps its default. `resolved.author` is the
   top-level `author` for a Hindsight sink with `with_author = true`; `resolved.commit_author` the author of a
   wiki's commits (`author` and `author_email`, a `git.Author`; `None` for other providers);
+  `resolved.instance` the top-level `instance` for a wiki (it names the instance's facts file);
   `resolved.home` the home wiki's sink for a sink that copies from it. `prepared` is `{}` for
   every provider but the wiki.
 - Add the provider's keys to `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes beside

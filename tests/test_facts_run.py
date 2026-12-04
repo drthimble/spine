@@ -1,5 +1,5 @@
 # tests/test_facts_run.py
-"""The maintainer's run over the basket (spine/facts/run.py): the facts of all users' files set
+"""The maintainer's run over the basket (spine/facts/run.py): the facts of all instances' files set
 the basket, the open entries are routed to the human pages with matching tags and each page with
 newly routed entries gets one LLM call for exact edits, kept as open proposals. Nothing is written
 to the wiki. The LLM is a FakeChatClient, the wiki a local folder."""

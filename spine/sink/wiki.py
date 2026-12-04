@@ -16,10 +16,10 @@ at the end of every run makes its copies equal to the home wiki's files of the s
 Spine writes and deletes only its own files: a chat file or page that a human adopted (its
 `author` names them) or whose front matter cannot be read is left as it is; a chat file is
 named (`foreign`, review.md), a topic page gets a new page next to it (pages.update_pages).
-A wiki whose settings accept facts gets its user's facts file `_facts/<name>.json` from every
-run that has the gate (spine/facts/shared.py): the facts the user shares with this wiki now. On
-the instance that decides the wiki's facts (its maintainer) every run then reads all users'
-files and reconciles the basket (spine/facts/run.py): proposals for the human pages, nothing
+A wiki whose settings accept facts gets the instance's facts file `_facts/<instance>.json` from
+every run that has the gate (spine/facts/shared.py): the facts the instance shares with this wiki
+now, with spine.toml's author. On the instance that decides the wiki's facts (its maintainer)
+every run then reads all instances' files and reconciles the basket (spine/facts/run.py): proposals for the human pages, nothing
 written to the wiki.
 The walkthrough is docs/wiki.md."""
 from __future__ import annotations
@@ -118,13 +118,16 @@ class WikiSink:
     the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
     for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema).
 
-    `facts` (shared.FactsSetup; None unless the settings' `accepts` has "facts") lets every
-    run with the gate (use_gate, from wiring.gate_for) write the user's facts file first
-    (_share_facts); without the gate (delete, `spine check`, regenerate, relabel and rewrite
-    from `spine wiki`) the file stays as it is. Every commit takes the facts file of `author`
-    (facts_path) along, and `delete` takes a deleted chat's facts out of it. With the setup's
-    `client` and `db` (the instance decides the wiki's facts: settings.decides_facts) every
-    finish then runs the basket over all users' files (_facts_step)."""
+    `instance` is spine.toml's: it names this instance's facts file `_facts/<instance>.json`
+    (facts_path; None without one: the instance has no facts file). `facts`
+    (shared.FactsSetup; None unless the settings' `accepts` has "facts") lets every run with the
+    gate (use_gate, from wiring.gate_for) write the instance's facts file first (_share_facts;
+    without `instance` that is a `facts_error`); without the gate (delete, `spine check`,
+    regenerate, relabel and rewrite from `spine wiki`) the file stays as it is. Every commit
+    takes the instance's facts file along, and `delete` takes a deleted chat's facts out of it.
+    With the setup's `client` and `db` (the instance decides the wiki's facts:
+    settings.decides_facts) every finish then runs the basket over all instances' files
+    (_facts_step)."""
     enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
@@ -132,7 +135,7 @@ class WikiSink:
                  pages: PageSetup | None, rules: Rules = Rules(),
                  chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
-                 home: str | Path | None = None, author: str,
+                 home: str | Path | None = None, author: str, instance: str | None = None,
                  commit_author: Author | None = None, name: str = "wiki",
                  forge: str | None = None, accepts_chats: bool = True,
                  facts: FactsSetup | None = None) -> None:
@@ -152,6 +155,7 @@ class WikiSink:
         self.publisher = publisher
         self.home = Path(home) if home is not None else None
         self._author = author
+        self._instance = instance
         self._commit_author = commit_author
         # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
@@ -162,7 +166,7 @@ class WikiSink:
 
     def use_gate(self, verdict: Callable[[str], Verdict]) -> None:
         """Hand in the gate's `verdict` (Gate.verdict; wiring.gate_for calls this once the gate
-        is made, after the sink): the runs of this sink then write the user's facts file
+        is made, after the sink): the runs of this sink then write the instance's facts file
         (_share_facts) from what the gate would deliver."""
         self._verdict = verdict
 
@@ -432,7 +436,7 @@ class WikiSink:
         without `chat_id` under one of the chat's names is the chat's: _theirs) is left,
         neither removed nor committed, and kept as `last_kept` (its path;
         the CLI names it, the next run's review.md too). The entries of the chat leave the
-        user's facts file (_drop_facts) in the same commit; when only that file shrinks, it is
+        instance's facts file (_drop_facts) in the same commit; when only that file shrinks, it is
         committed alone. Then, with a forge, it publishes, also when nothing was left to remove,
         so a re-run publishes what a failed call could not; a failure there is a PublishError (a
         RuntimeError) "publish failed: …", with the chat file removed and committed."""
@@ -492,7 +496,7 @@ class WikiSink:
         is retried by the next run. Without a page setup the details are the chat counts of the
         run and `committed`, then publish's (see _commit_chats). The commit message
         starts `spine: <chats>` (_chats). Before the state is read, the facts step runs
-        (_facts_step: with `facts` and the gate the user's facts file is written, and the
+        (_facts_step: with `facts` and the gate the instance's facts file is written, and the
         commit takes it along; on the maintainer's instance the basket is reconciled); its
         details come last but publish's."""
         try:
@@ -566,24 +570,23 @@ class WikiSink:
 
     def _own_files(self) -> list[str]:
         """Spine's own files besides the wiki paths that every commit takes along: the facts
-        file of `author` (facts_path), none for a name that cannot share facts. Only this
-        user's instances write it; commit_all leaves it out while git does not know it."""
-        try:
-            return [facts_path(self._author)]
-        except ValueError:
-            return []
+        file of `instance` (facts_path), none without one (load_config checks the name). Only
+        this instance writes it; commit_all leaves it out while git does not know it."""
+        return [] if self._instance is None else [facts_path(self._instance)]
 
     def _facts_step(self, root: Path) -> dict:
-        """The facts step of a run: the user's facts file (_share_facts), then, with the
+        """The facts step of a run: the instance's facts file (_share_facts), then, with the
         setup's `client` and `db` (this instance decides the wiki's facts), the run over the
-        basket of this sink: all users' files (read_facts_files) reconciled (reconcile, with
+        basket of this sink: all instances' files (read_facts_files) reconciled (reconcile, with
         the basket opened on `db` and closed here), each of its values as `facts_<key>`. A file
         that cannot be read stops the basket for this run (decision 8: reconcile never gets a
         part of the facts, which would delete the open entries of that user): it is named in
         `facts_files` ([path, reason], each path once, a lone surrogate of a file name
         replaced, so the details print and store as UTF-8) and nothing else happens. So does a
-        problem of the user's own file that _share_facts names: written anew from the young
-        chats only, or not written, it may hold a part of the user's facts. A failed
+        problem of the instance's own file that _share_facts names: written anew from the young
+        chats only, or not written, it may hold a part of its facts. So does an instance
+        without `instance` (_share_facts' `facts_error`): it has no file, and its facts would
+        be missing from the basket. A failed
         routing call (FactsLLMError) is `facts_error`, its reason, and so is a basket that
         cannot be used (sqlite3.Error: the SSOT locked or broken): the
         basket stays as it is and the wiki's run goes on (pages, chat files, commit). A
@@ -591,7 +594,7 @@ class WikiSink:
         the details ({} without `facts`)."""
         details = self._share_facts(root)
         facts = self.facts
-        if facts is None or facts.client is None or facts.db is None:
+        if facts is None or facts.client is None or facts.db is None or "facts_error" in details:
             return details
         found, problems = read_facts_files(root)
         if problems or details.get("facts_files"):
@@ -611,8 +614,10 @@ class WikiSink:
         return {**details, **{f"facts_{key}": value for key, value in counts.items()}}
 
     def _share_facts(self, root: Path) -> dict:
-        """Write the user's facts file anew (with `facts` and the gate; else {} and the file
-        stays as it is): the file as it was (`previous`; an unreadable one counts as empty and
+        """Write the instance's facts file `_facts/<instance>.json` anew, with spine.toml's
+        `author` as its author (with `facts` and the gate; else {} and the file stays as it is;
+        without `instance` nothing is written and the coded wiki.instance_missing is
+        `facts_error`: a wiki that accepts facts needs it): the file as it was (`previous`; an unreadable one counts as empty and
         is named as a `facts_files` problem [path, reason]), the chats enriched since
         `facts.oldest()`, the gate's verdict on each of them and on each chat of the file
         (shared.own_facts): a delivered chat's facts come from its stored enrichment
@@ -624,12 +629,15 @@ class WikiSink:
         problem."""
         if self.facts is None or self._verdict is None:
             return {}
+        if self._instance is None:
+            missing = Message("wiki.instance_missing", {})
+            return {"facts_error": coded(missing.text, missing)}
         user, verdict = self.facts.user, self._verdict
-        path = facts_path(user)
+        path = facts_path(self._instance)
         file = root / path
         problems: list[list[str]] = []
         try:
-            previous = parse_facts_file(read_wiki_file(root, file), user)
+            previous = parse_facts_file(read_wiki_file(root, file))
         except FileNotFoundError:
             previous = []
         except UnicodeDecodeError:
@@ -652,25 +660,27 @@ class WikiSink:
         oldest = self.facts.oldest()
         shared = own_facts(previous, self.facts.recent(oldest),
                            lambda chat_id: verdict(chat_id).kind, facts_of, oldest)
-        write_file(file, render_facts_file(shared), repo=root)
+        write_file(file, render_facts_file(user, shared), repo=root)
         return {"facts_shared": len(shared), **({"facts_files": problems} if problems else {})}
 
     def _drop_facts(self, root: Path, ids: Collection[str]) -> bool:
-        """Take the entries of the chats `ids` out of the facts file of `author` (delete);
-        True when the file shrank. A missing file, or one that cannot be read, is left as it is
-        (False): the next run with the gate writes it anew, without the deleted chats."""
+        """Take the entries of the chats `ids` out of this instance's facts file (delete); True
+        when the file shrank. The file keeps its author. No file (without `instance` there is
+        none), or one that cannot be read, is left as it is (False): the next run with the gate
+        writes it anew, without the deleted chats."""
         names = self._own_files()
         if not names:
             return False
         file = root / names[0]
         try:
-            facts = parse_facts_file(read_wiki_file(root, file), self._author)
+            facts = parse_facts_file(read_wiki_file(root, file))
         except (OSError, UnicodeDecodeError, FactsFileError):
             return False
         kept = [fact for fact in facts if fact.document_id not in ids]
         if len(kept) == len(facts):
             return False
-        return write_file(file, render_facts_file(kept), repo=root)
+        # The file's author (each fact's user): it shrank, so it held one.
+        return write_file(file, render_facts_file(facts[0].user, kept), repo=root)
 
     def _chats(self, synced: int | None) -> tuple[str, dict]:
         """The chat counts of the run, for the commit message ("<n> new, <n> rewritten chats";

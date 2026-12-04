@@ -728,9 +728,10 @@ def _remove(repo, message, *paths):
 
 
 def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
-    """The same user on two instances: their facts file differs on both sides. The merge takes
-    this side's file (the next run writes it anew anyway), with the forge's other changes."""
-    facts = "_facts/tcgoellnitz.json"
+    """A second writer of this instance's facts file (two instances of one `instance` name, or a
+    hand edit): the file differs on both sides. The merge takes this side's file (the next run
+    writes it anew anyway), with the forge's other changes."""
+    facts = "_facts/laptop.json"
     origin, a, b = _base(tmp_path, {facts: '{"facts": []}\n', "README.md": "base\n"})
     remote = _commit(a, "remote", {facts: '{"facts": ["remote"]}\n',
                                    "chats/2026/c-2.md": "chat 2\n"})

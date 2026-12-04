@@ -46,7 +46,7 @@ def fact(key, value, *, date="2026-11-30T10:00:00+00:00", origin="observed", doc
                 user=user, title=title, chat_path=chat_path)
 
 
-# The facts of the three proposals of `inst`, as the users' files give them to the basket.
+# The facts of the three proposals of `inst`, as the instances' files give them to the basket.
 TAKEN = (fact("Grafana port", "3001", date="2026-11-20T10:00:00+00:00"),
          fact("Prometheus port", "9091", origin="user"),
          fact("mini ip", "10.0.0.3"))
@@ -422,6 +422,18 @@ def test_evidence_of_the_own_fact_without_a_file_links_the_own_chat_page(client,
     item = _page(client).one(f'[data-page="{PORTS}"]').all("[data-proposal]")[0]
     link = item.one("[data-chat] a")
     assert link["href"] == f"/chats/chat?id={CHAT}"       # url_for('chats.chat', id=…)
+
+
+def test_evidence_of_the_own_author_from_another_instance_is_text(client, inst):
+    """A fact of the same author that another instance (the Mac mini) shared, of a chat that
+    is not in this instance's SSOT: no link to the app's own chat page (it has no such chat),
+    the title as text; and it is no other user's."""
+    pid = _otto(inst, fact("mini dns", "10.0.0.53", doc="claude:mini-only",
+                           title="Ports, on the mini"))
+    item = _page(client).one(f'[data-proposal="{pid}"]')
+    chat = item.one("[data-chat]")
+    assert chat.all("a") == [] and "Ports, on the mini" in chat.text
+    assert "gesagt von" not in item.one("[data-origin]").text
 
 
 def test_evidence_of_another_user_without_a_file_is_text(client, inst):

@@ -20,6 +20,7 @@ from spine.config import SinkConfig
 from spine.facts import decide
 from spine.facts.decide import FactsError
 from spine.facts.store import Entry, FactStore, Proposal
+from spine.log import EventLog
 from spine.wiki.forge import Forge
 from spine.wiki.forges import FORGES
 from spine.wiki.pagefile import REF
@@ -28,7 +29,7 @@ from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable, checked_ssot, db_m
 
 log = logging.getLogger(__name__)
 
-# A chat file's path in a wiki (pagefile.REF): only such a `chat_path` of a user's facts file,
+# A chat file's path in a wiki (pagefile.REF): only such a `chat_path` of a facts file,
 # which anyone with push rights may have written, becomes a forge link.
 _CHAT_PATH = re.compile(rf"chats/{REF}\.md")
 
@@ -36,10 +37,11 @@ _CHAT_PATH = re.compile(rf"chats/{REF}\.md")
 @dataclass(frozen=True)
 class ChatLink:
     """The evidence of one fact of a proposal: its chat's title, the day of the chat, the user
-    who said it (the name of their facts file; "" for an entry from before the users' files)
-    and where its chat is shown: `url`, the chat file on the forge (its `chat_path` in a wiki
-    with a forge), else `own` for the app's own chat page (a fact of this instance's author:
-    url_for('chats.chat', id=document_id)), else neither: the title as text."""
+    who said it (the author of its facts file) and where its chat is shown: `url`, the chat
+    file on the forge (its `chat_path` in a wiki with a forge), else `own` for the app's own
+    chat page (a chat in this instance's SSOT: url_for('chats.chat', id=document_id); a chat
+    another instance of the same author shared is not there), else neither: the title as
+    text."""
     document_id: str
     title: str
     day: str
@@ -111,8 +113,10 @@ def read_facts(config_path: Path, *, with_diffs: bool = True) -> FactsView:
     if not ssot.exists:
         return FactsView(db_path=ssot.path, db_missing=True, sinks=empty)
     try:
+        with read_only(EventLog, ssot.path) as log:
+            local = frozenset(log.document_ids())
         with read_only(FactStore, ssot.path) as store:
-            listed = tuple(_listed(sink, store.open(sink.name), with_diffs, author)
+            listed = tuple(_listed(sink, store.open(sink.name), with_diffs, author, local)
                            for sink in sinks)
     except DB_ERRORS as exc:
         return FactsView(db_path=ssot.path, db_error=db_message(exc), sinks=empty)
@@ -120,13 +124,14 @@ def read_facts(config_path: Path, *, with_diffs: bool = True) -> FactsView:
 
 
 def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool,
-            author: str | None) -> SinkFacts:
+            author: str | None, local: frozenset[str]) -> SinkFacts:
     # Only for links: no token, no API call; a local wiki has no forge and so no links.
     forge = None if sink.forge is None else FORGES[sink.forge](sink.web_url, None)
     pages: dict[str, list[ProposalView]] = {}
     for proposal in proposals:      # FactStore.open: by page, then the newest chat first
         diff = _diff(sink, proposal) if with_diffs else None
-        chats = tuple(_chat(entry, forge, sink.branch, author) for entry in proposal.entries)
+        chats = tuple(_chat(entry, forge, sink.branch, author, local)
+                      for entry in proposal.entries)
         pages.setdefault(proposal.page, []).append(ProposalView(proposal, diff, _far(diff),
                                                                 chats))
     return SinkFacts(sink.name, len(proposals),
@@ -135,19 +140,20 @@ def _listed(sink: SinkConfig, proposals: list[Proposal], with_diffs: bool,
                            for page, views in pages.items()))
 
 
-def _chat(entry: Entry, forge: Forge | None, branch: str | None,
-          author: str | None) -> ChatLink:
+def _chat(entry: Entry, forge: Forge | None, branch: str | None, author: str | None,
+          local: frozenset[str]) -> ChatLink:
     """The evidence of `entry`: its chat file on the forge when the wiki has a forge and the
     chat a file there (chat_path, of the shape `chats/<year>/<name>.md`: anything else is
-    taken for none); else the app's own chat page for a fact of `author` (or of
-    no user: an entry from before the users' files was the instance's own); else text."""
+    taken for none); else the app's own chat page for a chat of `author` that is in this
+    instance's SSOT (`local`: another instance of the same author may have shared it); else
+    text."""
     fact = entry.fact
-    own = fact.user in ("", author)
+    mine = fact.user == author
     url = ""
     if forge is not None and fact.chat_path and _CHAT_PATH.fullmatch(fact.chat_path):
         url = forge.view_url(branch, fact.chat_path)
     return ChatLink(fact.document_id, fact.title, fact.chat_date[:10], fact.user, url,
-                    own=not url and own, other=not own)
+                    own=not url and mine and fact.document_id in local, other=not mine)
 
 
 def _far(diff: list[tuple[str, str]] | None) -> frozenset[int]:

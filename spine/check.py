@@ -282,7 +282,9 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
 def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
     """The settings of the wiki `sink` in its working copy (wiring.wiki_settings): a fail when
     its _meta/wiki.toml is missing (`wiki.settings_missing`: the sink does not run), cannot be
-    read or is invalid; an ok line `pages built by <maintainer>` when another instance builds
+    read or is invalid; a fail when it accepts facts and spine.toml has no `instance`
+    (`wiki.instance_missing`: the facts step fails); an ok line `pages built by <maintainer>`
+    when another instance builds
     its pages, `no topic pages (pages = false)` when nobody does; None when this instance builds
     them (builds_pages with spine.toml's
     author), and before the wiki has a working copy (check_repo refuses it: the
@@ -296,6 +298,8 @@ def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
         settings = wiring.wiki_settings(sink)
     except wiring.SinkSetupError as exc:
         return CheckResult("fail", subject, coded(exc.text.removeprefix(f"{subject}: "), exc.text))
+    if "facts" in settings.accepts and cfg.instance is None:
+        return CheckResult("fail", subject, coded_text(Message("wiki.instance_missing", {})))
     if builds_pages(settings, cfg.author):
         return None
     if not settings.pages:

@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS fact_inbox (
   origin      TEXT NOT NULL,
   document_id TEXT NOT NULL,
   chat_date   TEXT NOT NULL,
-  user        TEXT NOT NULL DEFAULT '',   -- evidence: who said it (the name of their facts file)
+  user        TEXT NOT NULL DEFAULT '',   -- evidence: who said it (the author of its facts file)
   title       TEXT NOT NULL DEFAULT '',   -- evidence: the chat's title
   chat_path   TEXT,             -- evidence: the chat's file in the wiki, NULL when it has none
   tags        TEXT NOT NULL DEFAULT '[]', -- the chat's tags, a JSON list
