@@ -335,19 +335,15 @@ def quoted(text: str, body: str) -> bool:
 
 
 def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -> str:
-    """The page of `data` at `path` (relative to the repo): the front matter (first
-    `author: "spine"`: the page is spine's; `tags` the whole topic path; `parent` the
-    context's `parent_topic`; `updated` the newest date of its chats and its pages), a blank
-    line, then `template` (a checked page template text) filled in once, `$contents` last (a
-    second pass over the LLM's text would replace `$title` in it). Markers become links relative to the
-    page's folder: a chat's named by its date (or its ref, for a ref without a record in
-    `ctx.chats`), a page's by its title (or its ref, without a record in `ctx.pages`). A marker
-    of a ref that is not a source of `data`, or of a page outside the repo or written otherwise
-    than page_ref writes it, stays plain text. A human page cited by a list entry (state,
-    decisions, rejected, history, a claim of a contradiction) whose text it quotes (`quoted`)
-    gets a ✓; a marker in running text never does. `$checked` links every human page of
-    `ctx.pages`, without ✓ (✓ means only a quote word for word). Lists are one line per entry, `—` when empty; the history is newest
-    first; three or more line ends become two, and the page ends with one."""
+    """The page of `data` at `path` (relative to the repo): the front matter (`author:
+    "spine"` first; `tags` the topic; `parent` ctx.parent_topic; `updated` the newest date of
+    its chats and pages), a blank line, then `template` filled in once, `$contents` last.
+    Markers become links relative to the page's folder, a chat's named by its date, a page's by
+    its title (by the ref without a record); a marker of no source of `data`, or of a page
+    outside the repo, stays plain text. A human page a list entry cites and quotes word for
+    word gets ✓; `$checked` links every human page of `ctx.pages`. Lists are one line per entry,
+    `—` when empty; the history newest first; three or more line ends become two, and the page
+    ends with one."""
     at = posixpath.dirname(path)
     content = data.content
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),

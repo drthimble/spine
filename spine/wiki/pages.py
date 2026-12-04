@@ -132,19 +132,14 @@ class PageStatus:
 
 @dataclass
 class PagesReport:
-    """What the page step did: the pages written new, folded and rebuilt by the LLM (each page
-    counted once, by what it last got), the topics without a page whose page data or page was
-    deleted, the pages split; the failures `(topic, reason)` (a reason holds the coded message
-    of a cut-off answer: spine.messages.coded); the problems found on the way (sorted; an
-    invalid tag as `<path>: tag '<tag>' is no topic path`, a `tags` that is no list as
-    `<path>: tags '<value>' is no list`); the status of every page by topic;
-    the cost of the LLM calls; the chat files a split left because they are not spine's
-    (`foreign`, by path). Then, each sorted: the copies of topic pages Spine leaves (`copies`,
-    path and topic), the links of human and agent pages to no file (`broken_links`, page and
-    destination), the pages without an `author` (`without_author`), the files that cannot be
-    read as pages (`unreadable_pages`, path and reason), the human and agent pages without a
-    valid tag (`loose`, by path), the topic pages deleted in this run (`deleted_paths`) and the
-    kept paths of the pages a person moved, no file left there (`moved_from`)."""
+    """What the page step did. Counts: pages written `new`, `folded`, `rebuilt` (each once,
+    by what it last got), `deleted` (topics without a page), `splits`. `failures` are
+    (topic, reason), a reason holding a coded message; `problems` (sorted) what was found on the
+    way; `statuses` every page's PageStatus; `tally` the LLM calls. Each sorted: `foreign` (chat
+    files not spine's a split left), `copies` (path, topic), `broken_links` (page,
+    destination), `without_author`, `unreadable_pages` (path, reason), `loose` (human and agent
+    pages without a valid tag), `deleted_paths` (topic pages deleted now) and `moved_from` (kept
+    paths a person moved a page away from)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -283,13 +278,11 @@ class _Step:
     # --- step 1: where the pages lie ---
 
     def _scan(self, topics: TopicsFile) -> None:
-        """Read the pages of the repo (scan_pages, with the wiki's `ignore`), the topics of the
-        human and agent pages (an invalid tag or a `tags` that is no list is a problem, a page
-        without a valid tag is loose), Spine's files and paths.toml, both by the topic id
-        topics.toml gives (a topic id of two segments or more: canonical). When two keys of paths.toml name one topic, the
-        key equal to it wins, else the first by sort; the file of the other is a copy (locate).
-        A paths.toml that cannot be read is a problem: Spine's files are found by their front
-        matter, and the file is written anew."""
+        """Read the pages (scan_pages, with the wiki's `ignore`), their topics (an invalid tag or
+        a `tags` that is no list is a problem; a page without a valid tag is loose), Spine's
+        files and paths.toml, both by canonical topic id. Of two paths.toml keys of one topic
+        the one equal to it wins, else the first by sort. A paths.toml that cannot be read is a
+        problem and is written anew from the pages found."""
         self.scan = scan_pages(self.root, read_ignore(self.root))
         self.tagged, invalid = tagged(self.scan.pages, topics)
         self.report.problems += [f"{path}: tag {tag!r} is no topic path" for path, tag in invalid]

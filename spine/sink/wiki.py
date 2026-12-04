@@ -83,51 +83,31 @@ class PublishError(RuntimeError):
 
 
 class WikiSink:
-    """Writes one chat file per chat (`render_chat`: one item per chat, not per branch) into the git
-    repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
-    document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
-    current). `chat_template` is the text of a checked chat template (its language pack's), which
-    the home wiki renders its chat files with; None for a wiki that renders none (another wiki
-    copies them, a sink built to delete or check delivers nothing): render_chat then fails.
-    `today()` gives the date (YYYY-MM-DD) that decides dormant topics and dates rebuilt pages; by
-    default the date in UTC, asked once per run.
-
-    `pages` is how the page step writes the pages (pages.PageSetup: the LLM, the page template,
-    the wiki's language pack, the thresholds, the anchor rule, the progress line). With None
-    this instance builds no pages (the wiki's _meta/wiki.toml: pages = false, or another
-    maintainer): `finish` commits the chat files and publishes, and touches nothing else (no
-    topics.toml read, no page, derived file or LLM call); `regenerate` and `relabel` are a
-    ValueError (`rewrite` is not). `upsert` still keeps the labels a split gave a chat file, from
-    the state that instance commits. Without `accepts_chats` (the settings' `accepts` lacks
-    "chats") `render_chat` gives no chat file, and finish counts the chats it left out
-    (`chats_not_accepted`).
-
-    With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
-    `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
-    published (`publish`), and review.md links the forge (Publisher.links). Without one the wiki
-    is local: no fetch, no push, no forge links.
-
-    `home` is the working copy of the home wiki (v2-wiki-team-app-design §5.5.5); None means this
-    wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
-    rendering it (the chat template is not used), and every finish first makes the copies equal to
-    the home wiki's files (_sync_from_home). `author` is spine.toml's: every chat file this wiki
-    renders starts with `author: "spine:<author>"` (render_chat_file); a copy keeps the home
-    file's `author` line as it is. `commit_author` (git.Author: spine.toml's `author` and
-    `author_email`) is the author of every commit it makes, the keep commit too; None leaves
-    git's identity. `name` is
-    the name of its [sinks.<name>]. `forge` is its connection's forge ("forgejo", "gitlab"; None
-    for a local wiki): the anchor rule its wiki-schema.toml names (render_wiki_schema).
-
-    `instance` is spine.toml's: it names this instance's facts file `_facts/<instance>.json`
-    (facts_path; None without one: the instance has no facts file). `facts`
-    (shared.FactsSetup; None unless the settings' `accepts` has "facts") lets every run with the
-    gate (use_gate, from wiring.gate_for) write the instance's facts file first (_share_facts;
-    without `instance` that is a `facts_error`); without the gate (delete, `spine check`,
-    regenerate, relabel and rewrite from `spine wiki`) the file stays as it is. Every commit
-    takes the instance's facts file along, and `delete` takes a deleted chat's facts out of it.
-    With the setup's `client` and `db` (the instance decides the wiki's facts:
-    settings.decides_facts) every finish then runs the basket over all instances' files
-    (_facts_step)."""
+    """Writes one chat file per chat (`render_chat`) into the git repo `repo` and, in `finish`,
+    the pages, the derived files and one commit.
+    - `enrichment_of(document_id)`: the chat's stored enrichment.
+    - `chat_template`: a checked chat template; None for a wiki that renders none (a copy, a
+      sink built to delete or check): render_chat then fails.
+    - `today()`: the date (YYYY-MM-DD) of dormant topics and rebuilt pages; by default UTC's,
+      asked once per run.
+    - `pages` (pages.PageSetup): how the pages are written; None builds none (pages = false, or
+      another maintainer): finish commits the chat files and publishes only, and regenerate and
+      relabel are a ValueError.
+    - `accepts_chats` false: render_chat gives no chat file, finish counts the chats left out
+      (`chats_not_accepted`).
+    - `publisher` (publish.Publisher): `pull()` before a run, every commit published, review.md
+      links the forge; None: a local wiki.
+    - `home`: the home wiki's working copy (None: this is it); render_chat then copies its chat
+      file, and every finish first syncs the copies (_sync_from_home).
+    - `author`: spine.toml's; chat files rendered here start `author: "spine:<author>"`.
+      `commit_author` (git.Author; None: git's identity) authors every commit.
+    - `name`: its [sinks.<name>]; `forge`: its connection's forge (None: local), the anchor rule
+      of wiki-schema.toml.
+    - `instance`: names the facts file `_facts/<instance>.json`. `facts` (shared.FactsSetup; None
+      unless `accepts` has "facts"): with the gate (use_gate) every run writes that file first
+      (_share_facts), and with the setup's `client` and `db` (this instance decides the facts)
+      every finish runs the basket (_facts_step). Every commit takes the facts file along;
+      `delete` takes a deleted chat's facts out of it."""
     enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
@@ -227,27 +207,18 @@ class WikiSink:
         return enrichment
 
     def upsert(self, item: ChatFile, *, async_: bool = False, force: bool = False) -> str:
-        """Write the chat file unless it is there for the same content. Its names (`path`, then
-        the `fallbacks`) are tried in order: a file of this chat under one of them is its file;
-        a name holding another chat's file is skipped. Its file of the same content fingerprint
-        is left as it is, hand edits and all ("unchanged"), unless `force` (rewrite: the chat
-        enriched anew). Its file that is not spine's (a human adopted it: owned_by_spine) is
-        never written ("not spine's"): the run names it (`foreign`) and counts it nowhere. That
-        is told before the head is read as a chat file's, so a person's head without `chat_id`
-        (trimmed to what they keep) under one of the names is the chat's file too (chat_head,
-        is_theirs). Else,
-        the chat grown or forced, the new text is built first: the labels a split gave the old
-        file are kept (keep_split_labels; the first rewrite of a run whose labels changed reads
-        the wiki's state for the topics of the labels, and a broken topics.toml fails the chat).
-        A text equal to the old file's is not written, and nothing is committed ("unchanged";
-        for a grown chat the front matter always differs). Else, before the new text is written
-        ("rewritten"), a file git does not hold as it is (a hand edit not committed yet) is
-        committed alone (_keep_hand_edit), so the edit stays in the history. Without a file of
-        the chat, it is written under the first free name ("new"). Returns the outcome in
-        quotes. A file that cannot be read is never overwritten, nor another chat's, nor one
-        that cannot be committed so first: RuntimeError on an unreadable name (before any later
-        name), when every name is taken or that commit fails, and the runner retries the chat
-        on the next run."""
+        """Write the chat file unless it is there for the same content; returns the outcome:
+        - its names (`path`, then `fallbacks`) are tried in order; a name holding another chat's
+          file is skipped;
+        - a file a person adopted (chat_head, is_theirs: also a head trimmed without `chat_id`)
+          is never written: "not spine's", named in `foreign`, counted nowhere;
+        - the same content fingerprint: "unchanged", hand edits kept, unless `force`;
+        - else the new text keeps the labels a split gave the old file (keep_split_labels); a
+          text equal to the old one is "unchanged"; else an uncommitted hand edit is committed
+          alone first (_keep_hand_edit), then the file is "rewritten";
+        - without a file of the chat it is written under the first free name: "new".
+        RuntimeError (the runner retries the chat next run) on an unreadable name (before any
+        later name), when every name is taken, or when the keep commit fails."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -474,23 +445,14 @@ class WikiSink:
             raise PublishError(f"publish failed: {exc}") from None
 
     def _finish(self, force: Collection[str] | object) -> dict:
-        """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL). With
-        `home` it first syncs the copies (_sync_from_home), before the state is read, so the page
-        step sees them. Returns the chat counts of the run (_chats), the counts of the wiki, the
-        counts of the page step and its LLM calls, `committed` and `page_failures`, every failure
-        as "<topic>: <reason>" (holding the reason's coded message, spine.messages.coded), and
-        `foreign` (_foreign_paths: the files not spine's the run left). Every value
-        is an int or bool but `page_failures` and `foreign`, lists.
-        `pages` counts the pages that exist after the run, `pages_failed` the pages that failed
-        (each once). Then come the values of publish (none without a forge or with nothing to
-        publish), or
-        `publish_error`, the message of its WikiRepoError: a failed publish keeps the counts and
-        is retried by the next run. Without a page setup the details are the chat counts of the
-        run and `committed`, then publish's (see _commit_chats). The commit message
-        starts `spine: <chats>` (_chats). Before the state is read, the facts step runs
-        (_facts_step: with `facts` and the gate the instance's facts file is written, and the
-        commit takes it along; on the maintainer's instance the basket is reconciled); its
-        details come last but publish's."""
+        """The end of a run, with update_pages' `force` (`()`, topic ids, or ALL): sync the copies
+        (_sync_from_home, with `home`), run the facts step (_facts_step), then the page step,
+        the derived files and one commit `spine: <chats>; …` that takes the facts file along.
+        Without a page setup only the chats are committed (_commit_chats). Returns the chat
+        counts (_chats), the wiki's and the page step's counts and LLM calls, `committed`,
+        `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the facts
+        step's details, then publish's or `publish_error` (a failed publish keeps the counts;
+        the next run retries it)."""
         try:
             root = check_repo(self.repo)
             synced = None if self.home is None else self._sync_from_home(root)
@@ -606,19 +568,15 @@ class WikiSink:
         return {**details, **{f"facts_{key}": value for key, value in counts.items()}}
 
     def _share_facts(self, root: Path) -> dict:
-        """Write the instance's facts file `_facts/<instance>.json` anew, with spine.toml's
-        `author` as its author (with `facts` and the gate; else {} and the file stays as it is;
-        without `instance` nothing is written and the coded wiki.instance_missing is
-        `facts_error`: a wiki that accepts facts needs it): the file as it was (`previous`; an unreadable one counts as empty and
-        is named as a `facts_files` problem [path, reason]), the chats enriched since
-        `facts.oldest()`, the gate's verdict on each of them and on each chat of the file
-        (shared.own_facts): a delivered chat's facts come from its stored enrichment
-        (candidates_of, with its tags, title and chat_date), each with the user and its chat
-        file in this wiki (`chat_path`, from scan_chats: spine's chat files only; None
-        without one). Written only when the text changes (write_file). A file that cannot be
-        read as a file (a symbolic link, a folder) is not written: it is named, the run goes
-        on. Returns `facts_shared`, the number of entries, and `facts_files` when there is a
-        problem."""
+        """Write the instance's facts file `_facts/<instance>.json` anew (with `facts` and the
+        gate; else {} and the file stays) from the file as it was, the chats enriched since
+        `facts.oldest()` and the gate's verdict on each (shared.own_facts); each fact carries
+        the user and its chat file here (`chat_path`). Written only when the text changes.
+        Without `instance` nothing is written: `facts_error` is the coded
+        wiki.instance_missing. A previous file that is no facts file counts as empty and is a
+        `facts_files` problem [path, reason]; one that cannot be read as a file (a link, a
+        folder) is named and not written. Returns `facts_shared` (the number of entries) and
+        `facts_files` when there is a problem."""
         if self.facts is None or self._verdict is None:
             return {}
         if self._instance is None:
