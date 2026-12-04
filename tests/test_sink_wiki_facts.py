@@ -645,7 +645,7 @@ def test_two_instances_push_at_once_and_the_maintainer_reads_both_files(tmp_path
             facts = FactsSetup(author, wiki.store.recent, 30, today=lambda: TODAY,
                                client=client if maintainer else None,
                                db=wiki.db if maintainer else None)
-            publisher = Publisher(wiki.repo, FakeForge(), name="wiki", clone_url=str(origin),
+            publisher = Publisher(wiki.repo, FakeForge(), clone_url=str(origin),
                                   token="t", token_source="token_env T")
             wiki.use(pages=False, author=author, instance=instance, accepts_chats=True,
                      facts=facts, publisher=publisher)

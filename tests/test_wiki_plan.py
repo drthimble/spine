@@ -7,7 +7,6 @@ from spine.wiki.plan import (
     all_topics,
     keep_promotable,
     labels_into,
-    orphans,
     oversize_tokens,
     owner,
     page_form,
@@ -210,11 +209,6 @@ def test_forced_rebuilds_and_unchanged_keeps():
     assert plan_page("ai/x", None, want, "invalid data").reason == "invalid data"
     with pytest.raises(ValueError, match="'regen'"):
         plan_page("ai/x", None, want, "regen")
-
-
-def test_orphans_are_topics_without_a_page():
-    assert orphans(iter(["ai/c", "ai/a", "ai/b", "ai/c"]), {"ai/a", "ai/d"}) == ["ai/b", "ai/c"]
-    assert orphans([], {"ai/a"}) == []
 
 
 def test_labels_into_names_the_labels_that_bring_the_chat():

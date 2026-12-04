@@ -154,11 +154,6 @@ def test_page_refs_and_conflicts_in_page_data():
         "claims": [{"text": "Hindsight läuft auf Port 8888.", "sources": [PORTS]},
                    {"text": "Hindsight nutzt Port 8889", "sources": ["2026/b"]}]}]
     assert parse_page_data(text, WHERE) == data
-    # A page data file from before contradictions reads with none.
-    raw = json.loads(dump_page_data(_data()))
-    del raw["content"]["conflicts"]
-    assert parse_page_data(json.dumps(raw), WHERE) == _data()
-    assert _data().content.conflicts == ()
     # A topic of one segment (a tag with human pages) is a topic of page data too.
     tag = _data(topic="homelab", content=PageContent.empty("homelab"), sources={PORTS: "fp-p"})
     assert parse_page_data(dump_page_data(tag), WHERE) == tag
@@ -180,6 +175,8 @@ def _broken(change) -> str:
     ("{", "not valid JSON"),
     ("[]", "a JSON object"),
     (_broken(lambda raw: raw.pop("reason")), "reason"),
+    (_broken(lambda raw: raw.pop("split_on")), "split_on: missing"),
+    (_broken(lambda raw: raw["content"].pop("conflicts")), "content.conflicts: missing"),
     (_broken(lambda raw: raw.update(extra=1)), "extra"),
     (_broken(lambda raw: raw["sources"].update(x="fp")), "'x'"),
     (_broken(lambda raw: raw["content"]["state"][0].update(sources=["x"])), "'x'"),

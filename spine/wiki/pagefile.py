@@ -230,8 +230,7 @@ def dump_page_data(data: PageData) -> str:
 
 
 def parse_page_data(text: str, where: str) -> PageData:
-    """Read a page data file (as dump_page_data writes it; the split keys and `conflicts` of the
-    content may be missing, the latter read as none). Raises PageDataError, the message starting
+    """Read a page data file (as dump_page_data writes it). Raises PageDataError, the message starting
     with `where` and naming the key, on invalid JSON, a missing or unknown key, a value of the
     wrong type, a ref that is no `SOURCE_REF`, a topic that is neither a topic path nor one
     segment (a tag; a subtopic of `split_into` must be a topic path), or a date that is no
@@ -539,34 +538,31 @@ class _Invalid(Exception):
 
 
 def _page_data(raw) -> PageData:
-    split = ("split_checked", "split_on", "split_into")
     obj = _object(raw, "", ("topic", "content", "sources", "regenerated", "reason",
-                            "since_regen"), split)
+                            "since_regen", "split_checked", "split_on", "split_into"))
     sources = obj["sources"]
     if not isinstance(sources, dict):
         raise _Invalid("sources: must be an object (ref -> body fingerprint)")
     for ref, fingerprint in sources.items():
         _ref(ref, "sources")
         _str(fingerprint, f"sources[{ref!r}]")
-    checked = obj.get("split_checked")
+    checked, split_on = obj["split_checked"], obj["split_on"]
     if checked is not None:
         _count(checked, "split_checked")
-    split_on = obj.get("split_on")
     if split_on is not None:
         _date(split_on, "split_on")
-    into = obj.get("split_into", [])
     return PageData(
         topic=_page_topic(obj["topic"], "topic"), content=_content(obj["content"]),
         sources=dict(sources), regenerated=_date(obj["regenerated"], "regenerated"),
         reason=_str(obj["reason"], "reason"), since_regen=_count(obj["since_regen"], "since_regen"),
         split_checked=checked, split_on=split_on,
-        split_into=_list(into, "split_into", _topic))
+        split_into=_list(obj["split_into"], "split_into", _topic))
 
 
 def _content(raw) -> PageContent:
     at = "content"
     obj = _object(raw, at, ("title", "description", "overview", "state", "sections",
-                            "decisions", "rejected", "history"), ("conflicts",))
+                            "decisions", "rejected", "history", "conflicts"))
     return PageContent(
         title=_str(obj["title"], f"{at}.title"),
         description=_str(obj["description"], f"{at}.description"),
@@ -576,7 +572,7 @@ def _content(raw) -> PageContent:
         decisions=_list(obj["decisions"], f"{at}.decisions", _entry_of(Dated)),
         rejected=_list(obj["rejected"], f"{at}.rejected", _entry_of(Rejection)),
         history=_list(obj["history"], f"{at}.history", _entry_of(Dated)),
-        conflicts=_list(obj.get("conflicts", []), f"{at}.conflicts", _entry_of(Conflict)))
+        conflicts=_list(obj["conflicts"], f"{at}.conflicts", _entry_of(Conflict)))
 
 
 def _entry_of(cls) -> Callable:
@@ -588,14 +584,14 @@ def _entry_of(cls) -> Callable:
     return read
 
 
-def _object(raw, at: str, keys: Sequence[str], optional: Sequence[str] = ()) -> dict:
+def _object(raw, at: str, keys: Sequence[str]) -> dict:
     where = at or "the file"
     if not isinstance(raw, dict):
         raise _Invalid(f"{where}: must be a JSON object")
     missing = [key for key in keys if key not in raw]
     if missing:
         raise _Invalid(f"{_key(at, missing[0])}: missing")
-    unknown = sorted(set(raw) - set(keys) - set(optional))
+    unknown = sorted(set(raw) - set(keys))
     if unknown:
         raise _Invalid(f"{where}: unknown key(s): {', '.join(unknown)}")
     return raw

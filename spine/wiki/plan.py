@@ -176,11 +176,6 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
     return Action(topic, "keep", "", ())
 
 
-def orphans(data_topics: Iterable[str], pages: Collection[str]) -> list[str]:
-    """The topics with page data but no page any more, by id."""
-    return sorted({topic for topic in data_topics if topic not in pages})
-
-
 def related(topic: str, model: TopicModel, pages: Collection[str], rules: PageRules,
             exclude: Collection[str]) -> list[tuple[str, int]]:
     """The topics related to `topic`, as (id, common chats): those of `pages` other than `topic`,

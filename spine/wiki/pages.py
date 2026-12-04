@@ -112,9 +112,8 @@ class PageStatus:
     (or empty) for a page without data. `tokens` is the estimated size of a page larger than
     `split_tokens` (plan.oversize_tokens), None for any other. `behind` counts the chats that
     flow into the page but are not yet among its sources. `linkable`: Spine's page file exists
-    after the step (written now or before), so it can be linked. `form` is how the page is
-    written (plan.page_form: "llm" or "links"), `chats` the number of chats that flow into it,
-    `pages` the human and agent pages of its topic, by path."""
+    after the step (written now or before), so it can be linked. `pages` are the human and agent
+    pages of its topic, by path."""
     topic: str
     title: str
     description: str
@@ -127,8 +126,6 @@ class PageStatus:
     split_checked: int | None
     behind: int
     linkable: bool
-    form: str = "llm"
-    chats: int = 0
     pages: tuple[PageRecord, ...] = ()
 
 
@@ -179,17 +176,6 @@ def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *
     dates a rebuild and a split. Returns the report and the state after the step (read anew
     after a split). The walkthrough is docs/wiki-pages.md."""
     return _Step(Path(root), rules, setup, today).run(state, force)
-
-
-def read_front(root: Path, path: str) -> dict | None:
-    """The front matter of the file `path` (relative to the repo `root`); None without the file.
-    Raises what reading (read_wiki_file: a symbolic link is refused unread) and
-    parse_front_matter raise."""
-    try:
-        text = read_wiki_file(Path(root), Path(root) / path)
-    except FileNotFoundError:
-        return None
-    return parse_front_matter(text)
 
 
 @dataclass
@@ -480,23 +466,18 @@ class _Step:
                 dated = (old.regenerated, old.reason, old.since_regen + len(folded))
             self._save(view, PageData(topic, content, sources, *dated, *split))
 
-        if not action.chats and not action.pages:
-            # Nothing flows into the page (the LLM writes only a page with sources): empty,
-            # without a call.
-            checkpoint(PageContent.empty(topic), ())
-        else:
-            try:
-                chats = [self._source(view, topic, chat) for chat in action.chats]
-                pages = f", {len(action.pages)} pages" if action.pages else ""
-                self.progress(f"page {topic}: {action.kind} {action.reason}".rstrip()
-                              + f" ({len(chats)} chats{pages})")
-                self.writer.fold(topic, None if rebuild else old.content,
-                                 {ref: record(ref) for ref in base}, chats, self.report.tally,
-                                 checkpoint, pages=action.pages)
-            except (PageError, *READ_ERRORS) as exc:
-                self._fail(topic, coded(os_reason(exc), exc))
-                self.unfinished.add(topic)
-                return
+        try:
+            chats = [self._source(view, topic, chat) for chat in action.chats]
+            pages = f", {len(action.pages)} pages" if action.pages else ""
+            self.progress(f"page {topic}: {action.kind} {action.reason}".rstrip()
+                          + f" ({len(chats)} chats{pages})")
+            self.writer.fold(topic, None if rebuild else old.content,
+                             {ref: record(ref) for ref in base}, chats, self.report.tally,
+                             checkpoint, pages=action.pages)
+        except (PageError, *READ_ERRORS) as exc:
+            self._fail(topic, coded(os_reason(exc), exc))
+            self.unfinished.add(topic)
+            return
         self.done[topic] = ("new" if action.reason == "new" else
                             "rebuilt" if rebuild else "folded")
 
@@ -758,8 +739,7 @@ class _Step:
     # --- helpers ---
 
     def _status(self, view: _View, topic: str) -> PageStatus:
-        form = view.forms[topic]
-        data = view.datas.get(topic) if form == "llm" else None
+        data = view.datas.get(topic) if view.forms[topic] == "llm" else None
         tokens = (oversize_tokens(content_chars(data.content), self.chars_per_token,
                                   self.page_rules) if data else None)
         sources = data.sources if data else {}
@@ -775,7 +755,6 @@ class _Step:
             behind=sum(ref not in sources for ref in view.want.get(topic, {})),
             linkable=topic not in self.paused and bool(path) and (
                 path in self.written or path in self.found.get(topic, ())),
-            form=form, chats=len(view.want.get(topic, {})),
             pages=tuple(sorted(view.tagged.get(topic, {}).values(), key=lambda page: page.path)))
 
     def _title(self, view: _View, topic: str) -> str:
@@ -797,13 +776,10 @@ class _Step:
     def _file_title(self, path: str) -> str:
         """The title in the front matter of the file `path`, else the path."""
         try:
-            title = (self._front(path) or {}).get("title")
+            title = parse_front_matter(read_wiki_file(self.root, self.root / path)).get("title")
         except READ_ERRORS:
             title = None
         return title if isinstance(title, str) and title.strip() else path
-
-    def _front(self, path: str) -> dict | None:
-        return read_front(self.root, path)
 
     def _save(self, view: _View, data: PageData) -> None:
         write_file(self.root / data_path(data.topic), dump_page_data(data), repo=self.root)

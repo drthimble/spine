@@ -82,8 +82,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     publisher = None
     if c.forge is not None:
         publisher = Publisher(c.repo, keywords.pop("forge"), token=keywords.pop("token"),
-                              token_source=keywords.pop("token_source"), name=c.name,
-                              clone_url=c.clone_url,
+                              token_source=keywords.pop("token_source"), clone_url=c.clone_url,
                               branch=c.branch, push_attempts=c.push_attempts,
                               author=resolved.commit_author)
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), publisher=publisher,

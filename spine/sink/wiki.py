@@ -700,14 +700,12 @@ class WikiSink:
     def _sync_from_home(self, root: Path) -> int:
         """Make this wiki's copies equal to the home wiki's chat files (v2-wiki-team-app-design
         §5.5.5: "always like the home wiki"); returns the number of files written. For every
-        readable chat file here (scan_chats) whose chat the home wiki has a readable file of
-        (scan_chats of `home`):
+        readable chat file here (scan_chats: a file a human adopted is none) whose chat the home
+        wiki has a readable file of (scan_chats of `home`):
         - another content fingerprint than the home file's: nothing (the chat changed, and
           delivering it takes the change over; with approval = "manual" after a new approval);
         - the target is the home file's text with this file's `topics` line (labels belong to
           each wiki), its `author` line the home file's (_as_copy);
-        - a file that is not spine's (a human adopted it: owned_by_spine): nothing, the run
-          names it (`foreign`);
         - an `author` of this file other than the target's: nothing (another person's chat
           file, `spine:<their name>`, or a file that is no copy);
         - else the file is written (write_file) when it differs from the target.
@@ -725,9 +723,6 @@ class WikiSink:
                                    chat.labels)
             file = root / chat.path
             text = read_wiki_file(root, file)
-            if not owned_by_spine(text):
-                self._foreign.add(chat.path)
-                continue
             if parse_front_matter(text).get("author") != parse_front_matter(target).get("author"):
                 continue
             if text != target:

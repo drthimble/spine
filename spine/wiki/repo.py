@@ -195,7 +195,7 @@ def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
     identity."""
     check_case(repo)
     theirs = _theirs(repo)
-    paths = _present(repo, theirs, checked=True)
+    paths = _present(repo, theirs)
     paths += _known(repo, [*(page for page in sorted(set(pages)) if _spines(repo, page)),
                            *sorted(set(own) - set(pages))])
     if not paths:
@@ -281,14 +281,11 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     return True
 
 
-def _present(repo, exclude: Sequence[str] = (), *, checked: bool = False) -> list[str]:
+def _present(repo, exclude: Sequence[str]) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore, but those the pathspecs `exclude` (`:(exclude…)`)
-    leave out: a `git ls-files` per path, so git itself decides what a pathspec matches. First
-    check_case (unless the caller did: `checked`): a wiki folder or file in another letter case
-    raises WikiRepoError."""
-    if not checked:
-        check_case(repo)
+    leave out: a `git ls-files` per path, so git itself decides what a pathspec matches. The
+    caller runs check_case first."""
     return [spec for spec in WIKI_PATHS
             if git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
                           "--", spec, *exclude)]

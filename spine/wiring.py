@@ -280,7 +280,7 @@ def wiki_publisher(sink: SinkConfig, *, author: Author | None) -> Publisher | No
         forge, token = wiki_forge(sink)
     except ValueError as exc:
         raise SinkSetupError(f"sink {sink.name!r}: {exc}")
-    return Publisher(sink.repo, forge, name=sink.name, clone_url=sink.clone_url, token=token,
+    return Publisher(sink.repo, forge, clone_url=sink.clone_url, token=token,
                      token_source=token_source(sink), branch=sink.branch,
                      push_attempts=sink.push_attempts, author=author)
 

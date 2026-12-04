@@ -355,7 +355,7 @@ def tag_status(topic: str, path: str, *pages: PageRecord, title: str = "",
     return PageStatus(topic=topic, title=title or topic, description="", path=path,
                       regenerated=regenerated, reason=regenerated and "new", split_on=None,
                       split_into=(), tokens=None, split_checked=None, behind=0, linkable=True,
-                      form="llm" if regenerated else "links", chats=0, pages=pages)
+                      pages=pages)
 
 
 @pytest.fixture

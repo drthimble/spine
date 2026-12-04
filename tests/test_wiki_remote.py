@@ -613,7 +613,7 @@ def test_fast_forward_never_merges_or_commits(tmp_path):
     b = _clone(tmp_path, "b", origin)
 
     def pull():
-        return Publisher(b, FakeForge(), name="f", clone_url=str(origin)).fast_forward()
+        return Publisher(b, FakeForge(), clone_url=str(origin)).fast_forward()
     assert pull() == "no remote branch"
     first = _commit(a, "first", {"README.md": "hello\n"})
     assert push(a, "main", None).ok

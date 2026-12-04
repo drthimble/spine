@@ -198,12 +198,12 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
         "ai/x": PageStatus(topic="ai/x", title="Page ai/x", description="About ai/x.",
                            path="ai/x-aaaaaa.md", regenerated=TODAY, reason="new",
                            split_on=None, split_into=(), tokens=None, split_checked=None,
-                           behind=0, linkable=True, form="llm", chats=3),
+                           behind=0, linkable=True),
         "homelab/y": PageStatus(topic="homelab/y", title="Page homelab/y",
                                 description="About homelab/y.", path="homelab/y-bbbbbb.md",
                                 regenerated=TODAY, reason="new", split_on=None,
                                 split_into=(), tokens=None, split_checked=None, behind=0,
-                                linkable=True, form="llm", chats=3)}
+                                linkable=True)}
     assert state.model.topics["ai/x"].status == "topic"
 
 
@@ -896,7 +896,6 @@ def test_parent_page_lists_subpages_with_their_description(tmp_path):
     assert "↑ [X](x-aaaaaa.md)" in page(tmp_path, "ai/x/y")
     assert parse_front_matter(page(tmp_path, "ai/x/y"))["parent"] == "ai/x"
     assert valid(tmp_path, "ai/x/y") == []
-    assert report.statuses["ai/x"].form == "links"
     # It is not written again.
     before, bot = files(tmp_path), PageBot()
     run(tmp_path, bot, today=LATER)
@@ -1043,11 +1042,11 @@ def test_new_pages_beside_parent(tmp_path):
                          lambda path: (tmp_path / path).is_file(), "homelab/homelab-aaaaaa.md",
                          synthesized=False) == []
     status = report.statuses["homelab"]
-    assert (status.form, status.chats, [p.path for p in status.pages], status.linkable,
-            status.title, status.path) == ("links", 0, ["homelab/ports.md"], True, "Homelab",
-                                           "homelab/homelab-aaaaaa.md")
+    assert ([p.path for p in status.pages], status.linkable, status.title, status.path) == (
+        ["homelab/ports.md"], True, "Homelab", "homelab/homelab-aaaaaa.md")
     status = report.statuses["homelab/backup-mac"]
-    assert (status.form, status.chats, status.pages, status.path) == ("llm", 3, (), BACKUP)
+    assert (status.pages, status.path) == ((), BACKUP)
+    assert parse_front_matter(page(tmp_path, "homelab/backup-mac"))["synthesized"] is True
     # Nothing to do the next time.
     before, bot = files(tmp_path), PageBot()
     run(tmp_path, bot, today=LATER)
@@ -1205,8 +1204,9 @@ def test_facts_wiki_without_chats(tmp_path):
     assert not (tmp_path / "_meta" / "pages").exists()
     assert "\n- [Hosts](hosts.md)\n- [Ports](ports.md)\n" in page(tmp_path, "homelab")
     assert "\n- [Seitan](seitan.md) — Ein Rezept.\n" in page(tmp_path, "kitchen")
-    assert {topic: status.form for topic, status in report.statuses.items()} == {
-        "homelab": "links", "kitchen": "links"}
+    assert sorted(report.statuses) == ["homelab", "kitchen"]
+    assert not any(parse_front_matter(page(tmp_path, topic))["synthesized"]
+                   for topic in ("homelab", "kitchen"))
     assert counts(report) == (0, 0, 0, 0, 0)
     before = files(tmp_path)
     run(tmp_path, None, today=LATER)
@@ -1317,7 +1317,6 @@ def test_links_form_drops_page_data(tmp_path):
     text = page(tmp_path, "homelab/backup-mac")
     assert parse_front_matter(text)["synthesized"] is False
     assert "\n- [Ports](ports.md)\n" in text
-    assert report.statuses["homelab/backup-mac"].form == "links"
     # A chat that comes back makes the page anew.
     chats(tmp_path, "c", "homelab/backup-mac")
     bot = PageBot()
@@ -1361,7 +1360,6 @@ def test_tag_topic_with_an_agent_page_is_written_by_the_llm_once(tmp_path):
     assert "- [Page homelab/backup-mac](backup-mac-bbbbbb.md): About homelab/backup-mac. (3)" \
         in text
     assert valid(tmp_path, "homelab") == []
-    assert (report.statuses["homelab"].form, report.statuses["homelab"].chats) == ("llm", 0)
     before, bot = files(tmp_path), PageBot()
     run(tmp_path, bot, today=LATER)
     assert (bot.calls, files(tmp_path)) == ([], before)

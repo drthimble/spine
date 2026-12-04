@@ -51,15 +51,14 @@ class _Forged(Wiki):
 
     def use(self, client=None, **kw) -> None:
         """The sink built anew: the Publisher's keywords among `kw` build its Publisher on
-        `forge` (the fake forge unless given; None: no Publisher), with `name` "wiki", `clone_url`
-        the origin, `token` TOKEN and `token_source` SOURCE unless given; the rest go to the
-        WikiSink."""
-        keys = ("forge", "token", "token_source", "branch", "name", "push_attempts", "clone_url")
+        `forge` (the fake forge unless given; None: no Publisher), with `clone_url` the origin,
+        `token` TOKEN and `token_source` SOURCE unless given; the rest go to the WikiSink."""
+        keys = ("forge", "token", "token_source", "branch", "push_attempts", "clone_url")
         publishing = {key: value for key, value in kw.items() if key in keys}
         rest = {key: value for key, value in kw.items() if key not in keys}
         forge = publishing.pop("forge", self.forge)
         publisher = None if forge is None else Publisher(
-            self.repo, forge, **{"name": "wiki", "clone_url": str(self.origin), "token": TOKEN,
+            self.repo, forge, **{"clone_url": str(self.origin), "token": TOKEN,
                                  "token_source": SOURCE, **publishing})
         super().use(client, publisher=publisher, **rest)
 
@@ -205,16 +204,14 @@ def test_pull_without_forge_is_local(wiki):
     assert wiki.forge.calls == []
 
 
-def test_a_publisher_needs_the_sinks_name_and_clone_url(tmp_path):
-    # The name is the sink's, clone_url is what origin must be: never a default.
-    with pytest.raises(TypeError, match="name"):
-        Publisher(tmp_path, FakeForge(), clone_url="r")
+def test_a_publisher_needs_the_clone_url(tmp_path):
+    # clone_url is what origin must be: never a default.
     with pytest.raises(TypeError, match="clone_url"):
-        Publisher(tmp_path, FakeForge(), name="wiki")
+        Publisher(tmp_path, FakeForge())
 
 
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
-    publisher = Publisher(tmp_path / "missing", FakeForge(), name="wiki", clone_url="r")
+    publisher = Publisher(tmp_path / "missing", FakeForge(), clone_url="r")
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
                        pages=None, publisher=publisher, author="Ada")
     with pytest.raises(WikiRepoError) as exc:
