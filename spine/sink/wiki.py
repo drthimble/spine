@@ -581,7 +581,9 @@ class WikiSink:
         that cannot be read stops the basket for this run (decision 8: reconcile never gets a
         part of the facts, which would delete the open entries of that user): it is named in
         `facts_files` ([path, reason], each path once, a lone surrogate of a file name
-        replaced, so the details print and store as UTF-8) and nothing else happens. A failed
+        replaced, so the details print and store as UTF-8) and nothing else happens. So does a
+        problem of the user's own file that _share_facts names: written anew from the young
+        chats only, or not written, it may hold a part of the user's facts. A failed
         routing call (FactsLLMError) is `facts_error`, its reason, and so is a basket that
         cannot be used (sqlite3.Error: the SSOT locked, a fact table of an old layout): the
         basket stays as it is and the wiki's run goes on (pages, chat files, commit). A
@@ -592,7 +594,7 @@ class WikiSink:
         if facts is None or facts.client is None or facts.db is None:
             return details
         found, problems = read_facts_files(root)
-        if problems:
+        if problems or details.get("facts_files"):
             named = [[_safe(path), _safe(reason)]
                      for path, reason in [*details.get("facts_files", []), *problems]]
             details["facts_files"] = [problem for i, problem in enumerate(named)

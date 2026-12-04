@@ -128,7 +128,9 @@ reconciles them with the **basket** in the SSOT:
 1. A file that cannot be read (not UTF-8, not the format, over the limits, a symbolic link, a
    name that cannot be a user's, two names that differ only in letter case) stops this step for
    the run: `FACTS FILE <path>: <reason>`, rc 2, the basket stays as it is. Fix the file; the
-   pages and chat files of the wiki run all the same.
+   pages and chat files of the wiki run all the same. So does a problem with the maintainer's
+   own file: it is written anew from the young chats only (or not at all), so it may hold a
+   part of the facts until the next run.
 2. Facts older than `max_chat_age_days` count as absent. Of the others the newest per key and
    scope, from whichever user, sets the basket (see [The basket](#the-basket)); an open entry
    whose key is in no file any more is deleted, with its proposal. Entries older than

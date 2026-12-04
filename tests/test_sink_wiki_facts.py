@@ -437,6 +437,29 @@ def test_broken_file_stops_basket(own, capsys):
     assert own.proposals() == [before]
 
 
+def test_a_broken_own_file_stops_basket(own):
+    """The user's own file cannot be read: _share_facts writes it anew from the young chats
+    only, so the basket would see a part of the user's facts and drop open entries. The run
+    over the basket waits for the next run (FACTS FILE as for another user's file); the
+    proposals stay, no call is made."""
+    _maintained(own, pages=False)
+    (before,) = own.proposals()
+    own.hand(FACTS, "<<<<<<< merge rest\n")
+    own.build(replies=[])
+    summary = own.sync()
+    ((path, reason),) = summary.finish["facts_files"]
+    assert path == FACTS and reason.startswith("not JSON")
+    assert not any(key.startswith("facts_") and key not in ("facts_shared", "facts_files")
+                   for key in summary.finish)
+    assert own.proposals() == [before]
+    assert own.client.calls == []
+    # Its file is whole again: the next run reconciles.
+    own.build(replies=[])
+    summary = own.sync()
+    assert "facts_files" not in summary.finish and summary.finish["facts_calls"] == 0
+    assert own.proposals() == [before]
+
+
 def test_a_failed_routing_is_facts_error_and_the_pages_still_run(own):
     """Decision 27: the routing call fails: `facts_error`, the basket stays, the wiki's run goes
     on (pages, commit)."""
