@@ -44,12 +44,12 @@ every `##` heading of a template as a required section and every `- **Key**:` li
 key): in a moved template a `## X` that is none of the type's `sections` becomes `### X`, a
 `- **K**:` whose K is none of its `keys` becomes `- K:`; every other byte stays. Every type with
 `sections`/`keys` and no template file gets a generated `_templates/<type>.md` (`## <section>`,
-`- **<key>**: `). `_meta/wiki.toml` (when missing; `pages = true`: until the facts sink builds
-topic pages itself, a second wiki sink on the facts wiki does) and the new `wiki-schema.toml`
-(Spine's template, the old file's anchor rule and other `ignore` globs kept) are written. Target
-paths are refused when two differ only in case, when one differs only in case from a tracked
-file, when an untracked (ignored) file or folder is in the way, and when a type name is no plain
-name.
+`- **<key>**: `). `_meta/wiki.toml` (when missing; `pages = true`: Spine then maintains
+INDEX.md, README.md and a list of links per tag over the human pages of this wiki) and the new
+`wiki-schema.toml` (Spine's template, the old file's anchor rule and other `ignore` globs kept)
+are written. Target paths are refused when two differ only in case, when one differs only in
+case from a tracked file, when an untracked (ignored) file or folder is in the way, and when a
+type name is no plain name.
 
 Besides those template lines only front matter lines change; every other byte of a file stays
 (facts are sacred): each new text is checked against the old one before anything is shown or
