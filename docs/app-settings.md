@@ -278,10 +278,9 @@ file or cannot be read. Without a language model there are no summaries and no c
    browser (`web_url`: `https://host/owner/repo` on Forgejo, `https://host/group/project` on
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
-   **Language of the wiki**, the token, how it publishes, **Build topic pages**, approval and
-   tags, and save. Forge, address, branch and token go into the connection
-   `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
-   `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
+   **Language of the wiki**, the token, **Build topic pages**, approval and tags, and save.
+   Forge, address, branch and token go into the connection `[wikis.<name>]`, the rest into the
+   sink `[sinks.<name>]`, which names the connection with `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs
    for the first push.
 3. Saving clones `web_url` + `.git` into `wikis/<name>` of the instance by itself
    (`spine wiki init --pages yes|no`, shown in the run panel), so a wrong address or a missing
@@ -292,9 +291,10 @@ file or cannot be read. Without a language model there are no summaries and no c
    again, as does the next save of the wiki. A save of a wiki that has its working copy clones
    nothing.
 
-**Publish**: **directly to the branch** pushes every change to it (as a pull request when the
-branch is protected); **as a pull request** (on GitLab **as a merge request**) proposes every
-change from the branch `spine/<name>`, for you or your team to merge on the forge.
+**Publish**: Spine pushes every change straight to the branch, so the token needs push rights
+there, also on a protected branch; there is no pull request. The review is the maintainer's:
+edits of human pages come as proposals the maintainer confirms (see
+[Unconfirmed facts](app-daily-work.md#unconfirmed-facts)).
 Whether the wiki gets topic pages, and which instance writes them, is the wiki's own
 `_meta/wiki.toml` (its maintainer's form under **Edit**, or `spine wiki settings`), not the
 sink's form: a wiki whose pages another instance maintains writes only its chat files.

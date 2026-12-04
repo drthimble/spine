@@ -24,21 +24,23 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── <folder>/<topic>-<suffix>.md   # a generated topic page, in a free folder, found by its head
 ├── _templates/<name>.md    # by hand, optional: templates for human pages
+├── _facts/<name>.json      # the facts each user shares, one file per user (accepts facts)
 ├── <your pages>.md         # any path outside chats/ and the _ folders: by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
     └── <source>-<8 chars>.md
 ```
 
-Only two folders are fixed: `chats/<year>/` and the `_` area (`_meta/`, `_templates/`, …); with
-the files `README.md`, `INDEX.md`, `SCHEMA.md` and `wiki-schema.toml` at the root. Every other page
-lies in a folder as you need it, topic pages too (see
+Only two folders are fixed: `chats/<year>/` and the `_` area (`_meta/`, `_templates/`,
+`_facts/`); with the files `README.md`, `INDEX.md`, `SCHEMA.md` and `wiki-schema.toml` at the
+root. Every other page lies in a folder as you need it, topic pages too (see
 [Where a page lies](wiki-pages.md#topic-pages)). Every wiki has a `_meta/wiki.toml` with a valid
-maintainer, the facts wiki too: without one no sink runs. A wiki whose pages this instance does
-not build (see its `_meta/wiki.toml`) writes only the chat files; the rest of this layout, if
-any, comes from the instance that maintains its pages. Spine rewrites `README.md` and `INDEX.md`
-in every wiki with `pages = true`, from all its topic pages, also when it has no chats (then they
-are dated by the newest page); in the facts wiki they replace the handwritten `README.md`.
+maintainer: without one no sink runs. A wiki whose pages this instance does not build (see its
+`_meta/wiki.toml`) writes only the chat files (and your facts file); the rest of this layout,
+if any, comes from the instance that maintains its pages. Spine rewrites `README.md` and
+`INDEX.md` in every wiki with `pages = true`, from all its topic pages, also when it has no chats
+(then they are dated by the newest page), and so replaces a handwritten `README.md`. `_facts/`
+holds the facts files of a wiki that accepts facts, Spine's internals (see [Facts](facts.md)).
 
 ### Pages and their authors
 
@@ -116,7 +118,8 @@ history, and splits stay too.
 
 **A chat file holds no hard facts.** The enrichment still extracts them (see
 [Topics, known topics and hard facts](enrichment.md#topics-known-topics-and-hard-facts)), but they
-go only to the facts sink, never into a chat file. A chat file of an older version of spine with
+go only to the facts files of the wikis that accept facts (see [Facts](facts.md)), never into a
+chat file. A chat file of an older version of spine with
 a list of hard facts loses the list when it is written anew; the old file stays in the history
 (above).
 
@@ -180,7 +183,8 @@ the next one.
   its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
   an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
   `_meta/mapping.toml`,
-  `_meta/candidates.md` and `_meta/review.md`; `_meta/wiki.toml` is committed alone by `spine wiki init` and
+  `_meta/candidates.md`, `_meta/review.md` and your own facts file `_facts/<author>.json`;
+  `_meta/wiki.toml` is committed alone by `spine wiki init` and
   `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
@@ -335,8 +339,7 @@ section shows at most `review_limit` lines, except "Unreadable chat files", "Unr
 
 With a forge, review.md links the forge: every unreadable chat file, unreadable page, copy and page without author to the forge's editor
 (✎), a broken link's page too,
-every page under "Pages written" to its history, always on `branch` (with `pr_only` a page that
-exists only in an open pull request is not found there until the merge).
+every page under "Pages written" to its history, always on `branch`.
 
 ## The vocabulary for the enrichment
 

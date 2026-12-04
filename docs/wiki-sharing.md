@@ -121,7 +121,7 @@ provider   = "wiki"
 wiki       = "wiki"
 repo       = "wikis/wiki"
 
-[sinks.team_ada]                         # with your name in it: it names the branch spine/team_ada
+[sinks.team_ada]
 provider       = "wiki"
 wiki           = "team_ada"
 repo           = "~/team-wiki"          # your clone of the shared repo
@@ -131,9 +131,10 @@ approval       = "manual"               # only the chats you approve for it
 
 `spine wiki init --sink home --pages no` sets up the home wiki without pages; `spine wiki init
 --sink team_ada` clones the shared wiki and, as long as it has none, writes its `_meta/wiki.toml`
-with you as its maintainer (`--pages yes|no` says whether it has topic pages): your instance writes
-the pages. A wiki sink needs the top-level `author` (no colon, no control characters, no
-surrounding spaces); `with_author` is for Hindsight sinks only and an error on a wiki sink.
+with you as its maintainer (`--accepts LIST` says what it takes, default `chats`; `--pages
+yes|no` whether it has topic pages): your instance writes the pages. A wiki sink needs the
+top-level `author` (no colon, no control characters, no surrounding spaces); `with_author` is
+for Hindsight sinks only and an error on a wiki sink.
 
 A colleague runs a spine of their own (their own SSOT, enrichment and approvals) and sets:
 
@@ -161,14 +162,13 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   `_meta/wiki.toml`, which only the maintainer changes (`spine wiki settings --sink team_ada
   --accepts chats,facts --agents yes`). A wiki whose `accepts` lacks `chats` takes no chat files
   (a NOTE says so); turning them back on needs `spine sync --replay`.
-- **A sink name of their own** (`team_bob`). The name names the branch `spine/<name>` that
-  `mode = "pr_only"` and the fallback push to with `--force`: two instances under the same name
-  would overwrite each other's pull request. Spine cannot check this, since one instance does not
-  see the other's configuration.
+- **An `author` of their own**: in a wiki that accepts facts each instance writes its user's
+  facts into `_facts/<author>.json`, and two people under one name would write over each other's
+  file. Spine cannot check this, since one instance does not see the other's configuration.
 
 If the shared wiki is a colleague's only wiki, it is their home wiki: their chat files are
 rendered there, not copied. Two instances that publish to one branch at once are what the retry
-of a push is for (see [Publishing](wiki-forges.md#publishing-mode-and-the-fallback)). Spine resolves a merge
+of a push is for (see [Publishing](wiki-forges.md#publishing)). Spine resolves a merge
 conflict in its generated files only, never in a chat file: when the same chat file changed in
 your working copy and on the forge (say the maintaining instance split a topic and rewrote the
 labels of your copy while your run rewrote that copy), the wiki is skipped, or its publish

@@ -4,40 +4,36 @@ Part of [the wiki](wiki.md); several wikis and a wiki shared with colleagues are
 [Several wikis](wiki-sharing.md).
 
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's
-branch in (a merge), and after it publishes its commit, pushed to the branch or as a pull
-request. What changes on the forge (a merged pull request, your notes) comes in with the next
-run; a summary, though, is corrected in the home wiki. Three forges are known, and each works the
-same for you: `forge = "forgejo"`, `forge = "gitlab"` (gitlab.com or self-hosted) and
-`forge = "github"` (github.com or GitHub Enterprise Server). On GitLab a pull request is a **merge
-request**; this page says pull request for all.
+branch in (a merge), and after it publishes its commit, pushed straight to the branch. There is
+no pull request: the review is the maintainer's, who confirms the proposed edits of human pages
+(see [Facts](facts.md)). What changes on the forge (your notes, another instance's push) comes in
+with the next run; a summary, though, is corrected in the home wiki. Three forges are known, and
+each works the same for you: `forge = "forgejo"`, `forge = "gitlab"` (gitlab.com or self-hosted)
+and `forge = "github"` (github.com or GitHub Enterprise Server).
 
 ## Connecting a forge
 
 1. Create the repo on the forge (private, if your summaries are) and a token for spine that may
-   read and write it.
+   read it and push to its branch. Spine pushes straight to `branch`, protected or not, so the
+   token needs push rights there.
    - Forgejo: an access token with the permission "repository: read and write".
-   - GitLab: a project or personal access token with the role Developer and the scopes `api` and
-     `write_repository` (`read_api` is not enough: opening a merge request needs `api`). To push
-     straight into a protected `main` the token needs Maintainer; gitlab.com protects `main`
-     against Developers by default, so with a Developer token the run's changes go as a merge
-     request (the [fallback](#publishing-mode-and-the-fallback)). The first push into an empty
-     project needs a Maintainer on gitlab.com: use a Maintainer token for the first run, or let
-     a Maintainer push the repo's first commit after a run committed it. `spine check` cannot
-     see that protection beforehand, and it reports an instance admin who is no member of the
-     project as unable to push (the run itself pushes all the same).
+   - GitLab: a project or personal access token with the role Developer and the scopes
+     `read_api` and `write_repository`. gitlab.com protects `main` against Developers by
+     default: give the token push rights there (Maintainer, or allow Developers to push). The
+     first push into an empty project needs a Maintainer on gitlab.com: use a Maintainer token
+     for the first run, or let a Maintainer push the repo's first commit after a run committed
+     it. `spine check` cannot see that before the repo is cloned, and it reports an instance
+     admin who is no member of the project as unable to push (the run itself pushes all the
+     same).
    - GitHub: a fine-grained personal access token limited to this repository ("Only select
-     repositories"), with the repository permissions Contents and Pull requests: Read and write
-     (Metadata: Read comes by itself). A classic token with the scope `repo` works too, but for
-     all your repositories. GitHub says of a branch only whether it is protected, not whether the
-     token may push to it: a protected branch counts as one the token cannot push to, so a push
-     it refuses goes as a pull request (the [fallback](#publishing-mode-and-the-fallback)) and
-     `spine check` says "main is protected: changes go as pull requests". An admin pushes into a
-     protected branch anyway unless the rule forbids bypassing it, and on your own account you
-     are always admin. Branch protection on a private repository needs GitHub Pro or Team.
-     A ruleset protects the branch for spine only with "Require a pull request before merging"
-     and nobody in its bypass list; "Restrict deletions" or "Block force pushes" alone still let
-     a plain push through. Tried against github.com on 2026-11-29: `spine wiki init`, `spine
-     check`, a push to `main`, a pull request opened and updated (`pr_only`), and the fallback.
+     repositories"), with the repository permission Contents: Read and write (Metadata: Read
+     comes by itself). A classic token with the scope `repo` works too, but for all your
+     repositories. A protected branch counts as one the token cannot push to, and `spine check`
+     fails it: `main is protected and the token cannot push to it (spine pushes straight to
+     main: give the token push rights there)`. An admin pushes into a protected branch anyway
+     unless the rule includes administrators: `spine check` is ok then, and warns when it cannot
+     read that rule. On your own account you are always admin. Branch protection on a private
+     repository needs GitHub Pro or Team.
 2. Give the wiki a connection and name it in its sink:
 
    ```toml
@@ -51,7 +47,6 @@ request**; this page says pull request for all.
    provider   = "wiki"
    wiki       = "wiki"
    repo       = "~/wiki"
-   # mode     = "direct_write"                    # or "pr_only", see "Publishing"
    ```
 
 3. Let spine clone the repo into `repo`: `spine wiki init --sink wiki` (see
@@ -79,11 +74,8 @@ The keys of the connection `[wikis.<name>]` (Thalamus reads the same table):
 
 The sink names its connection with `wiki = "<name>"` and keeps what it does with it:
 
-- `mode` (default `direct_write`) says how spine publishes, `push_attempts` (default 3) bounds
-  the pushes of one publish; see [Publishing](#publishing-mode-and-the-fallback). The sink's name
-  names spine's own branch `spine/<name>`.
-- `mode` and `push_attempts` without a connection are a config error, and so is
-  `mode = "pr_only"` without a token.
+- `push_attempts` (default 3) bounds the pushes of one publish; see
+  [Publishing](#publishing). Without a connection it is a config error.
 - The repo's remote `origin` must be exactly `web_url` + `.git`, and so must every URL origin
   pushes to: no other form of it counts (not without `.git`, not ssh, not another host name).
   Another URL skips the wiki before anything is fetched or pushed.
@@ -103,20 +95,18 @@ Every command that writes into the wiki (`sync`, `run`, `spine wiki regen`, `rel
 `rewrite`, `spine delete --yes` and `spine reject`) first **pulls**: it checks the repo, its
 remote `origin` and that it is on `branch`; commits what an aborted run left in spine's paths
 (`spine: changes from an unfinished run`); fetches origin and merges `origin/<branch>`: a
-fast-forward when spine has no commit of its own, else a merge commit. Not a rebase: after
-spine's pull request was squash-merged a rebase would fail, while a merge recognises the same
-changes on both sides. A pull that fails skips the wiki before anything is written or pushed
-(`sink 'wiki': <reason>`, rc 2); `sync` and `run` still run the other sinks.
+fast-forward when spine has no commit of its own, else a merge commit, never a rebase. A pull
+that fails skips the wiki before anything is written or pushed (`sink 'wiki': <reason>`, rc 2);
+`sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
 `README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`,
-`_meta/review.md`, `_meta/paths.toml`, every file
-below `_meta/pages/`, `SCHEMA.md` and `wiki-schema.toml`, and commits the merge. Spine's topic
+`_meta/review.md`, `_meta/paths.toml`, every file below `_meta/pages/`, `SCHEMA.md`,
+`wiki-schema.toml` and the facts files `_facts/<name>.json` (only the same user on two instances
+writes one), and commits the merge. Spine's topic
 pages count too: a conflicted file is one when its own side has `author: spine` and its path is
 in its `_meta/paths.toml`. Where the page was adopted on the forge (it has another `author`
 there), the person's side wins, also when the person moved the page; otherwise spine's side.
-This happens when the forge squash-merged an older state of spine's pull request, so merge
-spine's pull requests with "Create merge commit" rather than squash.
 
 Any other conflict (the same lines changed here and on the forge in a chat file,
 `_meta/topics.toml` or a human page) needs you. The merge is aborted and the tree left as it was:
@@ -125,39 +115,29 @@ Any other conflict (the same lines changed here and on the forge in a chat file,
 `git commit`), then run spine again: it publishes the merge. A merge left unfinished is refused
 the same way (`… has an unfinished merge …; resolve it by hand`).
 
-## Publishing: `mode` and the fallback
+## Publishing
 
 After every run spine publishes `HEAD`, also when the run made no commit, so a run publishes what
 an earlier one could not. Whether there is something to publish is decided by the content: when
-the tree of `HEAD` is that of the forge's branch (say, after you squash-merged spine's pull
-request), nothing is pushed and no pull request opened.
+the tree of `HEAD` is that of the forge's branch, nothing is pushed.
 
-- **`mode = "direct_write"`** pushes to `branch` (`pushed=main` on the `finish:` line). When the
-  forge refuses the push and its API says the branch is protected and the token may not push to
-  it, the same state goes out as a pull request (the **fallback**): `pull_request=<url>
-  fallback=True` and `NOTE: push to main refused (protected branch); opened pull request <url>`
-  (`updated` when that pull request was open already). Every other refused push is an error.
-- **`mode = "pr_only"`** never pushes to `branch`. It pushes to spine's own branch
-  `spine/<name>`, with `--force` (the branch is spine's alone), and opens a pull request from
-  there into `branch`, or updates the open one: `pull_request=<url>`.
+Spine pushes to `branch` (`pushed=main` on the `finish:` line). A push the forge rejects (a
+protected branch the token may not push to) fails the publish with git's report and the hint
+`(spine pushes straight to main: give the token push rights there)`; without a token the hint
+says that your own git credentials need those rights. A token the forge refuses (401, 403) gets
+the hint at the token instead (above).
 
-A pull request closed without a merge is opened anew by the next run, as long as there is
-something to publish. Switching from `pr_only` to `direct_write`, or lifting the protection of
-`branch` after a fallback, leaves spine's pull request open: close it by hand; its changes reach
-`branch` with the next push.
-
-**When another push came first** (another instance writes the same wiki): with `direct_write`,
-git refuses a push to `branch` once the forge's branch has moved on since spine fetched it.
-Spine then fetches, merges as it does before every run (a conflict in its generated files alone
-resolves itself) and pushes again, `push_attempts` pushes in all. No page is computed again: what
+**When another push came first** (another instance writes the same wiki): git refuses a push
+to `branch` once the forge's branch has moved on since spine fetched it. Spine then fetches,
+merges as it does before every run (a conflict in its generated files alone resolves itself)
+and pushes again, `push_attempts` pushes in all. No page is computed again: what
 came in by the merge goes into the pages on the next run. The `finish:` line shows
 `push_retries=<n>` after a retry. Any other conflict in that merge, and a last push that is still
 refused (`… (origin/main kept moving: 3 attempts)`), fail the publish. Only this refusal is
-tried again, never one by the forge itself (a hook, or a protected branch, which goes to the
-fallback); two pushes at the very same moment are such a refusal by the forge and fail the
-publish too.
+tried again, never one by the forge itself (a hook, or a protected branch); two pushes at the
+very same moment are such a refusal by the forge and fail the publish too.
 
-A publish that fails (the forge out of reach, a refused push, a failed API call) prints
+A publish that fails (the forge out of reach, a refused push) prints
 `PUBLISH FAILED: <reason>` after the `finish:` line, and the run ends with rc 2. Its counts and
 its commit stay, and the next run publishes what this one could not.
 
@@ -166,8 +146,6 @@ its commit stay, and the next run publishes what this one could not.
 - **A local wiki with a history of its own** cannot be pulled into a forge repo (git's
   `refusing to merge unrelated histories`). Start from a clone of the forge's repo, or push the
   local wiki to an empty forge repo first, with your own credentials.
-- **`pr_only` against an empty forge repo** needs `branch` on the forge first: a pull request
-  needs something to go into. Push a first commit there, or start with `direct_write`.
 - **A staged `topics.toml`** can block a merge that is no fast-forward: commit or unstage it.
 - **A forge URL that redirects** (http to https, a renamed repo) fails with git's `The requested
   URL returned error: 301` (or 302): spine never follows a redirect with the token. Use the URL

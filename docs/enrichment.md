@@ -258,7 +258,7 @@ under **Advanced** in the card **Language model** ([the app](app-settings.md#pro
 apply to the wiki's page calls as well, which use the same client.
 
 **Two modes.** These keys are the mode *standard*: the enrichment and the topic pages use it.
-The [facts sink](facts.md) uses the mode *strict*: it copies page text exactly, which a penalty
+The [facts calls](facts.md) use the mode *strict*: they copy page text exactly, which a penalty
 on repeating words works against, and it wants little randomness. Its sampling is the table
 `[enrich.strict]`, with the same six keys and ranges; it inherits nothing of `[enrich]`'s. A key
 it leaves out is not sent, except `temperature`, which is 0.2 unless set (not 0: see above).
@@ -309,10 +309,11 @@ if none is primary, `""` without topics), with a warning. Every
 - `status`: `confirmed` (seen in output or a file, or stated by the user as the current state)
   or `discussed` (proposed, planned, unchecked). The code makes a fact `discussed` when its
   origin is `assistant` or its scope is empty, whatever the model answered.
-- `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, the facts wiki
-  or earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
+- `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, a wiki or
+  earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
   check, so it is never stored. Code internals (names and paths inside the repository the chat
   works on), measurements of a moment such as test results, commit hashes and other one-off ids
   are kept out by the prompt alone; the code does not filter facts by `kind`.
 
-Hard facts are not written into the chat files: they go only to the facts sink.
+Hard facts are not written into the chat files: they go only to the facts files of the wikis
+that accept facts (see [Facts](facts.md)).

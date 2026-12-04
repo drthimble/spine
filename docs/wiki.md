@@ -6,7 +6,7 @@ pages, the chats' topic labels mapped onto topics, one page per topic that the L
 summary of the chats' summaries, an entry page, an index and a review view, all in one commit
 per run, in the [language](wiki-pages.md#languages) you choose for it. With a
 [forge](wiki-forges.md#a-forge-forgejo-gitlab-github) it pulls the forge's branch before every run and publishes after
-it, pushed or as a pull request. Besides the sync cursor and the retry list in the SSOT, which are
+it, pushed straight to the branch. Besides the sync cursor and the retry list in the SSOT, which are
 keyed by the repo's path, and, for a wiki with `approval = "manual"`, its approvals (kept in the
 SSOT by sink name), the repo is the wiki's whole state.
 
@@ -93,8 +93,11 @@ then the wiki's counts:
 - `page_calls`, `page_input_tokens` and `page_output_tokens` are what the pages cost (repair
   rounds included; the tokens are 0 when the endpoint reports no usage). Many `page_repairs` say
   the page prompt asks for something the model gets wrong.
-- With a forge, `pushed`, `pull_request`, `fallback` and `push_retries` say how the run was
-  published (see [Publishing](wiki-forges.md#publishing-mode-and-the-fallback)).
+- With a forge, `pushed` and `push_retries` say how the run was published (see
+  [Publishing](wiki-forges.md#publishing)).
+- A wiki that accepts facts adds `facts_shared` (the entries of your `_facts/<name>.json`) and,
+  on the maintainer's instance, the counts of the facts run as `facts_<key>` (see
+  [Facts](facts.md#the-run-log)).
 
 A wiki whose pages this instance does not build shows only the chat counts, `committed` and what
 publishing did. A page that failed makes the run end with rc 2; the next run tries it again.
@@ -109,13 +112,15 @@ spine wiki init --sink team     # another wiki
 sets up a wiki's `repo` and needs no `[enrich]`. Missing parent folders are made, and
 `core.autocrlf` is `false` in the new repo, so no checkout rewrites line endings. A wiki without
 `_meta/wiki.toml` then gets one, committed alone (`spine: wiki settings`) and published: you
-(spine.toml's `author`) its maintainer, `accepts = ["chats"]`, `pages` as `--pages yes|no` says
-(default `yes`), `agents = false`: `wiki init: wrote _meta/wiki.toml (maintainer 'You', pages
-yes)`. A settings file that is there (on a clone set up before, after pulling the forge's
-branch) stays as it is and counts. This holds for a facts sink too (`spine wiki init --sink
-facts` writes `accepts = ["facts"]`; if the push of settings fails, the clone is put back at the
-forge's branch). Every wiki has a maintainer, the facts wiki and a wiki without a Spine sink
-(such as the agents' wiki, whose file is written by hand) included.
+(spine.toml's `author`) its maintainer, `accepts` as `--accepts LIST` says (comma-separated,
+`chats` and `facts`; default `chats`), `pages` as `--pages yes|no` says (default `yes`),
+`agents = false`: `wiki init: wrote _meta/wiki.toml (maintainer 'You', pages yes)`. Both options
+count only for a new file: a settings file that is there (on a clone set up before, after
+pulling the forge's branch) stays as it is and counts; change it with `spine wiki settings`. A
+value they do not take is refused before anything is cloned (`wiki init: _meta/wiki.toml:
+accepts: …`, rc 2). A wiki that takes only facts is set up with `--accepts facts` (see
+[Facts](facts.md#setting-it-up)). Every wiki has a maintainer, a wiki without a Spine sink (such
+as the agents' wiki, whose file is written by hand) included.
 
 - **Without a forge** it runs `git init` there: `wiki init: created a git repository in
   /home/you/wiki`. Where git finds no identity for commits (no `user.email`, a host without a
@@ -143,7 +148,7 @@ A command that writes into a wiki whose `repo` does not exist says `wiki repo �
 a sink that copies from such a home wiki. For a wiki with a forge whose repo is not there yet,
 `spine check` asks the forge whether the token sees the repository and may push to it, and
 whether the repository is empty or has `branch`; once it is there, whether `origin` is
-`web_url` + `.git` and the token may push to `branch` (or the branch is protected).
+`web_url` + `.git` and the token may push to `branch` (spine pushes straight to it).
 
 ## Approval and the wiki's settings
 
@@ -172,13 +177,13 @@ Two switches of every wiki, the home wiki as well as any other:
   (`this instance does not build the pages of this wiki …`). A rewritten chat file still keeps
   the labels a split gave it, from the state the maintaining instance committed. It still needs
   `[enrich]`: the chat files are the enrichment's summaries. The maintainer must be valid
-  (not empty, no surrounding spaces, no `:`, not `spine`, no control characters); a wiki or facts
-  sink without a valid file does not run and no agent writes into it. A wiki whose `accepts` lacks
+  (not empty, no surrounding spaces, no `:`, not `spine`, no control characters); a wiki
+  without a valid file does not run and no agent writes into it. A wiki whose `accepts` lacks
   `chats` writes no chat file, and a run that left chats out says so once (`NOTE: this wiki
   does not accept chats …`). Those chats count as delivered: once `chats` is back in `accepts`,
-  only `spine sync --replay` writes their files. `spine check` names a missing or invalid settings file (for facts sinks too), and who builds the pages
-  when it is another instance (`pages built by <maintainer>`), and a facts wiki you maintain with
-  `pages = true` for which no wiki sink here builds the pages. `maintain_pages` in `spine.toml`
+  only `spine sync --replay` writes their files. `spine check` names a missing or invalid
+  settings file, and who builds the pages when it is another instance (`pages built by
+  <maintainer>`) or nobody (`no topic pages (pages = false)`). `maintain_pages` in `spine.toml`
   is an error that points here.
 
 ## Deleting a chat
@@ -193,10 +198,9 @@ after the file was removed, the next sync commits the removal.
 Before it deletes, `spine delete` checks each wiki's repo and, with a forge, reads the token;
 with `--yes` it then pulls the forge's branch. A wiki that fails there stops the command before
 it touches the SSOT or any sink; the preview names it as `wiki (cannot be reached: <reason>)`.
-The removal is then published like a run (as a pull request titled
-`spine: delete chat files`, shown on the wiki's line as `wiki: deleted (pull request: <url>)`).
-A publish that fails reports the wiki as failed, with the file removed and committed; a re-run
-publishes it, also with nothing left to remove.
+The removal is then published like a run, pushed to the branch. It also takes the chat's
+facts out of your `_facts/<name>.json`. A publish that fails reports the wiki as failed, with
+the file removed and committed; a re-run publishes it, also with nothing left to remove.
 
 `spine reject` on a manual wiki removes the chat file the same way, from that wiki only, after a
 pull; a pull that fails decides nothing. A publish that fails there prints
@@ -210,7 +214,8 @@ Every wiki command writes one row into the run log (see
 
 | Command | `wiki` holds |
 |---|---|
-| `spine wiki init` | `action: "init"`, `sink`, `result`: `cloned`, `created` or `present` |
+| `spine wiki init` | `action: "init"`, `sink`, `result`: `cloned`, `created` or `present`, `settings`: `written` or `present` |
+| `spine wiki settings` | `action: "settings"`, `sink`, `result`: `shown`, `written` or `unchanged` |
 | `spine wiki regen` | `action: "regen"`, `sink`, and `finish` (the counts of the `finish:` line, with `page_failures` and what publishing did) or `finish_error` |
 | `spine wiki relabel` | `action: "relabel"`, `sink`, and `finish` (as for `regen`, plus `relabeled`, `relabel_unchanged`, `relabel_skipped`) or `finish_error` |
 | `spine wiki rewrite` | `action: "rewrite"`, `sink` (the home wiki), `since` (as given, or `null`), and `finish` (as for `regen`, plus `rewrite_skipped` and `rewrite_failures`) or `finish_error` |
@@ -219,8 +224,8 @@ Every wiki command writes one row into the run log (see
 A wiki command that stops before it starts its work (a missing wiki, no `[enrich]`, a failed
 pull, an invalid topic) records only the run's `error`. In `sync` and `run` a wiki is one entry
 under `sinks.<name>`: the sync's counts, its failed chats and warnings, the `finish` dict as
-above (with a forge also `pushed`, `pull_request`, `fallback`, `updated`, `push_retries` or
-`publish_error`) or `finish_error`, and, with a filter naming a tag in no list, `stale_tags`.
+above (with a forge also `pushed`, `push_retries` or `publish_error`) or `finish_error`, and,
+with a filter naming a tag in no list, `stale_tags`.
 A wiki that could not run at all (a missing repo, a failed pull) has only its `error` there.
 
 ## Not yet

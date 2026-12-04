@@ -31,8 +31,7 @@ touched (`not touched: … — re-run without --sink to delete there too`). It k
 
 With `--yes`, every sink must be buildable (else rc 2, nothing touched; leave it out with
 `--sink`), every chat id is checked (an unknown one: rc 2, nothing touched), and every wiki with
-a forge is pulled once; a failure stops the command there. A facts sink's clone is not pulled:
-deleting writes nothing into the facts wiki. Deleting never reads the home wiki, so
+a forge is pulled once; a failure stops the command there. Deleting never reads the home wiki, so
 `spine delete --sink <another wiki>` works without it (see
 [The home wiki](wiki-sharing.md#the-home-wiki)); what deleting does in a wiki is in
 [Deleting a chat](wiki.md#deleting-a-chat).
@@ -45,12 +44,13 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
 2. Every sink that can delete removes those branch documents (status `deleted`). Hindsight
    deletes the documents and the chat's summary document (`<chat id>#summary`), whatever the
    sink's `content` (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content));
-   each wiki removes the chat's file, commits that and, with a forge, publishes it; its pages are
+   each wiki removes the chat's file and its facts from your `_facts/<name>.json` (where the
+   wiki has it), commits that and, with a forge, publishes it; its pages are
    rebuilt by the next sync. A sink that cannot delete, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. Only once **every** configured sink that can delete has deleted it in this run: the chat's
    events are removed from the SSOT, then its enrichment, its approvals for every sink and its
-   facts in a facts sink's inbox (see [facts.md](facts.md#the-inbox)).
+   entries in the facts basket (see [facts.md](facts.md#the-basket)).
 
 If a sink fails (`failed: <reason>`), or `--sink` left out a sink that can delete, the chat stays
 on the delete list **with its events**: ingest, sync, the enrichment and the approvals skip it

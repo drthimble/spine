@@ -97,15 +97,15 @@ any path outside `chats/` and the folders starting with `_`, is a source of the 
   chats, or a page's versions) is history, not a conflict. A person's page against a chat or an
   agent page is always one.
 - **`INDEX.md` and `README.md`** list these pages under their topic (`INDEX.md`) and, for a wiki
-  without chats such as the facts wiki, count them where the chats would be; `README.md` links
-  `chats/` only when the wiki has chats.
+  without chats (one whose `accepts` lacks `chats`), count them where the chats would be;
+  `README.md` links `chats/` only when the wiki has chats.
 - **Links** in a page of a person or an agent are checked by the maintainer's instance: a
   relative link to a file that is not there or one that leads out of the repo is listed under
   "Broken links" in `_meta/review.md`. Anchors are not checked here (Thalamus' wiki check does
   that). Spine never repairs a link.
 - **`ignore`** in `wiki-schema.toml` is a list of globs; Spine does not read the files they match as
-  pages. It keeps globs you add to the shipped ones when it rewrites the file (this is how the
-  facts wiki keeps `skill/**`).
+  pages. It keeps globs you add to the shipped ones when it rewrites the file (say, `skill/**`
+  for a folder of files that are no pages).
 
 The heading anchors of the contents line follow the wiki's forge: GitLab keeps every `-` ("Fragen
 & Antworten" → `#fragen--antworten`), as gitlab.com does; Forgejo, and a wiki without a forge,
@@ -396,7 +396,7 @@ on every run; spine renders the lists and puts each in as a whole:
 - `readme.md`, for `README.md`: `$wiki` (the name of the wiki's sink), `$latest` (the date
   of the newest chat), `$chats` and `$pages` (counted, as "372 Chats"), `$recent` (the list of
   recently added topics) and `$tags` (required: per tag a `## <tag>` heading and its line of
-  topics). `$years` is the link to `chats/`, empty in a wiki without chats (the facts wiki). The
+  topics). `$years` is the link to `chats/`, empty in a wiki without chats. The
   link to `INDEX.md` is part of the template. A topic without chats is dated by its newest page.
 - `index.md`, for `INDEX.md`: `$latest`, `$chats`, `$topics` and `$pages` (counted),
   `$tree` (required: per tag a `## <tag>` heading and its tree of topics),

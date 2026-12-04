@@ -26,7 +26,7 @@ LLM client, which has one implementation and no registry, these are the four ext
 | Engine | Drives | Registry | Seam |
 |---|---|---|---|
 | `spine/ingest.py` | a **normalizer** per source format | `NORMALIZERS` | `normalizer.base.Normalizer` |
-| `spine/sink/runner.py` | a **sink** per provider (`hindsight`, `radar`, `wiki`, `facts`) | `SINK_BUILDERS` | `sink.base.Sink` |
+| `spine/sink/runner.py` | a **sink** per provider (`hindsight`, `radar`, `wiki`) | `SINK_BUILDERS` | `sink.base.Sink` |
 | `spine/enrich/runner.py` | an **LLM client** | (one: `OpenAIChatClient`) | `enrich.llm.ChatClient` |
 | `spine/wiki/publish.py` | a **forge** for a wiki's remote | `FORGES` | `wiki.forge.Forge` |
 
@@ -67,7 +67,7 @@ chat's branches and how a turn is labelled, for the sinks and the enrichment.
 
 **Sinks** (`sink/`): `__init__.py` (`SINK_BUILDERS`: a provider's name to its builder),
 `runner.py` (the sync loop and its gate), `render.py`, `preconditions.py`, `base.py` (the `Sink`
-protocol), `hindsight.py`, `radar.py`, `wiki.py`, `facts.py`.
+protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
@@ -78,10 +78,12 @@ the authors of a page and who owns a file (`authors.py`), the wiki's settings, `
 (`settings.py`), the repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
 `anchors.py`), `templates/`, `prompts/`.
 
-**Facts** (`facts/`, behind `sink/facts.py`; see [the facts sink](facts.md)): the inbox and the
-proposals in the SSOT (`store.py`), the candidates of an enrichment (`candidates.py`), the facts
-wiki's page index and exact edits (`edits.py`), the routing and page calls (`llm.py`),
-confirming and rejecting a proposal (`decide.py`, for `spine facts`), `prompts/`.
+**Facts** (`facts/`, behind `sink/wiki.py` in a wiki that accepts facts; see [Facts](facts.md)):
+a user's facts file `_facts/<name>.json` (`shared.py`), the basket and the proposals in the SSOT
+(`store.py`), the candidates of an enrichment (`candidates.py`), the maintainer's run over the
+basket (`run.py`), the page index of the human pages and exact edits (`edits.py`), the routing by
+tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide.py`, for
+`spine facts`), `prompts/`.
 
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).
@@ -114,15 +116,15 @@ confirming and rejecting a proposal (`decide.py`, for `spine facts`), `prompts/`
   what its events record. Both claude.ai formats record the source `claude-chat`. The
   **source name** is the name of a `[[sources]]` entry (its `name`, else its format), which its
   events carry as `source_name` in their meta; sinks compare the source, never the name.
-- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar`, `wiki` or `facts`.
+- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`.
   A **bank** is a Hindsight memory bank (for the radar, `bank` only names the cursor).
 - **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
   (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
   connection's values into the fields of each sink that names it, so the rest of the core sees
   sinks only; Thalamus reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and namespace: a Hindsight
-  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's or a facts
-  sink's repo. **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
+  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's
+  repo. **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
 - **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
   facts. It is **current** when made from the chat as it is now with the current
@@ -286,8 +288,9 @@ and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes
 topic pages (a list of links without an LLM where only people's pages flow in, else through
 the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)
-and publishes after: a push to the branch, retried when the branch moved on, or a pull request
-(`mode = "pr_only"`, or a branch the forge protects). A publish that fails is reported and
+and publishes after: a push to the branch, retried when the branch moved on; there is no pull
+request. In a wiki that accepts facts, `finish` first writes the user's facts file and, on the
+maintainer's instance, runs the basket (see [Facts](facts.md)). A publish that fails is reported and
 caught up on the next run. Every git command gets the token only through its environment, as a
 header, never in a URL or git's configuration files, and never prompts.
 

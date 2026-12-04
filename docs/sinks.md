@@ -1,16 +1,16 @@
 # Sinks
 
 A sink is one table `[sinks.<name>]` in `spine.toml`, its name the table's key. Its `provider`
-is `hindsight` (a Hindsight memory bank), `radar` (the news radar), `wiki` (a git wiki, see
-[The wiki](wiki.md)) or `facts` (proposals for your facts wiki, see
-[The facts sink](facts.md)). Every key, with its default, is in
+is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a git wiki, see
+[The wiki](wiki.md); a wiki that accepts facts gets proposals for its pages, see
+[Facts](facts.md)). Every key, with its default, is in
 [`spine.toml.example`](../spine.toml.example); how one sync works is in
 [architecture.md](architecture.md#sink-path).
 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
 its own that the sink names: `[hindsight.<name>]` (its `url` and token) for a Hindsight sink's
 `hindsight = "<name>"`, `[wikis.<name>]` (its `web_url`, `forge`, `branch` and token)
-for a wiki's or a facts sink's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
+for a wiki's `wiki = "<name>"`. Thalamus reads the same tables, so one `spine.toml`
 tells both where things are. Several sinks may name one connection (two banks on one server), and
 a connection no sink names is fine. The radar keeps its address in its sink.
 
@@ -51,7 +51,7 @@ names the source, never the key.
 
 Each sink keeps its own sync cursor and retry list, keyed by its provider and its target, not by
 its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
-name on another server keeps a cursor of its own), a radar's bank, a wiki's or a facts sink's
+name on another server keeps a cursor of its own), a radar's bank, a wiki's
 repo. So give every
 sink a bank of its own. Two sinks on the same bank (for Hindsight: the same server address,
 whichever connection names it and however it is spelled: scheme and host in any case, with or
@@ -286,17 +286,17 @@ maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forg
 its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
 `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` works as for a Hindsight
 sink. A wiki sink needs the top-level `author`; `with_author` is an error there, and so is `maintain_pages`
-(who builds the topic pages is a setting in the wiki's `_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that file with a valid maintainer; a wiki or facts sink without it does not run. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
+(who builds the topic pages is a setting in the wiki's `_meta/wiki.toml`, see [The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that file with a valid maintainer; a wiki without it does not run. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
 and every summary bank copies from. See [The wiki](wiki.md).
 
-## The facts sink
+### Facts
 
-A sink with `provider = "facts"` puts the confirmed hard facts of each chat's enrichment into an
-inbox in the SSOT and, at the end of every sync, routes them to the pages of your facts wiki and
-asks the `[enrich]` LLM per page for exact edits, kept as proposals you confirm or reject. It
-names its facts wiki's connection with `wiki` (with a token: Spine pushes confirmed facts
-directly), keeps its clone in `repo` and needs `[enrich]`; `approval = "manual"` is a config
-error. See [The facts sink](facts.md).
+A wiki whose `_meta/wiki.toml` has `facts` in `accepts` takes the confirmed hard facts of the
+chats it gets: every instance writes its user's facts into `_facts/<name>.json`, and the
+maintainer's instance routes them to the wiki's human pages and asks the `[enrich]` LLM per page
+for exact edits, kept as proposals the maintainer confirms or rejects. The wiki sink takes
+`max_chat_age_days` (default 30) for it. See [Facts](facts.md), also for upgrading a sink with
+the former `provider = "facts"`, which is now an unknown provider.
 
 ## Checking the setup: `spine check`
 
@@ -325,8 +325,8 @@ fail  source perplexity knowledge/perplexity: missing
 ok    tags: 7 tags (own 5, wiki 'wiki' 2)
 ok    [enrich]: reachable; model qwen3 listed; answers directly
 warn  sink 'team': bank team does not exist yet: the first delivery creates it with Hindsight's default settings (no missions, entity labels or directives); import its template first, or set create_bank = false
-ok    sink 'wiki': main is protected: changes go as pull requests
-ok    sink 'notes': no token: pushes go with your own git credentials (not checked)
+ok    sink 'wiki': can push to main
+ok    sink 'notes': no token: pushes go with your own git credentials, whose push rights cannot be checked without a token
 1 problem(s)
 ```
 
@@ -347,11 +347,15 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   document listing (while the bank does not exist yet `warn`, or `fail` with
   [`create_bank = false`](#a-bank-that-must-exist-first-create_bank)) or a wiki's forge: whether
   `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
-  `branch`, or the branch is protected so changes go as pull requests. Without a token git pushes with your own
-  credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
-  `local repo`; the radar is `skip`. A facts sink is checked like a wiki on a forge, but its
-  token must be allowed to push to `branch` directly: a protected branch it cannot push to
-  fails (`Spine writes confirmed facts directly, without a pull request`).
+  `branch` (`can push to main`). Spine pushes straight to it, so a token that cannot push there
+  fails, protected or not (`main is protected and the token cannot push to it (spine pushes
+  straight to main: give the token push rights there)`). On GitHub an admin on a protected
+  branch can push when the rule leaves admins out; when that rule cannot be read it is a
+  `warn`. Without a token git pushes with your own credentials, which the forge's API cannot
+  see (`ok` with `no token: …`; a protected branch is a `warn`). A wiki without a forge is
+  `local repo`; the radar is `skip`. Then a wiki's `_meta/wiki.toml`: missing or invalid fails (the wiki does
+  not run); `pages built by <maintainer>` or `no topic pages (pages = false)` when this
+  instance does not build its pages.
 - **A wiki with a forge whose repo is not cloned yet** fails, since a run fails without it, but
   asks the forge already whether it shows the repository, whether the token may push to it, and
   whether the repository is empty or has `branch`. While all that is in place, cloning is the
