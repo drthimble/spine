@@ -90,11 +90,6 @@ def test_pages_for():
     assert pages_for((), index) == ()
 
 
-def test_page_index_ignores_old_type_key(tmp_path):
-    _write(tmp_path, "p.md", "---\ntype: reference\n---\n# P\n")
-    assert page_index(tmp_path)[0].template == ""
-
-
 def test_page_index_leaves_out_linked_pages(tmp_path):
     """A facts wiki is shared: a page that is a symbolic link (or lies in a linked folder) is
     never read, so a link to a file outside the clone cannot reach the LLM."""

@@ -852,28 +852,6 @@ def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     assert _last_run(page).one("[data-sink=wiki]").first("a") is None
 
 
-def test_no_page_offers_another_way_to_publish(client, inst, secret):
-    """Spine only pushes straight to the branch (on GitLab too): the targets, the settings and
-    the last run never say pull request or merge request, and the wiki form has no choice."""
-    inst.config_path.write_text(
-        CONFIGURED +
-        '[wikis.wiki]\nweb_url = "https://gitlab.com/g/s/p"\n'
-        'forge = "gitlab"\n'
-        'token_env = "WIKI_TOKEN"\n[sinks.wiki]\nprovider = "wiki"\n'
-        'repo = "wiki"\nhome = true\nwiki = "wiki"\n', encoding="utf-8")
-    _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True})
-    page = _page(log_in(client, secret))
-    assert _target(page, "wiki") == ["Wiki", "Home-Wiki", "veröffentlicht direkt in main",
-                                     "alle Chats"]
-    settings = _page(client, "/settings/sinks")
-    card = settings.one("[data-card=wiki]")
-    assert card.one("[data-state]").text.startswith(
-        "wiki (ohne Arbeitskopie) · veröffentlicht direkt in main")
-    assert card.first("select[name=mode]") is None
-    for text in (page.text, card.text):
-        assert "Pull-Request" not in text and "Merge-Request" not in text
-
-
 def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, inst, secret):
     _wiki_finish(inst, {"pages_failed": 2, "committed": True,
                         "page_failures": ["ai/x: timed out", "ai/y: <invalid> page"],

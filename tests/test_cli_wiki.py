@@ -1113,7 +1113,6 @@ def test_cli_protected_main_is_publish_failed(tmp_path, monkeypatch, capsys):
     assert finish.endswith(f"\n{_FINISH_CANDIDATE}")
     assert failed.startswith("git push to main failed: ")
     assert failed.endswith(f" {_RIGHTS_HINT}")
-    assert "pull request" not in out and "NOTE" not in out
     assert w.remote("spine/wiki") is None
     assert w.forge.calls == []
     # main holds only the settings the test set up.

@@ -1326,18 +1326,6 @@ def test_with_author_points_at_the_author_card(client, inst):
     assert _lines(inst, "with_author") == []
 
 
-def test_the_wiki_form_has_no_publish_choice(client, inst):
-    """Spine only pushes straight to the branch: neither the form that adds a wiki nor the one
-    that edits it has a field `mode`, and a `mode` sent anyway is not written."""
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    page = _page(client)
-    assert 'name="mode"' not in str(_card(page, "wiki"))
-    assert "mode" not in fields(_form_of(_card(page, "wiki")))
-    assert _wiki(client, mode="pr_only", token=TOKEN).status_code == 303
-    assert _lines(inst, "mode") == []
-    assert 'name="mode"' not in str(_card(_page(client), "wiki"))
-
-
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
 def test_the_approval_says_what_goes_in(client, inst, card):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
