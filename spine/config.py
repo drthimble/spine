@@ -369,8 +369,8 @@ COMMON_SINK_KEYS = frozenset({"provider", "tags", "include_untagged", "approval"
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
-# providers whose builder hands the author on when asked (a wiki's chat files always carry it, so
-# with_author there is config.with_author_wiki), async_sources to those with an async mode,
+# providers whose builder hands the author on when asked (a wiki's chat files always carry it),
+# async_sources to those with an async mode,
 # content to Hindsight, whose bank can get the summaries instead of the transcripts. Wiki and
 # Hindsight take their remote from a connection (CONNECTIONS), the radar keeps its own: base_url,
 # and api_key_env or api_key_file, where spine.wiring reads its key (the key itself never stands
@@ -684,8 +684,7 @@ def _parse_forge(where: str, s: dict, connection: dict | None) -> dict:
 def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dict]) -> SinkConfig:
     """Validate the table [sinks.<name>] `s` into a SinkConfig (`name` passed NAME in
     _named_tables). In this order: no key outside _SINK_KEYS; a `provider` of
-    SINK_PROVIDER_KEYS; no `with_author` on a wiki (config.with_author_wiki); no
-    key that provider does not take (beside the common ones); `repo` on a wiki; `base_url`,
+    SINK_PROVIDER_KEYS; no key that provider does not take (beside the common ones); `repo` on a wiki; `base_url`,
     `bank` and the connection's name (`wiki`, `hindsight`), where given, non-empty strings, those of
     _SINK_NEEDS given (nothing gives them at run time). The connection's name (CONNECTION_KEY)
     is looked up in
@@ -713,8 +712,6 @@ def _parse_sink(name: str, s: dict, config_dir: Path, connections: dict[str, dic
     if not isinstance(provider, str) or provider not in SINK_PROVIDER_KEYS:
         raise ConfigError("config.unknown_provider", where=where, provider=repr(provider),
                           valid=providers)
-    if provider == "wiki" and "with_author" in s:
-        raise ConfigError("config.with_author_wiki", where=where)
     _reject_unknown_keys(s, COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
                          "config.keys_not_taken", where=where, provider=provider)
     if provider == "wiki" and "repo" not in s:

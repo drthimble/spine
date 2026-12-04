@@ -1950,8 +1950,8 @@ def test_the_settings_of_a_wiki_are_refused_to_another_than_its_maintainer(
 
 
 def test_with_author_is_a_box_of_the_banks_only(client, inst):
-    # A wiki's chat files always name the author (config.with_author_wiki): its forms have no
-    # box, and one sent anyway is not written.
+    # A wiki's chat files always name the author (a wiki does not take with_author): its forms
+    # have no box, and one sent anyway is not written.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _bank(client).status_code == 303
     assert _wiki(client).status_code == 303

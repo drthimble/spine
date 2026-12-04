@@ -306,9 +306,6 @@ CASES = {
     "author_invalid": ('author = "a:b"\n' + _wiki("w", "w"), "config.author_invalid",
                        "`author` 'a:b' cannot name the chat files (author: \"spine:a:b\"): "
                        "the name has a colon"),
-    "with_author_wiki": (_wiki("w", "w", "with_author = true\n"), "config.with_author_wiki",
-                         "[sinks.w]: with_author is not taken by a wiki: its chat files always "
-                         "carry spine.toml's author"),
     "app_not_table": ("app = 1\n", "config.app_not_table", "[app] must be a table"),
     "unknown_language": (AUTHOR + _wiki("w", "w", 'language = "German"\n'),
                          "config.unknown_language",

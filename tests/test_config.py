@@ -511,13 +511,14 @@ def test_a_wiki_sink_needs_an_author_that_names_its_chat_files(tmp_path):
 
 
 def test_with_author_is_refused_on_a_wiki_and_kept_on_hindsight(tmp_path):
-    """A wiki's chat files always name the author: `with_author` there is an error (any
-    value), on a Hindsight sink it stays."""
+    """A wiki's chat files always name the author: a wiki does not take `with_author` (any
+    value), a Hindsight sink keeps it."""
     for value in ("true", "false"):
         with pytest.raises(ConfigError) as exc:
             load_config(_write(tmp_path, 'author = "Ada"\n[sinks.wiki]\nprovider = "wiki"\n'
                                          f'repo = "w"\nwith_author = {value}\n'))
-        assert exc.value.message.code == "config.with_author_wiki"
+        assert exc.value.message.code == "config.keys_not_taken"
+        assert "with_author" in str(exc.value)
     cfg = load_config(_write(tmp_path, 'author = "Ada"\n' + _HINDSIGHT + "with_author = true\n"))
     assert cfg.sinks["main"].with_author is True
 

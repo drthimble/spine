@@ -346,8 +346,6 @@ CODES: dict[str, str] = {
                               '"..." in spine.toml: chat files and commits carry the name'),
     "config.author_invalid": ('`author` {author!r} cannot name the chat files '
                               '(author: "spine:{author}"): {why}'),
-    "config.with_author_wiki": ('{where} with_author is not taken by a wiki: its chat files '
-                                "always carry spine.toml's author"),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

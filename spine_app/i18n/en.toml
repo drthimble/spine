@@ -1264,7 +1264,6 @@ manual_bank_shared = "[sinks.{name}]: same bank as '{other}'; a sink with approv
 author_needed = "[sinks.{name}]: with_author = true needs a top-level author = \"...\" in spine.toml"
 author_missing = "[sinks.{name}]: provider '{provider}' needs a top-level author = \"...\" in spine.toml: chat files and commits carry the name"
 author_invalid = "`author` '{author}' cannot name the chat files (author: \"spine:{author}\"): {why}"
-with_author_wiki = "{where} with_author is not taken by a wiki: its chat files always carry spine.toml's author"
 app_not_table = "[app] must be a table"
 unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
 invalid_language = "{where} language pack '{language}' cannot be used: {why}"

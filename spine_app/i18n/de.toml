@@ -1275,7 +1275,6 @@ manual_bank_shared = "[sinks.{name}]: dieselbe Bank wie '{other}'; ein Ziel mit 
 author_needed = "[sinks.{name}]: with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
 author_missing = "[sinks.{name}]: der Anbieter '{provider}' braucht ein author = \"...\" auf oberster Ebene der spine.toml: Chat-Dateien und Commits tragen den Namen"
 author_invalid = "`author` '{author}' kann die Chat-Dateien nicht benennen (author: \"spine:{author}\"): {why}"
-with_author_wiki = "{where} with_author gibt es an einem Wiki nicht: seine Chat-Dateien tragen immer den author der spine.toml"
 app_not_table = "[app] muss eine Tabelle sein"
 unknown_language = "{where} Sprache '{language}' ist kein Sprachpaket; vorhanden: {valid}"
 invalid_language = "{where} Das Sprachpaket '{language}' ist nicht benutzbar: {why}"
