@@ -371,6 +371,10 @@ other = "{count} Chats nicht übertragen (Fehler)"
 one = "{count} Themenseite nicht aktualisiert (Fehler)"
 other = "{count} Themenseiten nicht aktualisiert (Fehler)"
 
+[overview.sink.facts_failed]
+one = "Fakten nicht abgeglichen ({count} Fehler)"
+other = "Fakten nicht abgeglichen ({count} Fehler)"
+
 # Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
 [chips]
 home = "Home-Wiki"

@@ -685,18 +685,18 @@ def test_a_facts_sink_shows_its_facts_wiki_and_its_failed_pages(tmp_path):
 
 
 def test_a_wiki_shows_the_failures_of_its_facts_step(tmp_path):
-    """A wiki whose facts step failed shows it as a facts sink shows its failed pages: each
-    failed page, each facts file that cannot be read and a failed routing are failures, counted
-    with the topic pages that failed."""
+    """A wiki whose facts step failed names it apart from its topic pages: each failed page,
+    each facts file that cannot be read and a failed basket run are its facts_failures."""
     run = _wiki_run(tmp_path, {"pages_failed": 1, "page_failures": ["ai/x: timed out"],
                                "facts_failed_pages": [["homelab/ports.md", "invalid edits"]],
                                "facts_files": [["_facts/otto.json", "not JSON"]],
                                "facts_error": "fact routing: boom"})
-    assert run.page_failures == ("ai/x: timed out", "homelab/ports.md: invalid edits",
-                                 "_facts/otto.json: not JSON", "fact routing: boom")
-    assert run.pages_failed == 4
-    run = _wiki_run(tmp_path, {"facts_failed_pages": [["homelab/ports.md", "invalid edits"]]})
-    assert (run.pages_failed, run.page_failures) == (1, ("homelab/ports.md: invalid edits",))
+    assert (run.pages_failed, run.page_failures) == (1, ("ai/x: timed out",))
+    assert run.facts_failures == ("homelab/ports.md: invalid edits",
+                                  "_facts/otto.json: not JSON", "fact routing: boom")
+    run = _wiki_run(tmp_path, {"facts_error": "the facts basket in s.db: locked"})
+    assert (run.pages_failed, run.page_failures) == (0, ())
+    assert run.facts_failures == ("the facts basket in s.db: locked",)
 
 
 def test_provider_names_know_the_facts_sink():

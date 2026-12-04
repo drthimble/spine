@@ -963,6 +963,23 @@ def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, ins
     assert "nichts zu übertragen" not in _last_run(page).text
 
 
+def test_the_last_run_shows_the_failed_facts_step_on_its_own(client, inst, secret):
+    """A wiki's facts step that failed has its own red count, apart from the topic pages; its
+    reasons fold out with the others."""
+    _wiki_finish(inst, {"pages_failed": 1, "page_failures": ["ai/x: timed out"],
+                        "facts_files": [["_facts/otto.json", "not JSON"]],
+                        "facts_error": "the facts basket in s.db: locked"})
+    page = _page(log_in(client, secret))
+    line = ("wiki: 1 Chat übertragen · 1 Themenseite nicht aktualisiert (Fehler) · Fakten nicht "
+            "abgeglichen (2 Fehler)")
+    assert _lines(page, "wiki") == [line]
+    assert _marks(page, "wiki") == [
+        ("error", "1 Themenseite nicht aktualisiert (Fehler)"),
+        ("error", "Fakten nicht abgeglichen (2 Fehler)")]
+    assert [li.text for li in _last_run(page).all('[data-reasons="sink:wiki"] li')] == [
+        "ai/x: timed out", "_facts/otto.json: not JSON", "the facts basket in s.db: locked"]
+
+
 def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
     _wiki_finish(inst, {"publish_error": "boom"}, n_conversations=0)
     page = _page(log_in(client, secret))

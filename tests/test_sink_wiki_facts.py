@@ -453,6 +453,48 @@ def test_a_failed_routing_is_facts_error_and_the_pages_still_run(own):
         assert sorted(e.fact.user for e in store.unassigned("wiki")) == ["otto", USER]
 
 
+def test_a_fact_table_of_an_old_layout_does_not_stop_the_wiki_run(own):
+    """The SSOT still has the old fact_inbox (before it is dropped by hand): the basket cannot
+    run, `facts_error` says why (rc 2); the chat files and the pages are still built and
+    committed."""
+    import sqlite3
+
+    from spine.cli import _print_finish
+    con = sqlite3.connect(own.wiki.db)
+    with con:
+        con.execute("DROP TABLE fact_inbox")
+        con.execute("CREATE TABLE fact_inbox (id INTEGER PRIMARY KEY, sink TEXT, "
+                    "norm_key TEXT, norm_scope TEXT, value TEXT, document_id TEXT, "
+                    "chat_date TEXT, proposal INTEGER)")
+    con.close()
+    own.hand(PAGE, PAGE_TEXT)
+    own.otto()
+    own.build(pages=True, replies=[])
+    a = own.chat(BASE)
+    summary = own.sync()
+    finish = summary.finish
+    assert "the facts basket in" in finish["facts_error"], finish
+    assert finish["committed"] is True and "pages" in finish
+    assert own.wiki.path_of(a) in committed_files(own.wiki.repo)
+    assert FACTS in committed_files(own.wiki.repo)
+    assert own.client.calls == []
+    assert _print_finish(finish) is True
+
+
+def test_a_key_twice_is_no_facts_error(own, monkeypatch):
+    """A ValueError from the basket (FactStore.take: a key twice, a programming error) is not a
+    facts_error: the finish fails."""
+    import spine.sink.wiki as wiki_module
+
+    def twice(*args, **kwargs):
+        raise ValueError("a key twice")
+    monkeypatch.setattr(wiki_module, "reconcile", twice)
+    own.build(replies=[])
+    own.chat(BASE)
+    summary = own.wiki.runner.sync()
+    assert "a key twice" in summary.finish_error
+
+
 def test_problem_paths_are_stored_safely(own, monkeypatch):
     """A name in `_facts/` may carry a lone surrogate (surrogateescape): the details hold it
     replaced, so they can be printed and stored as UTF-8."""

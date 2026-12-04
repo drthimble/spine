@@ -84,6 +84,9 @@ class SinkRunInfo:
     publish_error: str | None = None  # why publishing failed (the next run tries again)
     pages_failed: int = 0             # the pages that failed, each once
     page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
+    # A wiki's facts step that failed (spine.sink.wiki._facts_step): each failed page and each
+    # facts file that cannot be read, "<path>: <reason>", and a failed basket run (facts_error).
+    facts_failures: tuple[str, ...] = ()
     # The forge, the provider and whether it is the home wiki, of the sink of this name in
     # spine.toml now (the forge: what it calls its pull request); None (False) without one, also
     # for a sink no longer there.
@@ -395,22 +398,21 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
     the run could not set up; `sink` is the sink of this name in spine.toml now (None when it is
     gone). Of its "finish" (a wiki's, spine.sink.wiki) the values of publishing and the failed
     pages; a facts sink's failed_pages ([page, reason], spine.sink.facts) are its failed pages,
-    "<page>: <reason>", and so are a wiki's failures of its facts step: each failed page
-    (facts_failed_pages), each facts file that cannot be read ("<path>: <reason>", facts_files)
-    and a failed routing (facts_error), counted with the topic pages that failed; a sink
-    without a finish has none."""
+    "<page>: <reason>". A wiki's failures of its facts step are its facts_failures: each failed
+    page (facts_failed_pages), each facts file that cannot be read ("<path>: <reason>",
+    facts_files) and a failed basket run (facts_error); a sink without a finish has none."""
     def count(key: str) -> int:
         return values.get(key) or 0
 
     held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
     finish = values.get("finish") or {}
+    failures = tuple(finish.get("page_failures") or ()) + tuple(
+        f"{page}: {reason}" for page, reason in finish.get("failed_pages") or ())
     facts = tuple(
-        f"{page}: {reason}" for page, reason in [*(finish.get("failed_pages") or ()),
-                                                 *(finish.get("facts_failed_pages") or ()),
+        f"{path}: {reason}" for path, reason in [*(finish.get("facts_failed_pages") or ()),
                                                  *(finish.get("facts_files") or ())])
     facts += (finish["facts_error"],) if finish.get("facts_error") else ()
-    failures = tuple(finish.get("page_failures") or ()) + facts
     pages_failed = finish.get("pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
                        held=count("n_deferred"), failed=count("n_failed"),
@@ -424,9 +426,8 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
                        pull_request=finish.get("pull_request") or None,
                        fallback=bool(finish.get("fallback")),
                        publish_error=finish.get("publish_error"),
-                       pages_failed=(len(failures) if pages_failed is None
-                                     else pages_failed + len(facts)),
-                       page_failures=failures,
+                       pages_failed=len(failures) if pages_failed is None else pages_failed,
+                       page_failures=failures, facts_failures=facts,
                        forge=sink.forge if sink is not None else None,
                        provider=sink.provider if sink is not None else None,
                        home=sink is not None and _is_home(sink))

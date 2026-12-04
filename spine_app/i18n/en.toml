@@ -366,6 +366,10 @@ other = "{count} chats not sent (error)"
 one = "{count} topic page not updated (error)"
 other = "{count} topic pages not updated (error)"
 
+[overview.sink.facts_failed]
+one = "facts not reconciled ({count} error)"
+other = "facts not reconciled ({count} errors)"
+
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]
 home = "Home wiki"

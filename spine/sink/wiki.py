@@ -25,6 +25,7 @@ The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Callable, Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
@@ -589,8 +590,11 @@ class WikiSink:
         part of the facts, which would delete the open entries of that user): it is named in
         `facts_files` ([path, reason], each path once, a lone surrogate of a file name
         replaced, so the details print and store as UTF-8) and nothing else happens. A failed
-        routing call (FactsLLMError) is `facts_error`, its reason: the basket stays as it is
-        and the wiki's run goes on. Returns the details ({} without `facts`)."""
+        routing call (FactsLLMError) is `facts_error`, its reason, and so is a basket that
+        cannot be used (sqlite3.Error: the SSOT locked, a fact table of an old layout): the
+        basket stays as it is and the wiki's run goes on (pages, chat files, commit). A
+        ValueError (FactStore.take: a key twice, a programming error) is not caught. Returns
+        the details ({} without `facts`)."""
         details = self._share_facts(root)
         facts = self.facts
         if facts is None or facts.client is None or facts.db is None:
@@ -608,6 +612,8 @@ class WikiSink:
                                    oldest=facts.oldest())
         except FactsLLMError as exc:
             return {**details, "facts_error": str(exc)}
+        except sqlite3.Error as exc:            # the basket (locked, a table of an old layout)
+            return {**details, "facts_error": f"the facts basket in {facts.db}: {exc}"}
         return {**details, **{f"facts_{key}": value for key, value in counts.items()}}
 
     def _share_facts(self, root: Path) -> dict:
