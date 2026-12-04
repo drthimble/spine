@@ -300,10 +300,10 @@ def test_facts_list_show_confirm_reject_output_and_rc(tmp_path, monkeypatch, cap
 def test_facts_without_author_is_a_config_error(tmp_path, monkeypatch, capsys):
     """A wiki commits as spine.toml's author: without one the config is refused
     (config.author_missing) before any decision; the proposals stay."""
-    from tests.test_facts_decide import _Decide, fact
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    from tests.test_facts_decide import ANN_LINES, _Decide, fact
+    s = _Decide(tmp_path, monkeypatch)
     first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
-    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(AUTHOR_LINE, ""),
+    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(ANN_LINES, ""),
                      encoding="utf-8")
     cfg = ["--sink", "w", "--config", str(s.cfg)]
     capsys.readouterr()
@@ -316,10 +316,10 @@ def test_facts_without_author_is_a_config_error(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
-def test_facts_release_without_author_touches_no_wiki(tmp_path, monkeypatch, capsys):
+def test_facts_release_touches_no_wiki(tmp_path, monkeypatch, capsys):
     from tests.test_facts_decide import _Decide, fact
     from tests.wiki_helpers import git
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     first, second = s.propose(), s.propose(fact("Grafana bind", "0.0.0.0"))
     head = git(s.repo, "rev-parse", "HEAD").stdout
     cfg = ["--sink", "w", "--config", str(s.cfg)]
@@ -392,7 +392,7 @@ def test_facts_reject_one_fact(tmp_path, monkeypatch, capsys):
     """`reject ID --fact N [--fact M]`: only those facts are rejected, the proposal's other
     facts go back to be matched again; --fact takes exactly one ID."""
     from tests.test_facts_decide import _Decide, fact
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     first = s.propose(fact(), fact("Grafana bind", "0.0.0.0"), fact("Grafana user", "admin"))
     second = s.propose(fact("Prometheus port", "9091"))
     port, bind, user = s.entry_ids(first)
@@ -432,7 +432,7 @@ def test_facts_confirm_without_a_readable_token_is_one_line_not_a_traceback(tmp_
 def test_facts_list_and_show_write_no_run(tmp_path, monkeypatch, capsys):
     """Only a decision is a run: list and show only read."""
     from tests.test_facts_decide import _Decide
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     first = s.propose()
     cfg = ["--sink", "w", "--config", str(s.cfg)]
     assert main(["facts", "list", *cfg]) == 0

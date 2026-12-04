@@ -176,9 +176,9 @@ whose text cannot be read, fails for this run (`FACTS FAILED`): its open proposa
 were, and its new entries are settled as `failed`. A `failed` fact rests: the page is not asked
 again for it on every sync; only another value brings it back. A request that fails (the
 server, the network) or an answer cut off settles nothing: its entries are routed again by the
-next sync. A routing call that fails, or a basket that cannot be used (the SSOT locked, an old
-table), is `FACTS ERROR <reason>` (rc 2): the basket stays as it is, and the wiki's pages, chat
-files and commit go on.
+next sync. A routing call that fails, or a basket that cannot be used (the SSOT locked, a table
+Spine cannot read), is `FACTS ERROR <reason>` (rc 2): the basket stays as it is, and the wiki's
+pages, chat files and commit go on.
 
 ## The basket
 
@@ -252,8 +252,7 @@ reason: The chat names another port.
 +| 3001 | Grafana |
 ```
 
-**Confirm** (yes) needs `author` in spine.toml; without it `confirm` stops before it pulls
-anything (rc 2). For each id, in turn:
+**Confirm** (yes), for each id in turn:
 
 1. With a forge, pull the wiki (fetch, fast-forward only). A commit in Spine's clone that
    origin does not have stops this id (`…; run spine sync first`: it publishes what a run
@@ -289,14 +288,13 @@ anything (rc 2). For each id, in turn:
 6. The proposal is gone and its facts are settled. The outcome is `confirmed`.
 
 **Reject** (no) drops the proposal; its facts are settled and not proposed again unless a chat
-gives them another value. The wiki is not touched; it needs no `author`. If the fact itself was
-wrong, correct the chat's summary.
+gives them another value. The wiki is not touched. If the fact itself was wrong, correct the
+chat's summary.
 
 **Release** (match again) drops the proposal and puts its facts back in the basket, unassigned:
 the next sync compares them with the page as it is then. It is for a proposal whose place
 changed (`show` says `the place changed`) or whose page is gone or cannot be read. Nothing is
-pulled and nothing is written into the wiki, so it needs no `author` and works on a page that
-cannot be read. Spine writes only an edit you saw: release never applies the old edit, even
+pulled and nothing is written into the wiki, so it works on a page that cannot be read. Spine writes only an edit you saw: release never applies the old edit, even
 when the page has its place back.
 
 Each id prints one line, `<id>: confirmed (<page>, pushed to <branch>)` (a local wiki:

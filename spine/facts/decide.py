@@ -23,10 +23,8 @@ from spine.errtext import os_reason
 from spine.facts.edits import apply, context, front_matter_length, with_line_ends
 from spine.facts.store import Entry, FactStore, Proposal
 from spine.wiki import git
-from spine.wiki.forge import read_token, token_hint
 from spine.wiki.git import Author, WikiRepoError
-from spine.wiki.publish import CommitsAhead, Publisher, push_rights_hint
-from spine.wiki.remote import auth_refused, behind, push, remote_rejected
+from spine.wiki.publish import CommitsAhead, Publisher, PushBehind
 from spine.wiki.repo import commit_paths, read_wiki_file, write_file
 from spine.wiki.settings import decides_facts
 
@@ -44,8 +42,8 @@ class Decided:
 
 
 class FactsError(Exception):
-    """A decision that could not be made: an unknown id, a missing `author`, a failed pull (a
-    conflict), a refused push. The proposal stays open; the CLI makes it rc 2."""
+    """A decision that could not be made: an unknown id, a failed pull (a conflict), a refused
+    push. The proposal stays open; the CLI makes it rc 2."""
 
 
 def fact_line(entry: Entry) -> str:
@@ -89,7 +87,7 @@ def get(store: FactStore, sink: SinkConfig, proposal_id: int) -> Proposal:
     return proposal
 
 
-def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
+def reject(sink: SinkConfig, store: FactStore, id: int, *,
            facts: Sequence[int] = ()) -> Decided:
     """Delete the proposal `id`, its entries settled as "rejected" (FactStore.resolve); the wiki
     is not touched. With `facts` (entries of the proposal) only those facts are rejected
@@ -111,10 +109,10 @@ def reject(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
     return Decided(id, "rejected", f"{named}{others}")
 
 
-def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided:
+def release(sink: SinkConfig, store: FactStore, id: int) -> Decided:
     """Delete the proposal `id`, its entries back in the basket unassigned (FactStore.release):
-    the next run matches them against the page as it is then. Nothing is pulled, no `author`
-    needed, the wiki is not touched (Spine writes there only an edit a human saw).
+    the next run matches them against the page as it is then. Nothing is pulled, the wiki is
+    not touched (Spine writes there only an edit a human saw).
     FactsError for an unknown id."""
     get(store, sink, id)
     store.release(sink.name, id)
@@ -124,8 +122,8 @@ def release(cfg: Config, sink: SinkConfig, store: FactStore, id: int) -> Decided
 def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
             author: Author | None) -> Decided:
     """Write the edit of the proposal `id` into the wiki of `sink` (its clone, `repo`):
-    1. the proposal (unknown: FactsError) and spine.toml's `author` (missing: FactsError),
-       before anything is pulled or written; then, with a forge (wiring.wiki_publisher), the
+    1. the proposal (unknown: FactsError), before anything is pulled or written; then, with a
+       forge (wiring.wiki_publisher), the
        pull (_pull: fast-forward only; uncommitted changes, commits origin lacks and any other
        failure are a FactsError, nothing written, nothing reset); a local wiki (no forge)
        pulls nothing but refuses a page with uncommitted changes (a human's draft must not go
@@ -141,25 +139,18 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
        (_message). A failure: with a forge the clone is reset to origin/<branch>; a local wiki
        gets the page's text back and the page unstaged (_restore), so a retry applies the
        edit once;
-    4. with a forge, push to the branch. Refused because origin moved on (remote.behind): the
-       clone is reset to origin/<branch> (the pull left nothing else ahead), pulled once more
-       and steps 2 to 4 run again. Refused otherwise, or again: the clone is reset to
-       origin/<branch>, the proposal stays, FactsError with git's report (a refused token with
-       the hint at it, a push the remote rejected with publish's push_rights_hint, as a run's
-       push). A local wiki (no
-       forge) pulls and pushes nothing: "<page>, committed";
+    4. with a forge, push to the branch (Publisher.push_once). Refused because origin moved on
+       (PushBehind): the clone is reset to origin/<branch> (the pull left nothing else ahead),
+       pulled once more and steps 2 to 4 run again. Refused otherwise, or again: the clone is
+       reset to origin/<branch>, the proposal stays, FactsError with push_once's message (git's
+       report with its hint, as a run's push). A local wiki (no forge) pulls and pushes
+       nothing: "<page>, committed";
     5. the proposal is deleted, its entries settled as "confirmed" (FactStore.resolve).
     Raises wiring.SinkSetupError when the token cannot be read."""
     proposal = get(store, sink, id)
-    if cfg.author is None:
-        raise FactsError("confirm needs `author` in spine.toml (the author of the commit)")
     publisher = wiring.wiki_publisher(sink, author=author)
     repo, branch = Path(sink.repo), sink.branch
     if publisher is not None:
-        try:
-            token = read_token(sink.token_env, sink.token_file)
-        except ValueError as exc:
-            raise wiring.SinkSetupError(f"sink {sink.name!r}: {exc}")
         _pull(publisher)
     else:
         _refuse_dirty(repo, proposal.page)
@@ -183,7 +174,7 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         except (OSError, WikiRepoError) as exc:
             failure = f"writing {proposal.page} failed: {_reason(exc)}"
             if publisher is not None:
-                reset_clone(repo, branch, failure)
+                _reset_clone(repo, branch, failure)
             else:
                 _restore(repo, proposal.page, text, failure)
             raise FactsError(failure) from None
@@ -193,19 +184,16 @@ def confirm(cfg: Config, sink: SinkConfig, store: FactStore, id: int, *,
         if publisher is None:
             done = f"{proposal.page}, committed"
             break
-        pushed = push(repo, branch, token)
-        if pushed.ok:
-            done = f"{proposal.page}, pushed to {branch}"
-            break
-        failure = f"git push to {branch} failed: {pushed.stderr}"
-        if auth_refused(failure):
-            failure += f" ({token_hint(wiring.token_source(sink))})"
-        elif remote_rejected(pushed):
-            failure += f" {push_rights_hint(branch, has_token=token is not None)}"
-        reset_clone(repo, branch, failure)
-        if not behind(pushed) or attempt == 2:
-            raise FactsError(failure)
-        _pull(publisher)                              # another push came first
+        try:
+            publisher.push_once()
+        except WikiRepoError as exc:
+            _reset_clone(repo, branch, str(exc))
+            if not isinstance(exc, PushBehind) or attempt == 2:
+                raise FactsError(str(exc)) from None
+            _pull(publisher)                          # another push came first
+            continue
+        done = f"{proposal.page}, pushed to {branch}"
+        break
     store.resolve(sink.name, id, "confirmed")
     return Decided(id, "confirmed", done)
 
@@ -274,7 +262,7 @@ def _reason(exc: Exception) -> str:
     return os_reason(exc) if isinstance(exc, OSError) else str(exc)
 
 
-def reset_clone(repo: Path, branch: str, failure: str) -> None:
+def _reset_clone(repo: Path, branch: str, failure: str) -> None:
     """Put the clone back to origin/<branch> as last fetched, after `failure`: the local commit
     and the written page are gone (files git does not track stay). When that fails too, a
     FactsError names both."""

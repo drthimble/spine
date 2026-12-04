@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import subprocess
 from contextlib import closing
-from dataclasses import replace
 
 import pytest
 
@@ -19,7 +18,7 @@ from spine.facts.decide import Decided, FactsError
 from spine.facts.store import Fact, FactStore
 from spine.wiki.git import author_of
 from tests.cli_helpers import toml
-from tests.helpers import AUTHOR, AUTHOR_LINE, needs_git
+from tests.helpers import needs_git
 from tests.wiki_helpers import git
 
 SINK = "w"
@@ -36,6 +35,7 @@ provider = "wiki"
 wiki = "w"
 repo = "facts"
 """
+ANN_LINES = 'author = "Ann"\nauthor_email = "ann@example.org"\n'
 LOCAL_WIKI = '\n[sinks.w]\nprovider = "wiki"\nrepo = "facts"\n'
 PAGE = "homelab/ports.md"
 PAGE_UPDATED = ("---\ntype: reference\nupdated: 2026-01-01\n---\n"
@@ -57,19 +57,17 @@ class _Decide:
     maintainer `maintainer`, by default spine.toml's author), pushed from `web` (the forge's
     web editor); `repo` its clone. FORGES["forgejo"] builds a FakeForge, the token is in
     SPINE_TEST_TOKEN, every wiki connection clones origin. spine.toml's `author` is Ann with her
-    email (unless `author` is False: then the loaded config has no author, which load_config
-    refuses for a wiki sink, so decide's own check is what is tested; spine.toml keeps AUTHOR).
-    With `local`, the wiki has no forge: `repo` is a repository of its own, no origin.
+    email (ANN_LINES). With `local`, the wiki has no forge: `repo` is a repository of its own, no origin.
     `propose` puts facts into the basket (FactStore.take, all facts so far) with one proposal."""
 
-    def __init__(self, tmp_path, monkeypatch, *, author: bool = True, settings: bool = True,
+    def __init__(self, tmp_path, monkeypatch, *, settings: bool = True,
                  maintainer: str | None = None, local: bool = False):
         from spine.wiki.forges import FORGES
         from tests.wiki_helpers import (FakeForge, clone_from, forgejo_stand_in, init_repo,
                                         write_wiki_settings)
         self.tmp = tmp_path
         self.db = tmp_path / "s.db"
-        name = "Ann" if author else AUTHOR
+        name = "Ann"
         self.repo = tmp_path / "facts"
         self.web = self.repo if local else init_repo(tmp_path / "web")
         if local:
@@ -89,14 +87,11 @@ class _Decide:
                                 forgejo_stand_in(lambda url, token: self.forge))
             clone_from(monkeypatch, self.origin)
             monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
-        line = 'author = "Ann"\nauthor_email = "ann@example.org"\n' if author else AUTHOR_LINE
-        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + line + (LOCAL_WIKI if local else WIKI))
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + ANN_LINES
+                        + (LOCAL_WIKI if local else WIKI))
         self.config = load_config(self.cfg)
-        if not author:
-            self.config = replace(self.config, author=None, author_email=None)
         self.sink = self.config.sinks[SINK]
-        self.author = (author_of(self.config.author, self.config.author_email) if author
-                       else None)
+        self.author = author_of(self.config.author, self.config.author_email)
         self.taken: list[Fact] = []
 
     def web_commit(self, files: dict, message: str = "edit in the forge", *,
@@ -129,15 +124,15 @@ class _Decide:
 
     def reject(self, proposal: int) -> Decided:
         with closing(FactStore(self.db)) as store:
-            return decide.reject(self.config, self.sink, store, proposal)
+            return decide.reject(self.sink, store, proposal)
 
     def release(self, proposal: int) -> Decided:
         with closing(FactStore(self.db)) as store:
-            return decide.release(self.config, self.sink, store, proposal)
+            return decide.release(self.sink, store, proposal)
 
     def reject_facts(self, proposal: int, *entries: int) -> Decided:
         with closing(FactStore(self.db)) as store:
-            return decide.reject(self.config, self.sink, store, proposal, facts=entries)
+            return decide.reject(self.sink, store, proposal, facts=entries)
 
     def entry_ids(self, proposal: int) -> list[int]:
         with closing(FactStore(self.db)) as store:
@@ -205,7 +200,7 @@ def test_confirm_commits_the_page_alone(tmp_path, monkeypatch):
 
 @needs_git
 def test_reject_resolves_and_leaves_facts_wiki_untouched(tmp_path, monkeypatch):
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     before = s.origin_log()
     assert s.reject(proposal) == Decided(proposal, "rejected", "")
@@ -273,7 +268,7 @@ def test_confirm_needs_the_wiki_settings(tmp_path, monkeypatch):
 def _moving_origin(s: _Decide, monkeypatch, edits: list[dict]) -> list[int]:
     """Before each push of decide, the forge's web editor commits the next of `edits` to origin
     (none left: nothing), so the push finds origin moved on. Returns the list of pushes made."""
-    from spine.facts import decide as module
+    from spine.wiki import publish as module
     real, pushes = module.push, []
 
     def push(repo, ref, token, **kwargs):
@@ -322,19 +317,6 @@ def test_origin_moving_twice_resets_and_keeps_proposal(tmp_path, monkeypatch):
     assert s.origin_log()[:2] == ["concurrent 1", "concurrent 0"]
     assert [p.id for p in s.proposals()] == [proposal]
     assert s.clean_at_origin(exact=False)             # at origin as last fetched, not ahead
-
-
-@needs_git
-def test_no_author_is_error_before_any_change(tmp_path, monkeypatch):
-    s = _Decide(tmp_path, monkeypatch, author=False)
-    proposal = s.propose()
-    s.web_commit({"other.md": "x\n"}, "not pulled")
-    head = git(s.repo, "rev-parse", "HEAD").stdout
-    with pytest.raises(FactsError, match="author"):
-        s.confirm(proposal)
-    assert git(s.repo, "rev-parse", "HEAD").stdout == head           # not even pulled
-    assert git(s.repo, "status", "--porcelain").stdout == ""
-    assert [p.id for p in s.proposals()] == [proposal]
 
 
 @needs_git
@@ -594,8 +576,8 @@ def test_dirty_tracked_page_is_refused_nothing_written(tmp_path, monkeypatch):
 def test_release_puts_facts_back_and_touches_nothing(tmp_path, monkeypatch):
     """Match again: the proposal is gone, its facts unassigned for the next run to match; the
     wiki is not pulled, written, committed or pushed, even when origin has the old text
-    back (no author needed: nothing is committed)."""
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    back."""
+    s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"))
     changed = PAGE_UPDATED.replace(OLD, "| 3002 | Grafana |")
     s.web_commit({PAGE: changed}, "by hand")
@@ -614,7 +596,7 @@ def test_release_puts_facts_back_and_touches_nothing(tmp_path, monkeypatch):
 
 @needs_git
 def test_release_on_an_unreadable_page(tmp_path, monkeypatch):
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     (s.repo / PAGE).write_bytes(b"# Ports\n\xff\xfe\n")               # not UTF-8
     assert s.release(proposal).outcome == "released"
@@ -624,7 +606,7 @@ def test_release_on_an_unreadable_page(tmp_path, monkeypatch):
 
 @needs_git
 def test_release_unknown_id(tmp_path, monkeypatch):
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose()
     with pytest.raises(FactsError, match=f"no open proposal {proposal + 1} "):
         s.release(proposal + 1)
@@ -635,7 +617,7 @@ def test_release_unknown_id(tmp_path, monkeypatch):
 def test_reject_one_fact_releases_the_others(tmp_path, monkeypatch):
     """No for one fact of a proposal: that fact is settled as rejected, the others go back to be
     matched again; the wiki is not touched."""
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     proposal = s.propose(fact(), fact("Grafana bind", "0.0.0.0"), fact("Grafana user", "admin"))
     port, bind, user = s.entry_ids(proposal)
     before = s.origin_log()
@@ -654,7 +636,7 @@ def test_reject_one_fact_releases_the_others(tmp_path, monkeypatch):
 
 @needs_git
 def test_reject_a_fact_of_another_proposal(tmp_path, monkeypatch):
-    s = _Decide(tmp_path, monkeypatch, author=False)
+    s = _Decide(tmp_path, monkeypatch)
     first = s.propose()
     second = s.propose(fact("Grafana bind", "0.0.0.0"))
     (other,) = s.entry_ids(second)

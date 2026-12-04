@@ -35,6 +35,11 @@ class CommitsAhead(WikiRepoError):
     run could not publish)."""
 
 
+class PushBehind(WikiRepoError):
+    """Publisher.push_once's push that git refused because origin moved on since the fetch
+    (remote.behind): `git push to <branch> failed: <report>`."""
+
+
 class Publisher:
     """The `forge` of the wiki repo `repo` (v2-wiki-team-app-design §5.5.4): the repo is a clone of
     `clone_url`, the forge's repo (`origin`, exactly that URL). `pull()` brings the forge's
@@ -144,43 +149,52 @@ class Publisher:
             self._fetch(root)
         return self._push(root)
 
-    def _push(self, root: Path) -> dict:
-        """Push to `branch`: {"pushed": branch}, {} with nothing to publish. A push git refuses
-        because origin moved on since the fetch (remote.behind) is tried again, `push_attempts`
-        pushes in all: fetch, merge origin/`branch` as pull does (a conflict is merge_remote's
-        WikiRepoError; no page is computed again), then decide again whether there is something
-        to publish. After a retry the result has "push_retries": n ({"push_retries": n} alone
-        when the merge left nothing to publish); without one the key is missing. The last push
-        behind too is a WikiRepoError "git push to <branch> failed: <report> (origin/<branch>
-        kept moving: <push_attempts> attempts)". Any other failure is a WikiRepoError with git's
-        report: for a refused token with the hint at it (token_hint), for a push the remote
-        rejected (remote_rejected: a protected branch the token may not push to) with
-        push_rights_hint; the forge is not asked, `spine check` does that."""
-        head, retries = head_commit(root), 0
-        while True:
-            retried = {"push_retries": retries} if retries else {}
-            if head == remote_commit(root, self._branch) or not differs(root, self._branch):
-                return retried
-            pushed = push(root, self._branch, self._token)
-            if pushed.ok:
-                return {"pushed": self._branch, **retried}
-            failure = f"git push to {self._branch} failed: {pushed.stderr}"
-            if not behind(pushed):
-                break
-            if retries + 1 == self._push_attempts:
-                raise WikiRepoError(f"{failure} (origin/{self._branch} kept moving: "
-                                    f"{self._push_attempts} attempts)")
-            # Another push came first: bring it in and push again.
-            self._fetch(root)
-            merge_remote(root, self._branch, author=self._author)
-            head = head_commit(root)
-            retries += 1
+    def push_once(self) -> None:
+        """Push HEAD of the clone to `branch` once, with the token. A push git refuses because
+        origin moved on since the fetch (remote.behind) is a PushBehind; any other failure a
+        WikiRepoError with git's report: for a refused token with the hint at it (token_hint),
+        for a push the remote rejected (remote_rejected: a protected branch the token may not
+        push to) with push_rights_hint; the forge is not asked, `spine check` does that."""
+        pushed = push(self.repo, self._branch, self._token)
+        if pushed.ok:
+            return
+        failure = f"git push to {self._branch} failed: {pushed.stderr}"
+        if behind(pushed):
+            raise PushBehind(failure)
         if auth_refused(failure):
             raise WikiRepoError(self._hinted(failure))
         if remote_rejected(pushed):
             raise WikiRepoError(
                 f"{failure} {push_rights_hint(self._branch, has_token=self.has_token)}")
         raise WikiRepoError(failure)
+
+    def _push(self, root: Path) -> dict:
+        """Push to `branch` (push_once): {"pushed": branch}, {} with nothing to publish. A push
+        behind (PushBehind) is tried again, `push_attempts` pushes in all: fetch, merge
+        origin/`branch` as pull does (a conflict is merge_remote's WikiRepoError; no page is
+        computed again), then decide again whether there is something to publish. After a retry
+        the result has "push_retries": n ({"push_retries": n} alone when the merge left nothing
+        to publish); without one the key is missing. The last push behind too is a
+        WikiRepoError "git push to <branch> failed: <report> (origin/<branch> kept moving:
+        <push_attempts> attempts)"; any other failure is push_once's."""
+        head, retries = head_commit(root), 0
+        while True:
+            retried = {"push_retries": retries} if retries else {}
+            if head == remote_commit(root, self._branch) or not differs(root, self._branch):
+                return retried
+            try:
+                self.push_once()
+            except PushBehind as exc:
+                if retries + 1 == self._push_attempts:
+                    raise WikiRepoError(f"{exc} (origin/{self._branch} kept moving: "
+                                        f"{self._push_attempts} attempts)") from None
+                # Another push came first: bring it in and push again.
+                self._fetch(root)
+                merge_remote(root, self._branch, author=self._author)
+                head = head_commit(root)
+                retries += 1
+                continue
+            return {"pushed": self._branch, **retried}
 
     def _fetch(self, root: Path) -> None:
         """Fetch origin with the token, once origin is checked to be the forge's repository

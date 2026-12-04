@@ -1542,8 +1542,8 @@ def _cmd_facts_decide(args) -> int:
     """`spine facts confirm|reject|release ID…`: decide each proposal in turn (decide.confirm,
     decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or
     `<id>: <error>`; rc 2 if one failed. `reject ID --fact N [--fact M…]` rejects only those
-    facts of the one proposal ID, its other facts go back to be matched again. confirm without
-    spine.toml's `author` is refused before anything is pulled. Recorded as the run's "facts":
+    facts of the one proposal ID, its other facts go back to be matched again. Recorded as the
+    run's "facts":
     the action, the sink, the ids (and `facts`, if given) and those of each outcome and the
     `failed` ones; the errors are the run's `error`."""
     sink_cfg = _facts_sink(args)
@@ -1551,9 +1551,6 @@ def _cmd_facts_decide(args) -> int:
     facts = getattr(args, "fact", None) or []
     if facts and len(set(args.ids)) != 1:
         return _error(args, "facts: --fact takes one proposal ID")
-    if action == "confirm" and cfg.author is None:
-        return _error(args, "facts: confirm needs `author` in spine.toml (the author of the "
-                            "commit)")
     author = author_of(cfg.author, cfg.author_email)
     ids = list(dict.fromkeys(args.ids))
     record = {"action": action, "sink": sink_cfg.name, "ids": ids, "confirmed": [],
@@ -1568,9 +1565,9 @@ def _cmd_facts_decide(args) -> int:
                 if action == "confirm":
                     decided = decide.confirm(cfg, sink_cfg, store, proposal_id, author=author)
                 elif action == "release":
-                    decided = decide.release(cfg, sink_cfg, store, proposal_id)
+                    decided = decide.release(sink_cfg, store, proposal_id)
                 else:
-                    decided = decide.reject(cfg, sink_cfg, store, proposal_id, facts=facts)
+                    decided = decide.reject(sink_cfg, store, proposal_id, facts=facts)
             except (decide.FactsError, wiring.SinkSetupError) as exc:
                 # A token that cannot be read (wiring.SinkSetupError) fails this id like any
                 # other error; the others still run.
