@@ -46,6 +46,14 @@ spine check --sink facts             # the clone, origin, the token, the right t
   --accepts facts`.
 - The maintainer (`maintainer` in `_meta/wiki.toml`, spine.toml's `author` on its instance)
   decides the wiki's facts, whether it builds topic pages or not.
+- **A wiki whose index pages you write yourself** (a start page `README.md`, an index per
+  folder) is set up with `--pages no` as well: `spine wiki init --sink facts --accepts facts
+  --pages no`. Spine then writes only your facts file and the edits you confirm, and every other
+  file stays yours. With `pages = true` Spine writes `README.md`, `INDEX.md` and `SCHEMA.md` at
+  the root on its first run, over what is there, and a list of links per tag; a wiki of human
+  pages alone gains little from them next to its own indexes. Switch later with
+  `spine wiki settings --sink facts --pages no` (see
+  [the wiki's settings](wiki.md#spine-wiki-init)).
 - The wiki needs `[enrich]`: the facts come from the enrichment, and the maintainer's proposals
   from its language model.
 - spine.toml's `author` names your facts file `_facts/<author>.json`: there is nothing else to

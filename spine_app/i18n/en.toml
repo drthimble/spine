@@ -932,7 +932,7 @@ language_change_html = "After a change of language, <code>README.md</code>, <cod
 # The box of the topic pages for the _meta/wiki.toml that “Create working copy” writes, and in
 # the form of a wiki's settings.
 init_pages = "Build topic pages"
-init_pages_hint = "For the _meta/wiki.toml that “Create working copy” writes into the repository: whether this instance builds the topic pages; you become the maintainer. If the repository has a _meta/wiki.toml already, its values hold."
+init_pages_hint = "For the _meta/wiki.toml that “Create working copy” writes into the repository: whether this instance builds the topic pages; you become the maintainer. With topic pages Spine also writes README.md, INDEX.md and SCHEMA.md at the top of the repository, over files that are there: for a wiki whose start page and indexes you write yourself, choose “no”. If the repository has a _meta/wiki.toml already, its values hold."
 init_accepts_hint = "For the same _meta/wiki.toml: what the wiki accepts. A wiki for facts only accepts facts, so that no chat summaries are pushed into it. If the repository has a _meta/wiki.toml already, its values hold."
 # A wiki's settings from its _meta/wiki.toml, a line in its row.
 settings_line = "Topic pages: {pages} · Maintainer: {maintainer} · accepts: {accepts} · Agents: {agents}"

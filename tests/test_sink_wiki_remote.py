@@ -10,6 +10,7 @@ import pytest
 
 import spine.wiki.publish as publish_module
 from spine.delete import delete_document
+from spine.facts.shared import FactsSetup
 from spine.sink.wiki import WikiSink
 from spine.wiki.forges.gitlab import gitlab_slug
 from spine.wiki.pagefile import validate_page
@@ -20,7 +21,7 @@ from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
                                 Wiki, commits, committed_files, git, init_repo, page_file,
-                                page_reply, section, unauthorized)
+                                page_reply, section, unauthorized, write_wiki_settings)
 
 pytestmark = needs_git
 
@@ -1098,3 +1099,80 @@ def test_without_pages_pulls_and_publishes_only_chat_files(wiki):
     assert wiki.remote("spine/wiki") is None
     assert committed_files(wiki.repo) == [wiki.path_of(lora)]
     assert llm.calls == []
+
+
+HAND_README = '---\nauthor: "Ada Example"\n---\n# My own start page\n'
+
+
+def _settings_on_the_forge(wiki, change, **settings) -> None:
+    """The wiki's settings (pages on, this author the maintainer, `settings` as given) synced
+    and pushed, then changed on the forge by `change` (a function of the file's text), and the
+    sink built anew from the working copy as it was before the pull, as wiring builds it."""
+    write_wiki_settings(wiki.repo, **settings)
+    _base(wiki)
+    wiki.web_commit({"_meta/wiki.toml": change})
+    wiki.use()
+
+
+def test_pages_turned_off_on_the_forge_are_not_built_by_the_run_that_pulls_it(wiki):
+    """A run follows the wiki's settings as they are after its pull, not as its sink was built
+    before: `pages = false` arriving with the pull, the run writes no page and no derived file,
+    so a hand-written README.md that came with it stays."""
+    write_wiki_settings(wiki.repo)
+    _base(wiki)
+    assert wiki.text("README.md") != HAND_README          # spine's entry page, pushed
+    wiki.web_commit({"_meta/wiki.toml": lambda text: text.replace("pages = true",
+                                                                  "pages = false"),
+                     "README.md": HAND_README})
+    wiki.use()
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert wiki.text("README.md") == HAND_README
+    assert git(wiki.origin, "show", "main:README.md").stdout == HAND_README
+    assert "pages" not in summary.finish
+
+
+def test_another_maintainer_on_the_forge_stops_pages_and_the_facts_basket(wiki, tmp_path):
+    """The maintainer handed over on the forge: the run that pulls it builds no pages and runs
+    no basket, but still writes its author's facts file."""
+    _settings_on_the_forge(wiki, lambda text: text.replace('"Ada Example"', '"Bo Other"'),
+                           accepts=["chats", "facts"])
+    wiki.use(facts=FactsSetup(user="Ada Example", recent=lambda since: [],
+                              max_chat_age_days=30, client=object(), db=tmp_path / "s.db"))
+    wiki.sink.pull()
+    assert wiki.sink.pages is None
+    assert (wiki.sink.facts.client, wiki.sink.facts.db) == (None, None)
+    assert wiki.sink.facts.user == "Ada Example"
+
+
+def test_accepts_narrowed_on_the_forge_holds_for_the_run_that_pulls_it(wiki, tmp_path):
+    """`accepts` without chats and facts arriving with the pull: the run writes no chat file
+    and no facts file."""
+    _settings_on_the_forge(wiki, lambda text: text.replace('accepts = ["chats", "facts"]',
+                                                           "accepts = []"),
+                           accepts=["chats", "facts"])
+    wiki.use(facts=FactsSetup(user="Ada Example", recent=lambda since: [],
+                              max_chat_age_days=30))
+    wiki.sink.pull()
+    assert wiki.sink.accepts_chats is False
+    assert wiki.sink.facts is None
+
+
+def test_a_pull_that_leaves_the_settings_alone_leaves_the_sink_as_built(wiki, tmp_path):
+    write_wiki_settings(wiki.repo, accepts=["chats", "facts"])
+    _base(wiki)
+    wiki.web_commit({"notes.md": "a page of a person\n"})
+    facts = FactsSetup(user="Ada Example", recent=lambda since: [], max_chat_age_days=30,
+                       client=object(), db=tmp_path / "s.db")
+    wiki.use(facts=facts)
+    wiki.sink.pull()
+    assert wiki.sink.pages is not None
+    assert wiki.sink.accepts_chats is True
+    assert wiki.sink.facts is facts
+
+
+def test_settings_a_pull_makes_unusable_stop_the_run(wiki):
+    """A wiki without a valid settings file does not run: one the pull broke stops this run."""
+    _settings_on_the_forge(wiki, lambda text: text + "nonsense = 1\n")
+    with pytest.raises(WikiRepoError, match="_meta/wiki.toml"):
+        wiki.sink.pull()

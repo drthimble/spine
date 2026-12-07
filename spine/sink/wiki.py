@@ -61,6 +61,8 @@ from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file
                              refuse_linked, write_file)
 from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
                                render_year_index)
+from spine.wiki.settings import (SETTINGS_FILE, WikiSettingsError, builds_pages,
+                                 decides_facts, read_settings)
 from spine.wiki.sources import read_ignore, scan_pages, tagged
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label, render_mapping
@@ -159,8 +161,40 @@ class WikiSink:
 
     def pull(self) -> str:
         """Bring the forge's branch in before a run (Publisher.pull): "local" without a
-        publisher."""
-        return "local" if self.publisher is None else self.publisher.pull()
+        publisher. The run then follows the wiki's settings as the pull left them
+        (_follow_settings): the sink was built from the working copy before it."""
+        if self.publisher is None:
+            return "local"
+        merged = self.publisher.pull()
+        self._follow_settings()
+        return merged
+
+    def _follow_settings(self) -> None:
+        """Switch off what the wiki's _meta/wiki.toml no longer allows this instance, read as
+        the pull left it: no pages when they are off or another author is the maintainer
+        (builds_pages), no chat files without `chats` in `accepts`, no facts file without
+        `facts`, no basket for another maintainer (decides_facts). So a setting that turns
+        something off on the forge holds for the run that pulls it, and spine writes no file
+        the wiki no longer hands it. What a pull turns on starts with the next run, whose sink
+        is built with it. A wiki without the file stays as built (wiring refuses it before a
+        sink is built); a file that cannot be read or used is a WikiRepoError: the wiki does
+        not run."""
+        try:
+            settings = read_settings(self.repo)
+        except WikiSettingsError as exc:
+            raise WikiRepoError(str(exc)) from None
+        except (OSError, UnicodeDecodeError) as exc:
+            raise WikiRepoError(f"{SETTINGS_FILE} cannot be read ({os_reason(exc)})") from None
+        if settings is None:
+            return
+        if not builds_pages(settings, self._author):
+            self.pages = None
+        if "chats" not in settings.accepts:
+            self.accepts_chats = False
+        if "facts" not in settings.accepts:
+            self.facts = None
+        elif self.facts is not None and not decides_facts(settings, self._author):
+            self.facts = replace(self.facts, client=None, db=None)
 
     def publish(self) -> dict:
         """Publish `HEAD` to the forge after a commit (Publisher.publish): {} without a

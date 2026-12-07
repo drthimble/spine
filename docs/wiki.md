@@ -184,6 +184,15 @@ Two switches of every wiki, the home wiki as well as any other:
   only `spine sync --replay` writes their files. `spine check` names a missing or invalid
   settings file, and who builds the pages when it is another instance (`pages built by
   <maintainer>`) or nobody (`no topic pages (pages = false)`).
+  With a forge a run follows the settings as its pull leaves them: what a change made
+  elsewhere (on the forge, by another instance) turns off (`pages`, a kind in `accepts`, you as
+  maintainer) holds for the run that pulls it; what it turns on starts with the next run. A
+  settings file the pull leaves unusable stops the run (`sink 'wiki': _meta/wiki.toml: …`).
+  Turning `pages` off removes nothing: the files Spine wrote while it was on (`README.md`,
+  `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, the topic pages, and `mapping.toml`,
+  `paths.toml`, `candidates.md`, `review.md` and `pages/` below `_meta/`) stay as they are and
+  are yours from then on. Remove the ones you do not want, by hand; keep `wiki-schema.toml` if
+  Thalamus reads the wiki.
 
 ## Deleting a chat
 
