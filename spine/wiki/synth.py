@@ -458,12 +458,20 @@ class _Check:
         return text
 
     def sources(self, value, where: str) -> tuple[str, ...]:
+        """The refs of an entry's sources, each once. A source written as its marker (`[ref]`,
+        as in a text: the prompt calls a source "a ref in square brackets", and models take
+        that at its word) counts as the ref; anything else must be a ref of `allowed`."""
         refs = _list(value, where)
         if not refs:
             raise PageResultError(f"{where}: must not be empty")
+        cited = []
         for ref in refs:
+            marker = CITE.fullmatch(ref) if isinstance(ref, str) else None
+            if marker and marker.group(1) in self._allowed:
+                ref = marker.group(1)
             self._ref(ref, where)
-        return tuple(dict.fromkeys(refs))
+            cited.append(ref)
+        return tuple(dict.fromkeys(cited))
 
     def _text(self, value, where: str, *, cite: bool = True) -> str:
         """A string without links other than to the web or mail, whose markers all cite

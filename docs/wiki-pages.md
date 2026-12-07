@@ -144,6 +144,8 @@ fits:
 After every batch the page's JSON is written with the chats folded so far, so a run that stops
 halfway goes on from there next time; no source is folded twice. An answer that is no valid page
 (invalid JSON, a missing field, a marker that cites no source of the page) gets one repair round.
+A source that an entry's list names with the square brackets of a marker
+(`[2026/hermes-c80d2500]`) counts as its ref: the answer is valid, and the page keeps the ref.
 If that fails too, or the call fails, or the output is cut off at `[enrich] max_output_tokens`,
 the page fails: `PAGE FAILED <topic>: <reason>`, its page file stays as it was, the other pages go
 on, the run ends with rc 2, and the next run tries it again. Before it is written, every page is

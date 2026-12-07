@@ -552,6 +552,28 @@ def test_page_refs_cite_like_chat_refs():
         "title: no source markers here")
 
 
+def test_a_marker_in_a_sources_list_counts_as_its_ref():
+    # The model tends to write a source in a list as it does in a text, with the brackets.
+    allowed = ["2026/a", "2026/b", PORTS]
+    conflict = {"subject": "Port von Hindsight",
+                "claims": [_claim("Port 8888.", f"[{PORTS}]"), _claim("Port 8889.", "[2026/b]")]}
+    data = _page("2026/a", state=[_claim("Port 8888", "[2026/a]", f"[{PORTS}]", "2026/a")],
+                 decisions=[{"date": "2026-07-14", "text": "x", "sources": ["[2026/b]"]}],
+                 conflicts=[conflict])
+    content = validate_page_content(data, allowed, RESERVED)
+    # The page data holds the ref itself, once.
+    assert content.state == (Statement("Port 8888", ("2026/a", PORTS)),)
+    assert content.decisions[0].sources == ("2026/b",)
+    assert [claim.sources for claim in content.conflicts[0].claims] == [(PORTS,), ("2026/b",)]
+    # A marker of no source of the page stays invalid, named as written.
+    assert _invalid(_page("2026/a", state=[_claim("x", "[2026/zzz]")]), allowed) == (
+        "state[0].sources: '[2026/zzz]' is not a source of this page")
+    # Only a marker and nothing else: no blanks, no second pair of brackets, no two markers.
+    for written in ("[2026/a] ", "[[2026/a]]", "[2026/a][2026/b]", "[2026/a"):
+        assert _invalid(_page("2026/a", state=[_claim("x", written)]), allowed) == (
+            f"state[0].sources: {written!r} is not a source of this page")
+
+
 def test_conflicts():
     conflict = {"subject": "Port von Hindsight",
                 "claims": [_claim("Hindsight läuft auf Port 8888.", PORTS),
