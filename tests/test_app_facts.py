@@ -10,6 +10,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -88,6 +89,12 @@ def _page(client, path="/facts") -> Node:
     response = client.get(f"{BASE}{path}")
     assert response.status_code == 200, response.status_code
     return parse(response.get_data(as_text=True))
+
+
+def _where(address: str) -> tuple[str, dict[str, list[str]], str]:
+    """(path, query, fragment) of an address the app sends the browser to."""
+    parts = urlsplit(address)
+    return parts.path, parse_qs(parts.query), unquote(parts.fragment)
 
 
 def _ids(inst) -> dict[str, int]:
@@ -185,6 +192,28 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     assert response.headers["HX-Redirect"] == "/facts"
     response = client.post(f"{BASE}/run/cancel", data={"back": "facts"}, headers=OWN)
     assert response.headers["Location"] == "/facts"
+
+
+def test_once_the_job_ended_the_page_stands_where_it_was_decided(client, inst, runner):
+    """A decision names the page of the wiki it is about (`page`): the browser comes back at that
+    page's proposals, and the run panel, which loads the page anew once the job ended, takes the
+    place along (`at`) and returns there too, not to the top."""
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": ["rejected x"],
+                                                      "wait_for": "go"}]), encoding="utf-8")
+    pid, place = _ids(inst)["| mini | 10.0.0.3 |"], f"facts-facts-{HOSTS}"
+    response = client.post(f"{BASE}/facts/reject", headers=OWN,
+                           data={"sink": "facts", "id": str(pid), "page": HOSTS})
+    assert _where(response.headers["Location"]) == ("/facts", {"at": [place]}, place)
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    poll = _page(client, response.headers["Location"]).one("#run")["hx-get"]
+    assert _where(poll) == ("/run", {"back": ["facts"], "at": [place]}, "")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    done = client.get(f"{BASE}{poll}")
+    assert _where(done.headers["HX-Redirect"]) == ("/facts", {}, place)   # the address stays plain
+    response = client.post(f"{BASE}/run/cancel", data={"back": "facts", "at": place}, headers=OWN)
+    assert _where(response.headers["Location"]) == ("/facts", {}, place)
 
 
 def test_match_again_starts_release_job(client, inst, runner):
@@ -376,7 +405,7 @@ def test_no_per_fact_with_more_than_one_fact(client, inst, runner):
     response = client.post(f"{BASE}/facts/reject", headers=OWN, data={
         "sink": "facts", "id": str(pid), "fact": [str(ids[1]), str(ids[2])], "page": HOSTS})
     assert response.status_code == 303
-    assert response.headers["Location"] == f"/facts#facts-facts-{HOSTS}"
+    assert _where(response.headers["Location"])[2] == f"facts-facts-{HOSTS}"
     job = runner.current()
     assert job.wait(TIMEOUT)
     assert [s.argv for s in job.steps] == [
@@ -427,7 +456,7 @@ def test_two_wikis_whose_facts_are_decided_here_each_have_their_card(client, ins
     assert stale.headers["Location"] == "/facts?error=stale"
     response = client.post(f"{BASE}/facts/reject", headers=OWN,
                            data={"sink": "home", "id": str(pid), "page": HOSTS})
-    assert response.headers["Location"] == f"/facts#facts-home-{HOSTS}"
+    assert _where(response.headers["Location"])[2] == f"facts-home-{HOSTS}"
     job = runner.current()
     assert job.wait(TIMEOUT)
     assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "home")]

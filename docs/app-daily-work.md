@@ -171,7 +171,8 @@ more), and the reason the language model gave.
   others) and **Reject marked** stands for **No**: it runs `spine facts reject <id> --fact <n>…
   --sink <name>`, the marked facts are rejected, the others go back to the basket.
 
-After each decision the page comes back at the page you decided on.
+After each decision the page comes back at the page you decided on, and stays there once the
+job has ended.
 
 A proposal whose place changed in the page (the text it replaces is no longer there exactly
 once, or the page is gone or cannot be read) shows "place changed" instead of a diff. It has no

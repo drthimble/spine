@@ -78,9 +78,11 @@ COUNT_KEYS = {"enrich": text_key("run.count_chats"),
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
 # chat and the sink whose preview it shows), so the address never sends the browser elsewhere;
 # anything else is the overview. Each page of the settings (its blueprint) is one of its own.
+# `at` is no parameter of its page but the place on it (an element's id) the browser returns to
+# (back_url): the facts page comes back at the proposals of the page decided on.
 SETTINGS_PAGES = ("sources", "processing", "sinks", "data")
 RUN_BACK = {"overview": ("overview.page", ()), "approvals": ("approvals.page", ()),
-            "facts": ("facts.page", ()),
+            "facts": ("facts.page", ("at",)),
             "chats": ("chats.page", ()), "chat": ("chats.chat", ("id", "sink")),
             **{page: (f"{page}.page", ()) for page in SETTINGS_PAGES}}
 # The page of RUN_BACK a request shows, by its endpoint (a chat's page, also as a refused save of
@@ -261,8 +263,10 @@ def cancel():
 
 
 def back_url(back: str, args: dict[str, str]) -> str:
-    """The address of the page `back` (a key of RUN_BACK) with its parameters `args`."""
-    return flask.url_for(RUN_BACK[back][0], **args)
+    """The address of the page `back` (a key of RUN_BACK) with its parameters `args`; `at`
+    among them is the place on the page, the address's fragment, and no parameter."""
+    args = dict(args)
+    return flask.url_for(RUN_BACK[back][0], _anchor=args.pop("at", None), **args)
 
 
 def _back(values) -> tuple[str, dict[str, str]]:
